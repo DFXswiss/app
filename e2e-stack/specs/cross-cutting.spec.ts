@@ -24,6 +24,7 @@ import {
   UNKNOWN_RETURN_URI,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
 
 /** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
@@ -286,13 +287,17 @@ test.describe('Cross-cutting', () => {
       // Postgres persistence via user_data.languageId → language.symbol, read once the API answered the PUT.
       await expectLanguageSaved(germanSent, user.userDataId, 'DE');
 
-      // Survives reload — UI still German, not only DB. With languageFromAccount (on in test.json) the account is the
-      // only source: the device keeps no language.
+      // Survives reload — UI still German, not only DB. While languageFromAccount is on the account is the only source:
+      // the device keeps no language. While it is off the device keeps the chosen one too.
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('networkidle');
       await expect(page.getByText('Einstellungen', { exact: true }).first()).toBeVisible({ timeout: 20000 });
       await expect(page.getByText('Sprache', { exact: true }).first()).toBeVisible({ timeout: 15000 });
-      expect(await storedLanguage(page), 'the device keeps no language').toEqual(NO_STORED_LANGUAGE);
+      if (followSwitch('languageFromAccount')) {
+        expect(await storedLanguage(page), 'the device keeps no language').toEqual(NO_STORED_LANGUAGE);
+      } else {
+        expect((await storedLanguage(page)).language, 'the device keeps the chosen language').toBe('DE');
+      }
 
       // Switch back to English (second selectable language) and confirm UI + DB again.
       const englishSent = languageSent(page);
@@ -303,40 +308,55 @@ test.describe('Cross-cutting', () => {
       await expectLanguageSaved(englishSent, user.userDataId, 'EN');
     });
 
-    // languageFromAccount: the link's lang for its visit, else the account's language, else the browser's (en-US
-    // here); nothing of it is kept on the device. At a bare `/`, rootLoginRedirect selects the login card or home
-    // tiles, which both show the browser's language; a link's language appears on the home tiles.
+    // languageFromAccount on: the link's lang for its visit, else the account's language, else the browser's (en-US
+    // here); nothing of it is kept on the device. Off: the device keeps the language and it applies again. At a bare `/`,
+    // rootLoginRedirect selects the login card or home tiles, which both show the browser's language, or the kept one; a
+    // link's language appears on the home tiles.
     test.describe('from the account', () => {
       test.use({ locale: 'en-US' });
 
-      test('the language comes from the link, the account or the browser, and stays off the device', async ({
-        page,
-      }) => {
+      const source = testSwitch('languageFromAccount')
+        ? 'comes from the link, the account or the browser, and stays off the device'
+        : 'kept on the device applies again, and a link changes it (switch languageFromAccount off)';
+      test(`the language ${source}`, async ({ page }) => {
         const user = await createUser({ tag: 'cc-lang-account', language: 'FR' });
+        const redirected = rootLoginRedirect();
         const homeTile = (language: string) => page.locator(`img[src$="/kaufen_${language}.jpg"]`);
-        const loginCard = (name: string) => page.getByRole('heading', { name, exact: true });
+        const LOGIN_CARD = { en: 'Log in to DFX', de: 'Bei DFX anmelden', fr: 'Se connecter à DFX' };
+        // The screen a bare `/` leads to shows in `language`.
+        const expectStart = async (language: keyof typeof LOGIN_CARD) => {
+          await expect
+            .poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 })
+            .toBe(redirected ? '/login' : '/');
+          await expect(
+            redirected ? page.getByRole('heading', { name: LOGIN_CARD[language], exact: true }) : homeTile(language),
+          ).toBeVisible({ timeout: 20000 });
+        };
 
-        // A language an earlier version stored is removed at the start and does not apply.
         await page.goto('/');
-        if (rootLoginRedirect()) {
-          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
-          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
-        } else {
-          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
-          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
-        }
+        await expectStart('en');
         await page.evaluate(() => {
           window.localStorage.setItem('dfx.srv.language', 'DE');
           window.localStorage.setItem('i18nextLng', 'de');
           window.localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ lang: 'de' }));
         });
         await page.reload({ waitUntil: 'domcontentloaded' });
-        if (rootLoginRedirect()) {
-          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
-          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
-        } else {
-          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+
+        // Switch off: the device keeps the language, as before the switch. The stored one applies, and a link's language
+        // takes its place for the visits after it.
+        if (!followSwitch('languageFromAccount')) {
+          await expectStart('de');
+          expect((await storedLanguage(page)).language).toBe('DE');
+          await page.goto('/?lang=fr');
+          await expect(homeTile('fr')).toBeVisible({ timeout: 20000 });
+          await expect.poll(async () => (await storedLanguage(page)).language, { timeout: 15000 }).toBe('FR');
+          await page.goto('/');
+          await expectStart('fr');
+          return;
         }
+
+        // A language an earlier version stored is removed at the start and does not apply.
+        await expectStart('en');
         await expect.poll(() => storedLanguage(page), { timeout: 15000 }).toEqual(NO_STORED_LANGUAGE);
 
         // The link's language applies to its visit and is not kept for the next one.
@@ -345,12 +365,7 @@ test.describe('Cross-cutting', () => {
         await expectParamStripped(page, 'lang');
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
         await page.goto('/');
-        if (rootLoginRedirect()) {
-          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
-          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
-        } else {
-          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
-        }
+        await expectStart('en');
 
         // Signed in, the account's language applies; after logout the browser's applies again.
         await openScreen(page, '/settings', user.jwt);
@@ -379,12 +394,7 @@ test.describe('Cross-cutting', () => {
         await page.getByRole('button', { name: 'Logout' }).click();
         await expect.poll(async () => await authToken(page), { timeout: 15000 }).toBeFalsy();
         await page.goto('/');
-        if (rootLoginRedirect()) {
-          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
-          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
-        } else {
-          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
-        }
+        await expectStart('en');
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
       });
     });

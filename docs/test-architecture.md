@@ -4507,12 +4507,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   comes from the network and renders without a page error, and signs in and out under the worker. The functions of
   those screens are tested by their own suites on `frontend`, without the worker; a green run does not prove each of
   them under the worker.
-- **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
-  harness builds the test switch set `test.json`, where the switch is on; the cases with the switch off set
+- **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** With
+  the test switch set `test.json`, where the switch is on, the cases with the switch off set
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
-  development build and a build of the test switch set). A run started with the set `prd` builds `prd.json`, which
-  ignores that switch-off, so there these cases prove nothing. A green run does not prove a build whose file holds the
-  switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file. Since the
+  development build and a build of the test switch set). A build of the set `prd` ignores that switch-off, so a run with
+  that set declares the cases only in the position its file holds. A green run does not prove a build whose file holds
+  the switch off, unless the set of the run does; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file. Since the
   login's selection never shows the DFX Web Wallet tile, the cases that prove the redirect-uri rule and `walletEntryPoints`
   off for that tile check it on `/connect`.
 - **`e2e-stack/specs/passkey-open.spec.ts` plants the sessionStorage mark of a restored tab.** The cases of a reopened
