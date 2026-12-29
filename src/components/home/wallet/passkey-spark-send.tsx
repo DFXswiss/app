@@ -584,12 +584,12 @@ function SparkSendFlow({
   // the view starts nothing by itself: it shows what wallet-api lists as unfinished, or the send the wallet is still on.
   const scannedNow = scannedTextOf(wallet, destination);
   const sent = (sending as { request?: SparkSendNames }).request;
-  const earlier =
-    destination !== undefined &&
-    sending.stage !== 'idle' &&
-    !ownSend.current &&
-    sent !== undefined &&
-    namesAnotherCode(sent, destination, scannedNow);
+  const ofAnotherCode =
+    destination !== undefined && sent !== undefined && namesAnotherCode(sent, destination, scannedNow);
+  const earlier = sending.stage !== 'idle' && !ownSend.current && ofAnotherCode;
+  // The send on the screen is not the payment of this scan (one started before it and continued here, also with a new
+  // offer): nothing the scan says of receiver, amount or expiry is shown for it.
+  const notOfScan = followsOpen.current || ofAnotherCode;
   // A send after the user's yes, whichever view sees it on its way, is a confirmed one (markSparkSendConfirmed). A send
   // back at a confirm step the yes was not given to, or one that ended declined or cancelled, is not (any more).
   const unconfirmed = sparkSendUnconfirmed(sending);
@@ -976,7 +976,7 @@ function SparkSendFlow({
       ]);
     }
     // The expiry wallet-api stored with the send, else the one the scanned code named.
-    const invoiceExpiresAt = prepared.invoiceExpiresAt ?? destination?.expiresAt;
+    const invoiceExpiresAt = prepared.invoiceExpiresAt ?? (notOfScan ? undefined : destination?.expiresAt);
     if (invoiceExpiresAt !== undefined) rows.push([t('Expires'), time(invoiceExpiresAt)]);
     rows.push([t('Offer valid until'), time(prepared.expiresAt)]);
     const renewed =
@@ -1044,7 +1044,7 @@ function SparkSendFlow({
           <DangerNotice title={t(SPARK_SEND_INCOMPLETE)} />
         )}
         <Rows rows={rows} />
-        {notes}
+        {notOfScan ? null : notes}
         {details}
         {/* The hook's confirmSend runs in the click itself: it has opened the passkey prompt when it returns. */}
         <button type="button" className={PRIMARY} disabled={!shown || unchecked} onClick={confirm}>
@@ -1266,9 +1266,9 @@ function SparkSendFlow({
   }
 
   if (sending.stage === 'checking' || sending.stage === 'preparing') {
-    // A payment taken up from the unfinished ones: this page holds no code of it. The invoice of a lookup is confirmed
-    // with what the device checked of it; until then no receiver is shown.
-    if (!destination || sparkLookupKind(destination.kind)) {
+    // A payment taken up from the unfinished ones, or started before this scan: this page holds no code of it. The
+    // invoice of a lookup is confirmed with what the device checked of it; until then no receiver is shown.
+    if (!destination || notOfScan || sparkLookupKind(destination.kind)) {
       return status(SPARK_PREPARING, 'passkey-spark-send-preparing');
     }
     // An entered amount as the user entered it: wallet-api converts an amount in fiat.

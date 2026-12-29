@@ -1578,6 +1578,39 @@ describe('PasskeySparkSend: a failed payment', () => {
     await act(async () => undefined);
     expect(actions.cancelSend).not.toHaveBeenCalled();
   });
+
+  it('shows of that earlier send only what it names itself, never the amount, note or expiry of this scan', async () => {
+    const scan = { ...invoice, amountSource: 'uri', uriAmountSats: 21000 } as WalletDestination;
+    const request = { destination: INVOICE, amountSats: 500, scanned: 'another scanned text' };
+    const preparing = { stage: 'preparing', request } as Sending;
+    const offer = {
+      ...confirming({ amountSat: 500, feeSat: 3, totalSat: 503, invoiceExpiresAt: null }),
+      request,
+    } as Sending;
+    const expectOwnFactsOnly = (view: ReturnType<typeof render>): void => {
+      rerender(view, spark(preparing), scan);
+      expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-spark-send-payment')).not.toBeInTheDocument();
+      expect(view.container).not.toHaveTextContent('21000');
+
+      rerender(view, spark(offer), scan);
+      expect(row('Amount')).toHaveTextContent('500 sats');
+      expect(row('Total')).toHaveTextContent('503 sats');
+      expect(view.container).not.toHaveTextContent('21000');
+      expect(screen.queryByTestId('passkey-spark-send-amount-from-code')).not.toBeInTheDocument();
+      expect(screen.queryByText('Expires')).not.toBeInTheDocument();
+    };
+    const view = await show(spark(), scan);
+    rerender(view, spark(failed({ code: 'SparkInvoiceSendOpen', openSendId: 'send-1' })), scan);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the payment that is on its way' }));
+    expectOwnFactsOnly(view);
+
+    // The same once its fee changed and the user asks for a new offer of it.
+    rerender(view, spark({ ...failed({ code: 'spark-fee-increased' }), request } as Sending), scan);
+    fireEvent.click(screen.getByRole('button', { name: SPARK_NEW_OFFER }));
+    expect(actions.send).toHaveBeenCalledWith(request);
+    expectOwnFactsOnly(view);
+  });
 });
 
 describe('PasskeySparkSend without a destination: the unfinished payments wallet-api lists', () => {

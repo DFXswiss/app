@@ -1107,7 +1107,8 @@ wallet-api, sobald sie vorbereitet ist, und dieselbe Rechnung lässt sich gleich
 Bestätigung bricht das Verlassen nie ab. Eine, die du aus **Unfinished Lightning payments** oder nach **Show the payment
 that is on its way** fortsetzt, bleibt bestehen,
 wenn du die Seite während des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab, und sie wird unsigniert
-geschlossen. Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, ohne `cancelSend` auch nach dem Verlassen.
+geschlossen. Beim Vorbereiten zeigt sie nur **Preparing the payment…**, ihr Angebot nur die eigenen Angaben, nie
+Betrag, Hinweise oder Ablauf des gerade gescannten Codes. Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, ohne `cancelSend` auch nach dem Verlassen.
 
 Nennt die vorbereitete Zahlung Betrag,
 Gebühr oder Gesamtbetrag nicht, bleibt **Confirm and send** deaktiviert, und es steht **This payment cannot be
