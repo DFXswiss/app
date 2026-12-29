@@ -37,6 +37,10 @@ alone. In this repository:
   16 GiB built and ran it with one app build after the other, as `e2e-stack/scripts/lib.sh` does there,
   tr-5ea3379e34d7; two at once ran out of memory, tr-6c7c96c4c7ae). On a smaller one the call ends with every run as no test ran and a red
   `e2e/stack setup` line, never with a green row.
+- A visual run (`visual/...`) needs a test VM of 8 cores with 16 GiB. The dev server and the browsers of these runs used
+  up to 10.4 GiB there (tr-ba659ddda081). On 4 cores with 8 GiB the dev server can stop during the run
+  (tr-149ba42beae2, tr-c5468a6004ed): every later test then fails with `net::ERR_CONNECTION_REFUSED` before it compares
+  a picture, so such a red result says nothing about a screen and is no reason to renew a baseline.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself. `topics` in `runs.json` says which code a run belongs to; code in no
   topic is only named. PR CI runs it on a pull request into `develop` (step `Judge the rows of the touched test runs`)
