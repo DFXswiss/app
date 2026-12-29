@@ -13,8 +13,10 @@
  * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, cases 1
  * and 3 to 10 are skipped with that reason, only the payment link case runs in both positions of the lookup. Cases 2 and
  * 11 to 18 never skip for a switch: while the spark family or the destination check is off, cases 11 to 18 prove that a
- * scanned invoice is refused, case 2 that a BIP-21 code with an address goes on-chain, and all that no Lightning payment
- * starts; while the account of case 14 or 17 is off they prove that this build offers none.
+ * scanned invoice is refused, and all that no Lightning payment starts. Case 2 proves that a BIP-21 code with an address
+ * goes on-chain only while the destination check is off; with only the spark family off it accepts the amount screen or a
+ * refusal. While the account of case 14 or 17 is off they prove that this build offers none. Cases 11 and 13 to 18 reach
+ * these proofs only once the pinned wallet package can cancel (`CANCEL_SEND` below); until then they are skipped.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -288,8 +290,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
   /**
    * Whether a scan can start a Lightning payment: wallet-api in DEV has the spark family and its destination check on.
    * Both are recorded on the case, which never skips for them. While one is off this proves what a scan then does, and
-   * the case ends there: an invoice is refused, or, with `onChain`, the address of a BIP-21 code is taken, and no
-   * Lightning payment is offered or requested. Without the spark family the wallet is a new one, with the check off A.
+   * the case ends there: an invoice is refused, or, with `onChain`, the address of a BIP-21 code is taken while the
+   * check is off (with the check on and no spark family, taken or refused), and no Lightning payment is offered or
+   * requested. Without the spark family the wallet is a new one, with the check off A.
    */
   async function scanPaysOn(onChain = false): Promise<boolean> {
     test.info().annotations.push({ type: 'switch', description: `wallet-api:spark=${sparkFamily ? 'on' : 'off'}` });
