@@ -2263,12 +2263,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   replacement reaches the same state); the off position of wallet-api's switch runs on STG's profile
   (`passkey-speed-up-switch.spec.ts`: the isolated loc build of STG's profile, `frontend-locstg`, against
   `wallet-api-locstg` with the switches of `wallet-api-stg`, where wallet-api `develop` has it off, with BitcoinRegtest
-  and its own sync service, `dfxHistory` on and `opaqueHistoryIds` off; the build
-  uses test.json, merged history on: a real unconfirmed outgoing payment's row and Bitcoin page, also after a reload
+  and its own sync service, `dfxHistory` on and `opaqueHistoryIds` off; declared only for the test switch set, merged
+  history on, because a build of another set refuses BitcoinRegtest there: a real unconfirmed outgoing payment's row and Bitcoin page, also after a reload
   and a link that name a speed-up, and a real unconfirmed incoming one's two pages, the merged history's own entry page
   its pending entry opens («Received», with the switch off nothing is handed to the Bitcoin page) and the Bitcoin page
   its txid route falls back to («Received Bitcoin»), show no Speed up, no reason and nothing of a speed-up, nothing is
-  stored, and no request goes to the speed-up routes; this case has not run yet), while an absent switch, a config not read yet and a failed read are Jest
+  stored, and no request goes to the speed-up routes), while an absent switch, a config not read yet and a failed read are Jest
   only (`passkey-speed-up.test.tsx`, `passkey-speed-up-state.test.ts`, `passkey-outgoing.test.tsx`,
   `passkey-desk.test.tsx`); the visual states
   answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`). The receipt and both
@@ -2500,7 +2500,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way. Since DFXswiss/wallet-api#218 a ready Spark wallet is
   a real holding of the portfolio, and the total never adds a test coin to real money, so the total is the regtest
   coin's test value only on an account without a Spark holding. Its cases of the total, the chart and the asset list
-  need such an account and run on the loc pair, the loc app against the wallet-api of the loc build. They follow the
+  need such an account and run on the loc pair, the loc app against the wallet-api of the loc build, and only with the
+  test switch set, because a build of another set refuses the regtest chain there. They follow the
   switches of that wallet-api, `portfolioHistory` and `assetList` on and the spark family (`walletFamilies.spark` of
   DFXswiss/wallet-api) off, and skip with the reason otherwise; their stored holdings prove that the account has none. One case is about the Spark holding and runs on DEV's profile, the isolated
   loc build (`frontend-locdev`) against `wallet-api-locdev`. It follows the spark family, `portfolioHistory` and
@@ -2694,8 +2695,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **`e2e-stack/specs/passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`: the way to the words, the exit sheet
   and the password wallet, with a page of the test for the guide.**
   The words the warning's button shows are checked against the wallet by the first receive address the test derives
-  from them itself (`fixtures/bip84.ts`). The password cases run on the DEV build against wallet-api behind
-  front-api-dev. The last-passkey cases follow `lastPasskeyWarning` and wallet-api's `lastPasskeyConfirmation`, which
+  from them itself (`fixtures/bip84.ts`). For the PRF wallet on the loc app that address is the one the app registered with wallet-api,
+  and with the test switch set also the one Receive shows, since a build of another set refuses the regtest chain
+  there; for the password wallet it is the one Receive shows, in every set. The password cases run on the isolated loc
+  build of DEV's profile (`frontend-locdev`) against wallet-api-locdev behind front-api-locdev. The last-passkey cases follow `lastPasskeyWarning` and wallet-api's `lastPasskeyConfirmation`, which
   decides only whether a block of the last passkey without `confirmLast` is refused (409 `LastCredential`); wallet-api
   marks the last active passkey in every position, so the warning follows the app switch alone.
   The guide link opens a new tab whose address is the guide on docs.dfx.swiss; the harness has no route to the internet, so the browser context answers that address with a page of
