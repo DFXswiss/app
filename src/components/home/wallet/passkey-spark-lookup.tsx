@@ -95,8 +95,9 @@ interface SparkLookupProps {
   // signature): wallet-api compares the new amount with the one seen before (`amountChanged`).
   renew?: string;
   lookups: SparkLookups;
-  // A lookup that ended with an invoice: the payment goes on with it (`lookupId` of the Spark send).
-  onInvoice: (lookup: WalletLnurlLookup) => void;
+  // A lookup that ended with an invoice: the payment goes on with it (`lookupId` of the Spark send), with the sats that
+  // lookup asked for (the amount the visitor entered), shown while the payment is prepared.
+  onInvoice: (lookup: WalletLnurlLookup, requestedSats?: number) => void;
   onBack: () => void;
 }
 
@@ -112,8 +113,14 @@ export default function PasskeySparkLookup({
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
   const [view, setView] = useState<View>({ step: 'looking' });
   const [amount, setAmount] = useState('');
-  // The sats the newest lookup asks for (the amount the visitor entered), shown while it is looked up.
+  // The sats the newest lookup asks for (the amount the visitor entered), shown while it is looked up; none for a lookup
+  // without an amount and for a renewal, whose amount is not known before its answer.
   const [requested, setRequested] = useState<number>();
+  const requestedRef = useRef<number>();
+  const request = (sats: number | undefined): void => {
+    requestedRef.current = sats;
+    setRequested(sats);
+  };
   // Only the newest lookup changes the view; a view that is gone changes nothing.
   const generation = useRef(0);
 
@@ -125,7 +132,7 @@ export default function PasskeySparkLookup({
     }
     if (lookup.status === 'invoice') {
       setView({ step: 'found' });
-      onInvoice(lookup);
+      onInvoice(lookup, requestedRef.current);
     } else if (lookup.status === 'amountRequired') {
       setAmount('');
       setView({ step: 'amount', lookup });
@@ -150,14 +157,16 @@ export default function PasskeySparkLookup({
     }
   }
 
-  function lookUp(request: WalletLnurlCreateLookupRequest): void {
-    setRequested(request.amountSats);
-    void run(() => lookups.createLnurlLookup(request));
+  function lookUp(create: WalletLnurlCreateLookupRequest): void {
+    request(create.amountSats);
+    void run(() => lookups.createLnurlLookup(create));
   }
 
   function begin(): void {
-    if (renew !== undefined) void run(() => lookups.renewLnurlLookup(renew));
-    else lookUp({ input });
+    if (renew !== undefined) {
+      request(undefined);
+      void run(() => lookups.renewLnurlLookup(renew));
+    } else lookUp({ input });
   }
 
   useEffect(() => {

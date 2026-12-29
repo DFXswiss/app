@@ -5485,6 +5485,21 @@ test.describe('Passkey scan to pay states', () => {
     await shot(page, 'passkey-scan-paying.png');
   });
 
+  test('says after about ten seconds of paying that it takes longer, without saying that nothing was sent', async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date('2026-12-01T10:05:55.000Z') });
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats' } }, SCAN_PAY_LINK, {
+      lnurl: { create: confirmLookup },
+    });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    const paying = page.getByTestId('passkey-spark-merchant-paying');
+    await expect(paying).toContainText('Paying Café Paradeplatz');
+    await page.clock.runFor(10_000);
+    await expect(paying.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+    await shot(page, 'passkey-scan-paying-long.png');
+  });
+
   test('offers only a new invoice once the invoice of the confirmation has run out', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-01T10:10:30.000Z'));
     const view = await openLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats' } }, SCAN_PAY_LINK, {
@@ -5523,6 +5538,8 @@ test.describe('Passkey scan to pay states', () => {
     await expect(page.getByTestId('passkey-spark-send-failed')).toContainText(
       "The wallet could not check the invoice with the receiver's server itself.",
     );
+    // The checked receiver and the confirmed figures stay, with the notice where the progress was.
+    await expect(page.getByTestId('passkey-spark-merchant-ended')).toContainText('Café Paradeplatz - CHF 15.00');
     await shot(page, 'passkey-scan-unreachable.png');
   });
 

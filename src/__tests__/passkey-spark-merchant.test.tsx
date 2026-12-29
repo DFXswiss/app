@@ -344,8 +344,8 @@ describe('SparkMerchantPending', () => {
   });
 });
 
-// The progress and the button keep their place from the lookup to the end: after the rows the same two lines, the
-// countdown (or its empty place) and the sentence about the checked invoice.
+// From the lookup to the end the same two lines follow the rows: the countdown (or its empty place) and the sentence
+// about the checked invoice. Rows and details that only the checked invoice names may still move what comes after.
 describe('the place of the progress and the button of a scan to pay', () => {
   // The two elements after the rows: their tag and text classes, and whether they are shown to screen readers.
   function linesAfterRows(): string[] {

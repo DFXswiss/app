@@ -107,7 +107,7 @@ function CountdownPlace({ t }: { t: Translate }): JSX.Element {
 // up, while the device fetches the invoice itself and while the payment of that invoice is prepared. The receiver and
 // the figures are not known yet, except `amountSat`: the sats the current lookup or device fetch requests (an entered
 // amount, or the one amount of a pay request with a single amount) and, while preparing, the amount of the invoice the
-// device checked itself; the progress stands where the confirm button will be, below the place of the countdown and of the sentence about
+// device checked itself or the sats the lookup of the paid invoice asked for; the progress stands where the confirm button will be, below the place of the countdown and of the sentence about
 // the checked invoice, which the confirmation shows there.
 export function SparkMerchantPending({
   progress,
@@ -234,7 +234,8 @@ export function PasskeySparkMerchantConfirm({
 // The confirmed scan to pay on its way and paid, on the screen of its confirmation: the bound description the user
 // confirmed, the figures and the server. On its way the figures are those of the confirmed prepared send (the device
 // signs exactly them) and the progress stands where the confirm button was, by default "Paying <receiver>…"; paid, the
-// figures are those wallet-api stored with the send, and the place of the button says to whom it was paid.
+// figures are those wallet-api stored with the send, and the place of the button says to whom it was paid. Ended
+// without a payment (`end`), the confirmed figures stay and the place of the button holds the notice of the end.
 export function SparkMerchantStatus({
   shown,
   paid,
@@ -243,19 +244,26 @@ export function SparkMerchantStatus({
   totalSat,
   details,
   progress,
+  end,
 }: {
   shown: SparkWalletLnurlShown;
   paid: boolean;
   // What the confirm step said of the payment besides its figures (the leaf swap, the binding fee), kept in place.
   details?: ReactNode;
   progress?: Omit<SparkProgressProps, 'nothingSent'>;
+  end?: ReactNode;
 } & SparkMerchantFigures): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t: Translate = (key, values) => translate('screens/home', key, values);
   const pending = !paid;
   const rows = merchantRows(t, locale, shown, { amountSat, feeSat, totalSat }, pending);
+  const testId = paid
+    ? 'passkey-spark-merchant-paid'
+    : end !== undefined
+      ? 'passkey-spark-merchant-ended'
+      : 'passkey-spark-merchant-paying';
   return (
-    <div className="grid gap-3" data-testid={paid ? 'passkey-spark-merchant-paid' : 'passkey-spark-merchant-paying'}>
+    <div className="grid gap-3" data-testid={testId}>
       <div className="grid gap-1 pt-2 text-center">
         <SparkPaymentTitle text={shown.description} />
         <SparkPaymentHeadline text={merchantHeadline(t, totalSat, pending)} />
@@ -268,6 +276,8 @@ export function SparkMerchantStatus({
         <p className="flex min-h-[52px] items-center justify-center text-center text-base font-semibold text-dfxBlue-800">
           <span role="status">{t(SPARK_MERCHANT_PAID, { merchant: shown.description })}</span>
         </p>
+      ) : end !== undefined ? (
+        end
       ) : (
         // After the yes: the progress never says that nothing was sent.
         <SparkProgress

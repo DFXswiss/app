@@ -169,7 +169,7 @@ describe('PasskeySparkLookup', () => {
     expect(onInvoice).not.toHaveBeenCalled();
     await act(async () => answer(invoiceLookup));
     expect(onInvoice).toHaveBeenCalledTimes(1);
-    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup);
+    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup, undefined);
     expect(lookups.getLnurlLookup).not.toHaveBeenCalled();
     // While the send starts, the progress stays.
     expect(screen.getByRole('status')).toHaveTextContent(SPARK_LOOKUP_LOOKING);
@@ -220,7 +220,7 @@ describe('PasskeySparkLookup', () => {
     expect(lookups.getLnurlLookup).toHaveBeenCalledTimes(2);
     expect(lookups.getLnurlLookup).toHaveBeenCalledWith('lookup-1', SPARK_LOOKUP_WAIT_SECONDS);
     expect(SPARK_LOOKUP_WAIT_SECONDS).toBe(20);
-    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup);
+    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup, undefined);
   });
 
   it('says that the server takes long after its rounds, and waits again on request', async () => {
@@ -242,7 +242,7 @@ describe('PasskeySparkLookup', () => {
     expect(lookups.getLnurlLookup).toHaveBeenCalledTimes(1);
     expect(lookups.getLnurlLookup).toHaveBeenCalledWith('lookup-1', SPARK_LOOKUP_WAIT_SECONDS);
     expect(lookups.createLnurlLookup).toHaveBeenCalledTimes(1);
-    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup);
+    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup, undefined);
   });
 
   it('asks the amount only for a pay request that leaves it open, and looks it up with that amount', async () => {
@@ -265,7 +265,8 @@ describe('PasskeySparkLookup', () => {
     await settle();
     expect(lookups.createLnurlLookup).toHaveBeenCalledTimes(2);
     expect(lookups.createLnurlLookup).toHaveBeenLastCalledWith({ input: SCANNED, amountSats: 1000 });
-    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup);
+    // The invoice goes on with the sats the lookup asked for, shown while its payment is prepared.
+    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup, 1000);
   });
 
   it('shows the entered sats while the lookup of that amount is under way, and only the figures not known as bars', async () => {
@@ -346,7 +347,7 @@ describe('PasskeySparkLookup', () => {
     expect(lookups.createLnurlLookup).toHaveBeenCalledTimes(1);
     expect(lookups.createLnurlLookup).toHaveBeenCalledWith({ input: SCANNED });
     expect(lookups.renewLnurlLookup).toHaveBeenCalledTimes(1);
-    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup);
+    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup, undefined);
   });
 
   it('asks for another amount after one the pay request does not accept', async () => {
@@ -384,6 +385,32 @@ describe('PasskeySparkLookup', () => {
     expect(onInvoice).toHaveBeenCalledTimes(2);
   });
 
+  it('shows no entered sats while a renewal is tried again after the lookup of another amount failed', async () => {
+    const changed = lookup({ status: 'failed', errorCode: 'amountChanged', offer: OFFER });
+    const open = lookup({ status: 'amountRequired', offer: OFFER });
+    const unreachable = lookup({ status: 'failed', errorCode: 'unreachable' });
+    const lookups = api({
+      renewLnurlLookup: jest
+        .fn()
+        .mockResolvedValueOnce(changed)
+        .mockImplementation(() => new Promise<WalletLnurlLookup>(() => undefined)),
+      createLnurlLookup: jest.fn().mockResolvedValueOnce(open).mockResolvedValueOnce(unreachable),
+    });
+    show(lookups, 'lookup-0');
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: SPARK_LOOKUP_NEW_AMOUNT }));
+    await settle();
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // Try again renews the original lookup, whose amount is not known before its answer.
+    expect(lookups.renewLnurlLookup).toHaveBeenCalledTimes(2);
+    const looking = screen.getByTestId('passkey-spark-lookup-looking');
+    expect(looking.querySelectorAll('dd [data-testid="passkey-spark-unknown"]')).toHaveLength(3);
+    expect(looking).not.toHaveTextContent('1000 sats');
+  });
+
   it("shows wallet-api's sentence when the lookup is refused, and tries again on request", async () => {
     const refusal = Object.assign(new Error('LnurlLookupTooMany'), {
       code: 'LnurlLookupTooMany',
@@ -399,7 +426,7 @@ describe('PasskeySparkLookup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await settle();
     expect(lookups.createLnurlLookup).toHaveBeenCalledTimes(2);
-    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup);
+    expect(onInvoice).toHaveBeenCalledWith(invoiceLookup, undefined);
   });
 
   it('leaves with Back', async () => {

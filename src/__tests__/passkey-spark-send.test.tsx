@@ -1864,6 +1864,61 @@ describe('PasskeySparkSend: scan to pay', () => {
     expect(row('Total')).toHaveTextContent('21012 sats');
   });
 
+  it('keeps the place of the passkey sentence after the yes, said by the progress alone', async () => {
+    const sending = { ...lookupConfirming(), passkeyRequired: true } as Sending;
+    const request = (sending as { request: object }).request;
+    const view = await show(withLookups(spark(sending)), payLink);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(view, withLookups(spark({ stage: 'verifying', request, clientRequestId: ID } as Sending)), payLink);
+    const place = screen.getByTestId('passkey-spark-send-hint-place');
+    expect(place).toHaveTextContent(PASSKEY_REQUIRED_HINT);
+    expect(place).toHaveAttribute('aria-hidden', 'true');
+    expect(place).toHaveClass('invisible');
+    expect(screen.getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-verifying'));
+  });
+
+  it('keeps the checked receiver and the confirmed figures when a confirmed send of a lookup fails', async () => {
+    const sending = lookupConfirming();
+    const request = (sending as { request: object }).request;
+    const view = await show(withLookups(spark(sending)), payLink);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(
+      view,
+      withLookups(
+        spark({
+          stage: 'failed',
+          request,
+          clientRequestId: ID,
+          code: 'spark-lnurl-unreachable',
+        } as unknown as Sending),
+      ),
+      payLink,
+    );
+    expect(screen.getByTestId('passkey-spark-send-failed')).toHaveAttribute('data-code', 'spark-lnurl-unreachable');
+    const ended = screen.getByTestId('passkey-spark-merchant-ended');
+    expect(within(ended).getByTestId('passkey-spark-merchant')).toHaveTextContent('Shop AG - CHF 10.00');
+    expect(row('Amount (sats)')).toHaveTextContent('21000 sats');
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    // The notice stands where the progress was; the actions of the failure stay.
+    expect(within(ended).getByRole('alert')).toHaveTextContent(SPARK_SEND_FAILED);
+    expect(screen.queryByTestId('passkey-spark-progress')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+  });
+
+  it('keeps the sats the lookup asked for while the payment of its invoice is prepared, for that lookup only', async () => {
+    const view = await show(withLookups(spark()), payLink);
+    const { onInvoice } = mockLookupView.mock.calls[mockLookupView.mock.calls.length - 1][0];
+    act(() => onInvoice({ id: 'lookup-1', status: 'invoice' }, 1000));
+    // The send request names the lookup alone: the sats are only shown.
+    expect(actions.send).toHaveBeenCalledWith({ lookupId: 'lookup-1', scanned: 'scanned text' });
+    const preparing = (lookupId: string) =>
+      withLookups(spark({ stage: 'preparing', request: { lookupId, scanned: 'scanned text' } } as Sending));
+    rerender(view, preparing('lookup-1'), payLink);
+    expect(row('Amount (sats)')).toHaveTextContent('1000 sats');
+    rerender(view, preparing('lookup-2'), payLink);
+    expect(row('Amount (sats)').querySelector('dd')?.textContent).not.toMatch(/\d/);
+  });
+
   it.each(['SparkInvoiceExpired', 'spark-lnurl-mismatch'])(
     'gets a new invoice of the same target after a send of a lookup ended with %s',
     async (code) => {
@@ -2468,6 +2523,32 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the currency of the leaf swap value the user saw when the display currency changes after the yes', async () => {
+    const load = jest.fn().mockResolvedValue({ value: '4.00', testValue: false });
+    const sending = confirming({ swapSats: 5000 });
+    const request = (sending as { request: object }).request;
+    const view = await show(spark(sending), invoice, { currency: 'CHF', load });
+    later(FIAT_VALUE_DEBOUNCE_MS);
+    await act(async () => undefined);
+    const atClick = screen.getByTestId('passkey-spark-send-swap-fiat').textContent;
+    expect(atClick).toContain('CHF');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    mockUsePasskeySpark.mockReturnValue(
+      holding(spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice),
+    );
+    view.rerender(
+      <PasskeySparkSend
+        destination={invoice}
+        currency="EUR"
+        fiat={{ currency: 'EUR', load }}
+        networks={networks}
+        onBack={onBack}
+        onDone={onDone}
+      />,
+    );
+    expect(screen.getByTestId('passkey-spark-send-swap-fiat').textContent).toBe(atClick);
+  });
+
   it('shows no value of the leaf swap after the yes when the confirm step showed none at the click', async () => {
     let answer!: (value: { value: string; testValue: boolean }) => void;
     const load = jest.fn(() => new Promise((resolve) => (answer = resolve)));
@@ -2548,6 +2629,8 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
       expect(row('Network fee')).toHaveTextContent('12 sats');
       expect(row('Total')).toHaveTextContent('21012 sats');
       expect(screen.getByTestId('passkey-spark-send-fee-binding')).toBeInTheDocument();
+      // The confirm step said nothing about the passkey above its button, so no place of such a sentence is kept.
+      expect(screen.queryByTestId('passkey-spark-send-hint-place')).not.toBeInTheDocument();
       expect(screen.getByRole('status')).toBe(screen.getByTestId(testId));
       expect(screen.getByTestId(testId).textContent).toBe(text);
       expect(screen.queryByRole('button')).not.toBeInTheDocument();

@@ -1118,12 +1118,13 @@ Zahlungsanforderung abfragt (**Looking up the payment request…**) und die Zahl
 Gesamtbetrag, **Amount (sats)**, **Network fee** und **Total** als graue Balken und **To** mit dem Link oder der
 Lightning-Adresse, wie das Gerät sie las; wird die Zahlung einer Rechnung vorbereitet, die das Gerät selbst geholt und
 geprüft hat, steht unter **Amount (sats)** schon deren Betrag; nach der Eingabe eines Betrags steht dort während der
-Abfrage der eingegebene Betrag, und holt das Gerät die Rechnung einer Zahlungsanforderung mit genau einem Betrag, steht
+Abfrage und der Vorbereitung der eingegebene Betrag, und holt das Gerät die Rechnung einer Zahlungsanforderung mit genau einem Betrag, steht
 dort dieser Betrag schon vor der Prüfung der Rechnung. Zwischen den Zeilen und dem Fortschritt bleibt der Platz von **Valid for …** und des
 Satzes zur geprüften Rechnung frei; Zeilen, die erst die geprüfte Rechnung nennt (Fiat-Betrag des Rechnungstexts,
 Server), und die Sätze unter der Bestätigung können den Fortschritt noch verschieben. Nach der Bestätigung stehen die geprüfte Beschreibung, die bestätigten Werte,
 der Fiat-Betrag des Rechnungstexts und der Server an ihrem Platz, mit **Paying …** an der Stelle der Schaltfläche und
-am Ende **Paid to …**. Wartet die Ansicht eines neuen Codes darauf, dass eine frühere Zahlung geschlossen wird (**The
+am Ende **Paid to …**; endet sie ohne Zahlung, bleiben Beschreibung und Werte stehen, mit dem Hinweis an der Stelle
+des Fortschritts. Wartet die Ansicht eines neuen Codes darauf, dass eine frühere Zahlung geschlossen wird (**The
 earlier payment is being closed.**) oder endet (**The earlier payment is on its way.**), steht das als Karte mit
 Fortschritt und dem Satz, wie es weitergeht (**Then you can go on with this payment.** bzw. **Its result is shown here
 first. Then you can go on with this payment.**).

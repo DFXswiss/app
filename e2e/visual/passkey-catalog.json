@@ -3417,10 +3417,16 @@
       "description": "Scan to pay: the paid state with the receiver, the sats, the fee and the fiat amount of the bound invoice text"
     },
     {
+      "id": "scan-paying-long",
+      "source": "src/components/home/wallet/passkey-spark-merchant.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-paying-long",
+      "description": "Scan to pay: the confirmed payment after about ten seconds: the checked description and the confirmed figures in place, This is taking longer than usual. without a sentence that nothing was sent"
+    },
+    {
       "id": "scan-unreachable",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-unreachable",
-      "description": "Scan to pay: the device could not ask the server of the payment request itself (owner decision D1), nothing signed"
+      "description": "Scan to pay: the device could not ask the server of the payment request itself (owner decision D1), nothing signed; the checked description and the confirmed figures stay, with the notice where the progress was"
     },
     {
       "id": "scan-address-fetching",

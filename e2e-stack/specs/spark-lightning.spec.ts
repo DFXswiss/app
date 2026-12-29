@@ -656,7 +656,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expectOwnLightningAddressQr(page);
   });
 
-  test('11. the steady payment screen: the facts known in each stage up to Payment sent, the progress in the place of the button', async () => {
+  test('11. the steady payment screen: the facts known in each stage up to Payment sent, the progress and no confirm button while it waits', async () => {
     test.setTimeout(600_000);
     await followDestinationCheck();
     const page = a.page;
