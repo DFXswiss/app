@@ -14,7 +14,8 @@
  * The sale is the one tile of the run's wallet that depends on more than wallet-api: the DFX sign-in of the wallet and
  * the code of the sale flow, which the app loads only on /wallet/sell. Where one of them fails, the page shows a failure
  * state instead of the form (SALE_FAILED below), and the test fails at once with that state and the failed answers,
- * failed loads and console errors of the page since Send, instead of waiting for a form that will not come. A failed
+ * failed loads and console errors of the page since Send, instead of waiting for a form that will not come; where the
+ * page shows neither within its wait, the failure names the same. A failed
  * test ends Playwright's worker and the run's wallet with it (the fixture skips every later test of the run's wallet),
  * so the file's name sorts after every other file of the run's wallet (`wallet-z-`): a failed sale takes no check of
  * the other tiles with it, as none of them depends on it.
@@ -138,11 +139,21 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
         await expect(choice.or(toBank).first()).toBeVisible({ timeout: 30_000 });
         if (await choice.isVisible()) await choice.getByRole('button', { name: /^Sell / }).click();
         else await toBank.click();
-        await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: SALE_OPEN_MS });
+        // A wait that runs out (the page stays on its spinner, for example a DFX sign-in that never ends) names what
+        // failed on the page as well, not only Playwright's timeout.
+        const orNamed = (step: string) => (error: unknown) => {
+          const first = String(error instanceof Error ? error.message : error).split('\n')[0];
+          throw new Error(`The sale did not open: ${step} (${first}). What failed on the page since Send: ${named()}.`);
+        };
+        await expect(page)
+          .toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: SALE_OPEN_MS })
+          .catch(orNamed('the page did not reach /wallet/sell'));
 
         // The form, or a state that says it will not come: the test ends as soon as either shows.
         const failed = SALE_FAILED.map((id) => page.getByTestId(id)).reduce((all, state) => all.or(state));
-        await expect(form.or(failed).first()).toBeVisible({ timeout: SALE_OPEN_MS });
+        await expect(form.or(failed).first())
+          .toBeVisible({ timeout: SALE_OPEN_MS })
+          .catch(orNamed('/wallet/sell showed neither its form nor a failure state'));
         if (!(await form.isVisible())) {
           const shown: string[] = [];
           for (const id of SALE_FAILED) if (await page.getByTestId(id).isVisible()) shown.push(id);
