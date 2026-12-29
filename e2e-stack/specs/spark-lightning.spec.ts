@@ -53,7 +53,8 @@
  *    build's own domain `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
  *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off;
- * 11. an invoice with an amount is prepared by itself, beside the destination check; left while it is prepared, its send is closed unsigned; left at
+ * 11. an invoice with an amount is prepared by itself, beside the destination check; left while it is prepared, its send is closed unsigned;
+ *    so is one that failed and was started again with Try again; left at
  *    the offer and scanned again while that close is still on its way, the same invoice is paid; skipped while the app's
  *    pinned wallet package cannot cancel (`CANCEL_SEND` below);
  * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
@@ -172,6 +173,7 @@ const SIGNATURE = /^\/v1\/wallet\/spark\/send\/[^/]+\/signature$/;
 const CONFIRM = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm$/;
 const CONFIRM_BEGIN = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm\/begin$/;
 const DESTINATION = /^\/v1\/wallet\/destination$/;
+const CREATE = /^\/v1\/wallet\/spark\/send$/;
 const SEND = /^\/v1\/wallet\/spark\/send\/[^/]+$/;
 const REFUSAL = /^\/v1\/wallet\/spark\/send\/[^/]+\/refusal$/;
 
@@ -1077,6 +1079,33 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       })
       .toEqual(['refused']);
 
+    // The next payment fails: none of its requests to create it arrives. Try again starts it anew, and the view is left
+    // while the device's reads of that send are held: it is closed unsigned as well.
+    const isCreate = (url: URL): boolean => url.hostname === HOSTED[SPARK_ENV].apiHost && CREATE.test(url.pathname);
+    const lose = (route: Route): Promise<void> =>
+      route.request().method() === 'POST' ? route.abort('connectionfailed') : route.fallback();
+    await page.route(isCreate, lose);
+    await showOnCamera(invoice);
+    await scan(page);
+    const failed = page.getByTestId('passkey-spark-send-failed');
+    await expect(failed).toBeVisible({ timeout: 90_000 });
+    await page.unroute(isCreate, lose);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(1);
+    const replacement = await holdRequests(page, 'GET', SEND);
+    await failed.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).length, { timeout: 60_000 })
+      .toBe(2);
+    await expect.poll(replacement.held, { timeout: 60_000 }).toBeGreaterThan(0);
+    await expect(offer).toHaveCount(0);
+    await backToDesk(page);
+    await replacement.release();
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
+        timeout: 60_000,
+      })
+      .toEqual(['refused', 'refused']);
+
     // Left at the offer by its Back, with the same code still in front of the camera and the close of the send held on
     // its way: the new scan is prepared by itself at once, and is paid by a send of its own once the close arrived.
     await showOnCamera(invoice);
@@ -1087,6 +1116,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expect(payment).toBeVisible({ timeout: 90_000 });
     await expect.poll(close.held, { timeout: 60_000 }).toBe(1);
     expect((await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status)).toEqual([
+      'refused',
       'refused',
       'prepared',
     ]);
@@ -1100,9 +1130,10 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
         timeout: 60_000,
       })
-      .toEqual(['refused', 'refused', 'published']);
-    const left = (await sparkSendsSince(a.accountId, sendsBefore)).slice(0, 2);
+      .toEqual(['refused', 'refused', 'refused', 'published']);
+    const left = (await sparkSendsSince(a.accountId, sendsBefore)).slice(0, 3);
     expect(left.map((send) => [send.signed_at, send.published_at])).toEqual([
+      [null, null],
       [null, null],
       [null, null],
     ]);
