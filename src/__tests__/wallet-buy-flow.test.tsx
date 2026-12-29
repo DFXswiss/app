@@ -102,7 +102,6 @@ jest.mock('../components/home/wallet-buy/wallet-buy-quote.hook', () => ({
 
 import WalletBuyFlow, {
   COPIED_MS,
-  recipientAddress,
   recipientLines,
   TradeSignInFrame,
   WALLET_KYC_TEXTS,
@@ -2443,40 +2442,58 @@ describe('WalletBuyFlow in the glass design', () => {
     expect(primary()).toBeDisabled();
   });
 
-  it('shows the recipient as one row that copies the name, and none of it while the details change', async () => {
+  it('gives every detail of the recipient its own copy button, and none of them while the details change', async () => {
     const value = quote({
       state: { kind: 'quote', buy: buy({ isPersonalIban: true, bank: 'Bank Frick' }), final: true, key: 'k' },
       providerSwitchTarget: 'Yapeal',
     });
     show(value);
     fireEvent.click(primary());
-    expect(screen.getByTestId('wallet-buy-recipient-list').children).toHaveLength(1);
-    const row = screen.getByTestId('wallet-buy-recipient');
-    expect(row).toHaveTextContent('RecipientDFX AGBahnhofstrasse 7, 6300 Zug, Switzerland');
-    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent(
-      'Transfer the amount with these details through your bank. The remittance info is important!',
+    const list = screen.getByTestId('wallet-buy-recipient-list');
+    expect(screen.getByRole('heading', { name: 'Payment' })).toHaveAttribute('id', 'wallet-buy-payment-title');
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('aria-labelledby', 'wallet-buy-payment-title');
+    expect(screen.getByRole('heading', { name: 'Recipient' })).toHaveAttribute('id', 'wallet-buy-recipient-title');
+    expect(list).toHaveAttribute('aria-labelledby', 'wallet-buy-recipient-title');
+    const lines = [
+      ['Name', 'DFX AG'],
+      ['Street', 'Bahnhofstrasse 7'],
+      ['Postal code', '6300'],
+      ['City', 'Zug'],
+      ['Country', 'Switzerland'],
+    ];
+    expect([...list.querySelectorAll('.wtk-list-text')].map((row) => row.textContent)).toEqual(
+      lines.map((line) => line.join('')),
     );
-    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Recipient: Copy' })));
-    expect(mockWriteClipboard).toHaveBeenLastCalledWith('DFX AG');
-    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
-    for (const gone of ['DFX AG', 'Bahnhofstrasse', '6300', 'Zug', 'Switzerland']) {
-      expect(row).not.toHaveTextContent(gone);
+    for (const [label, text] of lines) {
+      await act(async () => void fireEvent.click(within(list).getByRole('button', { name: `${label}: Copy` })));
+      expect(mockWriteClipboard).toHaveBeenLastCalledWith(text);
     }
-    expect(row.querySelectorAll('.wtk-placeholder')).toHaveLength(1);
-    // The address is drawn as bars that break as it does; nobody reads its letters.
-    const line = row.querySelector('.wtk-placeholder-line');
-    expect(line).toBeInTheDocument();
-    expect(line?.closest('[aria-hidden="true"]')).toBeInTheDocument();
-    expect(within(row).getByRole('button')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect([...list.querySelectorAll('dt')].map((label) => label.textContent)).toEqual(lines.map(([label]) => label));
+    for (const [, gone] of lines) expect(list).not.toHaveTextContent(gone);
+    expect(list.querySelectorAll('.wtk-placeholder')).toHaveLength(5);
+    for (const button of within(list).getAllByRole('button')) expect(button).toBeDisabled();
   });
 
-  it('leaves out what the address does not have, and ends with Done', async () => {
-    const bare = { street: undefined, number: ' ', zip: '6300', city: 'Zug', country: undefined };
-    expect(recipientAddress(bare as never)).toBe('6300 Zug');
-    const none = { street: '', number: '', zip: '', city: '', country: '' };
-    const { onDone } = show(quote({ state: { kind: 'quote', buy: buy(none), final: true, key: 'k' } }));
+  it('says what to do before the details, and beside the QR code in the QR view', () => {
+    show(quote());
     fireEvent.click(primary());
-    expect(screen.getByTestId('wallet-buy-recipient')).toHaveTextContent(/^RecipientDFX AG$/);
+    const notice = () => screen.getByTestId('wallet-buy-instruction');
+    expect(notice()).toHaveTextContent(
+      'Transfer the amount with these details through your bank. The remittance info is important!',
+    );
+    const details = screen.getByTestId('wallet-buy-details');
+    expect(notice().compareDocumentPosition(details)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(notice().closest('.wtk-col')).not.toBe(screen.getByTestId('wallet-buy-qr').closest('.wtk-col'));
+  });
+
+  it('leaves out what the recipient does not have, and ends with Done', async () => {
+    const some = { street: undefined, number: ' ', zip: '6300', city: '', country: undefined };
+    const { onDone } = show(quote({ state: { kind: 'quote', buy: buy(some), final: true, key: 'k' } }));
+    fireEvent.click(primary());
+    const list = screen.getByTestId('wallet-buy-recipient-list');
+    expect([...list.children].map((row) => row.textContent)).toEqual(['NameDFX AG', 'Postal code6300']);
     await transferred();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onDone).toHaveBeenCalledTimes(1);

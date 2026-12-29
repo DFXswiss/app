@@ -42,6 +42,8 @@ it('keeps the glass labels separate from Expert mode', () => {
 });
 
 const addedHomeKeys = [
+  // The recipient of a transfer in the glass design.
+  'Postal code',
   // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
   'Not copied',
   'EVM',

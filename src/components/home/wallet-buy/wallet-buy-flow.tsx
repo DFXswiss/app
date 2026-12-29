@@ -375,8 +375,6 @@ export function bankDetailsComplete(buy: Buy): boolean {
 const DETAIL_GONE = '…';
 // The shape of the IBANs the DFX banks give out (CH and LI, 21 characters), for the placeholder of the next one.
 const IBAN_SHAPE = '0000 0000 0000 0000 0000 0';
-// The shape of the address of the DFX banks' accounts, as wide as a real one, so it breaks on the same narrow phones.
-const ADDRESS_SHAPE = 'aaaaaaaaaaaatr 0, 0000 aaa, aaaaaaaaatr';
 
 // The held quote while the customer's provider switch asks for another one: which details it had, so the transfer keeps
 // its rows and their labels, but none of the details themselves. The transfer is rendered from this copy, so an old
@@ -402,29 +400,29 @@ export function withoutBankDetails(buy: Buy): Buy {
 }
 
 // The recipient of a transfer in the lines a bank's form asks for, each with its own value: name, street and number,
-// postal code, city, country. A line without a value is left out.
+// postal code, city, country. A line without a value is left out. The glass design has "Recipient" as the heading of the
+// lines, so they start with the name and the street.
 export function recipientLines(
   buy: Pick<Buy, 'name' | 'street' | 'number' | 'zip' | 'city' | 'country'>,
   translate: (key: string, text: string) => string,
+  glass = false,
 ): { key: string; label: string; value: string }[] {
   const lines = [
-    { key: 'recipient', label: translate('screens/payment', 'Recipient'), value: buy.name },
-    { key: 'address', label: translate('screens/buy', 'Address'), value: `${buy.street ?? ''} ${buy.number ?? ''}` },
-    { key: 'zip', label: translate('screens/buy', 'Postal code'), value: buy.zip },
+    {
+      key: 'recipient',
+      label: glass ? translate('screens/home', 'Name') : translate('screens/payment', 'Recipient'),
+      value: buy.name,
+    },
+    {
+      key: 'address',
+      label: glass ? translate('screens/kyc', 'Street') : translate('screens/buy', 'Address'),
+      value: `${buy.street ?? ''} ${buy.number ?? ''}`,
+    },
+    { key: 'zip', label: translate(glass ? 'screens/home' : 'screens/buy', 'Postal code'), value: buy.zip },
     { key: 'city', label: translate('screens/kyc', 'City'), value: buy.city },
     { key: 'country', label: translate('screens/payment', 'Country'), value: buy.country },
   ];
   return lines.map((line) => ({ ...line, value: (line.value ?? '').trim() })).filter((line) => line.value !== '');
-}
-
-// The recipient's address on one line: "street number, postal code city, country"; a part without a value is left out.
-export function recipientAddress(buy: Pick<Buy, 'street' | 'number' | 'zip' | 'city' | 'country'>): string {
-  const words = (...parts: (string | undefined)[]) =>
-    parts
-      .map((part) => part?.trim())
-      .filter(Boolean)
-      .join(' ');
-  return [words(buy.street, buy.number), words(buy.zip, buy.city), words(buy.country)].filter(Boolean).join(', ');
 }
 
 function Unavailable(): JSX.Element {
@@ -1000,6 +998,7 @@ function BuyTransfer({
     // None while they change.
     <dl
       className="wtk-list"
+      aria-labelledby={glass ? 'wallet-buy-payment-title' : undefined}
       data-testid="wallet-buy-details"
       data-quote-id={updating ? undefined : buy.id}
       aria-busy={updating || undefined}
@@ -1044,34 +1043,26 @@ function BuyTransfer({
 
   // The recipient in five lines, each copied on its own as the bank's form asks for it; a line without a value is left
   // out. It is a list of its own: under the details on a phone held upright, on the right above the notice held across.
-  // The glass design shows it as one row, the name with the address below, and copies the name.
-  const recipient = recipientLines(buy, translate);
-  const address = recipientAddress(buy);
-  const name = (buy.name as string).trim();
-  const recipientRow = () =>
-    row(
-      'recipient',
-      p('Recipient'),
-      <>
-        {name}
-        {address ? <span className="wtk-list-sub">{address}</span> : null}
-      </>,
-      name,
-      {
-        waiting: (
-          <>
-            <Placeholder width="8ch" />
-            <span className="wtk-list-sub wtk-placeholder-text" aria-hidden="true">
-              <span className="wtk-placeholder-line">{ADDRESS_SHAPE}</span>
-            </span>
-          </>
-        ),
-      },
-    );
+  // The glass design heads both lists.
+  const recipient = recipientLines(buy, translate, glass);
+  const heading = (id: string, text: string) =>
+    glass ? (
+      <h2 className="wtk-group-title wtk-dense-hidden" id={id}>
+        {text}
+      </h2>
+    ) : null;
   const recipientList = (
-    <dl className="wtk-list wtk-recipient" data-testid="wallet-buy-recipient-list" aria-busy={updating || undefined}>
-      {glass ? recipientRow() : recipient.map((line) => row(line.key, line.label, line.value, line.value))}
-    </dl>
+    <>
+      {heading('wallet-buy-recipient-title', p('Recipient'))}
+      <dl
+        className="wtk-list wtk-recipient"
+        aria-labelledby={glass ? 'wallet-buy-recipient-title' : undefined}
+        data-testid="wallet-buy-recipient-list"
+        aria-busy={updating || undefined}
+      >
+        {recipient.map((line) => row(line.key, line.label, line.value, line.value))}
+      </dl>
+    </>
   );
   const qrShown = tab === 'qr' && Boolean(qrValue);
   // The amount on top. With the details it repeats their first line and gives way on the densest steps; in the QR view
@@ -1124,6 +1115,53 @@ function BuyTransfer({
     });
   }
 
+  // What to do with the details, or what became of the offer. The glass design says it before the details, in the QR view
+  // beside the code.
+  const notice = dead ? (
+    <TradeNotice tone="danger" testId="wallet-buy-dead">
+      <span>{t(deadSentence(buy))}</span>
+    </TradeNotice>
+  ) : unknown ? (
+    <TradeNotice tone="danger" title={t('Result unknown')} testId="wallet-buy-unknown">
+      <span>
+        {t(
+          'DFX gave no clear answer, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.',
+        )}
+      </span>
+    </TradeNotice>
+  ) : (
+    <TradeNotice testId="wallet-buy-instruction">
+      {buy.remittanceInfo ? (
+        glass ? (
+          <span>
+            {t('Transfer the amount with these details through your bank.')}{' '}
+            <strong>{t('The remittance info is important!')}</strong>
+          </span>
+        ) : (
+          <strong>{t('The remittance info is important.')}</strong>
+        )
+      ) : (
+        <span>
+          {t(
+            'Please transfer the purchase amount using this information via your banking application. This IBAN is unique to this asset, no remittance info is required.',
+          )}
+        </span>
+      )}
+      {hints.map((hint) => (
+        <span
+          key={hint.key}
+          // The note of the fallback is set tighter held across (wallet-trade-kit.css), so step 2 fits 667×375.
+          className={
+            hint.key === 'personal-iban-fallback' ? 'wtk-notice-hint wtk-notice-hint-fallback' : 'wtk-notice-hint'
+          }
+          data-testid={`wallet-buy-${hint.key}`}
+        >
+          {hint.text}
+        </span>
+      ))}
+    </TradeNotice>
+  );
+
   return (
     <FitScreen
       testId="wallet-buy-transfer"
@@ -1161,59 +1199,18 @@ function BuyTransfer({
               </div>
             </div>
           ) : (
-            list
+            <>
+              {glass ? notice : null}
+              {heading('wallet-buy-payment-title', translate('screens/home', 'Payment'))}
+              {list}
+            </>
           )}
         </>
       }
       side={
         <>
           {qrShown ? <div className="wtk-summary-side">{summary}</div> : recipientList}
-          {dead ? (
-            <TradeNotice tone="danger" testId="wallet-buy-dead">
-              <span>{t(deadSentence(buy))}</span>
-            </TradeNotice>
-          ) : unknown ? (
-            <TradeNotice tone="danger" title={t('Result unknown')} testId="wallet-buy-unknown">
-              <span>
-                {t(
-                  'DFX gave no clear answer, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.',
-                )}
-              </span>
-            </TradeNotice>
-          ) : (
-            <TradeNotice testId="wallet-buy-instruction">
-              {buy.remittanceInfo ? (
-                glass ? (
-                  <span>
-                    {t('Transfer the amount with these details through your bank.')}{' '}
-                    <strong>{t('The remittance info is important!')}</strong>
-                  </span>
-                ) : (
-                  <strong>{t('The remittance info is important.')}</strong>
-                )
-              ) : (
-                <span>
-                  {t(
-                    'Please transfer the purchase amount using this information via your banking application. This IBAN is unique to this asset, no remittance info is required.',
-                  )}
-                </span>
-              )}
-              {hints.map((hint) => (
-                <span
-                  key={hint.key}
-                  // The note of the fallback is set tighter held across (wallet-trade-kit.css), so step 2 fits 667×375.
-                  className={
-                    hint.key === 'personal-iban-fallback'
-                      ? 'wtk-notice-hint wtk-notice-hint-fallback'
-                      : 'wtk-notice-hint'
-                  }
-                  data-testid={`wallet-buy-${hint.key}`}
-                >
-                  {hint.text}
-                </span>
-              ))}
-            </TradeNotice>
-          )}
+          {glass && !qrShown ? null : notice}
           {/* The error of a confirmation shows only with the quote it came for, and never next to a quote the API called
               no longer valid: that definite result replaces an earlier failure (a late 400 of an attempt after a
               paused "Check again"). */}

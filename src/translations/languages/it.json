@@ -2064,7 +2064,8 @@
     "Too many changes. Please try again in a minute.": "Troppe modifiche. Riprova tra un minuto.",
     "Recommendations": "Raccomandazioni",
     "Referral link and invitations": "Link di referenza e inviti",
-    "Check the sale": "Verifica la vendita"
+    "Check the sale": "Verifica la vendita",
+    "Postal code": "Codice postale"
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'acquisto in questo wallet non è ancora disponibile.",
