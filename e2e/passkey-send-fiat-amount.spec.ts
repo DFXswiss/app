@@ -57,7 +57,7 @@ test.describe('Passkey wallet: send amount in the display currency', () => {
     await field.fill('120.01');
     const note = amount.locator('#passkey-send-amount-note');
     await expect(note).toHaveText("You don't have that much available");
-    await amount.getByRole('button', { name: TO_REVIEW }).click();
+    await expect(amount.getByRole('button', { name: TO_REVIEW })).toBeDisabled();
     await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
     expect(prepared).toHaveLength(0);
 

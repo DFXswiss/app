@@ -81,8 +81,8 @@ const MAINNET = { currency: 'CHF', expertMode: false, networkMode: 'mainnet' };
 const TESTNET = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
 
 // The Spark session of the handbook (window.__dfxHandbookSpark, passkey-spark.tsx): running, with a balance, as the
-// package's hook takes it; no device session runs. Spark's receive on the network page is then wallet-api's Lightning
-// receive with its invoice form.
+// package's hook takes it; no device session runs. Spark's receive on the network page is then the Spark
+// address of wallet-api's receive answer.
 async function installSparkSession(page: Page): Promise<void> {
   await page.addInitScript(() => {
     (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = {

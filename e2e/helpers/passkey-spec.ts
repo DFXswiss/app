@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from '../passkey-desk-authenticator';
 import { installPasskeyBrandAssets } from './passkey-brand-assets';
 import { portfolioRoute } from './passkey-portfolio';
-import { receiveScan } from './passkey-wallet';
+import { openSettingsGroup, receiveScan } from './passkey-wallet';
 
 // The desk runs against wallet-api (front-api /v1/wallet/*). On localhost walletApiBitcoinNetwork()
 // answers regtest, so every Bitcoin address the device derives from DESK_PRF_BYTES starts with bcrt1q.
@@ -606,8 +606,53 @@ export async function openRevoke(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
 
-// Add wallet (glass design): its choice of ways, the camera and the field are steps of one page.
-export const ADD_WALLET_PAGE = /^(Add wallet|Scan QR code|Enter wallet)$/;
+// Add wallet (glass design): its choice of ways, the camera and the field are steps of one page; only the camera has a
+// title of its own.
+export const ADD_WALLET_PAGE = /^(Add wallet|Scan QR code)$/;
+
+// The page of the recovery words, opened from the settings. Each of its five points is confirmed on its own.
+export async function openWordsPage(page: Page): Promise<Locator> {
+  await openSettings(page);
+  await openSettingsGroup(page, 'Export');
+  await page.getByRole('button', { name: /Export recovery phrase/ }).click();
+  const words = page.getByRole('region', { name: 'Recovery words', exact: true });
+  await expect(words.getByTestId('passkey-recovery-warnings')).toBeVisible();
+  return words;
+}
+
+export async function confirmWordsPoints(words: Locator): Promise<void> {
+  const boxes = words.getByRole('checkbox');
+  await expect(boxes).toHaveCount(5);
+  for (let index = 0; index < 5; index++) await boxes.nth(index).check();
+}
+
+// The words come covered: no word is in the page before the tap, then the list has the focus.
+export async function uncoverWords(words: Locator): Promise<void> {
+  const cover = words.getByRole('button', { name: 'Tap to show' });
+  await expect(cover).toBeVisible();
+  await expect(words.getByTestId('passkey-recovery-words')).toHaveCount(0);
+  await cover.click();
+  await expect(cover).toHaveCount(0);
+  await expect(words.getByTestId('passkey-recovery-words')).toBeFocused();
+}
+
+// The page "Open in another app", opened from the settings.
+export async function openExitPage(page: Page): Promise<Locator> {
+  await openSettings(page);
+  await openSettingsGroup(page, 'Export');
+  await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+  const exit = page.getByRole('region', { name: 'Open in another app', exact: true });
+  await expect(exit.getByTestId('passkey-exit-steps')).toBeVisible();
+  return exit;
+}
+
+// Opens a closed fold of a page (GlassDisclosure).
+export async function openFold(panel: Locator, title: string): Promise<void> {
+  const fold = panel.getByRole('button', { name: new RegExp(`^${title}`) });
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+}
 
 // Back through the steps of a settings page to the settings it was opened from.
 export async function backToSettings(page: Page): Promise<void> {
@@ -680,11 +725,13 @@ export async function openSendForm(page: Page): Promise<Locator> {
   return form;
 }
 
-// Types a text into the address field of that form; Enter takes it over.
+// Types a text into the address field of that form. A whole address is taken over while it is typed: the field is
+// disabled while wallet-api checks it, then the address stands in its place. Any other text is taken over with Enter.
 export async function enterSendAddress(form: Locator, text: string): Promise<void> {
   const field = form.getByRole('textbox', { name: 'Bitcoin address' });
   await field.fill(text);
-  await field.press('Enter');
+  const open = form.getByRole('textbox', { name: 'Bitcoin address', disabled: false });
+  if ((await open.count()) > 0) await open.press('Enter');
 }
 
 // Receive opens the QR page and Send the camera. The assertions keep the feature flag but do

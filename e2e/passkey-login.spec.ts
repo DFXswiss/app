@@ -3,8 +3,10 @@ import { installDeskAuthenticator } from './passkey-desk-authenticator';
 import {
   ADD_WALLET_PAGE,
   backToSettings,
+  confirmWordsPoints,
   DESK_CHALLENGE,
   expectButtonsFollowContent,
+  expectRevealedRecoveryWords,
   fulfillJson,
   holdPasskeyPlatform,
   installLoginRoutes,
@@ -25,6 +27,7 @@ import {
   registerUnlockedDesk,
   shoot,
   stubPasskeyPlatform,
+  uncoverWords,
   waitForPlatform,
 } from './helpers/passkey-spec';
 import { openSettingsGroup } from './helpers/passkey-wallet';
@@ -432,7 +435,10 @@ test.describe('Passkey login', () => {
     await registerUnlockedDesk(page);
     await openRevoke(page);
     await page.getByLabel('I understand that this cannot be undone.').check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await page
+      .getByRole('region', { name: 'Block passkey', exact: true })
+      .getByRole('button', { name: 'Block passkey', exact: true })
+      .click();
     const sentence = page.getByText('The DFX Web Wallet was revoked.', { exact: true });
     await expect(sentence).toBeVisible();
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
@@ -802,37 +808,42 @@ test.describe('Passkey login', () => {
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const words = page.getByRole('region', { name: 'Recovery words', exact: true });
-    for (const box of await words.getByRole('checkbox').all()) await box.check();
+    await confirmWordsPoints(words);
     await expect(words.getByLabel('Password', { exact: true })).toBeVisible();
-    await expect(words.getByRole('button', { name: 'Show recovery phrase' })).toBeDisabled();
-    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await expect(words.locator('#passkey-words-reveal-hint')).toHaveText(
+      'Next, enter the password of this wallet. The words then appear on this screen.',
+    );
+    await expect(words.getByRole('button', { name: 'Show words' })).toBeDisabled();
+    await words.getByRole('button', { name: 'Show words' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot('passkey-login-password-words.png', { fullPage: true });
     const revealWith = async (password: string) => {
       await words.getByLabel('Password', { exact: true }).fill(password);
-      await words.getByRole('button', { name: 'Show recovery phrase' }).click();
+      await words.getByRole('button', { name: 'Show words' }).click();
     };
     await revealWith('not the password 0');
     await expect(words.getByRole('alert')).toHaveText('This password is not correct.', { timeout: 30000 });
-    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await words.getByRole('button', { name: 'Show words' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot('passkey-login-password-words-wrong.png', { fullPage: true });
 
     // wallet-api refuses the read of the seed: its rate limit, or any other failure, under the field as well.
     state.rateLimited = true;
     await revealWith('correct horse battery');
     await expect(words.getByRole('alert')).toHaveText('Too many attempts. Please wait a while and try again.');
-    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await words.getByRole('button', { name: 'Show words' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot('passkey-login-password-words-rate-limited.png', { fullPage: true });
     state.rateLimited = false;
     state.readFails = true;
     await revealWith('correct horse battery');
     await expect(words.getByRole('alert')).toHaveText('Something went wrong. Your bitcoin is safe. Please try again.');
-    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await words.getByRole('button', { name: 'Show words' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot('passkey-login-password-words-failed.png', { fullPage: true });
     state.readFails = false;
 
     await words.getByLabel('Password', { exact: true }).fill('correct horse battery');
-    await words.getByRole('button', { name: 'Show recovery phrase' }).click();
-    await expect(words.getByTestId('passkey-recovery-words').locator('li')).toHaveCount(12, { timeout: 30000 });
+    await words.getByRole('button', { name: 'Show words' }).click();
+    await expect(words.getByRole('button', { name: 'Tap to show' })).toBeVisible({ timeout: 30000 });
+    await uncoverWords(words);
+    await expectRevealedRecoveryWords(page);
   });
 
   // A password wallet is equal to a PRF wallet: its further wallets and Add wallet are there, and the confirmation of
@@ -872,9 +883,8 @@ test.describe('Passkey login', () => {
     const add = page.getByRole('region', { name: ADD_WALLET_PAGE });
     await add.getByRole('button', { name: 'Enter' }).click();
     // A regtest private key (WIF) of this spec; the confirmation never shows it.
-    await add
-      .getByLabel('Address, key, descriptor or recovery words')
-      .fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
+    await add.getByLabel('Words, key or address').fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
+    await expect(add.getByTestId('passkey-wallet-recognised')).toContainText('Recognised · Full access');
     await add.getByRole('button', { name: 'Continue' }).click();
     await expect(
       add.getByText('The key is encrypted on this device with your password. DFX never sees it.'),
@@ -896,9 +906,7 @@ test.describe('Passkey login', () => {
       .getByRole('button', { name: 'Add wallet' })
       .click();
     await add.getByRole('button', { name: 'Enter' }).click();
-    await add
-      .getByLabel('Address, key, descriptor or recovery words')
-      .fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
+    await add.getByLabel('Words, key or address').fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
     await add.getByRole('button', { name: 'Continue' }).click();
     await add.getByLabel('Name').fill('Paper key');
     await add.getByRole('button', { name: 'Add wallet' }).click();

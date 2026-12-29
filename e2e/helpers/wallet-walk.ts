@@ -5,9 +5,12 @@ import {
   backToSettings,
   TO_REVIEW,
   chooseDeskAction,
+  confirmWordsPoints,
   enterSendAddress,
   openCameraFixture,
+  openFold,
   openSendForm,
+  uncoverWords,
 } from './passkey-spec';
 import {
   DESK_CONFIG,
@@ -212,6 +215,24 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     await expect(page.getByRole('region', { name: 'Recovery words', exact: true })).toBeVisible();
     await look('recovery words');
+    const words = page.getByRole('region', { name: 'Recovery words', exact: true });
+    await words.getByRole('button', { name: 'More about this' }).first().click();
+    await confirmWordsPoints(words);
+    await look('recovery words confirmed');
+    await words.getByRole('button', { name: 'Show words' }).click();
+    await expect(words.getByRole('button', { name: 'Tap to show' })).toBeVisible();
+    await look('recovery words covered');
+    await uncoverWords(words);
+    await look('recovery words shown');
+    await backToSettings(page);
+    await openSettingsGroup(page, 'Export');
+    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    const exit = page.getByRole('region', { name: 'Open in another app', exact: true });
+    await expect(exit.getByTestId('passkey-exit-steps')).toBeVisible();
+    await look('open in another app');
+    await openFold(exit, 'Technical details');
+    await openFold(exit, 'Only view the balance');
+    await look('open in another app, folds open');
     await backToSettings(page);
     await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
@@ -223,6 +244,7 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await openWallet(page, {
       config: DESK_CONFIG,
       speedUp: 'ok',
+      cancel: 'ok',
       account: { outgoing: [PAYMENT], history: [DESK_RECEIVED, DESK_SENT, DESK_UNCONFIRMED] },
     });
     for (const [name, txid] of [
@@ -237,8 +259,14 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
       await look(`transaction, ${name}`);
     }
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
-    await expect(page.getByTestId('passkey-speed-up').getByText('New fee rate', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-speed-up').getByText('Fee rate', { exact: true })).toBeVisible();
     await look('speed up');
+    await openFold(page.getByTestId('passkey-speed-up'), 'Adjust the fee');
+    await look('speed up, the fee open');
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Cancel payment', exact: true }).click();
+    await expect(page.getByTestId('passkey-cancel-payment').getByText('Refund to your wallet')).toBeVisible();
+    await look('cancel payment');
   },
 
   Receive: async (page, look) => {
@@ -368,6 +396,11 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
       .getByRole('button', { name: 'Add wallet' })
       .click();
     const add = page.getByRole('region', { name: ADD_WALLET_PAGE });
+    await add.getByRole('button', { name: 'Enter' }).click();
+    await add.getByLabel('Words, key or address').fill(SEND_DESTINATION);
+    await expect(add.getByTestId('passkey-wallet-recognised')).toBeVisible();
+    await look('enter wallet');
+    await add.getByRole('button', { name: 'Back' }).click();
     await add.getByRole('button', { name: /^Addresses/ }).click();
     await add.getByLabel('Name').fill('Shop till');
     await look('add wallet');
