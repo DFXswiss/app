@@ -1387,25 +1387,19 @@ describe('PasskeyDesk', () => {
       expect(mockCheckDestination).not.toHaveBeenCalled();
     });
 
-    it('lets the send page prepare a scanned invoice beside the check only while Lightning is offered', async () => {
-      const config = {
-        networks: NETWORKS_ALL,
-        families: { bitcoin: true, evm: false, spark: true },
-        features: { destinationCheck: true },
-      };
+    it('lets the send page prepare a scanned code beside the check, on the networks wallet-api offers', async () => {
+      const networks = { ...NETWORKS_ALL, Lightning: false };
       const cancel = jest.fn();
       mockSparkAhead.mockReturnValue(cancel);
-      mockGetConfig.mockResolvedValue(config);
-      open(ring(), { accountId: 'account-1' });
-      const on = await renderDesk({}, '/wallet/send');
-      expect(sendProps().prepareAhead?.('lnbcrt1invoice')).toBe(cancel);
-      expect(mockSparkAhead).toHaveBeenCalledWith('lnbcrt1invoice');
-      on.unmount();
-
-      mockGetConfig.mockResolvedValue({ ...config, networks: { ...NETWORKS_ALL, Lightning: false } });
+      mockGetConfig.mockResolvedValue({
+        networks,
+        families: { bitcoin: true, evm: false, spark: true },
+        features: { destinationCheck: true },
+      });
       open(ring(), { accountId: 'account-1' });
       await renderDesk({}, '/wallet/send');
-      expect(sendProps().prepareAhead).toBeUndefined();
+      expect(sendProps().prepareAhead?.('lnbcrt1invoice')).toBe(cancel);
+      expect(mockSparkAhead).toHaveBeenCalledWith('lnbcrt1invoice', networks);
     });
 
     it('gives the send page the Lightning view only with the spark family of wallet-api', async () => {

@@ -1076,17 +1076,19 @@ der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wa
 Betrag fest (Rechnung mit Betrag, Betrag aus dem Code) und kann das installierte Wallet-Paket eine Zahlung beim Verlassen
 abbrechen (`cancelSend`), beginnt das Vorbereiten von selbst, sobald die Seite das geprüfte Ziel zeigt, ohne **Continue**
 und einmal je Scan; zuvor vergleicht das Gerät die Antwort mit dem gescannten Text. Eine gescannte Rechnung mit eigenem
-Betrag, allein oder in einem BIP-21-Code ohne Bitcoin-Adresse, wartet auch darauf nicht, solange die Spark-Wallet läuft
-und an keiner anderen Zahlung ist (sonst beginnt das Vorbereiten nach der Zielprüfung): Das Gerät liest Rechnung und
+Betrag und ein BIP-21-Code ohne Bitcoin-Adresse, bei dem der Betrag der Rechnung oder Spark-Adresse feststeht, warten auch
+darauf nicht, solange wallet-api das Netzwerk anbietet, die Spark-Wallet läuft
+und an keiner anderen Zahlung ist (sonst beginnt das Vorbereiten nach der Zielprüfung): Das Gerät liest Ziel und
 Betrag selbst aus dem gescannten Text (`readSparkScannedDestination`), und das Vorbereiten beginnt gleichzeitig mit der Zielprüfung; das Paket prüft den
 gescannten Text noch einmal, bevor es etwas anlegt. Scheitert die Zielprüfung, lehnt sie ab oder nennt sie etwas anderes
-als das Gelesene, bricht die App die Zahlung ab und zeigt die Ablehnung wie sonst; jede so abgelehnte Rechnung
-bereitet sie, solange die Seite offen ist, erst nach einer passenden Antwort wieder vor. Ist Lightning
-beim Eintreffen der Antwort nicht mehr verfügbar, bricht sie die Zahlung ebenso ab. Bestätigen kannst du erst, wenn
+als das Gelesene, bricht die App die Zahlung ab und zeigt die Ablehnung wie sonst; jedes so abgelehnte Ziel
+bereitet sie, solange die Seite offen ist, erst nach einer passenden Antwort wieder vor. Geht Lightning während der
+Zielprüfung aus, endet sie ebenso, und ist es
+beim Eintreffen der Antwort nicht mehr verfügbar, bricht die App die Zahlung ebenfalls ab. Bestätigen kannst du erst, wenn
 beide Antworten da sind und zusammenpassen. Ein Konto mit Passwort geht denselben Weg und
 bestätigt wie sonst mit seinem Passkey; ein Konto mit E-Mail und Passwort ebenso, es bestätigt mit seinem
 Wallet-Passwort. Ein BIP-21-Code mit Bitcoin-Adresse, bei dem wallet-api entscheidet, welcher Teil
-bezahlt wird, eine Spark-Adresse, ein LNURL, eine Lightning-Adresse und eine Rechnung ohne Betrag warten wie bisher auf
+bezahlt wird, ein LNURL, eine Lightning-Adresse und eine Rechnung oder Spark-Adresse ganz ohne Betrag warten wie bisher auf
 die Zielprüfung. Das installierte `@dfx.swiss/react` 2.0.0-beta.15 hat `cancelSend` noch nicht (DFXswiss/packages#430): Bis dahin beginnt das Vorbereiten
 auch bei festem Betrag erst mit **Continue**. Fehlt der Betrag, gibst du ihn ein, und das Vorbereiten beginnt erst mit
 **Continue**, nie beim Tippen. Scheitert das Vorbereiten, beginnt es nicht von selbst neu, sondern nur mit **Try again**.
@@ -1101,7 +1103,8 @@ Verlässt du die Seite vor deiner Bestätigung (**Back**, die Kopfzeile oder ein
 die Zielprüfung noch läuft, bricht die App
 die Zahlung ab, sobald das Wallet-Paket `cancelSend` hat: Es wird nichts signiert, das Paket schliesst sie bei
 wallet-api, sobald sie vorbereitet ist, und dieselbe Rechnung lässt sich gleich wieder scannen. Eine Zahlung nach deiner
-Bestätigung bricht das Verlassen nie ab. Eine, die du aus **Unfinished Lightning payments** fortsetzt, bleibt bestehen,
+Bestätigung bricht das Verlassen nie ab. Eine, die du aus **Unfinished Lightning payments** oder nach **Show the payment
+that is on its way** fortsetzt, bleibt bestehen,
 wenn du die Seite während des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab, und sie wird unsigniert
 geschlossen. Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, ohne `cancelSend` auch nach dem Verlassen.
 

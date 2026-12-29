@@ -53,6 +53,8 @@ const ANSWER: WalletDestination = {
   amountSource: 'invoice',
 };
 
+const OFFERED = { Lightning: true, Spark: true };
+
 interface Run {
   request: SparkWalletSendRequest;
   cancelled: boolean;
@@ -173,7 +175,7 @@ function setup() {
           if (destination.status !== 'ready') throw destination;
           return destination.destination;
         }}
-        prepareAhead={(scanned) => startSparkSendAhead(latest.current, scanned)}
+        prepareAhead={(scanned) => startSparkSendAhead(latest.current, scanned, OFFERED)}
         lightning={(destination, back) =>
           offered.current ? (
             <PasskeySparkSend
@@ -281,6 +283,8 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
       'This invoice has expired. Ask for a new one.',
     ],
     ['fails', (check) => check.refuse(new TypeError('Failed to fetch')), PASSKEY_ERROR_FALLBACK],
+    // What the Spark scope ends a waiting check with when it goes away (passkey-spark.test.tsx).
+    ['cannot come any more', (check) => check.refuse({ code: 'spark-wallet-closed' }), PASSKEY_ERROR_FALLBACK],
     ['names another invoice', (check) => check.answer({ ...ANSWER, normalized: NO_AMOUNT }), DESTINATION_NOT_SCANNED],
     ['names another amount', (check) => check.answer({ ...ANSWER, amountSats: 250001 }), DESTINATION_NOT_SCANNED],
   ];
@@ -379,6 +383,23 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     expect(runs).toHaveLength(1);
   });
 
+  it('is prepared beside the check with the amount of such a code when the invoice names none', async () => {
+    const { runs, checks } = setup();
+    const code = `bitcoin:?amount=0.0025&lightning=${NO_AMOUNT}`;
+    await enter(code);
+    expect(checks).toHaveLength(1);
+    expect(runs.map((run) => run.request)).toEqual([
+      { destination: NO_AMOUNT, amountSats: 250000, amountFromCode: true, scanned: code },
+    ]);
+    await settle(() => runs[0].prepare());
+    expectNothingToConfirm();
+
+    await settle(() => checks[0].answer({ ...ANSWER, normalized: NO_AMOUNT, amountSource: 'uri' }));
+    expect(screen.getByTestId('passkey-spark-send-amount-from-code')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent('250007 sats');
+    expect(runs).toHaveLength(1);
+  });
+
   it('clears a payment that failed before its text was refused', async () => {
     const { runs, checks, stage } = setup();
     await enter(SCANNED);
@@ -472,11 +493,14 @@ describe('startSparkSendAhead', () => {
     sending: { stage: 'idle' },
     ...patch,
   });
-  const start = (wallet: ReturnType<typeof walletOf>, text: string) =>
-    startSparkSendAhead(wallet as unknown as SparkWalletInterface, text);
+  const start = (
+    wallet: ReturnType<typeof walletOf>,
+    text: string,
+    networks: Parameters<typeof startSparkSendAhead>[2] = OFFERED,
+  ) => startSparkSendAhead(wallet as unknown as SparkWalletInterface, text, networks);
 
   it.each([
-    ['a BIP-21 code around an invoice without an amount', `bitcoin:?amount=0.0025&lightning=${NO_AMOUNT}`],
+    ['a BIP-21 code that names no amount at all', `bitcoin:?lightning=${NO_AMOUNT}`],
     ['a BIP-21 code with an address', `bitcoin:${BITCOIN}?amount=0.0025&lightning=${INVOICE}`],
     ['a Spark address', SPARK_ADDRESS],
     ['a Lightning address', 'alice@pay.example.com'],
@@ -498,6 +522,19 @@ describe('startSparkSendAhead', () => {
     const wallet = walletOf(patch);
     expect(start(wallet, INVOICE)).toBeUndefined();
     expect(wallet.send).not.toHaveBeenCalled();
+  });
+
+  it('sends a Spark address with the amount of its code, and each payment only on a network wallet-api offers', () => {
+    const wallet = walletOf();
+    const scanned = `bitcoin:?amount=0.0025&lightning=${SPARK_ADDRESS}`;
+    expect(start(wallet, scanned, { Lightning: true, Spark: false })).toBeUndefined();
+    expect(start(wallet, INVOICE, { Lightning: false, Spark: true })).toBeUndefined();
+    // Before wallet-api's config named its networks.
+    expect(startSparkSendAhead(wallet as unknown as SparkWalletInterface, INVOICE, undefined)).toBeUndefined();
+    expect(wallet.send).not.toHaveBeenCalled();
+    expect(start(wallet, scanned)).toBeDefined();
+    const request = { destination: SPARK_ADDRESS, amountSats: 250000, amountFromCode: true, scanned };
+    expect(wallet.send).toHaveBeenCalledWith(request);
   });
 
   it('sends the invoice as the device read it, with the scanned text, and answers what cancels it', () => {

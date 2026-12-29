@@ -2526,8 +2526,8 @@ export default function PasskeyDesk({
                 walletApiRef.current.checkDestination({ input, blockchain: bitcoinBlockchain(network) })
             : undefined
         }
-        // A scanned invoice with its own amount is prepared beside that check, only while its network is offered.
-        prepareAhead={networkPolicy?.Lightning === true ? (scanned) => sparkAheadRef.current?.(scanned) : undefined}
+        // A payment the scanned text alone fixes is prepared beside that check, only while its network is offered.
+        prepareAhead={(scanned) => sparkAheadRef.current?.(scanned, networkPolicy)}
         // Lightning needs wallet-api's spark family with the network Spark or Lightning; without it a Spark answer is
         // unsupported. A destination pays only on its own network (sparkNetworkFor): a Spark address needs Spark, an
         // invoice or LNURL needs Lightning; otherwise the page says that network is not available and pays nothing.

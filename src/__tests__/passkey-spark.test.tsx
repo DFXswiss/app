@@ -48,12 +48,14 @@ import {
   sparkStatusText,
   usePasskeySpark,
   type PasskeySpark,
+  type SparkSendAhead,
 } from '../components/home/wallet/passkey-spark';
 
 type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
 
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
 const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest', networks: { Spark: true, Lightning: true } };
+const SPARK_OFF = { ...SPARK_ON, families: { spark: false } };
 // The blockchain id of the wallet's Bitcoin routes (regtest wallet), for the destination check of the hook.
 const BLOCKCHAIN = 'BitcoinRegtest';
 
@@ -328,12 +330,33 @@ describe('PasskeySparkScope', () => {
       await settle();
       expect(off.current).toBeUndefined();
     });
+
+    // The send page then shows the refusal and cancels the payment beside it (passkey-spark-ahead.test.tsx).
+    it.each([
+      ['Lightning goes off', (ref: { current: Check | undefined }) => checked(ref, passkey(), SPARK_OFF)],
+      [
+        'the wallet gets another session',
+        (ref: { current: Check | undefined }) => {
+          mockUseSparkWallet.mockReturnValue({ ...walletState(), checkDestination: jest.fn() });
+          return checked(ref, passkey({ token: 'next-token' }));
+        },
+      ],
+    ])('fails a check that still waits when %s', async (_name, next) => {
+      const { ref, view } = await mounted();
+      const failed = jest.fn();
+      void (ref.current as Check)('lightning:LNBCRT1INVOICE').catch(failed);
+      await settle();
+      expect(failed).not.toHaveBeenCalled();
+      view.rerender(next(ref));
+      await settle();
+      expect(failed).toHaveBeenCalledTimes(1);
+    });
   });
 
   // The payment of a scanned invoice beside that check (passkey-spark-ahead.test.tsx holds its cases).
   it('gives the send page the start of a payment through the wallet as it is now, and takes it away with the wallet', async () => {
     mockSparkSession.mockReturnValue(device());
-    const ref: { current: ((scanned: string) => (() => void) | undefined) | undefined } = { current: undefined };
+    const ref: { current: SparkSendAhead | undefined } = { current: undefined };
     const invoice =
       'lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh';
     const send = jest.fn(() => Promise.resolve());
@@ -353,12 +376,12 @@ describe('PasskeySparkScope', () => {
     mockUseSparkWallet.mockReturnValue(walletAt('following'));
     const view = render(ahead(passkey()));
     await settle();
-    expect(ref.current?.(invoice)).toBeUndefined();
+    expect(ref.current?.(invoice, SPARK_ON.networks)).toBeUndefined();
 
     mockUseSparkWallet.mockReturnValue(walletAt('idle'));
     view.rerender(ahead(passkey()));
     await settle();
-    ref.current?.(invoice)?.();
+    ref.current?.(invoice, SPARK_ON.networks)?.();
     expect(send).toHaveBeenCalledWith({ destination: invoice, scanned: invoice });
     expect(cancelSend).toHaveBeenCalledTimes(1);
 

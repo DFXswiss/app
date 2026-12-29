@@ -49,7 +49,7 @@ import { passkeyMessage } from './passkey-host';
 import {
   bindScannedDestination,
   DESTINATION_NOT_SCANNED,
-  readScannedFixedInvoice,
+  readScannedFixedPayment,
 } from './passkey-scanned-destination';
 import {
   LightningAddressNote,
@@ -2010,8 +2010,8 @@ export function PasskeySendPanel({
   // With wallet-api's destination check on: asks wallet-api what the text is. Absent, the text is taken as the
   // Bitcoin destination unchanged and no request is made, as before.
   checkDestination?: (input: string) => Promise<WalletDestination>;
-  // Starts the Lightning payment of a scanned invoice with its own amount beside that check and answers what cancels
-  // it; undefined when nothing was started (passkey-spark-ahead.ts).
+  // Starts the Lightning or Spark payment the scanned text alone fixes beside that check and answers what cancels it;
+  // undefined when nothing was started (passkey-spark-ahead.ts).
   prepareAhead?: (scanned: string) => (() => void) | undefined;
   // The view that pays a destination of the Spark family (Lightning invoice, Spark address), or shows the unfinished
   // Lightning payments wallet-api lists (no destination). Absent, a Spark answer is shown as unsupported.
@@ -2120,10 +2120,10 @@ export function PasskeySendPanel({
   // silently; the amount step and "Check the payment" say that it goes on-chain, not over Lightning).
   const [onChainFallback, setOnChainFallback] = useState<SendFallbackReason>();
   const destinationGenRef = useRef(0);
-  // What cancels the payment prepared beside the running check (prepareAhead), and the invoices whose check did not end
-  // well: a camera that still sees such codes prepares nothing for them again and again.
+  // What cancels the payment prepared beside the running check (prepareAhead), and the invoices and Spark addresses whose
+  // check did not end well: a camera that still sees such codes prepares nothing for them again and again.
   const cancelAheadRef = useRef<(() => void) | undefined>(undefined);
-  const refusedInvoicesRef = useRef(new Set<string>());
+  const refusedScansRef = useRef(new Set<string>());
   // A refused destination mounts a new recipient field, which starts its camera again.
   const [captureKey, setCaptureKey] = useState(0);
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -2664,16 +2664,16 @@ export function PasskeySendPanel({
 
   // The check did not name what was scanned as something this page pays: the payment prepared beside it is cancelled, and
   // the recipient field comes back (a new mount, which starts the camera again) with the reason as a notice.
-  function refuseDestination(invoice: string | undefined, reason: string): void {
-    if (invoice !== undefined) refusedInvoicesRef.current.add(invoice);
+  function refuseDestination(fixed: string | undefined, reason: string): void {
+    if (fixed !== undefined) refusedScansRef.current.add(fixed);
     dropCheck();
     setDestinationError(reason);
     setCaptureKey((key) => key + 1);
   }
 
-  // Asks wallet-api what the text is; its answer decides the path. Only the newest text counts. The payment of a scanned
-  // invoice with its own amount is prepared at the same time; its view, and so its confirmation, opens only with an
-  // answer that names what the device read.
+  // Asks wallet-api what the text is; its answer decides the path. Only the newest text counts. A payment the text alone
+  // fixes is prepared at the same time; its view, and so its confirmation, opens only with an answer that names what the
+  // device read.
   async function resolveDestination(
     check: (input: string) => Promise<WalletDestination>,
     value: string,
@@ -2681,8 +2681,8 @@ export function PasskeySendPanel({
     const generation = dropCheck();
     setDestinationError(undefined);
     setChecking(true);
-    const invoice = readScannedFixedInvoice(value);
-    if (invoice !== undefined && !refusedInvoicesRef.current.has(invoice)) {
+    const fixed = readScannedFixedPayment(value)?.request.destination;
+    if (fixed !== undefined && !refusedScansRef.current.has(fixed)) {
       cancelAheadRef.current = prepareAhead?.(value);
     }
     let answer: WalletDestination;
@@ -2692,7 +2692,7 @@ export function PasskeySendPanel({
       if (generation !== destinationGenRef.current) return;
       // wallet-api's sentence for the user, as for a refused payment; the app reads no code.
       setChecking(false);
-      refuseDestination(invoice, paymentErrorText(caught));
+      refuseDestination(fixed, paymentErrorText(caught));
       return;
     }
     if (generation !== destinationGenRef.current) return;
@@ -2704,10 +2704,10 @@ export function PasskeySendPanel({
     try {
       bound = bindScannedDestination(value, answer, network);
     } catch {
-      refuseDestination(invoice, DESTINATION_NOT_SCANNED);
+      refuseDestination(fixed, DESTINATION_NOT_SCANNED);
       return;
     }
-    if (invoice !== undefined) refusedInvoicesRef.current.delete(invoice);
+    if (fixed !== undefined) refusedScansRef.current.delete(fixed);
     if (bound.paid.kind === 'bitcoinAddress') {
       acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
     } else if (answer.family === 'spark' && lightning) {
@@ -2716,7 +2716,7 @@ export function PasskeySendPanel({
       setHandover(answer);
       setStage('lightning');
     } else {
-      refuseDestination(invoice, DESTINATION_UNSUPPORTED);
+      refuseDestination(fixed, DESTINATION_UNSUPPORTED);
     }
   }
 

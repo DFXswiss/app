@@ -34,17 +34,32 @@ export function bindScannedDestination(
   });
 }
 
+/** A payment a scanned text alone fixes: the network it is paid on and what the package's `send` takes for it. */
+export interface ScannedFixedPayment {
+  network: 'Lightning' | 'Spark';
+  request: { destination: string; amountSats?: number; amountFromCode?: boolean };
+}
+
 /**
- * The BOLT11 invoice with its own amount that a scanned text can only mean, as the package reads it on this device: the
- * text is that invoice, or a BIP-21 code that carries it and no on-chain address. Undefined for everything else (a
- * BIP-21 code with an address, where wallet-api decides which of the two is paid, a Spark address, an LNURL, an invoice
- * without an amount, a text it cannot read).
+ * The payment with a fixed amount that a scanned text can only mean, as the package reads it on this device: a BOLT11
+ * invoice with its own amount, alone or in a BIP-21 code without an on-chain address, or the invoice without an amount
+ * or the Spark address of such a code that names the amount itself (sent as the package's sendDestination sends it).
+ * Undefined for everything else (a BIP-21 code with an address, where wallet-api decides which of the two is paid, an
+ * LNURL, a destination without any amount, a text it cannot read).
  */
-export function readScannedFixedInvoice(input: string): string | undefined {
+export function readScannedFixedPayment(input: string): ScannedFixedPayment | undefined {
   try {
     const read = readSparkScannedDestination(input, { env: walletEnvForHost(window.location.hostname) });
     const only = read.kind === 'bip21' && read.address === undefined ? read.lightning : read;
-    return only?.kind === 'bolt11' && only.amountSats !== undefined ? only.invoice : undefined;
+    if (only?.kind !== 'bolt11' && only?.kind !== 'sparkAddress') return undefined;
+    if (only.kind === 'bolt11' && only.amountSats !== undefined) {
+      return { network: 'Lightning', request: { destination: only.invoice } };
+    }
+    if (read.kind !== 'bip21' || read.amountSats === undefined) return undefined;
+    const amount = { amountSats: read.amountSats, amountFromCode: true };
+    return only.kind === 'bolt11'
+      ? { network: 'Lightning', request: { destination: only.invoice, ...amount } }
+      : { network: 'Spark', request: { destination: only.address, ...amount } };
   } catch {
     return undefined;
   }

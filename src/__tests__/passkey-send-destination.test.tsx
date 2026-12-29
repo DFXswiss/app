@@ -29,7 +29,7 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
         ? { uriAmountSats: answer.amountSats }
         : {}),
     },
-  readScannedFixedInvoice: () => undefined,
+  readScannedFixedPayment: () => undefined,
 }));
 
 import type { WalletDestination } from '@dfx.swiss/core';

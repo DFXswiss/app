@@ -627,10 +627,10 @@ function SparkSendFlow({
     startSend(() => wallet.sendDestination(entered));
   };
   // A destination whose amount is fixed is prepared by itself, once per scan, as soon as the view shows it: the fee is
-  // there earlier, and nothing is signed before the user confirms the prepared amount, fee and total. A scanned invoice
-  // with its own amount is started already, beside the destination check (passkey-spark-ahead.ts). A lookup asks its
-  // server first, and an amount to enter waits for Continue. So does every payment with a package that cannot cancel:
-  // what starts by itself must end when the view is left.
+  // there earlier, and nothing is signed before the user confirms the prepared amount, fee and total. A payment the
+  // scanned text alone fixes is started already, beside the destination check (passkey-spark-ahead.ts). A lookup asks
+  // its server first, and an amount to enter waits for Continue. So does every payment with a package that cannot
+  // cancel: what starts by itself must end when the view is left.
   const prepares =
     (wallet as CancellingWallet).cancelSend !== undefined &&
     destination !== undefined &&
@@ -1230,7 +1230,15 @@ function SparkSendFlow({
             {t(SPARK_NEW_OFFER)}
           </button>
         ) : openSendId !== undefined ? (
-          <button type="button" className={PRIMARY} onClick={() => void wallet.followSend(openSendId)}>
+          <button
+            type="button"
+            className={PRIMARY}
+            onClick={() => {
+              // That payment was started before this scan: leaving the view never cancels it, also once it is continued.
+              ownSend.current = false;
+              void wallet.followSend(openSendId);
+            }}
+          >
             {t('Show the payment that is on its way')}
           </button>
         ) : signedBefore ? (

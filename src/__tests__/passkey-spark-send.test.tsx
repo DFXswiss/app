@@ -1547,6 +1547,24 @@ describe('PasskeySparkSend: a failed payment', () => {
     expect(actions.send).not.toHaveBeenCalled();
     expect(actions.retrySend).not.toHaveBeenCalled();
   });
+
+  it('does not cancel that earlier send when it is continued and left while it is prepared', async () => {
+    const open = sendsView([listed()]);
+    const view = await show(spark(), invoice);
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+    rerender(view, spark(failed({ code: 'SparkInvoiceSendOpen', openSendId: 'send-1' })), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the payment that is on its way' }));
+    rerender(view, spark(followed('open'), 'running', open), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue this payment' }));
+    expect(actions.resumeSend).toHaveBeenCalledWith('send-1');
+
+    const continued = { stage: 'preparing', request: { destination: INVOICE } } as Sending;
+    rerender(view, spark(continued, 'running', open), invoice);
+    pressHeaderBack();
+    view.unmount();
+    await act(async () => undefined);
+    expect(actions.cancelSend).not.toHaveBeenCalled();
+  });
 });
 
 describe('PasskeySparkSend without a destination: the unfinished payments wallet-api lists', () => {
