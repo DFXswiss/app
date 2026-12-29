@@ -2663,8 +2663,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   bootstrap frame as the device's error and sends wallet-api nothing. It does not prove a registered device account
   (the answered wallet, its receive address, the address check on the device), which waits for a run on a stack of the
   harness whose wallet-api has `walletManagement` on, or a payment from it, which waits for that and for wallet-api to
-  prepare the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); nor Ledger or BitBox02, which need a device
-  emulator; nor a real Trezor Suite or device. It does not prove the retry with coreMode `suite-web` after Connect
+  prepare the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); nor a Ledger, which needs a device
+  emulator; nor a real Trezor Suite or device. Its BitBox02 case is declared below ("The BitBox02 full-stack cases run
+  the maker's firmware simulators"). It does not prove the retry with coreMode `suite-web` after Connect
   rejected `auto`
   with `Browser_LocalNetworkPermissionMissing`: Connect reports that only when the browser answers the permission
   `local-network-access` as `denied`, and the Chromium of the harness cannot be made to answer it so: the headless
@@ -2673,6 +2674,35 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   Without Suite desktop the harness's Connect therefore always takes its own fallback to Suite Web; the Jest suite
   `src/__tests__/hardware-device-transport.test.ts` checks the retry against a replaced signer only.
   The cases still pending are `test.fixme`.
+- **The BitBox02 full-stack cases run the maker's firmware simulators, and replace the USB cable, the browser's WebHID
+  and the user of the device.** The BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts` connects the app's own
+  `/wallet/hardware`; `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
+  (`e2e-stack/specs/fixtures/bitbox02-page.ts`, `bitbox-api` in the app's version) what the device and the library do
+  where the app has no code yet, as `docs/own-key-wallets.md`, section 8.2, asks.
+  - _Simulators._ A simulator is the device's firmware with a TCP socket in place of USB, published by the maker for
+    linux/amd64; `e2e-stack/compose.yml` pins each by address and SHA-256. Four instances (`bitbox02-a` to `-d`) run
+    9.29.0, the lowest firmware the wallet supports and the newest one with a published simulator, and `bitbox02-old`
+    runs 9.27.1, the last published one below it. A simulator of a newer release is pinned next to them once the maker
+    publishes it, and the device cases then run on both.
+  - _Seeds._ A simulator starts without a seed. `e2e-stack/images/bitbox02-seed`, on the maker's Go library, gives
+    `bitbox02-a` and `bitbox02-old` the simulator's published test seed and the other three a new wallet with a random
+    seed of their own, as a customer sets up a device. A BIP-39 passphrase cannot tell them apart: the simulator enters
+    an empty one.
+  - _Connection._ `e2e-stack/specs/fixtures/bitbox02-hid.ts` replaces `navigator.hid`, and
+    `e2e-stack/specs/fixtures/bitbox02-relay.ts` passes its 64-byte reports between the page and one instance. The test
+    plugs an instance in and out, and the relay holds a request back on its order, which stands for a device that waits
+    for its user. `bitbox-api`, the signer and the page above them are the product.
+  - _Display._ The simulator writes each screen to its output, and the tests read it there
+    (`e2e-stack/specs/fixtures/bitbox02-screens.ts`, `bitbox02-simulators.ts`); a screen the reader does not know fails
+    the case.
+  - _Machine._ On another architecture, such as the arm64 runner of the full-stack workflow, the simulators run under
+    emulation, which `e2e-stack/scripts/up.sh` registers where it is missing.
+
+  A green run does not prove a USB cable, the WebHID of a browser or a hardware BitBox02; a firmware other than the two
+  pinned ones; the time a person takes at the device, because the simulator answers at once; a refusal on the device,
+  because the simulator confirms every prompt (the case is `test.fixme`); that a hardware BitBox02 leaves the prompt of
+  a request the page gave up; or two BitBox02 plugged in at once.
+
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
   outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard
   wallet (Sparrow, BlueWallet, Electrum or Blockstream App) a user would open. A green run proves that Bitcoin Core

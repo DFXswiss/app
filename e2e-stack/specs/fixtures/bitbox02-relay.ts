@@ -35,11 +35,16 @@ export class BitBox02Relay {
   private owner: PageSocket | undefined;
   private device: net.Socket | undefined;
   private holding = false;
+  /** Requests that still pass before the holding starts; undefined while no hold is ordered. */
+  private passing: number | undefined;
   private held: Buffer[] = [];
   private heldWaiters: (() => void)[] = [];
 
   /** Reports passed to the device since the relay exists. */
   passed = 0;
+
+  /** The first byte of every request a page has sent since the relay exists: the firmware's framing opcode. */
+  readonly opcodes: number[] = [];
 
   /** Connects `instance` to the cable; an instance that was connected is unplugged first. */
   plugIn(instance: SimulatorAddress): void {
@@ -55,9 +60,13 @@ export class BitBox02Relay {
     this.announce();
   }
 
-  /** From now on keeps back every report to the device. */
-  hold(): void {
-    this.holding = true;
+  /**
+   * Keeps back every report to the device, after `requests` further requests have passed. With one, the device begins
+   * the next request and never gets what it needs to end it.
+   */
+  hold(requests = 0): void {
+    this.passing = requests;
+    this.holding = requests === 0;
   }
 
   /** Resolves once the relay holds a report: the page has sent a request, and the device has not seen it. */
@@ -68,6 +77,7 @@ export class BitBox02Relay {
 
   /** Passes the held reports on, in their order, and stops holding. */
   release(): void {
+    this.passing = undefined;
     this.holding = false;
     const reports = this.held;
     this.held = [];
@@ -140,6 +150,13 @@ export class BitBox02Relay {
   private fromPage(page: PageSocket, report: Buffer): void {
     if (this.owner !== page) return;
     if (report.length !== REPORT_BYTES) throw new Error(`a report of ${report.length} bytes, not ${REPORT_BYTES}`);
+    // The first report of a request carries channel (4 bytes), command (highest bit set) and length (2), then its data;
+    // a further one carries channel and a sequence number below 128.
+    if (report[4] & 0x80) {
+      this.opcodes.push(report[7]);
+      if (this.passing === 0) this.holding = true;
+      else if (this.passing !== undefined) this.passing -= 1;
+    }
     if (!this.holding) {
       this.pass(report);
       return;

@@ -105,8 +105,10 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 **Tests**
 
 - `e2e-stack/specs/hardware-wallet.spec.ts` drives `/wallet/hardware` with a Trezor through a stand-in of Trezor
-  Suite; its cases of a registered device account and of a payment from it are `test.fixme`. The harness has no
-  BitBox02 and no Ledger, and no full-stack case signs a multisig payment.
+  Suite and with a BitBox02 through a firmware simulator of the maker; its cases of a registered device account and of a
+  payment from it are `test.fixme`. `docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware
+  simulators", describes the simulators, their seeds, the relay and the `navigator.hid` of the harness.
+  `e2e-stack/specs/bitbox02-simulator.spec.ts` holds the cases of the proofs of section 8.2. The harness has no Ledger.
 - The live check of a deployed environment (`docs/test-environments.md`, "The DFX Web Wallet on dev") opens each of the
   two pages whose app switch is on, with the run's one wallet: `e2e-stack/specs/shared/wallet-security.spec.ts` has the
   tiles "Hardware wallets page offers the devices" and "DFX Ultra explains its setups". Connecting a hardware wallet and
@@ -744,25 +746,11 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
 
 ### 6.3 Full-stack tests with the BitBox02 simulator
 
-- **Simulator.** The harness runs the firmware simulators the maker publishes
-  (`bitbox02-multi-<version>-simulator…-linux-amd64`), each pinned by URL and SHA-256 as the test list of
-  `bitbox-api-rs` pins them: the one of the lowest supported firmware (PLT-2) for the cases and one below it for the
-  firmware refusal. Once the maker publishes the simulator of a newer release, the newest one is pinned as well, and the
-  device cases run on the lowest and on the newest. A simulator is the device's firmware with a TCP socket in place of
-  USB; it confirms every prompt and writes each screen it would show to its output.
-- **Seeds.** A simulator starts without a seed. A seeding step of the harness, built on the maker's library with its
-  simulator connection, sets each instance up before the page connects: one with the simulator's published test seed,
-  the others with a seed of their own, through the firmware's setup of a new wallet or through a BIP-39 passphrase of
-  their own. Three instances with three different seeds stand for three BitBox02 and a fourth for a foreign device.
-  Proof 2 of section 8.2 decides which of the two means the simulator takes.
-- **Connection.** The harness adds a relay that passes the 64-byte reports between a WebSocket and the socket of one
-  instance, and a fixture that gives the page a `navigator.hid` whose single device talks to that relay. Everything
-  above it is the product: `bitbox-api`, the signers, `src/hardware/`, the pages. The test plugs a device in and out by
-  telling the relay which instance is connected, as a person does with one cable, and the fixture then fires the
-  `disconnect` event of `navigator.hid` and refuses to open a device that is open, as a browser does. On the test's
-  order the relay holds the reports of a request back, which stands for a device that waits for its user (PW-HW-002,
-  PW-HW-004, PW-HW-008, PW-HW-016, PW-HW-019, PW-HW-029, PW-HW-030, PW-HW-033, PW-MS-009, PW-MS-031, PW-MS-036,
-  PW-MS-042, PW-MS-044; proof 9 of 8.2).
+- **Devices.** The harness has the simulators, their seeds, the relay with its hold and the `navigator.hid` of the page
+  (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators"). `bitbox02-a` to
+  `-c` stand for the three BitBox02 of a wallet, `bitbox02-d` for a foreign device and `bitbox02-old` for the firmware
+  refusal of PLT-2. The hold stands for a device that waits for its user in PW-HW-002, PW-HW-004, PW-HW-008, PW-HW-016,
+  PW-HW-019, PW-HW-029, PW-HW-030, PW-HW-033, PW-MS-009, PW-MS-031, PW-MS-036, PW-MS-042 and PW-MS-044.
 - **Stacks.** The cases run on the regtest chain of the harness, on its isolated loc builds (`frontend-locdev` with
   `wallet-api-locdev`, `frontend-locstg` with `wallet-api-locstg`) and on the loc pair, each in the position that stack
   has (6.1). The pending cases of `e2e-stack/specs/hardware-wallet.spec.ts` (a registered device account, a payment from
@@ -776,13 +764,11 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
 - **Stream.** For PW-HW-021 and PW-MS-040 the case cuts the event stream of the page in the browser and nothing else,
   which stands for a connection that drops the stream: the poll of RCV-4 is then the one thing that loads the wallet
   again by itself.
-- **Runner.** The full-stack workflow runs on arm64; the simulator is an amd64 program and runs in its own container
-  under emulation.
 - **What a case asserts.** The address on the page, the address the device printed and the address Bitcoin Core derives
   from the descriptor (`deriveaddresses` of the harness's node) are equal. The recipient, the amount and the fee the
   device printed are those of the page, and it printed no screen for the change output. The node accepts and mines the
   submitted payment, and the recipient wallet of the node holds the amount.
-- **Declared** in `docs/test-architecture.md` with what a green run does not prove (6.7).
+- **Declared.** Each step enters its cases in `docs/test-architecture.md` with what a green run does not prove (6.7).
 
 ### 6.4 Scenarios
 
@@ -1012,7 +998,7 @@ them as `Requires` in its pull request text.
 
 | Step | Repository          | Content                                                                                                                            | Scenarios it makes runnable                 |
 | ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| 1    | DFXswiss/app        | harness: simulator instances, seeding, the relay with its hold, `navigator.hid` fixture, the proofs of 8.2                         | the BitBox02 on today's page                |
+| 1    | DFXswiss/app        | a result for every proof of 8.2 in the harness of 6.3                                                                              | the BitBox02 on today's page                |
 | 2    | DFXswiss/wallet-api | API-2, API-4 to API-7, API-11 to API-15 for a device account                                                                       |                                             |
 | 3    | DFXswiss/packages   | PKG-3 for the single-key signer, PKG-8 to PKG-10, their client types of PKG-6                                                      |                                             |
 | 4    | DFXswiss/app        | APP-1 and, for that page, APP-3 to APP-7; the entries of PLT-4 and SWI-2; the existing live tile (6.5)                             | PW-HW-001 to 030 and 033, PW-OFF-012 to 014 |
@@ -1052,8 +1038,28 @@ list (6.5), the account view with step 7 and the writes of the new tile with ste
 
 ### 8.2 Proofs before anything is built on them
 
+**No proof has a result.** The cases have not run against a simulator, so nothing of steps 2 to 8 may rest on one of
+them. What the maker's published packages (`bitbox-api` 0.13.0 and its Go library `bitbox02-api-go`) say about three of
+them, read and not observed on a device:
+
+- **Proof 1.** From firmware 9.28.0 on the Go library unlocks a device after the pairing, inside the encrypted channel;
+  before that version it sends the unlock first. `bitbox-api` 0.13.0 always sends the unlock first, and the newest
+  simulator in its own test list is that of 9.26.3. Whether 9.29.0 still takes that order is open. The successor
+  `@bitboxswiss/bitbox-api` 0.4.0 sends the unlock first as well, so changing the library does not answer it.
+- **Proof 6.** The simulator confirms every prompt, and the published packages name no option and no input that makes it
+  refuse one. The ways left need the firmware's source: an input the simulator may have, or a simulator built from the
+  maker's source at the pinned release with a prompt that refuses, pinned by SHA-256. Without one of them the refusal on
+  the device stays unproven, and the functions that wait for it (6.7) do not count as done.
+- **Proof 11.** `bitbox-api` 0.13.0 never sends the session reset that firmware 9.28.0 introduced; the Go library sends
+  it on every new connection, "so an unfinished workflow cannot consume the request". A request that `bitbox-api` gives
+  up is never ended by the library: it stays pending. The cases therefore give up two kinds of request, one that has not
+  reached the device and one the device has begun. If the device does not answer after the second kind, the ways are a
+  reset the signer of PKG-3 sends itself, or a release of the library that sends it.
+
 Step 1 of section 7 proves each of these in the harness, with `bitbox-api` on a page of the harness where the product
-has no code for it yet. Where one fails, the work stops there and the finding goes to the owner with the alternatives;
+has no code for it yet. Proof 1 is the BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the others are the
+cases of `e2e-stack/specs/bitbox02-simulator.spec.ts` that carry their numbers, and proof 5 is a green run of both on
+the arm64 runner of the full-stack workflow. Where one fails, the work stops there and the finding goes to the owner with the alternatives;
 nothing is built on an assumption.
 
 | #   | Proof                                                                                                                                  | Passed when                                                                                                                                                                                                                                                                                                                               |

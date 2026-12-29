@@ -1324,7 +1324,78 @@ services:
       retries: 10
       start_period: 5s
 
+  # ---------------------------------------------------------------------------------------------------------
+  # BitBox02 devices: the firmware simulators the maker publishes (images/bitbox02; README, "BitBox02 simulators"),
+  # pinned by address and SHA-256 as the maker's own test list pins them. 9.29.0 is the lowest firmware the wallet
+  # supports and the newest one with a published simulator, 9.27.1 the last one below it. scripts/up.sh starts them and
+  # runs bitbox02-seed; the tests connect a page to one of them through specs/fixtures/bitbox02-relay.ts.
+  # ---------------------------------------------------------------------------------------------------------
+
+  # The simulator's published test seed.
+  bitbox02-a: &bitbox02
+    platform: linux/amd64
+    build: &bitbox02-build
+      context: ./images/bitbox02
+      args:
+        SIMULATOR_URL: https://github.com/BitBoxSwiss/bitbox02-firmware/releases/download/firmware%2Fv9.29.0/bitbox02-multi-v9.29.0-simulator1.0.0-linux-amd64
+        SIMULATOR_SHA256: 4680422baba4be26ad3d72ff3e6cc3c1d7cb95f5c4cb95f5acdf653a5bee53ed
+    networks:
+      - sandbox
+    environment:
+      BITBOX02_INSTANCE: a
+    volumes:
+      - e2e-bitbox02-screens:/screens
+    healthcheck:
+      # The simulator's port 15423 (hexadecimal 3C3F) listens. Read from the kernel's table: a connection would be the
+      # one connection the simulator serves at a time.
+      test: ["CMD", "grep", "-qsE", ":3C3F 0+:0000 0A", "/proc/net/tcp", "/proc/net/tcp6"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  # Two more devices of a wallet, each with a seed of its own.
+  bitbox02-b:
+    <<: *bitbox02
+    environment:
+      BITBOX02_INSTANCE: b
+  bitbox02-c:
+    <<: *bitbox02
+    environment:
+      BITBOX02_INSTANCE: c
+  # A foreign device: its seed belongs to no wallet of a case.
+  bitbox02-d:
+    <<: *bitbox02
+    environment:
+      BITBOX02_INSTANCE: d
+  # A device whose firmware is below the lowest supported one.
+  bitbox02-old:
+    <<: *bitbox02
+    build:
+      <<: *bitbox02-build
+      args:
+        SIMULATOR_URL: https://github.com/BitBoxSwiss/bitbox02-firmware/releases/download/firmware%2Fv9.27.1/bitbox02-multi-v9.27.1-simulator1.0.0-linux-amd64
+        SIMULATOR_SHA256: 0b049efb21dcf8a447e9f46c660c731e38fb83101023d4f80f1f423ddaa4126b
+    environment:
+      BITBOX02_INSTANCE: old
+
+  # Sets the simulators up with the maker's library (images/bitbox02-seed); scripts/up.sh runs it once they listen. A
+  # simulator keeps its seed in memory, so a container that starts again needs it again.
+  bitbox02-seed:
+    build:
+      context: ./images/bitbox02-seed
+    networks:
+      - sandbox
+    command:
+      - published=bitbox02-a:15424
+      - own=bitbox02-b:15424
+      - own=bitbox02-c:15424
+      - own=bitbox02-d:15424
+      - published=bitbox02-old:15424
+    restart: "no"
+
 volumes:
+  e2e-bitbox02-screens:
   e2e-db:
   e2e-db-payments:
   e2e-bitcoind-payments:

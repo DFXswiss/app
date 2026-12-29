@@ -1,12 +1,27 @@
 /**
  * The BitBox02 parts of the harness without a stack, a browser or a simulator: the relay (fixtures/bitbox02-relay.ts)
- * against a local TCP server in the place of a simulator, and the reader of its screens (fixtures/bitbox02-screens.ts).
- * That the relay carries a real firmware is proven by the cases with the simulator only.
+ * against a local TCP server in the place of a simulator, the reader of its screens (fixtures/bitbox02-screens.ts,
+ * fixtures/bitbox02-simulators.ts) and the account of the cases (fixtures/bitbox02-multisig.ts). That the relay carries a
+ * real firmware is proven by the cases with the simulators only.
  */
+import * as fs from 'fs';
 import * as net from 'net';
+import * as path from 'path';
 import { expect, test } from '@playwright/test';
+import { ethers } from 'ethers';
+import { mnemonicFingerprint, regtestAccountTpub, testnetPublicKey, withDescriptorChecksum } from './fixtures/bip84';
+import {
+  inOrder,
+  messageSigner,
+  multisigDescriptor,
+  multisigScriptConfig,
+  publicKeyBelow,
+  strangerKey,
+  type AccountKey,
+} from './fixtures/bitbox02-multisig';
 import { BitBox02Relay, REPORT_BYTES, type PageSocket, type SimulatorAddress } from './fixtures/bitbox02-relay';
 import { readScreens } from './fixtures/bitbox02-screens';
+import { Display, PUBLISHED_TEST_MNEMONIC, simulator } from './fixtures/bitbox02-simulators';
 
 const report = (fill: number) => Buffer.alloc(REPORT_BYTES, fill);
 const PLUGGED = '{"type":"plugged","plugged":true}';
@@ -169,6 +184,31 @@ test.describe('The relay of the BitBox02 simulators', () => {
     });
   }
 
+  test('holds from the request after the ones that may pass, and records the opcode of every request', async () => {
+    // The first report of a request has the highest bit of its command set; the opcode follows the two length bytes.
+    const request = (opcode: number) => {
+      const first = report(0);
+      first[4] = 0xc1;
+      first[7] = opcode;
+      return first;
+    };
+    await open();
+    relay.hold(1);
+    page.say(request(0));
+    page.say(report(5));
+    await expect.poll(() => device.received().length).toBe(2 * REPORT_BYTES);
+    page.say(request(1));
+    page.say(report(6));
+    await relay.requestHeld();
+    expect(relay.passed).toBe(2);
+    expect(relay.opcodes).toEqual([0, 1]);
+    relay.release();
+    page.say(request(3));
+    await expect.poll(() => device.received().length).toBe(5 * REPORT_BYTES);
+    expect(device.received()).toEqual(Buffer.concat([request(0), report(5), request(1), report(6), request(3)]));
+    expect(relay.opcodes).toEqual([0, 1, 3]);
+  });
+
   test('a report of another size is an error', async () => {
     await open();
     expect(() => page.say(Buffer.alloc(63))).toThrow('a report of 63 bytes, not 64');
@@ -223,4 +263,76 @@ test.describe('The screens of the BitBox02 simulators', () => {
       expect(() => readScreens(lines.join('\n'))).toThrow(error);
     });
   }
+
+  test('a display shows what was added since it was last read, once the output rests', async ({}, testInfo) => {
+    const file = testInfo.outputPath('a.log');
+    const status = (title: string) => `STATUS SCREEN START\nTITLE: ${title}\nSTATUS SCREEN END\n`;
+    fs.writeFileSync(file, status('before'));
+    const display = new Display('a', path.dirname(file));
+    expect(await display.shown()).toEqual([]);
+    fs.appendFileSync(file, 'STATUS SCREEN START\n');
+    const shown = display.shown();
+    // The rest of the screen comes while the display is read.
+    setTimeout(() => fs.appendFileSync(file, 'TITLE: one\nSTATUS SCREEN END\n'), 100);
+    expect(await shown).toEqual([{ type: 'status', fields: { TITLE: 'one' } }]);
+    fs.appendFileSync(file, status('two'));
+    expect(await display.shown()).toEqual([{ type: 'status', fields: { TITLE: 'two' } }]);
+  });
+});
+
+test.describe('The 2-of-3 account of the BitBox02 cases', () => {
+  const keys: AccountKey[] = [
+    { fingerprint: '00000003', xpub: 'tpubC' },
+    { fingerprint: '00000001', xpub: 'tpubA' },
+    { fingerprint: '00000002', xpub: 'tpubB' },
+  ];
+
+  test('has one descriptor whatever the order of its keys', () => {
+    const descriptor = multisigDescriptor('rbtc', keys);
+    expect(descriptor.split('#')[0]).toBe(
+      'wsh(sortedmulti(2,[00000001/48h/1h/0h/2h]tpubA/<0;1>/*,[00000002/48h/1h/0h/2h]tpubB/<0;1>/*,' +
+        '[00000003/48h/1h/0h/2h]tpubC/<0;1>/*))',
+    );
+    expect(descriptor).toBe(withDescriptorChecksum(descriptor.split('#')[0]));
+    expect(multisigDescriptor('rbtc', [...keys].reverse())).toBe(descriptor);
+    expect(multisigDescriptor('btc', keys, '1')).toContain('[00000001/48h/0h/0h/2h]tpubA/1/*,');
+    expect(inOrder([keys[1], keys[1]])).toEqual([keys[1], keys[1]]);
+  });
+
+  test('names the key of the device in the order it is given', () => {
+    expect(multisigScriptConfig(keys, keys[2])).toEqual({
+      multisig: { threshold: 2, xpubs: ['tpubC', 'tpubA', 'tpubB'], ourXpubIndex: 2, scriptType: 'p2wsh' },
+    });
+    expect(() => multisigScriptConfig(keys, { fingerprint: '4', xpub: 'tpubD' })).toThrow(
+      'the device holds no key of the account',
+    );
+  });
+
+  test('finds the signer of a message, and the key below an account key', async () => {
+    const account = ethers.utils.HDNode.fromMnemonic(PUBLISHED_TEST_MNEMONIC).derivePath(`m/84'/1'/0'`);
+    const signer = account.derivePath('0/0');
+    const message = 'DFX Web Wallet key proof';
+    const prefixed = Buffer.from(`\x18Bitcoin Signed Message:\n${String.fromCharCode(message.length)}${message}`);
+    const digest = ethers.utils.sha256(ethers.utils.sha256(prefixed));
+    const { r, s, recoveryParam } = new ethers.utils.SigningKey(signer.privateKey).signDigest(digest);
+    const signature = { sig: [...ethers.utils.arrayify(ethers.utils.concat([r, s]))], recid: recoveryParam };
+    const below = publicKeyBelow(regtestAccountTpub(PUBLISHED_TEST_MNEMONIC), '0/0');
+    expect(below).toBe(signer.publicKey);
+    expect(messageSigner(message, signature)).toBe(below);
+    expect(messageSigner(`${message}.`, signature)).not.toBe(below);
+    expect(() => messageSigner('x'.repeat(253), signature)).toThrow('a longer message has another length prefix');
+  });
+
+  test('a stranger brings a new key every time', () => {
+    const [one, two] = [strangerKey('btc', (xpub) => xpub), strangerKey('rbtc', testnetPublicKey)];
+    expect(one.xpub).toMatch(/^xpub/);
+    expect(two.xpub).toMatch(/^tpub/);
+    expect(one.fingerprint).toMatch(/^[0-9a-f]{8}$/);
+    expect(one.fingerprint).not.toBe(two.fingerprint);
+  });
+
+  test("the published test seed has the fingerprint of the maker's tests", () => {
+    expect(mnemonicFingerprint(PUBLISHED_TEST_MNEMONIC)).toBe('4c00739d');
+    expect(simulator('a')).toEqual({ host: 'bitbox02-a', port: 15424 });
+  });
 });

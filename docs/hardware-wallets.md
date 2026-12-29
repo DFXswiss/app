@@ -114,8 +114,9 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   (`POST wallet/wallets/xpub`) and shows its refusal, and without Suite desktop it shows the refused Suite Web
   handshake. Its case for a registered device account is pending (`test.fixme`) until it runs on a stack of the
   harness whose wallet-api has `walletManagement` on, and its case for paying from it until then and until wallet-api
-  prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); Ledger and BitBox02 also need a device
-  emulator in the harness.
+  prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); a Ledger also needs a device emulator
+  in the harness. Its BitBox02 case connects a firmware simulator of the maker and checks the account key the page sends
+  (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators").
 
 ## Required API work
 
