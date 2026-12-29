@@ -1003,38 +1003,15 @@ export async function captureManualRecipient(page: Page, device: BankBaselineDev
   await page.setViewportSize(BANK_BASELINE_VIEWPORTS[device]);
   await openCameraFixture(page);
   await registerUnlockedDesk(page);
-  await openSend(page);
-  const send = walletPage(page, SEND_PAGE);
-  const enter = send.getByRole('button', { name: 'Enter', exact: true });
-  const camera = send.getByTestId('passkey-send-camera');
-  const bank = send.getByRole('button', { name: 'To bank', exact: true });
-  await enter.click();
+  const form = await openSendForm(page);
+  const input = form.getByRole('textbox', { name: 'Bitcoin address' });
+  await expect(input).toHaveValue('');
+  await expect(form.getByTestId('passkey-send-recipient')).toHaveCount(0);
+  await shootFitted(page, `passkey-${device}-send-manual-empty.png`, form);
 
-  const dialog = page.getByRole('dialog', { name: 'Enter address' });
-  const input = dialog.getByRole('textbox', { name: 'Bitcoin address' });
-  const advance = dialog.getByRole('button', { name: 'Continue', exact: true });
-  await expect(dialog).toBeVisible();
-  await expect(input).toBeFocused();
-  await expect(advance).toBeDisabled();
-  await expect(dialog.getByText('Starts with bcrt1.', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('This is not a Bitcoin address.')).toHaveCount(0);
-  await dialog.getByRole('heading', { name: 'Enter address' }).click();
-  const sheetFit = await dialog.evaluate((node) => ({
-    slack: node.scrollHeight - node.clientHeight,
-    top: node.scrollTop,
-  }));
-  expect(sheetFit.slack).toBeLessThanOrEqual(1);
-  expect(sheetFit.top).toBe(0);
-  await shootFitted(page, `passkey-${device}-send-manual-empty.png`, camera, bank);
-
-  await input.fill(SEND_DESTINATION);
-  await expect(advance).toBeEnabled();
-  await dialog.getByRole('heading', { name: 'Enter address' }).click();
-  await shootFitted(page, `passkey-${device}-send-manual.png`, camera, bank);
-
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(enter).toBeFocused();
+  await enterSendAddress(form, SEND_DESTINATION);
+  await expect(form.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', SEND_DESTINATION);
+  await shootFitted(page, `passkey-${device}-send-manual.png`, form);
 }
 
 export async function expectPrimaryLook(button: Locator, enabled: boolean): Promise<void> {
@@ -1050,151 +1027,42 @@ export async function expectPrimaryLook(button: Locator, enabled: boolean): Prom
   await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 97, 116)');
 }
 
-// Receive tiles use the reference columns, not the camera four-slot window.
-export async function expectReceiveTile(tile: Locator, width: { min: number; max: number }): Promise<void> {
-  const box = await tile.boundingBox();
-  if (box === null) throw new Error('receive tile is missing');
-  expect(box.width).toBeGreaterThan(width.min);
-  expect(box.width).toBeLessThan(width.max);
-  expect(box.height).toBeGreaterThanOrEqual(72);
-  const metrics = await tile.evaluate((node) => {
-    const style = getComputedStyle(node);
-    const svg = node.querySelector('svg');
-    const svgBox = svg?.getBoundingClientRect();
-    const buttonBox = node.getBoundingClientRect();
-    return {
-      paddingTop: style.paddingTop,
-      radius: style.borderTopLeftRadius,
-      fontSize: style.fontSize,
-      fontWeight: style.fontWeight,
-      color: style.color,
-      background: style.backgroundColor,
-      svgWidth: svgBox?.width ?? 0,
-      svgTop: svgBox === undefined ? -1 : svgBox.y - buttonBox.y,
-    };
-  });
-  expect(metrics.paddingTop).toBe('14px');
-  expect(metrics.radius).toBe('16px');
-  expect(metrics.fontSize).toBe('14px');
-  expect(Number(metrics.fontWeight)).toBe(600);
-  expect(metrics.svgWidth).toBeGreaterThan(22);
-  expect(metrics.svgWidth).toBeLessThan(26);
-  expect(metrics.svgTop).toBeGreaterThan(12);
-  expect(metrics.svgTop).toBeLessThan(18);
-  expect(metrics.color).toBe('rgb(7, 36, 64)');
-  expect(metrics.background).toBe('rgba(0, 0, 0, 0)');
-  await expect(tile.locator('..')).toHaveCSS(
-    'background-image',
-    'linear-gradient(rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.88))',
-  );
-}
-
-function nearReceive(actual: number, expected: number): void {
-  expect(Math.abs(actual - expected)).toBeLessThan(2);
-}
-
-// The frame around the address keeps its geometry in both layouts. The QR frame has a separate border.
-export async function expectReceiveCanvas(page: Page, receive: Locator, kind: 'desk' | 'phone'): Promise<void> {
-  const card = receive.getByTestId('passkey-receive-card');
-  const qr = receive.getByTestId('passkey-receive-qr');
-  const copy = receive.getByRole('button', { name: 'Copy' });
-  const heading = receive.getByRole('heading', { level: 1, name: RECEIVE_PAGE });
-  await expect(heading).toHaveText('Receive');
-  await expect(page).toHaveTitle(/^Receive · DFX Web Wallet$/);
-  const chrome = await card.evaluate((node) => {
-    const style = getComputedStyle(node);
-    return {
-      glass: Boolean(node.closest('.dfx-wallet-glass')),
-      borderTopWidth: style.borderTopWidth,
-      borderTopStyle: style.borderTopStyle,
-      borderTopColor: style.borderTopColor,
-      background: style.backgroundColor,
-      radius: style.borderTopLeftRadius,
-      paddingTop: style.paddingTop,
-      paddingRight: style.paddingRight,
-      paddingBottom: style.paddingBottom,
-      paddingLeft: style.paddingLeft,
-    };
-  });
-  expect(chrome.borderTopWidth).toBe('1px');
-  expect(chrome.borderTopStyle).toBe('solid');
-  expect(chrome.borderTopColor).toBe(chrome.glass ? 'rgba(0, 0, 0, 0)' : 'rgb(234, 236, 240)');
-  expect(chrome.background).toBe('rgb(255, 255, 255)');
-  expect(chrome.radius).toBe(chrome.glass ? '26px' : '16px');
-  expect(chrome.paddingTop).toBe('20px');
-  expect(chrome.paddingRight).toBe('20px');
-  expect(chrome.paddingBottom).toBe('20px');
-  expect(chrome.paddingLeft).toBe('20px');
-  const qrChrome = await qr.evaluate((node) => {
-    const style = getComputedStyle(node);
-    return {
-      paddingTop: style.paddingTop,
-      radius: style.borderTopLeftRadius,
-      borderTopWidth: style.borderTopWidth,
-    };
-  });
-  expect(qrChrome.paddingTop).toBe('10px');
-  expect(qrChrome.radius).toBe('12px');
-  expect(qrChrome.borderTopWidth).toBe('1px');
-  const fitPad = await receive.locator('.passkey-receive-fit').evaluate((node) => getComputedStyle(node).paddingBottom);
-  expect(fitPad).toBe('24px');
-  const cardBox = await card.boundingBox();
-  const copyBox = await copy.boundingBox();
-  const headingBox = await heading.boundingBox();
-  const headerBox = await heading.locator('..').boundingBox();
-  const qrBox = await qr.boundingBox();
-  const viewport = page.viewportSize();
-  if (
-    cardBox === null ||
-    copyBox === null ||
-    headingBox === null ||
-    headerBox === null ||
-    qrBox === null ||
-    viewport === null
-  ) {
-    throw new Error('receive canvas geometry is missing');
-  }
-  nearReceive(qrBox.width, 232);
-  nearReceive(qrBox.height, 232);
-  if (kind === 'desk') {
-    nearReceive(cardBox.x, 380);
-    nearReceive(cardBox.width, 520);
-    nearReceive(cardBox.y, 76);
-    nearReceive(cardBox.y + cardBox.height, 608);
-    nearReceive(copyBox.y, 624);
-    nearReceive(copyBox.y + copyBox.height, 696);
-    nearReceive(headingBox.x, chrome.glass ? 432 : 420);
-    nearReceive(headerBox.y, 24);
-  } else {
-    nearReceive(cardBox.x, 20);
-    nearReceive(cardBox.width, 350);
-    nearReceive(headerBox.y, 0);
-    nearReceive(headingBox.x, chrome.glass ? 72 : 60);
-    nearReceive(copyBox.y + copyBox.height, viewport.height - 24);
-  }
-  for (const control of [copy, receive.getByRole('button', { name: 'Back' })]) {
-    await control.focus();
-    const ring = await control.evaluate((node) => {
-      const style = getComputedStyle(node);
-      const box = node.getBoundingClientRect();
-      const extra = (Number.parseFloat(style.outlineWidth) || 0) + (Number.parseFloat(style.outlineOffset) || 0);
+// The buttons under the code of Receive: flat, without glass or shadow, equally wide over the whole row, and each label
+// inside its button.
+export async function expectReceiveButtons(receive: Locator, names: string[]): Promise<Locator[]> {
+  const row = receive.locator('.passkey-receive-buttons');
+  await expect(row.getByRole('button')).toHaveText(names);
+  const buttons = names.map((name) => row.getByRole('button', { name, exact: true }));
+  const measured = await row.evaluate(async (node) => {
+    await document.fonts.ready;
+    const bounds = node.getBoundingClientRect();
+    const boxes = Array.from(node.querySelectorAll('button'), (button) => {
+      const box = button.getBoundingClientRect();
+      const label = document.createRange();
+      label.selectNodeContents(button);
+      const text = label.getBoundingClientRect();
+      const style = getComputedStyle(button);
       return {
-        top: box.top - extra,
-        left: box.left - extra,
-        right: box.right + extra,
-        bottom: box.bottom + extra,
+        left: box.left,
+        right: box.right,
+        width: box.width,
+        height: box.height,
+        fits: text.left >= box.left && text.right <= box.right && text.top >= box.top && text.bottom <= box.bottom,
+        flat: style.backgroundImage === 'none' && style.boxShadow === 'none' && style.backdropFilter === 'none',
       };
     });
-    expect(ring.top).toBeGreaterThanOrEqual(-1);
-    expect(ring.left).toBeGreaterThanOrEqual(-1);
-    expect(ring.right).toBeLessThanOrEqual(viewport.width + 1);
-    expect(ring.bottom).toBeLessThanOrEqual(viewport.height + 1);
-  }
-  await page.evaluate(() => {
-    const active = document.activeElement;
-    if (active instanceof HTMLElement) active.blur();
-    window.scrollTo(0, 0);
+    return { left: bounds.left, right: bounds.right, boxes };
   });
+  const { boxes } = measured;
+  expect(boxes[0].left).toBeCloseTo(measured.left, 0);
+  expect(boxes[boxes.length - 1].right).toBeCloseTo(measured.right, 0);
+  for (const box of boxes) {
+    expect(box.height).toBeCloseTo(52, 0);
+    expect(box.width).toBeCloseTo(boxes[0].width, 0);
+    expect(box.fits).toBe(true);
+    expect(box.flat).toBe(true);
+  }
+  return buttons;
 }
 
 // Discard the previous composited frame and capture the stage after it is visible again.
@@ -1373,11 +1241,7 @@ export async function shootReceive(
         `is not ${size.width}×${size.height} before ${name}`,
     );
   }
-  await expectFitsViewport(
-    page,
-    page.getByTestId('passkey-receive-stage'),
-    page.getByRole('button', { name: 'Bank purchase' }),
-  );
+  await expectFitsViewport(page, page.getByTestId('passkey-receive-stage'));
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
