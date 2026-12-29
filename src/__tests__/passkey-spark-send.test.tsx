@@ -102,7 +102,8 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
 import type { WalletDestination } from '@dfx.swiss/core';
 import { SPARK_OPEN_SIGNED, SPARK_OPEN_UNBOUND } from '../components/home/wallet/passkey-spark-open';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { StrictMode, type JSX } from 'react';
+import { LightningBackContext } from '../components/home/wallet/passkey-send-back';
 import type { PasskeySpark } from '../components/home/wallet/passkey-spark';
 import PasskeySparkSend, {
   SPARK_SEND_FAILED,
@@ -292,17 +293,29 @@ function holding(state: PasskeySpark | undefined, destination?: WalletDestinatio
   return state;
 }
 
+// The send page around the view: its header takes the Back the view hands it (passkey-send-back.ts).
+let headerBack: (() => void) | undefined;
+const registerBack = (back: (() => void) | undefined): void => {
+  headerBack = back;
+};
+const inPage = (view: JSX.Element): JSX.Element => (
+  <LightningBackContext.Provider value={registerBack}>{view}</LightningBackContext.Provider>
+);
+const pressHeaderBack = (): void => act(() => headerBack?.());
+
 async function show(state: PasskeySpark | undefined, destination?: WalletDestination, fiat?: SendFiat) {
   mockUsePasskeySpark.mockReturnValue(holding(state, destination));
   const view = render(
-    <PasskeySparkSend
-      destination={destination}
-      currency="CHF"
-      fiat={fiat}
-      networks={networks}
-      onBack={onBack}
-      onDone={onDone}
-    />,
+    inPage(
+      <PasskeySparkSend
+        destination={destination}
+        currency="CHF"
+        fiat={fiat}
+        networks={networks}
+        onBack={onBack}
+        onDone={onDone}
+      />,
+    ),
   );
   await act(async () => undefined);
   return view;
@@ -311,7 +324,9 @@ async function show(state: PasskeySpark | undefined, destination?: WalletDestina
 function rerender(view: ReturnType<typeof render>, state: PasskeySpark, destination?: WalletDestination): void {
   mockUsePasskeySpark.mockReturnValue(holding(state, destination));
   view.rerender(
-    <PasskeySparkSend destination={destination} currency="CHF" networks={networks} onBack={onBack} onDone={onDone} />,
+    inPage(
+      <PasskeySparkSend destination={destination} currency="CHF" networks={networks} onBack={onBack} onDone={onDone} />,
+    ),
   );
 }
 
@@ -596,7 +611,7 @@ describe('PasskeySparkSend: what is asked before the payment', () => {
     await show(spark(), invoice);
     actions.resetSend.mockClear();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    pressHeaderBack();
 
     expect(actions.resetSend).toHaveBeenCalledTimes(1);
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -716,12 +731,35 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
     expect(screen.getByTestId('passkey-spark-send-amount-from-code')).toBeInTheDocument();
   });
 
-  it('cancels the payment on Back while it is prepared', async () => {
+  it('cancels the payment once when it is left by the header Back while it is prepared', async () => {
     const view = await show(spark(), invoice);
     rerender(view, spark(preparing()), invoice);
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    pressHeaderBack();
     expect(actions.cancelSend).toHaveBeenCalledTimes(1);
     expect(onBack).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => undefined);
+    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the payment it started also when it is left before the first update of the wallet reaches it', async () => {
+    await show(spark(), invoice);
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+    pressHeaderBack();
+    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+  });
+
+  // Taken up from the unfinished payments, left while it was prepared, and its invoice scanned again: the view shows
+  // it, but did not start it.
+  it('does not cancel a payment of the same code it did not start, and declines it only at its confirm step', async () => {
+    const view = await show(spark(preparing()), invoice);
+    pressHeaderBack();
+    expect(actions.cancelSend).not.toHaveBeenCalled();
+    expect(actions.declineSend).not.toHaveBeenCalled();
+    rerender(view, spark(confirming()), invoice);
+    pressHeaderBack();
+    expect(actions.cancelSend).not.toHaveBeenCalled();
+    expect(actions.declineSend).toHaveBeenCalledTimes(1);
   });
 
   it('cancels its own payment also once the Spark wallet holds another answer', async () => {
@@ -735,15 +773,15 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
   });
 
   it.each([
+    ['has not reached the view yet', () => ({ stage: 'idle' }) as Sending, 1],
     ['is prepared', () => preparing(), 1],
     ['waits for its confirmation', () => confirming(), 1],
     ['is signed', () => ({ stage: 'signing', request: { destination: INVOICE } }) as Sending, 0],
-    ['belongs to another code', () => preparing({ destination: 'lnbcrt1other' }), 0],
-    ['names no request', () => ({ stage: 'checking' }) as Sending, 0],
   ])(
-    'when the view goes away otherwise while the payment %s, cancels it only before the yes',
+    'when the view goes away otherwise while the payment it started %s, cancels it only before the yes',
     async (_name, sending, times) => {
-      const view = await show(spark(sending()), invoice);
+      const view = await show(spark(), invoice);
+      rerender(view, spark(sending()), invoice);
       view.unmount();
       await act(async () => undefined);
       expect(actions.cancelSend).toHaveBeenCalledTimes(times);
@@ -751,7 +789,8 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
   );
 
   it('cancels neither a confirmed payment nor one taken up from the unfinished ones, and nothing without Lightning', async () => {
-    const confirmed = await show(spark(confirming()), invoice);
+    const confirmed = await show(spark(), invoice);
+    rerender(confirmed, spark(confirming()), invoice);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     confirmed.unmount();
     const takenUp = await show(spark(preparing()));
@@ -776,7 +815,7 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
 
   it('leaves by Back and declines the confirm step with a package that cannot cancel yet', async () => {
     const view = await show(without(spark(preparing())), invoice);
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    pressHeaderBack();
     expect(onBack).toHaveBeenCalledTimes(1);
     rerender(view, without(spark(confirming())), invoice);
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -790,13 +829,13 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     await show(spark({ stage, request: { destination: INVOICE } } as Sending), invoice);
 
     expect(screen.getByTestId('passkey-spark-send-preparing')).toHaveTextContent('Preparing the payment…');
-    // Receiver, amount and expiry at once, the fee and the total once they are known; Back is all there is to press.
+    // Receiver, amount and expiry at once, the fee and the total once they are known; the only way back is the page header's.
     expect(row('To')).toHaveTextContent(INVOICE);
     expect(row('Amount')).toHaveTextContent('21000 sats');
     expect(row('Expires')).toHaveTextContent(when('2026-12-01T11:00:00.000Z'));
     expect(row('Network fee')).toHaveTextContent('Not known yet');
     expect(row('Total')).toHaveTextContent('Not known yet');
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Back']);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(actions.sendDestination).not.toHaveBeenCalled();
   });
 
@@ -888,7 +927,7 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh the offer' }));
     expect(actions.renewSend).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(actions.cancelSend).toHaveBeenCalledTimes(1);
+    expect(actions.declineSend).toHaveBeenCalledTimes(1);
   });
 
   it('can be confirmed once amount, fee and total are on the screen, also with a fee of zero', async () => {
@@ -914,7 +953,8 @@ describe('PasskeySparkSend: the stages of the payment', () => {
   });
 
   it('cancels on Back at the confirm step and returns to the camera', async () => {
-    await show(spark(confirming()), invoice);
+    const view = await show(spark(), invoice);
+    rerender(view, spark(confirming()), invoice);
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
 
@@ -987,14 +1027,16 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     load.mockResolvedValue({ value: '4.00', testValue: true });
     mockUsePasskeySpark.mockReturnValue(holding(spark(confirming({ swapSats: 5000 })), invoice));
     view.rerender(
-      <PasskeySparkSend
-        destination={invoice}
-        currency="CHF"
-        fiat={fiat}
-        networks={networks}
-        onBack={onBack}
-        onDone={onDone}
-      />,
+      inPage(
+        <PasskeySparkSend
+          destination={invoice}
+          currency="CHF"
+          fiat={fiat}
+          networks={networks}
+          onBack={onBack}
+          onDone={onDone}
+        />,
+      ),
     );
     expect(
       await screen.findByTestId('passkey-spark-send-swap-fiat-test', undefined, { timeout: 2000 }),
@@ -1332,7 +1374,7 @@ describe('PasskeySparkSend: a failed payment', () => {
   it.each(['spark-fee-increased', 'confirmed-payment-changed'])(
     'says that the fee changed and nothing was sent for %s, and prepares a new offer on request',
     async (code) => {
-      await show(
+      const view = await show(
         spark(
           failed({
             code,
@@ -1355,6 +1397,11 @@ describe('PasskeySparkSend: a failed payment', () => {
       expect(actions.send).toHaveBeenCalledTimes(1);
       expect(actions.send).toHaveBeenCalledWith({ destination: INVOICE, amountSats: 21000 });
       expect(actions.retrySend).not.toHaveBeenCalled();
+
+      // This view started it, so leaving the view before the yes cancels it.
+      rerender(view, spark(confirming()), invoice);
+      pressHeaderBack();
+      expect(actions.cancelSend).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -1887,19 +1934,31 @@ describe('PasskeySparkSend: scan to pay', () => {
     expect(actions.cancelSend).not.toHaveBeenCalled();
   });
 
-  it('cancels a send of a lookup on Back before the yes, while it is prepared and on the merchant confirmation', async () => {
-    const request = { lookupId: 'lookup-1', scanned: 'scanned text' };
-    const view = await show(withLookups(spark({ stage: 'preparing', request } as Sending)), payLink);
-    expect(screen.getByTestId('passkey-spark-send-preparing')).toHaveTextContent('Preparing the payment…');
-    expect(screen.queryByText('To', { selector: 'dt' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  it.each([
+    [
+      'by the header Back while it is prepared',
+      () => ({ stage: 'preparing', request: { lookupId: 'lookup-1', scanned: 'scanned text' } }) as Sending,
+      () => {
+        expect(screen.getByTestId('passkey-spark-send-preparing')).toHaveTextContent('Preparing the payment…');
+        expect(screen.queryByText('To', { selector: 'dt' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+        pressHeaderBack();
+      },
+    ],
+    [
+      'by Back on the merchant confirmation',
+      () => lookupConfirming(),
+      () => fireEvent.click(screen.getByRole('button', { name: 'Back' })),
+    ],
+  ])('cancels a send of a lookup left before the yes %s', async (_name, sending, leave) => {
+    const view = await show(withLookups(spark()), payLink);
+    const { onInvoice } = mockLookupView.mock.calls[mockLookupView.mock.calls.length - 1][0];
+    act(() => onInvoice({ id: 'lookup-1', status: 'invoice' }));
+    rerender(view, withLookups(spark(sending())), payLink);
+    leave();
     expect(actions.cancelSend).toHaveBeenCalledTimes(1);
-
-    rerender(view, withLookups(spark(lookupConfirming({ expiresAt: '2099-01-01T00:00:00.000Z' }))), payLink);
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(actions.cancelSend).toHaveBeenCalledTimes(2);
     expect(actions.declineSend).not.toHaveBeenCalled();
-    expect(onBack).toHaveBeenCalledTimes(2);
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it('says on the merchant confirmation when amount, fee or total is missing, and after a renewal', async () => {

@@ -198,8 +198,8 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
   scanned code and wallet-api's Spark service, which the stack of `scripts/response-times/measure.js` does not have; at
   a volume like production's only the full-stack harness delivers the figure, a heavy run the owner holds. Run that
   delivers the figure: a run of `full-stack-e2e.yml` on `develop` at a volume like production's that records these
-  times, once the owner releases the heavy runs; cases 11 and 12 of `e2e-stack/specs/spark-lightning.spec.ts` open the
-  view. Entered by DFXswiss/app#2609.
+  times, once the owner releases the heavy runs; case 11 of `e2e-stack/specs/spark-lightning.spec.ts` opens the
+  preparing screen and sends the call. Entered by DFXswiss/app#2609.
 
 ## Open calls
 

@@ -337,7 +337,7 @@ describe('leaving the confirm step of a Lightning payment', () => {
 
 // A payment with a fixed amount is prepared by itself, so leaving its view before the yes must leave nothing behind.
 describe('leaving a payment that is still being prepared', () => {
-  it.each(['Back', 'Header back', 'Go home'])(
+  it.each(['Header back', 'Go home'])(
     'cancels it by %s, never asks to confirm it, and the same code scanned again is prepared anew',
     async (way) => {
       const { store, decisions, sends, goOn } = setup(false, false, { held: true });
@@ -362,6 +362,24 @@ describe('leaving a payment that is still being prepared', () => {
       expect(store.getSnapshot().sending.stage).toBe('confirming');
     },
   );
+
+  it('keeps a payment that is already under way when its invoice is scanned and that view is left', async () => {
+    const { store, decisions, sends, goOn } = setup(false, false, { held: true });
+    // As a payment taken up from the unfinished ones and left while it was prepared: no scan of this page started it.
+    await act(async () => {
+      void store.send({ destination: INVOICE_A, scanned: 'code A' });
+    });
+    await scan(store, 'code A');
+    expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Header back' }));
+    await settle();
+    expect(store.getSnapshot().sending.stage).toBe('preparing');
+    await act(async () => goOn[0]());
+    await settle();
+    expect(store.getSnapshot().sending.stage).toBe('confirming');
+    expect(decisions).toEqual([]);
+    expect(sends()).toBe(1);
+  });
 
   it('starts one payment for one scan in StrictMode, and signs nothing without the click', async () => {
     const { store, decisions, sends } = setup(false, false, { strict: true });

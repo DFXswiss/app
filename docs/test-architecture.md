@@ -2118,8 +2118,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Case 11 proves that a payment with a fixed amount starts by itself, that wallet-api closes it unsigned when it is left
-  while preparing or at the offer, and that the same invoice, scanned again right after Back from the offer, is paid by
-  a send of its own. A new scan while the left payment is still being prepared is not here
+  while preparing or at the offer, and that the same invoice, scanned again while that close is still on its way, is
+  paid by a send of its own. It holds the device's own requests in the browser for that (the reads of the send, then its
+  refusal) and lets them go on unchanged. A new scan while the left payment is still being prepared is not here
   (`src/__tests__/passkey-spark-send-back.test.tsx`). The case is skipped while the pinned wallet package has no
   `cancelSend` (DFXswiss/packages#430, the constant `CANCEL_SEND` of the spec); case 12 then proves that such a scan
   creates nothing before Continue. With the wrong value of the constant one of the two fails.

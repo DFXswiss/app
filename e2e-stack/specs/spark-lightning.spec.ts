@@ -41,9 +41,9 @@
  *    build's own domain `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
  *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off;
- * 11. an invoice with an amount is prepared by itself; left before the confirmation, its send is closed unsigned, and the
- *    same invoice, scanned again right after Back, is paid; skipped while the app's pinned wallet package cannot cancel
- *    (`CANCEL_SEND` below);
+ * 11. an invoice with an amount is prepared by itself; left while it is prepared, its send is closed unsigned; left at
+ *    the offer and scanned again while that close is still on its way, the same invoice is paid; skipped while the app's
+ *    pinned wallet package cannot cancel (`CANCEL_SEND` below);
  * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
  *    once the pinned package can cancel.
  *
@@ -56,7 +56,7 @@
  *   network, a real passkey provider, and mainnet: the simulator stands in for all of them.
  */
 
-import type { Browser, Locator, Page } from '@playwright/test';
+import type { Browser, Locator, Page, Route } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
@@ -113,6 +113,40 @@ const CANCEL_SEND = false;
 const SIGNATURE = /^\/v1\/wallet\/spark\/send\/[^/]+\/signature$/;
 const CONFIRM = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm$/;
 const CONFIRM_BEGIN = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm\/begin$/;
+const SEND = /^\/v1\/wallet\/spark\/send\/[^/]+$/;
+const REFUSAL = /^\/v1\/wallet\/spark\/send\/[^/]+\/refusal$/;
+
+/**
+ * Holds the `method` requests of `page` to the DEV build's API host whose path matches `path`, until `release` lets
+ * them go on unchanged to wallet-api.
+ */
+async function holdRequests(
+  page: Page,
+  method: string,
+  path: RegExp,
+): Promise<{ held: () => number; release: () => Promise<void> }> {
+  let held = 0;
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const matches = (url: URL): boolean => url.hostname === HOSTED[SPARK_ENV].apiHost && path.test(url.pathname);
+  const hold = async (route: Route): Promise<void> => {
+    if (route.request().method() === method) {
+      held += 1;
+      await gate;
+    }
+    await route.continue();
+  };
+  await page.route(matches, hold);
+  return {
+    held: () => held,
+    release: async () => {
+      open();
+      await page.unroute(matches, hold);
+    },
+  };
+}
 
 /** Standard base64 of a base64url text (the virtual authenticator takes credential ids in standard base64). */
 const base64 = (url: string): string => {
@@ -658,28 +692,40 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const sendsBefore = (await sparkSends(a.accountId)).length;
     const { invoice, receive } = await invoiceOfR(1_700, 'left and scanned again');
 
-    // The scan starts the preparation without Continue. Left as soon as wallet-api holds the send: closed unsigned.
+    // The scan starts the preparation without Continue. The device's reads of the send are held, so it is still being
+    // prepared for the wallet when the view is left; once they go on, the device closes it unsigned.
+    const payment = page.getByTestId('passkey-spark-send-payment');
+    const offer = page.getByTestId('passkey-spark-send-confirm');
+    const preparation = await holdRequests(page, 'GET', SEND);
     await showOnCamera(invoice);
     await scan(page);
-    await expect(page.getByTestId(/^passkey-spark-send-(payment|confirm)$/).first()).toBeVisible({ timeout: 90_000 });
-    await expect
-      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).length, { timeout: 60_000 })
-      .toBe(1);
+    await expect(payment).toBeVisible({ timeout: 90_000 });
+    await expect.poll(preparation.held, { timeout: 60_000 }).toBeGreaterThan(0);
+    await expect(offer).toHaveCount(0);
     await backToDesk(page);
+    await preparation.release();
     await expect
-      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore))[0].status, { timeout: 60_000 })
-      .toBe('refused');
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
+        timeout: 60_000,
+      })
+      .toEqual(['refused']);
 
-    // Left at the offer and scanned again right after Back, with no wait for the close: a second send of its own is
-    // paid. A send that is still being prepared would be taken over by the new scan instead, and so would one that was
-    // never closed, so the offer has to be there before Back.
+    // Left at the offer by its Back, with the same code still in front of the camera and the close of the send held on
+    // its way: the new scan is prepared by itself at once, and is paid by a send of its own once the close arrived.
     await showOnCamera(invoice);
     await scan(page);
     expect((await readSparkOffer(page)).amount).toBe(1_700);
-    await backToDesk(page);
-    const again = await payScanned(a, invoice);
-    expect(again.offer.amount).toBe(1_700);
-    expect(again.end.outcome).toBe('published');
+    const close = await holdRequests(page, 'POST', REFUSAL);
+    await offer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(payment).toBeVisible({ timeout: 90_000 });
+    await expect.poll(close.held, { timeout: 60_000 }).toBe(1);
+    expect((await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status)).toEqual([
+      'refused',
+      'prepared',
+    ]);
+    await close.release();
+    expect((await readSparkOffer(page)).amount).toBe(1_700);
+    expect((await confirmOffer(page)).outcome).toBe('published');
     await expectReceivePaid(receive);
     await leaveReceive(r.page);
     await backToDesk(page);

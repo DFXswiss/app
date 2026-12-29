@@ -1081,7 +1081,7 @@ auch bei festem Betrag erst mit **Continue**. Fehlt der Betrag, gibst du ihn ein
 **Continue**, nie beim Tippen. Scheitert das Vorbereiten, beginnt es nicht von selbst neu, sondern nur mit **Try again**.
 
 Währenddessen stehen Empfänger, Betrag und Ablauf schon da, **Network fee** und **Total** mit **Not known yet**, und
-darunter **Preparing the payment…** mit **Back**. Danach folgt die vorbereitete Zahlung: der Gesamtbetrag gross, darunter
+darunter **Preparing the payment…**; zurück führt der Pfeil der Kopfzeile. Danach folgt die vorbereitete Zahlung: der Gesamtbetrag gross, darunter
 **Amount**, **Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1
 BTC** mit dem Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Die Hinweise zum Betrag des Codes
 stehen während des Vorbereitens und vor der Bestätigung.
@@ -1089,8 +1089,9 @@ stehen während des Vorbereitens und vor der Bestätigung.
 Verlässt du die Seite vor deiner Bestätigung (**Back**, die Kopfzeile oder eine andere Seite der Wallet), bricht die App
 die Zahlung ab, sobald das Wallet-Paket `cancelSend` hat: Es wird nichts signiert, das Paket schliesst sie bei
 wallet-api, sobald sie vorbereitet ist, und dieselbe Rechnung lässt sich gleich wieder scannen. Eine Zahlung nach deiner
-Bestätigung und eine, die du aus **Unfinished Lightning payments** fortsetzt, bricht das Verlassen nicht ab. Nach einem
-Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, ohne `cancelSend` auch nach dem Verlassen.
+Bestätigung bricht das Verlassen nie ab. Eine, die du aus **Unfinished Lightning payments** fortsetzt, bleibt bestehen,
+wenn du die Seite während des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab, und sie wird unsigniert
+geschlossen. Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, ohne `cancelSend` auch nach dem Verlassen.
 
 Nennt die vorbereitete Zahlung Betrag,
 Gebühr oder Gesamtbetrag nicht, bleibt **Confirm and send** deaktiviert, und es steht **This payment cannot be

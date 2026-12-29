@@ -320,8 +320,9 @@ function SparkSwap({ sats, fiat }: { sats: number; fiat?: SendFiat }): JSX.Eleme
   );
 }
 
-// The stages of a send before the user's yes, in which leaving its view cancels it.
-const CANCELLABLE_STAGES: readonly string[] = ['checking', 'preparing', 'confirming'];
+// The stages of a send before the user's yes, in which leaving its view cancels it. `idle` is one of them: a send that
+// was just started still shows as `idle` until the next render, and with no send at all `cancelSend` does nothing.
+const CANCELLABLE_STAGES: readonly string[] = ['idle', 'checking', 'preparing', 'confirming'];
 
 // `cancelSend` of useSparkWallet: ends a send before the yes, frees the page at once and closes the send unsigned once
 // it is prepared. Optional while a release of @dfx.swiss/react without it is installed.
@@ -335,20 +336,19 @@ function scannedTextOf(wallet: SparkWalletInterface, destination: WalletDestinat
     : undefined;
 }
 
-// Cancels the send of a view with a destination that is left before the user's yes; answers whether it did. Never a
-// send of another code (it keeps the rules of an earlier send), one taken up from the unfinished payments (no
-// destination) or one the user confirmed. `own`: this view started the send itself.
+// Cancels the send a view with a destination started itself (`ownSend`), once, when the view is left before the user's
+// yes; answers whether it did. Never any other send, also not one that names the same code (one taken up from the
+// unfinished payments, a send of an earlier view), and never one the user confirmed.
 function cancelSendOfView(
   wallet: SparkWalletInterface,
   destination: WalletDestination | undefined,
-  own: boolean,
+  ownSend: MutableRefObject<boolean>,
 ): boolean {
   const { sending } = wallet;
   const { cancelSend } = wallet as CancellingWallet;
-  if (!cancelSend || !destination || !CANCELLABLE_STAGES.includes(sending.stage)) return false;
+  if (!cancelSend || !destination || !ownSend.current || !CANCELLABLE_STAGES.includes(sending.stage)) return false;
   if (sending.stage === 'confirming' && !sparkSendUnconfirmed(sending)) return false;
-  const { request } = sending as { request?: SparkSendNames };
-  if (!own && (!request || namesAnotherCode(request, destination, scannedTextOf(wallet, destination)))) return false;
+  ownSend.current = false;
   cancelSend();
   return true;
 }
@@ -372,7 +372,7 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
       void Promise.resolve().then(() => {
         const left = latest.current;
         if (mounted.current || left.spark?.status !== 'open') return;
-        cancelSendOfView(left.spark.wallet, left.destination, ownSend.current);
+        cancelSendOfView(left.spark.wallet, left.destination, ownSend);
       });
     };
   }, []);
@@ -732,7 +732,7 @@ function SparkSendFlow({
   };
   // Left before the yes, a payment is cancelled, so no unfinished payment and no blocked invoice stays behind.
   const leave = (): void => {
-    cancelSendOfView(wallet, destination, ownSend.current);
+    cancelSendOfView(wallet, destination, ownSend);
     wallet.resetSend();
     onBack();
   };
@@ -741,10 +741,10 @@ function SparkSendFlow({
     forgetSparkSendConfirmed(sending);
     next();
   };
-  // Left at the confirm step: cancelled, which frees the page for a new scan of the same code at once; a payment taken
-  // up from the unfinished ones is declined. The package closes both unsigned.
+  // Left at the confirm step: cancelled, which frees the page for a new scan of the same code at once; a payment this
+  // view did not start (one taken up from the unfinished ones) is declined. The package closes both unsigned.
   const decline = (): void => {
-    if (!cancelSendOfView(wallet, destination, ownSend.current)) wallet.declineSend();
+    if (!cancelSendOfView(wallet, destination, ownSend)) wallet.declineSend();
     onBack();
   };
   // The Back of the page header: a payment that waits for its confirmation is declined, as by the Back of the confirm
@@ -794,7 +794,7 @@ function SparkSendFlow({
   ) : null;
   const fixedAmount: [string, string][] = fixed ? [[t('Amount'), `${destination.amountSats} ${t('sats')}`]] : [];
   // The payment while it is prepared: receiver and amount at once, the fee and the total once wallet-api named them.
-  // Back cancels it.
+  // The Back of the page header leaves it, which cancels it.
   const preparing = (shown: WalletDestination, amounts: [string, string][]): JSX.Element => (
     <div className="grid gap-3" data-testid="passkey-spark-send-payment">
       <Rows
@@ -806,7 +806,6 @@ function SparkSendFlow({
       />
       {notes}
       {status(SPARK_PREPARING, 'passkey-spark-send-preparing')}
-      {back}
     </div>
   );
 
@@ -1219,9 +1218,9 @@ function SparkSendFlow({
             type="button"
             className={PRIMARY}
             onClick={() => {
-              // A new payment intent: the same request without the id of the one that ended.
+              // A new payment intent: the same request without the id of the one that ended, started by this view.
               const { clientRequestId: _ended, ...request } = again;
-              void wallet.send(request);
+              startSend(() => wallet.send(request));
             }}
           >
             {t(SPARK_NEW_OFFER)}
@@ -1245,17 +1244,10 @@ function SparkSendFlow({
   }
 
   if (sending.stage === 'checking' || sending.stage === 'preparing') {
-    const text = status(SPARK_PREPARING, 'passkey-spark-send-preparing');
-    // A payment taken up from the unfinished ones: this page holds no code of it.
-    if (!destination) return text;
-    // The invoice of a lookup is confirmed with what the device checked of it; until then no receiver is shown.
-    if (sparkLookupKind(destination.kind)) {
-      return (
-        <div className="grid gap-3">
-          {text}
-          {back}
-        </div>
-      );
+    // A payment taken up from the unfinished ones: this page holds no code of it. The invoice of a lookup is confirmed
+    // with what the device checked of it; until then no receiver is shown.
+    if (!destination || sparkLookupKind(destination.kind)) {
+      return status(SPARK_PREPARING, 'passkey-spark-send-preparing');
     }
     // An entered amount as the user entered it: wallet-api converts an amount in fiat.
     const { amountSats, amountFiat } = sending.request ?? {};
