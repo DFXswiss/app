@@ -45,7 +45,7 @@ export const glassMotionSelectors = {
     'button.border.border-dfxGray-500:not([aria-pressed]):not(.text-white)',
     'a[href].border.border-dfxGray-500:not([aria-pressed]):not(.text-white)',
     'button.bg-white.text-dfxBlue-800.font-semibold:not([aria-pressed])',
-    'button.grid.h-11.w-11.place-items-center.bg-white, .passkey-amount-unit',
+    'button.grid.h-11.w-11.place-items-center.bg-white',
     'main .flex.items-start.justify-between > button.rounded-lg[aria-label]',
     'main button.-ml-2.items-center.gap-1',
     '[data-testid="passkey-send-camera-off"] button.bg-white',

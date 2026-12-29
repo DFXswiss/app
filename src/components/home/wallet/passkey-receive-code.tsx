@@ -4,27 +4,11 @@ import { Lnurl } from '../../../util/lnurl';
 import { QrBasic } from '../../payment/qr-code';
 import { addressGroups, shortMiddle } from './passkey-bitcoin';
 import { COPY_REFUSED_TILE, type CopyFeedback } from './passkey-copy';
+import { GlassIcon } from './passkey-glass/page-parts';
 
 // Plain buttons, without glass (wallet-glass.css, .passkey-receive-button).
 const BUTTON =
   'passkey-receive-button flex min-h-[52px] min-w-0 flex-1 items-center justify-center gap-2 px-4 text-base font-semibold';
-
-function ButtonIcon({ path }: { path: string }): JSX.Element {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="h-5 w-5 shrink-0"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={path} />
-    </svg>
-  );
-}
 
 // The deposit view of the glass design, the same for On-Chain, Spark and Lightning: the QR code with the address in one
 // line, which shows the whole address when tapped, then Copy and, where the browser shares, Share. `whole`: the address
@@ -75,7 +59,7 @@ export default function PasskeyReceiveCode({
       {notice}
       <div className="passkey-receive-buttons">
         <button type="button" className={`${BUTTON} passkey-receive-copy`} onClick={onCopy}>
-          <ButtonIcon path="M9 9h10v10H9zM5 15V5h10" />
+          <GlassIcon path="M9 9h10v10H9zM5 15V5h10" className="h-5 w-5 shrink-0" />
           {translate('screens/home', copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
         </button>
         {typeof share === 'function' ? (
@@ -84,7 +68,7 @@ export default function PasskeyReceiveCode({
             className={BUTTON}
             onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
           >
-            <ButtonIcon path="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
+            <GlassIcon path="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" className="h-5 w-5 shrink-0" />
             {translate('screens/home', 'Share')}
           </button>
         ) : null}

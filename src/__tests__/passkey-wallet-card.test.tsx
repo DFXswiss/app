@@ -44,7 +44,7 @@ it('keeps the glass fold at the end of the card and the same disclosure behaviou
   rerender(tree(true));
   const hide = screen.getByRole('button', { name: 'Hide wallet' });
   expect(hide).toHaveAttribute('aria-expanded', 'true');
-  expect(screen.getByText('Chart').parentElement).toHaveClass('passkey-wallet-card-chart');
+  expect(screen.getByText('Chart')).toBeInTheDocument();
   expect(card.lastElementChild).toBe(hide);
   fireEvent.click(hide);
   expect(onExpandedChange).toHaveBeenLastCalledWith(false);

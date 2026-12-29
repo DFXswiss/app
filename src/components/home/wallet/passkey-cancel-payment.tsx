@@ -21,6 +21,9 @@ import TxReviewPage, { REVIEW_ACTIONS, type ReviewedTx } from './passkey-tx-revi
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
 export const CANCEL_REVIEW_BODY =
   'The wallet sends a new transaction with a higher network fee that pays the amount back to your own wallet. Once it is confirmed, the payment cannot arrive any more. If the payment is confirmed first, it is not cancelled.';
+// The same on the page of the glass design.
+export const CANCEL_PAGE_BODY =
+  'The wallet takes the amount back, less the fee. This only works as long as the Bitcoin network has not confirmed the payment.';
 export const CANCEL_PREPARING = 'Preparing the cancellation…';
 export const CANCEL_SENDING = 'Sending the cancellation…';
 export const CANCEL_SENT = 'The cancellation was sent. Its status is shown on this page.';
@@ -304,7 +307,9 @@ export default function PasskeyCancelPayment({
       )}
       {prepared && (
         <>
-          <p className="py-3 text-dfxGray-800">{t(sale ? SALE_CANCEL_REVIEW_BODY : CANCEL_REVIEW_BODY)}</p>
+          <p className="py-3 text-dfxGray-800">
+            {t(sale ? SALE_CANCEL_REVIEW_BODY : glass ? CANCEL_PAGE_BODY : CANCEL_REVIEW_BODY)}
+          </p>
           <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
             {[
               [CANCEL_REFUND_LABEL, formatBtc(prepared.prepare.refund)],

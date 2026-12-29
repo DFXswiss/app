@@ -107,7 +107,7 @@ describe('passkey wallet routes', () => {
     expect([WALLET_TITLES.wallets, WALLET_TITLES.words, WALLET_TITLES.exit, WALLET_TITLES.revoke]).toEqual([
       'Wallets',
       'Recovery words',
-      'Open your wallet outside DFX',
+      'Open in another app',
       'Block passkey',
     ]);
     const pages = Object.keys(WALLET_PATHS) as (keyof typeof WALLET_PATHS)[];
@@ -115,9 +115,10 @@ describe('passkey wallet routes', () => {
     expect(pages.filter(opensFromSettings).sort()).toEqual(['exit', 'referral', 'revoke', 'ultra', 'wallets', 'words']);
   });
 
-  it('walks back from the recovery words to the page that blocks the passkey', () => {
+  it('walks back from the recovery words to the page that led there', () => {
     const from = (walletParent: string) => ({ walletParent });
     expect(openedFromParent(from('/wallet/block-passkey'), 'words', '', undefined, true)).toBe(true);
+    expect(openedFromParent(from('/wallet/other-app'), 'words', '', undefined, true)).toBe(true);
     expect(openedFromParent(from('/wallet'), 'words', '', undefined, true)).toBe(true);
     expect(openedFromParent(from('/wallet/block-passkey'), 'exit', '', undefined, true)).toBe(false);
   });

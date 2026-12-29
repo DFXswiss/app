@@ -36,6 +36,15 @@ function SheetPage({ title, busy = false, onBack, children }: PasskeySheetProps)
   useEffect(() => name(title), [name, title]);
   useEffect(() => setBusy(busy), [setBusy, busy]);
   useEffect(() => setBack(step ? () => back.current?.() : undefined), [setBack, step]);
+  // A page that ends its step takes its own title and way back again.
+  useEffect(
+    () => () => {
+      name(undefined);
+      setBusy(false);
+      setBack(undefined);
+    },
+    [name, setBusy, setBack],
+  );
   return <div className="passkey-step">{children}</div>;
 }
 

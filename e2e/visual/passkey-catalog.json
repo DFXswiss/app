@@ -822,13 +822,13 @@
       "id": "desk-home-period",
       "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-period",
-      "description": "Another chart period chosen"
+      "description": "Another chart period chosen; the drawn chart does not repeat the total balance"
     },
     {
       "id": "portfolio-drawn",
       "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-start",
-      "description": "Portfolio chart on the collapsed card"
+      "description": "Portfolio chart on the collapsed card, without a second line of the total balance"
     },
     {
       "id": "portfolio-syncing",
@@ -1140,7 +1140,7 @@
       "id": "send-fees-failed",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-fees-failed",
-      "description": "No fee estimates"
+      "description": "No fee estimates: with an amount and an address the form still leads on to the review"
     },
     {
       "id": "send-preparing",
@@ -1686,7 +1686,7 @@
       "id": "tx-known",
       "source": "src/components/home/wallet/passkey-tx-pending.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-known",
-      "description": "Transaction loading after its history row was opened: title, amount, status and date at once, placeholders for the rest"
+      "description": "Transaction loading after its history row was opened: title, amount, status and date at once in the card of the loaded page, placeholders for the rest"
     },
     {
       "id": "tx-error",
@@ -2682,7 +2682,7 @@
       "id": "tx-speed-up-review",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-review",
-      "description": "The page Speed up payment: amount and recipient, the new rate with the one paid now, the fees and what stays; the fee adjustment is folded"
+      "description": "The page Speed up payment: that the payment is sent again with a higher fee, amount and recipient, the new rate with the one paid now, the fees and what stays; the fee adjustment is folded"
     },
     {
       "id": "tx-speed-up-fee",
@@ -2850,7 +2850,7 @@
       "id": "tx-cancel-review",
       "source": "src/components/home/wallet/passkey-tx-review.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",
-      "description": "The page Cancel payment: amount and recipient, what comes back and the new network fee; no fee paid so far while wallet-api sends no signed payment to prove it"
+      "description": "The page Cancel payment: until when it works, amount and recipient, what comes back and the new network fee; no fee paid so far while wallet-api sends no signed payment to prove it"
     },
     {
       "id": "tx-cancel-review-proven",
@@ -3660,7 +3660,7 @@
       "id": "receive-lightning-unavailable",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-lightning-unavailable-desktop",
-      "description": "Receive, network Lightning, where wallet-api offers Lightning without Spark beside Bitcoin: Lightning is not available, no invoice form; the fixture does not turn on wallet-api's feature lightningAddress (desktop)"
+      "description": "Receive, network Lightning, opened by its link where wallet-api offers Lightning without Spark beside Bitcoin: Lightning is not available, no invoice form; the fixture does not turn on wallet-api's feature lightningAddress (desktop)"
     },
     {
       "id": "network-lightning-unavailable",
@@ -3684,7 +3684,7 @@
       "id": "wallets-list",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list",
-      "description": "The wallets of the account with kinds, watch-only marks and balances, one still syncing"
+      "description": "The wallets of the account: the kind as the title, below it Watch-only and the balance, one still syncing"
     },
     {
       "id": "wallets-list-states",
@@ -4404,13 +4404,13 @@
       "id": "wallet-buy-transfer-qr-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-390",
-      "description": "Step 2 as the QR code: the Swiss QR bill of a CHF quote as the API sends it"
+      "description": "Step 2 as the QR code: the Swiss QR bill of a CHF quote as the API sends it, with the note to scan it and to check the remittance info"
     },
     {
       "id": "wallet-buy-transfer-qr-eur-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-eur-390",
-      "description": "Step 2 as the QR code of a EUR quote: the GiroCode the app draws"
+      "description": "Step 2 as the QR code of a EUR quote: the GiroCode the app draws, with the same note"
     },
     {
       "id": "wallet-buy-transfer-provisional-390",
@@ -4458,7 +4458,7 @@
       "id": "wallet-buy-done-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-390",
-      "description": "The confirmation: purchase confirmed, waiting for the payment"
+      "description": "The confirmation: Transfer on its way, waiting for the payment"
     },
     {
       "id": "wallet-buy-done-320",
@@ -4764,7 +4764,7 @@
       "id": "expert-desk-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-off",
-      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice"
+      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice"
     },
     {
       "id": "expert-desk-settings-testnet",
@@ -4782,7 +4782,7 @@
       "id": "expert-desk-receive-mainnet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mainnet",
-      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen"
+      "description": "/wallet/receive on Mainnet: the three equal choices On-Chain, Spark and Lightning, On-Chain chosen at once"
     },
     {
       "id": "expert-desk-receive-bitcoin",
@@ -4836,7 +4836,7 @@
       "id": "expert-phone-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-off",
-      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice (phone)"
+      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice (phone)"
     },
     {
       "id": "expert-phone-settings-testnet",
@@ -4854,7 +4854,7 @@
       "id": "expert-phone-receive-mainnet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mainnet",
-      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen (phone)"
+      "description": "/wallet/receive on Mainnet: the three equal choices On-Chain, Spark and Lightning, On-Chain chosen at once (phone)"
     },
     {
       "id": "expert-phone-receive-bitcoin",
@@ -5448,25 +5448,25 @@
       "id": "referral-invite",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite",
-      "description": "The sheet Create Invitation: name and e-mail, the X at the top left, no Cancel (390 px)"
+      "description": "The page Create Invitation: name and e-mail, Back at the top left, the main button at the bottom (390 px)"
     },
     {
       "id": "referral-invite-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-desktop",
-      "description": "The sheet Create Invitation: name and e-mail, the X at the top left, no Cancel (desktop)"
+      "description": "The page Create Invitation: name and e-mail, Back at the top left, the main button at the bottom (desktop)"
     },
     {
       "id": "referral-invite-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-error",
-      "description": "The sheet Create Invitation with a refusal of the DFX API, translated (Trade history required) (390 px)"
+      "description": "The page Create Invitation with a refusal of the DFX API, translated (Trade history required) (390 px)"
     },
     {
       "id": "referral-invite-error-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-error-desktop",
-      "description": "The sheet Create Invitation with a refusal of the DFX API, translated (Trade history required) (desktop)"
+      "description": "The page Create Invitation with a refusal of the DFX API, translated (Trade history required) (desktop)"
     },
     {
       "id": "referral-no-code",
@@ -5604,25 +5604,25 @@
       "id": "referral-invite-fields",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields",
-      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (390 px)"
+      "description": "The page Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (390 px)"
     },
     {
       "id": "referral-invite-fields-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields-desktop",
-      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (desktop)"
+      "description": "The page Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (desktop)"
     },
     {
       "id": "referral-invite-busy",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy",
-      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (390 px)"
+      "description": "The page Create Invitation while the DFX API creates the invitation: the button keeps its label, held with Back (390 px)"
     },
     {
       "id": "referral-invite-busy-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy-desktop",
-      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (desktop)"
+      "description": "The page Create Invitation while the DFX API creates the invitation: the button keeps its label, held with Back (desktop)"
     },
     {
       "id": "kyc-connecting",

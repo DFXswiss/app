@@ -64,7 +64,8 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
 
 // Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
 // Sell (opened from Send), /wallet for those pages. The KYC page returns to the page named in its URL (walletKycReturn)
-// and only without one to /wallet. Buy and Sell opened from the glass dock return directly to the wallet home.
+// and only without one to /wallet. The glass design puts a selection
+// in between (GLASS_CHOICE).
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',
@@ -99,7 +100,7 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   ultra: 'DFX Ultra',
   wallets: 'Wallets',
   words: 'Recovery words',
-  exit: 'Open your wallet outside DFX',
+  exit: 'Open in another app',
   revoke: 'Block passkey',
   referral: 'Recommendations',
   support: 'Support',
@@ -287,8 +288,8 @@ export function openedFromParent(
   if (!glass) return parent === WALLET_PATHS[target];
   if (typeof parent !== 'string') return false;
   const from = findPage(trimSlash(parent));
-  // Blocking the last passkey offers the recovery words first: from there Back leads to that page again.
-  if (page === 'words' && from === 'revoke') return true;
+  // Two pages of the settings lead to the recovery words, before a block and for another app: Back returns to them.
+  if (page === 'words' && (from === 'revoke' || from === 'exit')) return true;
   const choice = GLASS_CHOICE[page];
   return from === target || (choice !== undefined && (from === 'home' || from === choice));
 }

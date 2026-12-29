@@ -111,7 +111,7 @@ import {
   type TxRecipient,
 } from './passkey-tx-breakdown';
 import type { ReviewedTx } from './passkey-tx-review';
-import PasskeyTxPending, { type KnownTransaction } from './passkey-tx-pending';
+import PasskeyTxPending, { TX_CARD, type KnownTransaction } from './passkey-tx-pending';
 import { createWalletClient } from './wallet-client';
 
 // The outbox states of a version that is still on its way.
@@ -122,6 +122,7 @@ export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this
 // wallet-api capped the history (historyComplete: false): an older transaction may exist but not be loaded.
 export const TX_NOT_LOADED_BODY =
   'This transaction is not in the loaded history. Only your most recent transactions are loaded.';
+const TX_UNCONFIRMED = 'The Bitcoin network is still confirming the transaction. You do not have to do anything.';
 export const TX_LOAD_ERROR = 'Could not load the transaction.';
 // How often the page reads wallet-api's answer again while the transaction it shows waits for a block.
 export const TX_REFRESH_MS = 30_000;
@@ -415,14 +416,18 @@ export function knownBitcoinTx(
   }
   const { title, status, waiting } = entryStatus(row, payment, sending);
   const sale = pageSale(row, payment);
+  // A transaction that only waits for its block says so in a sentence (justSent of the page).
+  const justSent = waiting && (!sending || sending === 'broadcast');
+  const short = justSent && status === OUTGOING_TITLES.broadcast;
   return {
-    title: t(title),
+    title: t(short ? HISTORY_TITLES[row.direction] : title),
     amount: formatSignedBtc(row.netAmount),
     proceeds: sale && saleProceedsText(sale),
     tone: waiting ? 'pending' : row.direction === 'incoming' ? 'in' : undefined,
-    status: status ? t(status) : txStatus(row, t),
+    status: status && !short ? t(status) : row.confirmed ? t('Confirmed') : txStatus(row, t),
     statusTone: waiting ? 'pending' : undefined,
-    date: txDate(row, t, locale),
+    date: txDate(waiting ? { ...row, time: row.time ?? sentAt(payment) } : row, t, locale),
+    note: justSent ? t(TX_UNCONFIRMED) : undefined,
   };
 }
 
@@ -1116,7 +1121,14 @@ export default function PasskeyTxDetail({
         {glass && name}
       </div>
       {!glass && name}
-      {view.status === 'loading' && <PasskeyTxPending known={known} dateLabel={t('Date')} t={t} />}
+      {view.status === 'loading' &&
+        (glass ? (
+          <PasskeyTxPending known={known} dateLabel={t('Date')} t={t} />
+        ) : (
+          <p role="status" className="py-5 text-dfxGray-700">
+            {t('Loading transaction…')}
+          </p>
+        ))}
       {view.status === 'error' && (
         <div className="py-5 text-dfxRed-150">
           <p role="alert">{t(TX_LOAD_ERROR)}</p>
@@ -1393,16 +1405,16 @@ function TxFacts({
         )}
         {unconfirmedNote && (
           <p data-testid="passkey-tx-unconfirmed" className="passkey-tx-note">
-            {t('The Bitcoin network is still confirming the transaction. You do not have to do anything.')}
+            {t(TX_UNCONFIRMED)}
           </p>
         )}
         {actions && (
           <>
-            <dl className="passkey-row-card passkey-values mt-6">{rows(facts.slice(0, first))}</dl>
+            <dl className={TX_CARD}>{rows(facts.slice(0, first))}</dl>
             {actions}
           </>
         )}
-        <dl className="passkey-row-card passkey-values mt-6">
+        <dl className={TX_CARD}>
           {rows(actions ? facts.slice(first) : facts)}
           {recipients.map((recipient) =>
             identifier(

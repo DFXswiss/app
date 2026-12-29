@@ -2215,6 +2215,10 @@ export function PasskeySendPanel({
   const confirmedRef = useRef(false);
   const sendGenerationRef = useRef(0);
   const amountInputRef = useRef<HTMLInputElement>(null);
+  // The same field of the glass form, which fits its text by itself.
+  const glassAmountRef = useRef<HTMLInputElement>(null);
+  // Another step than the form with the amount was shown.
+  const formLeft = useRef(false);
   const feeHelpId = useId();
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -2336,12 +2340,16 @@ export function PasskeySendPanel({
   }, []);
 
   useEffect(() => {
-    // The glass form has fields of its own and opens without the keyboard.
-    if (stage === 'amount' || stage === 'preparing') amountInputRef.current?.focus();
-    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed')
-      reviewHeadingRef.current?.focus();
+    if (stage === 'amount' || stage === 'preparing') {
+      // The glass form opens without the keyboard; a return to it leads to the amount.
+      if (!glass) amountInputRef.current?.focus();
+      else if (formLeft.current) glassAmountRef.current?.focus();
+      return;
+    }
+    formLeft.current = true;
+    if (stage === 'review' || stage === 'review-error' || stage === 'send-failed') reviewHeadingRef.current?.focus();
     else if (stage === 'done') doneHeadingRef.current?.focus();
-  }, [stage]);
+  }, [stage, glass]);
 
   useLayoutEffect(() => {
     const next = sendStepHeading(stage);
@@ -3390,6 +3398,7 @@ export function PasskeySendPanel({
       <PasskeySendForm
         busy={stage === 'preparing'}
         amount={{
+          inputRef: glassAmountRef,
           value: sendMax ? maxText : amount,
           onChange: (next) => {
             setSendMax(false);
@@ -3407,11 +3416,12 @@ export function PasskeySendPanel({
               ]
             : [],
           onUnit: (next) => enterIn(next === 'BTC' ? 'btc' : (next as WalletCurrency)),
-          error: dust
-            ? t(AMOUNT_BELOW_DUST, { amount: shownAmount(dustLimit as number) })
-            : overBalance
-              ? t(OVER_BALANCE)
-              : undefined,
+          error:
+            dust && satsAmount !== '0'
+              ? t(AMOUNT_BELOW_DUST, { amount: shownAmount(dustLimit as number) })
+              : overBalance
+                ? t(OVER_BALANCE)
+                : undefined,
           missing: satsAmount === undefined || satsAmount === '0',
           counter: fiatUnit ? (
             <p data-testid="passkey-amount-btc">
@@ -3434,7 +3444,7 @@ export function PasskeySendPanel({
                   ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
                   : t('Available {{amount}} sats', { amount: availableSats }),
           max: sendMax,
-          onMax: () => setSendMax(true),
+          onMax: () => setSendMax((on) => !on),
           onReceive,
         }}
         address={{

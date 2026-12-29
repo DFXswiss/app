@@ -66,6 +66,7 @@ import {
   backToAmount,
   backToDesk,
   cameraTitle,
+  enterAddress,
   expectDesk,
   installPrfAuthenticator,
   openReceiveAddress,
@@ -82,7 +83,7 @@ import { cancelOn, fillSats, OUTGOING_ROUTES } from './fixtures/passkey-send-flo
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import { TEST_IBAN } from './fixtures/test-data';
-import { reviewSale, walletSellFlowOn } from './fixtures/wallet-sell';
+import { expectSaleOnItsWay, reviewSale, walletSellFlowOn } from './fixtures/wallet-sell';
 import {
   countPaymentConfirmations,
   isSubmit,
@@ -225,7 +226,7 @@ const confirmButton = (page: Page) =>
 async function leaveFailedSend(page: Page): Promise<void> {
   await backToAmount(page, page.getByTestId('passkey-send-review'));
   await page.getByRole('button', { name: 'Back', exact: true }).first().click();
-  await expect(walletPage(page, cameraTitle()).getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+  await expect(enterAddress(walletPage(page, cameraTitle()))).toBeVisible({
     timeout: 30_000,
   });
   await backToDesk(page, 'Send');
@@ -335,8 +336,9 @@ const completeSale = (page: Page) =>
 /** The paid sale: the confirmation of the wallet's own sale, or the completion of the app's sell form. */
 async function expectSold(page: Page): Promise<void> {
   if (walletSellFlowOn()) {
-    await expect(page.getByTestId('wallet-sell-done')).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByText('Payout in preparation')).toBeVisible();
+    const done = page.getByTestId('wallet-sell-done');
+    await expect(done).toBeVisible({ timeout: 90_000 });
+    await expectSaleOnItsWay(done);
   } else {
     await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
   }

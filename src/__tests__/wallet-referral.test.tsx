@@ -41,6 +41,7 @@ import {
 } from '@dfx.swiss/react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import WalletReferral, { NOT_VERIFIED, RECOMMENDATION_ERRORS } from '../components/home/wallet-referral';
 import { invitationLink, referralLink } from '../util/referral-link';
 import { formatSwissDate } from '../util/utils';
@@ -720,10 +721,16 @@ describe('WalletReferral', () => {
 });
 
 describe('the referral page in the glass design', () => {
+  const leave = jest.fn();
+  const title = () => screen.getByRole('heading', { level: 1 });
+  const back = () => screen.getByRole('button', { name: 'Back' });
+  const invite = () => screen.getByRole('button', { name: 'R:Create Invitation' });
   const renderGlass = async () => {
     render(
       <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
-        <WalletReferral />
+        <PasskeyWalletPage title="Recommendations" onBack={leave}>
+          <WalletReferral />
+        </PasskeyWalletPage>
       </GlassDesignContext.Provider>,
     );
     await act(async () => undefined);
@@ -745,12 +752,59 @@ describe('the referral page in the glass design', () => {
     expect(screen.getByTestId('wallet-referral-failed')).not.toHaveClass('px-4');
   });
 
+  it('rejects a request with the gray button of a white card', async () => {
+    verified();
+    await renderGlass();
+    const request = screen.getByRole('region', { name: 'Mira Beispiel' });
+    expect(within(request).getByRole('button', { name: 'Reject' })).toHaveClass('passkey-step-button');
+    expect(within(request).getByRole('button', { name: 'Confirm' })).not.toHaveClass('passkey-step-button');
+  });
+
   it('marks the e-mail of an invitation as optional', async () => {
     mockGetUser.mockResolvedValue(user(50));
     mockGetRef.mockResolvedValue(REFERRAL);
     mockGetRecommendations.mockResolvedValue([]);
     await renderGlass();
-    await click(screen.getByRole('button', { name: 'R:Create Invitation' }));
-    expect(within(sheet()).getByLabelText('Email (optional)')).toBeInTheDocument();
+    await click(invite());
+    expect(screen.getByLabelText('Email (optional)')).toBeInTheDocument();
+  });
+
+  it('invites on a page of its own, and Back returns to the recommendations', async () => {
+    verified();
+    await renderGlass();
+    await click(invite());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-referral')).not.toBeInTheDocument();
+    expect(title()).toHaveTextContent('R:Create Invitation');
+    expect(title()).toHaveFocus();
+    expect(invite().parentElement).toHaveClass('passkey-step-actions', 'passkey-step-foot');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Erika Example' } });
+    await click(back());
+    expect(leave).not.toHaveBeenCalled();
+    expect(title()).toHaveTextContent('Recommendations');
+    expect(screen.getByTestId('wallet-referral')).toBeInTheDocument();
+    // What was typed is gone, and Back leaves the page again.
+    await click(invite());
+    expect(screen.getByLabelText('Name')).toHaveValue('');
+    await click(back());
+    await click(back());
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds the page while DFX creates the invitation, then shows the recommendations', async () => {
+    verified();
+    const created = deferred<Recommendation>();
+    mockCreateRecommendation.mockReturnValue(created.promise);
+    await renderGlass();
+    await click(invite());
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Erika Example' } });
+    });
+    await click(invite());
+    expect(back()).toBeDisabled();
+    expect(invite()).toBeDisabled();
+    await act(async () => created.resolve(recommendation({ id: 11 })));
+    expect(title()).toHaveTextContent('Recommendations');
+    expect(back()).toBeEnabled();
   });
 });

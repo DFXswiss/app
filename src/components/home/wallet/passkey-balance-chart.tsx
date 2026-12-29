@@ -106,9 +106,15 @@ export default function PasskeyBalanceChart({
 
   return (
     <div className="grid gap-3 pb-3">
-      <div className="flex h-6 items-center justify-between gap-3 text-sm leading-[1.43]">{header}</div>
+      <div className="passkey-chart-caption flex h-6 items-center justify-between gap-3 text-sm leading-[1.43]">
+        {header}
+      </div>
       {body}
-      <div role="group" aria-label={t('Period')} className="grid auto-cols-fr grid-flow-col rounded-[16px] bg-white/10 p-1">
+      <div
+        role="group"
+        aria-label={t('Period')}
+        className="grid auto-cols-fr grid-flow-col rounded-[16px] bg-white/10 p-1"
+      >
         {WALLET_PERIODS.map((value) => (
           <button
             key={value}

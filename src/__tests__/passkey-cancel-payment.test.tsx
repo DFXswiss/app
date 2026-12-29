@@ -59,6 +59,7 @@ import {
   CANCEL_NEW_FEE_LABEL,
   CANCEL_NOT_SENT,
   CANCEL_PAID_FEE_LABEL,
+  CANCEL_PAGE_BODY,
   CANCEL_PREPARING,
   CANCEL_REFUND_LABEL,
   CANCEL_RETRY,
@@ -1549,6 +1550,7 @@ describe('the cancellation as a page of its own (glass design)', () => {
     expect(screen.queryByText('Transaction ID')).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-review-sum')).toHaveTextContent('0.0004 BTC');
     expect(screen.getByText(CANCEL_REFUND_LABEL)).toBeInTheDocument();
+    expect(screen.getByText(CANCEL_PAGE_BODY)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await settle();

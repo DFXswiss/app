@@ -37,6 +37,9 @@ const DEADLINE_MARGIN_MS = 1_000;
 // within the 5 s of the check before the pause, so this jump stays well below the rest of either limit.
 const PAUSE_LEAD_MS = 500;
 
+// What the transfer says beside its QR code.
+const SCAN_INSTRUCTION = 'Scan the code with your banking app. Check the remittance info, it is important!';
+
 // The sizes that never scroll (one state excepted on three of them: PAUSED_UNKNOWN_MAY_SCROLL_SIZES, 2026-12-23).
 const SIZES: { width: number; height: number }[] = [
   { width: 320, height: 568 },
@@ -705,6 +708,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByTestId('wallet-buy-qr')).toBeVisible();
     // CHF: the Swiss QR bill's code is the API's SVG, shown as the image it is.
     await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-instruction')).toContainText(SCAN_INSTRUCTION);
     await shot(page, 'wallet-buy-transfer-qr-390.png');
     await fitsEverywhere(page, 'transfer as QR code');
 
@@ -713,7 +717,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     );
     await page.getByTestId('wallet-buy-transferred').click();
     await confirmed;
-    await expect(page.getByText('Purchase confirmed')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Transfer on its way', exact: true })).toBeVisible();
     await shot(page, 'wallet-buy-done-390.png');
     await fitsEverywhere(page, 'done');
     await page.setViewportSize({ width: 320, height: 568 });
@@ -743,6 +747,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     // EUR: the GiroCode text, drawn by the app as a QR code (no image of the API).
     await expect(page.getByTestId('wallet-buy-qr').locator('svg')).toBeVisible();
     await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toHaveCount(0);
+    await expect(page.getByTestId('wallet-buy-instruction')).toContainText(SCAN_INSTRUCTION);
     await shot(page, 'wallet-buy-transfer-qr-eur-390.png');
     await fitsEverywhere(page, 'transfer in EUR as QR code');
   });
@@ -1299,7 +1304,7 @@ for (const effect of ['on', 'off'] as const) {
       await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toBeVisible();
       await shots(page, 'transfer-qr');
       await page.getByTestId('wallet-buy-transferred').click();
-      await expect(page.getByText('Purchase confirmed')).toBeVisible();
+      await expect(page.getByRole('heading', { level: 2, name: 'Transfer on its way', exact: true })).toBeVisible();
       await shots(page, 'done');
     });
 

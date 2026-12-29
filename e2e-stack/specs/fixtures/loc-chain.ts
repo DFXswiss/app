@@ -11,7 +11,7 @@ import { backToDesk, chooseDeskAction, glassOn, walletPage } from './passkey-wal
  * networks and is not concerned.
  *
  * The answer is recorded on the case as the annotation `loc chain`. While the chain is refused this proves it on the open
- * desk: Receive says that Bitcoin Onchain is not available, shows no address and keeps Bank purchase off. A case that
+ * desk: Receive says that Bitcoin Onchain is not available, shows no address and offers no purchase from this page. A case that
  * needs an address or a payment on the loc app ends there.
  */
 export async function followLocChain(page: Page): Promise<boolean> {

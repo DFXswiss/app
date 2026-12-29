@@ -57,7 +57,14 @@ import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
 import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
-import { chooseDeskAction, expectDesk, loginWallet, reloadUntilShown, sendAmountStep } from './fixtures/passkey-wallet';
+import {
+  chooseDeskAction,
+  expectDesk,
+  glassOn,
+  loginWallet,
+  reloadUntilShown,
+  sendAmountStep,
+} from './fixtures/passkey-wallet';
 import {
   backToDesk,
   clearCamera,
@@ -660,8 +667,13 @@ async function expectOwnLightningAddressQr(page: Page): Promise<void> {
     await chooseDeskAction(page, 'Receive');
     const choice = page.getByRole('group', { name: 'Network' });
     await expect(choice).toBeVisible({ timeout: 120_000 });
-    await choice.getByRole('button', { name: 'Lightning', exact: true }).click();
-    await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Lightning');
+    const lightning = choice.getByRole('button', { name: 'Lightning', exact: true });
+    await lightning.click();
+    await expect(lightning).toHaveAttribute('aria-pressed', 'true');
+    // On Mainnet the glass design names the chosen network by its button alone.
+    const named = page.getByTestId('passkey-deposit-network');
+    if (glassOn()) await expect(named).toHaveCount(0);
+    else await expect(named).toHaveText('Lightning');
     await expect(card.or(unavailable).or(failed)).toBeVisible({ timeout: 30_000 });
     if (await card.isVisible()) {
       state = 'registered';

@@ -14,7 +14,12 @@ export interface KnownTransaction {
   date?: string;
   // The page has a line of the state DFX reports between the status and the date.
   dfxStatus?: boolean;
+  // The page has a sentence below the amount, that the network still confirms the transaction.
+  note?: string;
 }
+
+// The card with the facts of a transaction in the glass design.
+export const TX_CARD = 'passkey-row-card passkey-values mt-6';
 
 const TONES = {
   pending: 'text-[#8A5A00]',
@@ -33,9 +38,10 @@ function Bar({ width, tone = 'bg-dfxGray-400' }: { width: string; tone?: string 
   );
 }
 
-// A transaction page while its answer loads (passkey-tx-detail.tsx, passkey-business-detail.tsx): the amount, the status
-// and the date where the loaded page shows them, from the history row (`known`), and placeholders for all it does not
-// know. Opened by a link, everything is a placeholder. `dateLabel`: the name of the date on that page.
+// A transaction page of the glass design while its answer loads (passkey-tx-detail.tsx, passkey-business-detail.tsx):
+// the amount, the status and the date where the loaded page shows them, from the history row (`known`), and placeholders
+// for all it does not know. Opened by a link, everything is a placeholder. `dateLabel`: the name of the date on that
+// page.
 export default function PasskeyTxPending({
   known,
   dateLabel,
@@ -65,17 +71,11 @@ export default function PasskeyTxPending({
         {known?.amount || <Bar width="w-48" tone="bg-dfxGray-300" />}
       </p>
       {known?.proceeds && <p className="mt-1 text-xl font-semibold">{known.proceeds}</p>}
-      <dl
-        aria-busy="true"
-        data-testid="passkey-tx-pending"
-        className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300"
-      >
+      {known?.note && <p className="passkey-tx-note">{known.note}</p>}
+      <dl aria-busy="true" data-testid="passkey-tx-pending" className={TX_CARD}>
         {facts.map((fact, index) => (
-          <div
-            key={index}
-            className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3"
-          >
-            <dt className="text-dfxGray-800">{fact.label ?? <Bar width="w-24" />}</dt>
+          <div key={index}>
+            <dt>{fact.label ?? <Bar width="w-24" />}</dt>
             <dd className={`break-all text-right font-semibold ${fact.tone ? TONES[fact.tone] : ''}`}>
               {fact.value ?? <Bar width="w-28" />}
             </dd>

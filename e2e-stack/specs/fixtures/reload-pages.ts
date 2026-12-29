@@ -18,6 +18,7 @@ import {
   cameraTitle,
   countPasskeySignIns,
   expectDesk,
+  enterAddress,
   glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
@@ -117,7 +118,7 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/send',
     shows: async (page) => {
-      await expect(walletPage(page, cameraTitle()).getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+      await expect(enterAddress(walletPage(page, cameraTitle()))).toBeVisible({
         timeout: 30_000,
       });
     },
@@ -125,12 +126,12 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/send/address',
     shows: async (page) => {
-      // The page names the network Bitcoin Onchain. Only a build of local development or of the test switch set offers it
+      // The page names the network Bitcoin Onchain, in the glass design Bitcoin. Only a build of local development or of the test switch set offers it
       // on the regtest chain of the harness (networkSources of passkey-desk.tsx); a build with the switch set of
       // production says to the open wallet that the network is not available.
       if (runSwitchSet() !== 'test') {
         await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
-          'Bitcoin Onchain is not available for this wallet right now.',
+          `${glassOn() ? 'Bitcoin' : 'Bitcoin Onchain'} is not available for this wallet right now.`,
           { timeout: 30_000 },
         );
         return;

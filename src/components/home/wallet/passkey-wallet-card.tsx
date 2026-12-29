@@ -207,9 +207,7 @@ export default function PasskeyWalletCard({
               </span>
             )}
           </button>
-          {(expanded || chartAlways) && chart ? (
-            <div className={glass ? 'mt-[20px] passkey-wallet-card-chart' : 'mt-[20px]'}>{chart}</div>
-          ) : null}
+          {(expanded || chartAlways) && chart ? <div className="mt-[20px]">{chart}</div> : null}
           {collapsible && (
             <button
               data-glass={glass ? 'card-fold' : undefined}

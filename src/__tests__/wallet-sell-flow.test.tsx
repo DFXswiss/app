@@ -210,14 +210,13 @@ function show(value: Record<string, unknown>, pay: Record<string, unknown> = pay
   mockPayment.mockReturnValue(pay);
   const onDone = jest.fn();
   const onBusy = jest.fn();
-  const flow = <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />;
-  const view = render(
-    glass ? (
-      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>{flow}</GlassDesignContext.Provider>
-    ) : (
-      flow
+  const view = render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />, {
+    wrapper: ({ children }) => (
+      <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
+        {children}
+      </GlassDesignContext.Provider>
     ),
-  );
+  });
   return { ...view, onDone, onBusy, pay };
 }
 
@@ -226,6 +225,7 @@ const lastBack = () => mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1]
 
 beforeEach(() => {
   jest.clearAllMocks();
+  glass = false;
   mockPageStep = { report: mockReport, setBack: mockSetBack };
   mockIsComplete = false;
   mockLikelyReturn = false;
@@ -311,6 +311,7 @@ describe('the IBAN of the payout row', () => {
 
 describe('WalletSellFlow', () => {
   it('waits for the assets and the lists, says when the chain sells nothing and when a list failed', () => {
+    glass = true;
     const { rerender, onBusy } = show(quote({ assetsLoaded: false }));
     // The form stands in its place already, every value a placeholder and the main button busy.
     const frame = screen.getByTestId('wallet-sell-loading');
@@ -374,7 +375,20 @@ describe('WalletSellFlow', () => {
     expect(value.setCurrency).toHaveBeenCalledWith('EUR');
   });
 
+  it('shows the spinner, a "0" and no line for the balance without the glass design', () => {
+    const { unmount } = show(quote({ assetsLoaded: false }));
+    expect(within(screen.getByTestId('wallet-sell-loading')).getByTestId('spinner')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-sell-loading')).toHaveClass('wtk-loading');
+    expect(screen.queryByText('You sell')).not.toBeInTheDocument();
+    unmount();
+    show(quote({ balance: undefined, balanceLoading: true, state: { kind: 'loading' } }));
+    expect(screen.queryByTestId('wallet-sell-balance-loading')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-sell-received')).toHaveTextContent('0');
+    expect(document.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
+  });
+
   it('keeps the line of the balance free until the wallet answered', () => {
+    glass = true;
     const { rerender } = show(quote({ balance: undefined, balanceLoading: true }));
     expect(screen.getByTestId('wallet-sell-balance-loading').querySelector('.wtk-placeholder')).toBeInTheDocument();
     expect(screen.queryByTestId('wallet-sell-limit')).not.toBeInTheDocument();
@@ -386,7 +400,14 @@ describe('WalletSellFlow', () => {
 
   it('gives the page its frame: the form while a sign-in state waits, the notice with Try again when it failed', () => {
     const onClick = jest.fn();
-    const { rerender } = render(<TradeSignInFrame waiting="Connecting" content={<p>note</p>} testId="pending" />);
+    const waiting = <TradeSignInFrame waiting="Connecting" content={<p>note</p>} testId="pending" />;
+    // Without the glass design the state shows its own content.
+    const plain = render(waiting);
+    expect(screen.getByText('note')).toBeInTheDocument();
+    plain.unmount();
+    const { rerender } = render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>{waiting}</GlassDesignContext.Provider>,
+    );
     const frame = screen.getByTestId('pending');
     expect(within(frame).getByRole('status')).toHaveTextContent('Connecting');
     expect(within(frame).getByRole('button', { name: 'Continue to review' })).toBeDisabled();
@@ -413,6 +434,7 @@ describe('WalletSellFlow', () => {
   });
 
   it('keeps the button off while the offer loads and while it is not final', () => {
+    glass = true;
     const { rerender } = show(quote({ state: { kind: 'loading' } }));
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
     // No amount is claimed while it loads: a placeholder, not a "0".
@@ -894,7 +916,17 @@ describe('WalletSellFlow', () => {
 
 describe('WalletSellFlow in the glass design', () => {
   beforeEach(() => (glass = true));
-  afterEach(() => (glass = false));
+
+  it.each([
+    ['broadcast', 'Bitcoin sent to DFX', 'Waiting for the Bitcoin network'],
+    ['queued', 'Sale is being sent to DFX', 'Payout in preparation'],
+    ['confirmed', 'Sale confirmed, DFX is processing it', 'Payout in preparation'],
+  ])('names a sale whose payment is %s', async (status, title, state) => {
+    mockStatus.mockResolvedValue(status);
+    show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-1' }));
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByRole('status').querySelector('.wtk-status')).toHaveTextContent(state);
+  });
   const note = () => screen.getByTestId('wallet-sell-amount-note');
   const field = () => screen.getByRole('textbox', { name: 'You sell' });
 

@@ -402,10 +402,10 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
 
     await page.getByTestId('wallet-sell-confirm').click();
     await expect(page.getByTestId('wallet-sell-done')).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Sale waits for confirmation', {
+    await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Bitcoin sent to DFX', {
       timeout: 30_000,
     });
-    await expect(page.getByText('Payout in preparation')).toBeVisible();
+    await expect(page.getByText('Waiting for the Bitcoin network', { exact: true })).toBeVisible();
     await shot(page, 'wallet-sell-done-390.png');
     await fits(page, 'done');
     await page.setViewportSize({ width: 320, height: 568 });
@@ -517,7 +517,7 @@ for (const effect of ['on', 'off'] as const) {
       await openReview(page);
       await shots(page, 'review');
       await page.getByTestId('wallet-sell-confirm').click();
-      await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Sale waits for confirmation', {
+      await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Bitcoin sent to DFX', {
         timeout: 60_000,
       });
       await shots(page, 'done');

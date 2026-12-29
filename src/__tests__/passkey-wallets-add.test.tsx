@@ -1210,6 +1210,24 @@ describe('Add wallet: choose the type by hand', () => {
     expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'addr-1': 'Shop till' });
   });
 
+  it('drops a paste that answers after its step was left', async () => {
+    const late = [deferred<string>(), deferred<string>()];
+    const readText = jest.fn().mockReturnValueOnce(late[0].promise).mockReturnValueOnce(late[1].promise);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
+    await openKinds(management());
+    const watch = /Watch up to 50 Bitcoin addresses/;
+    for (const answer of [() => late[0].resolve('bcrt1qlate'), () => late[1].reject(new Error('refused'))]) {
+      click(watch);
+      click('Paste');
+      click('Back');
+      click(watch);
+      await act(async () => answer());
+      expect(screen.getByLabelText('Addresses, one per line')).toHaveValue('');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      click('Back');
+    }
+  });
+
   it('says when paste is not available', async () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
     await openKinds(management());

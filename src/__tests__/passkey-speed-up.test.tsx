@@ -206,6 +206,7 @@ import PasskeySpeedUp, {
   speedUpRateBounds,
   SPEED_UP_BODY_INCOMING,
   SPEED_UP_BODY_OUTGOING,
+  SPEED_UP_PAGE_BODY,
 } from '../components/home/wallet/passkey-speed-up';
 import {
   CHILD_OWN_TEXTS,
@@ -5841,6 +5842,9 @@ describe('the helpers of the review', () => {
     pin(SPEED_UP_PAGE_SALE).toBe('Speed up sale');
     pin(SPEED_UP_RATE).toBe('Fee rate');
     pin(SPEED_UP_PREVIOUS_RATE).toBe('previously {{rate}} sat/vB');
+    pin(SPEED_UP_PAGE_BODY).toBe(
+      'The wallet sends the payment again with a higher fee. Amount and recipient stay the same, only one of the two is confirmed.',
+    );
     pin(SPEED_UP_BODY_OUTGOING).toBe(
       'The wallet sends this payment again with a higher network fee, so that it is confirmed sooner. Recipient and amount stay the same. Only one of the two transactions can be confirmed.',
     );
@@ -9808,6 +9812,7 @@ describe('the review as a page of its own (glass design)', () => {
     const review = screen.getByTestId('passkey-speed-up');
     expect(within(review).getByText('previously 2 sat/vB')).toBeInTheDocument();
     expect(within(review).getByText('Stays in your wallet')).toBeInTheDocument();
+    expect(within(review).getByText(SPEED_UP_PAGE_BODY)).toBeInTheDocument();
     expect(within(review).queryByText(SPEED_UP_RECIPIENT, { selector: 'dt' })).not.toBeInTheDocument();
     const [confirm, keep] = [SPEED_UP_CONFIRM, SPEED_UP_KEEP].map((name) => screen.getByRole('button', { name }));
     expect(confirm.compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

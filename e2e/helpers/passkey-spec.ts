@@ -646,6 +646,30 @@ export async function openExitPage(page: Page): Promise<Locator> {
   return exit;
 }
 
+// The element is in the picture whole. The browser reports a share a little below 1 for an element on a fraction of a
+// pixel, so its box is compared instead: at most 1px of it may lie outside the viewport or a container that clips it.
+export async function expectWholeInViewport(element: Locator): Promise<void> {
+  await expect(element).toBeInViewport();
+  await expect
+    .poll(
+      () =>
+        element.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          const outside = (top: number, right: number, bottom: number, left: number) =>
+            Math.max(top - box.top, box.right - right, box.bottom - bottom, left - box.left);
+          let most = outside(0, window.innerWidth, window.innerHeight, 0);
+          for (let parent = node.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+            if (getComputedStyle(parent).overflow === 'visible') continue;
+            const clip = parent.getBoundingClientRect();
+            most = Math.max(most, outside(clip.top, clip.right, clip.bottom, clip.left));
+          }
+          return most;
+        }),
+      { message: 'px of the element outside the picture' },
+    )
+    .toBeLessThanOrEqual(1);
+}
+
 // Opens a closed fold of a page (GlassDisclosure).
 export async function openFold(panel: Locator, title: string): Promise<void> {
   const fold = panel.getByRole('button', { name: new RegExp(`^${title}`) });
@@ -1070,7 +1094,7 @@ export async function expectPrimaryLook(button: Locator, enabled: boolean): Prom
     }, enabled);
   await expect
     .poll(fill)
-    .toContain(enabled ? 'linear-gradient(rgb(30, 110, 247), rgb(11, 87, 207))' : 'rgb(232, 237, 244)');
+    .toContain(enabled ? 'linear-gradient(rgb(30, 110, 247), rgb(11, 87, 207))' : 'rgb(227, 227, 233)');
   await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 97, 116)');
 }
 

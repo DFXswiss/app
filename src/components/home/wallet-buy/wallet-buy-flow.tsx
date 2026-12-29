@@ -8,6 +8,7 @@ import {
   useUserContext,
   Utils,
 } from '@dfx.swiss/react';
+import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { getOfferableCollectionAccount, personalIbanMismatchSentence } from '../../../util/personal-iban';
@@ -23,7 +24,7 @@ import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
 import { TradeSignInFrame as SignInFrame } from '../wallet-trade-kit/sign-in-frame';
-import { CheckIcon, CopyIcon, SwapIcon } from '../wallet-trade-kit/trade-icons';
+import { CheckIcon, ClockIcon, CopyIcon, SwapIcon } from '../wallet-trade-kit/trade-icons';
 import {
   AmountCard,
   CardArrow,
@@ -38,10 +39,11 @@ import { useWalletBuyQuote, type ConfirmResult, type WalletBuyQuote } from './wa
 import { BUY_UNAVAILABLE, cryptoAmount, fiatAmount, rateQuote } from './wallet-buy-texts';
 
 // The frame of the page's sign-in states comes with the flow's code: one request for both (walletTradeFrame and
-// walletBuyFlowCode of wallet-trade.tsx), and none while the flow is off. A state that only waits (`waiting`) shows the
-// form with placeholders.
+// walletBuyFlowCode of wallet-trade.tsx), and none while the flow is off. In the glass design a state that only waits
+// (`waiting`) shows the form with placeholders.
 export function TradeSignInFrame(frame: WalletTradeFrame): JSX.Element {
-  return frame.waiting === undefined ? (
+  const glass = useContext(GlassDesignContext);
+  return !glass || frame.waiting === undefined ? (
     <SignInFrame {...frame} />
   ) : (
     <BuyFormFrame status={frame.waiting} testId={frame.testId} />
@@ -132,6 +134,7 @@ export interface WalletBuyFlowProps {
 // rule), opens no page of the app, and never scrolls (FitScreen).
 export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }: WalletBuyFlowProps): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
   const quote = useWalletBuyQuote(blockchain);
   const [step, setStep] = useState<Step>('form');
   const [done, setDone] = useState<Done>();
@@ -303,7 +306,13 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
     (outcomes.unknown.includes(held.buy.id) || (confirming && outcomes.settled[held.buy.id] !== undefined));
 
   if (quote.catalog === 'loading') {
-    return <BuyFormFrame status={translate('screens/buy', 'Loading offer')} testId="wallet-buy-loading" />;
+    return glass ? (
+      <BuyFormFrame status={translate('screens/buy', 'Loading offer')} testId="wallet-buy-loading" />
+    ) : (
+      <div className="wtk-loading" data-testid="wallet-buy-loading">
+        <StyledLoadingSpinner size={SpinnerSize.LG} />
+      </div>
+    );
   }
   if (quote.catalog === 'failed') return <CatalogFailed onRetry={quote.retryCatalog} />;
   if (quote.assets.length === 0 || !quote.currency) return <Unavailable />;
@@ -519,10 +528,14 @@ function BuyForm({
           : undefined;
   // Any refusal or answer that names no amount of its own (a reason before the buy, a limit, an error, an offer that is
   // not valid, a refused login or selector): "You get about" stays empty. The "0" stays only while there is no amount
-  // yet; while the offer loads, a placeholder stands there.
-  const loading = resume === undefined && state.kind === 'loading';
+  // yet and while the offer loads; in the glass design a placeholder stands there meanwhile (`loading`).
+  const loading = glass && resume === undefined && state.kind === 'loading';
   const refusedWithoutAmount =
-    resume === undefined && received === undefined && state.kind !== 'idle' && state.kind !== 'invalid';
+    resume === undefined &&
+    received === undefined &&
+    state.kind !== 'idle' &&
+    state.kind !== 'invalid' &&
+    state.kind !== 'loading';
   const ready = payable || resume !== undefined;
   // A final quote that needs no acknowledgement but may not open the transfer: known as dead, or without complete bank
   // details.
@@ -794,8 +807,8 @@ function BuyForm({
                 data-testid="wallet-buy-received"
               >
                 {/* A refusal or answer without an amount of its own (refusedWithoutAmount): nothing, so nothing is
-                    announced either (CONTRIBUTING.md, buyPriceEstimate). The "0" stays for no amount, a placeholder
-                    stands while the offer loads. */}
+                    announced either (CONTRIBUTING.md, buyPriceEstimate). The "0" stays for no amount and while the
+                    offer loads, where the glass design has a placeholder. */}
                 {received !== undefined ? (
                   cryptoAmount(received)
                 ) : loading ? (
@@ -855,8 +868,8 @@ function BuyTransfer({
   quote: WalletBuyQuote;
   // The held quote to pay; without its bank details (withoutBankDetails) while `updating`.
   buy: Buy;
-  // The customer's provider switch asks for another quote: the amount, the view and the labels stay, every other value
-  // is a placeholder, and nothing can be copied or confirmed.
+  // The customer's provider switch asks for another quote. In the glass design the amount, the view and the labels stay,
+  // every other value is a placeholder, and nothing can be copied or confirmed.
   updating: boolean;
   // The amount the quote was asked with: the one the DFX API's QR code carries (HeldTransfer). The transfer lists,
   // copies and encodes it, never the answer's rounded `amount`.
@@ -900,6 +913,26 @@ function BuyTransfer({
     },
     [shownDetails],
   );
+
+  // Without the glass design the old details are gone while they change (another provider), and nothing is confirmed.
+  if (updating && !glass) {
+    return (
+      <FitScreen
+        testId="wallet-buy-transfer"
+        main={
+          <div className="wtk-loading" role="status" data-testid="wallet-buy-updating">
+            <StyledLoadingSpinner size={SpinnerSize.LG} />
+            <p className="wtk-micro">{t('Updating the bank details…')}</p>
+          </div>
+        }
+        actions={
+          <button type="button" className="wtk-primary" disabled data-testid="wallet-buy-transferred">
+            {t('I have transferred')}
+          </button>
+        }
+      />
+    );
+  }
 
   const provisional = isProvisionalApproval(buy);
   // The wallet offers no payment target of its own (REVIEW.md, "The app holds no authority"): every account it shows is
@@ -1134,8 +1167,14 @@ function BuyTransfer({
       {buy.remittanceInfo ? (
         glass ? (
           <span>
-            {t('Transfer the amount with these details through your bank.')}{' '}
-            <strong>{t('The remittance info is important!')}</strong>
+            {t(
+              qrShown
+                ? 'Scan the code with your banking app.'
+                : 'Transfer the amount with these details through your bank.',
+            )}{' '}
+            <strong>
+              {t(qrShown ? 'Check the remittance info, it is important!' : 'The remittance info is important!')}
+            </strong>
           </span>
         ) : (
           <strong>{t('The remittance info is important.')}</strong>
@@ -1268,6 +1307,8 @@ function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Elem
   const { user } = useUserContext();
   const glass = useContext(GlassDesignContext) !== null;
   const { buy, result } = done;
+  // Glass design: nothing has arrived yet, so it names the transfer and shows a clock, not a check.
+  const onItsWay = glass && result === 'confirmed';
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
   const values = {
     // The amount of the transfer (the requested one), as the transfer showed it.
@@ -1280,11 +1321,15 @@ function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Elem
       testId="wallet-buy-done"
       main={
         <div className="wtk-done" role="status">
-          <div className="wtk-done-check">
-            <CheckIcon size={24} strokeWidth={2.4} />
-          </div>
+          <div className="wtk-done-check">{onItsWay ? <ClockIcon /> : <CheckIcon size={24} strokeWidth={2.4} />}</div>
           <h2 className="wtk-done-title">
-            {t(result === 'confirmed' ? 'Purchase confirmed' : 'Purchase confirmed before')}
+            {t(
+              onItsWay
+                ? 'Transfer on its way'
+                : result === 'confirmed'
+                  ? 'Purchase confirmed'
+                  : 'Purchase confirmed before',
+            )}
           </h2>
           <div className="wtk-done-amount" data-fit-text>
             ≈ {cryptoAmount(buy.estimatedAmount)} {buy.asset.name}

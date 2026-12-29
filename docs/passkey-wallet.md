@@ -20,7 +20,7 @@ the amount and the address. Continue to review stays disabled until both can be 
 and unused shows a welcome view instead of the dock, the balance and the assets.
 History previews two entries, with the kind below the date or in its place when the date is missing, then the status and
 the amounts on the right. Show all expands the list and Show less folds it back. The plot comes first in the balance
-chart. Where the wallet offers Show wallet, the control sits at the bottom of the card.
+chart, and a drawn plot has no second line with the total below it. Where the wallet offers Show wallet, the control sits at the bottom of the card.
 The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
 referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
 Speed up and Cancel payment open their review as a full page over the transaction.
@@ -399,7 +399,8 @@ Beispiel statt **Unconfirmed** oder **Pending**; sonst steht die Zahlung als eig
 kommt aus der Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem Neuladen
 oder einer neuen Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht mit ihrer eigenen
 Zeile im Verlauf. Ein Tippen auf die Zeile öffnet die Transaktionsseite der Zahlung mit demselben Status.
-Aus dem Verlauf geöffnet zeigt eine Transaktionsseite Titel, Betrag, Status und Datum der Zeile sofort; der Rest steht
+Mit `walletGlassDesign` zeigt eine aus dem Verlauf geöffnete Transaktionsseite Titel, Betrag, Status und Datum der Zeile
+sofort (ohne den Schalter bis zur Antwort nur **Loading transaction…**); der Rest steht
 bis zur Antwort als Platzhalter, und die Antwort ersetzt auch die schon gezeigten Werte. Über einen Link geöffnet
 zeigt sie bis dahin nur Platzhalter, ebenso bei einer beschleunigten Zahlung und einer Stornierung, deren Seite andere
 Beträge nennen kann als die Zeile. Die App reicht die Werte nur im Arbeitsspeicher weiter.
@@ -1749,7 +1750,8 @@ Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
   der App (`personalIbanCurrencies`). Lehnt die API das trotzdem ab, fragt der Kauf einmal ohne persönliche IBAN; der Hinweis **Your personal IBAN cannot be used for this purchase
   right now** steht nur, wenn diese Antwort keine persönliche IBAN ist. Statt
   der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR und jede andere Währung) mit dem Betrag, so wie die DFX API
-  ihn zum Angebot liefert. **I have
+  ihn zum Angebot liefert, mit `walletGlassDesign` dazu **Scan the code with your banking app. Check the remittance info,
+  it is important!** **I have
   transferred** bestätigt den Kauf. Kommt darauf keine eindeutige Antwort (keine Antwort in der Frist, die Antwort eines
   Gateways oder die Antwort der API, dass sie nichts geändert hat), steht dort **Result unknown** mit **Check again**, bis
   DFX für dieses Angebot eindeutig antwortet. Bis dahin zeigt Schritt 1 nach Zurück genau diese Überweisung: ihren
@@ -1763,15 +1765,16 @@ Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
   Läuft gerade **Check again**, wartet die Seite dessen Ende ab und zeigt dann die zuerst eingegangene eindeutige
   Antwort; die Bestätigung mit **Done** erscheint nie, solange eine Anfrage läuft. Ein Angebot mit eindeutigem Ergebnis öffnet
   nie wieder eine Überweisung.
-- **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang) bzw. **Purchase confirmed
-  before**. **Done** (ohne `walletGlassDesign` **To the wallet**) führt zur Wallet-Startseite.
+- **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang; mit `walletGlassDesign` steht dort
+  **Transfer on its way** mit einer Uhr) bzw. **Purchase confirmed before**. **Done** (ohne `walletGlassDesign` **To the wallet**) führt zur Wallet-Startseite.
 
 Der Ablauf scrollt nicht. Nur wo selbst die dichteste Darstellung nicht passt, scrollt der Inhaltsbereich, bei jeder
 Fenstergrösse und Ausrichtung; Kopfzeile und Hauptknopf bleiben sichtbar, die Seite selbst scrollt nie.
 
 Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die DFX Web Wallet mit
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
-Entsperren selbst bei DFX an und bleibt auf derselben Adresse. Bis dahin steht das Formular schon an seinem Platz: die
+Entsperren selbst bei DFX an und bleibt auf derselben Adresse. Ohne `walletGlassDesign` zeigt sie bis dahin eine
+Ladeanzeige, ebenso beim Wechsel auf eine andere IBAN. Mit dem Schalter steht das Formular schon an seinem Platz: die
 Überschriften stehen, jeder Wert (Betrag, Kurs, Guthaben, Auszahlungskonto) ist ein ruhiger Platzhalter gleicher Höhe,
 der Hauptknopf ist gesperrt, und ein Screenreader hört **Connecting to your DFX account…** bzw. **Loading offer**.
 Eingeben lässt sich der Betrag erst mit der DFX-Sitzung, weil er zum Angebot gehört. Beim Eintreffen der Werte
@@ -1819,7 +1822,8 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
   das genau diese Zahlung erneut einreicht; das gilt auch nach dem Verlassen und erneuten Öffnen der Seite, solange
   die Wallet offen bleibt.
 - **Bestätigung:** der Titel nennt den Stand der Zahlung bei wallet-api, darunter der geschätzte Erlös, **Payout in
-  preparation** und der Satz, dass DFX nach dem Eingang auf das gewählte Konto auszahlt. Der Hinweis auf eine
+  preparation** und der Satz, dass DFX nach dem Eingang auf das gewählte Konto auszahlt. Mit `walletGlassDesign` stehen
+  gleich nach dem Senden **Bitcoin sent to DFX** und **Waiting for the Bitcoin network**. Der Hinweis auf eine
   Benachrichtigung per E-Mail steht nur, wenn das Konto eine E-Mail-Adresse hat. Meldet wallet-api die Zahlung als
   abgelehnt, nicht gesendet oder storniert, steht nur dieser Stand dort, ohne Haken, Erlös und Auszahlungssatz.
   **Done** (ohne `walletGlassDesign` **To the wallet**) führt zurück zur Wallet-Startseite.
@@ -2016,11 +2020,12 @@ Oben steht **Referral** mit dem Ref-Code und Kopieren des Referral-Links, der Pr
 Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann der Knopf **Create Invitation** und
 darunter **Your Invitations** mit dem Status jeder Einladung als Farbfeld; eine Einladung klappt mit E-Mail, Code, Link
 und Ablaufdatum auf. Der Knopf steht über den Einladungen, damit er auch bei vielen Einladungen ohne Scrollen erreichbar
-bleibt. **Create Invitation** öffnet ein Fenster mit der Frage **Who would you like to invite?** und den Feldern **Name**
-und **Email (optional)** (ohne `walletGlassDesign` heisst es **Email**); sein Knopf ist erst frei, wenn die Angaben
-gültig sind. Einen Abbrechen-Knopf hat es nicht: Es
-schliesst mit dem X, mit Escape oder einem Tipp neben das Fenster, ausser während die Einladung erstellt
-wird: dann bleibt es offen, damit eine Ablehnung darin erscheint. Eine Ablehnung der DFX API steht darin,
+bleibt. **Create Invitation** öffnet mit `walletGlassDesign` eine eigene Seite mit **Back** oben und dem Hauptknopf unten,
+sonst ein Fenster, mit der Frage **Who would you like to invite?** und den Feldern **Name**
+und **Email (optional)** (ohne `walletGlassDesign` heisst es **Email**); der Knopf ist erst frei, wenn die Angaben
+gültig sind. Einen Abbrechen-Knopf gibt es nicht. Das Fenster
+schliesst mit dem X, mit Escape oder einem Tipp daneben, ausser während die Einladung erstellt
+wird: dann bleibt es offen, damit eine Ablehnung darin erscheint. Eine Ablehnung der DFX API steht bei den Feldern,
 bei einem «Confirm» oder «Reject» bei der Anfrage: eine bekannte übersetzt, jede andere so, wie die DFX API sie sendet.
 Nach einer neuen Einladung steht sie in der Liste, und der Fokus liegt wieder auf dem Knopf. Hat das
 Konto noch keinen Ref-Code und KYC-Stufe 50 nicht erreicht, steht nur der Hinweis, dass Einladungen und Referral-Link

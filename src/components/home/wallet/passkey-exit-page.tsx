@@ -45,7 +45,7 @@ export default function PasskeyExitPage({
         <GlassRow
           icon={GLASS_WORDS_ICON}
           title={t('Have your words ready')}
-          sub={onWords && t('You can show them here')}
+          sub={t('You can show them here')}
           onOpen={onWords}
         />
         <GlassRow

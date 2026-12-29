@@ -33,6 +33,7 @@ import {
   confirmWordsPoints,
   enterSendAddress,
   expectPrimaryLook,
+  expectWholeInViewport,
   openCameraFixture,
   openFold,
   openSelection,
@@ -89,6 +90,19 @@ async function enterWalletHome(page: Page): Promise<void> {
 async function expandWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Show wallet' }).first().click();
   await expect(page.getByRole('button', { name: 'Hide wallet' }).first()).toBeVisible();
+}
+
+// The words Total balance in the block of the portfolio chart, below the balance of the card.
+function chartTitle(page: Page, content: string): Locator {
+  return page.getByTestId(content).locator('..').getByText('Total balance', { exact: true });
+}
+
+// The choice of the period stands below the chart, and below what stands in its place while there is none.
+async function expectPeriodsBelow(page: Page, content: string): Promise<void> {
+  const chart = await page.getByTestId(content).boundingBox();
+  const periods = await page.getByRole('group', { name: 'Period' }).boundingBox();
+  if (!chart || !periods) throw new Error(`${content} or the periods have no place on the page`);
+  expect(periods.y).toBeGreaterThanOrEqual(chart.y + chart.height);
 }
 
 // The line under the first two assets that shows the others.
@@ -277,6 +291,7 @@ test.describe('Passkey wallet home states', () => {
     await registerThroughGuidance(page);
     await expect(page.getByTestId('passkey-portfolio-skeleton')).toBeVisible();
     await expect(page.getByTestId('passkey-assets-skeleton')).toBeVisible();
+    await expectPeriodsBelow(page, 'passkey-portfolio-skeleton');
     await shot(page, 'passkey-home-loading.png');
   });
 
@@ -292,6 +307,8 @@ test.describe('Passkey wallet home states', () => {
   test('shows no history and no assets for an account without a wallet', async ({ page }) => {
     await openLoadedWallet(page, { portfolio: 'none' });
     await expect(page.getByTestId('passkey-portfolio-empty')).toBeVisible();
+    await expect(chartTitle(page, 'passkey-portfolio-empty')).toBeVisible();
+    await expectPeriodsBelow(page, 'passkey-portfolio-empty');
     await expect(page.getByText('No assets yet', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-portfolio-none.png');
   });
@@ -330,12 +347,17 @@ test.describe('Passkey wallet home states', () => {
     await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: '1M' }).click();
     await expect(page.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('passkey-portfolio-chart')).toHaveAccessibleName(/over 1M/);
+    // The balance stands above it already: a drawn chart does not repeat it.
+    await expect(chartTitle(page, 'passkey-portfolio-chart')).toHaveCount(0);
+    await expectPeriodsBelow(page, 'passkey-portfolio-chart');
     await shot(page, 'passkey-home-period.png');
   });
 
   test('says syncing instead of a zero while a wallet syncs', async ({ page }) => {
     await openLoadedWallet(page, { portfolio: 'syncing' });
     await expect(page.getByTestId('passkey-portfolio-syncing')).toBeVisible();
+    await expect(chartTitle(page, 'passkey-portfolio-syncing')).toBeVisible();
+    await expectPeriodsBelow(page, 'passkey-portfolio-syncing');
     await expect(page.getByRole('button', { name: /Total balance/ })).toContainText('Syncing…');
     await expect(page.getByTestId('passkey-asset-row')).toHaveAttribute('data-state', 'syncing');
     await shot(page, 'passkey-home-syncing.png');
@@ -352,6 +374,8 @@ test.describe('Passkey wallet home states', () => {
   test('says chart and assets are not available when wallet-api cannot answer the portfolio', async ({ page }) => {
     await openLoadedWallet(page, { portfolio: 'fail' });
     await expect(page.getByTestId('passkey-portfolio-error')).toBeVisible();
+    await expect(chartTitle(page, 'passkey-portfolio-error')).toBeVisible();
+    await expectPeriodsBelow(page, 'passkey-portfolio-error');
     await expect(page.getByTestId('passkey-assets-error')).toBeVisible();
     await shot(page, 'passkey-home-portfolio-failed.png');
   });
@@ -768,8 +792,11 @@ test.describe('Passkey receive and send states', () => {
   test('shows the amount without fee estimates', async ({ page }) => {
     await openLoadedWallet(page, { feesFail: true });
     const amount = await openSendAmount(page);
+    const toReview = amount.getByRole('button', { name: TO_REVIEW });
+    await expect(toReview).toBeDisabled();
+    await amount.getByLabel('Amount (BTC)').fill(SEND_AMOUNT_BTC);
     // The form names no fee; the note stands on the review.
-    await expect(amount.getByRole('button', { name: TO_REVIEW })).toBeEnabled();
+    await expect(toReview).toBeEnabled();
     await shot(page, 'passkey-send-fees-failed.png');
   });
 
@@ -1258,6 +1285,48 @@ test.describe('Passkey transaction page', () => {
     await expect(page.getByText('Could not load the transaction.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-tx-error.png');
   });
+
+  // Opened from its history row the page has the status, the note and the card of the loaded page from the start.
+  for (const [name, row, status] of [
+    ['a confirmed', DESK_RECEIVED, 'Confirmed'],
+    ['an unconfirmed', DESK_UNCONFIRMED, 'Unconfirmed'],
+  ] as const) {
+    test(`shows the status, the note and the card of ${name} transaction while it loads`, async ({ page }) => {
+      await openWallet(page, { account: { history: [row] } });
+      const entry = page.getByRole('button', { name: /Received Bitcoin/ }).first();
+      await expect(entry).toBeVisible();
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await overrideAccount(page, async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await entry.click();
+      const note = page.getByText(
+        'The Bitcoin network is still confirming the transaction. You do not have to do anything.',
+        { exact: true },
+      );
+      const card = () =>
+        page
+          .locator('main dl')
+          .first()
+          .evaluate((element) => {
+            const { left, top, width } = element.getBoundingClientRect();
+            const { backgroundColor, borderRadius } = getComputedStyle(element);
+            return { place: [left, top, width].map(Math.round), backgroundColor, borderRadius };
+          });
+      await expect(page.getByText('Loading transaction…', { exact: true })).toBeVisible();
+      await expect(txFact(page, 'Status')).toHaveText(status);
+      await expect(note).toHaveCount(status === 'Unconfirmed' ? 1 : 0);
+      await waitForGlassRest(page);
+      const loading = await card();
+      release();
+      await expect(page.getByTestId('passkey-tx-pending')).toHaveCount(0);
+      await expect(txFact(page, 'Status')).toHaveText(status);
+      await expect(note).toHaveCount(status === 'Unconfirmed' ? 1 : 0);
+      expect(await card()).toEqual(loading);
+    });
+  }
 
   // Opened from its history row the page shows at once what the row knows; the values it shares with the loaded page
   // stay where they are when the answer comes.
@@ -2256,7 +2325,7 @@ test.describe('Passkey cancel payment', () => {
   async function showCancelCard(page: Page): Promise<void> {
     const card = page.getByTestId('passkey-cancel-payment');
     await card.evaluate((element) => element.scrollIntoView({ block: 'end' }));
-    await expect(card).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(card);
   }
 
   test('offers Cancel payment on the transaction page of a payment wallet-api can cancel, not on the home page', async ({
@@ -2316,6 +2385,14 @@ test.describe('Passkey cancel payment', () => {
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByText('New network fee', { exact: true })).toBeVisible();
     await expectReviewSum(page.getByTestId('passkey-cancel-payment'), '0.0005 BTC', SEND_DESTINATION);
+    await expect(
+      page
+        .getByTestId('passkey-cancel-payment')
+        .getByText(
+          'The wallet takes the amount back, less the fee. This only works as long as the Bitcoin network has not confirmed the payment.',
+          { exact: true },
+        ),
+    ).toBeVisible();
     // The refund, the new fee and both buttons in the picture.
     const keep = page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' });
     await keep.scrollIntoViewIfNeeded();
@@ -2590,13 +2667,16 @@ test.describe('Passkey speed up', () => {
     ...change,
   });
   const review = (page: Page) => page.getByTestId('passkey-speed-up');
+  // What the page of a payment says; an incoming payment and a sale have sentences of their own.
+  const PAYMENT_BODY =
+    'The wallet sends the payment again with a higher fee. Amount and recipient stay the same, only one of the two is confirmed.';
 
   // The page scrolls inside its container and the picture is the viewport: the speed-up is a page of its own, and all of
   // it must be in the picture.
   async function showSpeedUpCard(page: Page): Promise<void> {
     const card = review(page);
     await card.evaluate((element) => element.scrollIntoView({ block: 'end' }));
-    await expect(card).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(card);
   }
 
   // Every speed-up state shows what its catalog entry (e2e/visual/passkey-catalog.json) says it is about, whole: `last`,
@@ -2604,7 +2684,7 @@ test.describe('Passkey speed up', () => {
   // viewport whole, so a picture that cuts the subject of its state cannot pass.
   async function showWhole(last: Locator, ...others: Locator[]): Promise<void> {
     await last.evaluate((element) => element.scrollIntoView({ block: 'end' }));
-    for (const element of [last, ...others]) await expect(element).toBeInViewport({ ratio: 1 });
+    for (const element of [last, ...others]) await expectWholeInViewport(element);
   }
 
   // The buttons named, in the order of the page (Speed up above Cancel payment), then the sentence of a speed-up or child
@@ -2678,9 +2758,10 @@ test.describe('Passkey speed up', () => {
     await expect(review(page).getByText('Fee rate', { exact: true })).toBeVisible();
     await expect(review(page).getByText(/^previously [\d.]+ sat\/vB$/)).toBeVisible();
     await expectReviewSum(review(page), '0.0005 BTC', SEND_DESTINATION);
+    await expect(review(page).getByText(PAYMENT_BODY, { exact: true })).toBeVisible();
     await showReview(page, 'Fee rate', 'Additional network fee', 'New total network fee', 'Stays in your wallet');
-    await expect(review(page).getByTestId('passkey-review-sum')).toBeInViewport({ ratio: 1 });
-    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(review(page).getByTestId('passkey-review-sum'));
+    await expectWholeInViewport(review(page).getByRole('button', { name: 'Speed up', exact: true }));
     // The facts are a white card on the ground of the page; the rate waits in a closed fold.
     await expect(review(page).locator('dl').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(review(page).getByLabel('Fee rate (sat/vB)')).toHaveCount(0);
@@ -2693,7 +2774,7 @@ test.describe('Passkey speed up', () => {
     await expect(rate).toHaveCSS('background-color', 'rgb(242, 242, 247)');
     await expect(review(page).getByRole('button', { name: 'Apply' })).toBeEnabled();
     await showReview(page, 'Fee rate', 'New total network fee');
-    await expect(rate).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(rate);
     await shot(page, 'passkey-tx-speed-up-fee.png');
 
     await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
@@ -2713,7 +2794,7 @@ test.describe('Passkey speed up', () => {
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(page.getByText('Preparing the speed-up…', { exact: true })).toBeVisible();
     await showSpeedUpCard(page);
-    await expect(page.getByText('Preparing the speed-up…', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(page.getByText('Preparing the speed-up…', { exact: true }));
     await shot(page, 'passkey-tx-speed-up-preparing.png');
   });
 
@@ -2723,7 +2804,7 @@ test.describe('Passkey speed up', () => {
     await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(page.getByText('Sending the speed-up…', { exact: true })).toBeVisible();
     await showSpeedUpCard(page);
-    await expect(page.getByText('Sending the speed-up…', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(page.getByText('Sending the speed-up…', { exact: true }));
     await shot(page, 'passkey-tx-speed-up-sending.png');
   });
 
@@ -2738,8 +2819,8 @@ test.describe('Passkey speed up', () => {
     await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toBeVisible();
     await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeDisabled();
     await showReview(page, 'Fee rate', 'New total network fee');
-    await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toBeInViewport({ ratio: 1 });
-    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(review(page).getByTestId('passkey-speed-up-high-fee'));
+    await expectWholeInViewport(review(page).getByRole('button', { name: 'Speed up', exact: true }));
     await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toHaveCSS(
       'background-color',
       'rgb(255, 255, 255)',
@@ -2757,8 +2838,8 @@ test.describe('Passkey speed up', () => {
     );
     await expect(review(page).getByRole('button', { name: 'Try again' })).toBeVisible();
     await showReview(page);
-    await expect(review(page).getByRole('alert')).toBeInViewport({ ratio: 1 });
-    await expect(review(page).getByRole('button', { name: 'Try again' })).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(review(page).getByRole('alert'));
+    await expectWholeInViewport(review(page).getByRole('button', { name: 'Try again' }));
     await shot(page, 'passkey-tx-speed-up-may-be-sent.png');
   });
 
@@ -2786,15 +2867,15 @@ test.describe('Passkey speed up', () => {
       await expect(lead).toHaveText(END_LEAD);
       await lead.scrollIntoViewIfNeeded();
       await end.scrollIntoViewIfNeeded();
-      await expect(lead).toBeInViewport({ ratio: 1 });
-      await expect(end).toBeInViewport({ ratio: 1 });
+      await expectWholeInViewport(lead);
+      await expectWholeInViewport(end);
       // The expiry names the button that prepares a new speed-up only while it is shown, as here.
       const again = page.getByTestId('passkey-speed-up-end-new');
       if (submit === 'expired') {
         await expect(again).toHaveText('Speed up prepares a new one.');
         await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toBeVisible();
         await again.scrollIntoViewIfNeeded();
-        await expect(again).toBeInViewport({ ratio: 1 });
+        await expectWholeInViewport(again);
       } else {
         await expect(again).toHaveCount(0);
       }
@@ -2827,8 +2908,8 @@ test.describe('Passkey speed up', () => {
       await expect(lead).toHaveText(END_LEAD);
       await lead.scrollIntoViewIfNeeded();
       await end.scrollIntoViewIfNeeded();
-      await expect(lead).toBeInViewport({ ratio: 1 });
-      await expect(end).toBeInViewport({ ratio: 1 });
+      await expectWholeInViewport(lead);
+      await expectWholeInViewport(end);
       await shot(page, name);
     });
   }
@@ -2856,7 +2937,7 @@ test.describe('Passkey speed up', () => {
       page,
       'At 3 sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.',
     );
-    await expect(review(page).getByLabel('Fee rate (sat/vB)')).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(review(page).getByLabel('Fee rate (sat/vB)'));
     await shot(page, 'passkey-tx-speed-up-error.png');
   });
 
@@ -2893,10 +2974,8 @@ test.describe('Passkey speed up', () => {
     await expect(review(page).getByText('Fee rate', { exact: true })).toHaveCount(0);
     await expect(review(page).getByRole('button', { name: 'Adjust the fee' })).toHaveAttribute('aria-expanded', 'true');
     await showReview(page, 'At 3 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.');
-    await expect(review(page).getByLabel('Fee rate (sat/vB)')).toBeInViewport({ ratio: 1 });
-    await expect(review(page).getByRole('heading', { level: 1, name: 'Speed up incoming payment' })).toBeInViewport({
-      ratio: 1,
-    });
+    await expectWholeInViewport(review(page).getByLabel('Fee rate (sat/vB)'));
+    await expectWholeInViewport(review(page).getByRole('heading', { level: 1, name: 'Speed up incoming payment' }));
     await shot(page, 'passkey-tx-speed-up-incoming-rate.png');
   });
 
@@ -2913,11 +2992,12 @@ test.describe('Passkey speed up', () => {
     await shot(page, 'passkey-tx-speed-up-incoming-offer.png');
     await speedUp.click();
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeVisible();
+    await expect(review(page).getByText(PAYMENT_BODY, { exact: true })).toHaveCount(0);
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await showReview(page, 'Fee rate', 'New total network fee', 'Stays in your wallet');
-    await expect(review(page).getByText(/^previously [\d.]+ sat\/vB$/)).toBeInViewport({ ratio: 1 });
-    await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeInViewport({ ratio: 1 });
-    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(review(page).getByText(/^previously [\d.]+ sat\/vB$/));
+    await expectWholeInViewport(review(page).getByTestId('passkey-speed-up-hint'));
+    await expectWholeInViewport(review(page).getByRole('button', { name: 'Speed up', exact: true }));
     await shot(page, 'passkey-tx-speed-up-incoming-review.png');
     await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
@@ -3002,8 +3082,8 @@ test.describe('Passkey speed up', () => {
     // The sale's proceeds and payout account, its sentence and both cards in the words of a sale; the title above them
     // does not fit the same viewport.
     await showSpeedUpState(page);
-    await expect(page.getByText('Proceeds', { exact: true })).toBeInViewport({ ratio: 1 });
-    await expect(page.getByText('Payout account', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(page.getByText('Proceeds', { exact: true }));
+    await expectWholeInViewport(page.getByText('Payout account', { exact: true }));
     await shot(page, 'passkey-tx-sped-up-sale.png');
   });
 
@@ -3105,7 +3185,7 @@ test.describe('Passkey speed up', () => {
     // The faster version is no second row: the history holds the fixture's received payment and this payment.
     await expect(history.getByRole('button')).toHaveCount(2);
     await row.scrollIntoViewIfNeeded();
-    await expect(row).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(row);
     await shot(page, 'passkey-home-outgoing-speeding-up.png');
   });
 });
@@ -3181,7 +3261,7 @@ test.describe('Passkey sale', () => {
       'The cancellation was not sent. The sale is still waiting for confirmation.',
     );
     await review.evaluate((element) => element.scrollIntoView({ block: 'end' }));
-    await expect(review).toBeInViewport({ ratio: 1 });
+    await expectWholeInViewport(review);
     await shot(page, 'passkey-tx-sale-cancel-refused.png');
   });
 
@@ -3513,8 +3593,9 @@ test.describe('Passkey wallet list', () => {
 
   test('shows the wallets with their watch-only marks and balances', async ({ page }) => {
     const dialog = await openWallets(page);
-    await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
-    await expect(dialog.getByText('Addresses · 0.0012 BTC · Syncing')).toBeVisible();
+    // The title of a wallet without a name is its kind; the line below says what it can do and what it holds.
+    await expect(dialog.getByRole('button', { name: /^Extended public key/ })).toContainText('Watch-only · 0.5 BTC');
+    await expect(dialog.getByRole('button', { name: /^Addresses/ })).toContainText('Watch-only · 0.0012 BTC · Syncing');
     await shot(page, 'passkey-wallets-list.png');
   });
 
@@ -3531,7 +3612,8 @@ test.describe('Passkey wallet list', () => {
     await expect(rows.nth(1)).toContainText('Not readable with this passkey');
     await expect(rows.nth(1)).toContainText('Private key · 0.025 BTC');
     await expect(rows.nth(2)).toContainText('Recovery words · 0.74 BTC');
-    await expect(rows.nth(3)).toContainText('Addresses · Sync error');
+    await expect(rows.nth(3)).toContainText('Addresses');
+    await expect(rows.nth(3)).toContainText('Watch-only · Sync error');
     await expect(rows.nth(4)).toContainText('Too many attempts. Please wait a moment and try again.');
     await shot(page, 'passkey-wallets-list-states.png');
 
@@ -3586,7 +3668,7 @@ test.describe('Passkey wallet list', () => {
 
   test('shows the passkey wallet, which cannot be removed, and a removal while it runs', async ({ page }) => {
     const dialog = await openWallets(page);
-    await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
+    await expect(dialog.getByText('Watch-only · 0.5 BTC')).toBeVisible();
     await dialog.getByRole('button', { name: /Shown on the wallet home/ }).click();
     const own = page.getByRole('region', { name: 'Wallet', exact: true });
     await expect(own.getByText('Shown on the wallet home', { exact: true })).toBeVisible();
@@ -3626,7 +3708,7 @@ test.describe('Passkey wallet list', () => {
 
   async function openAdd(page: Page) {
     const dialog = await openWallets(page);
-    await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
+    await expect(dialog.getByText('Watch-only · 0.5 BTC')).toBeVisible();
     await dialog.getByRole('button', { name: 'Add wallet' }).click();
     return page.getByRole('region', { name: ADD_WALLET_PAGE });
   }
@@ -3698,7 +3780,7 @@ test.describe('Passkey wallet list', () => {
     page,
   }) => {
     const dialog = await openWallets(page, (route) => fulfillJson(route, NAMED_WALLETS));
-    await expect(dialog.getByRole('button', { name: /Cold storage/ })).toContainText('Extended public key · 0.5 BTC');
+    await expect(dialog.getByRole('button', { name: /Cold storage/ })).toContainText('Watch-only · 0.5 BTC');
     await dialog.getByRole('button', { name: /Cold storage/ }).click();
     const detail = page.getByRole('region', { name: 'Wallet', exact: true });
     await expect(detail.getByRole('button', { name: 'Rename wallet' })).toBeVisible();
@@ -3761,7 +3843,7 @@ test.describe('Passkey wallet list', () => {
     await page.route('**/v1/wallet/wallets/*/name', (route) =>
       fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'Disabled' }, 403),
     );
-    await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
+    await expect(dialog.getByText('Watch-only · 0.5 BTC')).toBeVisible();
     await dialog.getByRole('button', { name: 'Add wallet' }).click();
     const add = page.getByRole('region', { name: ADD_WALLET_PAGE });
 
@@ -4643,13 +4725,22 @@ test.describe('Passkey Spark states', () => {
 
   // The wallet makes no Lightning invoice of its own: Lightning is the wallet's Lightning address (wallet-api's feature
   // lightningAddress, off in this config: DESK_FEATURES names only portfolioHistory), so the page says that Lightning is
-  // not available, also where Lightning is the only network offered besides Bitcoin.
+  // not available, also where Lightning is the only network offered besides Bitcoin. Without Expert mode (off in these
+  // specs, visual/fixtures.ts) Receive names Lightning only for a wallet with a Lightning address, or where a link does.
   test('makes no invoice where only Lightning is offered besides Bitcoin', async ({ page }) => {
     await openSparkWallet(page, SPARK_RUNNING, { config: sparkNetworks(...GATE_BITCOIN, 'Lightning') });
     await page.setViewportSize(DESKTOP);
-    await chooseDeskAction(page, 'Receive');
+    await navigateInApp(page, '/wallet/receive');
     const receive = region(page, 'Receive');
-    await receive.getByRole('button', { name: 'Lightning', exact: true }).click();
+    await expect(receive.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bcrt1/);
+    await expect(receive.getByRole('button', { name: 'Lightning', exact: true })).toHaveCount(0);
+
+    await navigateInApp(page, '/wallet/receive?network=lightning');
+    await expect(receive.getByRole('button', { name: 'Lightning', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(receive.getByTestId('passkey-receive-address')).toHaveCount(0);
     await expect(receive.getByTestId('passkey-deposit-unavailable')).toHaveText(
       /Lightning is not available for this wallet right now\./,
     );
@@ -5797,6 +5888,14 @@ async function openReferral(page: Page, size: { width: number; height: number },
   return region(page, 'Recommendations');
 }
 
+// Create Invitation is a page of its own, not a dialog over the recommendations.
+async function openInvitation(page: Page, referral: Locator): Promise<Locator> {
+  await referral.getByRole('button', { name: 'Create Invitation' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Create Invitation');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  return region(page, 'Create Invitation');
+}
+
 for (const [suffix, size] of [
   ['', MOBILE],
   ['-desktop', DESKTOP],
@@ -5918,26 +6017,25 @@ for (const [suffix, size] of [
       await shot(page, `passkey-referral-no-clipboard${suffix}.png`);
     });
 
-    test('shows the sheet with the errors of its fields', async ({ page }) => {
+    test('shows the invitation page with the errors of its fields', async ({ page }) => {
       const referral = await openReferral(page, size, { recommendations: [] });
-      await referral.getByRole('button', { name: 'Create Invitation' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Create Invitation' });
-      await sheet.getByLabel('Name').focus();
-      await sheet.getByLabel('Name').blur();
-      await sheet.getByLabel('Email').fill('not-an-address');
-      await sheet.getByLabel('Email').blur();
-      await expect(sheet.getByRole('alert')).toHaveCount(2);
+      const invitation = await openInvitation(page, referral);
+      await invitation.getByLabel('Name').focus();
+      await invitation.getByLabel('Name').blur();
+      await invitation.getByLabel('Email').fill('not-an-address');
+      await invitation.getByLabel('Email').blur();
+      await expect(invitation.getByRole('alert')).toHaveCount(2);
       await shot(page, `passkey-referral-invite-fields${suffix}.png`);
     });
 
-    test('shows the sheet while the DFX API creates the invitation', async ({ page }) => {
+    test('shows the invitation page while the DFX API creates the invitation', async ({ page }) => {
       const referral = await openReferral(page, size, { recommendations: [], holdCreate: true });
-      await referral.getByRole('button', { name: 'Create Invitation' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Create Invitation' });
-      await sheet.getByLabel('Name').fill('Erika Example');
-      await sheet.getByLabel('Name').blur();
-      await sheet.getByRole('button', { name: 'Create Invitation' }).click();
-      await expect(sheet.locator('button[aria-busy="true"]')).toBeVisible();
+      const invitation = await openInvitation(page, referral);
+      await invitation.getByLabel('Name').fill('Erika Example');
+      await invitation.getByLabel('Name').blur();
+      await invitation.getByRole('button', { name: 'Create Invitation' }).click();
+      await expect(invitation.locator('button[aria-busy="true"]')).toBeVisible();
+      await expect(invitation.getByRole('button', { name: 'Back', exact: true })).toBeDisabled();
       await shot(page, `passkey-referral-invite-busy${suffix}.png`);
     });
 
@@ -5961,20 +6059,29 @@ for (const [suffix, size] of [
       await shot(page, `passkey-referral-load-error${suffix}.png`);
     });
 
-    test('shows the sheet to create an invitation and its refusal', async ({ page }) => {
+    test('shows the page to create an invitation, its refusal and the way back', async ({ page }) => {
       const referral = await openReferral(page, size, { recommendations: [] });
-      await referral.getByRole('button', { name: 'Create Invitation' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Create Invitation' });
-      await expect(sheet.getByLabel('Name')).toBeVisible();
+      const invitation = await openInvitation(page, referral);
+      await expect(invitation.getByLabel('Name')).toBeVisible();
+      if (size === MOBILE) {
+        // The main button stands at the bottom of the screen, not right below the fields.
+        const main = await invitation.getByRole('button', { name: 'Create Invitation' }).boundingBox();
+        expect((main?.y ?? 0) + (main?.height ?? 0)).toBeGreaterThan(size.height * 0.75);
+      }
       await shot(page, `passkey-referral-invite${suffix}.png`);
 
-      await sheet.getByLabel('Name').fill('Erika Example');
-      await sheet.getByLabel('Name').blur();
-      await sheet.getByRole('button', { name: 'Create Invitation' }).click();
-      await expect(sheet.getByRole('alert')).toHaveText(
+      await invitation.getByLabel('Name').fill('Erika Example');
+      await invitation.getByLabel('Name').blur();
+      await invitation.getByRole('button', { name: 'Create Invitation' }).click();
+      await expect(invitation.getByRole('alert')).toHaveText(
         'For an invitation, you first need a purchase or sale with DFX.',
       );
       await shot(page, `passkey-referral-invite-error${suffix}.png`);
+
+      // Back leads to the recommendations, not out of them.
+      await invitation.getByRole('button', { name: 'Back', exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Recommendations');
+      await expect(referral.getByRole('button', { name: 'Create Invitation' })).toBeVisible();
     });
   });
 }

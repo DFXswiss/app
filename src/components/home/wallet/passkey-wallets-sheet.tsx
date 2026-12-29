@@ -688,12 +688,16 @@ export default function PasskeyWalletsSheet({
   }
 
   async function paste(): Promise<void> {
+    // The answer belongs to the step that asked for it.
+    const attempt = ++checkAttempt.current;
+    const left = () => attempt !== checkAttempt.current || !mounted.current;
     try {
       const text = (await navigator.clipboard.readText()).trim();
+      if (left()) return;
       setValue(text);
       if (view.name === 'enter') setError(refusedText(text));
     } catch {
-      setError('Paste is not available in this browser.');
+      if (!left()) setError('Paste is not available in this browser.');
     }
   }
 

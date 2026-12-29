@@ -97,13 +97,24 @@ import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
 import {
   chooseDeskAction,
   backToDesk,
+  cameraTitle,
+  confirmWordsPoints,
   countPasskeySignIns,
+  deskChoice,
+  exitEntry,
   expectDesk,
   expectNoSettingsEntry,
+  expectSellOrigin,
+  glassOn,
   installPrfAuthenticator,
+  leaveBankPurchase,
+  leaveSellOrigin,
   loginWallet,
+  mnemonicOf,
+  openBankPurchase,
   openManualRecipient,
   openReceiveAddress,
+  openSellFromDesk,
   openSendAmount,
   openSettingsGroup,
   openWallet,
@@ -111,10 +122,16 @@ import {
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
+  reopenSell,
+  settingsStep,
   showChoice,
+  shownWords,
+  showWordsButton,
   SIGN_IN,
   signOutWallet,
   walletPage,
+  wordsEntry,
+  wordsStep,
 } from './fixtures/passkey-wallet';
 import {
   bankPurchaseFromReceive,
@@ -134,6 +151,7 @@ import {
   walletUnrecognizedProviderCase,
 } from './fixtures/wallet-buy';
 import {
+  expectSaleOnItsWay,
   payForSale,
   pickSaleFlow,
   reviewSale,
@@ -680,14 +698,23 @@ test.describe('Passkey wallet with wallet-api', () => {
       if (session === 'password') await registerPasswordWallet(page, 'Refused chain wallet', PASSWORD);
       else await registerWallet(page, 'Refused chain wallet');
 
-      const unavailable = 'Bitcoin Onchain is not available for this wallet right now.';
+      const unavailable = (network: string) => `${network} is not available for this wallet right now.`;
       await chooseDeskAction(page, 'Receive');
-      await expect(page.getByTestId('passkey-deposit-unavailable')).toHaveText(unavailable, { timeout: 60_000 });
+      await expect(page.getByTestId('passkey-deposit-unavailable')).toHaveText(unavailable('Bitcoin Onchain'), {
+        timeout: 60_000,
+      });
       await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
-      await expect(walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
+      // The glass design has no bank purchase on this page.
+      const purchase = walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' });
+      if (glassOn()) await expect(purchase).toHaveCount(0);
+      else await expect(purchase).toBeDisabled();
       await backToDesk(page, 'Receive');
       await chooseDeskAction(page, 'Send');
-      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(unavailable, { timeout: 60_000 });
+      // The glass design names the kinds of an address only on Receive.
+      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+        unavailable(glassOn() ? 'Bitcoin' : 'Bitcoin Onchain'),
+        { timeout: 60_000 },
+      );
       await expect(page.getByTestId('passkey-send-camera')).toHaveCount(0);
       await backToDesk(page, 'Send');
     });
@@ -704,6 +731,22 @@ test.describe('Passkey wallet with wallet-api', () => {
       return true;
     };
 
+    /** An empty wallet of the glass design welcomes the visitor in place of the actions: a payment brings them. */
+    const showActions = async (page: Page, address: string): Promise<void> => {
+      test.setTimeout(360_000);
+      await payTo(address, 100_000);
+      await mineBlocks(1);
+      await waitForChainTip(await blockCount());
+      await reloadUntilShown(page, page.getByRole('navigation', { name: 'Actions' }));
+    };
+    /** The same from the desk, whose address the Receive page shows; where the build refuses the chain, the desk shows them. */
+    const showActionsFromDesk = async (page: Page): Promise<void> => {
+      if (!CHAIN_SERVED) return;
+      const address = await openReceiveAddress(page);
+      await backToDesk(page, 'Receive');
+      await showActions(page, address);
+    };
+
     for (const path of ['/wallet/', '/Wallet']) {
       test(`Scan opened at ${path} returns focus (${session})`, async ({ page }) => {
         if (!(await createDeskWallet(page, 'Scan wallet', path))) return;
@@ -713,8 +756,16 @@ test.describe('Passkey wallet with wallet-api', () => {
           return;
         }
         expect(new URL(page.url()).pathname).toBe(path);
+        await showActionsFromDesk(page);
+        // Receive's Back led to /wallet: a link inside the app opens the path again.
+        await page.evaluate((target) => {
+          window.history.pushState({}, '', target);
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }, path);
+        await expect(scan).toBeVisible();
+        expect(new URL(page.url()).pathname).toBe(path);
         await scan.click();
-        await expect(walletPage(page, 'Send').getByTestId('passkey-send-camera')).toBeVisible();
+        await expect(walletPage(page, cameraTitle()).getByTestId('passkey-send-camera')).toBeVisible();
         await backToDesk(page, 'Send');
         await expect(scan).toBeFocused();
         expect(new URL(page.url()).pathname).toBe(path);
@@ -737,8 +788,9 @@ test.describe('Passkey wallet with wallet-api', () => {
         return;
       }
 
+      await showActionsFromDesk(page);
       await scan.click();
-      await expect(walletPage(page, 'Send').getByTestId('passkey-send-camera')).toBeVisible();
+      await expect(walletPage(page, cameraTitle()).getByTestId('passkey-send-camera')).toBeVisible();
       await backToDesk(page, 'Send');
       await expect(scan).toBeFocused();
       await settings.click();
@@ -821,93 +873,49 @@ test.describe('Passkey wallet with wallet-api', () => {
         expect(query.get('network')).toBe(glass && action === 'send' ? null : 'bitcoin');
         expect(query.get('source')).toBe('desk');
       };
-      expect(await openReceiveAddress(page)).toMatch(/^bcrt1q/);
+      const address = await openReceiveAddress(page);
+      expect(address).toMatch(/^bcrt1q/);
       await expectBitcoinPage('receive');
       await backToDesk(page, 'Receive');
       expect(new URL(page.url()).searchParams.get('network')).toBe(network);
+      const actions = page.getByRole('navigation', { name: 'Actions' });
+      const send = actions.getByRole('button', { name: 'Send or sell' });
+      if (glass) {
+        await showActions(page, address);
+      }
       await chooseDeskAction(page, 'Send');
       await expectBitcoinPage('send');
-      await expect(walletPage(page, 'Send').getByTestId('passkey-send-camera')).toBeVisible();
+      await expect(walletPage(page, cameraTitle()).getByTestId('passkey-send-camera')).toBeVisible();
       await backToDesk(page, 'Send');
       if (!glass) return;
 
-      const actions = page.getByRole('navigation', { name: 'Actions' });
-      const sheet = page.getByRole('dialog');
+      const choice = deskChoice(page, 'Send');
+      const sell = choice.getByRole('button', { name: /^Sell / });
       // Drop the sign-in connection without answering for the API.
       await page.route('**/v1/auth/signMessage*', (route) => route.abort('connectionfailed'));
-      await actions.getByRole('button', { name: 'Send or sell' }).click();
-      await sheet.getByRole('button', { name: /^Sell / }).click();
+      await send.click();
+      await sell.click();
       const error = page.getByText('DFX could not be reached', { exact: true });
       await expect(error).toBeVisible({ timeout: 60_000 });
-      expect(new URL(page.url()).pathname).toBe('/wallet');
+      await expectSellOrigin(page);
       await page.unroute('**/v1/auth/signMessage*');
 
-      await actions.getByRole('button', { name: 'Send or sell' }).click();
-      await expect(sheet.getByRole('button', { name: /^Send to a contact/ })).toBeDisabled();
-      await sheet.getByRole('button', { name: /^Sell / }).click();
+      await expect(choice.getByRole('button', { name: /^Send to a contact/ })).toBeDisabled();
+      await sell.click();
       await expect(error).not.toBeVisible();
       const ownPages = switchOn('walletTradePages');
       if (ownPages) {
         await expect(page).toHaveURL(/\/wallet\/sell(?:\?|$)/, { timeout: 60_000 });
-        await backToDesk(page, 'Sell');
+        await walletPage(page, 'Sell').getByRole('button', { name: 'Back' }).click();
       } else {
         await expect(page).toHaveURL(/\/sell(?:\?|$)/, { timeout: 60_000 });
         await page.goBack();
-        await expectDesk(page);
       }
+      // Back leads to the selection the sale was opened from, and from there to the desk.
+      await leaveSellOrigin(page);
       await actions.getByRole('button', { name: 'Receive or buy' }).click();
-      await sheet.getByRole('button', { name: /^Buy / }).click();
+      await deskChoice(page, 'Receive').getByRole('button', { name: /^Buy / }).click();
       await expectBuyOpen(page, ownPages);
-    });
-
-    test(`a choice sheet takes no early press and gives the focus back (${session})`, async ({ page }) => {
-      if (!(await createDeskWallet(page, 'Choice wallet')) || !switchOn('walletGlassDesign')) return;
-      await page.emulateMedia({ reducedMotion: 'no-preference' });
-      const signIns: string[] = [];
-      page.on('request', (request) => {
-        if (new URL(request.url()).pathname === '/v1/auth/signMessage') signIns.push(request.url());
-      });
-      const actions = page.getByRole('navigation', { name: 'Actions' });
-      const sheet = page.getByRole('dialog');
-      const url = page.url();
-      // The first press reaches Buy's place in the very frame the sheet appears in, while it still opens.
-      const early = await actions.getByRole('button', { name: 'Receive or buy' }).evaluate(async (trigger) => {
-        (trigger as HTMLElement).click();
-        for (let frame = 0; frame < 60; frame++) {
-          const buy = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"] button')).find((button) =>
-            button.textContent?.startsWith('Buy'),
-          );
-          if (buy) {
-            const { x, y, width, height } = buy.getBoundingClientRect();
-            const hit = document.elementFromPoint(x + width / 2, y + height / 2);
-            (hit as HTMLElement | null)?.click();
-            return { inert: buy.closest('[inert]') !== null, reached: buy.contains(hit) };
-          }
-          await new Promise((resolve) => requestAnimationFrame(resolve));
-        }
-        return undefined;
-      });
-      expect(early).toEqual({ inert: true, reached: false });
-      await expect(sheet.getByRole('button', { name: /^Buy / })).toBeVisible();
-      expect(page.url()).toBe(url);
-      expect(signIns).toEqual([]);
-      await page.keyboard.press('Escape');
-      await expect(sheet).toHaveCount(0);
-
-      const send = actions.getByRole('button', { name: 'Send or sell' });
-      const closings = [
-        () => page.keyboard.press('Escape'),
-        () => page.mouse.click(4, 4),
-        () => sheet.getByRole('button', { name: 'Close', exact: true }).click(),
-      ];
-      for (const close of closings) {
-        await send.click();
-        await expect(sheet.getByRole('button', { name: /^Sell / })).toBeVisible();
-        await close();
-        await expect(sheet).toHaveCount(0);
-        await expect(send).toBeFocused();
-      }
-      expect(signIns).toEqual([]);
     });
 
     it(`three Bitcoin payments follow the history preview switch (${session})`, async ({ page }) => {
@@ -926,7 +934,7 @@ test.describe('Passkey wallet with wallet-api', () => {
         await reloadUntilShown(page, confirmed);
       }
 
-      const all = history.getByRole('button', { name: 'Show more' });
+      const all = history.getByRole('button', { name: 'Show all' });
       const less = history.getByRole('button', { name: 'Show less' });
       const newestFirst = [...payments].reverse();
       if (!switchOn('walletGlassDesign')) {
@@ -948,7 +956,7 @@ test.describe('Passkey wallet with wallet-api', () => {
   test.describe('The installed wallet on a phone', () => {
     test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-    test('a pull reloads the wallet only after the Send choice closes', async ({ page }) => {
+    test('a pull reloads the wallet only after the Send choice was left', async ({ page }) => {
       test.setTimeout(180_000);
       const glass = switchOn('walletGlassDesign');
       const refresh = switchOn('walletPullToRefresh');
@@ -958,14 +966,14 @@ test.describe('Passkey wallet with wallet-api', () => {
       await registerWallet(page, 'Pull wallet');
 
       const actions = page.getByRole('navigation', { name: 'Actions' });
-      const sheet = page.getByRole('dialog', { name: 'Send', exact: true });
+      const choice = deskChoice(page, 'Send');
       const indicator = page.getByTestId('passkey-pull-indicator');
       const reload = page.getByTestId('passkey-reload');
       const scroll = page.locator('.dfx-wallet-scroll');
       if (!glass) {
         await actions.getByRole('button', { name: 'Send', exact: true }).click();
         await expect(walletPage(page, 'Send')).toBeVisible();
-        await expect(sheet).toHaveCount(0);
+        await expect(choice).toHaveCount(0);
         return;
       }
 
@@ -980,8 +988,21 @@ test.describe('Passkey wallet with wallet-api', () => {
 
       await expect(reload).toBeEnabled();
       await expect(scroll).toHaveCSS('overscroll-behavior-y', 'contain');
-      await actions.getByRole('button', { name: 'Send or sell' }).click();
-      await expect(sheet).toBeVisible();
+      // The selection is a page, which a pull reloads nothing on. The empty wallet has no actions, so a link opens it.
+      const accountRead = `POST /v1/wallet/bitcoin/${REGTEST}/account`;
+      await page.evaluate(() => {
+        window.history.pushState({}, '', '/wallet/send/choice');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await expect(choice).toBeVisible();
+      const held = await pullDown(page);
+      await expect(indicator).toHaveCount(0);
+      await held.evaluate((release) => release());
+      await expect(indicator).toHaveCount(0);
+      await expect(choice).toBeVisible();
+      await walletPage(page, 'Send').getByRole('button', { name: 'Back' }).click();
+      await expect(choice).toHaveCount(0);
+      await expect(reload).toBeEnabled();
       // Live updates can ask for the account too. Only a visitor's reload turns the button busy, even briefly.
       const busy = await reload.evaluateHandle((button) => {
         let seen = false;
@@ -990,13 +1011,6 @@ test.describe('Passkey wallet with wallet-api', () => {
         }).observe(button, { attributes: true, attributeFilter: ['aria-busy'] });
         return () => seen;
       });
-      const held = await pullDown(page);
-      await expect(indicator).toHaveCount(0);
-      await held.evaluate((release) => release());
-      await expect(sheet).toBeVisible();
-      await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-      await expect(page.locator('[role="dialog"]')).toHaveCount(0);
-      expect(await busy.evaluate((seen) => seen())).toBe(false);
 
       await expect(scroll).toHaveCSS('overscroll-behavior-y', 'contain');
       const pull = await pullDown(page);
@@ -1004,7 +1018,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       const requests = recordWalletRequests(page);
       await pull.evaluate((release) => release());
       await expect.poll(() => busy.evaluate((seen) => seen())).toBe(true);
-      await expect.poll(() => requests).toContain(`POST /v1/wallet/bitcoin/${REGTEST}/account`);
+      await expect.poll(() => requests).toContain(accountRead);
       await expect(reload).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
       await expect(indicator).toHaveCount(0);
     });
@@ -2122,7 +2136,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     for (const group of closedGroups) {
       await expect(sheet.getByRole('button', { name: group, exact: true })).toHaveAttribute('aria-expanded', 'false');
     }
-    await expect(sheet.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: wordsEntry() })).toHaveCount(0);
     if (grouped) {
       await expect(reload).toHaveCount(0);
       await help.click();
@@ -2224,15 +2238,11 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
-    await page.getByRole('button', { name: 'Export recovery phrase' }).click();
-    const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
-    await expect(warnings).toHaveCount(6);
-    for (const box of await warnings.all()) await box.check();
-    await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-
-    const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
-    await expect(words).toHaveCount(12, { timeout: 30_000 });
-    const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+    await page.getByRole('button', { name: wordsEntry() }).click();
+    const step = wordsStep(page);
+    await confirmWordsPoints(step);
+    await showWordsButton(step).click();
+    const mnemonic = await mnemonicOf(await shownWords(step));
     // Computed here from the words alone: the first receive address of BIP-84 account 0 on regtest.
     expect(regtestReceiveAddress(mnemonic, 0)).toBe(address);
   });
@@ -2324,10 +2334,9 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
-    await page.getByRole('button', { name: 'Export recovery phrase' }).click();
-    for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
-      await box.check();
-    }
+    await page.getByRole('button', { name: wordsEntry() }).click();
+    const step = wordsStep(page);
+    await confirmWordsPoints(step);
 
     // The baseline closes once nothing has been in flight for a second (the event stream aside, isEventStream above).
     // From the reveal on, the words exist on the page and every request until Done has closed the sheet must be one the
@@ -2335,10 +2344,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect.poll(() => inFlight.size === 0 && Date.now() - lastActivity >= 1_000, { timeout: 30_000 }).toBe(true);
     const cookiesBefore = await context.cookies();
     phase = 'judged';
-    await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-    const items = page.getByTestId('passkey-recovery-words').getByRole('listitem');
-    await expect(items).toHaveCount(12, { timeout: 30_000 });
-    const words = (await items.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim());
+    await showWordsButton(step).click();
+    const items = await shownWords(step);
+    const words = (await mnemonicOf(items)).split(' ');
 
     await page.getByRole('button', { name: 'Check my words' }).click();
     await expect(page.getByRole('heading', { name: 'Check your words' })).toBeVisible();
@@ -2423,7 +2431,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     ).toEqual([]);
   });
 
-  it('the data of "Open your wallet outside DFX" opens the same wallet as a watch-only wallet in Bitcoin Core', async ({
+  it('the data for another wallet app opens the same wallet as a watch-only wallet in Bitcoin Core', async ({
     page,
   }) => {
     // M-04: a standard wallet restores the account from the recovery words (checked above), and a watch-only
@@ -2438,12 +2446,17 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
-    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
-    const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
-    await expect(sheet.getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(
-      'href',
-      'https://docs.dfx.swiss/en/wallet-exit.html',
-    );
+    await page.getByRole('button', { name: exitEntry() }).click();
+    const sheet = settingsStep(page, 'Open in another app', 'Open your wallet outside DFX');
+    const glass = glassOn();
+    await expect(
+      sheet.getByRole('link', { name: glass ? 'Open the guide' : 'Read the step-by-step guide' }),
+    ).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
+    if (glass) {
+      // The page holds the data in two folds.
+      await sheet.getByRole('button', { name: /^Technical details/ }).click();
+      await sheet.getByRole('button', { name: /^Only view the balance/ }).click();
+    }
     const restore = sheet.getByTestId('passkey-exit-restore');
     await expect(restore).toContainText('Native SegWit (BIP84)');
     await expect(restore).toContainText("m/84'/1'/0'");
@@ -2463,20 +2476,23 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(extendedKeyBody(segwitKey)).toBe(extendedKeyBody(accountKey));
     expect(multipath).toMatch(new RegExp(`^wpkh\\(\\[[0-9a-f]{8}/84h/1h/0h\\]${accountKey}/<0;1>/\\*\\)#[a-z0-9]{8}$`));
 
-    // The QR code shows the descriptor first; "Show QR code" switches it to the chosen value and back.
+    // The QR code of the sheet shows the descriptor first, the page opens none by itself; "Show QR code" switches it to
+    // the chosen value and back.
     const qr = sheet.getByTestId('passkey-exit-qr');
-    await expect(qr).toHaveAttribute('data-value', multipath);
+    const shownState = glass ? 'aria-expanded' : 'aria-pressed';
+    if (glass) await expect(qr).toHaveCount(0);
+    else await expect(qr).toHaveAttribute('data-value', multipath);
     const segwitQr = sheet.getByRole('button', {
       name: 'Show QR code: SegWit account public key (Electrum, BlueWallet)',
       exact: true,
     });
     await segwitQr.click();
-    await expect(segwitQr).toHaveAttribute('aria-pressed', 'true');
+    await expect(segwitQr).toHaveAttribute(shownState, 'true');
     await expect(qr).toHaveAttribute('data-value', segwitKey);
     await expect(qr.locator('svg')).toBeVisible();
     await sheet.getByRole('button', { name: 'Show QR code: Descriptor', exact: true }).click();
     await expect(qr).toHaveAttribute('data-value', multipath);
-    await expect(segwitQr).toHaveAttribute('aria-pressed', 'false');
+    await expect(segwitQr).toHaveAttribute(shownState, 'false');
 
     // Copy puts exactly the shown descriptor on the clipboard.
     await sheet.getByRole('button', { name: 'Copy: Descriptor', exact: true }).click();
@@ -3182,13 +3198,11 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
         personalIbanReads.push(request.url());
     };
     page.on('request', recordRead);
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await openSellFromDesk(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     await waitForRow(`SELECT id FROM "user" WHERE address = $1`, [address], 60_000);
     await walletPage(page, 'Sell').getByRole('button', { name: 'Back' }).click();
-    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
-    await backToDesk(page, 'Send');
+    await leaveSellOrigin(page);
     page.off('request', recordRead);
     expect(personalIbanReads, 'the sign-in read no personal IBANs the API would keep').toEqual([]);
     return { address, openTile, reopen };
@@ -3312,7 +3326,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // Buy: the tile signs in and pushes the wallet's own page (while walletTradePages is on; the main app's /buy then
     // never opens).
-    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+    await openBankPurchase(page);
     await expectBuyOpen(page, ownPages);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
     expect(signIns[0]).toBe(address);
@@ -3322,8 +3336,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(await shownAddresses(page)).toEqual([]);
 
     // Back returns to the QR page it was opened from.
-    await buy.getByRole('button', { name: 'Back' }).click();
-    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+    await leaveBankPurchase(page, () => buy.getByRole('button', { name: 'Back' }).click());
 
     // With a tradable account the buy gets a real quote and an order on the wallet's own account.
     const { userDataId } = await makeTradeReady(page, address);
@@ -3335,8 +3348,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // does not depend on it.
     if (walletBuyFlowOn()) {
       const offer = await quoteInWallet(page, {
-        open: () =>
-          walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 }),
+        open: () => openBankPurchase(page),
       });
       expect(await shownAddresses(page)).toEqual([]);
       await expect(walletPage(page, 'Buy').getByTestId('receiving-address')).toHaveCount(0);
@@ -3365,8 +3377,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await addSellMail(userDataId);
     const deposit = await seedRegtestDeposit();
     const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await openSellFromDesk(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const sell = walletPage(page, 'Sell');
     // The wallet's own bank sale (walletSellFlowOn of fixtures/wallet-sell.ts: the switches walletTradePages and
@@ -3434,7 +3445,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const address = await openReceiveAddress(page);
 
     // The tile opens the wallet's own page with the app's form, and the visit signs the wallet's address in to DFX.
-    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+    await openBankPurchase(page);
     await expectBuyOpen(page, true);
     const buy = walletPage(page, 'Buy');
     await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
@@ -3445,8 +3456,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       await expect(page.locator('main.passkey-fit-main')).toHaveCount(0);
     };
     await noOwnSteps();
-    await buy.getByRole('button', { name: 'Back' }).click();
-    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+    await leaveBankPurchase(page, () => buy.getByRole('button', { name: 'Back' }).click());
 
     // With a tradable account the form gets a real quote for the amount it starts with, on the wallet's own account.
     await makeTradeReady(page, address);
@@ -3455,7 +3465,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       page,
       '/v1/buy/paymentInfos',
     );
-    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    await openBankPurchase(page);
     await expectBuyOpen(page, true);
     await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
     await noOwnSteps();
@@ -3534,7 +3544,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
     const address = await openReceiveAddress(page);
 
-    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+    await openBankPurchase(page);
     await expectBuyOpen(page, ownPages);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
     expect(signIns[0]).toBe(address);
@@ -3542,8 +3552,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const buy = walletPage(page, 'Buy');
     await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });
     expect(await shownAddresses(page)).toEqual([]);
-    await buy.getByRole('button', { name: 'Back' }).click();
-    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+    await leaveBankPurchase(page, () => buy.getByRole('button', { name: 'Back' }).click());
 
     // With a tradable account the buy gets a real quote and an order on the wallet's own account. After the reload of
     // makeTradeReady the password account asks for its password (after the passkey where the reload restores nothing).
@@ -3559,8 +3568,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       },
     });
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
-    const openTile = () =>
-      walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    const openTile = () => openBankPurchase(page);
     const quoted = walletPage(page, 'Buy');
     if (switchOn('walletBuyFlow')) {
       // The wallet's own bank purchase (fixtures/wallet-buy.ts): the exact quote of its own request, its transfer and
@@ -3606,8 +3614,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await addSellMail(userDataId);
     const deposit = await seedRegtestDeposit();
     const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await openSellFromDesk(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const sell = walletPage(page, 'Sell');
     // The wallet's own bank sale or, with the switch off, the app's sell form in the page (as in the case above).
@@ -3659,7 +3666,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
 
       // Buy: the tile signs in and opens the page, which says so instead of an empty form.
-      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+      await openBankPurchase(page);
       await expectBuyOpen(page, ownPages);
       if (!ownPages) return;
       const buy = walletPage(page, 'Buy');
@@ -3668,13 +3675,11 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
         { timeout: 60_000 },
       );
       await expect(buy.getByRole('heading', { name: 'You spend' })).toHaveCount(0);
-      await buy.getByRole('button', { name: 'Back' }).click();
-      await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+      await leaveBankPurchase(page, () => buy.getByRole('button', { name: 'Back' }).click());
       await backToDesk(page, 'Receive');
 
       // Sell: the same, and also after a reload.
-      await chooseDeskAction(page, 'Send');
-      await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+      await openSellFromDesk(page);
       await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
       const notice = () => walletPage(page, 'Sell').getByTestId('wallet-trade-unavailable');
       await expect(notice()).toHaveText('Selling from this wallet is not available yet.', { timeout: 60_000 });
@@ -3733,8 +3738,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await registerWallet(page, 'E2E sell over another session');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await openSellFromDesk(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     // No DFX session is open yet, so the sign-in goes without a bearer and is answered at once.
     await expect.poll(() => signInAnswers, { timeout: 60_000 }).toEqual([{ address, status: 201 }]);
@@ -3774,8 +3778,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // The sell tile asks before it signs the wallet in over that session; after Continue the page shows the form with
     // the wallet account's IBAN.
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await openSellFromDesk(page);
     const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
     await expect(replace).toBeVisible({ timeout: 30_000 });
     expect(signIns).toEqual([address]);
@@ -3842,12 +3845,13 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // Bank purchase asks; Cancel leaves the customer on Receive, still signed in with the mail account
     await chooseDeskAction(page, 'Receive');
-    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    await openBankPurchase(page);
     const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
     await expect(replace).toBeVisible({ timeout: 30_000 });
     await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(replace).toHaveCount(0);
-    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+    // The glass design buys from the welcome view of the empty wallet or from the selection, not from Receive.
+    await expect(page).toHaveURL(glassOn() ? /\/wallet(\/receive\/choice)?(\?|$)/ : /\/wallet\/receive(\?|$)/);
 
     // /wallet/buy reached without its tile (browser history, a link inside the app) asks as well; Cancel leads back to
     // Receive
@@ -3857,7 +3861,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     });
     await expect(replace).toBeVisible({ timeout: 60_000 });
     await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    await expect(page).toHaveURL(glassOn() ? /\/wallet\/receive\/choice(\?|$)/ : /\/wallet\/receive(\?|$)/, {
+      timeout: 30_000,
+    });
 
     expect(signIns).toEqual([]);
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBe(mailSession);
@@ -3888,8 +3894,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await waitForAccountSynced(account!.wallet_account_id);
 
     // The first visit signs the wallet in; the account then gets what a sell needs.
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await openSellFromDesk(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
@@ -3916,10 +3921,12 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       const done = page.getByTestId('wallet-sell-done');
       await expect(done).toBeVisible({ timeout: 90_000 });
       await expect(done.getByTestId('wallet-sell-done-title')).toHaveText(
-        /^(Sale is being sent to DFX|Sale waits for confirmation|Sale confirmed, DFX is processing it)$/,
+        glassOn()
+          ? /^(Sale is being sent to DFX|Bitcoin sent to DFX|Sale confirmed, DFX is processing it)$/
+          : /^(Sale is being sent to DFX|Sale waits for confirmation|Sale confirmed, DFX is processing it)$/,
         { timeout: 30_000 },
       );
-      await expect(done.getByText('Payout in preparation')).toBeVisible();
+      await expectSaleOnItsWay(done);
     } else {
       await sell.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
       await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
@@ -3989,8 +3996,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await openSellFromDesk(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
@@ -4052,8 +4058,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await openSellFromDesk(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
@@ -4136,10 +4141,12 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
         body: JSON.stringify({ statusCode: 503, message: 'Service Unavailable' }),
       }),
     );
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
-    await expect(page.getByTestId('passkey-send-dfx')).toBeVisible({ timeout: 60_000 });
-    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/);
+    await openSellFromDesk(page);
+    const unreachable = glassOn()
+      ? page.getByText('DFX could not be reached', { exact: true })
+      : page.getByTestId('passkey-send-dfx');
+    await expect(unreachable).toBeVisible({ timeout: 60_000 });
+    await expectSellOrigin(page);
 
     // Opened directly (a link inside the app, no reload), the sell page signs in on its own; that sign-in fails too:
     // the page says so, the wallet is untouched, and Try again signs in with the wallet's address.
@@ -4230,8 +4237,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // Leaving the page and coming back shows the same kept order, not a new form.
     await page.goBack();
-    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await reopenSell(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
     const reopened = walletPage(page, 'Sell');
     await expect(reopened.getByTestId('sell-kept-order')).toHaveText(order, { timeout: 60_000 });
@@ -4265,8 +4271,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await openSellFromDesk(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
@@ -4331,8 +4336,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // Leaving the page and coming back shows the same kept order, not a new amount.
     await page.goBack();
-    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await reopenSell(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
     // Read as `order` was: the row's label and value are blocks of their own, which innerText separates by a line break
     // and textContent, the default of toHaveText, does not.
@@ -4368,8 +4372,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    await chooseDeskAction(page, 'Send');
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await openSellFromDesk(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
@@ -4394,8 +4397,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // The page is left and opened anew: it still shows the kept payment, not a new amount.
     await page.goBack();
-    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
-    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await reopenSell(page);
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
     await expect(kept).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);

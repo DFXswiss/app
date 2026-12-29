@@ -56,7 +56,13 @@
     "passkey several wallets": ["passkey-wallets"],
     "passkey sign-in": ["passkey-confirm-request", "passkey-frame-note", "passkey-host", "passkey-new-entry"],
     "passkey speed-up": ["passkey-speed-up", "src/__fixtures__/wallet-api-planners"],
-    "passkey wallet": ["passkey-glyph", "passkey-pull", "passkey-revoke-sheet", "passkey-words-sheet"],
+    "passkey wallet": [
+      "passkey-glyph",
+      "passkey-pull",
+      "passkey-revoke-sheet",
+      "passkey-words-page",
+      "passkey-words-sheet"
+    ],
     "payment links": ["payment-status-tile", "stickers."],
     "prd deploy by hand": ["scripts/deploy-prd-by-hand"],
     "quotes and orders": ["order."],

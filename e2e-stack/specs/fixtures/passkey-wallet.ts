@@ -554,7 +554,7 @@ export async function recoveryWords(page: Page, password?: string): Promise<stri
  */
 export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
   const address = receive.getByTestId('passkey-receive-address');
-  const bitcoinChoice = receive.locator('button[aria-pressed]', { hasText: /^Bitcoin/ });
+  const bitcoinChoice = receive.locator('button[aria-pressed]', { hasText: /^(Bitcoin|On-Chain)/ });
   await expect(address.or(bitcoinChoice).first()).toBeVisible({ timeout: 30_000 });
   if ((await bitcoinChoice.count()) > 0) {
     await expect(async () => {
@@ -588,7 +588,7 @@ export async function backToDesk(page: Page, title: string): Promise<void> {
 }
 
 /** The selection the glass design shows behind Receive or Send. */
-function deskChoice(page: Page, action: 'Receive' | 'Send'): Locator {
+export function deskChoice(page: Page, action: 'Receive' | 'Send'): Locator {
   return walletPage(page, action).locator('.passkey-action-choice');
 }
 
@@ -663,6 +663,31 @@ export async function openSellFromDesk(page: Page): Promise<void> {
     .click({ timeout: 30_000 });
 }
 
+/** The page a sale of openSellFromDesk was opened from: the selection in the glass design, the camera page without it. */
+export async function expectSellOrigin(page: Page): Promise<void> {
+  if (glassOn()) {
+    await expect(page).toHaveURL(/\/wallet\/send\/choice(\?|$)/, { timeout: 30_000 });
+    await expect(deskChoice(page, 'Send')).toBeVisible();
+  } else await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
+}
+
+/** From there (expectSellOrigin) back to the desk. */
+export async function leaveSellOrigin(page: Page): Promise<void> {
+  await expectSellOrigin(page);
+  if (!glassOn()) return backToDesk(page, 'Send');
+  await walletPage(page, 'Send').getByRole('button', { name: 'Back' }).click();
+  await expectDesk(page);
+}
+
+/** From there (expectSellOrigin) into the sale again. */
+export async function reopenSell(page: Page): Promise<void> {
+  await expectSellOrigin(page);
+  const sell = glassOn()
+    ? deskChoice(page, 'Send').getByRole('button', { name: /^Sell / })
+    : walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true });
+  await sell.click();
+}
+
 /**
  * The two labels of Send's manual recipient field (SEND_RECIPIENT_TEXTS and SEND_RECIPIENT_TEXTS_ANY of
  * src/components/home/wallet/passkey-transfer.tsx): a Bitcoin address only, or an address or an invoice while the wallet
@@ -694,7 +719,15 @@ export function sendRecipientLabel(config: unknown): string {
 }
 
 /**
- * On the open Send page (its camera): Enter opens the sheet «Enter address», whose one text field carries the label of the
+ * The way from the camera of Send to an address by hand: its tile Enter or, in the glass design, the button Enter address,
+ * which shows while there is no camera picture (the browsers of the harness have no camera, fixtures/qr-camera.ts aside).
+ */
+export function enterAddress(camera: Locator): Locator {
+  return camera.getByRole('button', { name: glassOn() ? 'Enter address' : 'Enter', exact: true });
+}
+
+/**
+ * On the open Send page (its camera): enterAddress opens the sheet «Enter address», whose one text field carries the label of the
  * wallet-api of `env` (sendRecipientLabel), in the glass design the form of Send, whose recipient field is always named
  * «Bitcoin address». Returns the sheet or the form, and that field.
  */
@@ -702,7 +735,7 @@ export async function openManualRecipient(
   page: Page,
   env: WalletApiConfigEnv,
 ): Promise<{ dialog: Locator; field: Locator }> {
-  await walletPage(page, cameraTitle()).getByRole('button', { name: 'Enter', exact: true }).click();
+  await enterAddress(walletPage(page, cameraTitle())).click();
   if (glassOn()) {
     const form = walletPage(page, 'Send').getByTestId('passkey-send-form');
     const field = form.getByRole('textbox', { name: SEND_RECIPIENT_LABEL.bitcoin, exact: true });

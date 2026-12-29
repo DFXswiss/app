@@ -1882,7 +1882,7 @@ describe('PasskeyDesk', () => {
   it('hands the page of a row what the row knows of it: a merged entry, and a Bitcoin payment', async () => {
     const onOpenTransaction = jest.fn();
     open();
-    const plain = await renderDesk({ onOpenTransaction });
+    const plain = await renderDesk({ onOpenTransaction }, '/wallet', true);
     mockNavigate.mockClear();
     fireEvent.click(screen.getAllByRole('button', { name: /Received Bitcoin/ })[0]);
     expect(onOpenTransaction).toHaveBeenLastCalledWith(
@@ -1907,12 +1907,18 @@ describe('PasskeyDesk', () => {
         nextCursor: null,
       }),
     );
-    await renderDesk({ onOpenTransaction });
+    const merged = await renderDesk({ onOpenTransaction }, '/wallet', true);
     fireEvent.click(await screen.findByRole('button', { name: /Bought/ }));
     expect(onOpenTransaction).toHaveBeenLastCalledWith(
       'h7',
       expect.objectContaining({ title: 'Bought', status: 'Completed', dfxStatus: true, date: expect.any(String) }),
     );
+    merged.unmount();
+
+    // Without the glass design the page shows nothing before its own answer.
+    await renderDesk({ onOpenTransaction });
+    fireEvent.click(await screen.findByRole('button', { name: /Bought/ }));
+    expect(onOpenTransaction).toHaveBeenLastCalledWith('h7', undefined);
   });
 
   // The passkey gate follows wallet-api's transactionPasskeyConfirmation of the config the desk loads anyway, so a
@@ -3970,6 +3976,15 @@ describe('PasskeyDesk', () => {
       } finally {
         FeatureFlags.ultra = ultra;
       }
+    });
+
+    it('gives the referral page the frame of the other glass pages in the glass design', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral', true);
+      const main = screen.getByTestId('referral-content').closest('main');
+      expect(main).toHaveClass('passkey-step-main');
+      expect(main).not.toHaveClass('passkey-page-top');
     });
 
     it('frames nothing on the page without its content', async () => {
@@ -7002,6 +7017,22 @@ describe('PasskeyDesk', () => {
       await click(/^Have your words ready/);
       expect(pathname()).toBe('/wallet/words');
       expect(page('Recovery words')).toBeInTheDocument();
+      await click('Back', page('Recovery words'));
+      expect(pathname()).toBe('/wallet/other-app');
+      expect(page('Open in another app')).toBeInTheDocument();
+    });
+
+    it('leads the address of the block to the wallet home while a payment of an imported wallet is being sent', async () => {
+      const imports = { available: true, list: jest.fn(async () => []), onlySlotOf: jest.fn(), wipe: jest.fn() };
+      open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
+      paymentsOf(imports).set('one', {
+        kind: 'sending',
+        review: {} as never,
+        settled: new Promise<void>(() => undefined),
+      });
+      await renderDesk({}, '/wallet/block-passkey', true);
+      expect(pathname()).toBe('/wallet');
+      expect(screen.queryByRole('region', { name: 'Block passkey' })).not.toBeInTheDocument();
     });
 
     it('keeps the sheets without the glass design', async () => {

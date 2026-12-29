@@ -160,13 +160,6 @@ describe('opening the wallet in another app on its page', () => {
     expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('offers no way to the words where the wallet cannot show them', () => {
-    renderExit({ onWords: undefined });
-    expect(screen.getByText('Have your words ready')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Have your words ready/ })).not.toBeInTheDocument();
-    expect(screen.queryByText('You can show them here')).not.toBeInTheDocument();
-  });
-
   it('keeps every value of the sheet in two closed folds', () => {
     const props = renderExit();
     expect(screen.queryByTestId('passkey-exit-restore')).not.toBeInTheDocument();

@@ -1746,7 +1746,9 @@ export default function PasskeyDesk({
   const [sendFit, setSendFit] = useState(false);
   const sendPage = page === 'send' || page === 'send-address';
   const keptSell = open !== undefined && keptSellPayment(open) !== undefined;
-  const sendOutcomeShown = sendPage && (sendProgress !== undefined || (keptSell && online));
+  // In the glass design the way to it is the selection behind Send.
+  const sendOutcomeShown =
+    (sendPage && sendProgress !== undefined) || ((sendPage || page === 'send-choice') && keptSell && online);
   const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell) || (page === 'buy' && tradeHolding);
   const offlineDisplay =
     open &&
@@ -1813,8 +1815,9 @@ export default function PasskeyDesk({
   // of an imported wallet.
   const revokeHeld = () =>
     busyRef.current || getDeskSend()?.operation !== undefined || importPaymentInFlight(getOpenPasskey());
-  const openRevoke = () => {
-    if (revokeHeld()) return;
+  // False where it may not open now.
+  const openRevoke = (): boolean => {
+    if (revokeHeld()) return false;
     setRevokeAcknowledged(false);
     const warn = FeatureFlags.lastPasskeyWarning;
     setRevokeLast(warn);
@@ -1830,7 +1833,7 @@ export default function PasskeyDesk({
     }
     if (!warn) {
       revokeList.current = undefined;
-      return;
+      return true;
     }
     const generation = sheetGeneration.current;
     revokeList.current = generation;
@@ -1842,6 +1845,7 @@ export default function PasskeyDesk({
         setRevokeLast(rows.some((row) => row.lastActive === true));
       })
       .catch(() => undefined);
+    return true;
   };
   // Opens the content of a settings page (glass design); false for what this wallet does not have.
   const openSettingsPage = (target: SettingsPage): boolean => {
@@ -1851,9 +1855,7 @@ export default function PasskeyDesk({
       return true;
     }
     if (target === 'revoke') {
-      if (open.email !== undefined || revokeHeld()) return false;
-      openRevoke();
-      return true;
+      return open.email === undefined && openRevoke();
     }
     if (!canUseKeys(open)) return false;
     if (target === 'words') {
@@ -2551,7 +2553,7 @@ export default function PasskeyDesk({
           guideUrl={passkeyExitGuideUrl(language?.symbol)}
           returnFocus={sheetOrigin.current}
           onCopy={(value) => void copyText(value, 'Copied')}
-          onWords={canUseKeys(session) ? () => !busyRef.current && openPage('words') : undefined}
+          onWords={() => !busyRef.current && openPage('words')}
           onClose={leave}
         />
       );
@@ -2857,8 +2859,8 @@ export default function PasskeyDesk({
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const choice = current === 'receive-choice' || current === 'send-choice';
-    const step = isSettingsPage(current);
-    const pageFont = `${current === 'referral' ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
+    const step = isSettingsPage(current) || (glass !== null && current === 'referral');
+    const pageFont = `${current === 'referral' && !glass ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
       step ? ' passkey-step-main' : ''
     }${current === 'referral' || choice || step ? ' [font-family:var(--passkey-font)]' : ''}`;
     // Rendered before the toast below, so it knows whether the failed config read stands in the frame.
@@ -2971,14 +2973,13 @@ export default function PasskeyDesk({
         : undefined;
     const handed = payment ?? pending;
     const page = handed ? txPageId(handed, opaqueIds) : undefined;
-    // The page shows what this row knows of the entry until its own answer is in.
     const target = page ?? id;
-    onOpenTransaction?.(
-      target,
+    // In the glass design the page shows what this row knows of the entry until its own answer is in.
+    const known = () =>
       entry && !page
         ? knownEntry(entry, translateHome, locale)
-        : account && knownBitcoinTx(account, target, opaqueIds, translateHome, locale),
-    );
+        : account && knownBitcoinTx(account, target, opaqueIds, translateHome, locale);
+    onOpenTransaction?.(target, glass ? known() : undefined);
     if (page) openPayment(page);
     else navigate(walletTxPath(id));
   };

@@ -359,6 +359,9 @@ test.describe('Passkey wallet', () => {
       const surface = await camera.boundingBox();
       const finder = await send.getByTestId('passkey-send-finder').boundingBox();
       if (!surface || !finder) throw new Error('Send camera geometry is missing');
+      const stage = await camera.locator('.passkey-camera-stage').boundingBox();
+      if (!stage) throw new Error('Send camera stage is missing');
+      expect(Math.abs(finder.x + finder.width / 2 - (stage.x + stage.width / 2))).toBeLessThanOrEqual(1);
       expect(surface.y).toBeCloseTo(0, 0);
       expect(surface.height).toBeCloseTo(viewport.height, 0);
       expect(surface.x).toBeCloseTo((viewport.width - surface.width) / 2, 0);

@@ -85,6 +85,23 @@ const WATCHED_WALLET = {
   addresses: [],
   secret: null,
 };
+// The account of a hardware wallet with its first address.
+const DEVICE_ACCOUNT = {
+  ...WATCHED_WALLET,
+  id: '0b7c2d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d',
+  kind: 'xpub',
+  addresses: [
+    {
+      blockchain: 'BitcoinRegtest',
+      address: SEND_DESTINATION,
+      scriptType: 'wpkh',
+      descriptor: null,
+      chain: 0,
+      index: 0,
+      syncing: false,
+    },
+  ],
+};
 
 function token(address: string): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -170,6 +187,23 @@ const PAYMENT = {
   currentTxid: TXID,
   parentTxid: null,
 };
+
+// Pages with a frame of their own each: a trade, a page of the settings, a selection, a transaction and a DFX page.
+export async function walkBackButtons(page: Page, look: Look): Promise<void> {
+  await openWalletBuy(page, 'ok');
+  await look('/wallet/buy');
+  await installDfx(page);
+  for (const [path, title] of [
+    ['/wallet/words', 'Recovery words'],
+    ['/wallet/receive/choice', 'Receive'],
+    [`/wallet/tx/${DESK_RECEIVED.txid}`, 'Received Bitcoin'],
+    ['/wallet/referral', 'Recommendations'],
+  ]) {
+    await goTo(page, path);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    await look(path);
+  }
+}
 
 export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<void>> = {
   'the sign-in': async (page, look) => {
@@ -396,6 +430,8 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
       .getByRole('button', { name: 'Add wallet' })
       .click();
     const add = page.getByRole('region', { name: ADD_WALLET_PAGE });
+    await expect(add.getByRole('button', { name: 'Enter' })).toBeVisible();
+    await look('add wallet, the first choice');
     await add.getByRole('button', { name: 'Enter' }).click();
     await add.getByLabel('Words, key or address').fill(SEND_DESTINATION);
     await expect(add.getByTestId('passkey-wallet-recognised')).toBeVisible();
@@ -430,13 +466,26 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     const referral = region(page, 'Recommendations');
     await expect(referral.getByRole('button', { name: 'Create Invitation' })).toBeVisible();
     await look('recommendations');
+    await referral.getByRole('button', { name: 'Create Invitation' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Create Invitation' })).toBeVisible();
+    await look('create invitation');
   },
 
   'the hardware wallets': async (page, look) => {
     await openWallet(page);
+    // The page asks for the device accounts with a query (`?kind=xpub&blockchain=…`).
+    await page.route(/\/v1\/wallet\/wallets(\?.*)?$/, (route) =>
+      route.request().method() === 'GET' ? fulfillJson(route, { items: [DEVICE_ACCOUNT] }) : route.fallback(),
+    );
     await goTo(page, '/wallet/hardware?feature=Passkey');
     await expect(page.getByRole('button', { name: 'Ledger' })).toBeVisible();
+    const account = page.locator('[data-hardware-account]').getByRole('button', { name: /^Show address/ });
+    await expect(account).toBeVisible();
     await look('devices');
+    await account.click();
+    await expect(page.getByTestId('hardware-receive-address')).toBeVisible();
+    await look('address of a device account');
+    await page.getByRole('button', { name: 'Back' }).click();
     await page.getByRole('button', { name: 'Ledger' }).click();
     await expect(page.getByRole('button', { name: 'Connect Ledger with USB' })).toBeVisible();
     await look('connect a device');

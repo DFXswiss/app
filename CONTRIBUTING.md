@@ -381,7 +381,8 @@ build with the switch off has it.
 - `walletExit`: when it is off, the DFX Web Wallet settings have no row "Open your wallet outside DFX" (its place is
   the group "Export", which still shows its other entries, "Export recovery phrase" and, with the merged history, the
   CoinTracking exports) and the sheet cannot open; it has no route and no backend request of its own (the data are
-  derived on the device), and
+  derived on the device). With `walletGlassDesign` on, the row is "Open in another app" next to "Recovery words" and
+  opens the page `/wallet/other-app`; with `walletExit` off that address leads to the wallet home.
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
@@ -871,10 +872,13 @@ build with the switch off has it.
   settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and,
   while `walletSupport` is off, a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language
   in a new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off,
-  Security and Help are open groups with plain headings and there is no FAQ row. In both positions Display and Wallets stay open,
+  Security and Help are open groups with plain headings and there is no FAQ row. In both positions, without
+  `walletGlassDesign`, Display and Wallets stay open,
   Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
   closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
-  the very bottom (owner order of 2026-12-15, #2090). It has no route and no backend request of
+  the very bottom (owner order of 2026-12-15, #2090). With `walletGlassDesign` on, the groups Advanced (while expert
+  mode is offered) and Wallet and support stay open, and Security, Export, Help and Danger zone start closed and fold
+  whatever this switch says. It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`). With
@@ -968,7 +972,10 @@ build with the switch off has it.
   follows it in the switch set of the run.
 - `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
   Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
-  Where offered, Receive and Send show Buy or Sell in a sheet. Receive Bitcoin opens Receive with Bitcoin selected.
+  Where a bank trade is offered, Receive and Send open a page with a choice first (`/wallet/receive/choice` with Receive
+  and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code and the disabled Send to a contact). The settings open
+  `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey` as pages instead of sheets. A wallet
+  known to be empty and unused shows a welcome view on `/wallet`.
   History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
   The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
   referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
@@ -976,7 +983,9 @@ build with the switch off has it.
   surfaces; outlines are drawn only for increased contrast and forced colours. The app root and the
   body share the design so the payment confirmation sheet beside the router follows it too. With the feature off or
   outside the standalone wallet, the existing controls and history apply, with no Glass effect row, storage read or
-  glass listeners. Neither position adds a route or backend request. `src/__tests__/layout.test.tsx` and
+  glass listeners. With the feature off the six pages answer 404 like an unknown path (`featureRoute` in `src/App.tsx`,
+  `WALLET_PAGE_SWITCHES` of `passkey-wallet-routes.ts`). Neither position adds a backend request.
+  `src/__tests__/app-routes.test.tsx` tests the six routes in both positions, `src/__tests__/layout.test.tsx` and
   `src/__tests__/passkey-wallet-actions.test.tsx` test both designs, `src/__tests__/passkey-glass-choice.test.tsx` the
   display preferences and the switch, and `e2e-stack/specs/passkey-wallet.spec.ts` follows the build's switches.
 - `walletKyc` (identity verification in the DFX Web Wallet, the owner's decision of 2026-12-17): when it is on, the
@@ -2683,7 +2692,7 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
    - The derivation paths (DFXswiss/packages `packages/wallet/src/derivation/bitcoin-keys.ts:12-17`, `:44-47`,
      `evm-keys.ts:9-13`, `keyring.ts:99-103`, `spark-keys.ts:10`): Bitcoin BIP-84 `m/84'/0'/0'` on mainnet
      (`m/84'/1'/0'` on testnet4 and regtest) with receive chain 0 and change chain 1; EVM `m/44'/60'/0'/0/i`; the Spark
-     identity `m/8797555'/1'/0'`. The wallet exit sheet ("Open your wallet outside DFX",
+     identity `m/8797555'/1'/0'`. The wallet exit page ("Open in another app",
      `src/components/home/wallet/passkey-exit.ts`) tells the user the Bitcoin and EVM paths.
 6. Every input of a derivation, a key or an associated data is a constant that is the same on every platform, or an
    input of the user (the PRF output, the password) or an id wallet-api stores. Nothing specific to an origin, a host, a
@@ -2819,7 +2828,7 @@ sign-in rests on, the login card or, after a prompt `/wallet` opened by itself, 
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
-exit guide on docs.dfx.swiss of "Open your wallet outside DFX", the DFX FAQ on docs.dfx.swiss of the settings'
+exit guide on docs.dfx.swiss of "Open in another app", the DFX FAQ on docs.dfx.swiss of the settings'
 FAQ row and of the support list, an attachment of a support message as a `blob:` URL of the page, the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
 wallet of the Waystone experiment (switch `waystoneRegtest`, never in production) and the `https://waystone.info/`
 explorer of the experimental Waystone network, which wallet-api names in its shared mode on DEV for the same wallet;
@@ -3760,7 +3769,8 @@ recovery words. This is a deliberate business decision of the product owner,
 not a bug. The user can start right away and is not patronised: whether to make
 a first transaction of any size without a backup is solely the user's decision
 and responsibility. The words stay available on request under Settings →
-"Export recovery phrase" of the open wallet, which opens
+"Export recovery phrase" of the open wallet (with `walletGlassDesign` on,
+"Recovery words" on the page `/wallet/words`), which opens
 `passkey-words-sheet.tsx` and its warnings. The login screens of `/wallet` offer
 no way to the words (owner decision of 2026-12-11).
 
@@ -4419,7 +4429,8 @@ content:
   the top left of every sheet of the DFX Web Wallet, next to the title, sticky
   while the sheet scrolls; Escape and a click beside the sheet close it too.
 - **`PasskeyWalletPage`** (`passkey-wallet-page.tsx`): the back arrow of every
-  subpage of the DFX Web Wallet (Receive, Send, Buy, Sell, Support, hardware wallets). A step inside a page (the
+  subpage of the DFX Web Wallet (Receive, Send, Buy, Sell, Support, hardware wallets, and with
+  `walletGlassDesign` on the two choice pages, the wallets, the recovery words, the other app and blocking the passkey). A step inside a page (the
   e-mail steps of a new support ticket) takes the arrow over and returns to the step before.
 - **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
   sign-in take their way back as `back` and show it at the very top left. In
@@ -4460,7 +4471,7 @@ Allowed exceptions, each with its reason; the tests below refuse any other:
 | `/buy/info`, `/sell/info`                                                                 | Close at the bottom        | Shown only in a frame, a widget or with a partner redirect: it hands the customer back to the partner app (`closeServices` CANCEL), which the way back of the app cannot.         |
 | buy, sell, swap and Safe completion                                                       | Close at the bottom        | Completes the flow: sends the result to the partner app, or opens the account page.                                                                                               |
 | side panel of the recommendation graph (`/compliance/recommendations/:id`)                | X at the panel's top right | A panel inside the page, not an overlay: the X folds it, the arrow of the header is the page's way back.                                                                          |
-| Cancel payment panel (`passkey-cancel-payment.tsx`)                                       | Close after a failure      | Folds the panel inside the transaction page; the arrow at the top left leaves the page.                                                                                           |
+| Cancel payment panel (`passkey-cancel-payment.tsx`)                                       | Close after a failure      | Folds the panel inside the transaction page, whose arrow leaves it; with `walletGlassDesign` it closes the review, a page of its own, back to the transaction.                    |
 | sign-in while the passkey prompt runs (`connect-passkey.tsx`), wallet creation            | Cancel at the bottom       | Gives the running passkey ceremony up (an operation with an effect of its own).                                                                                                   |
 | views inside a sheet (wallets, imported wallets: password, details, add)                  | Back at the bottom         | Returns to the sheet's view before; the X at the top left closes the whole sheet.                                                                                                 |
 | Back with its own target (personal IBAN, link, staff KYC required, error hints, warnings) | Back at the bottom         | Leads to the stored start of the flow (`goBack`), the account page or the step before, not to the page before in the history.                                                     |

@@ -191,7 +191,18 @@ describe('PasskeyTxDetail', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
     expect(mockGetConfig).not.toHaveBeenCalled();
-    // Opened by a link: every value is a placeholder.
+    // Without the glass design the page has that sentence alone.
+    expect(screen.queryByTestId('passkey-tx-pending')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).not.toHaveClass('sr-only');
+  });
+
+  it('shows placeholders for every value in the glass design when a link opened it', () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />
+      </GlassDesignContext.Provider>,
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
     expect(screen.getByTestId('passkey-tx-pending-amount')).toHaveTextContent(/^$/);
     for (const label of ['Status', 'Date']) expect(fact(label)).toHaveTextContent(/^$/);
     expect(screen.getAllByTestId('passkey-tx-placeholder').length).toBeGreaterThan(4);
@@ -208,13 +219,52 @@ describe('PasskeyTxDetail', () => {
         'en-US',
       );
 
+    // Glass design: nothing moves or changes its words when the answer is in.
+    it.each([
+      ['a payment in a block', 'in1', [incoming], {}],
+      ['a payment that comes in', 'in1', [{ ...incoming, confirmed: false, confirmations: 0, time: null }], {}],
+      ['a payment this wallet sent', 'p1', [], { outgoing: [payment('p1', 'broadcast')] }],
+      ['a payment wallet-api still sends', 'q1', [], { outgoing: [payment('q1', 'queued')] }],
+    ])('shows %s in the glass design as its loaded page does', async (_name, id, history, payments) => {
+      const loaded = deferred<unknown>();
+      mockGetAccount.mockImplementation(() => loaded.promise);
+      open();
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyTxDetail id={id} known={known(id, history, payments)} onBack={onBack} onUnknown={onUnknown} />
+        </GlassDesignContext.Provider>,
+      );
+      await act(async () => undefined);
+      const main = screen.getByRole('main');
+      const page = () => ({
+        title: screen.getByRole('heading', { level: 1 }).textContent,
+        amount: main.querySelector('p.text-3xl')?.textContent,
+        note: main.querySelector('.passkey-tx-note')?.textContent,
+        card: main.querySelector('dl')?.className,
+        facts: Array.from(main.querySelectorAll('dl > div'))
+          .slice(0, 2)
+          .map((line) => `${line.className}|${line.textContent}`),
+      });
+      const before = page();
+      expect(screen.getByTestId('passkey-tx-pending')).toBeInTheDocument();
+      await act(async () =>
+        loaded.resolve({ ...(await answer(history as never)('Bitcoin', { receiveAddresses: [] })), ...payments }),
+      );
+      expect(screen.queryByTestId('passkey-tx-pending')).not.toBeInTheDocument();
+      expect(page()).toEqual(before);
+    });
+
     it('shows title, amount, status and date at once, and lets the loaded answer replace them', async () => {
       const account = deferred<unknown>();
       mockGetAccount.mockImplementation(() => account.promise);
       open();
       // The row was read while the payment waited for its block.
       const row = known('in1', [{ ...incoming, confirmed: false, confirmations: 0, time: null }]);
-      render(<PasskeyTxDetail id="in1" known={row} onBack={onBack} onUnknown={onUnknown} />);
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyTxDetail id="in1" known={row} onBack={onBack} onUnknown={onUnknown} />
+        </GlassDesignContext.Provider>,
+      );
       await act(async () => undefined);
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
       expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
@@ -223,7 +273,7 @@ describe('PasskeyTxDetail', () => {
       expect(fact('Date')).toHaveTextContent('Not yet in a block');
 
       await act(async () => account.resolve(await answer([incoming])('Bitcoin', { receiveAddresses: [] })));
-      expect(fact('Status')).toHaveTextContent('Confirmed (3 confirmations)');
+      expect(fact('Status')).toHaveTextContent(/^Confirmed$/);
       expect(screen.queryByText('Unconfirmed')).not.toBeInTheDocument();
       expect(screen.queryByTestId('passkey-tx-placeholder')).not.toBeInTheDocument();
     });
@@ -246,7 +296,7 @@ describe('PasskeyTxDetail', () => {
         amount: '+0.0001 BTC',
         proceeds: undefined,
         tone: 'in',
-        status: 'Confirmed (3 confirmations)',
+        status: 'Confirmed',
         statusTone: undefined,
         date,
       });
@@ -266,7 +316,11 @@ describe('PasskeyTxDetail', () => {
       expect(row).toMatchObject({ title: 'Sale of Bitcoin', proceeds: '≈ +100.00 CHF' });
       mockGetAccount.mockImplementation(() => new Promise(() => undefined));
       open();
-      render(<PasskeyTxDetail id="s1" known={row} onBack={onBack} onUnknown={onUnknown} />);
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyTxDetail id="s1" known={row} onBack={onBack} onUnknown={onUnknown} />
+        </GlassDesignContext.Provider>,
+      );
       await act(async () => undefined);
       expect(screen.getByText('≈ +100.00 CHF')).toBeInTheDocument();
     });
@@ -496,6 +550,17 @@ describe('PasskeyTxDetail', () => {
       await renderGlass('in1');
       expect(screen.getByTestId('passkey-tx-unconfirmed')).toBeInTheDocument();
       expect(screen.queryByText('Confirmations')).not.toBeInTheDocument();
+    });
+
+    it('colours only what comes in or waits: a confirmed payment sent has the plain amount', async () => {
+      mockGetAccount.mockImplementation(
+        answer([{ ...outgoing, confirmed: true, confirmations: 3, height: 205, time: TIME }]),
+      );
+      open();
+      await renderGlass('out1');
+      const amount = screen.getByText('-0.00005 BTC', { selector: 'p' });
+      expect(amount).not.toHaveClass('text-dfxGreen-300');
+      expect(amount).not.toHaveClass('text-[#8A5A00]');
     });
 
     it('shows the recipient in groups of four and copies it as it is', async () => {

@@ -106,6 +106,11 @@ export function exactBuyQuote(
     });
 }
 
+/** The title of the page after «I have transferred». */
+function purchaseConfirmed(): string {
+  return glassOn() ? 'Transfer on its way' : 'Purchase confirmed';
+}
+
 /** Opens /wallet/buy from the open Receive page as a visitor does (openBankPurchase). */
 export async function bankPurchaseFromReceive(page: Page): Promise<void> {
   await openBankPurchase(page);
@@ -245,7 +250,7 @@ export async function transferAndConfirm(
     await handedOver;
     await finished;
     await expect(done.getByText('Purchase confirmed before')).toBeVisible();
-    await expect(done.getByText('Purchase confirmed', { exact: true })).toHaveCount(0);
+    await expect(done.getByText(purchaseConfirmed(), { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'I have transferred' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Check again' })).toHaveCount(0);
     await expect(page.getByTestId('wallet-buy-transfer')).toHaveCount(0);
@@ -254,7 +259,7 @@ export async function transferAndConfirm(
     const confirmed = page.waitForResponse(isConfirm, { timeout: 30_000 });
     await transfer.getByRole('button', { name: 'I have transferred' }).click();
     expect((await confirmed).ok(), 'the confirmation of the quote shown').toBe(true);
-    await expect(done.getByText('Purchase confirmed', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(done.getByText(purchaseConfirmed(), { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(done.getByText('Waiting for the payment')).toBeVisible();
   }
 
@@ -1355,7 +1360,7 @@ export async function walletOfflineHeldTransferCase(
   expect((await confirmed).ok(), 'the confirmation of the quote of before').toBe(true);
   page.off('request', recordConfirm);
   expect(confirmPaths, 'exactly the quote of before is confirmed').toEqual([confirmPath]);
-  await expect(walletPage(page, 'Buy').getByText('Purchase confirmed', { exact: true })).toBeVisible({
+  await expect(walletPage(page, 'Buy').getByText(purchaseConfirmed(), { exact: true })).toBeVisible({
     timeout: 30_000,
   });
   const request = await waitForRow<{ routeId: number }>(

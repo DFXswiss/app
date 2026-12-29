@@ -46,6 +46,7 @@ const value = (sats: string, currency: string) => ((Number(sats) * Number(PRICES
 
 const flags = {
   walletBtcAmount: FeatureFlags.walletBtcAmount,
+  walletCustomFee: FeatureFlags.walletCustomFee,
   walletFiatAmount: FeatureFlags.walletFiatAmount,
   walletFiatValues: FeatureFlags.walletFiatValues,
 };
@@ -166,6 +167,9 @@ describe('the form', () => {
     expect(amountNote()).toHaveTextContent("You don't have that much available");
     await type(amount(), '0.00000001');
     expect(amountNote()).toHaveTextContent('0.00000294 BTC');
+    // Zero is no amount, not one that is too small.
+    await type(amount(), '0');
+    expect(amountNote()).toHaveTextContent('Enter an amount');
     expect(screen.getByRole('button', { name: 'Continue to review' })).toBeDisabled();
     expect(send).not.toHaveBeenCalled();
   });
@@ -190,6 +194,19 @@ describe('the form', () => {
     expect(screen.getByRole('img', { name: 'Address recognised' })).toBeInTheDocument();
     await press('Change');
     expect(address()).toHaveValue('');
+    expect(address()).toHaveFocus();
+  });
+
+  it('acts on the first press of Paste and Scan while the address field still has the focus', async () => {
+    setClipboard({ readText: jest.fn().mockResolvedValue(ADDR) });
+    await open();
+    for (const name of ['Paste', 'Scan']) {
+      // fireEvent answers false for a press that was prevented: the field keeps the focus and checks nothing yet.
+      expect(fireEvent.mouseDown(screen.getByRole('button', { name }))).toBe(false);
+    }
+    expect(fireEvent.mouseDown(address())).toBe(true);
+    await press('Paste');
+    expect(screen.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', ADDR);
   });
 
   it('pastes from the clipboard and says what to do when it is empty or refused', async () => {
@@ -243,6 +260,11 @@ describe('the form', () => {
     expect(amount()).toHaveValue('0.0015');
     expect(screen.getByRole('button', { name: 'Send everything' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('The network fee is taken from the amount.')).toBeInTheDocument();
+    // A second press takes it back.
+    await press('Send everything');
+    expect(screen.getByRole('button', { name: 'Send everything' })).toHaveAttribute('aria-pressed', 'false');
+    expect(amount()).toHaveValue('');
+    await press('Send everything');
     expect(await screen.findByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 120.00');
     await press('CHF');
     expect(amount()).toHaveValue('120.00');
@@ -373,6 +395,24 @@ describe('the form', () => {
   });
 });
 
+describe('the focus on the way back to the form', () => {
+  it('opens without the keyboard, and returns from the camera to the amount', async () => {
+    const setBack = jest.fn();
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <SendPageStepContext.Provider value={{ report: jest.fn(), setBack, setBusy: jest.fn() } as never}>
+          <PasskeySendPanel form loadFees={async () => undefined} send={pays()} onDone={jest.fn()} network="regtest" />
+        </SendPageStepContext.Provider>
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    expect(document.body).toHaveFocus();
+    await press('Scan');
+    await act(async () => (setBack.mock.calls.at(-1)?.[0] as () => void)());
+    expect(amount()).toHaveFocus();
+  });
+});
+
 describe('review and result', () => {
   const toReview = async (extra: Partial<Panel> = {}) => {
     const view = await open(extra);
@@ -388,7 +428,7 @@ describe('review and result', () => {
     const review = screen.getByTestId('passkey-send-review');
     expect(within(review).getByTestId('passkey-review-amount')).toHaveTextContent('0.00015 BTC');
     expect(within(review).getByTestId('passkey-review-fiat')).toHaveTextContent('≈ CHF 12.00');
-    expect(within(review).getByTestId('passkey-review-to')).toHaveAttribute('aria-label', ADDR);
+    expect(within(review).getByRole('group', { name: ADDR })).toHaveAttribute('data-testid', 'passkey-review-to');
     expect(within(review).getByTestId('passkey-review-fee')).toHaveTextContent('0.00000282 BTC');
     expect(within(review).getByText('≈ CHF 0.23')).toBeInTheDocument();
     expect(review).not.toHaveTextContent('0.00015282');
@@ -404,6 +444,17 @@ describe('review and result', () => {
     expect(screen.getByText('This payment was already submitted.')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-send-txid')).toHaveAttribute('aria-label', TXID);
     expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
+  });
+
+  it("asks to apply a rate of one's own before the payment is confirmed", async () => {
+    FeatureFlags.walletCustomFee = true;
+    await toReview();
+    await press('Custom');
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+    const apply = screen.getByRole('button', { name: 'Apply' });
+    // The second choice of the page: white, never the blue of the main button.
+    expect(apply).toHaveClass('bg-white');
+    expect(apply).not.toHaveClass('bg-dfxBlue-800');
   });
 
   it('copies the whole address and the whole transaction and ends with Done', async () => {

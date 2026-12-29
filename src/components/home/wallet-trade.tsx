@@ -1,10 +1,11 @@
 import { Blockchain } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Component, lazy, Suspense, useEffect, type JSX, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useContext, useEffect, type JSX, type ReactNode } from 'react';
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { walletBuyFlowOn } from '../../config/feature-flags';
 import { useSettingsContext } from '../../contexts/settings.context';
 import type { WalletTradeFrame } from './wallet/passkey-desk';
+import { GlassDesignContext } from './wallet/passkey-glass/context';
 import { walletSellFlowOn } from './wallet/passkey-sell-switch';
 import { walletPage } from './wallet/passkey-wallet-routes';
 
@@ -197,9 +198,9 @@ function TradeCodeFailure({ retry }: { retry: () => void }): JSX.Element {
   );
 }
 
-// Until the flow's code is there, the page shows nothing in the form's place, as walletTradeFrame does for its frame:
-// the form (or its frame with placeholders) then appears in its final place, and nothing moves. A screen reader hears
-// that the offer loads. The code is requested as soon as the page opens (WalletBuyPreload).
+// Glass design: until the flow's code is there, the page shows nothing in the form's place, as walletTradeFrame does for
+// its frame: the form (or its frame with placeholders) then appears in its final place, and nothing moves. A screen
+// reader hears that the offer loads. The code is requested as soon as the page opens (WalletBuyPreload).
 function TradeCodePending(): JSX.Element {
   const { translate } = useSettingsContext();
   return (
@@ -246,13 +247,14 @@ export function WalletTrade({
   // The wallet's own bank purchase holds a transfer (WalletTradeActions of passkey-desk.tsx).
   onHolding: (holding: boolean) => void;
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const wallet: WalletTradeMode = { blockchain: blockchain as Blockchain, onDone, onBusy };
   const sale = kind === 'sell';
   // The wallet's own flow: a failed load of its code stays in the wallet's page, with Try again.
   if (sale ? walletSellFlowOn() : walletBuyFlowOn()) {
     return (
       <TradeCodeBoundary failure={(retry) => <TradeCodeFailure retry={retry} />}>
-        <Suspense fallback={<TradeCodePending />}>
+        <Suspense fallback={glass ? <TradeCodePending /> : <StyledLoadingSpinner size={SpinnerSize.LG} />}>
           <WalletFlowSlot
             sale={sale}
             blockchain={wallet.blockchain}

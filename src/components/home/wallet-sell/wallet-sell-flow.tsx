@@ -1,4 +1,5 @@
 import { BankAccount, Blockchain, Sell, TransactionError, TransactionType, Utils } from '@dfx.swiss/react';
+import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import {
   Fragment,
   useContext,
@@ -51,10 +52,11 @@ import { quotableAmount, sellRate, sellRateQuote, shortIban } from './wallet-sel
 import './wallet-sell.css';
 
 // The frame of the page's sign-in states comes with the flow's code, as the purchase's: one request for both
-// (walletTradeFrame and walletSellFlowCode of wallet-trade.tsx), and none while the flow is off. A state that only waits
-// (`waiting`) shows the form with placeholders.
+// (walletTradeFrame and walletSellFlowCode of wallet-trade.tsx), and none while the flow is off. In the glass design a
+// state that only waits (`waiting`) shows the form with placeholders.
 export function TradeSignInFrame(frame: WalletTradeFrame): JSX.Element {
-  return frame.waiting === undefined ? (
+  const glass = useContext(GlassDesignContext);
+  return !glass || frame.waiting === undefined ? (
     <SignInFrame {...frame} />
   ) : (
     <SellFormFrame status={frame.waiting} testId={frame.testId} />
@@ -223,7 +225,14 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
 
 function Loading(): JSX.Element {
   const { translate } = useSettingsContext();
-  return <SellFormFrame status={translate('screens/buy', 'Loading offer')} testId="wallet-sell-loading" />;
+  const glass = useContext(GlassDesignContext);
+  return glass ? (
+    <SellFormFrame status={translate('screens/buy', 'Loading offer')} testId="wallet-sell-loading" />
+  ) : (
+    <div className="wtk-loading" data-testid="wallet-sell-loading">
+      <StyledLoadingSpinner size={SpinnerSize.LG} />
+    </div>
+  );
 }
 
 // Step 1 before its values are there: the lines of the balance and the payout account are kept free as well.
@@ -323,7 +332,8 @@ function SellForm({
 
   const order = state.kind === 'quote' || state.kind === 'amount' ? state.sell : undefined;
   const received = state.kind === 'quote' ? state.sell.estimatedAmount : undefined;
-  const loading = state.kind === 'loading';
+  // Glass design: placeholders stand for the values on their way.
+  const loading = glass && state.kind === 'loading';
   // Only the final offer of exactly the amount the field shows now, in the currency chosen now, is reviewed: an offer
   // of an amount typed or a currency chosen before never opens the review. Neither does one without a chosen currency,
   // nor one whose payout account (the offer's beneficiary IBAN, where the API names it) is not the account chosen now:
@@ -529,7 +539,7 @@ function SellForm({
                 >
                   {amountLine.text}
                 </p>
-              ) : quote.balanceLoading ? (
+              ) : glass && quote.balanceLoading ? (
                 <p className="wsf-hint-line wsf-amount-line" data-testid="wallet-sell-balance-loading">
                   <Placeholder width="16ch" />
                 </p>
@@ -1038,6 +1048,8 @@ function SellDone({
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
   // wallet-api's states of a payment that did not go to DFX: refused by the network, not sent, or cancelled.
+  // Glass design: a sale just sent says where its Bitcoin are.
+  const justSent = glass && status === 'broadcast';
   const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
 
   return (
@@ -1051,7 +1063,9 @@ function SellDone({
             </div>
           )}
           <h2 className="wtk-done-title" data-testid="wallet-sell-done-title">
-            {translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE)}
+            {justSent
+              ? s('Bitcoin sent to DFX')
+              : translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE)}
           </h2>
           {/* A payment wallet-api names as not gone out pays out nothing: only its state, no check and no promise. */}
           {notSent ? null : (
@@ -1061,7 +1075,7 @@ function SellDone({
               </div>
               <span className="wtk-status">
                 <i className="wtk-status-dot" aria-hidden="true" />
-                {s('Payout in preparation')}
+                {s(justSent ? 'Waiting for the Bitcoin network' : 'Payout in preparation')}
               </span>
               <p className="wtk-done-text wsf-done-text">
                 {s(

@@ -212,6 +212,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     focusStep.current = true;
     leftDevice.current = chosen;
     setChosen(device);
+    // Glass design: a list of accounts that arrives after Back opens no address.
+    if (glass && !device) setSelected(undefined);
   }
 
   // Reads the public account key from the device and sends it to wallet-api, which decides whether it registers it; the
@@ -285,9 +287,9 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     }
   }
 
-  // Back leads to the settings, which opened this screen, in the glass design.
+  // Back leads to the settings, which opened this screen, in the glass design. Without an open wallet there are none.
   function leave(): void {
-    if (glass) askSettings();
+    if (glass && open) askSettings();
     navigate('/wallet');
   }
 

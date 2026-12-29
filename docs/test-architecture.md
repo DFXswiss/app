@@ -1761,10 +1761,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   throttles, that the real wallet-api ends the session, or two windows of a real browser profile;
   `e2e-stack/specs/passkey-wallet-lock.spec.ts` checks the session end against the real wallet-api.
 - **`e2e/passkey-wallet.spec.ts`: DFX account sign-in is not exercised.**
-  The glass dock's choice sheets offer Receive Bitcoin and Buy, Send Bitcoin and Sell, with Send to a contact disabled.
-  On the networks in these fixtures, Scan opens the camera directly. The Bitcoin entries open `/wallet/receive` and
-  `/wallet/send`. The shots of the bank tiles press Bank purchase and To bank on those pages. While the DFX requests wait,
-  the tile stays disabled.
+  The glass dock's choice pages offer Receive and Buy, and Send, Sell and Scan QR code, with Send to a contact disabled.
+  On the networks in these fixtures, Scan opens the camera directly. Receive opens `/wallet/receive` and Send
+  `/wallet/send/address`. The bank shots press Buy and Sell on the choice pages. While the DFX requests wait,
+  the entry stays disabled.
   A 400 `PasskeyInvalid` shows `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` on the same
   page. These fixtures prove neither a real DFX sign-in nor the opening of a trade form. The full-stack cases of
   `e2e-stack/specs/passkey-wallet.spec.ts` exercise the dock against the harness services with one connection failure
@@ -2209,7 +2209,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   with the wallet address, and Buy reuses that session while it still belongs to the wallet.
   It runs with PRF and, when the app and the local wallet-api both enable `passwordWallet`, with a
   password. On the first Sell attempt, Playwright's `page.route` aborts `**/v1/auth/signMessage*` with
-  `connectionfailed`. The case checks "DFX could not be reached" on the wallet home, removes the route and retries.
+  `connectionfailed`. The case checks "DFX could not be reached" on the choice page, removes the route and retries.
   Sell and Buy then open on the wallet's pages with `walletTradePages` on or the app's pages with it off.
   The case proves recovery from a lost connection. It does not prove a refusal by the DFX API or a completed trade.
   The case with a failing price source

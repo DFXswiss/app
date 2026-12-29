@@ -1,5 +1,5 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { chooseDeskAction, backToDesk, expectDesk } from './passkey-wallet';
+import { chooseDeskAction, backToDesk, expectDesk, glassOn } from './passkey-wallet';
 import { walletApiConfig } from './wallet-api';
 
 export type TestnetNetwork = 'mutinynet' | 'waystone';
@@ -124,8 +124,16 @@ export async function depositAddress(page: Page, network: string): Promise<strin
   const choice = page.getByRole('group', { name: 'Network' });
   const direct = page.getByTestId('passkey-deposit-network');
   await expect(choice.or(direct).first()).toBeVisible({ timeout: 120_000 });
-  if (await choice.isVisible()) await choice.getByRole('button', { name: network, exact: true }).click();
-  await expect(page.getByTestId('passkey-deposit-network')).toHaveText(network);
+  if (await choice.isVisible()) {
+    const name = glassOn() && network === 'Bitcoin Onchain' ? 'On-Chain' : network;
+    const button = choice.getByRole('button', { name, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    // On Mainnet the glass design names the chosen network by its button alone.
+    const mainnet = page.locator('[data-testid="passkey-receive-stage"][data-mode="mainnet"]');
+    if (glassOn() && (await mainnet.count()) > 0) await expect(direct).toHaveCount(0);
+    else await expect(direct).toHaveText(network);
+  } else await expect(direct).toHaveText(network);
   const card = page.getByTestId('passkey-receive-address');
   await expect(card).toHaveAttribute('aria-label', /.+/, { timeout: 120_000 });
   const address = (await card.getAttribute('aria-label')) ?? '';

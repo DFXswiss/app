@@ -263,6 +263,7 @@ async function transferred(): Promise<void> {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  glass = false;
   mockPageStep = { report: mockReport, setBack: mockSetBack };
   mockUser = { kyc: { level: 50 }, mail: 'someone@example.com', capabilities: capabilities(false) };
   mockIsComplete = false;
@@ -273,6 +274,7 @@ beforeEach(() => {
 describe('WalletBuyFlow', () => {
   it('loads the catalog, says when it could not and tries again, and says when the chain sells nothing', () => {
     const failed = quote({ catalog: 'failed' });
+    glass = true;
     const { update } = show(quote({ catalog: 'loading' }));
     // The form stands in its place already, every value a placeholder and the main button busy.
     const frame = screen.getByTestId('wallet-buy-loading');
@@ -355,12 +357,33 @@ describe('WalletBuyFlow', () => {
     expect(many.setAsset).toHaveBeenCalledWith('Ethereum/ETH');
   });
 
+  it('shows the spinner without the glass design: for the catalog and for new bank details', () => {
+    const { update, unmount } = show(quote({ catalog: 'loading' }));
+    expect(within(screen.getByTestId('wallet-buy-loading')).getByTestId('spinner')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-loading')).toHaveClass('wtk-loading');
+    expect(screen.queryByText('You spend')).not.toBeInTheDocument();
+    // While the offer loads, "0" stands for the amount.
+    update(quote({ state: { kind: 'loading' } }));
+    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0');
+    expect(document.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
+    unmount();
+
+    show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(within(screen.getByTestId('wallet-buy-updating')).getByTestId('spinner')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-summary')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-iban')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
+  });
+
   it('names an asset without a description by its symbol and an unknown asset with no unit', () => {
     show(quote({ assets: [{ ...BTC, description: '' }, ETH], asset: undefined }));
     expect(screen.getByRole('button', { name: 'BTC, change' })).toBeInTheDocument();
   });
 
   it('holds the button while the offer loads or is not final yet', () => {
+    glass = true;
     const { update } = show(quote({ state: { kind: 'loading' } }));
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
     // No amount is claimed while it loads: a placeholder, not a "0".
@@ -379,7 +402,14 @@ describe('WalletBuyFlow', () => {
 
   it('gives the page its frame: the form while a sign-in state waits, the notice with Try again when it failed', () => {
     const onClick = jest.fn();
-    const { rerender } = render(<TradeSignInFrame waiting="Connecting" content={<p>note</p>} testId="pending" />);
+    const waiting = <TradeSignInFrame waiting="Connecting" content={<p>note</p>} testId="pending" />;
+    // Without the glass design the state shows its own content.
+    const plain = render(waiting);
+    expect(screen.getByText('note')).toBeInTheDocument();
+    plain.unmount();
+    const { rerender } = render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>{waiting}</GlassDesignContext.Provider>,
+    );
     const frame = screen.getByTestId('pending');
     expect(within(frame).getByRole('status')).toHaveTextContent('Connecting');
     expect(within(frame).getByRole('button', { name: 'Continue to transfer' })).toBeDisabled();
@@ -1418,7 +1448,7 @@ describe('WalletBuyFlow', () => {
     // The switch asks for a new quote: the old details are gone and nothing can be confirmed.
     expect(screen.getByTestId('wallet-buy-updating')).toHaveAttribute('role', 'status');
     expect(screen.getByTestId('wallet-buy-updating')).toHaveTextContent('Updating the bank details…');
-    expect(screen.getByTestId('wallet-buy-iban')).not.toHaveTextContent('LI00');
+    expect(screen.queryByTestId('wallet-buy-iban')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
     update(quote({ state: { kind: 'loading' } }));
     update(quote({ state: { kind: 'quote', buy: yapeal(), final: false, key: 'y' } }));
@@ -1434,6 +1464,7 @@ describe('WalletBuyFlow', () => {
   // anywhere in the document (text, attribute, QR code), and nothing can be copied or confirmed. The page stays: its
   // amount, its view and its labels.
   it('keeps the page and drops every old bank detail from the document while the new ones load', () => {
+    glass = true;
     const old = buy({
       ...((personalFrick().state as { buy: Record<string, unknown> }).buy as Record<string, unknown>),
       name: 'Old Recipient',
@@ -2397,9 +2428,24 @@ describe('WalletBuyFlow', () => {
 
 describe('WalletBuyFlow in the glass design', () => {
   beforeEach(() => (glass = true));
-  afterEach(() => (glass = false));
   const note = () => screen.getByTestId('wallet-buy-amount-note');
   const field = () => screen.getByRole('textbox', { name: 'You spend' });
+
+  it('says that the transfer is on its way, with a clock', async () => {
+    show(quote());
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent('Transfer the amount with these details');
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent(
+      'Scan the code with your banking app. Check the remittance info, it is important!',
+    );
+    await transferred();
+    const done = screen.getByTestId('wallet-buy-done');
+    expect(done).toHaveTextContent('Transfer on its way');
+    expect(done).not.toHaveTextContent('Purchase confirmed');
+    expect(done.querySelector('.wtk-done-check circle')).toBeInTheDocument();
+    expect(done).toHaveTextContent('Waiting for the payment');
+  });
 
   it('names a missing amount only after the button, which leads to the field', () => {
     const { update } = show(quote({ state: { kind: 'idle' }, amount: '' }));

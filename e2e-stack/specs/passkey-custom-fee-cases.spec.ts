@@ -53,7 +53,7 @@ import {
   reviewPayment,
   reviewRates,
 } from './fixtures/passkey-send-flow';
-import { cameraTitle, expectDesk, reviewFeeFiat, shownFee, walletPage } from './fixtures/passkey-wallet';
+import { cameraTitle, enterAddress, expectDesk, reviewFeeFiat, shownFee, walletPage } from './fixtures/passkey-wallet';
 import { bitcoinRpc, receiverAddress } from './fixtures/regtest';
 import { setWalletApiReachable, waitFor } from './fixtures/wallet-api';
 
@@ -243,7 +243,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
       // releases the earlier one.
       await expect(offline).toHaveCount(0, { timeout: 30_000 });
       const send = walletPage(page, cameraTitle());
-      await expect(send.getByRole('button', { name: 'Enter', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(enterAddress(send)).toBeVisible({ timeout: 30_000 });
       await send.getByRole('button', { name: 'Back' }).click();
       await expectDesk(page);
       await reviewPayment(page, accountId, destination, 20_000);

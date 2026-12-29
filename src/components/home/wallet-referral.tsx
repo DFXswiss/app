@@ -7,7 +7,7 @@ import { invitationLink, referralLink } from '../../util/referral-link';
 import { formatSwissDate } from '../../util/utils';
 import { COPY_FAILED, COPY_FEEDBACK_MS, writeClipboard } from './wallet/passkey-copy';
 import { GlassDesignContext } from './wallet/passkey-glass/context';
-import PasskeySheet from './wallet/passkey-sheet';
+import PasskeySheet, { SheetPageContext } from './wallet/passkey-sheet';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 
 // The referral link and the invitations of the DFX account on the passkey wallet's own page /wallet/referral (switch
@@ -338,6 +338,58 @@ export default function WalletReferral(): JSX.Element {
   // The sheet shows only the refusal of the invitation, never that of a confirm or reject.
   const createError = inviting ? list.createError : undefined;
 
+  const inviteForm = (
+    <form noValidate className={glass ? 'flex flex-1 flex-col' : undefined} onSubmit={handleSubmit(submitInvite)}>
+      <p className={glass ? 'passkey-lead' : 'text-base leading-[1.5] text-dfxGray-800'}>
+        {r('Who would you like to invite?')}
+      </p>
+      <InviteField
+        id={`${idBase}-name`}
+        label={t('Name')}
+        placeholder={translate('screens/kyc', 'John Doe')}
+        error={errors.recommendedAlias?.message && translateError(errors.recommendedAlias.message)}
+        input={register('recommendedAlias', rules.recommendedAlias)}
+      />
+      <InviteField
+        id={`${idBase}-mail`}
+        type="email"
+        label={t(glass ? 'Email (optional)' : 'Email')}
+        placeholder={translate('screens/kyc', 'example@mail.com')}
+        error={errors.recommendedMail?.message && translateError(errors.recommendedMail.message)}
+        input={register('recommendedMail', rules.recommendedMail)}
+      />
+      {createError && (
+        <p
+          role="alert"
+          className="mt-4 break-words rounded-[12px] bg-[#f7ecef] px-4 py-3 text-sm leading-[1.43] text-dfxRedBlue-400"
+        >
+          {apiText(createError)}
+        </p>
+      )}
+      <div className={glass ? 'passkey-step-actions passkey-step-foot grid' : 'mt-5'}>
+        <button
+          type="submit"
+          className={`${primary} grid place-items-center`}
+          disabled={!isValid || list.creating}
+          aria-busy={list.creating || undefined}
+        >
+          {r('Create Invitation')}
+        </button>
+      </div>
+    </form>
+  );
+
+  // The glass design invites on a page of its own: its bar has the title and the way back.
+  if (glass && inviting) {
+    return (
+      <SheetPageContext.Provider value>
+        <PasskeySheet title={r('Create Invitation')} onClose={closeInvite} onBack={closeInvite} busy={list.creating}>
+          {inviteForm}
+        </PasskeySheet>
+      </SheetPageContext.Provider>
+    );
+  }
+
   return (
     <div className={glass ? undefined : 'px-4'} data-testid="wallet-referral">
       {referral && code && (
@@ -488,40 +540,7 @@ export default function WalletReferral(): JSX.Element {
           busy={list.creating}
           returnFocus={createButton.current}
         >
-          <form noValidate onSubmit={handleSubmit(submitInvite)}>
-            <p className="text-base leading-[1.5] text-dfxGray-800">{r('Who would you like to invite?')}</p>
-            <InviteField
-              id={`${idBase}-name`}
-              label={t('Name')}
-              placeholder={translate('screens/kyc', 'John Doe')}
-              error={errors.recommendedAlias?.message && translateError(errors.recommendedAlias.message)}
-              input={register('recommendedAlias', rules.recommendedAlias)}
-            />
-            <InviteField
-              id={`${idBase}-mail`}
-              type="email"
-              label={t(glass ? 'Email (optional)' : 'Email')}
-              placeholder={translate('screens/kyc', 'example@mail.com')}
-              error={errors.recommendedMail?.message && translateError(errors.recommendedMail.message)}
-              input={register('recommendedMail', rules.recommendedMail)}
-            />
-            {createError && (
-              <p
-                role="alert"
-                className="mt-4 break-words rounded-[12px] bg-[#f7ecef] px-4 py-3 text-sm leading-[1.43] text-dfxRedBlue-400"
-              >
-                {apiText(createError)}
-              </p>
-            )}
-            <button
-              type="submit"
-              className={`${primary} mt-5 grid place-items-center`}
-              disabled={!isValid || list.creating}
-              aria-busy={list.creating || undefined}
-            >
-              {r('Create Invitation')}
-            </button>
-          </form>
+          {inviteForm}
         </PasskeySheet>
       )}
     </div>
@@ -546,6 +565,7 @@ function PendingRequest({
   onAct: (confirm: boolean) => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
   const a = (key: string) => translate('general/actions', key);
   return (
     <section aria-label={request.name} className="rounded-[16px] bg-dfxGray-300 p-4">
@@ -563,7 +583,9 @@ function PendingRequest({
         </button>
         <button
           type="button"
-          className={`${requestButton} border border-dfxGray-500 bg-white text-dfxBlue-800`}
+          className={
+            glass ? 'passkey-step-button' : `${requestButton} border border-dfxGray-500 bg-white text-dfxBlue-800`
+          }
           disabled={disabled}
           aria-busy={(processing && !confirming) || undefined}
           onClick={() => onAct(false)}

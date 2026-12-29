@@ -496,6 +496,27 @@ describe('PasskeyHardwarePage', () => {
       expect(takeSettingsAsk()).toBe(false);
     });
 
+    it('asks for no settings while no wallet is open', () => {
+      renderGlass();
+      back();
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+      expect(takeSettingsAsk()).toBe(false);
+    });
+
+    it('stays at the selection when the accounts of a connect arrive after Back', async () => {
+      const late = deferred<{ items: ReturnType<typeof wallet>[] }>();
+      getWallets.mockResolvedValueOnce({ items: [] }).mockReturnValue(late.promise);
+      setOpenPasskey(session());
+      renderGlass();
+      await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
+      const connect = within(choose('Ledger')).getByRole('button', { name: 'Connect Ledger with USB' });
+      await act(async () => fireEvent.click(connect));
+      back();
+      await act(async () => late.resolve({ items: [wallet()] }));
+      expect(screen.getByRole('group', { name: 'Devices' })).toBeInTheDocument();
+      expect(show()).toBeInTheDocument();
+    });
+
     it('names a connect button by its way alone and opens the address of the connected account on its own page', async () => {
       const device = opened;
       getWallets.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [wallet()] });

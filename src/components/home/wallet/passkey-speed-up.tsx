@@ -43,6 +43,9 @@ export const SPEED_UP_PAGE_INCOMING = 'Speed up incoming payment';
 export const SPEED_UP_PAGE_SALE = 'Speed up sale';
 export const SPEED_UP_BODY_OUTGOING =
   'The wallet sends this payment again with a higher network fee, so that it is confirmed sooner. Recipient and amount stay the same. Only one of the two transactions can be confirmed.';
+// The same on the page of the glass design.
+export const SPEED_UP_PAGE_BODY =
+  'The wallet sends the payment again with a higher fee. Amount and recipient stay the same, only one of the two is confirmed.';
 export const SPEED_UP_BODY_INCOMING =
   'The wallet sends the incoming amount on to itself with a higher network fee. That fee also pays for the incoming payment, so both are confirmed sooner.';
 // The hint on the incoming review (DFXswiss/app#2016 and DFXswiss/wallet-api#169: Send spends unconfirmed outputs). A
@@ -1205,7 +1208,15 @@ function SpeedUpFigures({
   return (
     <>
       <p className="py-3 text-dfxGray-800">
-        {t(!outgoing ? SPEED_UP_BODY_INCOMING : sale ? SALE_SPEED_UP_REVIEW_BODY : SPEED_UP_BODY_OUTGOING)}
+        {t(
+          !outgoing
+            ? SPEED_UP_BODY_INCOMING
+            : sale
+              ? SALE_SPEED_UP_REVIEW_BODY
+              : glass
+                ? SPEED_UP_PAGE_BODY
+                : SPEED_UP_BODY_OUTGOING,
+        )}
       </p>
       {/* Not while the speed-up is being sent: from then on a child of this wallet may spend those outputs. Nor once the
           newest account answer no longer offers the speed-up (`offered`). */}

@@ -55,6 +55,7 @@ import {
   walletTradeFits,
   walletTradeFrame,
 } from '../components/home/wallet-trade';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { FeatureFlags } from '../config/feature-flags';
 
 // The frame of the sign-in states of /wallet/buy (WalletTradeFrameSlot of passkey-desk.tsx): the FitScreen of the
@@ -436,8 +437,14 @@ describe('WalletTrade', () => {
     const onDone = jest.fn();
     const onBusy = jest.fn();
     const onHolding = jest.fn();
-    render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} onHolding={onHolding} />);
-    // Until its code is there: no spinner in the form's place, only the status for a screen reader.
+    const trade = <WalletTrade kind="buy" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} onHolding={onHolding} />;
+    // Until its code is there: the spinner of the app's form.
+    const plain = render(trade);
+    expect(screen.getByTestId('trade-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-trade-code-pending')).not.toBeInTheDocument();
+    plain.unmount();
+    // Glass design: no spinner in the form's place, only the status for a screen reader.
+    render(<GlassDesignContext.Provider value={{ current: new Set<string>() }}>{trade}</GlassDesignContext.Provider>);
     expect(screen.getByRole('status')).toHaveTextContent('Loading offer');
     expect(screen.getByRole('status')).toHaveClass('sr-only');
     expect(screen.queryByTestId('trade-loading')).not.toBeInTheDocument();

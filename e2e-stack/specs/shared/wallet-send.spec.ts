@@ -44,7 +44,7 @@ async function transferToWallet(page: Page): Promise<Locator> {
 
 /**
  * The glass design: the page of Send opens by its address inside the running app (a page load would open the wallet
- * anew), Enter opens the form. The form recognises the address; whatever the amount, it says that there is no balance and
+ * anew), Enter address opens the form. The form recognises the address; whatever the amount, it says that there is no balance and
  * leads on nowhere. Back leads over the camera to the desk; nothing was prepared.
  */
 async function expectNothingToSend(page: Page, destination: string): Promise<void> {
@@ -53,7 +53,7 @@ async function expectNothingToSend(page: Page, destination: string): Promise<voi
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   const camera = page.getByRole('region', { name: 'Scan' });
-  await camera.getByRole('button', { name: 'Enter', exact: true }).click({ timeout: 30_000 });
+  await camera.getByRole('button', { name: 'Enter address', exact: true }).click({ timeout: 30_000 });
   const form = page.getByRole('region', { name: 'Send' }).getByTestId('passkey-send-form');
   await form.getByRole('textbox', { name: 'Bitcoin address', exact: true }).fill(destination);
   await expect(form.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', destination, {

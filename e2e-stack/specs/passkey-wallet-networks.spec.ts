@@ -82,7 +82,7 @@ const NETWORK_IDS = [
 
 type Networks = Record<(typeof NETWORK_IDS)[number], boolean>;
 
-/** What Receive and Send say where the build refuses the chain of the session. */
+/** What Receive says where the build refuses the chain of the session, and Send without the glass design. */
 const BITCOIN_UNAVAILABLE = 'Bitcoin Onchain is not available for this wallet right now.';
 
 /**
@@ -167,6 +167,12 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
       await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
     }
 
+    // The camera page of Send: the glass design has no tile Paste there, but Enter address.
+    const sendPanel = page.getByRole('button', {
+      name: switchOn('walletGlassDesign') ? 'Enter address' : 'Paste',
+      exact: true,
+    });
+
     // Links to the networks wallet-api does not offer: each says so, and no other network opens in its place.
     for (const [network, label] of [
       ['spark', 'Spark'],
@@ -184,7 +190,7 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
         `${label} is not available for this wallet right now.`,
         { timeout: 30_000 },
       );
-      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
+      await expect(sendPanel).toHaveCount(0);
     }
 
     // Send: the one network's send panel at once, no choice.
@@ -192,10 +198,13 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
     await expect(page.getByTestId('passkey-link-unavailable')).toHaveCount(0);
     if (chainServed) {
-      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(sendPanel).toBeVisible({ timeout: 30_000 });
     } else {
-      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(BITCOIN_UNAVAILABLE, { timeout: 30_000 });
-      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
+      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+        switchOn('walletGlassDesign') ? 'Bitcoin is not available for this wallet right now.' : BITCOIN_UNAVAILABLE,
+        { timeout: 30_000 },
+      );
+      await expect(sendPanel).toHaveCount(0);
     }
 
     // Nothing was asked of a network wallet-api does not offer.
