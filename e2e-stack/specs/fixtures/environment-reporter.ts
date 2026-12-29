@@ -63,7 +63,12 @@ function claimRunnerGuard(run: EnvironmentRun): RunnerGuard {
   return guard.claim();
 }
 
-const READ_TIMEOUT_MS = 15_000;
+/**
+ * How long a version read may stay idle, connecting included: longer than the connect attempts of two addresses
+ * (2 x CONNECT_ATTEMPT_MS), so a name that does not answer fails with Node's error naming its attempts, not with this
+ * timeout.
+ */
+const READ_TIMEOUT_MS = 2 * CONNECT_ATTEMPT_MS + 4_000;
 
 /**
  * One GET on a new connection, which opens inside `allow`; never follows a redirect. Each address of the name gets
