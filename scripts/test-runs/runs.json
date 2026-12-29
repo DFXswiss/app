@@ -800,7 +800,8 @@
         "shared/wallet-send.spec.ts",
         "shared/wallet-settings.spec.ts",
         "shared/wallet-signed-out.spec.ts",
-        "shared/wallet-unlock.spec.ts"
+        "shared/wallet-unlock.spec.ts",
+        "shared/wallet-z-total.spec.ts"
       ]
     },
 

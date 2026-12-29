@@ -16,9 +16,11 @@
  *   owner order of 2026-12-28 (docs/test-environments.md, "The DFX Web Wallet on dev"); the test leaves the wallet open
  *   on its desk as it found it.
  *
- * Its name sorts after the other files of the area Wallet but the sale (wallet-z-sell.spec.ts, which depends on the DFX
- * sign-in and comes last), so a run that takes the files by name checks them before these two and a wallet lost here
- * takes only the sale with it; the fixture skips every later test of the run's wallet where the wallet was lost.
+ * Its name sorts after the other files of the area Wallet but those that depend on more than wallet-api and come last
+ * (`wallet-z-*.spec.ts`: the sale of wallet-z-sell.spec.ts, which depends on the DFX sign-in, and the total balance of
+ * wallet-z-total.spec.ts), so a run that takes the files by name checks them before these two and a wallet lost here
+ * takes only those last checks with it; the fixture skips every later test of the run's wallet where the wallet was
+ * lost.
  *
  * Not covered: the idle lock after 15 minutes, one open wallet per browser across tabs, the offline view and a new
  * opening by address (each a ci-only case of passkey-wallet-lock.spec.ts, passkey-open.spec.ts and passkey-offline*.spec.ts).

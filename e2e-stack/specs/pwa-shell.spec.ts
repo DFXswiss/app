@@ -1,5 +1,6 @@
 /**
- * Installable wallet: the app-shell service worker (src/service-worker.ts, switch pwaAppShell, on in test.json).
+ * Installable wallet: the app-shell service worker (src/service-worker.ts, switch pwaAppShell, followed in the switch
+ * set of the run: while it is off, the wallet registers no worker, keeps no file and leaves the viewport as it is).
  *
  * The visitor opens the wallet in the real frontend of the stack, the browser installs the worker the page registers,
  * and the next start of the wallet runs under it, online and offline. The checks read what the browser itself
@@ -11,6 +12,8 @@
 
 import { devices, type Page } from '@playwright/test';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
+import { followSwitch } from './fixtures/follow-switch';
+import { expectNoWorker } from './fixtures/pages-host';
 import {
   ensurePasskeyPage,
   installVirtualPasskey,
@@ -30,11 +33,16 @@ async function openWallet(page: Page): Promise<void> {
  * Opens the wallet, waits for the worker the page registered, and opens the wallet again under it. Returns a moment
  * after the install and before the second start: the worker kept the shell before it, and no answer the browser got
  * on the second start or later can carry a `Date` (whole seconds) before it.
+ * While pwaAppShell is off there is no worker: this proves that and returns undefined, and the case ends there.
  */
-async function startUnderWorker(page: Page): Promise<number> {
+async function startUnderWorker(page: Page): Promise<number | undefined> {
   await ensurePasskeyPage();
   await installVirtualPasskey(page);
   await openWallet(page);
+  if (!followSwitch('pwaAppShell')) {
+    await expectNoWorker(page);
+    return undefined;
+  }
   await expect
     .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null), {
       timeout: 20000,
@@ -79,7 +87,7 @@ test.describe('Installable wallet', () => {
       }
     });
 
-    await startUnderWorker(page);
+    if ((await startUnderWorker(page)) === undefined) return;
 
     const kept = await keptUrls(page);
     const shell = Object.keys(kept).find((name) => name.startsWith('dfx-app-shell-'));
@@ -106,6 +114,7 @@ test.describe('Installable wallet', () => {
   test('the wallet starts offline from the kept shell and loads from the network again online', async ({ page }) => {
     test.setTimeout(120000);
     const installed = await startUnderWorker(page);
+    if (installed === undefined) return;
     // The kept document carries the Date of the install, before `installed`; a copy of the second start that the HTTP
     // cache may hold carries a later one. Two seconds later, an answer of the network cannot carry a date more than a
     // second before `afterInstall`, so the date tells the kept copy from a fresh one.
@@ -175,6 +184,13 @@ test.describe('Installable wallet', () => {
       const phonePage = await phone.newPage();
       await isolateFromExternalHosts(phonePage);
       await phonePage.goto(WALLET_URL, { waitUntil: 'load' });
+      if (!followSwitch('pwaAppShell')) {
+        // Off, the app leaves the viewport of index.html as it is, also after it started.
+        await expect(phonePage.locator('#root > *')).not.toHaveCount(0, { timeout: 20000 });
+        await expect(phonePage.getByText('Loading ...')).toHaveCount(0, { timeout: 20000 });
+        expect(await viewportContent(phonePage)).not.toContain('maximum-scale');
+        return;
+      }
       await expect
         .poll(() => viewportContent(phonePage), { timeout: 20000 })
         .toMatch(/^width=device-width, ?initial-scale=1, maximum-scale=1$/);

@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import * as fs from 'fs';
 import * as path from 'path';
 import { defineConfig, devices } from '@playwright/test';
 import { RUN_STARTED_AT_ENV, runStartedAt } from './specs/fixtures/run-wallet';
@@ -76,6 +77,10 @@ if (run.specs.length === 0) {
   process.exit(NOTHING_SWITCHED_ON_EXIT_CODE);
 }
 
+// The worker's browser writes its network log into the output directory (launchOptions below), which the runner empties
+// before any worker starts: each worker makes it again, as Chromium opens no file in a missing directory.
+if (process.env.TEST_WORKER_INDEX !== undefined) fs.mkdirSync(run.outputDir, { recursive: true });
+
 export default defineConfig({
   testDir: run.specsDir,
   testMatch: fileMatchers(run.specsDir, run.specs),
@@ -106,6 +111,13 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'only-on-failure',
     video: 'off',
+    // Chromium's own network log of each browser of the run (one per worker process, so a worker Playwright starts
+    // again after a failed test writes a file of its own), in the run's output directory, which the runner empties at
+    // every start. On dev a script of a page failed with net::ERR_FAILED without any request event, so neither the
+    // guard nor its log saw it; only this log names the browser's reason. Default mode: no cookies, no credentials.
+    launchOptions: {
+      args: [`--log-net-log=${path.join(run.outputDir, `netlog-${process.pid}.json`)}`, '--net-log-capture-mode=Default'],
+    },
   },
   projects: [{ name: run.name }],
 });

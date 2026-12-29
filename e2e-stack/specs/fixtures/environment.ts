@@ -80,6 +80,7 @@ import {
   RouteWatch,
   RUN_WALLET_MARKER,
   runStartedAt,
+  untilRouted,
   walletSlotOpen,
   type RunWalletMarker,
 } from './run-wallet';
@@ -641,6 +642,8 @@ function hopRecord(
  * that closed, which counts every request the route has not seen. Each request is listed once.
  */
 const guardedContexts = new WeakMap<BrowserContext, (final: boolean) => Request[]>();
+/** The RouteWatch of each guarded context, for the wait at the end of its test (untilRouted). */
+const routeWatches = new WeakMap<BrowserContext, RouteWatch<Request>>();
 let contextsOfThisTest: BrowserContext[] = [];
 
 /** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
@@ -663,6 +666,7 @@ async function guardContext(
   if (guardedContexts.has(context)) return;
   const routeWatch = new RouteWatch<Request>();
   guardedContexts.set(context, (final) => routeWatch.take(final));
+  routeWatches.set(context, routeWatch);
   contextsOfThisTest.push(context);
 
   const handle = async (route: Route, logNow: () => TestLog): Promise<void> => {
@@ -1810,8 +1814,20 @@ async function backToDesk(page: Page): Promise<boolean> {
 async function closeRunWallet(): Promise<void> {
   const wallet = runWalletState;
   runWalletState = undefined;
-  if (wallet) await wallet.context.close().catch(() => undefined);
   const run = CURRENT.run;
+  // Before the context closes: a request the wallet's page announced just now (it keeps polling between tests) reaches
+  // the route, instead of being counted unchecked, as at the end of a test's own context (untilRouted, at most
+  // ROUTE_WAIT_MS once per close).
+  const watch = wallet ? routeWatches.get(wallet.context) : undefined;
+  if (run && wallet && watch) {
+    const { announced, left, waitedMs } = await untilRouted(watch);
+    if (announced > 0) {
+      process.stderr.write(
+        `route-wait: ${announced} request(s) of the run's wallet announced as it closed, ${left} still unrouted after ${waitedMs} ms\n`,
+      );
+    }
+  }
+  if (wallet) await wallet.context.close().catch(() => undefined);
   if (!run) return;
   // The shared page's requests are tracked in betweenTests, which no test's end waits for: here they write their lines
   // (closing the context ends them; also those of a creation that failed), and what the context sent without the route
@@ -2060,11 +2076,23 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     { auto: true },
   ],
 
-  context: async ({ context, environmentLog }, use) => {
+  context: async ({ context, environmentLog }, use, testInfo) => {
     const run = CURRENT.run;
     // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
     if (run && environmentLog) await guardContext(context, run, () => environmentLog);
     await use(run ? shield(context, run) : context);
+    // Before Playwright closes the context: a request the browser announced as the test ended reaches the route now,
+    // instead of being counted unchecked (untilRouted).
+    const watch = routeWatches.get(context);
+    if (run && watch) {
+      // Only where the page had announced requests: what it cost, on stderr (stdout holds the log only).
+      const { announced, left, waitedMs } = await untilRouted(watch);
+      if (announced > 0) {
+        process.stderr.write(
+          `route-wait: ${announced} request(s) announced as "${testInfo.title}" ended, ${left} still unrouted after ${waitedMs} ms\n`,
+        );
+      }
+    }
   },
 
   page: async ({ page, environmentLog }, use, testInfo) => {

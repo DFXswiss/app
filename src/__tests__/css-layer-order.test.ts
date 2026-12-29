@@ -80,9 +80,11 @@ describe('dark mode', () => {
       .map((value) => value / 255)
       .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
       .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
-  const contrast = (text: number[], [red, green, blue, alpha]: number[], ground: number[]): number => {
-    const mixed = [red, green, blue].map((value, index) => alpha * value + (1 - alpha) * ground[index]);
-    const [dark, light] = [luminance(text), luminance(mixed)].sort((a, b) => a - b);
+  const over = ([red, green, blue, alpha]: number[], ground: number[]): number[] =>
+    [red, green, blue].map((value, index) => alpha * value + (1 - alpha) * ground[index]);
+  const contrast = (text: number[], background: number[], ground: number[]): number => {
+    const mixed = over(background, ground);
+    const [dark, light] = [luminance(over(text, mixed)), luminance(mixed)].sort((a, b) => a - b);
     return (light + 0.05) / (dark + 0.05);
   };
 
@@ -92,12 +94,45 @@ describe('dark mode', () => {
     ['its danger notice', '.text-dfxRedBlue-400', '.bg-[#f7ecef]'],
     ['a signal red on a card', '.text-dfxRedBlue-400', '.bg-white,'],
     ['the payment countdown', "span[style*='color: rgb(30, 41, 59)']", '.bg-white,'],
+    ['an option of a button group', ':where(button:enabled).text-dfxBlue-800/40', '.bg-dfxBlue-800/5'],
+    ['an option of a header', ':where(button:enabled).text-dfxBlue-500/30', '.bg-white,'],
   ])('keeps %s readable', (_name, text, background) => {
     for (const ground of [
       [7, 36, 64],
       [8, 41, 72],
     ])
       expect(contrast(colour(text), colour(background), ground)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['.text-dfxBlue-800/40', '.text-dfxBlue-500/30'])(
+    'shows a disabled %s fainter than an enabled one',
+    (name) => {
+      expect(colour(name)[3]).toBeLessThan(colour(`:where(button:enabled)${name}`)[3]);
+    },
+  );
+
+  // The Financial Overview is dark in both themes, so no rule may reach a class of it. SummaryCard has bg-white only
+  // without `dark`, which this screen sets (dashboard-theme.test.tsx renders it).
+  it('reaches no class of the Financial Overview', () => {
+    // A rule for `.bg-white.shadow` needs bg-white, so its other classes alone are not reached.
+    const css = byName('styles/dark-mode.css').replace(/\.bg-white\.[\w.-]+/g, '.bg-white');
+    const names = new Set(Array.from(css.matchAll(/\.([a-z](?:\\.|[\w-])*)/g), ([, name]) => name.replace(/\\/g, '')));
+    expect(names).toContain('bg-dfxBlue-800');
+    names.delete('dark'); // the class of html
+
+    const reached = [
+      'screens/dashboard-financial-overview.screen.tsx',
+      'components/dashboard/age-badge.tsx',
+      'components/dashboard/latest-balance-bar-chart.tsx',
+      'components/dashboard/lazy-chart.tsx',
+      'components/dashboard/summary-card.tsx',
+      'components/dashboard/total-balance-long-chart.tsx',
+    ].flatMap((name) =>
+      (code(join(src, name)).match(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g) ?? [])
+        .flatMap((text) => text.slice(1, -1).split(/\s+/))
+        .filter((token) => names.has(token)),
+    );
+    expect(reached).toEqual(['bg-white']);
   });
 });
 

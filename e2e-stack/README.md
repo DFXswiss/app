@@ -467,7 +467,7 @@ from the checkout every time; there is no prebuilt image of them.
   address outside the wallet and what arrived there.
 - `fixtures/wallet-api.ts`: queries wallet-api's database (`walletDb`, `walletAccountOfCredential`,
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
-  `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
+  `waitForConfirmedCoin`, `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes front-api's connection to wallet-api fail for the duration of
   `run` (the browser gets front-api's 503 `wallet-api unavailable`), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
@@ -486,7 +486,9 @@ visible again. `reloadUntilShown(page, locator)` does what a visitor
 would do until a state shows up, also one that no event announces. wallet-api
 answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
 refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with
-`waitForAccountSynced` before it sends.
+`waitForAccountSynced` before it sends. Neither that nor `waitForChainTip` says that a payment to the wallet is
+stored: the sync service writes the tip and the coins apart. The sell page reads the balance only once, when it
+opens, so a case that sells pays the wallet with `payForSale` (`fixtures/wallet-sell.ts`), which waits for the coin.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
 starting state; it does not write wallet-api's tables. Four exceptions: the case with a failing price source
@@ -935,6 +937,19 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   `exposeBinding`, `storageState`, `browserType` and launching or connecting a browser. The shield shows a spec no own
   keys and no prototype. Only Playwright's own code (the Node guard's snapshot of its files) gets the real object. A
   new context or request context made through a listed member gets the guard too.
+- The browser announces a request before the guard's route takes it. Before a test's context closes, its end waits
+  up to 2 s until every announced request reached the route or ended (`untilRouted` in `specs/fixtures/run-wallet.ts`),
+  so a test that ends just as its page starts loading (the key pair test ends on `/connect` while the wallet tiles
+  load their pictures) has those requests checked, sent and logged instead of counted `unchecked`; one still waiting
+  after 2 s stays counted. A test whose page announced nothing waits not at all; one that waited writes a line
+  `route-wait:` to stderr with the count and the time. The shared context of the run's wallet, whose page keeps
+  polling between tests, waits the same way once before it closes (at the end of the worker, or when the wallet is
+  lost).
+- Each browser of the run writes Chromium's network log (`netlog-<process id>.json`, capture mode Default: no cookies,
+  no credentials) into the run's output directory, `environment-results/<environment>/`. A load the browser fails
+  before any request event (on dev a script ended with `net::ERR_FAILED` and the guard's log had no line for it) is
+  named only there. A run that passed removes them at its end (`removeNetLogs`); a red run keeps them until the next
+  run empties the directory at its start, so whoever keeps a red run's evidence copies them before that.
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
@@ -1016,6 +1031,11 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   log (`environment-results/<environment>/`, test, step and error lines) carries none. Its test names no word in an
   assertion, message, annotation or locator, and clicks each choice by its place in the page (`evaluateAll`), so no
   failed action writes a choice with its text into Playwright's log of the step, which `redactText` would not hide.
+- **Network logs** (security, low). The `netlog-<process id>.json` of a red run (above) keep every address in full:
+  capture mode Default leaves out cookies and authorization headers, but no query value is redacted there, unlike the
+  run's JSON log (`redactUrl`), so a sensitive value in an address (for example a `?session=` link) stays in the file.
+  The addresses are those of the run's own throwaway accounts on the environment; the files stay on the checker VM
+  with the screenshots, are removed by a green run and are not published.
 - **Registration budget** (dev, and every run of `playwright.environments.config.ts`). wallet-api allows 10
   `POST /v1/wallet/register/finish` per client address and hour (its `registration-limiter.ts`, sliding window), and
   the live check runs every five minutes. A run therefore creates its wallet only when it started in an even 5-minute
