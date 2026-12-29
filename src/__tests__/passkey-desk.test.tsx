@@ -11476,6 +11476,21 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       },
     );
 
+    it('names Spark and Lightning on Receive only where the wallet has them, and a link to one says it is missing', async () => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Bitcoin', 'Spark', 'Lightning');
+      const config = (await mockGetConfig()) as object;
+      mockGetConfig.mockResolvedValue({ ...config, families: { bitcoin: true, evm: false, spark: false } });
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/receive', true);
+      expect(await screen.findByTestId('passkey-receive-address')).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      await browse('/wallet/receive?network=spark');
+      expect(networkButtons()).toEqual(['On-Chain', 'Spark']);
+      expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+    });
+
     it('offers the camera and announces the contacts on the selection of Send', async () => {
       offer('Bitcoin');
       mockGetWalletSettings.mockResolvedValue(MAINNET);

@@ -2476,14 +2476,25 @@ export default function PasskeyDesk({
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
     // Nothing of a network before wallet-api named the networks it offers.
     if (mode === undefined || networkPolicy === undefined) return waitingView;
-    const networks = modeNetworks(mode);
+    // Without Expert mode's pages the glass design shows Receive here too (receivePages): its choice then names Spark and
+    // Lightning only where this wallet has them, as the receive panel of the families does.
+    const receiving = current === 'receive' || current === 'receive-address';
+    const linked = linkedNetwork(current);
+    const networks = modeNetworks(mode).filter(
+      (item) =>
+        !glass ||
+        networkPages ||
+        !receiving ||
+        (item !== 'spark' && item !== 'lightning') ||
+        item === linked ||
+        networkSources[item] !== undefined,
+    );
     // A new page for each mode, each set of offered networks and each linked network: nothing of another mode or network
     // stays, and a link that changes on the same page (`?network=`) starts the page again: Receive never shows
     // another network than the one its link names, and Send shows the mode's sending network for an offered link and
     // the unavailable note for one that is not offered (PasskeyNetworkSend).
-    const linked = linkedNetwork(current);
     const pageKey = `${open?.token}:${mode}:${networks.join(',')}:${linked ?? ''}`;
-    return current === 'receive' || current === 'receive-address' ? (
+    return receiving ? (
       <PasskeyNetworkReceive
         key={pageKey}
         mode={mode}
