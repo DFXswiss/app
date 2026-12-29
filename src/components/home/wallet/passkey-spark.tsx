@@ -7,7 +7,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type JSX,
@@ -19,7 +18,6 @@ import { bitcoinBlockchain } from './passkey-bitcoin';
 import { PASSKEY_ERROR_CLAIM_PENDING, PASSKEY_ERROR_CLAIM_TOO_LARGE } from './passkey-error-text';
 import { currencySymbol, fiatKey, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
-import { startSparkSendAhead, type OfferedNetworks, type SparkAhead } from './passkey-spark-ahead';
 import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import type { SparkLookups } from './passkey-spark-lookup';
 import { createWalletClient, type SparkSessionConfig } from './wallet-client';
@@ -69,8 +67,6 @@ export function sparkNetworkFor(destination: { kind: WalletDestination['kind'] |
 // of scan to pay with the session of the open wallet (passkey-spark-lookup.tsx). `deviceLnurl`: the device's own requests
 // of a third-party Lightning address or LNURL-pay (passkey-spark-device-lnurl.tsx, owner decision D2). `confirmation`:
 // what confirms a send of this session (sparkConfirmationOf), so the send page names the passkey only where one is asked.
-// `cancelOnClose`: what cancels the payment without the user's yes when this session closes, before it is disconnected;
-// the payment view sets it while it is mounted (passkey-spark-send.tsx).
 export type PasskeySpark =
   | { status: 'unavailable' }
   | {
@@ -79,7 +75,6 @@ export type PasskeySpark =
       lookups?: SparkLookups;
       deviceLnurl?: SparkLnurlDevice;
       confirmation: SparkConfirmation;
-      cancelOnClose?: MutableRefObject<(() => void) | undefined>;
     };
 
 // What confirms a Lightning send of the open wallet, as sparkSession of wallet-client.ts builds its gate: an e-mail
@@ -134,11 +129,6 @@ type UnlockedPasskey = OpenPasskey & { keys: KeyRing };
 export type SparkDestinationCheck = (input: string) => Promise<WalletDestination>;
 export type SparkDestinationCheckRef = MutableRefObject<SparkDestinationCheck | undefined>;
 
-// Starts the payment a scanned text alone fixes beside that check (startSparkSendAhead), on a network wallet-api offers;
-// answers it with what cancels it, or undefined when nothing was started.
-export type SparkSendAhead = (scanned: string, networks: OfferedNetworks) => SparkAhead | undefined;
-export type SparkSendAheadRef = MutableRefObject<SparkSendAhead | undefined>;
-
 interface WaitingCheck {
   input: string;
   resolve: (destination: WalletDestination) => void;
@@ -152,13 +142,11 @@ function SparkLink({
   sparkNetwork,
   onChange,
   checkRef,
-  aheadRef,
 }: {
   open: UnlockedPasskey;
   sparkNetwork: unknown;
   onChange: (spark: PasskeySpark | undefined) => void;
   checkRef?: SparkDestinationCheckRef;
-  aheadRef?: SparkSendAheadRef;
 }): null {
   const [session, setSession] = useState<SparkWalletSession>();
   // The device's own requests of scan to pay for a third-party server (owner decision D2), for the same config.
@@ -167,13 +155,6 @@ function SparkLink({
   // The session of the wallet: a new token, account or key ring builds a new device session (with the passkey
   // confirmation of its sends, see sparkSession of wallet-client.ts).
   const { token, accountId, keys } = open;
-
-  // Cancels the payment started beside the destination check, until its view takes it over and sets its own (a cancel
-  // that ran already does nothing).
-  const cancelOnClose = useRef<(() => void) | undefined>(undefined);
-  // The cleanup of a layout effect runs before those of all effects, here and in the payment view: the payment is
-  // cancelled while its wallet and the device session still run, before that session is disconnected.
-  useLayoutEffect(() => () => cancelOnClose.current?.(), [token, accountId, keys, sparkNetwork]);
 
   useEffect(() => {
     const shown = handbookSession();
@@ -226,10 +207,6 @@ function SparkLink({
       });
     return () => {
       checkRef.current = undefined;
-      // This wallet answers no more (Lightning went off, the wallet locked or got a new session): a check that still
-      // waits fails, so the send page ends it (the payment beside it is cancelled already, `cancelOnClose`).
-      waiting.current?.reject({ code: 'spark-wallet-closed' });
-      waiting.current = undefined;
     };
   }, [checkRef, checkDestination]);
   useEffect(() => {
@@ -241,21 +218,6 @@ function SparkLink({
     if (destination.status === 'ready') asked.resolve(destination.destination);
     else asked.reject(destination);
   }, [destination]);
-
-  // The send page's start of a payment beside that check, through the same wallet as it is now.
-  const latestWallet = useRef(wallet);
-  latestWallet.current = wallet;
-  useEffect(() => {
-    if (!aheadRef) return undefined;
-    aheadRef.current = (scanned, networks) => {
-      const ahead = startSparkSendAhead(latestWallet.current, scanned, networks);
-      if (ahead !== undefined) cancelOnClose.current = ahead.cancel;
-      return ahead;
-    };
-    return () => {
-      aheadRef.current = undefined;
-    };
-  }, [aheadRef]);
 
   // The lookup routes of scan to pay, with the session of this wallet (GET and POST /v1/wallet/lnurl/lookups).
   const { createLnurlLookup, getLnurlLookup, renewLnurlLookup } = useWalletApi(token);
@@ -271,7 +233,6 @@ function SparkLink({
             lookups: { createLnurlLookup, getLnurlLookup, renewLnurlLookup },
             ...(deviceLnurl ? { deviceLnurl } : {}),
             confirmation,
-            cancelOnClose,
           },
     );
   }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);
@@ -286,15 +247,12 @@ export function PasskeySparkScope({
   open,
   config,
   checkRef,
-  aheadRef,
   children,
 }: {
   open: OpenPasskey;
   config?: SparkSessionConfig;
   // Receives the destination check of the Spark wallet while Lightning is on; undefined otherwise.
   checkRef?: SparkDestinationCheckRef;
-  // Receives, likewise, what starts the payment of a scanned code beside that check.
-  aheadRef?: SparkSendAheadRef;
   children: ReactNode;
 }): JSX.Element {
   const [spark, setSpark] = useState<PasskeySpark>();
@@ -307,7 +265,6 @@ export function PasskeySparkScope({
           sparkNetwork={config?.sparkNetwork}
           onChange={setSpark}
           checkRef={checkRef}
-          aheadRef={aheadRef}
         />
       ) : null}
       {children}

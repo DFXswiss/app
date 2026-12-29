@@ -53,7 +53,7 @@ import {
   useLightningAddress,
   type LightningAddressState,
 } from './passkey-lightning-address';
-import { HAVE_CURRENT_DATA, qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
+import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
@@ -64,12 +64,6 @@ import {
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { LightningBackContext } from './passkey-send-back';
-import {
-  markSparkSendAhead,
-  releaseUntakenSparkSendAhead,
-  type OfferedNetworks,
-  type SparkAhead,
-} from './passkey-spark-ahead';
 import { useSendPageStep } from './passkey-wallet-page';
 import {
   formatFiatValue,
@@ -1550,20 +1544,9 @@ export const SEND_RECIPIENT_TEXTS_ANY: RecipientCaptureTexts = {
 // `contained` is for a host inside a sheet: the camera stage gets its own height instead of the measured page
 // (bindCameraSurface needs the page's scrollport), and Enter shows its field in place of the camera, not in a second
 // dialog above the sheet.
-//
-// `onScanned` takes the codes of the camera in place of `onSelect`, and `onInView` hears what the camera sees: the code
-// it read, or undefined once the frames it read showed none for CODE_GONE_MS (a single one often misses a code). A
-// host that mounts the field again tells by the two a code that never left the camera from a new scan.
-export const CODE_GONE_MS = 1000;
-
-// A longer break between two frames (a tab in the background reads none) starts that second anew.
-export const FRAME_GAP_MS = 250;
-
 export function PasskeyRecipientCapture({
   scrollRef,
   onSelect,
-  onScanned,
-  onInView,
   busy = false,
   contained = false,
   texts = SEND_RECIPIENT_TEXTS,
@@ -1576,8 +1559,6 @@ export function PasskeyRecipientCapture({
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   onSelect: (value: string) => void;
-  onScanned?: (code: string) => void;
-  onInView?: (code: string | undefined) => void;
   busy?: boolean;
   contained?: boolean;
   texts?: RecipientCaptureTexts;
@@ -1600,13 +1581,6 @@ export function PasskeyRecipientCapture({
   checkRef.current = check;
   // The last code the camera read that `check` refused; it is not checked again while the camera runs.
   const refusedCodeRef = useRef<string | undefined>(undefined);
-  // The host checks from now on, or no longer (wallet-api's destination check decides then): what was refused before
-  // counts no more.
-  const checks = check !== undefined;
-  useEffect(() => {
-    refusedCodeRef.current = undefined;
-    setRejected(undefined);
-  }, [checks]);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
   const enterButtonRef = useRef<HTMLButtonElement>(null);
@@ -1622,10 +1596,6 @@ export function PasskeyRecipientCapture({
   busyRef.current = busy;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
-  const onScannedRef = useRef(onScanned ?? onSelect);
-  onScannedRef.current = onScanned ?? onSelect;
-  const onInViewRef = useRef(onInView);
-  onInViewRef.current = onInView;
 
   function stopScan(): void {
     scanGenRef.current += 1;
@@ -1650,7 +1620,7 @@ export function PasskeyRecipientCapture({
   }
 
   // Hands a pasted, entered or scanned value on, or keeps it with the reason `check` names.
-  function select(value: string, handOn = onSelectRef): void {
+  function select(value: string): void {
     pasteGenRef.current += 1;
     setPasteState(undefined);
     const reason = checkRef.current?.(value);
@@ -1658,7 +1628,7 @@ export function PasskeyRecipientCapture({
     if (reason !== undefined) return;
     stopScan();
     setManualOpen(false);
-    handOn.current(value);
+    onSelectRef.current(value);
   }
 
   // Leaving the field stops everything it started: a live camera, a camera or QR reader still awaited (through the
@@ -1686,37 +1656,21 @@ export function PasskeyRecipientCapture({
       // Detection can still work when a test browser rejects assigning the stream.
     }
     let alive = true;
-    // Since when the frames the camera reads show no code; one it cannot read (no picture, a failure) starts it anew, and
-    // one the reader left out changes nothing.
-    let noneSince: number | undefined;
-    let lastFrame = Date.now();
     async function frame(): Promise<void> {
       if (scanFrameStale(alive, cancelledRef.current)) return;
-      let found: string | undefined | null | false = null;
+      let found: string | undefined;
       try {
         found = await decode(video);
       } catch {
         // A failed frame does not close a camera that can recover on the next one.
       }
       if (scanFrameStale(alive, cancelledRef.current)) return;
-      const now = Date.now();
-      if (now - lastFrame > FRAME_GAP_MS) noneSince = undefined;
-      lastFrame = now;
-      if (typeof found === 'string') {
-        noneSince = undefined;
-        onInViewRef.current?.(found);
-      } else if (found === null || video.readyState < HAVE_CURRENT_DATA) {
-        noneSince = undefined;
-      } else if (found === undefined) {
-        noneSince ??= now;
-        if (now - noneSince >= CODE_GONE_MS) onInViewRef.current?.(undefined);
-      }
       // A code `check` refuses shows its reason and the camera keeps reading. Such a code often stays in view: it is
       // checked once, and it leaves a paste in flight and its notices alone.
-      if (typeof found === 'string' && !busyRef.current && found !== refusedCodeRef.current) {
+      if (found !== undefined && !busyRef.current && found !== refusedCodeRef.current) {
         const reason = checkRef.current?.(found);
         if (reason === undefined) {
-          select(found, onScannedRef);
+          select(found);
           return;
         }
         refusedCodeRef.current = found;
@@ -2043,8 +1997,6 @@ export function PasskeySendPanel({
   dfxUnreachable = false,
   fiat,
   checkDestination,
-  prepareAhead,
-  aheadNetworks,
   lightning,
   lightningResume = false,
   lightningOpen,
@@ -2052,11 +2004,6 @@ export function PasskeySendPanel({
   // With wallet-api's destination check on: asks wallet-api what the text is. Absent, the text is taken as the
   // Bitcoin destination unchanged and no request is made, as before.
   checkDestination?: (input: string) => Promise<WalletDestination>;
-  // Starts the Lightning or Spark payment the scanned text alone fixes beside that check and answers it with what cancels
-  // it; undefined when nothing was started (passkey-spark-ahead.ts).
-  prepareAhead?: (scanned: string) => SparkAhead | undefined;
-  // The networks wallet-api offers now: such a payment is cancelled once its network is no longer one of them.
-  aheadNetworks?: OfferedNetworks;
   // The view that pays a destination of the Spark family (Lightning invoice, Spark address), or shows the unfinished
   // Lightning payments wallet-api lists (no destination). Absent, a Spark answer is shown as unsupported.
   lightning?: (destination: WalletDestination | undefined, back: () => void) => ReactNode;
@@ -2164,11 +2111,6 @@ export function PasskeySendPanel({
   // silently; the amount step and "Check the payment" say that it goes on-chain, not over Lightning).
   const [onChainFallback, setOnChainFallback] = useState<SendFallbackReason>();
   const destinationGenRef = useRef(0);
-  // The payment prepared beside the running check (prepareAhead).
-  const aheadRef = useRef<SparkAhead | undefined>(undefined);
-  // The scanned code whose check did not end well, while the camera still sees it: the camera, which starts again then,
-  // reads it at once by itself, and only the answer of that check prepares its payment, so none is prepared for ever.
-  const refusedScanRef = useRef<string | undefined>(undefined);
   // A refused destination mounts a new recipient field, which starts its camera again.
   const [captureKey, setCaptureKey] = useState(0);
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -2690,64 +2632,38 @@ export function PasskeySendPanel({
 
   // A value the recipient field handed on: with wallet-api's destination check its answer decides the path, without it
   // the value is the Bitcoin recipient.
-  function selectDestination(value: string, byCamera = false): void {
+  function selectDestination(value: string): void {
     setSendError(undefined);
     if (checkDestination) {
-      void resolveDestination(checkDestination, value, byCamera);
+      void resolveDestination(checkDestination, value);
       return;
     }
     acceptRecipient(value);
     setStage('amount');
   }
 
-  // The check the page no longer waits for changes nothing any more, and the payment prepared beside it is cancelled.
-  function dropCheck(): number {
-    aheadRef.current?.cancel();
-    aheadRef.current = undefined;
-    return ++destinationGenRef.current;
-  }
-
-  // The refused code left the camera (none or another one is read there): shown again, it is a new scan.
-  function codeInView(code: string | undefined): void {
-    if (code !== refusedScanRef.current) refusedScanRef.current = undefined;
-  }
-
-  // The check did not name what was scanned as something this page pays: the payment prepared beside it is cancelled, and
-  // the recipient field comes back (a new mount, which starts the camera again) with the reason as a notice. `scanned`:
-  // the code, when the camera read it.
-  function refuseDestination(scanned: string | undefined, reason: string): void {
-    if (scanned !== undefined) refusedScanRef.current = scanned;
-    dropCheck();
-    setChecking(false);
-    setDestinationError(reason);
-    setCaptureKey((key) => key + 1);
-  }
-
-  // Asks wallet-api what the text is; its answer decides the path. Only the newest text counts. A payment the text alone
-  // fixes is prepared at the same time; its view, and so its confirmation, opens only with an answer that names what the
-  // device read.
+  // Asks wallet-api what the text is; its answer decides the path. Only the newest text counts. A refused text brings
+  // the recipient field back (a new mount, which starts the camera again) with the reason as a notice.
   async function resolveDestination(
     check: (input: string) => Promise<WalletDestination>,
     value: string,
-    byCamera: boolean,
   ): Promise<void> {
-    const generation = dropCheck();
+    const generation = ++destinationGenRef.current;
     setDestinationError(undefined);
     setChecking(true);
-    const scanned = byCamera ? value : undefined;
-    // Every scan, paste and entry, only not the camera's own next read of the code it was refused for (refusedScanRef).
-    if (scanned === undefined || scanned !== refusedScanRef.current) aheadRef.current = prepareAhead?.(value);
-    const startedAhead = aheadRef.current !== undefined;
     let answer: WalletDestination;
     try {
       answer = await check(value);
     } catch (caught) {
       if (generation !== destinationGenRef.current) return;
       // wallet-api's sentence for the user, as for a refused payment; the app reads no code.
-      refuseDestination(scanned, paymentErrorText(caught));
+      setChecking(false);
+      setDestinationError(paymentErrorText(caught));
+      setCaptureKey((key) => key + 1);
       return;
     }
     if (generation !== destinationGenRef.current) return;
+    setChecking(false);
     // The device reads the scanned text itself and takes only what it read (passkey-scanned-destination.ts): an answer
     // that names another address, invoice or amount than the code is refused, and the on-chain address and amount of
     // a BIP-21 code are the device's own.
@@ -2755,62 +2671,25 @@ export function PasskeySendPanel({
     try {
       bound = bindScannedDestination(value, answer, network);
     } catch {
-      refuseDestination(scanned, DESTINATION_NOT_SCANNED);
+      setDestinationError(DESTINATION_NOT_SCANNED);
+      setCaptureKey((key) => key + 1);
       return;
     }
     if (bound.paid.kind === 'bitcoinAddress') {
-      setChecking(false);
       acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
     } else if (answer.family === 'spark' && lightning) {
-      refusedScanRef.current = undefined;
-      // The view takes the payment prepared beside the check over (the effect below). One that was cancelled meanwhile
-      // counts as started as well: no view starts this scan's payment again by itself.
-      if (startedAhead) markSparkSendAhead(answer, aheadRef.current !== undefined);
-      // The check ends once the view is shown (the effect of the handover): until then it can still be switched off.
       setHandover(answer);
       setStage('lightning');
     } else {
-      refuseDestination(scanned, DESTINATION_UNSUPPORTED);
+      setDestinationError(DESTINATION_UNSUPPORTED);
+      setCaptureKey((key) => key + 1);
     }
   }
-
-  // wallet-api switched its destination check off while one runs: its late answer opens nothing, the payment beside it is
-  // cancelled, and the recipient field comes back as without that check. Only a Bitcoin address answered for the same
-  // render has ended the check already: its amount step stays, with the address and amount the device read.
-  const checkOn = checkDestination !== undefined;
-  // Both arrived for the same render: the view of the answer is not shown, so it prepares nothing.
-  if (checking && !checkOn && stage === 'lightning') {
-    setHandover(undefined);
-    setStage('camera');
-  }
-  useEffect(() => {
-    if (checkOn || !checking) return;
-    dropCheck();
-    setChecking(false);
-    setCaptureKey((key) => key + 1);
-  }, [checkOn]);
-
-  // wallet-api withdrew the network of the payment prepared beside the running check: it is cancelled at once. The check
-  // goes on, and if the network is back by its answer, the view offers Continue.
-  useEffect(() => {
-    if (!aheadRef.current || aheadNetworks?.[aheadRef.current.network] === true) return;
-    aheadRef.current.cancel();
-    aheadRef.current = undefined;
-  }, [aheadNetworks]);
-
-  // Runs after the effects of the payment view: once it has taken the payment prepared beside the check over, leaving
-  // the view cancels it. When something else is shown in its place (Lightning went off meanwhile), it is cancelled here.
-  useEffect(() => {
-    if (!handover) return;
-    setChecking(false);
-    if (releaseUntakenSparkSendAhead(handover)) dropCheck();
-    else aheadRef.current = undefined;
-  }, [handover]);
 
   // From the hint of the camera page: the Lightning view without a destination. A check that is still on its way
   // no longer changes the page.
   function showLightning(): void {
-    dropCheck();
+    destinationGenRef.current += 1;
     setChecking(false);
     setDestinationError(undefined);
     setHandover(undefined);
@@ -2829,7 +2708,7 @@ export function PasskeySendPanel({
 
   useEffect(() => {
     return () => {
-      dropCheck();
+      destinationGenRef.current += 1;
     };
   }, []);
 
@@ -3509,8 +3388,6 @@ export function PasskeySendPanel({
       scrollRef={scrollRef}
       busy={sellBusy || checking}
       onSelect={selectDestination}
-      onScanned={(code) => selectDestination(code, true)}
-      onInView={codeInView}
       // wallet-api's destination check decides what a text is; without it the field takes Bitcoin recipients only.
       check={checkDestination ? undefined : recipientReason}
       texts={lightning ? SEND_RECIPIENT_TEXTS_ANY : undefined}

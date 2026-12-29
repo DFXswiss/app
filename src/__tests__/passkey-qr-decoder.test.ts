@@ -116,9 +116,8 @@ describe('jsqrDecoder', () => {
     let time = 0;
     const decode = jsqrDecoder(create, () => time);
     await expect(decode(video(side, side))).resolves.toBe(URI);
-    // The frames in between are left out, which is no answer that they show no code.
     time = JSQR_INTERVAL_MS - 1;
-    await expect(decode(video(side, side))).resolves.toBe(false);
+    await expect(decode(video(side, side))).resolves.toBeUndefined();
     time = JSQR_INTERVAL_MS;
     await expect(decode(video(side, side))).resolves.toBe(URI);
     expect(read).toHaveLength(2);
@@ -128,9 +127,9 @@ describe('jsqrDecoder', () => {
   it('waits for a frame: no data yet, or no size yet', async () => {
     const create = jest.fn(() => canvasWith(new Uint8ClampedArray(4)).canvas);
     const decode = jsqrDecoder(create, () => 0);
-    await expect(decode(video(640, 480, 1))).resolves.toBeNull();
-    await expect(decode(video(0, 480))).resolves.toBeNull();
-    await expect(decode(video(640, 0))).resolves.toBeNull();
+    await expect(decode(video(640, 480, 1))).resolves.toBeUndefined();
+    await expect(decode(video(0, 480))).resolves.toBeUndefined();
+    await expect(decode(video(640, 0))).resolves.toBeUndefined();
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -144,14 +143,14 @@ describe('jsqrDecoder', () => {
     ).resolves.toBe(URI);
   });
 
-  it('reads no frame when the canvas has no 2D context', async () => {
+  it('finds nothing when the canvas has no 2D context', async () => {
     const { canvas, options } = canvasWith(undefined);
     await expect(
       jsqrDecoder(
         () => canvas,
         () => 0,
       )(video(100, 100)),
-    ).resolves.toBeNull();
+    ).resolves.toBeUndefined();
     expect(options).toHaveLength(1);
   });
 
@@ -159,7 +158,7 @@ describe('jsqrDecoder', () => {
     const getContext = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const now = jest.spyOn(Date, 'now').mockReturnValue(5);
     try {
-      await expect(jsqrDecoder()(video(10, 10))).resolves.toBeNull();
+      await expect(jsqrDecoder()(video(10, 10))).resolves.toBeUndefined();
       expect(getContext).toHaveBeenCalledWith('2d', { willReadFrequently: true });
       expect(now).toHaveBeenCalled();
     } finally {
@@ -202,7 +201,7 @@ describe('qrDecoder', () => {
 
   it('reads with jsQR by default', async () => {
     const decode = await qrDecoder(undefined);
-    await expect(decode(video(0, 0))).resolves.toBeNull();
+    await expect(decode(video(0, 0))).resolves.toBeUndefined();
   });
 
   it('uses a detector that reads QR codes, also one that does not name its formats', async () => {

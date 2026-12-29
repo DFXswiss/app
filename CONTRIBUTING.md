@@ -2471,10 +2471,8 @@ callback only on the pay request's own origin. Both servers must allow the reque
 (`send({ lnurlInvoice })`), and the package signs only a package that pays it.
 
 The device pays the destination that was scanned, not the one wallet-api names. `passkey-scanned-destination.ts` (its
-only `@dfx.swiss/wallet` names are `bindSparkScannedDestination`, which reads and compares, `decodeBolt11` and
-`bolt11ExpiresAt`, which read when the scanned invoice runs out, and `readSparkScannedDestination`, which reads alone, for a payment that is prepared beside wallet-api's answer: an
-invoice with its own amount, or a BIP-21 code without a Bitcoin address that gives the amount of an invoice without one
-or of a Spark address; none of them sends anything) binds
+only `@dfx.swiss/wallet` names are `bindSparkScannedDestination`, which reads and compares, and `decodeBolt11` and
+`bolt11ExpiresAt`, which read when the scanned invoice runs out; none of them sends anything) binds
 wallet-api's destination answer to the scanned text: the package reads the text on the device, and an answer that
 names another invoice, Spark or Bitcoin address, pay request or amount is refused with `DESTINATION_NOT_SCANNED`.
 The path of a payment and the receiver the page shows (in full) come from the device's read; the send carries the
@@ -4969,7 +4967,8 @@ test-only start command `sync-hermetic` of wallet-api's build target `e2e`; e2e-
 `e2e-stack/specs/spark-lightning.spec.ts`, in the default project with every other spec, so a run of `Full-stack E2E`
 runs it. The DEV build of the app scans, receives, pays and confirms as a visitor does; the simulator pays and
 receives inside its own ledger, with the shapes of mainnet, and the harness runs no Spark network, Lightning node or
-Breez key of its own. Each case follows wallet-api's switches in DEV: cases 1, 3 to 6 and 8 to 10 are skipped with their reason while one
-they need is off, cases 2, 7 and 11 to 20 prove the off position instead (11 and 13 to 20 only once the pinned wallet
-package has `cancelSend`; until then they are skipped; the reality declaration names what each proves in which position). What the cases leave out, and what a green run does not prove, is in the reality declaration of
+Breez key of its own. Each case follows wallet-api's switches in DEV: cases 1, 3 to 6 and 8 to 10 are skipped with their
+reason while one they need is off, cases 2, 7 and 11 to 15 prove the off position instead (11 and 13 to 15 only once the
+pinned wallet package has `cancelSend`; until then they are skipped; the reality declaration names what each proves in
+which position). What the cases leave out, and what a green run does not prove, is in the reality declaration of
 `docs/test-architecture.md`.

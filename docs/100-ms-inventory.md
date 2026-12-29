@@ -191,31 +191,25 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                      | DFXswiss/app#2477 |
 
 - **The Lightning send view of `/wallet/send` after a scan (its preparing screen) and the call that prepares the
-  payment, `POST /v1/wallet/spark/send`.** With a wallet package that has `cancelSend` (DFXswiss/packages#430) the send
-  page sends the call for a scanned invoice with its own amount, and for a BIP-21 code without a Bitcoin address that
-  fixes the amount of its invoice or Spark address, side by side with `POST /v1/wallet/destination`: the device reads
-  destination and amount in the scanned text itself. That needs
-  a Spark wallet that runs and is on no other payment. A check that fails, refuses or does not match cancels the
-  payment, and it can be confirmed only once both answers are there. The view sends the call by itself after the
-  answer of the check for a BIP-21 code with an address (wallet-api decides which part is paid), for a refused code the
-  camera reads again by itself because it never left the picture (every new scan, paste or entry sends both at once), and while the wallet did not run at the scan. While it was on another payment
-  then, the call follows once that one is closed unsigned, or, when it was confirmed, after its end and its Continue; an
-  unfinished payment of the same code stays, its own offer shows, and no call is sent. After a network that was withdrawn
-  during the check is back, the call follows Continue. Receiver and amount show
-  with the answer of the check; only the fee and the total wait for the
-  preparation. Reason: the view needs a signed-in passkey wallet, a
-  scanned code and wallet-api's Spark service, which the stack of `scripts/response-times/measure.js` does not have; at
-  a volume like production's only the full-stack harness delivers the figure, a heavy run the owner holds. Run that
-  delivers the figure: a run of `full-stack-e2e.yml` on `develop` at a volume like production's that records these
-  times, once the owner releases the heavy runs; case 11 of `e2e-stack/specs/spark-lightning.spec.ts` opens the
-  preparing screen and sends the call. Entered by DFXswiss/app#2609.
+  payment, `POST /v1/wallet/spark/send`.** With a wallet package that has `cancelSend` (DFXswiss/packages#430) the view
+  sends the call by itself for a code with a fixed amount, after `POST /v1/wallet/destination` has answered and the
+  answer matches the scanned code. Exemption: the owner exempts this one wait (the destination check, then the
+  preparation) from the rule of [REVIEW.md](../REVIEW.md) that a page that waits for one request before it starts the
+  next is a defect (Daniel-DFX, 2026-12-29,
+  [comment on DFXswiss/app#2609](https://github.com/DFXswiss/app/pull/2609#issuecomment-8194330117)); it covers no other
+  wait and leaves the bound of 100 ms as it is. Receiver and amount show with the first answer; only the fee and the
+  total wait for the preparation. Reason: the view needs a signed-in passkey wallet, a scanned code and wallet-api's
+  Spark service, which the stack of `scripts/response-times/measure.js` does not have; at a volume like production's only
+  the full-stack harness delivers the figure, a heavy run the owner holds. Run that delivers the figure: a run of
+  `full-stack-e2e.yml` on `develop` at a volume like production's that records these times, once the owner releases the
+  heavy runs; case 11 of `e2e-stack/specs/spark-lightning.spec.ts` opens the preparing screen and sends the call. Entered
+  by DFXswiss/app#2609.
 - **The call that closes such a payment unsigned, `POST /v1/wallet/spark/send/:id/refusal`.** With a wallet package that
-  has `cancelSend` the package also sends it when the payment is cancelled: its view or the send page is left before the
-  confirmation, the destination check fails, refuses or does not match, or wallet-api withdraws the network. No view
-  waits for it. Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's
-  Spark service. Run that delivers the figure: the same run of `full-stack-e2e.yml` on `develop` at a volume like
-  production's, once the owner releases the heavy runs; cases 7, 11, 13, 14, 15 and 17 to 20 of
-  `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2609.
+  has `cancelSend` the package also sends it when the view of the payment is left before the confirmation. No view waits
+  for it. Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's Spark
+  service. Run that delivers the figure: the same run of `full-stack-e2e.yml` on `develop` at a volume like production's,
+  once the owner releases the heavy runs; cases 7, 11, 13 and 15 of `e2e-stack/specs/spark-lightning.spec.ts` send the
+  call. Entered by DFXswiss/app#2609.
 
 ## Open calls
 
