@@ -1600,6 +1600,13 @@ export function PasskeyRecipientCapture({
   checkRef.current = check;
   // The last code the camera read that `check` refused; it is not checked again while the camera runs.
   const refusedCodeRef = useRef<string | undefined>(undefined);
+  // The host checks from now on, or no longer (wallet-api's destination check decides then): what was refused before
+  // counts no more.
+  const checks = check !== undefined;
+  useEffect(() => {
+    refusedCodeRef.current = undefined;
+    setRejected(undefined);
+  }, [checks]);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
   const enterButtonRef = useRef<HTMLButtonElement>(null);

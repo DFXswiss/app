@@ -235,8 +235,8 @@ function setup() {
     networks = { ...OFFERED, Lightning: on };
     offerLightning(on);
   };
-  const withdrawCheck = (): void => {
-    checkOn = false;
+  const withdrawCheck = (withdrawn = true): void => {
+    checkOn = !withdrawn;
     view.rerender(<Page />);
   };
   return { runs, checks, stage, view, cancelled, offerLightning, offerNetwork, withdrawCheck, withAnswer };
@@ -255,6 +255,18 @@ async function enter(text: string, label = 'Address or invoice'): Promise<void> 
   const dialog = screen.getByRole('dialog', { name: 'Enter address' });
   fireEvent.change(within(dialog).getByLabelText(label), { target: { value: text } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+}
+
+async function paste(text: string): Promise<void> {
+  await settle();
+  const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => text } });
+  try {
+    await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Paste' })));
+  } finally {
+    if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
 }
 
 // A camera whose picture shows `code`; each frame is let go by the case, the first one runs as the camera opens. The
@@ -412,10 +424,13 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     },
   );
 
-  it('prepares every pasted or entered code beside its check, also one that was refused before', async () => {
+  it.each([
+    ['pasted', paste],
+    ['entered', enter],
+  ])('prepares every %s code beside its check, also one that was refused before', async (_name, give) => {
     const { runs, checks } = setup();
     for (const [index, text] of [SCANNED, SCANNED, SCANNED, OTHER_INVOICE].entries()) {
-      await enter(text);
+      await give(text);
       expect(checks).toHaveLength(index + 1);
       expect(runs).toHaveLength(index + 1);
       await settle(() => checks[index].refuse(new TypeError('Failed to fetch')));
@@ -467,6 +482,26 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
       camera.code = SCANNED;
       await camera.frame();
       expect([checks.length, runs.length]).toEqual([4, 2]);
+    });
+
+    it('takes a code it refused while the check was off again once the check is back', async () => {
+      camera.code = SCANNED;
+      const { runs, checks, withdrawCheck } = setup();
+      await settle();
+      expect([checks.length, runs.length]).toEqual([1, 1]);
+      await settle(() => withdrawCheck());
+      await settle();
+      expect(screen.getByTestId('passkey-send-recipient-invalid')).toBeInTheDocument();
+      expect([checks.length, runs.length]).toEqual([1, 1]);
+
+      // Taken away, and shown again after wallet-api switched its check on.
+      camera.code = undefined;
+      await camera.watch(CODE_GONE_MS);
+      await settle(() => withdrawCheck(false));
+      expect(screen.queryByTestId('passkey-send-recipient-invalid')).not.toBeInTheDocument();
+      camera.code = SCANNED;
+      await camera.frame();
+      expect([checks.length, runs.length]).toEqual([2, 2]);
     });
 
     it('prepares another code of the same invoice beside its check, and a refused one entered by hand', async () => {
@@ -592,7 +627,7 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     'starts and shows nothing when the check is switched off in the same render as its answer (prepared %s)',
     async (_name, code, sent) => {
       const { runs, checks, stage, cancelled, withdrawCheck, withAnswer } = setup();
-      withAnswer.run = withdrawCheck;
+      withAnswer.run = () => withdrawCheck();
       await enter(code);
       await settle(() => checks[0].answer(ANSWER));
       expect(runs).toHaveLength(sent);

@@ -529,10 +529,10 @@ wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://lo
 describes `faucet`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
 route of the browser (`specs/fixtures/third-party.ts`), as the harness answers every external host. The spec is part of
 the default project, so every run of the suite runs it; alone:
-`npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV; cases 1 and 3 to 10 are
-skipped with the reason while one they need is off (`destinationCheck` for every payment started from a scan, the LNURL
-lookup for a Lightning address or an LNURL-pay), cases 2 and 11 to 19 prove the off position of the spark family, of
-its networks and of `destinationCheck` instead (11 and 13 to 19 only once the pinned wallet package has `cancelSend`; until then they are
+`npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6 and 8 to 10
+are skipped with the reason while one they need is off (`destinationCheck` for every payment started from a scan), cases
+2, 7 and 11 to 20 prove the off position of the spark family, of its networks, of `destinationCheck` and, for a Lightning
+address or an LNURL-pay, of the LNURL lookup instead (11 and 13 to 20 only once the pinned wallet package has `cancelSend`; until then they are
 skipped; what each case proves in which position is in the reality declaration);
 the case of a DFX payment link runs in both positions of the lookup. What it leaves
 out is in the reality declaration of `docs/test-architecture.md`.

@@ -214,7 +214,7 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
   confirmation, the destination check fails, refuses or does not match, or wallet-api withdraws the network. No view
   waits for it. Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's
   Spark service. Run that delivers the figure: the same run of `full-stack-e2e.yml` on `develop` at a volume like
-  production's, once the owner releases the heavy runs; cases 7, 11, 13, 14, 15 and 17 to 19 of
+  production's, once the owner releases the heavy runs; cases 7, 11, 13, 14, 15 and 17 to 20 of
   `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2609.
 
 ## Open calls
