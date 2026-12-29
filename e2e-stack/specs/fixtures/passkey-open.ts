@@ -60,10 +60,9 @@ export function onOpenPositions(): readonly OnOpen[] {
 
 /**
  * Puts every page of `context` into the position of `walletPasskeyOnOpen`, before its first load, and records the
- * position of the switch set on the case, with that of `walletReload`, on wherever these cases are declared
- * (declareWithoutReload). Where the set has the switch on, the position off is the runtime switch-off
- * `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts), recorded beside it as the annotation `runtime-switch-off`;
- * only a development build and a build of the test switch set read it, so the app runs as a build with the switch off.
+ * position of the switch set on the case, with that of `walletReload`. Where the set has the switch on, the position off
+ * is the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts), recorded beside it as the
+ * annotation `runtime-switch-off`; only a development build and a build of the test switch set read it, so the app runs as a build with the switch off.
  */
 export async function setOnOpen(context: BrowserContext, onOpen: OnOpen): Promise<void> {
   expect(onOpenPositions(), 'the positions of walletPasskeyOnOpen this run can reach').toContain(onOpen);
