@@ -1814,8 +1814,20 @@ async function backToDesk(page: Page): Promise<boolean> {
 async function closeRunWallet(): Promise<void> {
   const wallet = runWalletState;
   runWalletState = undefined;
-  if (wallet) await wallet.context.close().catch(() => undefined);
   const run = CURRENT.run;
+  // Before the context closes: a request the wallet's page announced just now (it keeps polling between tests) reaches
+  // the route, instead of being counted unchecked, as at the end of a test's own context (untilRouted, at most
+  // ROUTE_WAIT_MS once per close).
+  const watch = wallet ? routeWatches.get(wallet.context) : undefined;
+  if (run && wallet && watch) {
+    const { announced, left, waitedMs } = await untilRouted(watch);
+    if (announced > 0) {
+      process.stderr.write(
+        `route-wait: ${announced} request(s) of the run's wallet announced as it closed, ${left} still unrouted after ${waitedMs} ms\n`,
+      );
+    }
+  }
+  if (wallet) await wallet.context.close().catch(() => undefined);
   if (!run) return;
   // The shared page's requests are tracked in betweenTests, which no test's end waits for: here they write their lines
   // (closing the context ends them; also those of a creation that failed), and what the context sent without the route
