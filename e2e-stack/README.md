@@ -946,6 +946,15 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   polling between tests, waits the same way once before it closes (at the end of the worker, or when the wallet is
   lost), after its page's JavaScript is paused in DevTools' debugger (no timer, event handler or promise callback of the
   app runs, so it starts no request) and 250 ms passed for the last requests to be announced.
+- Once Playwright begins to close a context it runs none of its route handlers any more and holds every request the
+  browser announces from then on: none is sent and none ends. A request announced after that wait, as Playwright
+  closes the context, that never ended is logged `held` (`RouteWatch.closing` in `specs/fixtures/run-wallet.ts`): no
+  failure and no violation, because the browser never sent it. A request that ended is still counted `unchecked`, and
+  so is one announced before the wait ended that still waits. A trial with a local server showed it: three pictures
+  announced 0 to 17 ms after `context.close()` began never reached the route, never ended and never reached the
+  server, while the same pictures announced just before it began reached the server. On dev the wallet logos
+  (`images/wallets/*`) of `/connect` and `/login/wallet` were counted `unchecked` this way in four runs between
+  2026-12-28 and 2026-12-29.
 - A request the guard takes but cannot answer is aborted in the browser, `failed` (the browser reports
   `net::ERR_FAILED`) or, at a limit of the guard, `timedout` (`net::ERR_TIMED_OUT`): the guard's own client in Node sends every allowed request,
   so the browser's network stack never opens a connection for it and cannot say why. The guard's line of that request
@@ -1041,7 +1050,8 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   and the requests still open then are waited for. A request is logged once; a refusal still fails a test or the run.
   A request the page announced but the route has not taken yet is no `unchecked` request: for this context only a
   request that ended without passing the route counts at a test's end, and what is left counts when the context
-  closes (`RouteWatch` in `specs/fixtures/run-wallet.ts`). Each test's log also has a `run-wallet` line saying what
+  closes (`RouteWatch` in `specs/fixtures/run-wallet.ts`), except what the page announced only as Playwright closed
+  it, which is `held`. Each test's log also has a `run-wallet` line saying what
   became of the wallet in it: `created`, `taken over`, `skipped`, `failed` or `lost`, with the reason.
 - **Event streams** (every context of a run, not only the wallet's). A route answers the browser with a whole body
   only, so the guard cannot pass on an answer that stays open. An answer of type `text/event-stream` is passed on with

@@ -937,7 +937,7 @@ export interface RequestFields {
   total?: number | null;
   /** Who measured the times: the guard's own client, the browser, only the total around a call, or nobody. */
   timing: 'guard' | 'browser' | 'total-only' | 'none';
-  outcome: 'finished' | 'failed' | 'aborted' | 'timed_out' | 'blocked' | 'unchecked' | 'unfinished';
+  outcome: 'finished' | 'failed' | 'aborted' | 'timed_out' | 'blocked' | 'unchecked' | 'unfinished' | 'held';
   reason?: string | null;
 }
 
@@ -1307,6 +1307,30 @@ export function uncheckedRecord(
     }),
     violation: allowed ? null : `unchecked ${method} ${redactUrl(url)}`,
   };
+}
+
+/** Why a request the browser announced as its context closed is `held` (RouteWatch in fixtures/run-wallet.ts). */
+export const HELD_REASON =
+  'announced after Playwright began to close the context, which then runs no route handler and holds every new ' +
+  'request: never sent';
+
+/**
+ * The line of a request the browser announced only after Playwright began to close its context (outcome `held`, no
+ * failure, no violation): Playwright held it and the browser never sent it. `start` and `wait` as in uncheckedRecord.
+ */
+export function heldRecord(request: UncheckedRequest, now: number): LogRecord {
+  const announced = request.timing().startTime;
+  const start = announced > 0 ? announced : null;
+  return requestRecord({
+    source: 'browser',
+    method: request.method(),
+    url: request.url(),
+    start,
+    wait: start === null ? null : now - start,
+    timing: 'none',
+    outcome: 'held',
+    reason: HELD_REASON,
+  });
 }
 
 /**
