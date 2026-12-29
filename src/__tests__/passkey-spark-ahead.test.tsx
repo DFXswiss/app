@@ -268,15 +268,26 @@ function withCamera(detector = true) {
   const now = Date.now.bind(Date);
   let passed = 0;
   let nextFrame: FrameRequestCallback | undefined;
+  const frame = (): Promise<void> => settle(() => nextFrame?.(0));
   const camera = {
     code: undefined as string | undefined,
     ready: true,
     // Every read of a frame fails.
     broken: false,
+    // Time in which the page gets no frame.
     pass: (ms: number): void => {
       passed += ms;
     },
-    frame: (): Promise<void> => settle(() => nextFrame?.(0)),
+    frame,
+    // Time in which the frames go on, the last one at its end.
+    watch: async (ms: number): Promise<void> => {
+      for (let left = ms; left > 0;) {
+        const step = left % JSQR_INTERVAL_MS || JSQR_INTERVAL_MS;
+        passed += step;
+        left -= step;
+        await frame();
+      }
+    },
     restore: (): void => {
       for (const [target, name, descriptor] of previous.reverse()) {
         if (descriptor) Object.defineProperty(target, name, descriptor);
@@ -431,19 +442,19 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
       // A frame that misses the code is no new scan, and neither is a time without a picture.
       camera.code = undefined;
       await settle(() => checks[1].refuse(new TypeError('Failed to fetch')));
-      camera.pass(CODE_GONE_MS - 1);
-      await camera.frame();
+      await camera.watch(CODE_GONE_MS - 1);
       camera.ready = false;
-      camera.pass(CODE_GONE_MS);
-      await camera.frame();
+      await camera.watch(CODE_GONE_MS);
       // The first picture after it may miss the code as well: only a second of pictures without it counts.
       camera.ready = true;
       await camera.frame();
       // Neither do frames the reader fails on, though the camera shows its picture.
       camera.broken = true;
-      camera.pass(CODE_GONE_MS);
-      await camera.frame();
+      await camera.watch(CODE_GONE_MS);
       camera.broken = false;
+      await camera.frame();
+      // Nor does the time in which the page gets no frame at all, as a tab in the background.
+      camera.pass(CODE_GONE_MS);
       await camera.frame();
       camera.code = SCANNED;
       await camera.frame();
@@ -452,8 +463,7 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
       // Taken away and shown again: both requests go out together.
       camera.code = undefined;
       await settle(() => checks[2].refuse(new TypeError('Failed to fetch')));
-      camera.pass(CODE_GONE_MS);
-      await camera.frame();
+      await camera.watch(CODE_GONE_MS);
       camera.code = SCANNED;
       await camera.frame();
       expect([checks.length, runs.length]).toEqual([4, 2]);
@@ -501,8 +511,7 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
       // The last read before the second is over misses the code; the frame at the second is left out.
       camera.code = undefined;
       await settle(() => checks[1].refuse(new TypeError('Failed to fetch')));
-      camera.pass(CODE_GONE_MS - JSQR_INTERVAL_MS / 2);
-      await camera.frame();
+      await camera.watch(CODE_GONE_MS - JSQR_INTERVAL_MS / 2);
       camera.pass(JSQR_INTERVAL_MS / 2);
       await camera.frame();
       camera.code = SCANNED;

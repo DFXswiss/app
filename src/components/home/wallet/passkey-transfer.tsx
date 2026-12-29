@@ -1556,6 +1556,9 @@ export const SEND_RECIPIENT_TEXTS_ANY: RecipientCaptureTexts = {
 // host that mounts the field again tells by the two a code that never left the camera from a new scan.
 export const CODE_GONE_MS = 1000;
 
+// A longer break between two frames (a tab in the background reads none) starts that second anew.
+export const FRAME_GAP_MS = 250;
+
 export function PasskeyRecipientCapture({
   scrollRef,
   onSelect,
@@ -1679,6 +1682,7 @@ export function PasskeyRecipientCapture({
     // Since when the frames the camera reads show no code; one it cannot read (no picture, a failure) starts it anew, and
     // one the reader left out changes nothing.
     let noneSince: number | undefined;
+    let lastFrame = Date.now();
     async function frame(): Promise<void> {
       if (scanFrameStale(alive, cancelledRef.current)) return;
       let found: string | undefined | null | false = null;
@@ -1688,14 +1692,17 @@ export function PasskeyRecipientCapture({
         // A failed frame does not close a camera that can recover on the next one.
       }
       if (scanFrameStale(alive, cancelledRef.current)) return;
+      const now = Date.now();
+      if (now - lastFrame > FRAME_GAP_MS) noneSince = undefined;
+      lastFrame = now;
       if (typeof found === 'string') {
         noneSince = undefined;
         onInViewRef.current?.(found);
       } else if (found === null || video.readyState < HAVE_CURRENT_DATA) {
         noneSince = undefined;
       } else if (found === undefined) {
-        noneSince ??= Date.now();
-        if (Date.now() - noneSince >= CODE_GONE_MS) onInViewRef.current?.(undefined);
+        noneSince ??= now;
+        if (now - noneSince >= CODE_GONE_MS) onInViewRef.current?.(undefined);
       }
       // A code `check` refuses shows its reason and the camera keeps reading. Such a code often stays in view: it is
       // checked once, and it leaves a paste in flight and its notices alone.

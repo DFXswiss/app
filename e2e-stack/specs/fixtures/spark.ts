@@ -48,10 +48,11 @@ export async function sparkOrigin(): Promise<string> {
 export async function sparkConfig(): Promise<{
   families?: Record<string, unknown>;
   features?: Record<string, unknown>;
+  networks?: Record<string, unknown>;
 }> {
   const answer = await walletApiGet('/v1/wallet/config', SPARK_ENV);
   if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${SPARK_ENV}: HTTP ${answer.status}`);
-  return answer.body as { families?: Record<string, unknown>; features?: Record<string, unknown> };
+  return answer.body as Awaited<ReturnType<typeof sparkConfig>>;
 }
 
 /**
