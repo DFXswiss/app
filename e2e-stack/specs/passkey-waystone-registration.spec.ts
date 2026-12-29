@@ -11,16 +11,17 @@
  * or chooser of its own. switchExpertModeOn lifts the harness's runtime switch-off, so Expert mode follows the switch
  * walletExpertMode of the switch set of the run (src/config/features/).
  *
- * The registration cases are declared only where the run can offer Waystone (WAYSTONE_OFFERED): with that switch on and
- * in a build whose environment the app allows it in (waystoneEnvironmentAllowed of src/util/waystone-wallet.ts: DEV, or
- * the build of the test switch set). Any other run declares one case per kind of wallet instead, which proves that
- * Waystone is out of reach: the settings offer Expert mode exactly while its switch is on (Testnet then names Waystone
- * as unavailable), a link to Waystone says that it is not available, the page asks wallet-api's live Waystone routes for
- * nothing, and wallet-api holds no address and no grant for the account. The registration cases prove the same instead
- * while wallet-api does not serve what they need (waystoneServed, recorded on the case): its feature waystoneRegtest,
- * its network Waystone, or walletSettings, which stores the mode Testnet. Where wallet-api offers nothing on Mainnet, the
- * wallet shows Testnet by itself (opensOnTestnet): the registration then needs no walletSettings, and a run that cannot
- * offer Waystone shows its row and its Receive page as unavailable instead of refusing the link.
+ * The registration cases are declared only in a build whose environment the app allows Waystone in (WAYSTONE_ALLOWED;
+ * waystoneEnvironmentAllowed of src/util/waystone-wallet.ts: DEV, or the build of the test switch set). Any other run
+ * declares one case per kind of wallet instead, which proves that Waystone is out of reach: the settings offer Expert
+ * mode exactly while its switch is on (Testnet then names Waystone as unavailable), a link to Waystone says that it is
+ * not available, the page asks wallet-api's live Waystone routes for nothing, and wallet-api holds no address and no
+ * grant for the account. The registration cases prove the same instead while what they need is missing (waystoneServed,
+ * recorded on the case): wallet-api's feature waystoneRegtest, its network Waystone, or a way to Testnet. The account
+ * chooses Testnet with the switch walletExpertMode and wallet-api's walletSettings, which stores the mode. Where
+ * wallet-api offers nothing on Mainnet, the wallet shows Testnet by itself (opensOnTestnet): the registration then needs
+ * neither of the two, and a build that allows no Waystone shows its row and its Receive page as unavailable instead of
+ * refusing the link.
  *
  * Every case runs for a PRF wallet, a password wallet (a passkey without PRF) and an e-mail and password account
  * (CONTRIBUTING.md, "Password wallets are equal to PRF wallets" and "E-mail and password account"): the package derives
@@ -143,8 +144,8 @@ const GRANT_RETIRED = 'The one-time grant is linked to an earlier address of thi
 /** The one key type of the wallet's Waystone identity since the hard cut (DFXswiss/packages#392). */
 const TRIPLE_KEY_TYPE = 'secp256k1+secp521r1+shrincs';
 
-/** Whether a run can offer Waystone at all: Expert mode in its switch set, and a build that allows it (the header). */
-const WAYSTONE_OFFERED = testSwitch('walletExpertMode') && runSwitchSet() === 'test';
+/** Whether the build of the run allows Waystone at all, in either position of walletExpertMode (the header). */
+const WAYSTONE_ALLOWED = runSwitchSet() === 'test';
 
 /** wallet-api of DEV's profile itself, past front-api, which the DEV build of these cases uses. */
 const WALLET_API_DEV = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
@@ -302,10 +303,11 @@ async function accountOffered(page: Page, kind: Kind, name: string): Promise<boo
 }
 
 /**
- * Whether wallet-api in DEV serves what the registration needs, followed and recorded: its live Waystone routes
- * (waystoneRegtest), its network Waystone (a switch of its own) and the mode Testnet, stored (walletSettings) or shown by
- * itself (opensOnTestnet). What is off refuses its route, which this proves; without what the registration needs the case
- * proves that Waystone is out of reach (expectWaystoneOutOfReach).
+ * Whether the run has what the registration needs, followed and recorded: wallet-api's live Waystone routes in DEV
+ * (waystoneRegtest), its network Waystone (a switch of its own) and the mode Testnet, shown by itself (opensOnTestnet) or
+ * chosen with Expert mode (the app switch walletExpertMode) and stored (walletSettings). What is off in wallet-api
+ * refuses its route, which this proves; without what the registration needs the case proves that Waystone is out of
+ * reach (expectWaystoneOutOfReach).
  */
 async function waystoneServed(): Promise<boolean> {
   const features = await walletApiFeatures('dev');
@@ -318,19 +320,20 @@ async function waystoneServed(): Promise<boolean> {
   if (waystone && !network) {
     expect(await walletApiAsk('GET', `${LIVE}account`, 'dev')).toEqual({ status: 403, code: 'WalletNetworkDisabled' });
   }
-  return network && (settings || (await opensOnTestnet()));
+  const chosen = followSwitch('walletExpertMode') && settings;
+  return network && (chosen || (await opensOnTestnet()));
 }
 
-/** Testnet of the new wallet: chosen in the settings while wallet-api stores the mode, else shown by itself. */
+/** Testnet of the new wallet: shown by itself where wallet-api offers nothing on Mainnet, else chosen in the settings. */
 async function openTestnet(page: Page): Promise<void> {
-  if (followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) await enterTestnet(page);
-  else await expectTestnet(page, await testnetNetworks());
+  if (await opensOnTestnet()) await expectTestnet(page, await testnetNetworks());
+  else await enterTestnet(page);
 }
 
 /**
- * A new wallet of `kind` where Waystone is out of reach, because the build or its switch set offers none or because
- * wallet-api does not serve what it needs: the wallet names it nowhere as available, asks wallet-api's live Waystone
- * routes for nothing, and wallet-api holds no address and no grant of it.
+ * A new wallet of `kind` where Waystone is out of reach, because the build allows none or because the account lacks what
+ * it needs (waystoneServed): the wallet names it nowhere as available, asks wallet-api's live Waystone routes for
+ * nothing, and wallet-api holds no address and no grant of it.
  */
 async function expectWaystoneOutOfReach(page: Page, kind: Kind): Promise<void> {
   await allowHostedNames(page);
@@ -401,8 +404,8 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
     followSwitch('walletExpertMode');
   });
 
-  for (const kind of WAYSTONE_OFFERED ? [] : KINDS) {
-    test(`where the run offers no Waystone, a new wallet reaches it nowhere and wallet-api holds nothing of it (${kind})`, async ({
+  for (const kind of WAYSTONE_ALLOWED ? [] : KINDS) {
+    test(`where the build allows no Waystone, a new wallet reaches it nowhere and wallet-api holds nothing of it (${kind})`, async ({
       page,
     }) => {
       test.setTimeout(300_000);
@@ -411,7 +414,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
     });
   }
 
-  for (const kind of WAYSTONE_OFFERED ? KINDS : []) {
+  for (const kind of WAYSTONE_ALLOWED ? KINDS : []) {
     test(`a refused first registration is repeated by itself until wallet-api stores one stable address and its one grant, if grants are on (${kind})`, async ({
       page,
     }) => {
@@ -437,7 +440,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           await whileWaystoneAddressRefused(async () => {
             await openWalletAt(page, ORIGIN);
             wallet = await createWallet(page, kind, device, `E2E Waystone registration ${kind}`);
-            // Settings -> Expert mode -> Testnet: Waystone's row opens the wallet's Waystone and registers.
+            // Testnet (Settings -> Expert mode, or shown by itself): Waystone's row opens the wallet's Waystone and registers.
             await openTestnet(page);
 
             // The first registration fails at wallet-api's database: Waystone's row says so and offers Try again; it is
@@ -484,7 +487,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           // Receive shows that address: the deposit view of Waystone in the one Receive flow.
           expect(await depositAddress(page, 'Waystone')).toBe(stored.address);
 
-          // A reload opens the same wallet on Testnet (wallet-api keeps the mode): it registers the same stable address
+          // A reload opens the same wallet on Testnet (a chosen mode wallet-api keeps): it registers the same stable address
           // again, and wallet-api still holds one address and no further grant.
           const beforeReload = registrations().length;
           await reopen(page, kind, email);
@@ -503,7 +506,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
   // The hard cut of the DFX test network v2 (owner decision of 2026-12-20, DEV only; DFXswiss/wallet-api#231): an account
   // whose stable address is still the earlier single-key one, with its grant paid and confirmed there, opens the wallet.
-  for (const kind of WAYSTONE_OFFERED ? KINDS : []) {
+  for (const kind of WAYSTONE_ALLOWED ? KINDS : []) {
     test(`an account with an earlier single-key stable address and its paid grant gets the triple address, no second grant (${kind})`, async ({
       page,
     }) => {

@@ -2593,11 +2593,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api#231 marks
   an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
   `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. These cases are declared
-  only where the run can offer Waystone: with `walletExpertMode` on and in a build of the test switch set. They follow
+  only where the build allows Waystone: in a build of the test switch set. They follow
   wallet-api's `waystoneWelcomeGrant` (off: the same registration, no new grant and none in the history; the earlier
-  grant of the hard cut stays in the database), its features `waystoneRegtest` and `walletSettings` and its network
-  `Waystone` (one off: wallet-api refuses the route, and the case proves that Waystone is out of reach; where wallet-api
-  offers nothing on Mainnet the wallet shows Testnet by itself, and the registration needs no `walletSettings`) and the app
+  grant of the hard cut stays in the database), its feature `waystoneRegtest` and its network `Waystone`, and, to choose
+  Testnet, the app switch `walletExpertMode` and wallet-api's `walletSettings` (one off: the case proves that Waystone is
+  out of reach; where wallet-api offers nothing on Mainnet the wallet shows Testnet by itself, and the registration needs
+  neither `walletExpertMode` nor `walletSettings`) and the app
   switch `walletReload` (off: nothing is restored, and the visitor signs in again, the e-mail account with its address
   and password). Any other run
   declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on (Testnet
