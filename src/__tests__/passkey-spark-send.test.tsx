@@ -2694,6 +2694,20 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     expect(screen.queryByTestId('passkey-spark-progress')).not.toBeInTheDocument();
   });
 
+  it('keeps the confirmed figures of the same send across a pause of the session', async () => {
+    const sending = confirming();
+    const request = (sending as { request: object }).request;
+    const view = await show(spark(sending), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const signing = { stage: 'signing', request, clientRequestId: ID } as Sending;
+    rerender(view, spark(signing, 'paused'), invoice);
+    expect(screen.getByTestId('passkey-spark-send-off')).toBeInTheDocument();
+    rerender(view, spark(signing), invoice);
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    expect(screen.queryByTestId('passkey-spark-unknown')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-sending'));
+  });
+
   it("keeps the place of a renewal's notice after the yes", async () => {
     const sending = confirming({ renewals: 1 });
     const request = (sending as { request: object }).request;

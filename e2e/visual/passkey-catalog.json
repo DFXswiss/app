@@ -3267,6 +3267,12 @@
       "description": "The prepared payment of an amount entered in fiat: the fiat amount and wallet-api's price"
     },
     {
+      "id": "lightning-preparing-fiat",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing-fiat",
+      "description": "The steady payment screen of an amount entered in fiat while it is prepared: Amount you entered as typed, the converted sats, fee, total, Price of 1 BTC and offer time as grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
       "id": "lightning-confirm-renewed",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-confirm-renewed",
@@ -3459,6 +3465,12 @@
       "description": "Scan to pay: the confirmed renewed payment while it is paid: the place of the renewal's notice kept empty above the checked description and the confirmed figures, Paying … in the place of the confirm button"
     },
     {
+      "id": "scan-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-preparing",
+      "description": "Scan to pay: the found invoice while the payment is prepared: the merchant layout with the receiver as read and the facts the device has not checked yet as grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
       "id": "scan-unreachable",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-unreachable",
@@ -3559,6 +3571,12 @@
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-send-refused-desktop",
       "description": "A Lightning payment taken up from the unfinished list that stayed open, after wallet-api switched Lightning off and the wallet read its config again: Lightning is not available, Check again, no Continue (desktop)"
+    },
+    {
+      "id": "lightning-open-send-figures",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-send-figures-desktop",
+      "description": "A Lightning payment taken up from the unfinished list that stayed open, with the amount and fee wallet-api stored next to its state and Continue this payment (desktop)"
     },
     {
       "id": "lightning-empty",

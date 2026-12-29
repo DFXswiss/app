@@ -8,7 +8,7 @@ import {
 import { useWalletApi } from '@dfx.swiss/react';
 import type { SparkBoundDestination } from '@dfx.swiss/wallet';
 import type { SparkWalletInterface } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { parseSats } from './passkey-bitcoin';
 import {
@@ -334,9 +334,21 @@ function SparkSwap({
   );
 }
 
+// The prepared send the user confirmed in this view, with the name of its send (see SparkSendFlow).
+interface ConfirmedSend {
+  prepared: SparkWalletPreparedSend;
+  identity: SendIdentity;
+  swapValue?: ShownFiatValue;
+  swapCurrency?: SendFiat['currency'];
+  hint?: string;
+}
+
 export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
+  // Held by the view, not by the flow: a session that pauses meanwhile (page in the background, offline) shows the notice
+  // below in place of the flow, and the same send keeps its confirmed figures once the session runs again.
+  const confirmedRef = useRef<ConfirmedSend | undefined>(undefined);
   const status = spark ? sparkStatusText(spark) : DESTINATION_UNSUPPORTED;
   // Without a running Spark session nothing can be paid over Lightning: the page says so and tries nothing.
   if (!spark || spark.status !== 'open' || status !== undefined) {
@@ -359,6 +371,7 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
       lookups={spark.lookups}
       deviceLnurl={spark.deviceLnurl}
       byPassword={spark.confirmation === 'password'}
+      confirmedRef={confirmedRef}
     />
   );
 }
@@ -561,12 +574,14 @@ function SparkSendFlow({
   lookups,
   deviceLnurl,
   byPassword,
+  confirmedRef,
 }: SparkSendProps & {
   wallet: SparkWalletInterface;
   lookups?: SparkLookups;
   deviceLnurl?: SparkLnurlDevice;
   // An e-mail session: its sends are confirmed with the wallet password, and no text names a passkey.
   byPassword: boolean;
+  confirmedRef: RefObject<ConfirmedSend | undefined>;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { getPrices } = useWalletApi();
@@ -649,19 +664,10 @@ function SparkSendFlow({
   // The prepared send the user confirmed in this view, with the name of its send: its figures (amount, fee, total and
   // what belongs to them) keep their place while the payment is verified, swapped, signed and followed, since the
   // device signs exactly them. The final status shows its total while wallet-api stored the same amount and fee.
-  // Nothing is kept beyond the view, and nothing past a retry of the same send (it is confirmed again).
+  // Nothing is kept beyond the view (it holds `confirmedRef` across a pause of the session), and nothing past a retry of
+  // the same send (it is confirmed again).
   // `swapValue` and `swapCurrency`: the estimate of the leaf swap as the confirm step showed it; `hint`: the sentence
   // about the passkey or the password the confirm step showed above the button, whose place the progress keeps.
-  const confirmedRef = useRef<
-    | {
-        prepared: SparkWalletPreparedSend;
-        identity: SendIdentity;
-        swapValue?: ShownFiatValue;
-        swapCurrency?: SendFiat['currency'];
-        hint?: string;
-      }
-    | undefined
-  >(undefined);
 
   // wallet-api closed the send because it asks for the passkey and the send carried none (transactionPasskeyConfirmation
   // was switched on meanwhile; the hook's code `transaction-confirmation-restart`): nothing was sent. The payment is started again

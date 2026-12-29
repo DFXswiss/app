@@ -3929,8 +3929,9 @@ interface SparkFixture {
   // request answers and the invoice does not ('invoice-hold'), or the pay request names exactly one amount and its
   // invoice does not answer ('single').
   lnurl?: 'answers' | 'unreachable' | 'hold' | 'invoice-hold' | 'single';
-  // A followed send reads as not signed yet ('open'); absent, following it never ends.
-  follow?: 'open';
+  // A followed send reads as not signed yet ('open'), also with the amount and fee wallet-api stored
+  // ('open-figures'); absent, following it never ends.
+  follow?: 'open' | 'open-figures';
   // The sends wallet-api lists as not final (GET /v1/wallet/spark/sends), as it answers them.
   openSends?: Record<string, unknown>[];
   // How a decline of a listed send answers: wallet-api closes it ('closes': the list is empty afterwards) or
@@ -4060,9 +4061,12 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
         return Promise.resolve({ id, status: 'refused' });
       },
       followSend: (id: string) =>
-        spark.follow === 'open'
+        spark.follow !== undefined
           ? Promise.resolve({
-              send: { id, amountSat: null, feeSat: null },
+              send:
+                spark.follow === 'open-figures'
+                  ? { id, amountSat: 21000, feeSat: 12 }
+                  : { id, amountSat: null, feeSat: null },
               outcome: 'open',
               final: false,
               mayPayAgain: false,
@@ -5038,6 +5042,21 @@ test.describe('Passkey Lightning payment states', () => {
     await shot(page, 'passkey-lightning-confirm-fiat.png');
   });
 
+  test('shows the amount entered in fiat while the payment is prepared, the price as not known yet', async ({
+    page,
+  }) => {
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: 'hold' }, LN_OPEN, { prices: true });
+    await view.getByRole('button', { name: 'CHF', exact: true }).click();
+    await view.getByLabel('Amount (CHF)').fill('10.50');
+    await view.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+    const payment = page.getByTestId('passkey-spark-send-payment');
+    await expect(payment.getByText('10.50 CHF', { exact: true })).toBeVisible();
+    await expect(payment.getByText('Price of 1 BTC', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-lightning-preparing-fiat.png');
+  });
+
   test('cannot be confirmed while the prepared payment names no fee and no total', async ({ page }) => {
     const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'incomplete' } });
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeDisabled();
@@ -5539,6 +5558,17 @@ test.describe('Passkey scan to pay states', () => {
     await shot(page, 'passkey-scan-paying.png');
   });
 
+  test('shows the merchant layout while the payment of the found invoice is prepared', async ({ page }) => {
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: 'hold' }, SCAN_PAY_LINK, {
+      lnurl: { create: confirmLookup },
+    });
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+    const payment = page.getByTestId('passkey-spark-send-payment');
+    await expect(payment.getByTestId('passkey-spark-unknown').first()).toBeVisible();
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-scan-preparing.png');
+  });
+
   test('says after about ten seconds of paying that it takes longer, without saying that nothing was sent', async ({
     page,
   }) => {
@@ -5879,6 +5909,27 @@ test.describe('Passkey unfinished Lightning payment states', () => {
     await expect(done.getByRole('button', { name: 'Check again', exact: true })).toBeVisible();
     await expect(done.getByRole('button', { name: 'Continue this payment', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-lightning-open-send-refused-desktop.png');
+  });
+
+  // The same payment whose follow names the amount and fee wallet-api stored: they stand next to its state and the
+  // offer to continue it, before anything about Lightning changes. Desktop.
+  test('shows the stored amount and fee of a payment that stayed open, with Continue this payment', async ({
+    page,
+  }) => {
+    const list = await openList(
+      page,
+      { ...SPARK_RUNNING, send: 'open', follow: 'open-figures', openSends: [openSend()] },
+      { config: sparkNetworks(...GATE_BITCOIN, 'Spark', 'Lightning') },
+    );
+    await page.setViewportSize(DESKTOP);
+    await list.getByRole('button', { name: 'Continue this payment', exact: true }).click();
+    await page.getByRole('button', { name: 'Show the payment that is on its way', exact: true }).click();
+    const done = page.getByTestId('passkey-spark-send-done');
+    await expect(done).toHaveAttribute('data-outcome', 'open');
+    await expect(done.getByText('21000 sats', { exact: true })).toBeVisible();
+    await expect(done.getByText('12 sats', { exact: true })).toBeVisible();
+    await expect(done.getByRole('button', { name: 'Continue this payment', exact: true })).toBeVisible();
+    await shot(page, 'passkey-lightning-open-send-figures-desktop.png');
   });
 });
 
