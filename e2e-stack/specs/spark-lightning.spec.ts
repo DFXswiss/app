@@ -63,8 +63,8 @@
  * 16. BIP-21 codes without a Bitcoin address are prepared beside their check as well: an invoice with its own amount
  *    (paid, not the amount of the code), an invoice without one and a Spark address (both over the amount of the code);
  *    skipped as 11;
- * 17. case 11 for a password wallet, whose passkey has no PRF: left while it is prepared, scanned again and confirmed
- *    with that passkey; skipped as 11. While `passwordWallet` is off in the app or in wallet-api it proves instead that a
+ * 17. case 11 for a password wallet, whose passkey has no PRF: left while it is prepared, scanned again and paid,
+ *    confirmed with that passkey where `transactionPasskeyConfirmation` is on; skipped as 11. While `passwordWallet` is off in the app or in wallet-api it proves instead that a
  *    passkey without PRF holds no wallet on this build;
  * 18. wallet-api withdraws only the network Lightning while the destination check is held (its config answer, changed in
  *    the browser): the prepared payment is closed unsigned before the check goes on, and once Lightning is back the page
