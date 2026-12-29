@@ -36,7 +36,7 @@ export default function TxReviewPage({
   const { translate } = useSettingsContext();
   return (
     <section className="passkey-review" aria-labelledby={id} data-testid={testId}>
-      <div className="flex items-center gap-3 pt-2">
+      <div className="flex items-center gap-3">
         <button
           type="button"
           data-glass="back"

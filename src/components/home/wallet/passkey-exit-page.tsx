@@ -125,7 +125,7 @@ export default function PasskeyExitPage({
           </dl>
         </GlassDisclosure>
       </div>
-      <div className="passkey-step-actions grid">
+      <div className="passkey-step-actions passkey-step-foot grid">
         <a
           data-testid="passkey-exit-guide"
           data-glass="primary"

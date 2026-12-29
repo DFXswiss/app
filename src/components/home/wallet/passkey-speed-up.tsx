@@ -1112,7 +1112,7 @@ function reviewedTx(
   const fiat = speedUpFiat(prepared, currency);
   return {
     amount: formatBtc(prepared.amount.toString()),
-    value: fiat && `≈ ${formatFiatValue(fiat.amount, currency as WalletCurrency, locale)}`,
+    value: fiat && formatFiatValue(fiat.amount, currency as WalletCurrency, locale),
     recipient: sale ? undefined : prepared.destination,
   };
 }
@@ -1195,7 +1195,7 @@ function SpeedUpFigures({
           : figure.value,
     extra:
       figure.fiat !== undefined
-        ? `${glass ? '≈ ' : ''}${money(figure.fiat)}`
+        ? money(figure.fiat)
         : glass && figure.kind === 'rate'
           ? t(SPEED_UP_PREVIOUS_RATE, { rate: feeRateText(p.currentFeeRate, separator) })
           : undefined,

@@ -57,7 +57,7 @@ function WordsPoint({
           disabled={disabled}
           onChange={(event) => onChange(event.target.checked)}
         />
-        <span id={`${id}-title`} className="min-w-0 font-medium">
+        <span id={`${id}-title`} className="min-w-0 font-semibold">
           {translate('screens/home', label)}
         </span>
       </label>

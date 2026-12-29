@@ -797,7 +797,15 @@ export default function PasskeyTxDetail({
     pair !== undefined
       ? pair.replacement.status
       : undefined;
-  const shown = entry && ownCancellation ? { ...entry, title: ownCancellation, status: ownCancellation } : entry;
+  const state = entry && ownCancellation ? { ...entry, title: ownCancellation, status: ownCancellation } : entry;
+  // Sent and in no block yet, with nothing else to say about it: the glass design says so in a sentence, and its title
+  // and status stay as short as those of a payment in a block.
+  const justSent =
+    glass && !!state?.waiting && !cancelling && !speedUp && !(view.sending && view.sending !== 'broadcast');
+  const shown =
+    state && justSent && state.status === OUTGOING_TITLES.broadcast
+      ? { ...state, title: HISTORY_TITLES[state.row.direction], status: null }
+      : state;
   // The send of the open wallet that prepares, signs and submits the cancellation (only while the review is open).
   const cancelSend = useMemo(
     () => (reviewing && open?.keys ? createWalletClient().bitcoinSend(open, open.keys) : undefined),
@@ -1139,7 +1147,7 @@ export default function PasskeyTxDetail({
           glass={glass}
           // When this wallet sent it, while it is in no block.
           sent={sentAt(payment && (liveVersion ?? payment))}
-          unconfirmedNote={shown.waiting && !cancelling && !speedUp && !(view.sending && view.sending !== 'broadcast')}
+          unconfirmedNote={justSent}
           actions={middle && actions}
         />
       )}
