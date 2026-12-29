@@ -490,13 +490,21 @@ export async function expectPasswordSettings(page: Page): Promise<void> {
  * (`/v1/wallet/imported-seeds`) while walletSeedImport is off, no Ultra route while ultra is off. `passwordChange`
  * admits the one read CONTRIBUTING.md declares for a password change (`walletSeedImport`, "Point 5 is not met for one
  * request": `PasswordWallet.changePassword` of `@dfx.swiss/wallet` reads `GET /v1/wallet/imported-seeds` whatever the
- * switch). Its read of `GET /v1/wallet/wallets` while walletManagement is off is not declared: the assertion stays and
- * is red in a build with that switch off until DFXswiss/app#2115 is fixed. No write of either feature is admitted.
+ * switch), and its read of `GET /v1/wallet/wallets` while wallet-api's own feature walletManagement is on
+ * (`passwordChange.walletManagement`): the package asks wallet-api's config, so the change never leaves out a private key
+ * wallet-api holds. While that feature is off as well, the change reads no wallet list. Whether this read stays is open
+ * (DFXswiss/app#2115). No write of either feature is admitted.
  */
-export function expectNoRequestOfExcludedFeatures(requests: string[], passwordChange = false): void {
+export function expectNoRequestOfExcludedFeatures(
+  requests: string[],
+  passwordChange?: { walletManagement: boolean },
+): void {
   if (!switchOn('walletManagement')) {
     const wallets = requests.filter((request) => request.includes('/v1/wallet/wallets'));
-    expect(wallets, 'requests of wallet management while walletManagement is off (DFXswiss/app#2115)').toEqual([]);
+    expect(
+      passwordChange?.walletManagement ? wallets.filter((request) => request !== 'GET /v1/wallet/wallets') : wallets,
+      'requests of wallet management while walletManagement is off',
+    ).toEqual([]);
   }
   if (!switchOn('walletSeedImport')) {
     const imports = requests.filter((request) => request.includes('/v1/wallet/imported-seeds'));

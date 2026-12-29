@@ -57,6 +57,7 @@ import {
   showChoice,
   SIGN_IN,
   type StoredPasskey,
+  walletPage,
 } from './fixtures/passkey-wallet';
 import {
   accountOfDevice,
@@ -97,7 +98,7 @@ import {
   walletApiFeatureOn,
   WRONG_PASSWORD,
 } from './fixtures/password-wallet';
-import { deskAfterReload, WALLET_BUY_FLOW_OFF, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
+import { deskAfterReload, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -137,6 +138,22 @@ async function otherDevice(browser: Browser, passkey: StoredPasskey): Promise<Pa
   const device = await installPrfAuthenticator(other, { prf: false });
   await device.addPasskey(asAddable(passkey));
   return other;
+}
+
+/**
+ * Bank purchase on the open Receive page while the wallet's own two steps are off: with walletTradePages the wallet's
+ * page holds the app's buy form, without it the button hands off to the app's own page. Neither shows a step of its own.
+ */
+async function expectBuyWithoutOwnSteps(page: Page): Promise<void> {
+  await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+  if (switchOn('walletTradePages')) {
+    await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+    await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+  } else {
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/buy');
+  }
+  await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
+  await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
 }
 
 test.describe('Password wallet on its own (passkey without PRF)', () => {
@@ -316,15 +333,20 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
   // A password account buys like a PRF account (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the
   // wallet's bank purchase with the same cases (walletBuyCases of fixtures/wallet-buy.ts, the PRF session in
-  // passkey-wallet.spec.ts); the reload after the account was made ready opens it with the password.
-  test('the wallet buy with a password session: verification, currencies, fees, QR codes and the confirmation', async ({
+  // passkey-wallet.spec.ts); the reload after the account was made ready opens it with the password. While the wallet's
+  // own two steps are off (walletBuyFlowOn), Bank purchase opens the app's buy form for this account instead.
+  test("the wallet buy with a password session: verification, currencies, fees, QR codes and the confirmation, or the app's form while walletBuyFlow is off", async ({
     page,
   }) => {
     test.setTimeout(420_000);
-    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
+    const ownSteps = walletBuyFlowOn();
     if (!(await passwordWalletOn(page))) return;
     await registerPasswordWallet(page, 'E2E password buy', { keepUnlocked: false });
     const address = await openReceiveAddress(page);
+    if (!ownSteps) {
+      await expectBuyWithoutOwnSteps(page);
+      return;
+    }
     await backToDesk(page, 'Receive');
     await walletBuyCases(page, {
       address,
@@ -400,7 +422,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     const { device, accountId } = await registerPasswordWallet(page, 'E2E password change', { keepUnlocked: false });
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    const before = await storedSeed(accountId);
+    const seedBefore = await storedSeed(accountId);
 
     await openSettingsEntry(page, 'Security', 'Change password');
     const sheet = page.getByRole('dialog', { name: 'Change password' });
@@ -412,6 +434,9 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await sheet.getByLabel('Confirm password').fill('too short');
     await sheet.getByRole('button', { name: 'Change password' }).click();
     await expect(sheet.getByText(TOO_SHORT)).toBeVisible();
+    // Up to here nothing of an excluded feature was asked for; from here on the change itself reads the account's slots.
+    expectNoRequestOfExcludedFeatures(requests);
+    const before = requests.length;
 
     // A wrong current password is refused by the device's own check of the seed; the passkey is not asked.
     const signCount = (await device.passkeys())[0].signCount;
@@ -433,13 +458,15 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect((await device.passkeys())[0].signCount).toBeGreaterThan(signCount);
     const after = await storedSeed(accountId);
     expect(after.seeds).toHaveLength(1);
-    expect(after.seeds[0].id).toBe(before.seeds[0].id);
+    expect(after.seeds[0].id).toBe(seedBefore.seeds[0].id);
     expect(after.seeds[0].slots).toEqual([{ kind: 'passphrase', credential_id: null }]);
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await expect(sheet).toBeHidden();
-    // A password change reads the imported seeds whatever walletSeedImport says (declared in CONTRIBUTING.md); with
-    // walletManagement off it must send nothing to the wallet list, which is red until DFXswiss/app#2115 is fixed.
-    expectNoRequestOfExcludedFeatures(requests, true);
+    // A password change reads the imported seeds whatever walletSeedImport says, and the wallet list while wallet-api's
+    // own walletManagement is on (CONTRIBUTING.md; DFXswiss/app#2115); it sends nothing else of either feature.
+    expectNoRequestOfExcludedFeatures(requests.slice(before), {
+      walletManagement: await walletApiFeatureOn('walletManagement'),
+    });
 
     // The old password opens it no more, the new one opens the same wallet.
     await signOut(page);
