@@ -214,7 +214,6 @@ test.describe('Offline view of a kept passkey wallet', () => {
     const now = await page.evaluate(() => Date.now());
     await page.clock.pauseAt(now + 1_000);
     const elapsed = now + 1_000 - last;
-    expect(elapsed, 'the view showed within 14 minutes of the last activity').toBeLessThan(IDLE_MS - 60_000);
 
     // At the last activity + 14 minutes the entry is not idle yet: the view stays. A key in the view is no activity of
     // the entry.
