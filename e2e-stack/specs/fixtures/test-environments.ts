@@ -1040,6 +1040,17 @@ export interface UnansweredProgress {
   hop?: number;
 }
 
+/**
+ * How long the guard's own client (passOn in fixtures/environment.ts) gives each address of a name to connect before
+ * it tries the next one (Node's `autoSelectFamilyAttemptTimeout`). Node's default, 500 ms, ends an attempt before the
+ * kernel sends a lost SYN again (after 1 s, then 3 s): on dev, where a page's burst of new connections to Cloudflare
+ * loses a SYN now and then, a load then failed with `AggregateError (code ETIMEDOUT)` after about 1 s with no
+ * connection open (one cut attempt per IPv4 address; the IPv6 ones fail at once without a route), where a browser
+ * waits for the second SYN. 5 s covers two lost SYNs per address; a connection that does not come still fails, after
+ * 5 s per address or the guard's limit for the whole request, and its line names the attempts (errorDetail).
+ */
+export const CONNECT_ATTEMPT_MS = 5_000;
+
 /** At most this many errors of a cause chain are named in a line. */
 const ERROR_CHAIN_LIMIT = 3;
 /** At most this many attempts of an AggregateError are named in a line. */
