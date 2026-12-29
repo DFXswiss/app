@@ -793,7 +793,8 @@ function SparkSendFlow({
     markSparkSendConfirmed(sending);
     void wallet.confirmSend();
   };
-  // Left before the yes, a payment is cancelled, so no unfinished payment and no blocked invoice stays behind.
+  // Left before the yes, the view's own payment is cancelled under the conditions of cancelSendOfView, so it leaves no
+  // unfinished payment and no blocked invoice behind; any other payment stays as it is.
   const leave = (): void => {
     cancelSendOfView(wallet, destination, ownSend, followsOpen, startedFrom);
     wallet.resetSend();

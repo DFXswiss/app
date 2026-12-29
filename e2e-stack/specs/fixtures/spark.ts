@@ -322,11 +322,12 @@ export async function createSparkInvoice(
 
 /**
  * Receive -> the Spark session's receive (openSparkReceive) -> Spark address: the address wallet-api answered. Stays
- * there.
+ * there. Where wallet-api offers no Lightning, the page has no choice and asks for the address by itself.
  */
 export async function openSparkAddress(page: Page): Promise<string> {
   const receive = await openSparkReceive(page);
-  await receive.getByRole('button', { name: 'Spark address', exact: true }).click();
+  const choice = receive.getByRole('button', { name: 'Spark address', exact: true });
+  if ((await choice.count()) > 0) await choice.click();
   const request = receive.getByTestId('passkey-spark-receive-request');
   await expect(request).toBeVisible({ timeout: 120_000 });
   return (await request.getAttribute('aria-label')) ?? '';
