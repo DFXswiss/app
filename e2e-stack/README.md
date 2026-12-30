@@ -539,6 +539,11 @@ the reason while one it needs is off (`destinationCheck` for every payment start
 Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of the lookup. What it leaves
 out is in the reality declaration of `docs/test-architecture.md`.
 
+`specs/passkey-swap.spec.ts` checks the swap through DFX on the same pair, in the position wallet-api's features
+`dfxSwap` and `assetList` have: no entry and no page, or the swap of a Lightning balance into Bitcoin with the order of
+the DFX API answered in the browser. Alone: `npm run e2e:stack -- specs/passkey-swap.spec.ts`. While the swap is on, the
+first case may wait up to five and a half minutes for wallet-api's first read of the asset list.
+
 ### The Waystone acceptance on DEV (opt-in only)
 
 `specs/waystone-dev.acceptance.ts` accepts the Waystone network of the DFX Web Wallet with two real wallets on the

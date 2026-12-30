@@ -578,7 +578,7 @@
     {
       "name": "e2e/lightning",
       "topics": ["passkey lightning"],
-      "files": ["pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
+      "files": ["passkey-swap.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
     },
     {
       "name": "e2e/navigation",

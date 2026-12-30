@@ -3480,7 +3480,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   with the switch `walletSellFlow` off has it.
 - **The wallet swap visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-swap-flow.spec.ts` opens the
   fixture wallet of `e2e/helpers/passkey-wallet.ts` with the fixtures of `e2e/helpers/wallet-swap-fixtures.ts`:
-  `GET /v1/wallet/config` with the feature `dfxSwap` on (or off), `GET /v1/wallet/swap/assets` with one source
+  `GET /v1/wallet/config` with `assetList` on and `dfxSwap` on (or off), `GET /v1/wallet/swap/assets` with one source
   (Lightning Bitcoin) and one target (Bitcoin Onchain), or none, the DFX sign-in as for the wallet sell, and
   `PUT /v1/swap/paymentInfos` with an order (or `AmountTooLow`, `KycRequired`, `LimitExceeded`, a `400`, a `503`, an
   order that runs out after four seconds, or no answer at all). The Spark session is a script
@@ -3493,8 +3493,22 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `wallet-swap-logic`, `wallet-swap-bitcoin`, `wallet-swap-spark`, `wallet-swap-flow` and `wallet-swap-page` in
   `src/__tests__/` prove which pairs are offered, how an order and its refusals are read, that a prepared payment whose
   destination or amount differs from the order is never signed, and what each end of a payment shows. They do not prove
-  the shape of a real answer. No full-stack case swaps: the harness's wallet-api has no `dfxSwap` yet, so its page visit
-  of `/wallet/swap` proves only that the wallet leads to its home.
+  the shape of a real answer. The sign-in of the Spark address for a swap into the Lightning balance is proven only
+  there (`passkey-dfx-account`), against scripted answers of the DFX API's login.
+- **The full-stack case of the wallet swap answers the order of the DFX API inside the browser.**
+  `e2e-stack/specs/passkey-swap.spec.ts` runs the DEV build against wallet-api in DEV with its Spark simulator. It reads
+  wallet-api's features `dfxSwap` and `assetList` and checks the position it finds, for a passkey wallet and, while
+  `emailPasswordLogin` is on, for an e-mail account. Off (or absent, as in a wallet-api without the feature), a green run
+  proves that a wallet with a Lightning balance has no entry, that `/wallet/swap` leads to its home, and that neither the
+  pairs nor an order are asked for. On, it proves that the page offers the pair wallet-api read of the harness's DFX API,
+  that the wallet signs in at that API, that each order names exactly these two assets and the amount, without
+  `includeTx` and at no other swap route, and that one payment over exactly the invoice's amount leaves the wallet after
+  the confirmation. `PUT /v1/swap/paymentInfos` is a route of the browser, because the DFX API of the harness issues no
+  Lightning invoice; its invoice is signed by the test key of `fixtures/third-party.ts` and paid to the simulator's
+  external sink. So it does not prove a rate, a fee, a limit or an order of the real DFX API, that DFX books the payment
+  or pays anything out, nor the one entry of the swap in the history. A swap from Bitcoin is not here: the harness's DFX
+  API lists `Spark/BTC` as not buyable, so wallet-api names no Lightning balance as a target. The page visit of
+  `/wallet/swap` in the loc pair, whose wallet-api has the feature off, proves only that the wallet leads to its home.
 - **The checks of the wallet's glass look answer every API themselves.** `e2e/wallet-glass-look.spec.ts` walks through
   the pages of `/wallet` (`e2e/helpers/wallet-walk.ts`) with the fixture wallet of `e2e/helpers/passkey-wallet.ts` and
   the fixtures of the buy, the sell, the support, the recommendations and the hardware wallets named in this list. It
