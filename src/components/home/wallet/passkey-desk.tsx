@@ -1795,6 +1795,15 @@ export default function PasskeyDesk({
     scrollRef,
   );
 
+  // The mode the wallet shows (deskMode).
+  const mode = open && deskMode(open);
+  // The send page a contact is chosen for: the form of Bitcoin on Mainnet, the one Send page of Testnet. The chosen
+  // contact belongs to that page only.
+  const contactSendPage = mode === 'testnet' ? 'send' : 'send-address';
+  useEffect(() => {
+    if (mode !== undefined && page !== contactSendPage) forgetChosenContact();
+  }, [page, mode, contactSendPage]);
+
   if (!open) return <StyledVerticalStack gap={2} center />;
 
   const t = (key: string) => translate('screens/home', key);
@@ -1803,16 +1812,8 @@ export default function PasskeyDesk({
   // The networks wallet-api offers in a mode on this session (none before its config answered).
   const modeNetworks = (shown: NetworkMode) => networksOf(shown, networkPolicy, network);
   const shownFamilies = families ?? [];
-  // The mode the wallet shows (deskMode).
-  const mode = deskMode(open);
   const mainnetShown = mode === 'mainnet';
-  // The send page a contact is chosen for: the form of Bitcoin on Mainnet, the one Send page of Testnet. The chosen
-  // contact belongs to that page only.
-  const contactSendPage = mode === 'testnet' ? 'send' : 'send-address';
-  const contactShown = contactsOn && page === contactSendPage ? chosenContact(open?.token) : undefined;
-  useEffect(() => {
-    if (mode !== undefined && page !== contactSendPage) forgetChosenContact();
-  }, [page, mode, contactSendPage]);
+  const contactShown = contactsOn && page === contactSendPage ? chosenContact(open.token) : undefined;
   // Receive and Send as the pages of the networks wallet-api offers (networkPage): always in Expert mode; without it
   // wherever wallet-api's networks decide the page - Testnet, or a Mainnet with one network or none and no EVM address
   // (one opens at once, none says so). A Mainnet that also offers the EVM address (network Ethereum, which has no page of
