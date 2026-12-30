@@ -5,13 +5,14 @@ const mockStreams = new Set<() => void>();
 let mockOpen = true;
 jest.mock('../components/home/wallet/passkey-live', () => {
   const { useSyncExternalStore } = jest.requireActual('react');
-  const subscribe = (listeners: Set<() => void>) => (listener: () => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
+  // The sets are read at each call: the imports below run this before the constants above have their value.
+  const subscribe = (listeners: () => Set<() => void>) => (listener: () => void) => {
+    listeners().add(listener);
+    return () => listeners().delete(listener);
   };
-  const subscribeLiveStream = subscribe(mockStreams);
+  const subscribeLiveStream = subscribe(() => mockStreams);
   return {
-    subscribeSparkEvents: subscribe(mockEvents),
+    subscribeSparkEvents: subscribe(() => mockEvents),
     subscribeLiveStream,
     isLiveStreamOpen: () => mockOpen,
     useLiveStreamOpen: () => useSyncExternalStore(subscribeLiveStream, () => mockOpen),
@@ -64,7 +65,9 @@ beforeEach(() => {
   mockStreams.clear();
   mockOpen = true;
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 describe('singleFlight', () => {
   it('runs one read at a time and one more for whatever came meanwhile, also after a failure', async () => {

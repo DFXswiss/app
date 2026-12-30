@@ -215,6 +215,15 @@ describe('SparkComparison', () => {
     expect(onRunning).toHaveBeenLastCalledWith(false);
   });
 
+  it('ends the wait for a session that never starts to run', async () => {
+    comparison.follow('starting');
+    const asked = comparison.ask();
+    jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS);
+    await expect(asked).resolves.toEqual({ kind: 'failed', code: 'timeout' });
+    expect(onRunning.mock.calls).toEqual([[true], [false]]);
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('answers those who wait and does nothing more once the wallet closed', async () => {
     request.mockRejectedValue(refusal(409));
     comparison.follow('running');
