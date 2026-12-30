@@ -1215,12 +1215,6 @@
       "description": "Payment was already submitted"
     },
     {
-      "id": "send-not-final",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-send-not-final",
-      "description": "The network had taken the payment and refused it when it was sent again: sent, outcome open, no new payment"
-    },
-    {
       "id": "send-not-confirmed",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-not-confirmed",
@@ -2043,6 +2037,12 @@
       "description": "Payment sent with the amount in sats, walletBtcAmount on (desktop)"
     },
     {
+      "id": "desk-send-not-final",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-not-final",
+      "description": "The network had taken the payment and refused it when it was sent again: sent, outcome open, no new payment (desktop)"
+    },
+    {
       "id": "desk-send-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-error",
@@ -2335,6 +2335,12 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done-sats",
       "description": "Payment sent with the amount in sats, walletBtcAmount on (phone)"
+    },
+    {
+      "id": "phone-send-not-final",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-not-final",
+      "description": "The network had taken the payment and refused it when it was sent again: sent, outcome open, no new payment (phone)"
     },
     {
       "id": "phone-send-done-h560",

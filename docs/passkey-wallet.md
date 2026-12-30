@@ -1507,7 +1507,7 @@ ab, kann sie noch bestätigt werden. Dann sagt keine dieser Seiten, dass nichts 
 bietet eine neue Zahlung an: Sie zeigen **Payment sent, outcome open** (beim Verkauf **Sale sent, outcome open**) und
 verweisen auf den Verlauf.
 
-![Zahlung gesendet, Ausgang offen](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-not-final-chromium-linux.png)
+![Zahlung gesendet, Ausgang offen](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-not-final-chromium-linux.png)
 
 ![Zahlung gesendet: die Transaktions-ID ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-copied-chromium-linux.png)
 

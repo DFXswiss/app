@@ -20,7 +20,6 @@ import {
   walletNetworks,
   WALLET_NETWORK_IDS,
   WIDE_FEE_RATE_BOUNDS,
-  deskAccountAnswer,
   type DeskHistoryRow,
   type DeskRouteOptions,
   deskSpeedUpPaymentTxid,
@@ -872,27 +871,6 @@ test.describe('Passkey receive and send states', () => {
     await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('This payment was already submitted.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-already.png');
-  });
-
-  // The network had taken the payment and refused it when wallet-api sent it again: its row is rejected and keeps
-  // `broadcastAt`, so it can still be confirmed. The page says so and offers no new payment.
-  test('shows a sent payment whose outcome is open', async ({ page }) => {
-    await openLoadedWallet(page, { prepare: true, submit: 'ok' });
-    let sent = '';
-    page.on('response', async (response) => {
-      if (!response.url().endsWith('/bitcoin/BitcoinRegtest/submit') || !response.ok()) return;
-      sent = String(((await response.json().catch(() => ({}))) as { txid?: string }).txid ?? '');
-    });
-    await page.route('**/v1/wallet/bitcoin/BitcoinRegtest/account', (route) => {
-      if (!sent) return route.fallback();
-      const row = { ...deskOutgoing(sent, 'rejected'), broadcastAt: '2026-11-28T10:00:01.000Z' };
-      return fulfillJson(route, deskAccountAnswer(route.request().postData(), { outgoing: [row] }));
-    });
-    await preparePayment(page);
-    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
-    await expect(page.getByText('Payment sent, outcome open', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
-    await shot(page, 'passkey-send-not-final.png');
   });
 
   // The passkey confirmation of every transaction (wallet-api transactionPasskeyConfirmation, on in BITCOIN_ONLY): after
