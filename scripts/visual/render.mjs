@@ -6,16 +6,16 @@
 //   node scripts/visual/render.mjs a.spec.ts b.spec.ts   only these specs
 //   node scripts/visual/render.mjs --part 2/3            the second of three parts of the specs (a full set is long)
 //
-// It needs Docker on an arm64 machine: under emulation pages render differently. The container gets an empty directory in
-// place of the baselines, so every file in it afterwards is one a test takes, and the checkout changes only after
+// It needs Docker on an arm64 machine: under emulation pages render differently. The container gets an empty directory
+// in place of the baselines, so every file in it afterwards is one a test takes, and the checkout changes only after
 // the whole run succeeded. Then:
 // - a rendered file the gate still accepts keeps the committed bytes (keep-matching.cjs), so a few pixels of noise
 //   between machines rewrite no baseline of an untouched screen;
 // - a new or different file is written;
 // - a committed linux file of a rendered spec that no test took is removed, and so is the macOS file of such a spec;
 // - without names, also the linux files of specs that left the gate are removed, in every part.
-// A spec that rendered nothing ends the run without a change. Within a spec that rendered, the file of a skipped test is
-// removed like one no test takes any more, so look at every changed and removed file before you commit.
+// A spec that rendered nothing ends the run without a change. Within a spec that rendered, the file of a skipped test
+// is removed like one no test takes any more, so look at every changed and removed file before you commit.
 //
 // Exit code: 0 done (the changed files are listed), 1 an error, 2 a wrong call.
 import { spawnSync } from 'node:child_process';

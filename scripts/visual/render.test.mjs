@@ -97,7 +97,11 @@ test('checkRendered refuses files of another spec or kind and a spec without a f
 });
 
 test('planChanges adds, changes and removes only what belongs to the run', () => {
-  const rendered = filesOf({ [png('a.spec.ts', 'same')]: 's', [png('a.spec.ts', 'new')]: 'n', [png('a.spec.ts')]: '2' });
+  const rendered = filesOf({
+    [png('a.spec.ts', 'same')]: 's',
+    [png('a.spec.ts', 'new')]: 'n',
+    [png('a.spec.ts')]: '2',
+  });
   const committed = filesOf({
     [png('a.spec.ts', 'same')]: 's',
     [png('a.spec.ts')]: '1',

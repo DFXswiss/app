@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// The visual baselines are made (scripts/visual/render.mjs) and compared (the visual runs of scripts/test-runs/runs.json)
-// in the one Playwright image scripts/visual/image.json names. This check fails when it is another image, one without a
-// digest, or one of a Playwright version other than the @playwright/test version of package-lock.json (the test runner
+// The visual baselines are made (scripts/visual/render.mjs) and compared (the visual runs of
+// scripts/test-runs/runs.json) in the one Playwright image scripts/visual/image.json names. This check fails when it is
+// another image, one without a digest, or one of a Playwright version other than the @playwright/test version of package-lock.json (the test runner
 // and the browser build must match).
 //
 // Usage (lint job of the PR workflow): node scripts/checks/visual-image.mjs
