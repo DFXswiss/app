@@ -133,6 +133,7 @@ import {
 } from './passkey-lock';
 import PasskeyNewEntry, { type NewEntryExisting } from './passkey-new-entry';
 import { isWalletArea, isWalletNewPath, isWalletRootPath, WALLET_ROOT } from './passkey-wallet-routes';
+import PasskeyAssetDetails from './passkey-asset-details';
 import { walletTxPath } from './passkey-bitcoin';
 
 type EmailEntry = 'email-login' | 'email-create';
@@ -350,7 +351,7 @@ export default function ConnectPasskey(
   } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
-  const { txid } = useParams();
+  const { txid, asset } = useParams();
   const location = useLocation();
   const onWalletPage = isWalletArea(location.pathname);
   // /login/passkey, the passkey sign-in to the DFX account (home.screen.tsx hands down where that login leads): the
@@ -1499,6 +1500,22 @@ export default function ConnectPasskey(
               fallback={bitcoinPage}
             />
           )}
+        </PasskeyMainnetOnly>
+      </StyledVerticalStack>
+    );
+  }
+
+  // /wallet/asset/:asset, opened like a transaction page. The asset list shows on Mainnet only, and so does this page.
+  if (open && asset) {
+    return (
+      <StyledVerticalStack gap={2} center full>
+        <PasskeyMainnetOnly
+          token={open.token}
+          network={open.bitcoinNetwork}
+          read={() => createWalletClient().walletSettings(open)}
+          onLeave={() => navigate(WALLET_ROOT, { replace: true })}
+        >
+          <PasskeyAssetDetails key={asset} asset={asset} token={open.token} onBack={() => navigate(WALLET_ROOT)} />
         </PasskeyMainnetOnly>
       </StyledVerticalStack>
     );

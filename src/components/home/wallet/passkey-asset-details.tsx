@@ -1,0 +1,444 @@
+import {
+  useWalletApi,
+  type WalletAssetPosition,
+  type WalletAssetPrice,
+  type WalletAssetPriceHistory,
+  type WalletAssetRegistry,
+} from '@dfx.swiss/react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import {
+  assetNames,
+  assetReadFailure,
+  formatChange,
+  formatPercent,
+  formatPointDate,
+  formatPrice,
+  priceIn,
+  priceReason,
+  type AssetApi,
+  type AssetNames,
+  type AssetReadFailure,
+} from './passkey-asset-price';
+import PasskeyAssetPriceChart from './passkey-asset-price-chart';
+import { DEFAULT_PERIOD, PERIOD_LABELS, type WalletPeriod } from './passkey-chart';
+import { PRICES_NOT_CURRENT } from './passkey-fiat-value';
+import { GlassDesignContext } from './passkey-glass/context';
+import { useLiveVersion } from './passkey-live';
+import { OFFLINE_HINT, useOnline } from './passkey-offline';
+import { formatAssetBalance, formatSyncedAt } from './passkey-portfolio';
+import { SYNCING } from './passkey-portfolio-chart';
+import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
+import { speedUpCurrency } from './passkey-speed-up';
+import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
+
+type Translate = (key: string, values?: Record<string, string>) => string;
+
+type AssetRead<T> =
+  { status: 'loading' } | { status: 'failed'; failure: AssetReadFailure } | { status: 'ready'; data: T };
+
+const LOADING = { status: 'loading' } as const;
+
+export const TEST_COIN_HINT = 'Test coin, shown at the price of the real coin';
+export const POSITION_UNAVAILABLE = 'Your position is not available at the moment.';
+
+// One read of wallet-api. `key` names what is asked for: with another key the answer before is gone and the read loads
+// again, as after `retry`. `refresh` reads the same again in the background: the shown answer stays until the new one is
+// in, and a failed read keeps it. Without `read` (its input is not known yet) it loads.
+function useAssetRead<T>(
+  read: (() => Promise<T>) | undefined,
+  key: string,
+  refresh: string,
+): AssetRead<T> & { retry: () => void } {
+  const [attempt, setAttempt] = useState(0);
+  const asked = `${key}#${attempt}`;
+  const [answer, setAnswer] = useState<{ asked: string; read: AssetRead<T> }>();
+  const readRef = useRef(read);
+  readRef.current = read;
+  const ready = read !== undefined;
+
+  useEffect(() => {
+    let cancelled = false;
+    readRef
+      .current?.()
+      .then((data) => {
+        if (!cancelled) setAnswer({ asked, read: { status: 'ready', data } });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const failure = assetReadFailure(error);
+        setAnswer((shown) =>
+          failure === 'error' && shown?.asked === asked && shown.read.status === 'ready'
+            ? shown
+            : { asked, read: { status: 'failed', failure } },
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [asked, ready, refresh]);
+
+  const shown: AssetRead<T> = answer?.asked === asked ? answer.read : LOADING;
+  return { ...shown, retry: () => setAttempt((n) => n + 1) };
+}
+
+// The details page of one asset (/wallet/asset/:asset): its price, the chart with the change over the chosen period, and
+// the customer's position over all networks. Passkey and password accounts get the same page: it needs only the session
+// token. The reads stand for themselves, so a wallet-api that does not serve the position yet still shows price and chart.
+export default function PasskeyAssetDetails({
+  asset,
+  token,
+  onBack,
+}: {
+  // wallet-api's asset key, opaque.
+  asset: string;
+  token: string;
+  onBack: () => void;
+}): JSX.Element {
+  const glass = useContext(GlassDesignContext);
+  const { translate, locale } = useSettingsContext();
+  const t: Translate = (key, values) => translate('screens/home', key, values);
+  const api: AssetApi = useWalletApi(token);
+  const online = useOnline();
+  // A live event of wallet-api, the focus (passkey-live.ts) and a connection that is back read everything again.
+  const refresh = `${useLiveVersion()}:${online}`;
+  const [currency, setCurrency] = useState<WalletCurrency>();
+  const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
+  const [registry, setRegistry] = useState<WalletAssetRegistry>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const apiRef = useRef(api);
+  apiRef.current = api;
+
+  const price = useAssetRead(() => api.getAssetPrice(asset), asset, refresh);
+  const history = useAssetRead(
+    currency && (() => api.getAssetPriceHistory(asset, fiatKey(currency), period)),
+    `${asset}:${currency}:${period}`,
+    refresh,
+  );
+  // The period of the position changes only its price change, which the chart already names: one period is enough.
+  const position = useAssetRead(
+    currency && (() => api.getAssetPosition(asset, fiatKey(currency), DEFAULT_PERIOD)),
+    `${token}:${asset}:${currency}`,
+    refresh,
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void speedUpCurrency().then((value) => {
+      if (!cancelled) setCurrency(value);
+    });
+    // Only names: without them the page shows the key.
+    apiRef.current
+      .getAssets()
+      .then((value) => {
+        if (!cancelled) setRegistry(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // Moves focus to the page heading, so a screen reader starts on the new page.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  const names = assetNames(asset, registry);
+  // wallet-api does not serve the route yet, or has no balance of the asset at the moment: said, never a zero.
+  const positionUnavailable =
+    position.status === 'failed' || (position.status === 'ready' && position.data.state === 'unavailable');
+  const button =
+    'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+  const name = (
+    <h1
+      ref={heading}
+      tabIndex={-1}
+      className={`${glass ? 'min-w-0 text-[20px] leading-[1.3]' : 'mt-2 text-2xl'} break-words font-bold focus:outline-none`}
+    >
+      {names.name}
+    </h1>
+  );
+
+  return (
+    <main className={`mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800${glass ? ' passkey-tx-main' : ''}`}>
+      <div className="flex items-center gap-2 pt-2">
+        {glass ? (
+          <button
+            type="button"
+            data-glass="back"
+            aria-label={t('Back')}
+            className="grid h-11 w-11 place-items-center focus-visible:outline focus-visible:outline-2"
+            onClick={onBack}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-[18px] w-[18px]"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+          </button>
+        ) : (
+          <button type="button" className={`${button} -ml-2 flex items-center gap-1`} onClick={onBack}>
+            <span aria-hidden="true">←</span>
+            {t('Back')}
+          </button>
+        )}
+        {glass && name}
+      </div>
+      {!glass && name}
+      {!online && (
+        <p role="status" className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+          {t(OFFLINE_HINT)}
+        </p>
+      )}
+      {price.status === 'failed' && price.failure === 'unknown-asset' ? (
+        <p role="alert" className="py-5 text-dfxRed-150">
+          {t('The wallet does not know this asset.')}
+        </p>
+      ) : (
+        <>
+          <header
+            className="mt-4 overflow-hidden rounded-[20px] p-[20px] text-white shadow-[0_3px_20px_-10px_rgba(0,0,0,0.25),0_12px_32px_rgba(7,36,64,0.14)]"
+            style={{ background: `${PASSKEY_CARD_BACKGROUND.backgroundImage} center / cover` }}
+          >
+            <p className="text-sm leading-[1.43] text-white/80">{t('Price')}</p>
+            {price.status === 'failed' ? (
+              <>
+                <p role="alert" className="mt-1 text-lg font-semibold text-white/80">
+                  {t(price.failure === 'error' ? 'Could not load the price.' : 'The price is not available yet.')}
+                </p>
+                {price.failure === 'error' && (
+                  <button
+                    type="button"
+                    className="min-h-[44px] font-semibold underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                    onClick={price.retry}
+                  >
+                    {t('Try again')}
+                  </button>
+                )}
+              </>
+            ) : price.status === 'ready' && currency ? (
+              <CurrentPrice price={price.data} currency={currency} locale={locale} t={t} />
+            ) : (
+              <p data-testid="passkey-asset-price-skeleton" aria-busy="true" className="mt-1 h-10">
+                <span aria-hidden="true" className="block h-8 w-48 max-w-full animate-pulse rounded bg-white/20" />
+                <span className="sr-only">{t('Loading price')}</span>
+              </p>
+            )}
+            {history.status === 'ready' && currency && (
+              <PeriodChange history={history.data} currency={currency} period={period} locale={locale} t={t} />
+            )}
+            {/* The line of the change keeps its place while another period loads. */}
+            {history.status === 'loading' && <div aria-hidden="true" className="mt-4 h-5" />}
+            <div className="mt-[20px]">
+              <PasskeyAssetPriceChart
+                chart={history.status === 'ready' && currency ? { history: history.data, currency } : undefined}
+                failed={history.status === 'failed'}
+                onRetry={history.status === 'failed' && history.failure === 'error' ? history.retry : undefined}
+                period={period}
+                onPeriodChange={setPeriod}
+              />
+            </div>
+          </header>
+          <section className="mt-6" aria-label={t('Your position')} data-testid="passkey-asset-position">
+            <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your position')}</h2>
+            {position.status === 'failed' && position.failure === 'error' ? (
+              <div className="text-dfxRed-150">
+                <p role="alert">{t('Could not load your position.')}</p>
+                <button type="button" className={`${button} -ml-4 underline`} onClick={position.retry}>
+                  {t('Try again')}
+                </button>
+              </div>
+            ) : positionUnavailable ? (
+              <p className="text-dfxGray-800">{t(POSITION_UNAVAILABLE)}</p>
+            ) : position.status === 'ready' && currency ? (
+              <Position position={position.data} names={names} currency={currency} locale={locale} t={t} />
+            ) : (
+              <div
+                data-testid="passkey-asset-position-skeleton"
+                aria-busy="true"
+                className="h-24 animate-pulse rounded-[16px] bg-dfxGray-300"
+              >
+                <span className="sr-only">{t('Loading your position')}</span>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </main>
+  );
+}
+
+function CurrentPrice({
+  price,
+  currency,
+  locale,
+  t,
+}: {
+  price: WalletAssetPrice;
+  currency: WalletCurrency;
+  locale: string;
+  t: Translate;
+}): JSX.Element {
+  const value = priceIn(price, currency);
+  const time = price.sourceTime ? formatSyncedAt(price.sourceTime, locale) : undefined;
+  const notes: string[] = [];
+  if (value === null) notes.push(t(priceReason(price), { currency }));
+  if (price.contractPrice) {
+    const { price: amount, asset } = price.contractPrice;
+    notes.push(t('The contract of the asset states {{price}} {{asset}}.', { price: amount, asset }));
+  }
+  if (value !== null) {
+    // Where the price comes from, and from when it is: a price that is not current says so.
+    if (price.source) notes.push(t(price.source === 'contract' ? 'Price of the asset contract' : 'Market price'));
+    if (time) notes.push(t(price.state === 'stale' ? 'Not current: price of {{time}}' : 'Price of {{time}}', { time }));
+    else if (price.state === 'stale') notes.push(t(PRICES_NOT_CURRENT));
+    if (price.simulated) notes.push(t('Simulated price'));
+  }
+  return (
+    <>
+      <p
+        data-testid="passkey-asset-price"
+        data-state={price.state}
+        className={
+          value === null
+            ? 'mt-1 text-lg font-semibold text-white/80'
+            : 'mt-1 break-words text-4xl font-bold leading-[1.1]'
+        }
+      >
+        {value === null ? t('Price not known') : formatPrice(value, currency, locale)}
+      </p>
+      <ul data-testid="passkey-asset-price-notes" className="mt-2 text-sm leading-[1.43] text-white/80">
+        {notes.map((note) => (
+          <li key={note}>{note}</li>
+        ))}
+        {price.testValue && value !== null && <li data-testid="passkey-test-value">{t(TEST_COIN_HINT)}</li>}
+      </ul>
+    </>
+  );
+}
+
+// The change of the price over the period, as wallet-api computed it. Without a point the chart says why there is none.
+function PeriodChange({
+  history,
+  currency,
+  period,
+  locale,
+  t,
+}: {
+  history: WalletAssetPriceHistory;
+  currency: WalletCurrency;
+  period: WalletPeriod;
+  locale: string;
+  t: Translate;
+}): JSX.Element | null {
+  if (history.points.length === 0) return null;
+  const { change } = history;
+  return (
+    <div data-testid="passkey-asset-change" className="mt-4 text-sm leading-[1.43] text-white/80">
+      <p>
+        {t('Price change')} {period === 'all' ? t('All') : PERIOD_LABELS[period]}:{' '}
+        <span className="font-semibold text-white">
+          {change ? formatChange(change, currency, locale) : t('not known')}
+        </span>
+      </p>
+      {change && !change.wholePeriod && (
+        <p>{t('The price history starts on {{date}}.', { date: formatPointDate(change.from, locale) })}</p>
+      )}
+    </div>
+  );
+}
+
+function Position({
+  position,
+  names,
+  currency,
+  locale,
+  t,
+}: {
+  position: WalletAssetPosition;
+  names: AssetNames;
+  currency: WalletCurrency;
+  locale: string;
+  t: Translate;
+}): JSX.Element {
+  const glass = useContext(GlassDesignContext);
+  const amountText = (amount: string | null, decimals: number) =>
+    amount === null ? t(SYNCING) : formatAssetBalance(amount, { symbol: names.symbol, decimals });
+  // Without an amount the value is not known either, and the amount says why.
+  const valueText = (value: number | null, amount: string | null) =>
+    value === null ? t(amount === null ? SYNCING : 'Value not known') : formatMoney(value, currency, locale);
+  const facts = [
+    { label: t('Balance'), value: amountText(position.amount, position.decimals) },
+    { label: t('Value'), value: valueText(position.value, position.amount) },
+  ];
+  const notes: string[] = [];
+  if (position.state === 'stale' && position.syncedAt) {
+    notes.push(t('Not current: last synchronized {{time}}.', { time: formatSyncedAt(position.syncedAt, locale) }));
+  }
+  if (position.value !== null) {
+    if (position.price.state === 'stale') notes.push(t(PRICES_NOT_CURRENT));
+    if (position.simulated) notes.push(t('Valued at a simulated price.'));
+  }
+
+  return (
+    <>
+      <dl className={glass ? 'passkey-row-card passkey-values' : 'overflow-hidden rounded-[16px] bg-dfxGray-300'}>
+        {facts.map((fact) => (
+          <div
+            key={fact.label}
+            className={
+              glass ? undefined : 'flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3'
+            }
+          >
+            <dt className={glass ? undefined : 'text-dfxGray-800'}>{fact.label}</dt>
+            <dd className="break-all text-right font-semibold">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {(notes.length > 0 || position.testValue) && (
+        <p data-testid="passkey-asset-position-note" className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+          {[...notes, ...(position.testValue ? [t(TEST_COIN_HINT)] : [])].join(' ')}
+        </p>
+      )}
+      {position.networks.length > 0 && (
+        <>
+          <h3 id="passkey-asset-networks" className="mb-2 mt-6 font-bold">
+            {t('Share per network')}
+          </h3>
+          <ul aria-labelledby="passkey-asset-networks" className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+            {position.networks.map((part) => (
+              <li
+                key={part.network}
+                data-testid="passkey-asset-network"
+                data-network={part.network}
+                className="border-b border-white px-4 py-3"
+              >
+                <div className="flex justify-between gap-3">
+                  <span className="font-semibold">{names.network(part.network)}</span>
+                  {part.share !== null && (
+                    <span className="whitespace-nowrap font-semibold">{formatPercent(part.share, locale)}</span>
+                  )}
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="min-w-0 break-all text-dfxGray-800">{amountText(part.amount, part.decimals)}</span>
+                  {part.amount !== null && (
+                    <span className="whitespace-nowrap text-dfxGray-800">{valueText(part.value, part.amount)}</span>
+                  )}
+                </div>
+                {part.state === 'stale' && <p className="text-sm text-dfxGray-800">{t('Not current')}</p>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}

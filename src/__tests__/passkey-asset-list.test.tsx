@@ -20,6 +20,7 @@ jest.mock('../contexts/settings.context', () => ({
 
 const BTC: WalletRegistryAsset = {
   id: 'Bitcoin:BTC',
+  asset: 'BTC',
   network: 'Bitcoin',
   family: 'bitcoin',
   symbol: 'BTC',
@@ -34,6 +35,7 @@ const BTC: WalletRegistryAsset = {
 const ETH: WalletRegistryAsset = {
   ...BTC,
   id: 'Ethereum:ETH',
+  asset: 'ETH',
   network: 'Ethereum',
   symbol: 'ETH',
   name: 'Ether',
@@ -418,6 +420,7 @@ describe('PasskeyAssetList', () => {
       const usdt: WalletRegistryAsset = {
         ...ETH,
         id: 'Ethereum:USDT',
+        asset: 'USDT',
         symbol: 'USDT',
         name: 'Tether',
         decimals: 6,

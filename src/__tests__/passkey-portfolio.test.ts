@@ -38,6 +38,7 @@ const status = {
 
 const BTC: WalletRegistryAsset = {
   id: 'Bitcoin:BTC',
+  asset: 'BTC',
   network: 'Bitcoin',
   family: 'bitcoin',
   symbol: 'BTC',
@@ -53,6 +54,7 @@ const BTC: WalletRegistryAsset = {
 const ETH: WalletRegistryAsset = {
   ...BTC,
   id: 'Ethereum:ETH',
+  asset: 'ETH',
   network: 'Ethereum',
   symbol: 'ETH',
   name: 'Ether',
@@ -62,6 +64,7 @@ const ETH: WalletRegistryAsset = {
 const USDT: WalletRegistryAsset = {
   ...ETH,
   id: 'Ethereum:USDT',
+  asset: 'USDT',
   symbol: 'USDT',
   name: 'Tether',
   decimals: 6,
