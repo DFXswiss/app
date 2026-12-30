@@ -1084,6 +1084,67 @@ zurück. Ist ein Angebot abgelaufen, erneuert das Paket es selbst und fragt nur 
 oder Gebühr geändert haben; dann steht **The amount or the fee has changed. Please check the payment again.**
 Während das Gerät signiert und die Zahlung verfolgt wird, steht **Sending…**
 
+Die Zahlung steht dabei auf einer ruhigen Seite, vom ersten bekannten Wert bis zum Ende: Gesamtbetrag gross, darunter
+**To**, **Amount**, **Network fee**, **Total** und die übrigen Zeilen der Bestätigung behalten ihren Platz beim Prüfen
+und Vorbereiten, bei der Bestätigung, bei Passkey oder Passwort, beim Tausch, beim Signieren, beim Verfolgen und im
+Endstatus. Was noch nicht bekannt ist (während der Vorbereitung Gebühr, Gesamtbetrag und Angebotsdauer), steht als
+grauer Balken in der Höhe des Werts, ohne Ziffer; ein Screenreader liest **Not known yet**. Gezeigt wird nur, was das
+Gerät gelesen oder wallet-api geantwortet hat: während der Vorbereitung der Empfänger der Anfrage (sonst der, den das
+Gerät im gescannten Text las), der Betrag einer Rechnung, die ihn nennt, oder der in Sats eingegebene Betrag, und ein
+in Fiat eingegebener Betrag unter **Amount you entered** so, wie du ihn eingegeben hast (seine Sats und **Price of 1
+BTC** bleiben graue Balken, bis wallet-api sie nennt); nach der Bestätigung die bestätigten
+Werte, die das Gerät genau so signiert; im Endstatus Betrag und Gebühr, wie wallet-api sie zur Zahlung gespeichert
+hat, und den bestätigten Gesamtbetrag nur, solange beide gleich den bestätigten sind. Die App rechnet nichts um. Den
+Fortschritt zeigt die Seite an der Stelle von **Confirm and send**: ein Drehsymbol mit dem Text der Stufe
+(**Preparing the payment…**, **Confirm with your passkey…**, **Exchanging sats with the service provider…**,
+**Sending…**), als Status angesagt. Die Sätze, die erst der Schritt der Bestätigung über der Schaltfläche zeigt (Passkey,
+Wallet-Passwort, Tausch), können die Schaltfläche gegenüber dem Fortschritt der Vorbereitung noch nach unten
+verschieben; nach deiner Bestätigung behalten sie ihren Platz. Ein E-Mail-Konto bekommt dieselbe Seite; an der Stelle von **Confirm with your
+passkey…** steht dort **Enter the password of your wallet to confirm this payment.**, während der Passwortdialog
+offen ist. Die Schaltfläche selbst erscheint im Schritt der Bestätigung und bleibt deaktiviert,
+solange Betrag, Gebühr oder Gesamtbetrag fehlt oder, bei einer Abfrage oder einer vom Gerät geholten Rechnung, das Gerät
+sie nicht geprüft hat. Dauert eine Stufe etwa 10 Sekunden, steht darunter **This is taking longer than usual.**, vor
+deiner Bestätigung zusätzlich **Nothing has been sent.**; nach der Bestätigung nie. Endet die Zahlung, steht an
+derselben Stelle **Payment sent** (nur für den Endstatus `published`) oder der Satz, warum nicht bezahlt wurde. Ist
+das Ergebnis noch offen, ausstehend oder nicht bekannt, bleiben Empfänger und die von wallet-api gespeicherten Werte
+stehen, mit dem Stand der Zahlung an derselben Stelle; eine offene Zahlung, die dieses Gerät nur ablehnen kann oder schon
+signiert hat, zeigt nur ihre Warnung mit **Scan the code again**, **Decline this payment** und **Done**.
+Scheitert eine Zahlung nach der Bestätigung des Angebots, das du eben angenommen hast, bleiben Empfänger und bestätigte
+Werte stehen, mit dem Hinweis an der Stelle des Fortschritts. Ein erneuerter Bestätigungsschritt verwirft die früher
+bestätigten Werte vor dem nächsten Ja, auch wenn das Aktualisieren danach scheitert; ebenso **Try again**, das das neue
+Angebot zur Prüfung zeigt, bevor es bestätigt wird.
+
+![Lightning-Zahlung während der Vorbereitung: Empfänger und Betrag der Rechnung als Werte, nur Gebühr, Gesamtbetrag und Angebotsdauer als graue Balken, der Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-preparing-chromium-linux.png)
+
+![Dieselbe Vorbereitung nach etwa 10 Sekunden: «This is taking longer than usual. Nothing has been sent.»](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-preparing-long-chromium-linux.png)
+
+![Die bestätigte Zahlung auf dem Weg: dieselben Werte an derselben Stelle, «Sending…» an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-sending-chromium-linux.png)
+
+![Die bestätigte Zahlung nach etwa 10 Sekunden: «This is taking longer than usual.» ohne Satz, dass nichts gesendet wurde](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-sending-long-chromium-linux.png)
+
+Bei Scan to pay gilt dasselbe auf der Seite der Händlerbestätigung: Während wallet-api oder das Gerät die
+Zahlungsanforderung abfragt (**Looking up the payment request…**) und die Zahlung vorbereitet wird, stehen Empfänger,
+Gesamtbetrag, **Amount (sats)**, **Network fee** und **Total** als graue Balken und **To** mit dem Link oder der
+Lightning-Adresse, wie das Gerät sie las; wird die Zahlung einer Rechnung vorbereitet, die das Gerät selbst geholt und
+geprüft hat, steht unter **Amount (sats)** schon deren Betrag; nach der Eingabe eines Betrags steht dort während der
+Abfrage und der Vorbereitung der eingegebene Betrag, und holt das Gerät die Rechnung einer Zahlungsanforderung mit genau einem Betrag, steht
+dort dieser Betrag schon vor der Prüfung der Rechnung. Zwischen den Zeilen und dem Fortschritt bleibt der Platz von **Valid for …** und des
+Satzes zur geprüften Rechnung frei; Zeilen, die erst die geprüfte Rechnung nennt (Fiat-Betrag des Rechnungstexts,
+Server), und die Sätze unter der Bestätigung können den Fortschritt noch verschieben. Nach der Bestätigung stehen die geprüfte Beschreibung, die bestätigten Werte,
+der Fiat-Betrag des Rechnungstexts und der Server an ihrem Platz, mit **Paying …** an der Stelle der Schaltfläche und
+am Ende **Paid to …**; scheitert sie nach der Bestätigung, bleiben Beschreibung und bestätigte Werte stehen, mit dem
+Hinweis an der Stelle des Fortschritts. Endet sie unbezahlt, steht unter **To** der geprüfte Empfänger mit Betrag und
+Gebühr, die wallet-api speicherte, und an der Stelle der Schaltfläche der Satz, warum nicht bezahlt wurde. Wartet die Ansicht eines neuen Codes darauf, dass eine frühere Zahlung geschlossen wird (**The
+earlier payment is being closed.**) oder endet (**The earlier payment is on its way.**), steht das als Karte mit
+Fortschritt und dem Satz, wie es weitergeht (**Then you can go on with this payment.** bzw. **Its result is shown here
+first. Then you can go on with this payment.**).
+
+![Scan to pay während der Abfrage: Empfänger und Werte als graue Balken, der Link wie gescannt, der Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-scan-looking-chromium-linux.png)
+
+![Scan to pay einer Lightning-Adresse eines fremden Servers, während das Gerät die Zahlungsanforderung selbst holt: dieselbe Seite mit grauen Balken und dem Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-scan-address-fetching-chromium-linux.png)
+
+![Scan to pay nach der Bestätigung: die geprüfte Beschreibung und die bestätigten Werte an ihrem Platz, «Paying …» an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-scan-paying-chromium-linux.png)
+
 Unter der vorbereiteten Zahlung steht **This fee is binding: if the payment would cost more after you confirm,
 nothing is sent.** Die gezeigte Gebühr ist verbindlich (Entscheid Q5 vom 14.12.2026): Das Paket signiert nur genau
 Betrag und Gebühr, die du bestätigt hast.
@@ -1108,7 +1169,12 @@ Am Ende steht der Status von wallet-api: **Payment sent** für eine bezahlte Zah
 was sent.**, **The payment was refused. Nothing was sent.** oder **The payment expired. Nothing was sent.** mit **New
 payment**; oder **The result of this payment is not known yet. Do not pay it again.** mit **Check again**, solange
 wallet-api den Ausgang nicht kennt oder die Zahlung noch unterwegs ist. In diesem Fall bietet die Seite keine neue
-Zahlung an. Endet eine Zahlung ohne Zahlung mit einem Code von wallet-api, steht unter dem Status sein Satz, nie der
+Zahlung an. Während **Check again** läuft, bleibt der Empfänger stehen (bei Scan to Pay die geprüften Angaben des
+Händlers). Hat wallet-api genau den bestätigten Betrag und die bestätigte Gebühr gespeichert, bleiben auch diese und das
+Total; sonst stehen Betrag und Gebühr, wie wallet-api sie gespeichert hat, und ein nicht gespeicherter Wert und das Total
+als grauer Balken; die Ablaufzeilen des bestätigten Angebots bleiben an ihrem Platz. Eine Zahlung, die nicht in dieser
+Ansicht bestätigt wurde, zeigt Empfänger und alle Beträge als
+grauen Balken. Endet eine Zahlung ohne Zahlung mit einem Code von wallet-api, steht unter dem Status sein Satz, nie der
 Code: für den Tausch über der Grenze (`swap-cap`) der Satz der Grenze oben; **The exchange with the service provider
 was larger than this payment needs. …** (`swap-not-minimal`); **The payment no longer matches what you confirmed. …**
 (`swap-changed`); **After the exchange with the service provider your balance still did not fit this payment. …**
