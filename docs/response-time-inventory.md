@@ -100,7 +100,10 @@ whole file (a PDF, a receipt, a CSV export) keeps the default unless its row giv
 `docs/response-time-rule.md`); no row of these calls gives one. The stream is judged by its opening and not by how long
 it stays open, the call for a send without its wait of at most 20 s for a change, both by the measure
 DFXswiss/wallet-api defines for them ([response-time-rule.md](response-time-rule.md), section 1). The app asks for a
-send through `SparkDeviceSession` of `@dfx.swiss/wallet`, which names no wait, so such a request holds none.
+send through `SparkDeviceSession` of `@dfx.swiss/wallet`, which names no wait, so such a request holds none. The
+[hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+requires the open event stream of wallet-api; its response time is bound as the response-time rule of this repository
+defines it: 500 ms to the first event.
 
 Every recorded figure is within the maximum. Each is the last single request in the list of the response times
 (`docs/response-times.csv` with its entries) of the serving repository, read on 2026-12-30 at the commits named under
@@ -220,6 +223,10 @@ at the production volume the run is given).
 | `POST /v1/support/issue` (a new ticket)                                                         | - (Send)                                                                                                                                              | only the full-stack harness at production volume delivers it, a heavy run the owner holds                                                                                   | the measurement of `docs/response-times.csv` at the volume of production, once it covers this page, visit or call (see below) | DFXswiss/app#2180 |        500 |
 | `POST /v1/support/issue/:uid/message` (a message of the chat)                                   | - (Send)                                                                                                                                              | only the full-stack harness at production volume delivers it, a heavy run the owner holds                                                                                   | the measurement of `docs/response-times.csv` at the volume of production, once it covers this page, visit or call (see below) | DFXswiss/app#2180 |        500 |
 | `GET /v1/auth/signMessage`, `POST /v1/auth` (the wallet's sign-in)                              | a support page that arrives without the wallet's own DFX session (the first after the wallet opened, or after that session ended), before its content | only the full-stack harness at production volume delivers it, a heavy run the owner holds; at production's rows of `user_data` and `user`, not of the other tables it reads | the measurement of `docs/response-times.csv` at the volume of production, once it covers this page, visit or call (see below) | DFXswiss/app#2180 |        500 |
+
+The chat's sync every 5 s is a known defect against the
+[hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based),
+however fast each call answers: a message has to reach the open chat as an event.
 
 The message files of support (`GET /v1/support/issue/:uid/message/:messageId/file`), which the chat loads on a click,
 hold the default like every other call; their recorded figure stands under "Whole files, the event stream and the long

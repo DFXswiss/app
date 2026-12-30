@@ -51,7 +51,10 @@ The repository that serves a call may define a measure of its own for it, in its
 is then judged by that one. DFXswiss/wallet-api does so for two calls (its section 2). An event stream is judged by its
 opening: "The measure of an event stream (`GET /v1/wallet/events`) ends when the service has handed the first event to
 the transport. The time the stream stays open is no answer time." front-api, which forwards it, judges it until its head
-is sent. The long poll `GET /v1/wallet/spark/send/{id}` is judged by its own work: "The wait for a change of the send,
+is sent. The
+[hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+requires the open event stream of wallet-api; its response time is bound as this rule defines it: 500 ms to the first
+event, by that measure of wallet-api. The long poll `GET /v1/wallet/spark/send/{id}` is judged by its own work: "The wait for a change of the send,
 up to 20 s, is no part of it."
 
 ### 2. Every page within its maximum
