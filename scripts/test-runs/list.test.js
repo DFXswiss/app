@@ -52,10 +52,7 @@ function repository(t, runs) {
   write('e2e/visual/live-backend-specs.json', '[{ "file": "live.spec.ts", "reason": "x" }]');
   write('e2e/home.spec.ts', 'await expect(page).toHaveScreenshot();');
   write('e2e/live.spec.ts', 'await expect(page).toHaveScreenshot();');
-  write(
-    '.github/workflows/visual-update.yml',
-    'concurrency:\n  group: heavy:visual-update:x\n    container:\n      image: play@sha256:1\n',
-  );
+  write('scripts/visual/image.json', '{ "image": "play@sha256:1" }');
   for (const name of ['buy-info', 'buy', 'sell']) write(`src/__tests__/${name}.test.ts`, '');
   write('src/buy.ts', '');
   const definition = {
