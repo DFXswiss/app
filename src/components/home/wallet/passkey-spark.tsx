@@ -19,8 +19,15 @@ import { PASSKEY_ERROR_CLAIM_PENDING, PASSKEY_ERROR_CLAIM_TOO_LARGE } from './pa
 import { currencySymbol, fiatKey, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
 import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
+import { useSparkLink, useSparkLive } from './passkey-spark-live';
 import type { SparkLookups } from './passkey-spark-lookup';
-import { createWalletClient, type SparkSessionConfig } from './wallet-client';
+import {
+  SPARK_COMPARING,
+  sparkRefreshOffered,
+  type SparkIncoming,
+  type SparkRefreshOutcome,
+} from './passkey-spark-refresh';
+import { createWalletClient, requestSparkRefresh, type SparkSessionConfig } from './wallet-client';
 
 // Spark (Lightning) in the passkey wallet, only while GET /v1/wallet/config has the
 // spark family on. The device only signs: the session, the balance and every receive go through wallet-api
@@ -67,6 +74,8 @@ export function sparkNetworkFor(destination: { kind: WalletDestination['kind'] |
 // of scan to pay with the session of the open wallet (passkey-spark-lookup.tsx). `deviceLnurl`: the device's own requests
 // of a third-party Lightning address or LNURL-pay (passkey-spark-device-lnurl.tsx, owner decision D2). `confirmation`:
 // what confirms a send of this session (sparkConfirmationOf), so the send page names the passkey only where one is asked.
+// `comparing`: a comparison with the Spark network runs. `incoming`: transfers that arrived and wait to be credited
+// (passkey-spark-live.ts); both only where wallet-api names them.
 export type PasskeySpark =
   | { status: 'unavailable' }
   | {
@@ -75,6 +84,8 @@ export type PasskeySpark =
       lookups?: SparkLookups;
       deviceLnurl?: SparkLnurlDevice;
       confirmation: SparkConfirmation;
+      comparing?: boolean;
+      incoming?: SparkIncoming;
     };
 
 // What confirms a Lightning send of the open wallet, as sparkSession of wallet-client.ts builds its gate: an e-mail
@@ -129,6 +140,10 @@ type UnlockedPasskey = OpenPasskey & { keys: KeyRing };
 export type SparkDestinationCheck = (input: string) => Promise<WalletDestination>;
 export type SparkDestinationCheckRef = MutableRefObject<SparkDestinationCheck | undefined>;
 
+// The comparison with the Spark network a reload of the desk asks for; undefined while there is none to ask for.
+export type SparkCompare = () => Promise<SparkRefreshOutcome> | undefined;
+export type SparkCompareRef = MutableRefObject<SparkCompare | undefined>;
+
 interface WaitingCheck {
   input: string;
   resolve: (destination: WalletDestination) => void;
@@ -140,13 +155,17 @@ interface WaitingCheck {
 function SparkLink({
   open,
   sparkNetwork,
+  refreshOffered,
   onChange,
   checkRef,
+  compareRef,
 }: {
   open: UnlockedPasskey;
   sparkNetwork: unknown;
+  refreshOffered: boolean;
   onChange: (spark: PasskeySpark | undefined) => void;
   checkRef?: SparkDestinationCheckRef;
+  compareRef?: SparkCompareRef;
 }): null {
   const [session, setSession] = useState<SparkWalletSession>();
   // The device's own requests of scan to pay for a third-party server (owner decision D2), for the same config.
@@ -189,11 +208,22 @@ function SparkLink({
     };
   }, [token, accountId, keys, sparkNetwork]);
 
-  const wallet = useSparkWallet(session, {
+  const link = useSparkLink(session, refreshOffered);
+  const wallet = useSparkWallet(link?.session, {
     sessionToken: token,
     // The blockchain id of the wallet's Bitcoin routes, for the destination check.
     blockchain: bitcoinBlockchain(open.bitcoinNetwork),
+    // No read by the package's timer: useSparkLive reads on wallet-api's events, and by a timer only without them.
+    refreshMs: 0,
   });
+  const { comparing, incoming, compare } = useSparkLive(link, wallet, refreshOffered, () => requestSparkRefresh(token));
+  useEffect(() => {
+    if (!compareRef) return undefined;
+    compareRef.current = compare;
+    return () => {
+      compareRef.current = undefined;
+    };
+  }, [compareRef, compare]);
 
   // The send page's destination check through this wallet: the answer arrives as the wallet's `destination` state.
   const waiting = useRef<WaitingCheck | undefined>(undefined);
@@ -233,9 +263,21 @@ function SparkLink({
             lookups: { createLnurlLookup, getLnurlLookup, renewLnurlLookup },
             ...(deviceLnurl ? { deviceLnurl } : {}),
             confirmation,
+            ...(comparing ? { comparing } : {}),
+            ...(incoming ? { incoming } : {}),
           },
     );
-  }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);
+  }, [
+    wallet,
+    unavailable,
+    createLnurlLookup,
+    getLnurlLookup,
+    renewLnurlLookup,
+    deviceLnurl,
+    confirmation,
+    comparing,
+    incoming,
+  ]);
   useEffect(() => () => onChange(undefined), []);
 
   return null;
@@ -247,12 +289,15 @@ export function PasskeySparkScope({
   open,
   config,
   checkRef,
+  compareRef,
   children,
 }: {
   open: OpenPasskey;
   config?: SparkSessionConfig;
   // Receives the destination check of the Spark wallet while Lightning is on; undefined otherwise.
   checkRef?: SparkDestinationCheckRef;
+  // Receives the comparison with the Spark network while Lightning is on and wallet-api offers it; undefined otherwise.
+  compareRef?: SparkCompareRef;
   children: ReactNode;
 }): JSX.Element {
   const [spark, setSpark] = useState<PasskeySpark>();
@@ -263,8 +308,10 @@ export function PasskeySparkScope({
         <SparkLink
           open={open as UnlockedPasskey}
           sparkNetwork={config?.sparkNetwork}
+          refreshOffered={sparkRefreshOffered(config)}
           onChange={setSpark}
           checkRef={checkRef}
+          compareRef={compareRef}
         />
       ) : null}
       {children}
@@ -305,6 +352,27 @@ export function sparkClaimText(code: unknown): string | undefined {
   return sparkStateSignError({ wallet: { errorCode } }) === undefined ? undefined : PASSKEY_ERROR_CLAIM_PENDING;
 }
 
+export const SPARK_INCOMING = 'Incoming: {{amount}} sats, not part of the balance yet.';
+
+// The transfers that arrived and wait to be credited, as wallet-api counts them (`wallet.incoming`): shown as soon as
+// wallet-api knows of them, because crediting needs signatures of the device and can take longer. Their amount is no
+// part of the balance and cannot be spent yet. Nothing is rendered while there are none.
+export function PasskeySparkIncoming(): JSX.Element | null {
+  const { translate } = useSettingsContext();
+  const spark = usePasskeySpark();
+  const incoming = spark?.status === 'open' ? spark.incoming : undefined;
+  if (!incoming) return null;
+  return (
+    <p
+      role="status"
+      className="mt-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800"
+      data-testid="passkey-spark-incoming"
+    >
+      {translate('screens/home', SPARK_INCOMING, { amount: String(incoming.amountSats) })}
+    </p>
+  );
+}
+
 // The Lightning balance as wallet-api holds it, with how fresh it is there (`syncedAt`), or what the session says
 // instead. Its value in the wallet's display currency is the one wallet-api computed (`balance.fiat` of the package,
 // passed through): the row shows it while wallet-api names one for that currency and nothing otherwise; the app
@@ -322,6 +390,7 @@ export function PasskeySparkBalance({ currency }: { currency: WalletCurrency }):
   const claimText = spark.status === 'open' ? sparkClaimText(spark.wallet.balance.walletErrorCode) : undefined;
   let detail: string;
   if (status !== undefined) detail = t(status);
+  else if (spark.status === 'open' && spark.comparing) detail = t(SPARK_COMPARING);
   else if (balance.errorCode !== undefined) detail = t(SPARK_BALANCE_FAILED);
   else if (balance.syncedAt !== null) {
     detail = t(SPARK_UPDATED, { time: new Date(balance.syncedAt).toLocaleString(locale) });
@@ -353,6 +422,7 @@ export function PasskeySparkBalance({ currency }: { currency: WalletCurrency }):
           </div>
         ) : null}
       </div>
+      <PasskeySparkIncoming />
       {claimText !== undefined ? (
         <p role="alert" className="mt-2 text-sm leading-[1.43] text-dfxRedBlue-400" data-testid="passkey-spark-claim">
           {t(claimText)}

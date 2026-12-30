@@ -6,7 +6,12 @@
 import { TextDecoder, TextEncoder } from 'util';
 
 const mockSdkLoaded = jest.fn();
-const mockWalletState = { session: { status: 'idle', attempt: 0 }, balance: { sats: null, syncedAt: null } };
+const mockWalletState = {
+  session: { status: 'idle', attempt: 0 },
+  balance: { sats: null, syncedAt: null, loading: false },
+  payments: { items: [], loading: false },
+  refresh: () => Promise.resolve(),
+};
 
 jest.mock('@breeztech/breez-sdk-spark/web', () => {
   mockSdkLoaded();
@@ -27,6 +32,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, render, screen, waitFor } from '@testing-library/react';
+import type { JSX } from 'react';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 
 type SparkModule = typeof import('../components/home/wallet/passkey-spark');

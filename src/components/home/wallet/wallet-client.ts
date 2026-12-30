@@ -263,6 +263,14 @@ export function walletDataRoutes() {
   };
 }
 
+// Asks wallet-api to compare the Spark wallet of the session with the Spark network (POST wallet/spark/refresh, no body):
+// it answers 202 at once and compares outside the request; an older wallet-api answers 404. The pinned @dfx.swiss/core
+// has no WalletApi method for it, so it goes through the same DfxHttpClient on the same versioned URL, with the session
+// token and below `wallet/`, like walletDataRoutes.
+export function requestSparkRefresh(token: string): Promise<unknown> {
+  return walletHttp().request<unknown>({ url: 'wallet/spark/refresh', method: 'POST', token });
+}
+
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
 // the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
 // wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only, and until when a password

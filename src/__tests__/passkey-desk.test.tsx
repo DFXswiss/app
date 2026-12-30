@@ -151,15 +151,19 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 // passkey-spark-receive.test.tsx); here they only show where the desk puts them and what it hands them.
 const mockSparkScope = jest.fn();
 let mockSparkCheck: ((input: string) => Promise<unknown>) | undefined;
+let mockSparkCompare: (() => Promise<unknown> | undefined) | undefined;
 let mockOpenSendsAsked = false;
 jest.mock('../components/home/wallet/passkey-spark', () => ({
   PasskeySparkScope: (props: {
     open: unknown;
     config?: unknown;
     checkRef?: { current: unknown };
+    compareRef?: { current: unknown };
     children: React.ReactNode;
   }) => {
     mockSparkScope({ open: props.open, config: props.config });
+    // The comparison with the Spark network, while wallet-api offers it.
+    if (props.compareRef) props.compareRef.current = mockSparkCompare;
     // As the scope does while Lightning is on: it hands the destination check of its Spark wallet to the desk.
     if (props.checkRef) props.checkRef.current = mockSparkCheck;
     return <>{props.children}</>;
@@ -167,6 +171,7 @@ jest.mock('../components/home/wallet/passkey-spark', () => ({
   PasskeySparkBalance: (props: { currency: string }) => (
     <div data-testid="spark-balance" data-currency={props.currency} />
   ),
+  PasskeySparkIncoming: () => <div data-testid="spark-incoming" />,
   // The module's own decisions: the spark family with the network Spark or Lightning, and a destination's network.
   sparkOn: jest.requireActual('../components/home/wallet/passkey-spark').sparkOn,
   sparkNetworkFor: jest.requireActual('../components/home/wallet/passkey-spark').sparkNetworkFor,
@@ -340,6 +345,12 @@ import {
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
 import { askSettings } from '../components/home/wallet/passkey-settings-return';
+import {
+  SPARK_COMPARE_FAILED,
+  SPARK_COMPARE_LIMIT,
+  SPARK_COMPARE_TIMEOUT,
+  SPARK_COMPARING,
+} from '../components/home/wallet/passkey-spark-refresh';
 import {
   forgetTransactionConfirmationState,
   transactionConfirmationOn,
@@ -951,6 +962,104 @@ describe('PasskeyDesk', () => {
       statusCode: 503,
       code: 'WalletApiBusy',
       userMessage: 'The wallet is busy. Try again in a moment.',
+    });
+
+    // A reload of the visitor also has wallet-api compare the Spark wallet with the Spark network, where it offers that.
+    describe('with the comparison with the Spark network', () => {
+      let ends: ((outcome: unknown) => void)[];
+      const compare = jest.fn();
+
+      beforeEach(() => {
+        ends = [];
+        compare.mockImplementation(() => new Promise((resolve) => ends.push(resolve)));
+        mockSparkCompare = compare;
+      });
+      afterEach(() => {
+        mockSparkCompare = undefined;
+      });
+
+      const finish = (outcome: unknown) => act(async () => ends.forEach((end) => end(outcome)));
+
+      it('shows the reload as running until the comparison has ended, and leaves the wallet usable meanwhile', async () => {
+        open();
+        await renderHome();
+        await click('Reload wallet');
+        await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+        expect(compare).toHaveBeenCalledTimes(1);
+        expect(mockGetAccount).toHaveBeenCalledTimes(2);
+        expect(reloadButton()).toHaveAttribute('aria-busy', 'true');
+        expect(actionButton('Send')).toBeEnabled();
+
+        await finish({ kind: 'done' });
+        expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      });
+
+      it.each([
+        ['failed', { kind: 'failed', code: 'no-session' }, SPARK_COMPARE_FAILED],
+        ['took too long', { kind: 'failed', code: 'timeout' }, SPARK_COMPARE_TIMEOUT],
+        [
+          'was refused by the limit',
+          { kind: 'limit', seconds: 42 },
+          SPARK_COMPARE_LIMIT.replace('{{seconds}}', '42'),
+        ],
+      ])('says on the home that the comparison %s', async (_name, outcome, text) => {
+        open();
+        await renderHome();
+        await click('Reload wallet');
+        await finish(outcome);
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+      });
+
+      it('says nothing of a failed comparison after the visitor left the home', async () => {
+        open();
+        await renderHome();
+        await click('Reload wallet');
+        await browse('/wallet/receive');
+        await finish({ kind: 'failed', code: null });
+        expect(screen.queryByText(SPARK_COMPARE_FAILED)).not.toBeInTheDocument();
+      });
+
+      it('says nothing where wallet-api has no comparison after all', async () => {
+        open();
+        await renderHome();
+        await click('Reload wallet');
+        await finish({ kind: 'none' });
+        expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      });
+
+      it('names the running comparison in the settings, then how it ended', async () => {
+        open();
+        await renderHome();
+        await click('Settings');
+        await click('Reload data');
+        expect(await screen.findByText(SPARK_COMPARING)).toBeInTheDocument();
+        expect(screen.queryByText('Data reloaded.')).not.toBeInTheDocument();
+        await finish({ kind: 'done' });
+        expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+
+        ends = [];
+        await click('Reload data');
+        await finish({ kind: 'limit', seconds: 7 });
+        expect(screen.getByText(SPARK_COMPARE_LIMIT.replace('{{seconds}}', '7'))).toBeInTheDocument();
+        expect(screen.queryByText('Data reloaded.')).not.toBeInTheDocument();
+      });
+
+      it('leaves the note of another action of the settings alone', async () => {
+        open();
+        await renderHome();
+        await click('Settings');
+        await click('Reload data');
+        expect(await screen.findByText(SPARK_COMPARING)).toBeInTheDocument();
+        mockClient.credentials.mockResolvedValueOnce([{}]);
+        await click('Check passkey status');
+        expect(await screen.findByText('Passkeys on this account: 1.')).toBeInTheDocument();
+        await finish({ kind: 'failed', code: null });
+        expect(screen.getByText('Passkeys on this account: 1.')).toBeInTheDocument();
+        expect(screen.queryByText(SPARK_COMPARE_FAILED)).not.toBeInTheDocument();
+      });
     });
 
     it('shows a failed reload of the reload button as a toast', async () => {
@@ -11677,6 +11786,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         for (const name of ['History', 'Your assets', 'Cash balances'])
           expect(screen.queryByRole('region', { name })).toBeNull();
         expect(screen.queryByText(/^Total balance/)).toBeNull();
+        // The first payment that arrives shows here too, while it is not credited yet.
+        expect(screen.getByTestId('spark-incoming')).toBeInTheDocument();
         await click('Transfer to your wallet From another wallet or an exchange');
         expect(pathname()).toBe('/wallet/receive');
         await click('Back', page('Receive'));
