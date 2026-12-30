@@ -1364,8 +1364,8 @@ How the API signals availability today:
 
 - wallet-api, fields of an `xpub` wallet of `GET /v1/wallet/wallets`, which `/wallet/hardware` reads
   (`docs/hardware-wallets.md`): `receive` (with `receiveMissing` beside it) and `used` of each address row for the
-  receive address that follows the payments, and `device` (`{ bound }`) for the proof with the BitBox02 and the send. A
-  missing field means that this wallet-api does not offer the function: without `receive` the page shows the address of
+  receive address that follows the payments, and `device` (`{ bound }`) for the proof with the BitBox02 and, with `wpkh`
+  in `spendableScriptTypes`, the send. A missing field means that this wallet-api does not offer the function: without `receive` the page shows the address of
   index 0 as it did before, without `device` it offers no proof and no send, in both cases without an error and without a
   request to a route of that function.
 - wallet-api: `features` of `GET /v1/wallet/config`, read only with `isWalletFeatureEnabled`
