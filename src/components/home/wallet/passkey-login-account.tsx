@@ -2,7 +2,8 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyAccountChoiceSheet from './passkey-account-choice-sheet';
+import { accountQuestion, needsAccountQuestion, type AccountQuestion } from './passkey-account-question';
+import PasskeyAccountQuestionSheet from './passkey-account-question-sheet';
 import { useBusinessClient } from './passkey-business-history';
 import {
   DfxAddRefused,
@@ -14,17 +15,9 @@ import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
 import { passkeyMessage, PASSKEY_LOGIN_HEADING, PASSKEY_RETRY } from './passkey-host';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice } from './passkey-login-frame';
 import { linkAfterDfxLogin } from './passkey-login-link';
-import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import { getOpenPasskey, type OpenPasskey } from './passkey-session';
 
 type Step = 'signing-in' | 'asking' | 'declined' | 'failed';
-
-// What the page asks before it signs in over the DFX session of another account: with `account` the choice between
-// that account and one of the wallet's own, without it only Continue to the wallet's own. `notice`: why it asks again.
-interface Question {
-  account?: DfxOpenAccount;
-  notice?: string;
-}
 
 interface PasskeyLoginAccountProps {
   session: OpenPasskey;
@@ -54,18 +47,18 @@ export default function PasskeyLoginAccount({
   // The merged history's client (none while walletBusinessHistory is off), for the history grant at this DFX login.
   const businessClient = useBusinessClient().client;
   const [step, setStep] = useState<Step>('signing-in');
-  const [question, setQuestion] = useState<Question>({});
+  const [question, setQuestion] = useState<AccountQuestion>({ replaces: true });
   const [error, setError] = useState(PASSKEY_ERROR_FALLBACK);
   const mounted = useRef(true);
   const running = useRef(false);
   // The newest target, read again after the sign-in: it may change meanwhile.
   const loginReturnRef = useRef(loginReturn);
   loginReturnRef.current = loginReturn;
-  // The newest DFX session, for a question asked again after its answer could not be carried out.
+  // The newest DFX session: it may change while the page waits for DFX or for the customer.
   const dfxAccountRef = useRef(dfxAccount);
   dfxAccountRef.current = dfxAccount;
 
-  function ask(next: Question): void {
+  function ask(next: AccountQuestion): void {
     setQuestion(next);
     setStep('asking');
   }
@@ -75,57 +68,58 @@ export default function PasskeyLoginAccount({
     setStep('failed');
   }
 
+  function cancel(): void {
+    if (session.keys) dfxAccountRef.current.forgetRefusedAdd(session.keys);
+    setStep('declined');
+  }
+
   // Runs one request of the sign-in while the page waits; undefined once it failed, was refused or outlived the page.
-  async function request<T>(keys: KeyRing, task: () => Promise<T>): Promise<{ result: T } | undefined> {
+  async function request<T>(task: () => Promise<T>): Promise<{ result: T } | undefined> {
     running.current = true;
     setStep('signing-in');
-    let refused: string;
     try {
       return { result: await task() };
     } catch (caught) {
       if (!mounted.current) return undefined;
       // Another account signed in after the check: asked about like one that was there before.
       if (caught instanceof DfxReplaceNotConfirmed) {
-        ask({});
+        ask({ replaces: true });
         return undefined;
       }
       if (!(caught instanceof DfxAddRefused)) {
         fail(passkeyMessage(caught));
         return undefined;
       }
-      refused = caught.notice;
     } finally {
       running.current = false;
     }
-    // The chosen account did not take the wallet. Asked again as things stand now; without a session left to choose from
-    // the page says so, since a sign-in now would open the separate account nobody chose.
-    if (dfxAccountRef.current.replacesSession(keys)) await signIn(undefined, refused);
-    else fail(refused);
+    // The chosen account did not take the wallet: asked again as things stand now, with the reason. It never turns into
+    // the separate account by itself (passkey-account-question.ts).
+    await signIn();
     return undefined;
   }
 
-  // Without an answer it asks first where a session of another account would be replaced. `answer`: that account, or
-  // 'own' for the wallet's own.
-  async function signIn(answer?: DfxOpenAccount | 'own', notice?: string): Promise<void> {
+  // Without an answer it asks first where there is something to ask. `answer`: the account of the question, or 'own' for
+  // the wallet's own.
+  async function signIn(answer?: DfxOpenAccount | 'own'): Promise<void> {
     const keys = session.keys;
     if (running.current) return;
     if (!keys) {
       setStep('failed');
       return;
     }
-    const dfx = dfxAccountRef.current;
-    if (!answer && dfx.replacesSession(keys)) {
-      const account = dfx.accountToAddTo(keys);
-      if (!account) {
-        ask({ notice });
-        return;
-      }
-      const known = await request(keys, () => dfx.isAddressKnown(keys));
-      if (known && mounted.current) ask({ account: known.result ? undefined : account, notice });
-      return;
+    if (!answer && needsAccountQuestion(dfxAccountRef.current, keys)) {
+      const asked = await request(() => accountQuestion(() => dfxAccountRef.current, keys));
+      if (!asked || !mounted.current) return;
+      const { question: next, notice } = asked.result;
+      if (next) return ask(next);
+      if (notice) return fail(notice);
     }
-    const done = await request(keys, () =>
-      answer && answer !== 'own' ? dfx.addToAccount(keys, answer) : dfx.connect(keys, answer === 'own'),
+    const dfx = dfxAccountRef.current;
+    const done = await request(() =>
+      answer && answer !== 'own'
+        ? dfx.addToAccount(keys, answer)
+        : dfx.connect(keys, answer === 'own' && question.replaces),
     );
     // It failed or asks again, the screen went, or the passkey was locked or replaced meanwhile: this sign-in leads
     // nowhere.
@@ -148,22 +142,15 @@ export default function PasskeyLoginAccount({
   if (step === 'signing-in') return waiting;
 
   if (step === 'asking') {
-    const { account, notice } = question;
-    const onCancel = () => setStep('declined');
     return (
       <>
         {waiting}
-        {account ? (
-          <PasskeyAccountChoiceSheet
-            account={account.hint}
-            notice={notice}
-            onAdd={() => void signIn(account)}
-            onSeparate={() => void signIn('own')}
-            onCancel={onCancel}
-          />
-        ) : (
-          <PasskeyReplaceSessionSheet notice={notice} onContinue={() => void signIn('own')} onCancel={onCancel} />
-        )}
+        <PasskeyAccountQuestionSheet
+          question={question}
+          onAdd={() => void signIn(question.account)}
+          onOwn={() => void signIn('own')}
+          onCancel={cancel}
+        />
       </>
     );
   }

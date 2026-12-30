@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { useLoginAddress, type OpenAccount } from '../../../hooks/login-address.hook';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../../../util/login-address.util';
+import { forgetRefusedAdd, refusedAdd, rememberRefusedAdd } from './passkey-account-question';
 import { walletEnvForHost } from './passkey-host';
 
 // The DFX login address of the passkey wallet: BIP-84 receive chain 0, index 0 on the ring's network
@@ -51,7 +52,8 @@ const ADD_REFUSED: Record<AddToAccountRefusal, string> = {
 };
 
 // The wallet was not added to the account the customer chose, and nothing else happened in its place: no separate
-// account, no other session. The caller says so (`notice`, a key of screens/home) and asks again.
+// account, no other session. The caller asks again and says so (`notice`, a key of screens/home, also PasskeyDfxAccount's
+// refusedAdd).
 export class DfxAddRefused extends Error {
   constructor(readonly notice: string) {
     super(notice);
@@ -86,12 +88,19 @@ export interface PasskeyDfxAccount {
   // the DFX API allows it (login-address.hook.ts). Undefined where no such choice exists: no session of another account,
   // an invitation that is due (it opens the wallet's own account), or no permission. Then only `connect` is left.
   accountToAddTo: (keys: KeyRing) => DfxOpenAccount | undefined;
+  // Resolves once accountToAddTo can answer: after the SDK loaded the user of the open session, or failed to.
+  accountLoaded: () => Promise<void>;
   // Whether DFX knows the wallet's login address already: only an unknown one can be added. Asked with the login text
   // signed on this device; it signs nothing in. It rejects without a clear answer, and the caller then fails.
   isAddressKnown: (keys: KeyRing) => Promise<boolean>;
   // Signs in by adding the wallet's login address to that account. It rejects with DfxAddRefused when the session is no
   // longer the one shown or DFX refuses.
   addToAccount: (keys: KeyRing, account: DfxOpenAccount) => Promise<void>;
+  // Why the account the customer chose did not take this wallet (DfxAddRefused.notice), in this page load, until the
+  // wallet signed in or the customer cancelled (forgetRefusedAdd). While it is set, a separate account opens only after
+  // a click that names it (passkey-account-question.ts).
+  refusedAdd: (keys: KeyRing) => string | undefined;
+  forgetRefusedAdd: (keys: KeyRing) => void;
   // The history grant at the DFX login: called right after connect, it binds the grant to the DFX session that login
   // opened (none without a session). The grant it returns asks the DFX API for the read-only history grant of that DFX
   // account with that session's token (no second login), and only while it is still the open DFX session; its
@@ -177,10 +186,15 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
       replaces || renew,
     );
     if (due) invitationCarried.current = true;
+    forgetRefusedAdd(address);
   }
 
   function accountToAddTo(keys: KeyRing): DfxOpenAccount | undefined {
     return !invitationDue() && replacesSession(keys) ? loginAddress.openAccount() : undefined;
+  }
+
+  function accountLoaded(): Promise<void> {
+    return invitationDue() ? Promise.resolve() : loginAddress.accountLoaded();
   }
 
   function isAddressKnown(keys: KeyRing): Promise<boolean> {
@@ -205,9 +219,11 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
         false,
         account,
       );
+      forgetRefusedAdd(address);
     } catch (error) {
       if (!(error instanceof AddToAccountRefused)) throw error;
       if (error.byApi) loginAddress.refuse(account);
+      rememberRefusedAdd(address, ADD_REFUSED[error.reason]);
       throw new DfxAddRefused(ADD_REFUSED[error.reason]);
     }
   }
@@ -252,8 +268,11 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     connect,
     replacesSession,
     accountToAddTo,
+    accountLoaded,
     isAddressKnown,
     addToAccount,
+    refusedAdd: (keys) => refusedAdd(dfxLoginAddress(keys)),
+    forgetRefusedAdd: (keys) => forgetRefusedAdd(dfxLoginAddress(keys)),
     sessionHistoryGrant,
     disconnect,
     isOwnSession,

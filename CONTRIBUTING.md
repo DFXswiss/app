@@ -2876,8 +2876,9 @@ Every DFX sign-in of the wallet over the live DFX session of another account ask
 instead ("Which DFX account should this wallet use?", `passkey-account-choice-sheet.tsx`) when all of this holds:
 
 - `GET /v2/user` answers the literal `capabilities.canAddLoginAddress: true` for the open session
-  (`src/util/login-address.util.ts`). A missing or malformed field, a user that is not loaded or a session another tab
-  stored means the default question. The app checks no role.
+  (`src/util/login-address.util.ts`). While the SDK still loads that user, the wallet waits and shows its busy state
+  (`accountLoaded`); it sends no request of its own and sets no timer. A missing or malformed field, a failed load or a
+  session another tab stored, whose user this tab never loads, means the default question. The app checks no role.
 - The DFX API does not know the wallet's login address: `POST /v1/auth/addressStatus` with the login text signed on the
   device (`isAddressKnown`, `src/hooks/login-address.hook.ts`). It goes without the session, opens none and runs only when
   the first condition holds. When it fails, the sign-in fails with Try again; it never goes on into a separate account.
@@ -2888,6 +2889,11 @@ sign-in. "Add to this account" sends `POST /v1/auth` with the token and the `acc
 (`addToAccount` in `src/hooks/sign-in-challenge.hook.ts`), only while that session is still the open one, never repeated
 without it, and accepts only a session of that account. When it is refused, nothing else is sent: the wallet says why and
 asks again as things stand then. An account the DFX API refused is not offered again for that session.
+
+After a refused add, a wallet DFX still does not know opens a separate account only after a click that names it
+("Open a separate account" with the reason, `passkey-separate-account-sheet.tsx`), also when no session is left and at a
+later action or Try again. Only the memory of the page load holds this, until the wallet signed in or the customer
+cancelled. `passkey-account-question.ts` decides what the desk and `/login/passkey` ask.
 
 `src/__tests__/passkey-replace-session.test.tsx` and `src/__tests__/passkey-login-account.test.tsx` test each case,
 `e2e-stack/specs/wallet-entry-points.spec.ts` follows the position of the DFX API (`followAccountChoice`).

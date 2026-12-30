@@ -105,6 +105,9 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
       replacesSession: (keys: unknown, renew?: boolean) => mockReplacesSession(keys, renew) === true,
       // passkey-replace-session.test.tsx covers the choice of the account with the real hook
       accountToAddTo: () => undefined,
+      accountLoaded: () => Promise.resolve(),
+      refusedAdd: () => undefined,
+      forgetRefusedAdd: () => undefined,
       disconnect: mockDisconnect,
       isOwnSession: (keys: unknown) => mockIsOwnSession(keys),
       invitationPending: mockInvitationPending,

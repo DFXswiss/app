@@ -1,20 +1,24 @@
 const mockCall = jest.fn();
 let mockToken: string | undefined;
 let mockUser: Record<string, unknown> | undefined;
+let mockLoading = false;
 
 jest.mock('@dfx.swiss/react', () => ({
   useApi: () => ({ call: mockCall }),
   useAuthContext: () => ({ getAuthToken: () => mockToken }),
-  useUserContext: () => ({ user: mockUser }),
+  useSessionContext: () => ({ isLoggedIn: mockToken !== undefined }),
+  useUserContext: () => ({ user: mockUser, isUserLoading: mockLoading }),
 }));
 
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
+import { useEffect } from 'react';
 import { useLoginAddress } from '../hooks/login-address.hook';
 
 const SESSION_KEY = 'dfx.authenticationToken';
 const session = (account: number, mark = 'x') =>
   `x.${Buffer.from(JSON.stringify({ account })).toString('base64url')}.${mark}`;
 const SESSION = session(7);
+const CAN_ADD = { canAddLoginAddress: true };
 
 function signedIn(token = SESSION): void {
   mockToken = token;
@@ -30,6 +34,7 @@ describe('useLoginAddress', () => {
     localStorage.clear();
     mockCall.mockReset();
     signedIn();
+    mockLoading = false;
     mockUser = { accountId: 7, mail: 'jane@example.com', capabilities: { canAddLoginAddress: true } };
   });
 
@@ -77,6 +82,74 @@ describe('useLoginAddress', () => {
 
       signedIn(session(7, 'new'));
       expect(result.current.openAccount()).toMatchObject({ accountId: 7 });
+    });
+  });
+
+  describe('accountLoaded', () => {
+    // Whether it resolved within the turns of this act.
+    async function resolves(loaded: () => Promise<void>): Promise<boolean> {
+      let done = false;
+      void loaded().then(() => (done = true));
+      await act(async () => undefined);
+      return done;
+    }
+
+    it.each<[string, () => void]>([
+      ['the account is loaded', () => undefined],
+      ['the loaded account is only read again', () => (mockLoading = true)],
+      ['no session is open', () => ((mockToken = undefined), (mockUser = undefined))],
+      ['the load of the account failed before', () => (mockUser = undefined)],
+      [
+        'another tab stored another session',
+        () => ((mockLoading = true), (mockUser = undefined), localStorage.setItem(SESSION_KEY, session(8))),
+      ],
+      ['the session names no account', () => ((mockLoading = true), (mockUser = undefined), signedIn('session'))],
+    ])('waits for nothing when %s', async (_name, change) => {
+      change();
+      expect(await resolves(hook().accountLoaded)).toBe(true);
+    });
+
+    it.each<[string, () => void, boolean]>([
+      ['the user', () => (mockUser = { accountId: 7, mail: 'jane@example.com', capabilities: CAN_ADD }), true],
+      ['a user without the capability', () => (mockUser = { accountId: 7, mail: 'jane@example.com' }), false],
+      ['a failure', () => undefined, false],
+    ])('waits for the load of the open account until it ends with %s', async (_name, end, offered) => {
+      mockUser = undefined;
+      mockLoading = true;
+      const { result, rerender } = renderHook(() => useLoginAddress());
+      let done = false;
+      void result.current.accountLoaded().then(() => (done = true));
+      rerender();
+      await act(async () => undefined);
+      expect(done).toBe(false);
+
+      end();
+      mockLoading = false;
+      rerender();
+      await act(async () => undefined);
+      expect(done).toBe(true);
+      expect(result.current.openAccount() !== undefined).toBe(offered);
+      expect(mockCall).not.toHaveBeenCalled();
+    });
+
+    // The SDK reports the load only in the render after the login: asked in between, the hook waits too.
+    it('waits for a load the SDK has not reported yet', async () => {
+      mockUser = undefined;
+      let done = false;
+      const { rerender } = renderHook(() => {
+        const { accountLoaded } = useLoginAddress();
+        useEffect(() => {
+          void accountLoaded().then(() => (done = true));
+          mockLoading = true;
+        }, []);
+      });
+      await act(async () => undefined);
+      expect(done).toBe(false);
+
+      mockLoading = false;
+      rerender();
+      await act(async () => undefined);
+      expect(done).toBe(true);
     });
   });
 

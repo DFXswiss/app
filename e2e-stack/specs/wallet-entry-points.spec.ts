@@ -42,7 +42,7 @@
  * and the unit tests: an embedded app shows no entry point in either position.
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   completeMailLogin,
   expect,
@@ -245,21 +245,14 @@ async function expectSignedInToDfx(page: Page): Promise<DfxSession> {
 }
 
 /**
- * Opens /login/passkey over a DFX session of another account and cancels its question. The passkey here answers at once,
- * maybe before the page has loaded that account; it then asks without the choice of the account, so either question
- * counts. Asked again (Log in), the account is loaded.
+ * Opens /login/passkey over a DFX session of another account and returns its question. The passkey here answers at once,
+ * maybe before the page has loaded that account: the page waits for it before it asks.
  */
-async function openOverSession(page: Page, token: string): Promise<void> {
-  const user = page.waitForResponse((response) => new URL(response.url()).pathname === '/v2/user', { timeout: 60000 });
+async function openOverSession(page: Page, token: string, question: string): Promise<Locator> {
   await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/login/passkey?lang=en`, token);
-  const asked = page.getByRole('dialog', {
-    name: /^(Switch your DFX login\?|Which DFX account should this wallet use\?)$/,
-  });
+  const asked = page.getByRole('dialog', { name: question });
   await expect(asked).toBeVisible({ timeout: 60000 });
-  await user;
-  await asked.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(asked).toHaveCount(0);
-  expect(normPath(new URL(page.url()).pathname)).toBe('/login/passkey');
+  return asked;
 }
 
 /** Opens /login and clicks its passkey tile, which opens /login/passkey. */
@@ -817,11 +810,13 @@ test.describe('Passkey wallet entry points', () => {
     await ensurePasskeyPage();
 
     const { question, own } = await followAccountChoice(mailSession);
-    await openOverSession(page, mailSession);
+    const replace = await openOverSession(page, mailSession, question);
+    await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(replace).toHaveCount(0);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/login/passkey');
     expect((await dfxSession(page)).account, 'Cancel keeps the mail account').toBe(mailAccount.id);
 
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
-    const replace = page.getByRole('dialog', { name: question });
     await replace.getByRole('button', { name: own, exact: true }).click();
     const session = await expectSignedInToDfx(page);
     expect(session.account, 'another account than the mail account').not.toBe(mailAccount.id);
@@ -843,10 +838,8 @@ test.describe('Passkey wallet entry points', () => {
     await ensurePasskeyPage();
 
     const { offered, question, own } = await followAccountChoice(mailSession);
-    await openOverSession(page, mailSession);
-    await page.getByRole('button', { name: 'Log in', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: question });
-    await expect(dialog.getByRole('button', { name: own, exact: true })).toBeVisible({ timeout: 30000 });
+    const dialog = await openOverSession(page, mailSession, question);
+    await expect(dialog.getByRole('button', { name: own, exact: true })).toBeVisible();
     const add = dialog.getByRole('button', { name: 'Add to this account', exact: true });
     if (!offered) {
       await expect(add).toHaveCount(0);

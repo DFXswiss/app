@@ -19,6 +19,7 @@ const mockReplacesStored = jest.fn();
 const mockCall = jest.fn();
 // The signed-in DFX account as the DFX API describes it (GET /v2/user).
 let mockUser: Record<string, unknown> | undefined;
+let mockUserLoading = false;
 // The DFX session of this device as the SDK reports it.
 let mockLoggedIn = false;
 let mockActiveWallet: string | undefined;
@@ -34,7 +35,7 @@ jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin' },
   useWalletApi: (token?: string) => mockUseWalletApi(token),
   useApi: () => ({ call: mockCall }),
-  useUserContext: () => ({ user: mockUser }),
+  useUserContext: () => ({ user: mockUser, isUserLoading: mockUserLoading }),
   useAuthContext: () => ({
     session: mockSessionAddress ? { address: mockSessionAddress } : undefined,
     getAuthToken: () => mockGetAuthToken(),
@@ -126,12 +127,14 @@ import {
   ACCOUNT_CHOICE_SEPARATE_TEXT,
   ACCOUNT_CHOICE_TITLE,
 } from '../components/home/wallet/passkey-account-choice-sheet';
+import { forgetRefusedAdd } from '../components/home/wallet/passkey-account-question';
 import PasskeyDesk from '../components/home/wallet/passkey-desk';
 import {
   REPLACE_SESSION_CANCEL_TEXT,
   REPLACE_SESSION_TEXT,
   REPLACE_SESSION_TITLE,
 } from '../components/home/wallet/passkey-replace-session-sheet';
+import { SEPARATE_ACCOUNT_TEXT } from '../components/home/wallet/passkey-separate-account-sheet';
 import {
   getOpenPasskey,
   setOpenPasskey,
@@ -237,6 +240,8 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
     localStorage.removeItem(SESSION_KEY);
     mockCall.mockReset();
     mockUser = undefined;
+    mockUserLoading = false;
+    forgetRefusedAdd(LOGIN_ADDRESS);
     mockLoggedIn = false;
     mockActiveWallet = undefined;
     mockSessionAddress = undefined;
@@ -553,6 +558,27 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
     }
 
     const choice = () => screen.queryByRole('dialog', { name: ACCOUNT_CHOICE_TITLE });
+    const separateSheet = () => screen.queryByRole('dialog', { name: ACCOUNT_CHOICE_SEPARATE });
+
+    // The desk renders again with the DFX session as the SDK reports it now.
+    async function rerenderDesk(): Promise<void> {
+      await act(async () => {
+        updateOpenPasskey(getOpenPasskey() as OpenPasskey, { receiveIndex: 1 });
+      });
+    }
+
+    // Add to this account while the DFX session ends: DFX refuses, and no session is left.
+    async function refusedWithoutSession(): Promise<void> {
+      const login = held<void>();
+      await renderDesk('/wallet/buy');
+      mockLogin.mockReturnValueOnce(login.promise);
+      await click(ACCOUNT_CHOICE_ADD, choice() as HTMLElement);
+      mockLoggedIn = false;
+      mockGetAuthToken.mockReturnValue(undefined);
+      mockUser = undefined;
+      await rerenderDesk();
+      await act(async () => login.reject(new AddToAccountRefused('session-changed', false)));
+    }
 
     // Holds an answer back until the test gives it.
     function held<T>() {
@@ -729,39 +755,158 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
     it.each<[AddToAccountRefusal, string]>([
       ['session-changed', 'Your DFX login changed or ended'],
       ['account-merged', 'was merged with another one'],
-      ['address-linked', 'already belongs to another DFX account'],
       ['not-allowed', 'cannot be added to your DFX account'],
-    ])('opens no separate account when the DFX API refuses: %s', async (reason, notice) => {
+    ])('opens a separate account only by its name when the DFX API refuses: %s', async (reason, notice) => {
       await renderDesk('/wallet/buy');
       mockLogin.mockRejectedValueOnce(new AddToAccountRefused(reason, true));
       await click(ACCOUNT_CHOICE_ADD, choice() as HTMLElement);
 
-      // that account is not offered again; only the customer's own Continue opens another one
+      // that account is not offered again
       expect(choice()).toBeNull();
-      expect(within(question() as HTMLElement).getByRole('alert')).toHaveTextContent(notice);
+      expect(question()).toBeNull();
+      const dialog = separateSheet() as HTMLElement;
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(notice);
+      expect(dialog).toHaveTextContent(ACCOUNT_CHOICE_SEPARATE_TEXT);
+      expect(dialog).toHaveTextContent(REPLACE_SESSION_CANCEL_TEXT);
+      expect(dialog).toHaveFocus();
       expect(mockLogin).toHaveBeenCalledTimes(1);
 
-      await click('Cancel', question() as HTMLElement);
+      await click('Cancel', dialog);
       expect(mockLogin).toHaveBeenCalledTimes(1);
       expect(routerLocation.pathname).toBe('/wallet/receive');
     });
 
-    it('says so and signs nothing in when no session is left to choose from', async () => {
-      const login = held<void>();
+    it('asks as for every known wallet when DFX has linked it to another account', async () => {
       await renderDesk('/wallet/buy');
-      mockLogin.mockReturnValueOnce(login.promise);
+      mockLogin.mockRejectedValueOnce(new AddToAccountRefused('address-linked', true));
+      addressStatus(async () => ({ known: true }));
       await click(ACCOUNT_CHOICE_ADD, choice() as HTMLElement);
-      mockLoggedIn = false;
-      await act(async () => {
-        updateOpenPasskey(getOpenPasskey() as OpenPasskey, { receiveIndex: 1 });
-      });
-      await act(async () => login.reject(new AddToAccountRefused('session-changed', false)));
 
       expect(choice()).toBeNull();
-      expect(question()).toBeNull();
-      expect(screen.getByRole('status')).toHaveTextContent('Your DFX login changed or ended');
+      expect(within(question() as HTMLElement).getByRole('alert')).toHaveTextContent(
+        'already belongs to another DFX account',
+      );
       expect(mockLogin).toHaveBeenCalledTimes(1);
-      expect(routerLocation.pathname).toBe('/wallet/receive');
+      await click('Continue', question() as HTMLElement);
+      expect(mockLogin).toHaveBeenCalledTimes(2);
+      expect(mockLogin.mock.calls[1][8]).toBe(true);
+    });
+
+    describe('while the user of the open session still loads', () => {
+      const loaded = { accountId: 7, mail: 'jane@example.com' };
+
+      beforeEach(() => {
+        mockUser = undefined;
+        mockUserLoading = true;
+      });
+
+      async function endLoad(user?: Record<string, unknown>): Promise<void> {
+        mockUser = user;
+        mockUserLoading = false;
+        await rerenderDesk();
+      }
+
+      it('waits for it and then offers the choice', async () => {
+        await renderDesk('/wallet/buy');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(mockCall).not.toHaveBeenCalled();
+        expect(mockLogin).not.toHaveBeenCalled();
+
+        await endLoad({ ...loaded, capabilities: { canAddLoginAddress: true } });
+        expect(choice()).toHaveTextContent('j***@example.com');
+        expect(question()).toBeNull();
+      });
+
+      it.each<[string, Record<string, unknown> | undefined]>([
+        ['ends without the capability', loaded],
+        ['fails', undefined],
+      ])('asks as before, without a request, when the load %s', async (_name, user) => {
+        await renderDesk('/wallet/buy');
+        expect(question()).toBeNull();
+
+        await endLoad(user);
+        expect(choice()).toBeNull();
+        expect(question()).not.toBeNull();
+        expect(mockCall).not.toHaveBeenCalled();
+      });
+
+      it('asks nothing for a page left meanwhile', async () => {
+        await renderDesk('/wallet/buy');
+        await act(async () => {
+          routerNavigate('/wallet');
+        });
+        await endLoad({ ...loaded, capabilities: { canAddLoginAddress: true } });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(mockLogin).not.toHaveBeenCalled();
+      });
+
+      it('signs in without a question when the session ended meanwhile', async () => {
+        await renderDesk('/wallet/buy');
+        mockLoggedIn = false;
+        await endLoad();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+        expect(mockLogin.mock.calls[0][6]).toBe(false);
+      });
+    });
+
+    describe('after a refused add no session is left', () => {
+      it('says why and opens a separate account only after a click that names it', async () => {
+        await refusedWithoutSession();
+        const dialog = separateSheet() as HTMLElement;
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('Your DFX login changed or ended');
+        expect(dialog).toHaveTextContent(SEPARATE_ACCOUNT_TEXT);
+        expect(dialog).not.toHaveTextContent(REPLACE_SESSION_CANCEL_TEXT);
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+
+        await click(ACCOUNT_CHOICE_SEPARATE, dialog);
+        expect(mockLogin).toHaveBeenCalledTimes(2);
+        expect(mockLogin.mock.calls[1]).toHaveLength(9);
+        expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
+      });
+
+      it('asks again at the next action after the page was left without an answer', async () => {
+        await refusedWithoutSession();
+        await act(async () => {
+          routerNavigate('/wallet/receive');
+        });
+        expect(separateSheet()).toBeNull();
+
+        await click('Bank purchase');
+        expect(separateSheet()).toHaveTextContent('Your DFX login changed or ended');
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+      });
+
+      it('signs in as before at the next action once the customer cancelled', async () => {
+        await refusedWithoutSession();
+        await click('Cancel', separateSheet() as HTMLElement);
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+        expect(routerLocation.pathname).toBe('/wallet/receive');
+
+        await click('Bank purchase');
+        expect(separateSheet()).toBeNull();
+        expect(mockLogin).toHaveBeenCalledTimes(2);
+      });
+
+      it('asks again when the sign-in to the separate account failed', async () => {
+        await refusedWithoutSession();
+        mockLogin.mockRejectedValueOnce(Object.assign(new Error('down'), { statusCode: 503 }));
+        await click(ACCOUNT_CHOICE_SEPARATE, separateSheet() as HTMLElement);
+        await click('Try again');
+        expect(separateSheet()).not.toBeNull();
+        expect(mockLogin).toHaveBeenCalledTimes(2);
+      });
+
+      it('only says why when DFX knows the wallet by now', async () => {
+        const statuses = [false, true];
+        addressStatus(async () => ({ known: statuses.shift() }));
+        await refusedWithoutSession();
+
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.getByRole('status')).toHaveTextContent('Your DFX login changed or ended');
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+        expect(routerLocation.pathname).toBe('/wallet/receive');
+      });
     });
 
     it('asks nothing again on a page left while DFX refused', async () => {

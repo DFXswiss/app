@@ -75,7 +75,8 @@ for (const [name, size, refusedName] of [
         const message = `${DFX_LOGIN_TEXT}${url.searchParams.get('address')}`;
         return fulfillJson(route, { message, blockchains: ['BitcoinRegtest'] });
       }
-      if (url.pathname === '/v1/auth/addressStatus') return fulfillJson(route, { known: false }, 201);
+      // The refused sign-in below means that DFX has linked the wallet to another account meanwhile.
+      if (url.pathname === '/v1/auth/addressStatus') return fulfillJson(route, { known: signIns.length > 0 }, 201);
       signIns.push(route.request().postDataJSON());
       return fulfillJson(route, { statusCode: 409, code: 'ADDRESS_LINKED_TO_OTHER_ACCOUNT', message: 'Linked' }, 409);
     });
@@ -118,14 +119,8 @@ test('/login/passkey asks as well; Add to this account signs in to the open acco
   const other = sessionOf(9);
   await storeSession(page, other);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const user = page.waitForResponse((response) => new URL(response.url()).pathname === '/v2/user');
+  // This passkey answers at once, maybe before the open account is loaded: the page waits for it before it asks.
   await openPasskeyLoginDirectly(page, 'unlocked', false, 9);
-
-  // This passkey answers at once, maybe before the open account is loaded; the page then asks without the choice. Asked
-  // again with the account loaded, it offers it.
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
-  await user;
-  await page.getByRole('button', { name: 'Log in', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: CHOICE });
   await expect(dialog.getByRole('button', { name: SEPARATE, exact: true })).toBeVisible();
   await expect(dialog.getByTestId('passkey-account-hint')).toHaveText('u***@example.com');
@@ -145,4 +140,34 @@ test('/login/passkey asks as well; Add to this account signs in to the open acco
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/buy');
   expect(await stored(page)).not.toBe(other);
   expect(await passkeyPromptsOfTab(page)).toBe(1);
+});
+
+test('/login/passkey opens a separate account after a refusal only by its name', async ({ page }) => {
+  const other = sessionOf(9);
+  await storeSession(page, other);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openPasskeyLoginDirectly(page, 'unlocked', false, 9);
+  const signIns: unknown[] = [];
+  await page.route(/\/v1\/auth(\?|$)/, (route) => {
+    signIns.push(route.request().postDataJSON());
+    return fulfillJson(route, { statusCode: 403, message: 'Forbidden' }, 403);
+  });
+  await page
+    .getByRole('dialog', { name: CHOICE })
+    .getByRole('button', { name: ADD, exact: true })
+    .click();
+
+  // DFX still does not know the wallet: no sign-in follows by itself, and the page names what is left.
+  const dialog = page.getByRole('dialog', { name: SEPARATE });
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'This wallet cannot be added to your DFX account. Nothing was changed.',
+  );
+  await expect(dialog.getByRole('button', { name: SEPARATE, exact: true })).not.toBeFocused();
+  await page
+    .getByTestId('passkey-dfx-spinner')
+    .locator('img')
+    .evaluate((node) => (node as HTMLImageElement).decode());
+  await expect(page).toHaveScreenshot('login-passkey-separate-account.png', { fullPage: true });
+  expect(signIns).toEqual([expect.objectContaining({ accountId: 9 })]);
+  expect(await stored(page)).toBe(other);
 });

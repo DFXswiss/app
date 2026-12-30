@@ -72,6 +72,7 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
     connect: mockConnect,
     // no DFX session of another account is live, so no sign-in asks first
     replacesSession: () => false,
+    refusedAdd: () => undefined,
     disconnect: mockDisconnect,
     isOwnSession: () => mockOwnSession,
     invitationPending: false,

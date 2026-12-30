@@ -19,8 +19,9 @@ jest.mock('@dfx.swiss/react', () => ({
     getAuthToken: () => mockAuthToken,
   }),
   useSessionContext: () => ({ isLoggedIn: mockLoggedIn, logout: mockLogout }),
-  useUserContext: () => ({ user: mockUser }),
+  useUserContext: () => ({ user: mockUser, isUserLoading: mockUserLoading }),
 }));
+let mockUserLoading = false;
 // The signed-in DFX account as the DFX API describes it (GET /v2/user).
 let mockUser: Record<string, unknown> | undefined;
 
@@ -60,6 +61,7 @@ const mockReplacesStored = jest.fn();
 import { LoginMessageMismatchError } from '@dfx.swiss/wallet';
 import { renderHook } from '@testing-library/react';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../util/login-address.util';
+import { forgetRefusedAdd } from '../components/home/wallet/passkey-account-question';
 import {
   DFX_LOGIN_INDEX,
   DFX_LOGIN_MISMATCH,
@@ -114,6 +116,8 @@ describe('usePasskeyDfxAccount', () => {
     mockSessionAddress = undefined;
     mockAuthToken = DFX_TOKEN;
     mockUser = undefined;
+    mockUserLoading = false;
+    forgetRefusedAdd(LOGIN_ADDRESS);
     localStorage.clear();
     mockReplacesStored.mockReset();
     mockReplacesStored.mockReturnValue(false);
@@ -445,6 +449,47 @@ describe('usePasskeyDfxAccount', () => {
       expect(mockLogin).toHaveBeenCalledTimes(1);
       // a session the API refused is not offered again; one that only changed here may be
       expect(result.current.accountToAddTo(keys) === undefined).toBe(byApi);
+
+      // remembered for this page load, also by another page of the wallet, until the customer cancels or it signs in
+      const { result: page } = renderHook(() => usePasskeyDfxAccount());
+      expect(page.current.refusedAdd(keys)).toMatch(text);
+      page.current.forgetRefusedAdd(keys);
+      expect(result.current.refusedAdd(keys)).toBeUndefined();
+    });
+
+    it.each(['connect', 'addToAccount'] as const)('forgets a refusal once %s signed in', async (signIn) => {
+      mailSession();
+      mockLogin.mockRejectedValueOnce(new AddToAccountRefused('session-changed', false));
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+      await expect(result.current.addToAccount(keys, account)).rejects.toBeInstanceOf(DfxAddRefused);
+
+      // a failure in between keeps it
+      mockLogin.mockRejectedValueOnce(new Error('down'));
+      await expect(result.current.connect(keys, true)).rejects.toThrow('down');
+      expect(result.current.refusedAdd(keys)).toBeDefined();
+
+      await (signIn === 'connect' ? result.current.connect(keys, true) : result.current.addToAccount(keys, account));
+      expect(result.current.refusedAdd(keys)).toBeUndefined();
+    });
+
+    it('waits for the user of the open session, but not while an invitation is due', async () => {
+      mailSession();
+      mockUser = undefined;
+      mockUserLoading = true;
+      const invited = renderHook(() => usePasskeyDfxAccount(true));
+      await invited.result.current.accountLoaded();
+
+      const { result, rerender } = renderHook(() => usePasskeyDfxAccount());
+      const loaded = jest.fn();
+      const waiting = result.current.accountLoaded().then(loaded);
+      await Promise.resolve();
+      expect(loaded).not.toHaveBeenCalled();
+      mockUserLoading = false;
+      rerender();
+      await waiting;
+      expect(loaded).toHaveBeenCalledTimes(1);
     });
 
     it('passes a failure that says nothing about the account through', async () => {

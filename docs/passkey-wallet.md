@@ -2118,7 +2118,8 @@ zuerst (**Switch your DFX login?**; **Cancel** führt zur Wallet). Kennt DFX die
 dem angemeldeten Konto eine weitere Anmeldeadresse, wählt der Kunde dort stattdessen das Konto (**Which DFX account
 should this wallet use?** mit **Add to this account** und **Open a separate account**, Bild `passkey-account-choice`);
 das gilt für jede DFX-Anmeldung der Wallet ausser bei einem Einladungslink und der Erneuerung nach einer
-Kontozusammenführung. Die Seiten speichern nichts auf dem Gerät; welches
+Kontozusammenführung. Nimmt das gewählte Konto die Wallet nicht auf, nennt sie den Grund, und ein eigenes Konto eröffnet
+erst ein Klick auf **Open a separate account** (Bild `login-passkey-separate-account`). Die Seiten speichern nichts auf dem Gerät; welches
 Ticket der Chat zeigt, hält nur der Speicher der Seite. Lädt der Code der Support-Seiten nicht (etwa bei einer
 unterbrochenen Verbindung), steht in der Seite der Wallet, deren Titel und **Back** bleiben, **The support could not be
 loaded.** mit **Try again**, das den Code erneut lädt. Für diesen Zustand gibt es kein Bild (eine erklärte Abweichung),

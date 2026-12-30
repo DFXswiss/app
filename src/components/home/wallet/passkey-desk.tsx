@@ -57,7 +57,8 @@ import {
   type WalletChart,
   type WalletPeriod,
 } from './passkey-chart';
-import PasskeyAccountChoiceSheet from './passkey-account-choice-sheet';
+import { accountQuestion, needsAccountQuestion, type AccountQuestion } from './passkey-account-question';
+import PasskeyAccountQuestionSheet from './passkey-account-question-sheet';
 import { DfxAddRefused, DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { walletEmpty } from './passkey-empty-wallet';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
@@ -107,7 +108,6 @@ import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
 import { markWalletClosed } from './passkey-lock';
 import { forgetWalletDisplay, keepWalletDisplay } from './passkey-reload';
-import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   clearDeskSendProgress,
@@ -380,13 +380,9 @@ type WalletConfig = Awaited<ReturnType<WalletApiHook['getConfig']>>;
 type DiagnosticPayload = Parameters<WalletClient['diagnostics']>[1];
 type NoteKind = 'message' | 'refresh' | 'status' | 'diagnostics' | 'receive' | 'dfx';
 
-// The question about the DFX account of the wallet's sign-in: with the masked name of the signed-in account it is the
-// choice between that account and one of the wallet's own, without it only Continue to the wallet's own.
-interface AccountQuestion {
-  account?: string;
-  notice?: string;
-}
-type AccountAnswer = 'add' | 'own';
+// The answer to the question about the DFX account of the wallet's sign-in: the account shown, one of the wallet's own,
+// or the customer's own Cancel.
+type AccountAnswer = 'add' | 'own' | 'cancel';
 
 interface ShownAsset {
   name: string;
@@ -768,7 +764,6 @@ export default function PasskeyDesk({
   const invitationAttempt = useRef<string | undefined>(undefined);
   // The question before the wallet's DFX sign-in replaces the live DFX session of another account (connectDfx,
   // renewDfx): shown while it waits for its answer, which is asked again for every action (nothing remembers a yes).
-  // With `account` it is the choice for a wallet DFX does not know: that account, or one of its own.
   const [accountAsked, setAccountAsked] = useState<AccountQuestion>();
   const accountAnswer = useRef<((answer?: AccountAnswer) => void) | undefined>(undefined);
   const accountFor = useRef<OpenPasskey | undefined>(undefined);
@@ -838,8 +833,8 @@ export default function PasskeyDesk({
     setNote(undefined);
   }
 
-  // Asks before the wallet's DFX sign-in replaces the live DFX session of another account; resolves with the answer,
-  // none for Cancel.
+  // Asks before the wallet's DFX sign-in replaces the live DFX session of another account or opens a separate one after
+  // a refused add; resolves with the answer, none when the question was left without one.
   function askAccount(session: OpenPasskey, question: AccountQuestion): Promise<AccountAnswer | undefined> {
     return new Promise((resolve) => {
       accountAnswer.current = resolve;
@@ -848,8 +843,8 @@ export default function PasskeyDesk({
     });
   }
 
-  // The answer to that question. Leaving the page and another passkey answer like Cancel: the action they left signs
-  // nothing in and opens nothing. An unmounted desk takes its question with it: nothing can answer it any more, so its
+  // The answer to that question. Leaving the page and another passkey leave it without one: the action they left signs
+  // nothing in and opens nothing, as after Cancel. An unmounted desk takes its question with it: nothing can answer it any more, so its
   // action never signs in.
   function answerAccount(answer?: AccountAnswer): void {
     const resolve = accountAnswer.current;
@@ -864,38 +859,35 @@ export default function PasskeyDesk({
   // sign-in replaces the session and carries only this page load's own link). Cancel resolves false: no logout, no
   // sign-in, no invitation or partner value consumed, and the other account stays signed in as before.
   // A wallet DFX does not know yet may join that account instead, where DFX allows it: the question is then the choice
-  // between the two. A choice that could not be carried out is asked again as things stand now, with the reason
-  // (`notice`); it never turns into the other one. `isCurrent`: the page and the passkey that asked are still there.
-  async function connectDfx(
-    session: OpenPasskey & { keys: KeyRing },
-    isCurrent: () => boolean,
-    notice?: string,
-  ): Promise<boolean> {
-    const dfx = dfxAccountRef.current;
-    const replaces = dfx.replacesSession(session.keys);
-    if (notice && !replaces) {
-      // Nothing is left to choose from, and a sign-in now would open the separate account nobody chose.
-      displayToast(translate('screens/home', notice));
-      return false;
-    }
-    if (replaces) {
-      const account = dfx.accountToAddTo(session.keys);
-      const offered = account && !(await dfx.isAddressKnown(session.keys)) ? account : undefined;
-      if (account && !isCurrent()) return false;
-      const answer = await askAccount(session, { account: offered?.hint, notice });
-      if (!answer) return false;
-      if (offered && answer === 'add') {
-        try {
-          await dfx.addToAccount(session.keys, offered);
-          return true;
-        } catch (caught) {
-          if (!(caught instanceof DfxAddRefused)) throw caught;
-          return isCurrent() && connectDfx(session, isCurrent, caught.notice);
+  // between the two. A choice that could not be carried out is asked again as things stand now, with the reason; it
+  // never turns into the other one, also not at a later action (passkey-account-question.ts). `isCurrent`: the page and
+  // the passkey that asked are still there.
+  async function connectDfx(session: OpenPasskey & { keys: KeyRing }, isCurrent: () => boolean): Promise<boolean> {
+    let replaces = false;
+    if (needsAccountQuestion(dfxAccountRef.current, session.keys)) {
+      const { question, notice } = await accountQuestion(() => dfxAccountRef.current, session.keys);
+      if (!isCurrent()) return false;
+      if (question) {
+        const answer = await askAccount(session, question);
+        if (answer === 'cancel') dfxAccountRef.current.forgetRefusedAdd(session.keys);
+        if (!answer || answer === 'cancel') return false;
+        if (question.account && answer === 'add') {
+          try {
+            await dfxAccountRef.current.addToAccount(session.keys, question.account);
+            return true;
+          } catch (caught) {
+            if (!(caught instanceof DfxAddRefused)) throw caught;
+            return isCurrent() && connectDfx(session, isCurrent);
+          }
         }
+        replaces = question.replaces;
+      } else if (notice) {
+        displayToast(translate('screens/home', notice));
+        return false;
       }
     }
     try {
-      await dfx.connect(session.keys, replaces);
+      await dfxAccountRef.current.connect(session.keys, replaces);
     } catch (caught) {
       // connect found another account's session it was not allowed to replace (one signed in after the check above):
       // it signed nothing in, so nothing opens, as after Cancel, and nothing is shown.
@@ -911,7 +903,7 @@ export default function PasskeyDesk({
   // in.
   async function renewDfx(session: OpenPasskey & { keys: KeyRing }): Promise<void> {
     const replaces = dfxAccount.replacesSession(session.keys, true);
-    if (replaces && !(await askAccount(session, {}))) throw new DfxReplaceNotConfirmed();
+    if (replaces && (await askAccount(session, { replaces })) !== 'own') throw new DfxReplaceNotConfirmed();
     await dfxAccount.connect(session.keys, replaces, true);
   }
 
@@ -2259,23 +2251,14 @@ export default function PasskeyDesk({
     </div>
   );
   // On every view of the open wallet (home, a page, the offline view): the action that asked waits for the answer.
-  const accountView =
-    accountAsked &&
-    (accountAsked.account !== undefined ? (
-      <PasskeyAccountChoiceSheet
-        account={accountAsked.account}
-        notice={accountAsked.notice}
-        onAdd={() => answerAccount('add')}
-        onSeparate={() => answerAccount('own')}
-        onCancel={() => answerAccount()}
-      />
-    ) : (
-      <PasskeyReplaceSessionSheet
-        notice={accountAsked.notice}
-        onContinue={() => answerAccount('own')}
-        onCancel={() => answerAccount()}
-      />
-    ));
+  const accountView = accountAsked && (
+    <PasskeyAccountQuestionSheet
+      question={accountAsked}
+      onAdd={() => answerAccount('add')}
+      onOwn={() => answerAccount('own')}
+      onCancel={() => answerAccount('cancel')}
+    />
+  );
 
   function pageAlert(): JSX.Element | null {
     if (!note || noteKind === 'dfx') return null;
