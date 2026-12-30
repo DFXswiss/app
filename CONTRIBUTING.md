@@ -1789,7 +1789,7 @@ person started by hand.
   a job of a canceller or any job with `if: false` carries a required check name;
 - the long workflow can start automatically; a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
-  ownership gate `--project=coverage-gate --no-deps` alone); a light job uses any action but exactly
+  ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a light job uses any action but exactly
   `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
   `$GITHUB_PATH`, or start a container); another workflow outside the control list has `schedule` or

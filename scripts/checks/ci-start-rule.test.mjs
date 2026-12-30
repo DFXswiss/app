@@ -17,7 +17,7 @@
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
 //      deploy workflows keep their serialization, and a running release gate is never cancelled.
 // Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t) to (w) and (z) below fail the light
-// checks when a change breaks the rule: (a) no heavy check in any workflow, whatever starts it, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
+// checks when a change breaks the rule: (a) no heavy check in any workflow, whatever starts it, (b) light jobs without services, containers, Docker, a browser or a build of the app or the widget, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
 // request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
 // and dispatch inputs of a light workflow, (g) the pinned concurrency of deploy and serialized control workflows, (h)
@@ -46,7 +46,7 @@ import { parse } from 'yaml';
 const root = new URL('../../', import.meta.url);
 const workflowsDir = new URL('.github/workflows/', root);
 
-// Light: format, lint, type check, build and unit tests without service container, database, browser or Docker,
+// Light: format, lint, type check and unit tests without a build, service container, database, browser or Docker,
 // normally under about 5 minutes. They start on a dispatch of the Hub after Review 1 (or of a person) and on a push of
 // develop or main (Default CI budget: a push of staging is checked by its deploy workflow, and a release pull request
 // shows the checks of the push run of its head).
@@ -3427,8 +3427,8 @@ export const MUTATIONS = [
   [
     'F01 lint without the stale step',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
-    '      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run',
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      - name: Use Node.js`,
+    '      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      - name: Use Node.js',
     ['c'],
   ],
   [
@@ -3455,8 +3455,8 @@ export const MUTATIONS = [
   [
     'F05 the stale step after the checkout',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
-    `      - name: Checkout\n        uses: actions/checkout@v7\n\n${STALE_YAML}      # The mode of this run`,
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      - name: Use Node.js`,
+    `      - name: Checkout\n        uses: actions/checkout@v7\n\n${STALE_YAML}      - name: Use Node.js`,
     ['c'],
   ],
   [
