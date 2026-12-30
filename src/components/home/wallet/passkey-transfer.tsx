@@ -2211,6 +2211,8 @@ export function PasskeySendPanel({
   // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
   // cannot succeed, so the page offers no Try again; its sentence says what to do.
   const [prepareFinal, setPrepareFinal] = useState(false);
+  // The payment prepared again ended as well (sendEnded): the notice says only that, in one sentence of its own.
+  const [endedAgain, setEndedAgain] = useState(false);
   // What can resolve a refused prepare (refusalRemedy): the review keeps the fee choice for 'fee' and 'rate', and Change
   // amount for 'fee' and 'amount', so the screen is never a dead end.
   const [prepareRemedy, setPrepareRemedy] = useState<RefusalRemedy>();
@@ -2543,6 +2545,7 @@ export function PasskeySendPanel({
     setSubmitFailure(undefined);
     setFeeFallback(undefined);
     setEndedPayment(ended);
+    setEndedAgain(false);
     if (ended !== undefined) setStage('review');
     // A custom rate that is no multiple of 0.1 from 0.1 to CUSTOM_FEE_RATE_MAX (customFeeRate) is refused here, in
     // wallet-api's words; no prepare request is sent. Nothing else can be confirmed until another rate is applied.
@@ -2623,6 +2626,7 @@ export function PasskeySendPanel({
         setStage('send-failed');
       } else if (confirmedEnded) {
         setReview(undefined);
+        setEndedAgain(true);
         setPrepareFinal(false);
         setPrepareRemedy(undefined);
         setStage('review-error');
@@ -3174,7 +3178,9 @@ export function PasskeySendPanel({
           </button>
         }
       >
-        {stage === 'review-error' ? (
+        {stage === 'review-error' && endedAgain ? (
+          <DangerNotice testId="passkey-send-review-error" title={t(sendError as string)} />
+        ) : stage === 'review-error' ? (
           <DangerNotice
             testId="passkey-send-review-error"
             title={t(PREPARE_FAILED)}

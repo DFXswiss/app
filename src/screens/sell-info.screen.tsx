@@ -47,6 +47,7 @@ import {
 import { WalletType, useWalletContext } from 'src/contexts/wallet.context';
 import {
   SALE_QUOTE_CHANGED,
+  type SaleAsked,
   salePrepareEnded,
   saleQuoteHolds,
   SELL_FAILED_MANUAL,
@@ -176,6 +177,9 @@ export default function SellInfoScreen(): JSX.Element {
 
   useEffect(() => fetchData(), [asset, currency, bankAccount, amountIn, amountOut]);
 
+  // The side the link names: the quote is asked by it, also at the confirmation (saleQuoteHolds).
+  const asked: SaleAsked = amountIn ? { amount: +amountIn } : { targetAmount: Number(amountOut) };
+
   function fetchData() {
     if (!(asset && currency && bankAccount && (amountIn || amountOut))) {
       const inputIsComplete = (amountIn || amountOut) && assetIn && assetOut && bankAccountParam;
@@ -186,17 +190,13 @@ export default function SellInfoScreen(): JSX.Element {
     setErrorMessage(undefined);
 
     const request: SellPaymentInfo = {
+      ...asked,
       asset,
       currency,
       iban: bankAccount?.iban,
       externalTransactionId,
       exactPrice: true,
     };
-    if (amountIn) {
-      request.amount = +amountIn;
-    } else {
-      request.targetAmount = Number(amountOut);
-    }
 
     setIsLoading(true);
     receiveFor(request)
@@ -265,13 +265,14 @@ export default function SellInfoScreen(): JSX.Element {
     try {
       let order = paymentInfo;
       if (activeWallet === WalletType.PASSKEY && canSendTransaction()) {
-        const { amount, asset, currency } = paymentInfo;
+        const { asset, currency } = paymentInfo;
         const iban = bankAccount?.iban;
-        const newest = await receiveFor({ amount, asset, currency, iban, externalTransactionId, exactPrice: true });
+        const newest = await receiveFor({ ...asked, asset, currency, iban, externalTransactionId, exactPrice: true });
         if (!saleQuoteHolds(newest, paymentInfo)) {
-          // The confirmed quote no longer holds and nothing was sent: the page loads its order again and shows it.
+          // The confirmed quote no longer holds and nothing was sent: the page shows exactly the new one. Loading the
+          // order once more could answer yet another price than the one that was compared.
           setPaymentError(translate('screens/sell', SALE_QUOTE_CHANGED));
-          fetchData();
+          setPaymentInfo(validateSell(newest));
           return;
         }
         // The page and its polling follow the order that is paid.

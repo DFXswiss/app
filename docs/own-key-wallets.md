@@ -450,8 +450,8 @@ What the checks of the client do not find, and what does:
   `spendable` of the view (API-1) as its upper bound, "send all" asks wallet-api to send all it can, and a wallet that
   holds coins while `spendable` is 0 reads "Your coins cannot be sent yet: they are unconfirmed or held by a payment
   that is not final."
-- **MS-12 Confirm.** "Check the payment" shows the recipient, the amount, the fee and its rate, the change, the time
-  until which the payment can be signed, and "0 of 2 signatures". The confirmation of the payment runs before the
+- **MS-12 Confirm.** "Check the payment" shows the recipient, the amount, the fee and its rate, the change
+  and "0 of 2 signatures", and no time until which the payment can be signed (MS-16). The confirmation of the payment runs before the
   first key signs: with the passkey for an account with a passkey, also one with a password wallet, and with the
   password for an e-mail account.
 - **MS-13 Sign.** In B the wallet key signs first, without a prompt of its own; then one BitBox02 signs. "Sign with two
@@ -547,7 +547,7 @@ violations that 6.6 names, which stay open defects of wallet-api. A new field an
 that does not know them. These items change what an existing route does: API-1 (the account view of an account without a
 key set), API-3 (a key set without a proof no longer prepares, and the refusal of KEY-6), API-4 (the fields `watchOnly`,
 `readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet), API-7 (which change address a payment takes),
-API-8 (60 minutes in place of ten), API-9 (a lower bound of inputs), API-12 (a refusal of the delete) and API-14
+API-8 (no time limit in place of ten minutes), API-9 (a lower bound of inputs), API-12 (a refusal of the delete) and API-14
 (`prepare` of an account without the proof). No app in use is affected, because no app registers a key set, prepares a
 payment of one or sends from an `xpub` wallet today.
 
@@ -758,10 +758,10 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
   it) are replaced by the PW-HW cases of the BitBox02, and the comment there that wallet-api#95 prepares payments of an
   `xpub` wallet goes with them; a Ledger still has none. The stand-in of Trezor Suite is extended to answer the
   addresses of the regtest account at every chain and index (PW-HW-012).
-- **Time.** On these stacks the harness sets the three lifetimes that are settings of the deployment: the confirmation
-  of a payment (API-15) to one minute, a proof challenge (POP-2) to two and a prepared multisig payment (API-8) to
-  three. PW-HW-016, PW-HW-033, PW-MS-025 and PW-MS-051 wait out the confirmation, PW-MS-043 the challenge and PW-MS-016
-  the prepared payment.
+- **Time.** On these stacks the harness sets the two lifetimes that are settings of the deployment: the confirmation of a
+  payment (API-15) to one minute and a proof challenge (POP-2) to two. PW-HW-016, PW-HW-033, PW-MS-025 and PW-MS-051
+  wait out the confirmation and PW-MS-043 the challenge. A prepared payment has no lifetime (API-8): PW-MS-016 leaves
+  one open and then sends it.
 - **Stream.** For PW-HW-021 and PW-MS-040 the case cuts the event stream of the page in the browser and nothing else,
   which stands for a connection that drops the stream: the poll of RCV-4 is then the one thing that loads the wallet
   again by itself.
@@ -1023,7 +1023,7 @@ its switch lines, on a person's order. The rows that 6.4 marks "Missing" stay op
    with two; a proof gives the ownership of the addresses (4.4).
 4. The receive address is the first after the highest used index, named by wallet-api, derived again by
    `@dfx.swiss/wallet` and checked on the BitBox02 on request (4.5).
-5. Signatures of a payment live in the tab until it is submitted; a prepared multisig payment lives 60 minutes, and a
+5. Signatures of a payment live in the tab until it is submitted; a prepared multisig payment has no time limit, and a
    confirmation that expired meanwhile is asked once more before the submit (MS-15, MS-16).
 6. Every BitBox02 of a set registers the account before a setup ends, under a name made from the checksum (MS-3). In B
    the third key is checked against the recovery words outside the app.

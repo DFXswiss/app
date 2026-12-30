@@ -741,6 +741,21 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
     });
 
+    it('asks again by the amount as entered, not by the rounded one of the quote', async () => {
+      mockSell.mockResolvedValue({ ...SELL, amount: 0.0012345 });
+      mockSendTransaction.mockResolvedValue('txid');
+      renderAt('?action=sell&currency=CHF');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '0.00123456');
+      await press('Continue');
+      await press('Pay from wallet');
+      expect(mockSell).toHaveBeenCalledTimes(2);
+      for (const [request] of mockSell.mock.calls) {
+        expect(request).toEqual({ assetId: 1, currency: 'CHF', amount: 0.00123456 });
+      }
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
     it('sends nothing when the DFX API gives no quote at the confirmation', async () => {
       await quotedSale();
       mockSell.mockRejectedValue(new Error('down'));

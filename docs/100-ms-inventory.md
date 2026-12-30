@@ -199,6 +199,19 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | Page `/partner-dashboard` with the statistics after a company sign-in            | -                                      | no stack sends the signal `canViewPaymentSummary`, and only the full-stack harness at production volume delivers it, a heavy run the owner holds | a run of `full-stack-e2e.yml` on `develop` of the app and of an API that sends the signal, at a volume like production's, that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2477 |
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                      | DFXswiss/app#2477 |
 
+The quote a sale of the DFX Web Wallet asks for again at the confirmation (DFXswiss/app#2703): the click that pays waits
+for it, because only the DFX API says whether the confirmed offer still holds. `scripts/response-times/measure.js` times
+page visits and never sends it.
+
+- **`PUT /v1/sell/paymentInfos` with the exact price, at the confirmation on `/wallet/sell`, `/sell` and
+  `/sell/info`.** Reason: only the customer's click with an open DFX Web Wallet sends it, and its figure at a volume
+  like production's can only come from a full-stack E2E run with such a volume, and those runs are held. Run that
+  delivers the figure: `full-stack-e2e.yml` on `develop` of the app and of the API at a volume like production's,
+  through a confirmed sale that records this time, once the owner releases the heavy runs. Entered by
+  DFXswiss/app#2703.
+- **`PUT /v1/fiatBalance/sell`, at the confirmation of a sale into the EUR or CHF balance ("Pay from wallet").**
+  Reason and run: as above, through a confirmed sale into the balance. Entered by DFXswiss/app#2703.
+
 ## Open calls
 
 Calls the app makes that cannot answer within 100 ms by their nature. This list grants nothing: only the owner decides

@@ -365,23 +365,47 @@ describe('SellInfoScreen', () => {
 
     it.each([
       ['pays out less', { estimatedAmount: 249 }],
-      ['is no longer valid', { isValid: false }],
+      ['is no longer valid', { estimatedAmount: 249, isValid: false }],
     ])('signs nothing when the quote %s at the confirmation and shows the new order first', async (_case, change) => {
-      mockSendTransaction.mockResolvedValue('txid-4');
+      mockSendTransaction.mockResolvedValue('txid-3');
       await renderRunningQuote();
       mockReceiveFor
         .mockResolvedValueOnce(quote(2, change))
-        .mockResolvedValueOnce(quote(3, { estimatedAmount: 249 }))
-        .mockResolvedValueOnce(quote(4, { estimatedAmount: 249 }));
+        .mockResolvedValueOnce(quote(3, { estimatedAmount: 249 }));
       await clickButton(confirmLabel);
       expect(mockSendTransaction).not.toHaveBeenCalled();
       expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);
-      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-3');
+      // Exactly the quote that was compared, without another request.
+      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
       expect(screen.getByText(/249\.00 CHF/)).toBeInTheDocument();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(2);
 
       await clickButton(confirmLabel);
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-4' }));
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-3' }));
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+    });
+
+    it('shows why the sale cannot be paid when the new quote names an error', async () => {
+      await renderRunningQuote();
+      mockReceiveFor.mockResolvedValueOnce(quote(2, { isValid: false, error: 'AmountTooLow' }));
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.getByText(/Entered amount is below minimum deposit/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+    });
+
+    it('asks for a sale of a payout by that payout again, so the same price pays on the first click', async () => {
+      mockAppParams = baseAppParams({ amountIn: undefined, amountOut: '250' });
+      mockSendTransaction.mockResolvedValue('txid-2');
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+      for (const [request] of mockReceiveFor.mock.calls) {
+        expect(request).toMatchObject({ targetAmount: 250, exactPrice: true });
+        expect(request).not.toHaveProperty('amount');
+      }
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
       expect(screen.getByText(completionText)).toBeInTheDocument();
     });
 

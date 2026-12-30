@@ -3170,6 +3170,16 @@ describe('PasskeySendPanel after a failed submit', () => {
       expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
     });
 
+    it('is not prepared again when the quote of its payment request ended', async () => {
+      const end = Object.assign(coded('prepare-expired'), { cause: coded('OpenCryptoPayExpired', 410) });
+      const { send } = await startRuns([{ review: REVIEW, end }]);
+      confirmReview();
+      expect(await screen.findByTestId('passkey-send-confirmed-error')).toHaveTextContent('Please start it again.');
+      await settled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
+    });
+
     it('is not prepared again while an earlier payment is still being sent', async () => {
       const { send } = await startRuns([{ review: REVIEW, end: coded('PaymentUnresolved', 409) }]);
       confirmReview();
@@ -3204,7 +3214,8 @@ describe('PasskeySendPanel after a failed submit', () => {
       await screen.findByTestId('passkey-send-prepared-again');
       confirmReview();
       const failed = await screen.findByTestId('passkey-send-review-error');
-      expect(failed).toHaveTextContent('This payment can no longer be sent. Nothing was sent.');
+      // One message with one instruction, and nothing of a payment that could not be prepared.
+      expect(failed.textContent).toBe('This payment can no longer be sent. Nothing was sent. Please start it again.');
       await settled();
       expect(send).toHaveBeenCalledTimes(2);
 

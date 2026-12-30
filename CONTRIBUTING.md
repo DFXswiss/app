@@ -1139,7 +1139,12 @@ cover API data with and without the feature.
   `feeTooLow` that way (`sendEnded`); Try again of a kept payment never does, because the network may already have had
   that payment. From DFXswiss/packages#451 on, the package asks for a second confirmation when wallet-api refuses the
   first one, and keeps the signed payment when that one is declined (`confirmation-failed`): `gatedSend` then gives the
-  payment up on wallet-api, and the page shows the reason as after a declined first confirmation.
+  payment up on wallet-api, and the page shows the reason as after a declined first confirmation. That package also
+  reports the end of the quote of a payment request (410 `OpenCryptoPayExpired`) as `prepare-expired`, with
+  wallet-api's refusal as its `cause`: the code of the refusal decides, and such a payment is never prepared again, only
+  started anew. A sale asks the DFX API for its quote again at the confirmation, by the side the customer entered
+  (`SaleAsked` of `sell-failure.ts`), and pays only when it sells no more and pays out no less than the confirmed one
+  (`saleQuoteHolds`); any worse quote is shown for a new confirmation.
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate

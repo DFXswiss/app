@@ -468,8 +468,10 @@ cancellation…**), **Keep payment** schliesst die Prüfung sofort und gibt die 
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The cancellation may have been sent.** mit
 **Try again**, das dieselbe signierte Stornierung noch einmal einreicht, nie eine neue. Lehnt wallet-api das Einreichen
 ab, sprechen die Texte von der Stornierung, nie von der Zahlung, die ja gesendet ist: **The cancellation was not
-sent. The payment is still waiting for confirmation.**, bei einer abgelaufenen Stornierung **This cancellation has
-expired. Nothing was sent. Cancel payment prepares a new one.**
+sent. The payment is still waiting for confirmation.** Eine Stornierung hat kein Zeitlimit. Sagt wallet-api, dass die
+bestätigte Stornierung nicht mehr gesendet werden kann, bereitet die Seite sie einmal neu vor und zeigt sie zur neuen
+Bestätigung: **This cancellation had to be prepared again. Nothing was sent. Check it and confirm again.** Endet auch
+diese so, steht **This cancellation can no longer be sent. Nothing was sent. Cancel payment prepares a new one.**
 
 ![Stornierung wird vorbereitet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-preparing-chromium-linux.png)
 
@@ -481,7 +483,9 @@ expired. Nothing was sent. Cancel payment prepares a new one.**
 
 ![Vorläufig abgelehntes Einreichen der Stornierung, mit Try again](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-submit-retryable-chromium-linux.png)
 
-![Abgelaufene Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-expired-chromium-linux.png)
+![Neu vorbereitete Stornierung zur neuen Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-prepared-again-chromium-linux.png)
+
+![Stornierung, die auch neu vorbereitet nicht mehr gesendet werden kann](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-expired-chromium-linux.png)
 
 Im Verlauf steht eine Zahlung, deren Stornierung läuft, mit dem Status **Cancelling…** (deutsch: Stornierung läuft);
 ist sie storniert, steht im Verlauf nur noch die Ersatz-Transaktion mit ihrer Gebühr, und der Kontostand ist der von
@@ -1614,9 +1618,10 @@ nicht mehr annimmt, etwa weil sie während der Signatur abgelaufen ist. Lehnst d
 vorbereitete Zahlung wird aufgegeben, und es steht derselbe Satz wie nach einer abgelehnten ersten Bestätigung.
 
 Bei einem Verkauf gilt zusätzlich das Angebot von DFX. Beim Klick auf den Verkauf fragt die Wallet DFX nach dem
-aktuellen Angebot für denselben Betrag. Zahlt es mindestens so viel aus wie das bestätigte, wird bezahlt; sonst wird
-nichts gesendet, und das neue Angebot steht zur Bestätigung da: **The offer for this sale changed. Nothing was sent.
-Check it and confirm again.** Kann die Zahlung eines Verkaufs nicht mehr gesendet werden, steht **The payment for this
+aktuellen Angebot, mit genau der Angabe, mit der du den Verkauf eingegeben hast: dem Betrag, den du verkaufst, oder dem,
+den du erhalten willst. Verkauft es nicht mehr und zahlt es mindestens so viel aus wie das bestätigte, wird bezahlt;
+bei unverändertem Preis ist das immer so. Ist es schlechter, wird nichts gesendet, und das neue Angebot steht zur
+Bestätigung da: **The offer for this sale changed. Nothing was sent. Check it and confirm again.** Kann die Zahlung eines Verkaufs nicht mehr gesendet werden, steht **The payment for this
 sale had to be stopped. Nothing was sent. Check the sale and confirm it again.**
 
 Der Satz von `@dfx.swiss/wallet` selbst erscheint nie: Desk, **/wallet/sell**, **/sell-info**, die importierte Wallet

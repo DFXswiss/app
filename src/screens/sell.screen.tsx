@@ -80,7 +80,7 @@ import {
 } from '../hooks/sell-shared.hook';
 import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { displayWalletAddress } from '../util/lnurl';
-import { SALE_QUOTE_CHANGED } from '../util/sell-failure';
+import { SALE_QUOTE_CHANGED, type SaleAsked } from '../util/sell-failure';
 
 // The texts of the wallet's sell page and of a form that could not load, shared with the wallet's own sale.
 export { SELL_FORM_LOAD_FAILED, WALLET_SELL_FAILED, WALLET_SELL_UNAVAILABLE } from '../hooks/sell-shared.hook';
@@ -216,6 +216,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   });
   // The note beside the new quote, until the customer confirms again.
   const [quoteChanged, setQuoteChanged] = useState(false);
+  // The side the shown final quote was asked by: its confirmation asks the DFX API the same again (saleQuoteHolds).
+  const quoteAskedRef = useRef<SaleAsked>();
 
   // form
   const { control, handleSubmit, setValue, resetField } = useForm<FormData>({ mode: 'onTouched' });
@@ -545,6 +547,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         if (!isRunning || !info) return;
         if (generation !== quoteGeneration.current) return;
         showQuote(info);
+        quoteAskedRef.current =
+          data.targetAmount !== undefined ? { targetAmount: data.targetAmount } : { amount: data.amount as number };
         setIsQuoteFinal(true);
       })
       .catch((error: ApiError) => {
@@ -690,7 +694,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       return;
     if (selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private')) return;
     setQuoteChanged(false);
-    void pay(paymentInfo, selectedBankAccount, selectedCurrency);
+    void pay(paymentInfo, selectedBankAccount, selectedCurrency, quoteAskedRef.current);
   }
 
   function setAddress() {

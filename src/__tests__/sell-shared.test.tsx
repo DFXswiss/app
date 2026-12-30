@@ -360,6 +360,18 @@ describe('useSellPayment', () => {
     expect(onRequote).not.toHaveBeenCalled();
   });
 
+  it('asks by the payout the customer entered, never by the rounded amount of its quote', async () => {
+    mockReceiveFor.mockResolvedValue({ ...QUOTE, id: 816 });
+    const { result } = pay();
+    await act(async () =>
+      expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never, { targetAmount: 80 })).toBe('done'),
+    );
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(mockReceiveFor.mock.calls[0][0]).toMatchObject({ targetAmount: 80, exactPrice: true });
+    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('amount');
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['pays out less', { estimatedAmount: 79.99 }],
     ['is not valid', { isValid: false }],

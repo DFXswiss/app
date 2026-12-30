@@ -86,6 +86,20 @@ describe('passkey submit failure', () => {
     },
   );
 
+  // DFXswiss/packages#451 reports the end of the quote of a payment request as prepare-expired, with the refusal inside.
+  it('never prepares a payment request again whose quote ended', () => {
+    const refusal = { statusCode: 410, code: 'OpenCryptoPayExpired', userMessage: 'x', retryable: false };
+    for (const error of [
+      Object.assign(new Error('x'), { code: 'prepare-expired', cause: apiAnswer(refusal) }),
+      Object.assign(new Error('x'), { code: 'prepare-expired', refusal }),
+      submitError('submit-refused', refusal),
+      apiAnswer(refusal),
+    ]) {
+      expect(prepareEnded(error)).toBe(false);
+      expect(sendEnded(error)).toBe(false);
+    }
+  });
+
   it('never reads an unknown outcome or another failure as the end of a prepared payment', () => {
     for (const code of ['PrepareExpired', 'PrepareNotFound']) {
       expect(prepareEnded(submitError('submit-unknown', { code, userMessage: 'x', retryable: false }))).toBe(false);

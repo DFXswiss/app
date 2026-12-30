@@ -90,14 +90,17 @@ export function endedNote(error: unknown): string | undefined {
 }
 
 // The code that ended a payment: the error's own, that of the refusal of a submit, or that of the cause of a
-// confirmation that failed after the signature (`confirmation-failed`). None for an unknown outcome.
+// confirmation that failed after the signature (`confirmation-failed`). None for an unknown outcome. From
+// DFXswiss/packages#451 on, the package's `prepare-expired` carries wallet-api's refusal, whose code decides then: the
+// end of the quote of a payment request (410 `OpenCryptoPayExpired`) comes as `prepare-expired` too, and the same
+// payment prepared again would only meet the ended quote. That payment is shown as failed and starts anew.
 function endCode(error: unknown): unknown {
   const failure = submitFailureCode(error);
   if (failure === 'submit-unknown' || typeof error !== 'object' || error === null) return undefined;
   const own = (error as { code?: unknown }).code;
-  return failure === 'submit-refused' || own === 'confirmation-failed'
-    ? (refusalCode(error) ?? (error as { cause?: { code?: unknown } | null }).cause?.code)
-    : own;
+  const refused = refusalCode(error) ?? (error as { cause?: { code?: unknown } | null }).cause?.code;
+  if (own === 'prepare-expired') return refused ?? own;
+  return failure === 'submit-refused' || own === 'confirmation-failed' ? refused : own;
 }
 
 // Whether a payment failed only because its prepared payment can no longer be sent, so that nothing was sent and it can

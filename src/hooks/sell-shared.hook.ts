@@ -32,7 +32,13 @@ import { CloseType, useAppHandlingContext } from '../contexts/app-handling.conte
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext, WalletType } from '../contexts/wallet.context';
-import { salePrepareEnded, saleQuoteHolds, SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
+import {
+  type SaleAsked,
+  salePrepareEnded,
+  saleQuoteHolds,
+  SELL_FAILED_MANUAL,
+  WALLET_SELL_FAILED,
+} from '../util/sell-failure';
 import { useTxHelper } from './tx-helper.hook';
 import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from './wallets/injected-provider';
 
@@ -281,8 +287,14 @@ export interface SellPayment {
   confirmedPaymentInfo?: Sell;
   sellTxId?: string;
   // Pays the quote: keeps the payout currency on the bank account, then the wallet pays (or the integrator's wallet
-  // gets the order handed off, or the customer transfers by hand on the app's /sell).
-  pay: (paymentInfo: Sell, account: BankAccount | undefined, currency: Fiat | undefined) => Promise<SellPaymentResult>;
+  // gets the order handed off, or the customer transfers by hand on the app's /sell). `asked`: the side the quote was
+  // asked by, the quote's own amount when absent (saleQuoteHolds).
+  pay: (
+    paymentInfo: Sell,
+    account: BankAccount | undefined,
+    currency: Fiat | undefined,
+    asked?: SaleAsked,
+  ) => Promise<SellPaymentResult>;
   // Undefined while another resubmit runs.
   resubmitKept: (kept: KeptSellPayment) => Promise<SellPaymentResult | undefined>;
 }
@@ -406,6 +418,7 @@ export function useSellPayment({
     confirmed: Sell,
     account: BankAccount | undefined,
     currency: Fiat | undefined,
+    asked: SaleAsked = { amount: confirmed.amount },
   ): Promise<SellPaymentResult> {
     // The order that is paid: the confirmed one, or for the passkey wallet the DFX API's newest quote of the same sale.
     let paymentInfo = confirmed;
@@ -430,10 +443,10 @@ export function useSellPayment({
       }
 
       if (activeWallet === WalletType.PASSKEY && canSendTransaction()) {
-        const { amount, asset, currency: payout } = confirmed;
+        const { asset, currency: payout } = confirmed;
         const iban = (account as BankAccount).iban;
         const newest = await receiveFor({
-          amount,
+          ...asked,
           asset,
           currency: payout,
           iban,

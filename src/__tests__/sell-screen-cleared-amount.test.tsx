@@ -2592,6 +2592,65 @@ describe('SellScreen', () => {
       expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: 11, estimatedAmount: 240 }));
     });
 
+    // The DFX API answers the amount to sell rounded down to five significant digits and the payout to the cent, so the
+    // answered amount asked again would pay out less at the same price.
+    describe('with the rounding of the DFX API', () => {
+      const pricedAt = (price: number) => (req: any) => {
+        const amount = req.amount ?? req.targetAmount / price;
+        const step = 10 ** (Math.floor(Math.log10(amount)) - 4);
+        return Promise.resolve({
+          ...quoteFor(req),
+          amount: Number((Math.floor(amount / step) * step).toPrecision(5)),
+          estimatedAmount: req.targetAmount ?? Math.round(amount * price * 100) / 100,
+          asset: btc,
+          depositAddress: DEPOSIT,
+        });
+      };
+      const confirm = () =>
+        act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+
+      beforeEach(() => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockResolvedValue('wallet-txid');
+        mockReceiveFor.mockImplementation(pricedAt(63521.37));
+      });
+
+      it.each([
+        ['the payout', { amountOut: '1000' }, { targetAmount: 1000 }],
+        ['the amount to sell', { amountIn: '0.0123456789' }, { amount: 0.0123456789 }],
+      ])('pays a sale entered by %s on the first click while the price is the same', async (_side, params, asked) => {
+        mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'BTC', hideTargetSelection: false, ...params }));
+        renderWallet();
+        await flushQuote();
+        await confirm();
+        expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ ...asked, exactPrice: true }));
+        expect(screen.queryByTestId('sell-quote-changed')).not.toBeInTheDocument();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      });
+
+      it('asks once for each lower price and pays as soon as the price stays', async () => {
+        mockUseAppParams.mockReturnValue(
+          baseAppParams({ assetIn: 'BTC', amountOut: '1000', hideTargetSelection: false }),
+        );
+        renderWallet();
+        await flushQuote();
+        for (const price of [63000, 62500]) {
+          mockReceiveFor.mockImplementation(pricedAt(price));
+          await confirm();
+          expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+          expect(mockSendTransaction).not.toHaveBeenCalled();
+        }
+        await confirm();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(mockSendTransaction).toHaveBeenCalledWith(
+          expect.objectContaining({ amount: 0.016, estimatedAmount: 1000 }),
+        );
+      });
+    });
+
     it('never ends in a manual transfer when the wallet cannot pay', async () => {
       mockCanSendTransaction.mockReturnValue(false);
       renderWallet();

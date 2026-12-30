@@ -669,7 +669,9 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
     setQuoteChanged(false);
     try {
       if (!kept && activeWallet === WalletType.PASSKEY) {
-        const newest = await sell({ assetId: sale.asset.id, currency: saleCurrency, amount: sale.amount });
+        // The amount as it was entered, never the answer's rounded one (saleQuoteHolds); a restored sale has only that.
+        const amount = parsed ?? sale.amount;
+        const newest = await sell({ assetId: sale.asset.id, currency: saleCurrency, amount });
         await order.submit(async () => newest);
         if (!saleQuoteHolds(newest, sale)) {
           setPaymentError(undefined);
