@@ -879,8 +879,8 @@ export function PasskeyReceivePanel({
   onBuy?: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
-  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address; null: nothing but
-  // the Lightning address.
+  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address, or the view of the
+  // Lightning address alone (PasskeyLightningReceive).
   spark?: ReactNode;
   // The name of the Spark family's choice: Lightning where wallet-api offers the network Lightning, Spark where it
   // offers only Spark.
@@ -933,7 +933,7 @@ export function PasskeyReceivePanel({
     setLightningChosen(false);
   }, [family]);
   const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
-  const shownLightning = (lightningChosen || spark === null) && lightningAddress !== undefined;
+  const shownLightning = lightningChosen && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
 
   const familyLabel: Record<ReceiveFamily, string> = {
@@ -971,7 +971,7 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
-      {lightningAddress !== undefined && family === 'spark' && spark !== null ? (
+      {lightningAddress !== undefined && family === 'spark' ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
       <ReceiveDeposit

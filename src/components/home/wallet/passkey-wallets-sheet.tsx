@@ -687,6 +687,12 @@ export default function PasskeyWalletsSheet({
     return found.kind === 'unsupported' ? unsupportedMessage(found.reason) : undefined;
   }
 
+  // What the visitor types is newer than a clipboard that has not answered yet, so its answer is dropped.
+  function typeValue(text: string): void {
+    checkAttempt.current += 1;
+    setValue(text);
+  }
+
   async function paste(): Promise<void> {
     // The answer belongs to the step that asked for it.
     const attempt = ++checkAttempt.current;
@@ -1091,7 +1097,7 @@ export default function PasskeyWalletsSheet({
                 value={value}
                 {...secretProps}
                 onChange={(event) => {
-                  setValue(event.target.value);
+                  typeValue(event.target.value);
                   setError(undefined);
                 }}
                 onBlur={() => setError((shown) => refusedText(value) ?? shown)}
@@ -1294,7 +1300,7 @@ export default function PasskeyWalletsSheet({
               value={value}
               {...secretProps}
               disabled={busy}
-              onChange={(event) => setValue(event.target.value)}
+              onChange={(event) => typeValue(event.target.value)}
             />
           ) : (
             <textarea
@@ -1302,7 +1308,7 @@ export default function PasskeyWalletsSheet({
               value={value}
               {...secretProps}
               disabled={busy}
-              onChange={(event) => setValue(event.target.value)}
+              onChange={(event) => typeValue(event.target.value)}
             />
           )}
         </label>

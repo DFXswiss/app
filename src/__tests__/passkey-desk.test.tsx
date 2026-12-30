@@ -11780,6 +11780,28 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       });
     });
 
+    // wallet-api offers Lightning and an EVM address but not the network Spark: the family panel in the glass design.
+    it.each([
+      ['off', async () => ({ status: 'off' }), /not available for this wallet right now/],
+      ['pending', async () => ({ status: 'pending' }), /Your Lightning address is being set up/],
+      ['unreadable', () => Promise.reject(new Error('offline')), /Your Lightning address could not be loaded/],
+    ])('never leaves Lightning empty while its address is %s', async (_state, answer, text) => {
+      FeatureFlags.walletExpertMode = false;
+      offer('Lightning', 'Ethereum');
+      mockClient.lightningAddress.mockImplementation(answer);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/receive', true);
+      const { PasskeyReceivePanel } = jest.requireActual<typeof import('../components/home/wallet/passkey-transfer')>(
+        '../components/home/wallet/passkey-transfer',
+      );
+      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as Parameters<typeof PasskeyReceivePanel>[0];
+      const panel = render(<PasskeyReceivePanel {...props} />);
+      await click('Lightning', panel.container);
+      const stage = within(panel.container).getByTestId('passkey-receive-stage');
+      await waitFor(() => expect(stage).toHaveTextContent(text));
+      expect(stage).not.toHaveTextContent('Spark');
+    });
+
     it.each([true, false])('keeps the family choice after a Bitcoin link (glass %s)', async (glass) => {
       FeatureFlags.walletExpertMode = false;
       offer('Bitcoin', 'Ethereum');

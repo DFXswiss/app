@@ -228,6 +228,7 @@ import {
 } from './passkey-network-mode';
 import {
   NETWORK_UNAVAILABLE,
+  PasskeyLightningReceive,
   PasskeyNetworkReceive,
   PasskeyNetworkSend,
   TRADE_MAINNET_ONLY,
@@ -2686,6 +2687,8 @@ export default function PasskeyDesk({
       );
     }
     if (current === 'receive' || current === 'receive-address') {
+      // The glass design has no invoice form: without the network Spark its address of Lightning stands alone.
+      const lightningAlone = glass !== null && sparkMethods.length === 0;
       return (
         <>
           {pageAlert()}
@@ -2696,7 +2699,7 @@ export default function PasskeyDesk({
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
             readReceive={readReceive}
-            readLightningAddress={lightningFeature ? readLightningAddress : undefined}
+            readLightningAddress={lightningFeature && !lightningAlone ? readLightningAddress : undefined}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);
@@ -2705,7 +2708,9 @@ export default function PasskeyDesk({
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
             spark={
-              glass && sparkMethods.length === 0 ? null : (
+              lightningAlone ? (
+                <PasskeyLightningReceive read={lightningFeature ? readLightningAddress : undefined} />
+              ) : (
                 <PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />
               )
             }
@@ -2716,7 +2721,11 @@ export default function PasskeyDesk({
       );
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
-    const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
+    const notSending = (
+      <p data-testid="passkey-send-none" className="pt-4 text-dfxGray-700">
+        {t('Sending is not available for this wallet yet.')}
+      </p>
+    );
     // On Send every link that names a network (`?network=`, offered or not) is the network page: the family path takes
     // no network links. On the network page a link to a network the mode does not offer wins: NoChoice says that the
     // linked network is not available. Otherwise the page opens the mode's one Send field (on Testnet Waystone's panel)

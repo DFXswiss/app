@@ -48,10 +48,12 @@ import { followSwitch } from './fixtures/follow-switch';
 import { expectNoSettingsEntry, loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletApiGet } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
 // local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
+test.use(NO_RECORDING);
 
 const IMPORTS_PASSWORD_STEP = 'Enter your password to open your imported wallets.';
 const NAME_WAITS = 'Enter the password to show its name';

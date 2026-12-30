@@ -1646,6 +1646,25 @@ describe('Add wallet as a page of the glass design', () => {
     expect(heading('Wallets')).toBeInTheDocument();
   });
 
+  it.each([
+    [/^Enter/, 'Words, key or address'],
+    [/^Private key/, 'Private key (WIF)'],
+    [/^Recovery words/, 'Recovery words'],
+  ])('keeps what was typed when a paste into the field of %s answers later', async (row, label) => {
+    await openChoice();
+    click(row);
+    mockRecognize.mockReturnValue({ kind: 'unsupported', reason: 'wrong-network' });
+    for (const answer of ['resolve', 'reject'] as const) {
+      const pasted = deferred<string>();
+      readText.mockReturnValueOnce(pasted.promise);
+      click('Paste');
+      fireEvent.change(screen.getByLabelText(label), { target: { value: `typed ${answer}` } });
+      await act(async () => (answer === 'resolve' ? pasted.resolve('older') : pasted.reject(new Error('denied'))));
+      expect(screen.getByLabelText(label)).toHaveValue(`typed ${answer}`);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    }
+  });
+
   it('leads back from the password prompt to the step that asked', async () => {
     const wallets = management();
     wallets.addPrivateKey.mockRejectedValue({ code: 'wallet-locked' });

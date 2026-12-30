@@ -82,6 +82,13 @@ async function openLoadedWallet(page: Page, options: DeskRouteOptions = {}): Pro
   await expect(page.getByText('Received Bitcoin', { exact: true })).toHaveClass('sr-only');
 }
 
+// On a phone the title bar of a page of the glass design stands 12px below the top edge, in the font of the wallet.
+async function expectBarTop(page: Page): Promise<void> {
+  const box = await page.getByRole('button', { name: 'Back', exact: true }).first().boundingBox();
+  expect(box?.y).toBe(12);
+  await expect(page.locator('main').last()).toHaveCSS('font-family', /Inter/);
+}
+
 async function enterWalletHome(page: Page): Promise<void> {
   await page.getByRole('link', { name: 'Wallet home' }).click();
   await expect(page).toHaveURL(/\/wallet(?:\?|$)/);
@@ -813,6 +820,7 @@ test.describe('Passkey receive and send states', () => {
     await page.setViewportSize(MOBILE);
     await chooseDeskAction(page, 'Send');
     await expect(page.getByText('Sending is not available for this wallet yet.', { exact: true })).toBeVisible();
+    await expectBarTop(page);
     await shot(page, 'passkey-send-unavailable.png');
   });
 
@@ -4921,6 +4929,7 @@ async function openLightning(
 // The invoice with its own amount, Continue: the send is handed to the Spark session.
 async function startLightning(page: Page, fixture: SparkFixture): Promise<Locator> {
   const view = await openLightning(page, fixture, LN_FIXED);
+  await expectBarTop(page);
   await view.getByRole('button', { name: 'Continue', exact: true }).click();
   return view;
 }

@@ -24,9 +24,13 @@ jest.mock('react-qr-code', () => ({
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { PasskeyNetworkReceive, type NetworkSources } from '../components/home/wallet/passkey-network-receive';
+import {
+  PasskeyLightningReceive,
+  PasskeyNetworkReceive,
+  type NetworkSources,
+} from '../components/home/wallet/passkey-network-receive';
 import PasskeySparkReceive from '../components/home/wallet/passkey-spark-receive';
-import { PasskeyReceivePanel, ReceiveDeposit } from '../components/home/wallet/passkey-transfer';
+import { ReceiveDeposit } from '../components/home/wallet/passkey-transfer';
 import { Lnurl } from '../util/lnurl';
 
 const BITCOIN = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
@@ -167,22 +171,45 @@ describe('the kinds of Receive in the glass design', () => {
     expect(screen.queryByTestId('spark-balance')).toBeNull();
   });
 
-  it('shows the Lightning address alone where the family panel has no Spark address', async () => {
-    render(
-      glass(
-        <PasskeyReceivePanel
-          families={['evm', 'spark']}
-          preferredFamily="spark"
-          bitcoinLabel="Bitcoin"
-          readReceive={() => '0x0'}
-          readLightningAddress={async () => ({ status: 'registered', address: LIGHTNING })}
-          onReceiveError={jest.fn()}
-          spark={null}
-        />,
-      ),
-    );
+  it('shows the Lightning address alone, without a choice of another address', async () => {
+    render(glass(<PasskeyLightningReceive read={async () => ({ status: 'registered', address: LIGHTNING })} />));
     await act(async () => undefined);
     expect(address()).toHaveAttribute('aria-label', LIGHTNING);
     expect(screen.queryByTestId('passkey-receive-kind')).toBeNull();
+  });
+
+  it.each([
+    ['is off', { status: 'off' }, undefined],
+    ['is being set up', { status: 'pending' }, 'Your Lightning address is being set up.'],
+    ['failed', { status: 'failed', errorCode: 'x' }, 'Your Lightning address is not available right now.'],
+  ] as const)(
+    'says that Lightning is not available while its address %s, and names no Spark address',
+    async (_n, answer, detail) => {
+      render(glass(<PasskeyLightningReceive read={async () => answer} />));
+      expect(screen.getByTestId('passkey-deposit-loading')).toHaveTextContent('Loading address …');
+      await act(async () => undefined);
+      const note = screen.getByTestId('passkey-deposit-unavailable');
+      expect(note).toHaveTextContent('is not available for this wallet right now.');
+      if (detail) expect(note).toHaveTextContent(detail);
+      expect(note).not.toHaveTextContent('Spark');
+      expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+    },
+  );
+
+  it('says that Lightning is not available where wallet-api has no address of it', () => {
+    render(glass(<PasskeyLightningReceive />));
+    expect(screen.getByTestId('passkey-deposit-unavailable')).toBeInTheDocument();
+  });
+
+  it('reads a Lightning address that could not be loaded again', async () => {
+    const read = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ status: 'registered', address: LIGHTNING });
+    render(glass(<PasskeyLightningReceive read={read} />));
+    await act(async () => undefined);
+    expect(screen.getByRole('alert')).toHaveTextContent('Your Lightning address could not be loaded.');
+    await press('Try again');
+    expect(address()).toHaveAttribute('aria-label', LIGHTNING);
   });
 });

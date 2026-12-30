@@ -112,9 +112,11 @@ import {
 } from './fixtures/password-wallet';
 import { deskAfterReload, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** The words of the open wallet through Settings › Export › Export recovery phrase, with the password it asks for. */
 async function wordsWithPassword(page: Page, password: string): Promise<string | undefined> {

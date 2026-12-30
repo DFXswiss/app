@@ -218,6 +218,10 @@ import {
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import { NO_RECORDING } from './fixtures/no-recording';
+
+// Recovery words or keys are on the page: a failure keeps no recording of it.
+test.use(NO_RECORDING);
 
 /**
  * wallet-api as the page reaches it: front-api at REACT_APP_API_URL of the stack's frontend build

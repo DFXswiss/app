@@ -349,6 +349,16 @@ function LightningDeposit({
   return render(useLightningDeposit(read));
 }
 
+// The Lightning address alone, in every state (loading, not available, failed with Try again): the Spark family of the
+// family panel where wallet-api offers Lightning but not the network Spark. Without `read` wallet-api has no address.
+export function PasskeyLightningReceive({ read }: { read?: () => Promise<LightningAddressState> }): JSX.Element {
+  const t = useT();
+  const view = (state: DepositState) => (
+    <PasskeyDepositView label={t(NETWORK_LABELS.lightning)} state={state} dfxUnreachable={false} />
+  );
+  return read ? <LightningDeposit read={read} render={view} /> : view({ status: 'unavailable' });
+}
+
 function waystoneState(deposit: WaystoneDeposit): DepositState {
   if (deposit.status === 'ready') return { status: 'ready', address: deposit.address };
   if (deposit.status === 'unavailable') return { status: 'unavailable', detail: deposit.text };

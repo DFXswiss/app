@@ -83,10 +83,12 @@ import {
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
 // local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** The name wallet-api stores for one wallet (`account_wallet.name`, feature walletNames). */
 async function storedName(walletId: string): Promise<string | null> {

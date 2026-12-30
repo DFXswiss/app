@@ -50,6 +50,10 @@ import {
   walletAccountOfCredential,
   walletDb,
 } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
+
+// Recovery words or keys are on the page: a failure keeps no recording of it.
+test.use(NO_RECORDING);
 
 const MAX_IMPORTS = 20;
 

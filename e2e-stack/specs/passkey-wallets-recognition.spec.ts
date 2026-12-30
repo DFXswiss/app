@@ -60,10 +60,12 @@ import { glassOn, loginWallet, openSettingsGroup } from './fixtures/passkey-wall
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
 // local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** 12 new random recovery words, made here, independently of the app and of `@dfx.swiss/wallet`. */
 function randomMnemonic(): string {

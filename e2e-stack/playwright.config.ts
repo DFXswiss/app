@@ -53,7 +53,9 @@ const ciSpecs = (only: RegExp = /./): RegExp[] =>
  */
 const WAYSTONE_DEV_ACCEPTANCE = process.env.E2E_WAYSTONE_DEV_ACCEPTANCE === '1';
 
-if (WAYSTONE_DEV_ACCEPTANCE) process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+// No page snapshot of a failure (error-context.md): Playwright writes it for every test, and it would hold the recovery
+// words or the key a test of the wallet has on its page (fixtures/no-recording.ts switches the rest off per file).
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
 const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE ? waystoneDevOutputDir(process.env) : './test-results';
 
 const waystoneDevProjects: Project[] = WAYSTONE_DEV_ACCEPTANCE

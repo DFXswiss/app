@@ -73,6 +73,7 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 import { refusePromptBeforeClick } from './passkey-virtual-authenticator';
+import { NO_RECORDING } from './fixtures/no-recording';
 
 /**
  * The isolated loc build on DEV's wallet-api profile, in both switch sets: which of wallet-api's features it has on is
@@ -85,6 +86,7 @@ const NEW_PASSWORD = 'staple battery horse 2';
 // The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
 // local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** A new address per run: wallet-api keeps one account per address. */
 function newAddress(): string {

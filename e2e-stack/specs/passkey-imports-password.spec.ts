@@ -51,6 +51,7 @@ import {
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
 
 /**
  * The isolated loc build on DEV's wallet-api profile, in both switch sets: the position of wallet-api's feature
@@ -63,6 +64,7 @@ const NEW_PASSWORD = 'staple battery horse 2';
 // The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
 // local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** Settings › Imported wallets; returns the sheet, whatever it shows first. */
 async function openImportsSheet(page: Page): Promise<Locator> {
