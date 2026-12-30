@@ -58,7 +58,6 @@ import {
   type SparkSendNetworks,
 } from './passkey-spark-open';
 import { FIELD, LABEL, PILL_OFF, PILL_ON, PRIMARY, QUIET } from './passkey-spark-receive';
-import { forgetSparkSendTakenUp, leaveSparkSend, sparkSendTakenUp } from './passkey-spark-taken-up';
 import { useLightningBack } from './passkey-send-back';
 import { AMOUNT_FROM_CODE, DangerNotice, DESTINATION_UNSUPPORTED } from './passkey-transfer';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
@@ -123,7 +122,6 @@ export function forgetSparkSendConfirmations(): void {
   confirmedRequests = new WeakSet<object>();
   confirmedSteps = new WeakSet<object>();
   confirmedIds.clear();
-  forgetSparkSendTakenUp();
 }
 
 interface SendIdentity {
@@ -353,10 +351,6 @@ function SparkSwap({
   );
 }
 
-// The stages of a send before the user's yes, in which leaving its view cancels it. `idle` is one of them: a send that
-// was just started still shows as `idle` until the next render, and with no send at all `cancelSend` does nothing.
-const CANCELLABLE_STAGES: readonly string[] = ['idle', 'checking', 'preparing', 'confirming'];
-
 // `cancelSend` of useSparkWallet: ends a send before the yes, frees the page at once and closes the send unsigned once
 // it is prepared. Optional while a release of @dfx.swiss/react without it is installed.
 type CancellingWallet = SparkWalletInterface & { cancelSend?: () => void };
@@ -369,29 +363,12 @@ function scannedTextOf(wallet: SparkWalletInterface, destination: WalletDestinat
     : undefined;
 }
 
-// Cancels the send a view with a destination started itself (`ownSend`), once, when the view is left before the user's
-// yes; answers whether it did. Never any other send, also not one that names the same code (one taken up from the
-// unfinished payments, a send of an earlier view, or an unfinished one of the scanned invoice the package went on with),
-// and never one the user confirmed. While the package may go on with such an unfinished one, the cancel waits until the
-// package shows that it does not (leaveSparkSend).
-function cancelSendOfView(
-  wallet: SparkWalletInterface,
-  destination: WalletDestination | undefined,
-  ownSend: RefObject<boolean>,
-  // Set while the view is on a payment started before this scan ("Show the payment that is on its way", or one that was
-  // under way when the view opened), also once that payment got a new offer here.
-  followsOpen: RefObject<boolean>,
-  // The state the view started its latest attempt from: while the wallet still shows it, that attempt is under way.
-  startedFrom: RefObject<SparkSending | undefined>,
-): boolean {
-  const { sending } = wallet;
-  const { cancelSend } = wallet as CancellingWallet;
-  if (!cancelSend || !destination || !ownSend.current || followsOpen.current) return false;
-  if (!CANCELLABLE_STAGES.includes(sending.stage) && sending !== startedFrom.current) return false;
-  if (sending.stage === 'confirming' && !sparkSendUnconfirmed(sending)) return false;
-  ownSend.current = false;
-  leaveSparkSend(cancelSend);
-  return true;
+// The view of a scan is left: ends the unconfirmed payment the wallet is on, whoever started it. The package decides by
+// its own live state, not by what the page shows: `cancelSend` does nothing without a send or after the user's yes, and
+// `declineSend` only answers an open confirm step, such as the new offer after a confirmation that ran out.
+function endUnconfirmedSend(wallet: SparkWalletInterface): void {
+  (wallet as CancellingWallet).cancelSend?.();
+  wallet.declineSend();
 }
 
 // The prepared send the user confirmed in this view, with the name of its send (see SparkSendFlow).
@@ -417,13 +394,11 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
   // Whether this view started the send the wallet is on (SparkSendFlow); kept here, since the flow is not mounted while
   // the session pauses.
   const ownSend = useRef(false);
-  const followsOpen = useRef(false);
   // Whether the send the wallet is on is the payment of this scan: one that was started before it is not, also not one
   // of the same code or one that got a new offer here.
   const ofScan = useRef(false);
-  const startedFrom = useRef<SparkSending | undefined>(undefined);
-  // However the view is left (its Back, the page header, Home, another page), a payment without the user's yes is
-  // cancelled. A session that pauses keeps the view, and React's second mount in StrictMode is no leaving: it follows
+  // However the view of a scan is left (its Back, the page header, Home, another page), a payment without the user's yes
+  // ends. A session that pauses keeps the view, and React's second mount in StrictMode is no leaving: it follows
   // before the promise does. The wallet is the last open one, also when Lightning ends in the same render.
   const latest = useRef<{ wallet?: SparkWalletInterface; destination?: WalletDestination }>({});
   latest.current = {
@@ -437,7 +412,7 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
       mounted.current = false;
       void Promise.resolve().then(() => {
         const { wallet, destination } = latest.current;
-        if (!mounted.current && wallet) cancelSendOfView(wallet, destination, ownSend, followsOpen, startedFrom);
+        if (!mounted.current && wallet && destination) endUnconfirmedSend(wallet);
       });
     };
   }, []);
@@ -465,9 +440,7 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
       {...props}
       wallet={spark.wallet}
       ownSend={ownSend}
-      followsOpen={followsOpen}
       ofScan={ofScan}
-      startedFrom={startedFrom}
       lookups={spark.lookups}
       deviceLnurl={spark.deviceLnurl}
       byPassword={spark.confirmation === 'password'}
@@ -507,9 +480,9 @@ interface SparkSendNames {
   lnurlInvoice?: unknown;
 }
 
-// Whether a send was started for another code than the one a view shows (`destination`, read from `scanned`): its
-// request names another destination or scanned text, or it pays a lookup or a fetched invoice while the view shows an
-// invoice or a Spark address.
+// Whether a send the view did not start was started for another code than the one it shows (`destination`, read from
+// `scanned`): its request names another destination or scanned text, it pays a lookup while the view shows an invoice or
+// a Spark address, or it pays an invoice the device fetched for an earlier scan, whose code the request does not name.
 export function namesAnotherCode(
   request: SparkSendNames,
   destination: WalletDestination,
@@ -517,7 +490,7 @@ export function namesAnotherCode(
 ): boolean {
   if (request.destination !== undefined && request.destination !== destination.normalized) return true;
   if (request.scanned !== undefined && request.scanned !== scanned) return true;
-  return (request.lookupId !== undefined || request.lnurlInvoice !== undefined) && !sparkLookupKind(destination.kind);
+  return request.lnurlInvoice !== undefined || (request.lookupId !== undefined && !sparkLookupKind(destination.kind));
 }
 
 // Whether two names of a send name the same send: the same request object or the same request id.
@@ -673,9 +646,7 @@ function SparkSendFlow({
   onDone,
   wallet,
   ownSend,
-  followsOpen,
   ofScan,
-  startedFrom,
   lookups,
   deviceLnurl,
   byPassword,
@@ -684,12 +655,8 @@ function SparkSendFlow({
   wallet: SparkWalletInterface;
   // Whether this view started the send the wallet is on (PasskeySparkSend keeps it).
   ownSend: RefObject<boolean>;
-  // Whether it is on a payment started before this scan, which leaving never cancels (cancelSendOfView).
-  followsOpen: RefObject<boolean>;
   // Whether it is on the payment of this scan, for which alone the scan's amount, notes and expiry are shown.
   ofScan: RefObject<boolean>;
-  // The state the latest attempt of this view was started from (cancelSendOfView).
-  startedFrom: RefObject<SparkSending | undefined>;
   lookups?: SparkLookups;
   deviceLnurl?: SparkLnurlDevice;
   // An e-mail session: its sends are confirmed with the wallet password, and no text names a passkey.
@@ -752,22 +719,16 @@ function SparkSendFlow({
   }, [earlier, followedEarlier, sending.stage]);
   const startSend = (run: () => Promise<void>): void => {
     ownSend.current = true;
-    startedFrom.current = sending;
-    // Whether it goes on with an older send is known only once wallet-api answered its own create.
-    forgetSparkSendTakenUp();
     void run();
   };
   // The same payment again after it failed; whose payment it is stays as it was. Its figures stand again only from its
   // next confirmation. After `transaction-confirmation-restart` the package starts a new intent (a new request id).
   const retrySend = (): void => {
     confirmedRef.current = undefined;
-    startedFrom.current = sending;
-    forgetSparkSendTakenUp();
     void wallet.retrySend();
   };
   const startSendOfScan = (run: () => Promise<void>): void => {
     ofScan.current = true;
-    followsOpen.current = false;
     startSend(run);
   };
 
@@ -951,31 +912,21 @@ function SparkSendFlow({
     };
     void wallet.confirmSend();
   };
-  // Left before the yes, the view's own payment is cancelled under the conditions of cancelSendOfView, so it leaves no
-  // unfinished payment and no blocked invoice behind; any other payment stays as it is.
+  // Every way back, also the Back of the page header. The view of a scan ends the unconfirmed payment, so it leaves no
+  // unfinished payment and no blocked invoice behind. The view of the unfinished payments declines the offer it shows; a
+  // payment that is still being prepared there stays.
   const leave = (): void => {
-    cancelSendOfView(wallet, destination, ownSend, followsOpen, startedFrom);
+    if (destination) endUnconfirmedSend(wallet);
+    else wallet.declineSend();
     wallet.resetSend();
     onBack();
   };
+  useLightningBack(leave);
   // The end of an earlier confirmed send was shown: only now it counts as seen.
   const earlierSeen = (next: () => void): void => {
     forgetSparkSendConfirmed(sending);
     next();
   };
-  // Left at the confirm step: cancelled, which frees the page for a new scan of the same code at once; a payment this
-  // view did not start (one taken up from the unfinished ones) is declined. The package closes both unsigned. An
-  // unfinished payment of the scanned invoice that the package went on with existed before the scan: it stays as it is,
-  // and the wallet stays on its offer (the package has no call that lets go of a send without closing it), which the
-  // next scan of the invoice shows again.
-  const decline = (): void => {
-    if (!sparkSendTakenUp() && !cancelSendOfView(wallet, destination, ownSend, followsOpen, startedFrom))
-      wallet.declineSend();
-    onBack();
-  };
-  // The Back of the page header: a payment that waits for its confirmation is declined, as by the Back of the confirm
-  // step, before the camera opens again; from every other step the view is left as by its own Back.
-  useLightningBack(() => (sending.stage === 'confirming' ? decline() : leave()));
   const back = (
     <button type="button" className={QUIET} onClick={leave}>
       {t('Back')}
@@ -1395,7 +1346,7 @@ function SparkSendFlow({
           details={details}
           onConfirm={confirm}
           onRefresh={wallet.renewSend}
-          onDecline={decline}
+          onDecline={leave}
           onNewInvoice={() => {
             setRenewing(checkedLookup.lookupId);
             wallet.declineSend();
@@ -1425,9 +1376,7 @@ function SparkSendFlow({
         <button type="button" className={QUIET} onClick={wallet.renewSend}>
           {t('Refresh the offer')}
         </button>
-        <button type="button" className={QUIET} onClick={decline}>
-          {t('Back')}
-        </button>
+        {back}
       </div>
     );
   }
@@ -1673,8 +1622,6 @@ function SparkSendFlow({
             onClick={() => {
               // A new payment intent: the same request without the id of the one that ended, started by this view.
               const { clientRequestId: _ended, ...request } = again;
-              // The new offer of a payment this view did not start (one taken up before the scan) stays that payment.
-              if (!ownSend.current) followsOpen.current = true;
               startSend(() => wallet.send(request));
             }}
           >
@@ -1685,9 +1632,8 @@ function SparkSendFlow({
             type="button"
             className={PRIMARY}
             onClick={() => {
-              // That payment was started before this scan: leaving the view never cancels it, also once it is continued.
-              // The user asked to see it here, so it is no `earlier` one to close either: `ownSend` stays.
-              followsOpen.current = true;
+              // That payment was started before this scan, whose figures are not its own. The user asked to see it here,
+              // so it is no `earlier` one: `ownSend` stays.
               ofScan.current = false;
               void wallet.followSend(openSendId);
             }}

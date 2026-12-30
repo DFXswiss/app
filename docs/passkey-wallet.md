@@ -1138,27 +1138,25 @@ BTC** mit dem Kurs und Zeitpunkt von wallet-api, **Expires** (fehlt der Ablauf i
 selbst aus der gescannten Rechnung liest) und **Offer valid until**. Die Hinweise zum Betrag des Codes
 stehen während des Vorbereitens, vor der Bestätigung und bis die Zahlung gesendet ist.
 
-Verlässt du die Seite vor deiner Bestätigung (**Back**, die Kopfzeile oder eine andere Seite der Wallet), auch gleich
-nach **Try again** oder **Show the new offer**, bricht die App
-die Zahlung ab (`cancelSend` von `@dfx.swiss/react`): Es wird nichts signiert, das Paket schliesst sie bei
-wallet-api, sobald sie vorbereitet ist, und dieselbe Rechnung lässt sich gleich wieder scannen. Eine Zahlung nach deiner
-Bestätigung bricht das Verlassen nie ab. Eine, die du aus **Unfinished Lightning payments** oder nach **Show the payment
-that is on its way** fortsetzt, bleibt bestehen, auch nach **Show the new offer**,
-wenn du die Seite während des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab, und sie wird unsigniert
-geschlossen. Sie zeigt beim Vorbereiten und in ihrem Angebot nur die eigenen Angaben, nie Betrag, Hinweise oder
-Ablauf des gerade gescannten Codes.
+Verlässt du nach einem Scan die Seite vor deiner Bestätigung (**Back**, die Kopfzeile oder eine andere Seite der Wallet),
+endet die unbestätigte Zahlung, auf der die Wallet gerade steht (`cancelSend` und `declineSend` von `@dfx.swiss/react`),
+gleich wer sie begonnen hat: dieser Scan, **Try again**, **Show the new offer** oder eine ältere offene Zahlung
+derselben Rechnung. Es wird nichts signiert, das Paket schliesst sie bei wallet-api, sobald sie vorbereitet ist, und
+dieselbe Rechnung lässt sich wieder scannen. Eine Zahlung nach deiner Bestätigung beendet das Verlassen nie.
+
+Eine Zahlung, die du ohne Scan aus **Unfinished Lightning payments** fortsetzt, bleibt bestehen, wenn du die Seite während
+des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab. Eine Zahlung von vor dem Scan, die du mit **Show the
+payment that is on its way** öffnest, zeigt nur die eigenen Angaben, nie Betrag, Hinweise oder Ablauf des gerade
+gescannten Codes.
 
 Scannst du dieselbe Rechnung wieder, während deine abgebrochene Zahlung noch geschlossen wird, wartet das Wallet-Paket
-darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine. Solange das Paket wartet, gibt es die
-Seite nicht sofort frei: Scannst du dann einen anderen Code, beginnt seine Zahlung, sobald die abgebrochene geschlossen ist.
+darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine.
 
 Hat die gescannte Rechnung schon eine andere offene, unsignierte Zahlung (etwa von vor einem Neuladen, aus einer früheren
 Sitzung der Wallet oder weil das Schliessen einer abgebrochenen Zahlung scheiterte), legt wallet-api keine
-zweite an, und das Wallet-Paket führt die ältere fort. Sie bestand vor dem Scan: Verlässt du die Seite, beim
-Vorbereiten oder am Angebot, auch mit **Back**, bleibt sie offen. Scannst du dieselbe Rechnung noch einmal, steht ihr
-Angebot wieder da. Scannst du einen anderen Code, während ihr Angebot noch wartet, wird sie unsigniert geschlossen,
-denn die Wallet bereitet nur eine Zahlung aufs Mal vor, und das Paket kann eine Zahlung nicht loslassen, ohne sie zu
-schliessen; dasselbe gilt, wenn die Lightning-Sitzung endet.
+zweite an, und das Wallet-Paket führt die ältere fort. Verlässt du ihr Angebot, wird sie unsigniert geschlossen, und der
+nächste Scan der Rechnung bekommt eine neue. Verlässt du die Seite, während das Paket noch klärt, ob eine ältere Zahlung
+die Rechnung hält, kann diese geschlossen werden oder offen bleiben; bezahlt ist in beiden Fällen nichts.
 
 Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, nach dem Verlassen
 nur, wenn wallet-api sie nicht innert fünf Minuten vorbereitet oder das Schliessen scheitert.

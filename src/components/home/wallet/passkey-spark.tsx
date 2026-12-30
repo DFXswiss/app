@@ -20,7 +20,6 @@ import { currencySymbol, fiatKey, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
 import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import type { SparkLookups } from './passkey-spark-lookup';
-import { forgetSparkSendTakenUp } from './passkey-spark-taken-up';
 import { createWalletClient, type SparkSessionConfig } from './wallet-client';
 
 // Spark (Lightning) in the passkey wallet, only while GET /v1/wallet/config has the
@@ -187,8 +186,6 @@ function SparkLink({
       setDeviceLnurl(undefined);
       setUnavailable(false);
       device.disconnect().catch(() => undefined);
-      // The next session finds a send this one left open as an older one, also one whose close was still on its way.
-      forgetSparkSendTakenUp();
     };
   }, [token, accountId, keys, sparkNetwork]);
 

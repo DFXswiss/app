@@ -59,8 +59,9 @@
  * 11. an invoice with an amount is prepared by itself after the answer of its destination check, not before; left while
  *    it is prepared, its send is closed unsigned; so is one that failed and was started again with Try again, and left in
  *    the same moment that one is never created; left at the offer and scanned again while that close is still on its way,
- *    the same invoice is paid; a payment whose close never arrived stays open when the next scan of its invoice goes on
- *    with it and is left, in the same page and after a reload, and is paid by the scan after that; skipped while the app's pinned wallet package cannot cancel (`CANCEL_SEND` below);
+ *    the same invoice is paid; a payment whose close never arrived is what the next scan of its invoice goes on with: left
+ *    at its offer it is closed unsigned, and the scan after that pays the invoice by a new send; skipped while the app's
+ *    pinned wallet package cannot cancel (`CANCEL_SEND` below);
  * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
  *    once the pinned package can cancel;
  * 13. case 11 for a password session: an e-mail account leaves while the payment is prepared, scans the same invoice
@@ -1152,8 +1153,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       [null, null],
     ]);
 
-    // A cancelled payment whose close never arrives (the device asks three times) stays open. It is an older payment for
-    // the next scan of its invoice in the same page, which goes on with it, and leaving the offer closes nothing.
+    // A cancelled payment whose close never arrives (the device asks three times) stays open. The next scan of its invoice
+    // goes on with it, and leaving that offer closes it unsigned like any other; the scan after that gets a new payment.
     const stored = await invoiceOfR(1_750, 'stored before the scan');
     const older = async (): Promise<(string | null)[][]> =>
       (await sparkSendsSince(a.accountId, sendsBefore + 4)).map((send) => [send.id, send.status, send.signed_at]);
@@ -1174,36 +1175,14 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expect.poll(() => dropped, { timeout: 60_000 }).toBe(3);
     await backToDesk(page);
     await page.unroute(isRefusal, drop);
-    // From here on no request to close a payment leaves the page: a database read could miss one that stalls.
-    const refusals: string[] = [];
-    page.on('request', (request) => {
-      if (request.method() === 'POST' && isRefusal(new URL(request.url()))) refusals.push(request.url());
-    });
     await showOnCamera(stored.invoice);
     await scan(page);
     expect((await readSparkOffer(page)).amount).toBe(1_750);
+    expect(await older()).toEqual([[olderId, 'prepared', null]]);
     clearCamera();
     await offer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect.poll(older, { timeout: 60_000 }).toEqual([[olderId, 'refused', null]]);
     await backToDesk(page);
-    await page.waitForTimeout(10_000);
-    expect(refusals).toEqual([]);
-    expect(await older()).toEqual([[olderId, 'prepared', null]]);
-
-    // The same after the page is loaded again, which leaves the payment stored and unsigned (as in case 5).
-    await page.reload();
-    const login = page.getByRole('button', { name: /^Log in/ });
-    if (await login.isVisible({ timeout: 10_000 }).catch(() => false)) await loginWallet(page);
-    await expect(page.getByTestId('passkey-spark-open-hint')).toBeVisible({ timeout: 120_000 });
-    await showOnCamera(stored.invoice);
-    await scan(page);
-    expect((await readSparkOffer(page)).amount).toBe(1_750);
-    clearCamera();
-    await offer.getByRole('button', { name: 'Back', exact: true }).click();
-    await backToDesk(page);
-    await page.waitForTimeout(10_000);
-    expect(refusals).toEqual([]);
-    expect(await older()).toEqual([[olderId, 'prepared', null]]);
-    // The next scan of the invoice shows its offer again, and the older payment itself is paid.
     await showOnCamera(stored.invoice);
     await scan(page);
     expect((await readSparkOffer(page)).amount).toBe(1_750);
@@ -1211,7 +1190,11 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expectReceivePaid(stored.receive);
     await leaveReceive(r.page);
     await backToDesk(page);
-    expect((await older()).map(([id, status]) => [id, status])).toEqual([[olderId, 'published']]);
+    const [first, second, ...more] = await older();
+    expect(first).toEqual([olderId, 'refused', null]);
+    expect(second[0]).not.toBe(olderId);
+    expect(second[1]).toBe('published');
+    expect(more).toEqual([]);
   });
 
   test('12. without cancelSend in the pinned package an invoice with an amount waits for Continue, and nothing is created before it', async () => {
