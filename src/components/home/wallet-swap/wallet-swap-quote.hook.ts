@@ -3,7 +3,7 @@ import useDebounce from '../../../hooks/debounce.hook';
 import { isOrderExpired, orderExpiresAt } from './wallet-swap-deposit';
 import { judgeSwapOrder, swapRequestFailure, type SwapQuoteState } from './wallet-swap-quote';
 import { swapAmount } from './wallet-swap-texts';
-import type { SwapClient, SwapOrder, SwapPair, SwapRequest } from './wallet-swap-types';
+import type { SwapClient, SwapLightningBalance, SwapOrder, SwapPair, SwapRequest } from './wallet-swap-types';
 
 // How long the typing settles before an order is asked for: every request creates an order at DFX.
 export const SWAP_QUOTE_DEBOUNCE_MS = 500;
@@ -37,32 +37,35 @@ export interface WalletSwapQuote {
 }
 
 // The balance and the order of one pair and amount. A change of either asks anew and drops an answer on its way;
-// without a pair, or `paused` (a payment is kept or went through), no order is asked for.
+// without a pair, or `paused` (a payment is kept or went through), no order is asked for. `lightning`: the balance of
+// a source paid over Lightning or Spark, which the open Spark session holds; the Bitcoin one is asked for here.
 export function useWalletSwapQuote(
   client: SwapClient,
   pair: SwapPair | undefined,
   amountText: string,
   paused: boolean,
+  lightning: SwapLightningBalance,
 ): WalletSwapQuote {
-  const [balance, setBalance] = useState<{ assetId: string; value?: number }>();
+  const [bitcoin, setBitcoin] = useState<SwapLightningBalance>({ loading: true });
   const [state, setState] = useState<SwapQuoteState>({ kind: 'idle' });
   const [round, setRound] = useState(0);
 
   const source = pair?.source;
+  const paysBitcoin = pair?.payment === 'bitcoin';
   useEffect(() => {
-    if (!source) return;
+    if (!paysBitcoin) return;
     let current = true;
     const answer = (value?: number) => {
-      if (current) setBalance({ assetId: source.id, value });
+      if (current) setBitcoin({ value, loading: false });
     };
-    client.balance(source).then(answer, () => answer());
+    client.balance().then(answer, () => answer());
     return () => {
       current = false;
     };
-  }, [client, source?.id]);
+  }, [client, paysBitcoin]);
 
-  const balanceLoading = source !== undefined && balance?.assetId !== source.id;
-  const available = balanceLoading ? undefined : balance?.value;
+  const balance = paysBitcoin ? bitcoin : lightning;
+  const available = balance.value;
   const amount = source && swapAmount(amountText, source.decimals);
   const overBalance = available !== undefined && amount !== undefined && amount > available;
 
@@ -98,5 +101,11 @@ export function useWalletSwapQuote(
     };
   }, [client, request, settled, round]);
 
-  return { balance: available, balanceLoading, overBalance, state, retry: () => setRound((value) => value + 1) };
+  return {
+    balance: available,
+    balanceLoading: pair !== undefined && balance.loading,
+    overBalance,
+    state,
+    retry: () => setRound((value) => value + 1),
+  };
 }

@@ -1,36 +1,4 @@
-import type { SwapAsset, SwapAssetReference, SwapDepositMethod, SwapPair } from './wallet-swap-types';
-
-// The ways the wallet pays an order today, by the DFX blockchain of the source. A pair whose source the wallet cannot
-// pay is not offered.
-const DEPOSIT_METHODS: Readonly<Record<string, SwapDepositMethod>> = {
-  Bitcoin: 'bitcoin',
-  BitcoinTestnet4: 'bitcoin',
-  BitcoinRegtest: 'bitcoin',
-  Lightning: 'lightning',
-};
-
-export function depositMethod({ blockchain }: SwapAssetReference): SwapDepositMethod | undefined {
-  return Object.prototype.hasOwnProperty.call(DEPOSIT_METHODS, blockchain) ? DEPOSIT_METHODS[blockchain] : undefined;
-}
-
-const pairId = (pair: SwapPair) => `${pair.source.id}>${pair.target.id}`;
-
-// The pairs the page offers, in wallet-api's order: both assets are served by the open wallet (`servedIds`), they
-// differ, the wallet can pay the source, and each pair stands once. None: the wallet shows no swap at all.
-export function offeredPairs(pairs: readonly SwapPair[], servedIds: readonly string[]): SwapPair[] {
-  const seen = new Set<string>();
-  return pairs.filter((pair) => {
-    const id = pairId(pair);
-    const offered =
-      !seen.has(id) &&
-      pair.source.id !== pair.target.id &&
-      servedIds.includes(pair.source.id) &&
-      servedIds.includes(pair.target.id) &&
-      depositMethod(pair.source.dfx) !== undefined;
-    if (offered) seen.add(id);
-    return offered;
-  });
-}
+import type { SwapAsset, SwapPair } from './wallet-swap-types';
 
 function uniqueAssets(assets: SwapAsset[]): SwapAsset[] {
   return assets.filter((asset, index) => assets.findIndex((other) => other.id === asset.id) === index);

@@ -1,6 +1,6 @@
 import { TransactionError } from '@dfx.swiss/react';
 import { depositOf, isOrderExpired } from './wallet-swap-deposit';
-import type { SwapAssetReference, SwapOrder, SwapRequest } from './wallet-swap-types';
+import type { SwapOrder, SwapPair, SwapRequest } from './wallet-swap-types';
 
 // What stands before the swap and the wallet's own verification page (/wallet/kyc) can lift.
 export type SwapVerification = 'kyc' | 'userData' | 'video' | 'recommendation' | 'taxResidence' | 'email';
@@ -46,11 +46,9 @@ const RESTRICTIONS: readonly string[] = [
   'CountryNotAllowed',
 ];
 
-const contract = ({ chainId }: SwapAssetReference) => (chainId ?? '').toLowerCase();
-
-// The same asset at DFX: its blockchain, and its contract without regard to case (none for a native coin).
-export function isSameReference(a: SwapAssetReference, b: SwapAssetReference): boolean {
-  return a.blockchain === b.blockchain && contract(a) === contract(b);
+// The order is for exactly these two assets.
+export function isOrderOf(order: SwapOrder, { source, target }: SwapPair): boolean {
+  return order.sourceAsset?.id === source.dfxAssetId && order.targetAsset?.id === target.dfxAssetId;
 }
 
 // What the DFX API's answer means for exactly this request. The reasons of the API come first, then the wallet's own
@@ -66,16 +64,11 @@ export function judgeSwapOrder(order: SwapOrder, request: SwapRequest, now: numb
   if (error && RESTRICTIONS.includes(error)) return { kind: 'restricted' };
   if (error || !order.isValid) return { kind: 'fault', fault: 'invalid' };
 
-  if (
-    order.amount !== request.amount ||
-    !isSameReference(order.sourceAsset, request.source.dfx) ||
-    !isSameReference(order.targetAsset, request.target.dfx)
-  ) {
-    return { kind: 'fault', fault: 'mismatch' };
-  }
+  if (order.amount !== request.amount || !isOrderOf(order, request)) return { kind: 'fault', fault: 'mismatch' };
   if (order.amount < order.minVolume) return { kind: 'amount', bound: 'low', limit: order.minVolume };
   if (order.amount > order.maxVolume) return { kind: 'amount', bound: 'high', limit: order.maxVolume };
-  const complete = order.estimatedAmount > 0 && order.exchangeRate > 0 && depositOf(order) !== undefined;
+  const complete =
+    order.estimatedAmount > 0 && order.exchangeRate > 0 && depositOf(order, request.payment) !== undefined;
   if (!complete || isOrderExpired(order, now)) return { kind: 'fault', fault: 'invalid' };
   return { kind: 'quote', order };
 }

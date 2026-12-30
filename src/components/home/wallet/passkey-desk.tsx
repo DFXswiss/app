@@ -113,6 +113,7 @@ import {
   getDeskSend,
   getOpenPasskey,
   keptSellPayment,
+  keptSwapPayment,
   reserveDeskSend,
   sameSession,
   setOpenPasskey,
@@ -138,6 +139,7 @@ import PasskeySparkHistory from './passkey-spark-history';
 import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './passkey-spark-open';
 import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receive';
 import PasskeySparkSend from './passkey-spark-send';
+import { DFX_SWAP_FEATURE, useSwapPairs, type SwapOrder, type SwapOrderRequest, type SwapPair } from './passkey-swap';
 import {
   DangerNotice,
   PasskeyReceivePanel,
@@ -164,6 +166,7 @@ import {
   GLASS_RECEIVE_ICON,
   GLASS_SCAN_ICON,
   GLASS_SEND_ICON,
+  SWAP_ICON,
 } from './passkey-wallet-icons';
 import { businessPending, knownEntry, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
@@ -280,7 +283,10 @@ export interface WalletTradeFrame {
   action?: { label: string; disabled: boolean; onClick: () => void };
   testId?: string;
 }
-export type WalletTradeFrameSlot = (page: TradePage | 'referral', frame: WalletTradeFrame) => JSX.Element | undefined;
+export type WalletTradeFrameSlot = (
+  page: TradePage | 'referral' | 'swap',
+  frame: WalletTradeFrame,
+) => JSX.Element | undefined;
 
 // Whether a wallet page is the wallet's own bank purchase that fills the screen and never scrolls (passkey-fit-main),
 // handed in from outside the wallet folder with the frame (`fitsTrade`, walletTradeFits of wallet-trade.tsx), so the
@@ -321,9 +327,24 @@ export interface WalletKycActions {
 }
 export type WalletKycSlot = (actions: WalletKycActions) => JSX.Element;
 
-// The wallet pages whose content runs on the wallet's own DFX session: the trade pages, the referral page, the support
-// pages and the KYC page.
-type DfxPage = TradePage | 'referral' | SupportPage | 'kyc';
+// /wallet/swap: the swap through DFX, handed in from outside the wallet folder like the trade forms (`swap`). It exists
+// only while wallet-api names a pair (feature `dfxSwap`, passkey-swap.ts) and shows once the DFX session is the wallet's
+// own, so DFX pays out to this wallet.
+export interface WalletSwapActions {
+  pairs: readonly SwapPair[];
+  // The one call to the DFX API: an order over the wallet's own DFX sign-in (passkey-dfx-account.ts).
+  order: (request: SwapOrderRequest) => Promise<SwapOrder>;
+  onDone: () => void;
+  // As onBusy of WalletTradeActions.
+  onBusy: (busy: boolean) => void;
+  // Opens /wallet/kyc with this page as its return target; absent while that page is switched off.
+  onVerify?: () => void;
+}
+export type WalletSwapSlot = (actions: WalletSwapActions) => JSX.Element;
+
+// The wallet pages whose content runs on the wallet's own DFX session: the trade pages, the swap page, the referral
+// page, the support pages and the KYC page.
+type DfxPage = TradePage | 'swap' | 'referral' | SupportPage | 'kyc';
 
 // Where a sign-in for a trade page started: the bank tile pushes the page after it; the page itself (a reload, a deep
 // link, browser history) stays where it is.
@@ -346,7 +367,7 @@ function isSupportPage(page: WalletPage): page is SupportPage {
 
 // A page that shows its content only over the wallet's own DFX session and signs in on arrival.
 function isDfxPage(page: WalletPage): page is DfxPage {
-  return isTradePage(page) || page === 'referral' || isSupportPage(page) || page === 'kyc';
+  return isTradePage(page) || page === 'swap' || page === 'referral' || isSupportPage(page) || page === 'kyc';
 }
 
 export const DFX_CONNECTING = 'Connecting to your DFX account…';
@@ -483,6 +504,11 @@ export interface PasskeyDeskProps {
   tradeFrame?: WalletTradeFrameSlot;
   // Which page is the fitted bank purchase (connect-wrapper.tsx). Without it no page is fitted.
   fitsTrade?: WalletTradeFitSlot;
+  // The swap of /wallet/swap (connect-wrapper.tsx). Without it that page stays empty.
+  swap?: WalletSwapSlot;
+  // Requests the code of the swap page (connect-wrapper.tsx). The desk calls it as soon as the page is shown and has a
+  // pair, beside the page's DFX sign-in, so the code is not requested only after the sign-in (docs/100-ms-rule.md).
+  swapCode?: () => void;
   // The referral link and invitations of /wallet/referral (connect-wrapper.tsx). Without it that page stays empty.
   referral?: WalletReferralSlot;
   // The support pages of /wallet/support (connect-wrapper.tsx). Without it those pages stay empty.
@@ -594,6 +620,8 @@ export default function PasskeyDesk({
   trade,
   tradeFrame,
   fitsTrade,
+  swap,
+  swapCode,
   referral,
   support,
   supportCode,
@@ -1245,9 +1273,9 @@ export default function PasskeyDesk({
           navigate({ pathname: WALLET_FIAT_BALANCE, search: fiatOrderSearch(target.action, target.currency) });
           return;
         }
-        // The referral and the KYC page sign in only on the page itself, which then shows its content; they have no
-        // hand-off.
-        if (target === 'referral' || target === 'kyc') return;
+        // The referral, the KYC and the swap page sign in only on the page itself, which then shows its content; they
+        // have no hand-off.
+        if (target === 'referral' || target === 'kyc' || target === 'swap') return;
         // A support page signs in only on arrival and stays where it is.
         if (isSupportPage(target)) return;
         // A cancelled or failed bank sign-in leaves Scan as the opener of the home entry's Send page.
@@ -1416,6 +1444,30 @@ export default function PasskeyDesk({
   // form, so a buy always pays out to this wallet and a sell is always paid by it.
   const ownDfx = keys !== undefined && dfxAccount.isOwnSession(keys);
 
+  // The pairs of the swap through DFX: undefined while they are not known, none while wallet-api's feature is off
+  // (nothing is asked then) or the wallet shows no Mainnet. The networks are those of the last config answer, which a
+  // reload keeps.
+  const swapServes = {
+    bitcoin: open && families?.includes('bitcoin') ? bitcoinBlockchain(open.bitcoinNetwork) : undefined,
+    lightning: sparkOn(walletConfig) && networkPolicy?.Lightning === true,
+    spark: sparkOn(walletConfig) && networkPolicy?.Spark === true,
+  };
+  const swapPairs = useSwapPairs(swapFeature(), token, swapServes, portfolioReload);
+  const swapOffered = swapPairs !== undefined && swapPairs.length > 0;
+
+  // Whether the open wallet asks for the pairs, undefined while wallet-api's config or the mode is read.
+  function swapFeature(): boolean | undefined {
+    if (!open || walletConfig === undefined) return undefined;
+    if (!isWalletFeatureEnabled(walletConfig, DFX_SWAP_FEATURE)) return false;
+    const shown = deskMode(open);
+    return shown && shown === 'mainnet' && !hostedTestChain(open.bitcoinNetwork);
+  }
+
+  // The swap page requests its code like the pages below, once it is known to have a pair.
+  useEffect(() => {
+    if (page === 'swap' && swapOffered) swapCode?.();
+  }, [page, swapOffered]);
+
   // A support page requests its code on arrival, before the sign-in below starts, so code and sign-in run side by side
   // (the code is requested once; a later support page finds it). The KYC page does the same with the code of its flow.
   useEffect(() => {
@@ -1443,6 +1495,8 @@ export default function PasskeyDesk({
     const session = getOpenPasskey();
     if (
       !isDfxPage(page) ||
+      // The swap page signs in only for a pair, or for a payment of this session it still has to submit.
+      (page === 'swap' && !swapOffered && keptSwapPayment(session) === undefined) ||
       (isTradePage(page) &&
         (!session ||
           session.token !== token ||
@@ -1454,13 +1508,13 @@ export default function PasskeyDesk({
       return;
     }
     // With the switch off a trade page always hands off, also over the wallet's own session.
-    if (ownDfx && (page === 'referral' || page === 'kyc' || isSupportPage(page) || FeatureFlags.walletTradePages)) {
+    if (ownDfx && (!isTradePage(page) || FeatureFlags.walletTradePages)) {
       pageAttempt.current = undefined;
       return;
     }
     if (pageAttempt.current === `${page}:${getOpenPasskey()?.token}`) return;
     startDfx(page, 'page');
-  }, [page, token, busy, deskSend, ownDfx, modeState, families, networkPolicy]);
+  }, [page, token, busy, deskSend, ownDfx, modeState, families, networkPolicy, swapOffered]);
 
   // An invitation link signs in to DFX as soon as the passkey is open, until a sign-in of the passkey wallet has
   // carried the invitation: it then belongs to the DFX account on the server, also when the customer buys only days
@@ -1473,6 +1527,8 @@ export default function PasskeyDesk({
     // On a trade page the page's own sign-in carries the invitation, and it waits for the config answer (the network
     // gate above): wait for that answer too, so the page signs in once.
     if (isTradePage(page) && families === undefined) return;
+    // The swap page the same way, once its pairs are known.
+    if (page === 'swap' && swapPairs === undefined) return;
     void run(async (_client, session) => {
       invitationAttempt.current = session.token;
       if (!canUseKeys(session)) return;
@@ -1485,7 +1541,7 @@ export default function PasskeyDesk({
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
       }
     });
-  }, [dfxAccount.invitationPending, token, keys, busy, page, families]);
+  }, [dfxAccount.invitationPending, token, keys, busy, page, families, swapPairs]);
 
   // Total and chart for the chosen currency and period, from the wallet-api balance history (or the
   // BTC price history for an empty wallet). On a currency or period change a cached answer of the same
@@ -1755,7 +1811,12 @@ export default function PasskeyDesk({
   // In the glass design the way to it is the selection behind Send.
   const sendOutcomeShown =
     (sendPage && sendProgress !== undefined) || ((sendPage || page === 'send-choice') && keptSell && online);
-  const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell) || (page === 'buy' && tradeHolding);
+  const keptSwap = open !== undefined && keptSwapPayment(open) !== undefined;
+  const tradeOutcomeShown =
+    tradeRun === page ||
+    (page === 'sell' && keptSell) ||
+    (page === 'swap' && keptSwap) ||
+    (page === 'buy' && tradeHolding);
   const offlineDisplay =
     open &&
     FeatureFlags.walletOfflineView &&
@@ -1781,6 +1842,14 @@ export default function PasskeyDesk({
     refreshHome,
     scrollRef,
   );
+
+  // Without a pair there is no swap page: a link to it leads to the wallet home. A payment of this session that the page
+  // holds, kept or just made stays in sight, as on a trade page.
+  const swapHeld = tradeBusy || tradeOutcomeShown;
+  const swapRefused = page === 'swap' && swapPairs !== undefined && !swapOffered && !swapHeld;
+  useEffect(() => {
+    if (swapRefused) navigate(WALLET_PATHS.home, { replace: true });
+  }, [swapRefused]);
 
   if (!open) return <StyledVerticalStack gap={2} center />;
 
@@ -2243,10 +2312,27 @@ export default function PasskeyDesk({
     });
   }
 
+  // The swap from outside the wallet folder (`swap`), with the one DFX call it may make and the way to the verification.
+  function swapContent(ring: KeyRing): JSX.Element {
+    if (!swap) return <></>;
+    return swap({
+      pairs: swapPairs ?? [],
+      order: (request) => dfxAccount.swapOrder(ring, request),
+      onDone: () => navigate(WALLET_PATHS.home),
+      onBusy: setTradeBusy,
+      onVerify: FeatureFlags.walletKyc
+        ? () => {
+            const state: WalletNavigationState = { walletParent: location.pathname };
+            navigate({ pathname: WALLET_PATHS.kyc, search: `?${WALLET_KYC_RETURN}=swap` }, { state });
+          }
+        : undefined,
+    });
+  }
+
   // /wallet/buy and /wallet/sell, and the support pages: the DFX form or the support once the DFX session is the
   // wallet's own, until then the sign-in. No blockchain address is shown here; the form gets none to show either (see
   // WalletTradeSlot). /wallet/referral: the referral link and invitations in the same way (see WalletReferralSlot).
-  // /wallet/kyc: the KYC flow in the same way (see WalletKycSlot).
+  // /wallet/kyc: the KYC flow in the same way (see WalletKycSlot). /wallet/swap: the swap (see WalletSwapSlot).
   function dfxPage(current: DfxPage): JSX.Element {
     if (current === 'referral' && ownDfx && open) return referral ? referral() : <></>;
     if (current === 'kyc' && ownDfx && open) {
@@ -2256,6 +2342,7 @@ export default function PasskeyDesk({
         <></>
       );
     }
+    if (current === 'swap' && ownDfx && open && canUseKeys(open)) return swapContent(open.keys);
     // ownDfx needs the open wallet's keys; `open` is checked again because this hoisted function is not narrowed.
     if (ownDfx && open && canUseKeys(open) && isSupportPage(current)) return supportContent(current, open);
     // A support page reaches the screen edges (wallet-transfer.css) and keeps its content 20px from them, as the design;
@@ -2617,6 +2704,8 @@ export default function PasskeyDesk({
     // The referral, support and KYC pages hold DFX account data, not the wallet's chain: they show in every mode.
     if (current === 'referral' || current === 'kyc') return dfxPage(current);
     if (isSupportPage(current)) return dfxPage(current);
+    // Nothing of a swap, and no DFX sign-in, before wallet-api named a pair (swapRefused leaves the page without one).
+    if (current === 'swap') return swapOffered || swapHeld ? dfxPage(current) : waitingView;
     if (isTradePage(current)) {
       // While the mode or the config is read, a framed page of the glass design shows its form with placeholders, as during
       // its sign-in below.
@@ -2863,11 +2952,12 @@ export default function PasskeyDesk({
   if (page !== 'home') {
     const current = page;
     // A payment in flight keeps its page: the desk send on the send pages, any wallet payment (also the sell's own) on a
-    // trade page, whose form would lose its result, and on a trade page also the form's own run from the click on
+    // trade page or the swap page, whose form would lose its result, and there also the form's own run from the click on
     // (fees, preparation), before the payment holds the wallet.
-    const sendBusy = isTradePage(current)
-      ? submissionPending || tradeBusy
-      : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
+    const sendBusy =
+      isTradePage(current) || current === 'swap'
+        ? submissionPending || tradeBusy
+        : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
     // The wallet's own bank purchase fills the screen and never scrolls: whether a page is that one is the predicate of
     // the trade slot (fitsTrade, see WalletTradeFitSlot), the same the frame of its sign-in states follows.
     const tradeFit = fitsTrade?.(current) === true;
@@ -3066,6 +3156,21 @@ export default function PasskeyDesk({
           onAction={onAction}
           onChoose={(action) => openPage(action === 'Receive' ? 'receive-choice' : 'send-choice')}
         />
+      )}
+      {!welcome && swapOffered && (
+        <section className="mt-4" data-testid="passkey-swap-entry">
+          <PasskeyActionChoice
+            choices={[
+              {
+                icon: SWAP_ICON,
+                label: 'Swap',
+                subtitle: 'Exchange one asset for another',
+                focused: leftPage === 'swap',
+                onChoose: free ? () => openPage('swap') : undefined,
+              },
+            ]}
+          />
+        </section>
       )}
       {dfxNotice}
       {(mode === undefined || (mode === 'testnet' && networkPolicy === undefined)) && waitingView}

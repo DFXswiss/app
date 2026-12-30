@@ -154,7 +154,7 @@ describe('useTxHelper with the passkey wallet', () => {
       depositAddress: 'bcrt1qdeposit',
       sourceAsset: { blockchain: 'BitcoinRegtest' },
     } as never);
-    await expect(payment).rejects.toThrow('Swap is not available with the DFX Web Wallet.');
+    await expect(payment).rejects.toThrow('The DFX Web Wallet cannot pay this swap.');
     await expect(payment).rejects.toBeInstanceOf(TranslatedError);
     expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
     expect(mockGetBitcoinFees).not.toHaveBeenCalled();

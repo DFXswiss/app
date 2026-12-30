@@ -1572,8 +1572,32 @@ Vorbereitung wie bei **Check the payment**, bei einem Testwert mit **Test value 
 Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bleiben auf der Startseite **Settings**,
 **Receive** und **Send** gesperrt, ebenso die Zeilen der Auswahlseiten (ohne `walletGlassDesign` die Kacheln **Bank
 purchase** und **To bank**); ein Verkauf an
-die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
-DFX Web Wallet nicht bezahlt.
+die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Einen Tausch der
+App-Seite `/swap` bezahlt die DFX Web Wallet nicht; ihren eigenen hat sie auf der Seite **Swap**.
+
+### Tauschen (`/wallet/swap`)
+
+Die Seite **Swap** tauscht ein Asset der Wallet über DFX in ein anderes. Es gibt sie nur, solange wallet-api das Merkmal
+`dfxSwap` in `GET /v1/wallet/config` meldet und `GET /v1/wallet/swap/assets` mindestens ein Paar nennt, das diese Wallet
+bezahlen und empfangen kann. Sonst zeigt die Startseite keinen Eintrag, und der Link `/wallet/swap` führt auf die
+Startseite, ohne Anmeldung bei DFX. Ist das Merkmal aus, fragt die App auch die Paare nicht ab. Die App hat keinen
+eigenen Schalter dafür.
+
+1. **Betrag:** Du wählst, was du tauschst und was du bekommst, und gibst den Betrag ein. Die Wallet meldet sich mit ihrer
+   eigenen Adresse bei DFX an und legt mit `PUT /v1/swap/paymentInfos` einen Auftrag über genau diesen Betrag an. Aus
+   der Antwort kommen der Kurs, alle Gebühren und die Grenzen. Fehlt eine Angabe zu deiner Person, führt der Knopf auf
+   **Verify identity** (`/wallet/kyc`) und von dort zurück. Läuft das Angebot ab, holt **New offer** ein neues.
+2. **Check the swap:** was du sendest, was du ungefähr bekommst, der Kurs und jede Gebühr.
+3. **Bezahlen:** wallet-api bereitet die Zahlung an DFX vor und schickt sie ab. Vor der Signatur prüft das Gerät, dass
+   Empfänger und Betrag genau dem Auftrag entsprechen und der Auftrag noch gilt; sonst wird nichts signiert. Bei
+   Lightning zeigt ein eigener Schritt vorher die verbindliche Netzwerkgebühr. Mit einer Passwort-Wallet bestätigst du
+   mit dem Passwort statt mit dem Passkey.
+4. **Ergebnis:** **Sent to DFX**. DFX zahlt an die eigene Adresse der Wallet aus. Den weiteren Verlauf, auch eine
+   Rückzahlung, zeigt der eine Eintrag im Verlauf der Wallet (wallet-api), nie eine Abfrage bei DFX.
+
+Eine signierte Zahlung, deren Absenden keine Antwort bekam, bleibt auf der Seite und wird mit **Try again** noch einmal
+abgeschickt, nie neu erstellt. Ist unklar, ob eine Zahlung hinausging, bietet die Seite sie nicht noch einmal an und
+verweist auf den Verlauf.
 
 ### Prüfung vor der Signatur
 

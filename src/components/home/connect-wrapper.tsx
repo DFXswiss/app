@@ -10,8 +10,16 @@ import PasskeyFrameNote from './passkey-frame-note';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 import { preloadWalletSupport, WalletSupport } from './wallet-support';
 import { preloadWalletKyc, WalletKyc } from './wallet-kyc';
-import { WalletBuyPreload, WalletTrade, walletTradeFits, walletTradeFrame, type WalletTradeKind } from './wallet-trade';
-import type { SupportPage, WalletKycActions, WalletSupportActions } from './wallet/passkey-desk';
+import {
+  WalletBuyPreload,
+  WalletSwap,
+  walletSwapPageCode,
+  WalletTrade,
+  walletTradeFits,
+  walletTradeFrame,
+  type WalletTradeKind,
+} from './wallet-trade';
+import type { SupportPage, WalletKycActions, WalletSupportActions, WalletSwapActions } from './wallet/passkey-desk';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -48,6 +56,18 @@ export function walletTrade(
   },
 ): JSX.Element {
   return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />;
+}
+
+// The swap of the passkey wallet's own page /wallet/swap, handed to the wallet from here with the trade forms, whose
+// design and code boundary it shares (wallet-trade.tsx).
+export function walletSwap(actions: WalletSwapActions): JSX.Element {
+  return <WalletSwap {...actions} />;
+}
+
+// Its code, requested by the wallet as soon as the page is shown and has a pair, beside its DFX sign-in. A failed
+// request is not reported here: the slot requests the code again when it renders.
+export function walletSwapCode(): void {
+  walletSwapPageCode.load().catch(() => undefined);
 }
 
 // The support pages of the passkey wallet, handed to the wallet from here, outside the wallet folder: they run on the
@@ -174,6 +194,8 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
             trade={walletTrade}
             tradeFrame={walletTradeFrame}
             fitsTrade={walletTradeFits}
+            swap={walletSwap}
+            swapCode={walletSwapCode}
             referral={walletReferral}
             support={walletSupport}
             supportCode={walletSupportCode}

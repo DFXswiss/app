@@ -1,65 +1,17 @@
-import type { Fees } from '@dfx.swiss/react';
+import type { SwapOrder, SwapPair, SwapPayment } from '../wallet/passkey-swap';
 
 // The swap of the passkey wallet through DFX (/wallet/swap, wallet-api feature `dfxSwap`). The page knows its data only
 // through these types and the injected SwapClient: which asset pairs exist, balances and the state of the payment come
 // from wallet-api, the order from the DFX API.
+export type { SwapAsset, SwapOrder, SwapPair, SwapPayment } from '../wallet/passkey-swap';
 
-// How the DFX API names an asset in an order: its blockchain, and the token's contract where it is no native coin.
-export interface SwapAssetReference {
-  blockchain: string;
-  chainId?: string | null;
-}
-
-export interface SwapAsset {
-  // `<network id>:<symbol>` of wallet-api's asset registry, as in the wallet's history.
-  id: string;
-  symbol: string;
-  // The network a person reads ("Bitcoin", "Lightning"): two assets of a pair can have the same symbol.
-  network: string;
-  decimals: number;
-  dfx: SwapAssetReference;
-}
-
-export interface SwapPair {
-  source: SwapAsset;
-  target: SwapAsset;
-}
-
-// What an order is asked for: always the exact amount given, never the amount received.
-export interface SwapRequest {
-  source: SwapAsset;
-  target: SwapAsset;
+export interface SwapRequest extends SwapPair {
   amount: number;
 }
-
-// The part of the DFX API's swap answer the wallet uses. `error` is a text: the API names more codes than the SDK's
-// TransactionError.
-export interface SwapOrder {
-  id: number;
-  sourceAsset: SwapAssetReference;
-  targetAsset: SwapAssetReference;
-  amount: number;
-  estimatedAmount: number;
-  // The base rate: source per unit of the target, without fees.
-  exchangeRate: number;
-  // In the source asset, as `amount`, `minVolume` and `maxVolume`.
-  fees: Fees;
-  minVolume: number;
-  maxVolume: number;
-  isValid: boolean;
-  error?: string;
-  depositAddress?: string;
-  // The invoice of exactly `amount` for a Lightning source.
-  paymentRequest?: string;
-  expiryDate?: string | Date;
-}
-
-// Where the wallet pays an order, on the wallet's own payment ways.
-export type SwapDepositMethod = 'bitcoin' | 'lightning';
 
 export interface SwapDeposit {
-  method: SwapDepositMethod;
-  // The Bitcoin address or the Lightning invoice.
+  method: SwapPayment;
+  // The Bitcoin address, the Lightning invoice or the Spark address.
   destination: string;
   sats: number;
 }
@@ -70,6 +22,8 @@ export interface KeptSwap {
   order: SwapOrder;
   // Why the submit failed, an English text of `screens/home`.
   text: string;
+  // The failure with the signed payment, which the resubmit needs.
+  failure: unknown;
 }
 
 export type SwapPayResult =
@@ -85,10 +39,10 @@ export type SwapPayResult =
 export type SwapPaymentStatus = 'sent' | 'confirmed' | 'notSent';
 
 // What the page needs from outside. The page decides nothing about keys: `pay` prepares, checks on the device
-// (payCheckedDeposit of wallet-swap-deposit.ts) and signs.
+// (checkBeforeSigning of wallet-swap-deposit.ts) and signs.
 export interface SwapClient {
-  // What the wallet can spend of the asset, in its unit; undefined when wallet-api gives no answer.
-  balance(asset: SwapAsset): Promise<number | undefined>;
+  // What the wallet can spend of its Bitcoin, in BTC; undefined when wallet-api gives no answer.
+  balance(): Promise<number | undefined>;
   // Every call creates an order at DFX.
   order(request: SwapRequest): Promise<SwapOrder>;
   // `pay` and `resubmit` answer every outcome they know, also a refusal; a rejection means that the outcome is unknown.
@@ -97,5 +51,23 @@ export interface SwapClient {
   kept(): KeptSwap | undefined;
   resubmit(kept: KeptSwap): Promise<SwapPayResult>;
   // wallet-api's state of the payment to DFX; undefined when it gives no answer.
-  paymentStatus(paymentId: string): Promise<SwapPaymentStatus | undefined>;
+  paymentStatus(pair: SwapPair, paymentId: string): Promise<SwapPaymentStatus | undefined>;
+}
+
+// The Lightning balance of the open wallet, in BTC, as the Spark session of the wallet holds it.
+export interface SwapLightningBalance {
+  value?: number;
+  loading: boolean;
+}
+
+// A prepared Lightning or Spark payment that waits for the person's yes: its fee is known only now and binding.
+export interface SwapConfirmation {
+  amountSats: number;
+  feeSats: number;
+  totalSats: number;
+  // Sentences of `screens/home` the person reads before the yes; `values` fills their placeholders.
+  notes: { text: string; values?: Record<string, number> }[];
+  // Runs in the click itself: it opens the passkey prompt.
+  onConfirm: () => void;
+  onCancel: () => void;
 }

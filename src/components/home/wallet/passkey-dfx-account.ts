@@ -3,6 +3,7 @@ import { LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.s
 import { useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { walletEnvForHost } from './passkey-host';
+import type { SwapOrder, SwapOrderRequest } from './passkey-swap';
 
 // The DFX login address of the passkey wallet: BIP-84 receive chain 0, index 0 on the ring's network
 // (bcrt1q… on DEV/STG). It is the only address LoginAutoSigner signs a DFX login text for. Buy pays out
@@ -27,6 +28,11 @@ export const HISTORY_GRANT_INVALID = 'DFX did not issue the read-only access to 
 // When the DFX session is no longer the one the login opened by the time the grant would be asked for (another wallet
 // or account signed in, or a logout): nothing is asked for then, and the next DFX login of this wallet tries again.
 export const HISTORY_GRANT_SESSION_CHANGED = 'The DFX session changed. The read-only access was not requested.';
+
+// The one DFX API route of the wallet's swap (`PUT /v1/swap/paymentInfos`, the owner's decision of 2026-12-30 in
+// wallet-api's docs/architecture-rule.md): it creates the order whose rate, fees, limits and deposit the wallet shows
+// and pays. Nothing else of the DFX API's swap is called, and the state of a swap comes from wallet-api's history.
+export const SWAP_ORDER_PATH = 'swap/paymentInfos';
 
 // connect() refused to replace the DFX session of another account without the customer's yes. The wallet asks before
 // every such sign-in (passkey-desk.tsx: connectDfx, and renewDfx of the support pages), so it meets this only when
@@ -66,6 +72,11 @@ export interface PasskeyDfxAccount {
   // revocation carries the same token. The request has no body: no seed, key, password or wallet-api session leaves the
   // device with it. A 401 of these calls neither clears nor retries the DFX session the user has open.
   sessionHistoryGrant: () => (() => Promise<HistoryGrant>) | undefined;
+  // Creates one swap order at DFX over the wallet's own DFX session, so DFX pays out to this wallet; over any other
+  // session it is refused like an expired login and nothing is sent. The request names the two assets and the amount
+  // given, and asks for the exact price; no address and no wallet data. A 401 ends the DFX session, and the page signs in
+  // again.
+  swapOrder: (keys: KeyRing, request: SwapOrderRequest) => Promise<SwapOrder>;
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
   // The open DFX session is this wallet's own: signed in through the passkey wallet with the DFX login address of
@@ -81,7 +92,7 @@ export function dfxLoginAddress(keys: KeyRing): string {
   return keys.bitcoinAddress(0, DFX_LOGIN_INDEX).address;
 }
 
-// Buy, sell and KYC stay on the DFX API, so the passkey wallet needs a DFX customer session next to its
+// Buy, sell, KYC and the order of a swap stay on the DFX API, so the passkey wallet needs a DFX customer session next to its
 // wallet-api session. The two tokens are separate: this one is the SDK customer session.
 // `invitation`: the page came through an invitation link, as the caller outside the wallet folder read it.
 export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
@@ -172,6 +183,18 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     };
   }
 
+  async function swapOrder(
+    keys: KeyRing,
+    { sourceAssetId, targetAssetId, amount }: SwapOrderRequest,
+  ): Promise<SwapOrder> {
+    if (!isOwnSession(keys)) throw Object.assign(new Error(DFX_SESSION_MISMATCH), { statusCode: 401 });
+    return call<SwapOrder>({
+      url: SWAP_ORDER_PATH,
+      method: 'PUT',
+      data: { sourceAsset: { id: sourceAssetId }, targetAsset: { id: targetAssetId }, amount, exactPrice: true },
+    });
+  }
+
   async function disconnect(): Promise<void> {
     if (activeWallet !== WalletType.PASSKEY) return;
     await logout();
@@ -181,6 +204,7 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     connect,
     replacesSession,
     sessionHistoryGrant,
+    swapOrder,
     disconnect,
     isOwnSession,
     invitationPending: invitationDue(),

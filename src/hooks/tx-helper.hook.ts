@@ -57,7 +57,8 @@ export interface TxHelperInterface {
   // A passkey payment that failed after signing (submit-unknown or submit-refused) is submitted again as the same
   // signed payment, never prepared anew (BitcoinSend's contract); it holds the wallet's payment slot meanwhile.
   resubmitTransaction: (failure: unknown) => Promise<string>;
-  // `order` names the kind of order when it matters for the wallet: the passkey wallet pays no swap.
+  // `order` names the kind of order when it matters for the wallet: the passkey wallet pays no swap of the app's /swap,
+  // it swaps on its own page /wallet/swap.
   canSendTransaction: (order?: 'swap') => boolean;
 }
 
@@ -212,7 +213,7 @@ export function useTxHelper(): TxHelperInterface {
         return createTransactionTronLinkTrx(new BigNumber(tx.amount), asset, session.address, tx.depositAddress);
 
       case WalletType.PASSKEY: {
-        if (!('asset' in tx)) throw new TranslatedError('Swap is not available with the DFX Web Wallet.');
+        if (!('asset' in tx)) throw new TranslatedError('The DFX Web Wallet cannot pay this swap.');
         // The DFX session and type=Passkey can both come from the URL, so the session that created this
         // sell may belong to someone else. The open wallet pays only for its own DFX session: the
         // one signed in with its DFX login address, the same address usePasskeyDfxAccount() signs in with.
@@ -269,8 +270,8 @@ export function useTxHelper(): TxHelperInterface {
         return true;
 
       case WalletType.PASSKEY: {
-        // The passkey wallet pays no swap (sendTransaction refuses it), so the swap screen offers the
-        // manual transfer instead of a payment that always fails.
+        // The passkey wallet pays a swap only on its own page /wallet/swap (sendTransaction refuses it here), so the
+        // app's swap screen offers the manual transfer instead of a payment that always fails.
         if (order === 'swap') return false;
         // Only an open wallet signs, and only for its own DFX session. After a reload (the DFX session
         // survives; the key ring comes back only when /wallet restores the kept session, see passkey-reload.ts)

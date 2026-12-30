@@ -12,7 +12,7 @@ import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
 import { CheckIcon } from '../wallet-trade-kit/trade-icons';
 import { AmountCard, CardArrow, Placeholder, TradeNotice, TradeUnit } from '../wallet-trade-kit/trade-parts';
 import { choosePair, sourcesOf, targetsOf } from './wallet-swap-pairs';
-import { isSameReference } from './wallet-swap-quote';
+import { isOrderOf } from './wallet-swap-quote';
 import { useOrderExpired, useWalletSwapQuote, type WalletSwapQuote } from './wallet-swap-quote.hook';
 import {
   SWAP_FAULT_TEXTS,
@@ -30,6 +30,8 @@ import type {
   KeptSwap,
   SwapAsset,
   SwapClient,
+  SwapConfirmation,
+  SwapLightningBalance,
   SwapOrder,
   SwapPair,
   SwapPayResult,
@@ -49,9 +51,12 @@ interface ReviewedSwap {
 }
 
 export interface WalletSwapFlowProps {
-  // The pairs the wallet offers (offeredPairs of wallet-swap-pairs.ts).
+  // The pairs the wallet offers (useSwapPairs of passkey-swap.ts).
   pairs: readonly SwapPair[];
   client: SwapClient;
+  lightning: SwapLightningBalance;
+  // Set while a prepared Lightning or Spark payment waits for the person's yes.
+  confirmation?: SwapConfirmation;
   // Back into the wallet.
   onDone: () => void;
   // A payment runs or waits to be submitted again: the wallet page holds its Back.
@@ -62,7 +67,15 @@ export interface WalletSwapFlowProps {
 
 // The passkey wallet's swap through DFX: the amount (step 1), the review (step 2) and the result, in the design of the
 // wallet's sale and without a way into the main app.
-export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify }: WalletSwapFlowProps): JSX.Element {
+export default function WalletSwapFlow({
+  pairs,
+  client,
+  lightning,
+  confirmation,
+  onDone,
+  onBusy,
+  onVerify,
+}: WalletSwapFlowProps): JSX.Element {
   const { translate } = useSettingsContext();
   const pageStep = useSendPageStep();
   const [choice, setChoice] = useState<{ sourceId?: string; targetId?: string }>({});
@@ -76,7 +89,7 @@ export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify
   const running = useRef(false);
 
   const pair = choosePair(pairs, choice);
-  const quote = useWalletSwapQuote(client, pair, amount, kept !== undefined || sent !== undefined);
+  const quote = useWalletSwapQuote(client, pair, amount, kept !== undefined || sent !== undefined, lightning);
 
   const held = paying || kept !== undefined;
   useEffect(() => onBusy(held), [held, onBusy]);
@@ -152,6 +165,9 @@ export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify
   if (sent) return <SwapDone sent={sent} client={client} onDone={onDone} />;
   if (kept) {
     return <SwapKept kept={kept} busy={paying} onResubmit={() => void run(kept, () => client.resubmit(kept))} />;
+  }
+  if (reviewed && paying && confirmation) {
+    return <SwapPaymentConfirm swap={reviewed} confirmation={confirmation} />;
   }
   if (reviewed) {
     return (
@@ -243,10 +259,7 @@ function SwapForm({
 
   // Only the order of exactly the pair and the amount shown now is reviewed.
   const matches =
-    order !== undefined &&
-    order.amount === swapAmount(amount, source.decimals) &&
-    isSameReference(order.sourceAsset, source.dfx) &&
-    isSameReference(order.targetAsset, target.dfx);
+    order !== undefined && order.amount === swapAmount(amount, source.decimals) && isOrderOf(order, pair);
   const reviewable = matches && !expired ? order : undefined;
 
   let side: ReactNode;
@@ -443,7 +456,7 @@ function SwapReview({
   onNewOffer: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  // While the payment runs its own check decides (payCheckedDeposit): the page does not take the review away under it.
+  // While the payment runs its own check decides (checkBeforeSigning): the page does not take the review away under it.
   const ranOut = useOrderExpired(order);
   const expired = foundExpired || (ranOut && !busy);
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
@@ -451,6 +464,8 @@ function SwapReview({
   const fees = swapFeeRows(order, pair);
   // An e-mail account confirms with its password, never with a passkey (CONTRIBUTING.md, e-mail and password account).
   const emailAccount = getOpenPasskey()?.email !== undefined;
+  // A Lightning or Spark payment shows its binding fee in a step of its own first (SwapPaymentConfirm).
+  const paysAtOnce = pair.payment === 'bitcoin';
   const notice = expired ? w(OFFER_EXPIRED) : error;
 
   const row = (key: string, label: string, value: ReactNode, sub: ReactNode) => (
@@ -515,12 +530,14 @@ function SwapReview({
       actions={
         <>
           <p className="wtk-micro">
-            {s(
-              emailAccount
-                ? 'Confirm with your password. Your {{asset}} is sent to DFX at once.'
-                : 'Confirm with your passkey. Your {{asset}} is sent to DFX at once.',
-              { asset: pair.source.symbol },
-            )}
+            {paysAtOnce
+              ? s(
+                  emailAccount
+                    ? 'Confirm with your password. Your {{asset}} is sent to DFX at once.'
+                    : 'Confirm with your passkey. Your {{asset}} is sent to DFX at once.',
+                  { asset: pair.source.symbol },
+                )
+              : translate('screens/home', 'The amount in sats and the fee are shown before you confirm.')}
           </p>
           <button
             type="button"
@@ -530,7 +547,66 @@ function SwapReview({
             onClick={expired ? onNewOffer : onSwap}
             data-testid="wallet-swap-confirm"
           >
-            {expired ? translate('screens/buy', 'New offer') : w('Swap now')}
+            {expired
+              ? translate('screens/buy', 'New offer')
+              : paysAtOnce
+                ? w('Swap now')
+                : translate('screens/home', 'Continue')}
+          </button>
+        </>
+      }
+    />
+  );
+}
+
+// The prepared Lightning or Spark payment to DFX with its binding fee: the person's yes signs exactly it.
+function SwapPaymentConfirm({
+  swap: { pair, order },
+  confirmation: { amountSats, feeSats, totalSats, notes, onConfirm, onCancel },
+}: {
+  swap: ReviewedSwap;
+  confirmation: SwapConfirmation;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const h = (text: string, values?: Record<string, string | number>) => translate('screens/home', text, values);
+  const row = (key: string, label: string, sats: number, sub?: string) => (
+    <div className="wtk-list-row" data-testid={`wallet-swap-payment-${key}`}>
+      <div className="wtk-list-text">
+        <dt>{label}</dt>
+        <dd>
+          {sats} {h('sats')}
+          {sub ? <span className="wsf-list-sub">{sub}</span> : null}
+        </dd>
+      </div>
+    </div>
+  );
+  return (
+    <FitScreen
+      testId="wallet-swap-payment"
+      main={
+        <dl className="wtk-list">
+          {row(
+            'amount',
+            translate('screens/sell', 'You send to DFX'),
+            amountSats,
+            `${translate('screens/buy', 'You get about')} ${swapAmountText(order.estimatedAmount, pair.target, pair)}`,
+          )}
+          {row('fee', h('Network fee'), feeSats)}
+          {row('total', h('Total'), totalSats)}
+        </dl>
+      }
+      side={notes.map(({ text, values }) => (
+        <p key={text} className="wtk-micro wsf-left">
+          {h(text, values)}
+        </p>
+      ))}
+      actions={
+        <>
+          <button type="button" className="wtk-primary" onClick={onConfirm} data-testid="wallet-swap-payment-confirm">
+            {h('Confirm and send')}
+          </button>
+          <button type="button" className="wtk-quiet" onClick={onCancel} data-testid="wallet-swap-payment-back">
+            {h('Back')}
           </button>
         </>
       }
@@ -591,7 +667,7 @@ function SwapDone({
 
   useEffect(() => {
     let current = true;
-    client.paymentStatus(paymentId).then(
+    client.paymentStatus(pair, paymentId).then(
       (answer) => {
         if (current) setStatus(answer);
       },
@@ -600,7 +676,7 @@ function SwapDone({
     return () => {
       current = false;
     };
-  }, [client, paymentId]);
+  }, [client, pair, paymentId]);
 
   const notSent = status === 'notSent';
   return (

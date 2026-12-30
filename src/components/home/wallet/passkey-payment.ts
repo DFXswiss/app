@@ -11,7 +11,7 @@ import type { PasskeySale } from './passkey-sale';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
 import { retryKeptPayment, submitFailureCode } from './passkey-submit';
-import type { SendFees, SendInput } from './passkey-transfer';
+import type { SendFees, SendInput, SendReview } from './passkey-transfer';
 import {
   createWalletClient,
   type BitcoinSendParams,
@@ -87,11 +87,15 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // `sale`: the DFX sale the payment pays (passkey-sale.ts, saleRequest). wallet-api keeps it with the payment, so the
 // wallet shows it as a sale from the first second on every screen and device, never as a payment to the deposit
 // address. Without one (a quote without currency or proceeds) the payment is made as before.
+// `check`: a further check of the caller, given what the device read from the PSBT itself (destination, amount and
+// fee), before the payment slot is taken and anything is signed; it throws to sign nothing. The deposit of a swap
+// through DFX compares it with its order there (wallet-swap-bitcoin.ts).
 export async function sendPasskeyPayment(
   depositAddress: string,
   amountBtc: number | string,
   loadFees: LoadBitcoinFees,
   sale?: PasskeySale,
+  check?: (read: SendReview) => void,
 ): Promise<string> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
@@ -101,7 +105,8 @@ export async function sendPasskeyPayment(
   let held = false;
   const slot: { operation?: Promise<{ txid: string; alreadySubmitted?: boolean }> } = {};
   const operation = passkeySend({ ...input, ...(sale && { sale }) }, async (prepared, changeAddress) => {
-    checkPaymentFee(prepared, { ...input, changeAddress }, fees);
+    const read = checkPaymentFee(prepared, { ...input, changeAddress }, fees);
+    check?.(read);
     // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
     // submission follows when another payment or a revoke took the slot in the meantime.
     await Promise.resolve();

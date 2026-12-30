@@ -231,6 +231,21 @@ export function dropKeptSellPayment(session: OpenPasskey | undefined): void {
   if (session && keptSell && sameSession(keptSell.session, session)) keptSell = undefined;
 }
 
+// The same for a payment of a swap through DFX (/wallet/swap); wallet-swap-bitcoin.ts owns its shape.
+let keptSwap: { session: OpenPasskey; kept: unknown } | undefined;
+
+export function keepSwapPayment(session: OpenPasskey, kept: unknown): void {
+  keptSwap = { session, kept };
+}
+
+export function keptSwapPayment(session: OpenPasskey | undefined): unknown {
+  return session && keptSwap && sameSession(keptSwap.session, session) ? keptSwap.kept : undefined;
+}
+
+export function dropKeptSwapPayment(session: OpenPasskey | undefined): void {
+  if (session && keptSwap && sameSession(keptSwap.session, session)) keptSwap = undefined;
+}
+
 // Holds the tab for one revoke. A second revoke, or an in-flight payment, returns false and does not
 // call `action`. The flag drops in `finally`, including when `action` throws.
 export async function withDeskRevocation(action: () => Promise<void>): Promise<boolean> {

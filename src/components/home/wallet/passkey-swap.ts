@@ -1,0 +1,155 @@
+import type { WalletAssetRegistry } from '@dfx.swiss/core';
+import type { Fees } from '@dfx.swiss/react';
+import { useEffect, useMemo, useState } from 'react';
+import { swapAssetRoutes } from './wallet-client';
+
+// The swap through DFX (/wallet/swap): what it can swap comes from wallet-api alone (GET /v1/wallet/swap/assets and the
+// asset registry GET /v1/wallet/assets), only while wallet-api's config has the feature `dfxSwap` on. The app has no
+// switch of its own for it. No pair: no entry, no page and no request to the DFX API.
+export const DFX_SWAP_FEATURE = 'dfxSwap';
+
+// How the wallet pays an order, as wallet-api names it for a source. `evm` is no way of this wallet yet.
+export type SwapPayment = 'bitcoin' | 'lightning' | 'spark';
+
+export interface SwapAsset {
+  // Unique among the assets of the page: wallet-api's asset and network, as one asset can stand on two networks.
+  id: string;
+  symbol: string;
+  // The network a person reads ("Bitcoin", "Lightning"): two assets of a pair can have the same symbol.
+  network: string;
+  decimals: number;
+  // The asset's id at DFX, which names it in the order.
+  dfxAssetId: number;
+}
+
+export interface SwapPair {
+  source: SwapAsset;
+  target: SwapAsset;
+  payment: SwapPayment;
+}
+
+// What an order is asked for: always the exact amount given, never the amount received.
+export interface SwapOrderRequest {
+  sourceAssetId: number;
+  targetAssetId: number;
+  amount: number;
+}
+
+// The part of the DFX API's swap answer the wallet uses. `error` is a text: the API names more codes than the SDK's
+// TransactionError.
+export interface SwapOrder {
+  id: number;
+  sourceAsset: { id: number };
+  targetAsset: { id: number };
+  amount: number;
+  estimatedAmount: number;
+  // The base rate: source per unit of the target, without fees.
+  exchangeRate: number;
+  // In the source asset, as `amount`, `minVolume` and `maxVolume`.
+  fees: Fees;
+  minVolume: number;
+  maxVolume: number;
+  isValid: boolean;
+  error?: string;
+  depositAddress?: string;
+  // The invoice of exactly `amount` for a Lightning source.
+  paymentRequest?: string;
+  expiryDate?: string | Date;
+}
+
+// What the open wallet can do now, from wallet-api's config and the shown mode.
+export interface SwapServes {
+  // The registry network of the wallet's Bitcoin; undefined while Bitcoin Onchain is not offered.
+  bitcoin?: string;
+  lightning: boolean;
+  spark: boolean;
+}
+
+interface SwapAssetRow {
+  assetId: string;
+  networkId: string;
+  dfxAssetId: number;
+  way: unknown;
+}
+
+// The usable rows of one list; `way` is how a source is paid or how a target is reached.
+function rowsOf(answer: unknown, list: 'sources' | 'targets', way: 'payment' | 'login'): SwapAssetRow[] {
+  const rows = (answer as Record<string, unknown> | null | undefined)?.[list];
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row: Record<string, unknown> | null) => {
+    const { assetId, networkId, dfxAssetId } = row ?? {};
+    return typeof assetId === 'string' && typeof networkId === 'string' && Number.isSafeInteger(dfxAssetId)
+      ? [{ assetId, networkId, dfxAssetId: dfxAssetId as number, way: row?.[way] }]
+      : [];
+  });
+}
+
+// The pairs the page offers, in wallet-api's order: every source this wallet can pay with every other asset DFX can pay
+// out to it. DFX pays out to the address of the wallet's DFX sign-in, which is its Bitcoin address: a target that needs
+// another sign-in is left out, and so is an asset wallet-api's registry does not describe.
+export function swapPairs(answer: unknown, registry: WalletAssetRegistry, serves: SwapServes): SwapPair[] {
+  const asset = ({ assetId, networkId, dfxAssetId }: SwapAssetRow): SwapAsset | undefined => {
+    const known = registry.assets.find((entry) => entry.id === assetId);
+    if (!known) return undefined;
+    const network = registry.networks.find((entry) => entry.id === networkId)?.name ?? networkId;
+    const { symbol, decimals } = known;
+    return { id: `${assetId}@${networkId}`, symbol, network, decimals, dfxAssetId };
+  };
+  const onBitcoin = (row: SwapAssetRow) => serves.bitcoin !== undefined && row.networkId === serves.bitcoin;
+  const payable = (row: SwapAssetRow) =>
+    row.way === 'bitcoin'
+      ? onBitcoin(row)
+      : (row.way === 'lightning' && serves.lightning) || (row.way === 'spark' && serves.spark);
+
+  const targets = rowsOf(answer, 'targets', 'login').filter((row) => row.way === 'bitcoin' && onBitcoin(row));
+  return rowsOf(answer, 'sources', 'payment')
+    .filter(payable)
+    .flatMap((source) =>
+      targets
+        .filter((target) => target.assetId !== source.assetId)
+        .flatMap((target) => {
+          const from = asset(source);
+          const to = asset(target);
+          return from && to ? [{ source: from, target: to, payment: source.way as SwapPayment }] : [];
+        }),
+    );
+}
+
+const NO_PAIRS: readonly SwapPair[] = [];
+
+type SwapData = { token: string; answer: unknown; registry: WalletAssetRegistry } | { token: string; failed: true };
+
+// The pairs of the open wallet: undefined while they are not known (`on` undefined: no config answer yet), none while
+// the feature is off (nothing is asked then) or the read failed. `reload` reads them again; the last answer of the
+// session stays until the new one is in, and a failed second read keeps it.
+export function useSwapPairs(
+  on: boolean | undefined,
+  token: string | undefined,
+  { bitcoin, lightning, spark }: SwapServes,
+  reload: number,
+): readonly SwapPair[] | undefined {
+  const [data, setData] = useState<SwapData>();
+
+  useEffect(() => {
+    if (!on || token === undefined) return;
+    let current = true;
+    const routes = swapAssetRoutes();
+    Promise.all([routes.assets(), routes.registry()]).then(
+      ([answer, registry]) => {
+        if (current) setData({ token, answer, registry });
+      },
+      () => {
+        if (current) setData((shown) => (shown?.token === token && 'answer' in shown ? shown : { token, failed: true }));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [on, token, reload]);
+
+  return useMemo(() => {
+    if (on === false) return NO_PAIRS;
+    if (!on || data === undefined || data.token !== token) return undefined;
+    return 'failed' in data ? NO_PAIRS : swapPairs(data.answer, data.registry, { bitcoin, lightning, spark });
+  }, [on, token, data, bitcoin, lightning, spark]);
+}
