@@ -2000,7 +2000,11 @@ export function PasskeySendPanel({
   lightning,
   lightningResume = false,
   lightningOpen,
+  signing,
 }: {
+  // A payment a hardware wallet signs: what the review shows while the payment is confirmed, signed and sent, and the
+  // Back of that step, which ends the payment instead of leaving it to run behind the page.
+  signing?: { note: ReactNode; onBack: () => void };
   // With wallet-api's destination check on: asks wallet-api what the text is. Absent, the text is taken as the
   // Bitcoin destination unchanged and no request is made, as before.
   checkDestination?: (input: string) => Promise<WalletDestination>;
@@ -2247,6 +2251,7 @@ export function PasskeySendPanel({
 
   const goToScanRef = useRef(goToScan);
   const backToAmountRef = useRef(backToAmount);
+  const signingBackRef = useRef(signing?.onBack);
   // The Back of the Lightning view while it shows (passkey-send-back.ts): it ends a payment the view holds open before
   // it goes back to the camera. Without it the header goes back to the camera.
   const lightningBackRef = useRef<(() => void) | undefined>(undefined);
@@ -2307,7 +2312,8 @@ export function PasskeySendPanel({
         : stage === 'amount' || stage === 'preparing'
           ? () => goToScanRef.current()
           : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
-            ? () => backToAmountRef.current()
+            ? () =>
+                stage === 'submitting' && signingBackRef.current ? signingBackRef.current() : backToAmountRef.current()
             : undefined;
     setSendBack(handler);
     return () => setSendBack(undefined);
@@ -2726,6 +2732,7 @@ export function PasskeySendPanel({
 
   goToScanRef.current = goToScan;
   backToAmountRef.current = backToAmount;
+  signingBackRef.current = signing?.onBack;
 
   const primary =
     'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
@@ -2906,11 +2913,17 @@ export function PasskeySendPanel({
           )
         }
         back={
-          <button type="button" className={quiet} disabled={busyReview} onClick={() => decide(false)}>
+          <button
+            type="button"
+            className={quiet}
+            disabled={busyReview && !(stage === 'submitting' && signing)}
+            onClick={() => (stage === 'submitting' && signing ? signing.onBack() : decide(false))}
+          >
             {t('Back')}
           </button>
         }
       >
+        {stage === 'submitting' ? signing?.note : null}
         {stage === 'review-error' ? (
           <DangerNotice
             testId="passkey-send-review-error"

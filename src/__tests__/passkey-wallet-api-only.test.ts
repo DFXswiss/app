@@ -174,6 +174,11 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // address itself comes only from wallet-api through WalletApi.
     'LIGHTNING_ADDRESS_DOMAINS',
     'lightningAddressOf',
+    // The receive address of a hardware wallet account: derived on this device from the registered public key and
+    // returned only when wallet-api names the same one, and whether a hardware signer can show it; pure functions of
+    // the wallet list's answer, no connection, no storage.
+    'walletReceiveAddress',
+    'hardwareCanShowAddress',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
@@ -224,8 +229,9 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'DeviceTransportError',
     'DEVICE_ERROR_TEXT',
   ]),
-  // The check that only a public account key with its origin goes to wallet-api.
-  'hardware/hardware-signer': new Set(['accountKey']),
+  // The check that only a public account key with its origin goes to wallet-api, and whether the connected device holds
+  // the account of a wallet.
+  'hardware/hardware-signer': new Set(['accountKey', 'holdsAccount']),
   'hardware/platform-support': new Set([
     'readPlatform',
     // Reads the page's own Permissions-Policy (whether Bluetooth may be used); no request.

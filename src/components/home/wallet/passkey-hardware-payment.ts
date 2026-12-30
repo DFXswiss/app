@@ -1,0 +1,98 @@
+import { DEVICE_ERROR_TEXT, deviceError } from '../../../hardware/device-transport';
+import { errorCode, type HardwareWalletEntry } from './passkey-hardware-api';
+import { withPrepareFiat } from './passkey-fiat-value';
+import { sendAmount } from './passkey-payment';
+import { sendReview } from './passkey-send-review';
+import { retryKeptPayment, type KeptSubmitFailure } from './passkey-submit';
+import type { SendInput, SendResult, SendReview } from './passkey-transfer';
+import type { DeviceSend, PreparedBitcoinAccountSend } from './wallet-client';
+
+// One payment of a device account (one BitBox02), on the send wallet-client.ts builds for it: prepare, check, review,
+// confirmation of the payment, signature on the device and submit all run in the package's BitcoinSend.
+
+/** The payment is signed, and its confirmation has to be given once more. `reason` is the wallet's sentence for it. */
+export type ConfirmAgain = (reason: unknown) => Promise<boolean>;
+
+interface SignedPayment {
+  prepared: PreparedBitcoinAccountSend;
+  signed: Parameters<DeviceSend['sender']['confirmAndSubmit']>[1];
+  cause: unknown;
+}
+
+function coded(code: string): Error {
+  return Object.assign(new Error(code), { code });
+}
+
+// The answer of the visitor, or the end of the send while it waits for one: with the signed payment in this tab only, a
+// lock drops it at once.
+function whileOpen<T>(send: DeviceSend, answer: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const refuse = () => reject(coded('sign-check-refused'));
+    if (send.ended.aborted) return refuse();
+    send.ended.addEventListener('abort', refuse, { once: true });
+    answer.then(resolve, reject).finally(() => send.ended.removeEventListener('abort', refuse));
+  });
+}
+
+// An error of the device reads as the device errors of the page do; every other error keeps its code.
+function paymentError(error: unknown): unknown {
+  return errorCode(error)?.startsWith('hardware-') ? new Error(DEVICE_ERROR_TEXT[deviceError(error).code]) : error;
+}
+
+/**
+ * Sends `input` from the coins of `wallet`, which must come from a fresh wallet list: the package takes the change only
+ * at an address that list names as unused. A confirmation that is declined or fails after the device has signed releases
+ * nothing: `confirmAgain` decides whether it is asked again, else the payment is released.
+ */
+export async function sendFromDevice(
+  send: DeviceSend,
+  wallet: HardwareWalletEntry,
+  input: SendInput,
+  confirm: (review: SendReview) => Promise<boolean>,
+  confirmAgain: ConfirmAgain,
+  fiat: boolean,
+): Promise<SendResult> {
+  const { sender } = send;
+  const params = {
+    wallet,
+    destination: input.destination,
+    amount: sendAmount(input.amount),
+    // As every send of the wallet: the balance shown counts unconfirmed outputs, so they are spendable too.
+    includeUnconfirmed: true,
+    ...(typeof input.feeRate !== 'object'
+      ? { feeRate: input.feeRate }
+      : { feeRateSatPerVb: 'custom' in input.feeRate ? input.feeRate.custom : input.feeRate.ultra }),
+  };
+  try {
+    return await sender.send(params, (prepared: PreparedBitcoinAccountSend) => {
+      // The package accepts change only at an unused change address of the account; the review names it by that mark.
+      const change = prepared.summary.outputs.find((output) => output.change)?.address ?? '';
+      const review = sendReview(prepared, { ...input, changeAddress: change });
+      return confirm(fiat ? withPrepareFiat(review, prepared.prepare) : review);
+    });
+  } catch (error) {
+    let failure: unknown = error;
+    while (errorCode(failure) === 'confirmation-failed') {
+      const { prepared, signed, cause } = failure as SignedPayment;
+      if (!(await whileOpen(send, confirmAgain(cause)))) {
+        // Released at once where wallet-api answers, else with the lifetime of the prepared payment.
+        await sender.cancel(prepared.prepare.prepareId).catch(() => undefined);
+        throw coded('send-cancelled');
+      }
+      try {
+        return await sender.confirmAndSubmit(prepared, signed);
+      } catch (next) {
+        failure = next;
+      }
+    }
+    throw paymentError(failure);
+  }
+}
+
+/** Try again of a payment whose submit failed: the same signed payment on the same send, never a new one. */
+export function resubmitFromDevice(send: DeviceSend, failure: unknown): Promise<SendResult> {
+  return retryKeptPayment(
+    send.sender,
+    failure as KeptSubmitFailure<PreparedBitcoinAccountSend, SignedPayment['signed']>,
+  );
+}

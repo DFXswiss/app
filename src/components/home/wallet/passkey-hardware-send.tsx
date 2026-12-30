@@ -1,0 +1,189 @@
+import { useWalletApi } from '@dfx.swiss/react';
+import { useEffect, useRef, useState, type JSX } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { useLayoutContext } from '../../../contexts/layout.context';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { bitcoinBlockchain } from './passkey-bitcoin';
+import { errorCode, type HardwareWalletEntry } from './passkey-hardware-api';
+import type { ConnectedDevice, HardwareDevices } from './passkey-hardware-devices';
+import { resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
+import { HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
+import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import type { OpenPasskey } from './passkey-session';
+import {
+  DangerNotice,
+  PasskeySendPanel,
+  paymentErrorText,
+  type SendPayment,
+  type SendResult,
+} from './passkey-transfer';
+import { useWalletFeature } from './passkey-wallet-features';
+import { createWalletClient, type BitcoinAccountKeys, type DeviceSend } from './wallet-client';
+
+export const CONFIRM_ON_BITBOX = 'Check the recipient, the amount and the fee on your BitBox02 and confirm there.';
+export const CONFIRM_AGAIN = 'Confirm again';
+
+interface PasskeyHardwareSendProps {
+  session: OpenPasskey;
+  // The balance of the account as wallet-api answered it last, in sats.
+  availableSats: string | undefined;
+  devices: HardwareDevices;
+  // The BitBox02 of the account, connected now where this tab holds none; undefined when the page was left meanwhile.
+  accountDevice: () => Promise<ConnectedDevice | undefined>;
+  // The wallet as wallet-api lists it now: a payment takes its change only at an address that list names as unused.
+  loadWallet: () => Promise<HardwareWalletEntry>;
+  // The send ended because the wallet was locked or the internet is gone: the page keeps the sentence, as this view goes.
+  onEnded: (sentence: string) => void;
+  // A payment was handed to wallet-api, or may have been.
+  onSubmitted: () => void;
+  onDone: () => void;
+}
+
+// The send of a device account: the send panel of the wallet, with the payment prepared from the coins of this account
+// and signed on its BitBox02 (passkey-hardware-payment.ts). No amount is reserved for the desk and no lock is held off:
+// a lock ends the payment at once, also while the device still shows it.
+export default function PasskeyHardwareSend({
+  session,
+  availableSats,
+  devices,
+  accountDevice,
+  loadWallet,
+  onEnded,
+  onSubmitted,
+  onDone,
+}: PasskeyHardwareSendProps): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+  const scrollRef = useLayoutContext()?.scrollRef;
+  const walletApi = useWalletApi(session.token);
+  const destinationCheck = useWalletFeature('destinationCheck');
+  const network = session.bitcoinNetwork;
+  const blockchain = bitcoinBlockchain(network);
+  const [currency, setCurrency] = useState<WalletCurrency>(() =>
+    FeatureFlags.walletDataCentral ? 'CHF' : readWalletCurrency(),
+  );
+  // The device shows the payment, or the signed payment waits for its confirmation.
+  const [onDevice, setOnDevice] = useState(false);
+  const [again, setAgain] = useState<{ reason: string; answer: (yes: boolean) => void }>();
+  const running = useRef<DeviceSend | undefined>(undefined);
+
+  // The display currency the account keeps at wallet-api, as the desk reads it; CHF until it answers.
+  useEffect(() => {
+    if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return;
+    createWalletClient()
+      .walletSettings(session)
+      .then(
+        (settings) => {
+          if (isWalletCurrency(settings.currency)) setCurrency(settings.currency);
+        },
+        () => undefined,
+      );
+  }, [session.token]);
+
+  function follow(next: DeviceSend | undefined): void {
+    running.current?.release();
+    running.current = next;
+  }
+
+  // Leaving the view ends a payment that was not handed over yet.
+  useEffect(
+    () => () => {
+      running.current?.end();
+      follow(undefined);
+    },
+    [],
+  );
+
+  const payment: SendPayment = async (input, confirm) => {
+    const device = await accountDevice();
+    const account = device?.signer.account();
+    if (!device || !account) throw Object.assign(new Error('left'), { code: 'sign-check-refused' });
+    const wallet = await loadWallet();
+    const send = createWalletClient().deviceSend(session, {
+      account: account as BitcoinAccountKeys,
+      signer: {
+        signPsbt: async (psbt, context) => {
+          setOnDevice(true);
+          try {
+            return await devices.ask(device, (signer) => signer.signPsbt(psbt, context));
+          } finally {
+            setOnDevice(false);
+          }
+        },
+      },
+    });
+    follow(send);
+    let confirmed = false;
+    try {
+      return await sendFromDevice(
+        send,
+        wallet,
+        input,
+        async (review) => (confirmed = await confirm(review)),
+        (cause) =>
+          new Promise<boolean>((resolve) => {
+            setAgain({ reason: paymentErrorText(cause), answer: resolve });
+          }),
+        FeatureFlags.walletFiatValues,
+      );
+    } catch (error) {
+      if (send.ended.aborted) {
+        // What the device still shows is dropped with its connection, and the account counts as not connected.
+        await devices.close(device);
+        if (errorCode(error) === 'sign-check-refused') onEnded(paymentErrorText(error));
+      }
+      throw error;
+    } finally {
+      setOnDevice(false);
+      setAgain(undefined);
+      if (confirmed) onSubmitted();
+    }
+  };
+
+  async function resubmit(failure: unknown): Promise<SendResult> {
+    try {
+      return await resubmitFromDevice(running.current as DeviceSend, failure);
+    } finally {
+      onSubmitted();
+    }
+  }
+
+  function decide(yes: boolean): void {
+    again?.answer(yes);
+    setAgain(undefined);
+  }
+
+  return (
+    <PasskeySendPanel
+      scrollRef={scrollRef}
+      loadFees={() => walletApi.getBitcoinFees(blockchain)}
+      send={payment}
+      resubmit={resubmit}
+      onDone={onDone}
+      sellDisabled
+      network={network}
+      availableSats={availableSats}
+      fiat={FeatureFlags.walletFiatValues ? { currency, load: walletApi.getBtcValue, blockchain } : undefined}
+      checkDestination={destinationCheck ? (input) => walletApi.checkDestination({ input, blockchain }) : undefined}
+      signing={{
+        // Back gives the payment up: a signed one is released, any other step of it ends at once.
+        onBack: () => (again ? decide(false) : running.current?.end()),
+        note: again ? (
+          <div className="grid gap-2" data-testid="hardware-send-again">
+            <DangerNotice title={t(again.reason)} />
+            <button type="button" className={HARDWARE_PRIMARY} onClick={() => decide(true)}>
+              {t(CONFIRM_AGAIN)}
+            </button>
+            <button type="button" className={HARDWARE_SECONDARY} onClick={() => decide(false)}>
+              {t('Cancel')}
+            </button>
+          </div>
+        ) : onDevice ? (
+          <p role="status" className="text-base leading-[1.5]" data-testid="hardware-send-device">
+            {t(CONFIRM_ON_BITBOX)}
+          </p>
+        ) : null,
+      }}
+    />
+  );
+}
