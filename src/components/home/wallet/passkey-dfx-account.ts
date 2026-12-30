@@ -84,8 +84,10 @@ export function dfxLoginAddress(keys: KeyRing): string {
 // The wallet's EVM address and the signature of its DFX login text, for the trade pages: DFX binds an order to the
 // address it was asked with, so an order of an EVM asset needs that address in the wallet's own DFX account
 // (wallet-trade-kit/evm-orders.hook.ts asks DFX for it). LoginAutoSigner signs nothing but the login text of this address.
+// `loginAddress`: the address of the wallet's own DFX session, the only session the EVM address is added with.
 export interface EvmLogin {
   address: string;
+  loginAddress: string;
   signLogin: (message: string) => string;
 }
 
@@ -93,6 +95,7 @@ export function evmLogin(keys: KeyRing): EvmLogin {
   const { address } = keys.evm(0);
   return {
     address,
+    loginAddress: dfxLoginAddress(keys),
     signLogin: (message) => {
       try {
         return new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname)).sign('evm', address, message);

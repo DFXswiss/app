@@ -101,6 +101,7 @@ import {
   useWalletBuyQuote,
 } from '../components/home/wallet-buy/wallet-buy-quote.hook';
 import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
+import { EVM_CONFIRM_FAILED } from '../components/home/wallet-trade-kit/evm-trade';
 
 // As GET /v1/fiat answers them: CHF and EUR offer a personal IBAN (personalIbanAvailable), USD does not.
 const CHF = { name: 'CHF', sellable: true, personalIbanAvailable: true };
@@ -337,12 +338,22 @@ describe('useWalletBuyQuote with the EVM side of the wallet', () => {
     }
   });
 
-  it.each([true, false])('says when the EVM address could not be used (taken %p)', async (taken) => {
-    receiveBuy.mockRejectedValue(new EvmLoginError(taken));
+  it.each(['taken', 'failed', 'refused'] as const)('says when the EVM address could not be used (%s)', async (fault) => {
+    receiveBuy.mockRejectedValue(new EvmLoginError(fault));
     const { result } = show();
     act(() => result.current.setAsset('Ethereum/USDC'));
     await settle();
-    expect(result.current.state).toEqual({ kind: 'evmLogin', taken });
+    expect(result.current.state).toEqual({ kind: 'evmLogin', fault });
+  });
+
+  it('calls a confirmation whose sign-in failed not carried out, never unknown', async () => {
+    const { result } = show();
+    await settle();
+    confirmBuy.mockRejectedValue(new EvmLoginError('failed'));
+    await act(async () => {
+      await expect(result.current.confirm(quoteOf({ asset: USDC }) as never)).resolves.toBe('failed');
+    });
+    expect(result.current.confirmError).toBe(EVM_CONFIRM_FAILED);
   });
 
   it('asks for the lists of all its networks again', async () => {

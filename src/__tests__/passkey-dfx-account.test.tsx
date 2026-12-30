@@ -120,10 +120,12 @@ describe('usePasskeyDfxAccount', () => {
   });
 
   it('signs the login text of the EVM address of the ring, and names a refused text', () => {
-    const ring = { evm: (index: number) => ({ address: `0xevm${index}` }) } as never;
+    const ring = { evm: (index: number) => ({ address: `0xevm${index}` }), bitcoinAddress } as never;
     mockSign.mockReturnValue('0xsignature');
-    const { address, signLogin } = evmLogin(ring);
+    const { address, loginAddress, signLogin } = evmLogin(ring);
     expect(address).toBe('0xevm0');
+    // The wallet's own session, the only one the address is added with.
+    expect(loginAddress).toBe(LOGIN_ADDRESS);
     expect(mockSign).not.toHaveBeenCalled();
     expect(signLogin(LOGIN_TEXT)).toBe('0xsignature');
     expect(mockSignerCreated).toHaveBeenCalledWith(ring, 'stg');

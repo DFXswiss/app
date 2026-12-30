@@ -22,10 +22,16 @@ import { GlassDesignContext } from '../wallet/passkey-glass/context';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import type { WalletTradeEvm, WalletTradeFrame } from '../wallet/passkey-desk';
 import { useEvmTrade } from '../wallet-trade-kit/evm-orders.hook';
-import { assetChoices, chooseAsset, isEvmAsset } from '../wallet-trade-kit/evm-trade';
+import {
+  assetChoices,
+  chooseAsset,
+  EVM_CONFIRM_FAILED,
+  EVM_LOGIN_TEXTS,
+  isEvmAsset,
+} from '../wallet-trade-kit/evm-trade';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
-import { EVM_ADDRESS_TAKEN, EVM_LOGIN_FAILED, NetworkRow } from '../wallet-trade-kit/network-row';
+import { NetworkRow } from '../wallet-trade-kit/network-row';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
 import { TradeSignInFrame as SignInFrame } from '../wallet-trade-kit/sign-in-frame';
 import { CheckIcon, ClockIcon, CopyIcon, SwapIcon } from '../wallet-trade-kit/trade-icons';
@@ -670,11 +676,11 @@ function BuyForm({
   } else if (state.kind === 'evmLogin') {
     side = (
       <TradeNotice tone="danger" testId="wallet-buy-evm-login">
-        <span>{t(state.taken ? EVM_ADDRESS_TAKEN : EVM_LOGIN_FAILED)}</span>
+        <span>{t(EVM_LOGIN_TEXTS[state.fault])}</span>
       </TradeNotice>
     );
     // An address of another account stays that account's: asking again changes nothing, another asset does.
-    if (!state.taken) primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
+    if (state.fault !== 'taken') primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
   } else if (state.kind === 'unrecognized') {
     side = (
       <TradeNotice
@@ -1282,7 +1288,8 @@ function BuyTransfer({
               paused "Check again"). */}
           {quote.confirmError && quote.confirmErrorQuoteId === buy.id && !dead && !updating ? (
             <TradeNotice tone="danger" testId="wallet-buy-confirm-error">
-              <span>{quote.confirmError}</span>
+              {/* The API's message as it came; the wallet's own sentence in the chosen language. */}
+              <span>{quote.confirmError === EVM_CONFIRM_FAILED ? t(EVM_CONFIRM_FAILED) : quote.confirmError}</span>
             </TradeNotice>
           ) : null}
         </>

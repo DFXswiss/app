@@ -5,12 +5,6 @@ import { useBlockchain } from '../../../hooks/blockchain.hook';
 import { isEvmAsset, networkAssets } from './evm-trade';
 import { TradeUnit } from './trade-parts';
 
-// The texts of a wallet whose EVM address could not be used for an order (evmLogin of the quotes), in screens/buy.
-export const EVM_ADDRESS_TAKEN =
-  'The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose Bitcoin, or contact DFX support.';
-export const EVM_LOGIN_FAILED =
-  'The EVM address of this wallet could not be added to your DFX account. Nothing was ordered. Please try again.';
-
 // The network of the chosen asset, in the card of its amount: as text where DFX lists the asset on one network, as a
 // menu where it lists it on several. Nothing for the wallet's Bitcoin, which has one network and names it itself.
 export function NetworkRow({

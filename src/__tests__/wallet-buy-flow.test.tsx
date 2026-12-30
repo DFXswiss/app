@@ -111,6 +111,7 @@ import WalletBuyFlow, {
   WALLET_KYC_TEXTS,
   withoutBankDetails,
 } from '../components/home/wallet-buy/wallet-buy-flow';
+import { EVM_CONFIRM_FAILED } from '../components/home/wallet-trade-kit/evm-trade';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 
 const CHF = { name: 'CHF' };
@@ -338,14 +339,31 @@ describe('WalletBuyFlow', () => {
   });
 
   it('says when the EVM address belongs to another account, and offers to try again only when it does not', () => {
-    const { update } = show(quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', taken: true } }));
+    const { update } = show(quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', fault: 'taken' } }));
     expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent('already belongs to another DFX account');
     expect(primary()).toBeDisabled();
-    const failed = quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', taken: false } });
-    update(failed);
-    expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent('could not be added to your DFX account');
+    for (const [fault, text] of [
+      ['failed', 'could not be added to your DFX account'],
+      ['refused', 'DFX did not accept the EVM address of this wallet for this order.'],
+    ]) {
+      const failed = quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', fault } });
+      update(failed);
+      expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent(text);
+      fireEvent.click(primary());
+      expect(failed.retry).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('says of a confirmation without a sign-in of the EVM address that it was not carried out', async () => {
+    const value = quote({
+      confirm: jest.fn().mockResolvedValue('failed'),
+      confirmError: EVM_CONFIRM_FAILED,
+      confirmErrorQuoteId: 4711,
+    });
+    show(value);
     fireEvent.click(primary());
-    expect(failed.retry).toHaveBeenCalledTimes(1);
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-confirm-error')).toHaveTextContent('this confirmation was not carried out');
   });
 
   it('shows the offer of step 1: amount, currency segment, what it buys and the exchange rate', () => {

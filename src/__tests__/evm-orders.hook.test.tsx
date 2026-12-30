@@ -14,7 +14,12 @@ jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ getAuthToken: () => mockToken }),
 }));
 
-import { EvmLoginError, useEvmTrade } from '../components/home/wallet-trade-kit/evm-orders.hook';
+import {
+  EvmLoginError,
+  SESSION_MARGIN_MS,
+  SESSION_PROOF_MS,
+  useEvmTrade,
+} from '../components/home/wallet-trade-kit/evm-orders.hook';
 
 const ADDRESS = '0xAbCd000000000000000000000000000000000001';
 const DEPOSIT = '0x1111111111111111111111111111111111111111';
@@ -24,7 +29,11 @@ function jwt(claims: Record<string, unknown>): string {
   return `${part({ alg: 'none' })}.${part(claims)}.x`;
 }
 
-const SESSION = jwt({ account: 7, address: 'bc1qlogin' });
+// 2100-01-01
+const EXP = 4102444800;
+const SESSION = jwt({ account: 7, address: 'bc1qlogin', exp: EXP });
+// A session of another account, as another tab may sign it in.
+const OTHER = jwt({ account: 9, address: 'bc1qother', exp: EXP });
 // The API answers the address in its own spelling.
 const EVM_TOKEN = jwt({ account: 7, address: ADDRESS.toLowerCase() });
 
@@ -37,7 +46,7 @@ const calls = (url: string): Config[] =>
 
 const signLogin = jest.fn();
 const evm = (overrides: Record<string, unknown> = {}) =>
-  ({ address: ADDRESS, networks: ['Ethereum'], signLogin, ...overrides }) as never;
+  ({ address: ADDRESS, loginAddress: 'bc1qlogin', networks: ['Ethereum'], signLogin, ...overrides }) as never;
 
 const refuse = (statusCode: number) => () => {
   throw Object.assign(new Error('refused'), { statusCode });
@@ -69,6 +78,13 @@ describe('the EVM address in the DFX account of the wallet', () => {
     expect(calls('user')).toEqual([{ url: 'user', version: 'v2', method: 'GET', token: SESSION }]);
     expect(calls(`auth/signMessage?address=${ADDRESS}`)[0].token).toBe(false);
     expect(signLogin).toHaveBeenCalledWith('login text');
+    // The session is proven with the last request before the one that adds the address.
+    expect(mockCall.mock.calls.map(([config]) => (config as Config).url)).toEqual([
+      `auth/signMessage?address=${ADDRESS}`,
+      'user',
+      'auth',
+      'buy/paymentInfos',
+    ]);
     expect(calls('auth')).toEqual([
       {
         url: 'auth',
@@ -102,7 +118,7 @@ describe('the EVM address in the DFX account of the wallet', () => {
     const { result } = renderHook(() => useEvmTrade(evm()));
     const error = await result.current.receiveBuy({} as never).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(EvmLoginError);
-    expect((error as EvmLoginError).taken).toBe(true);
+    expect((error as EvmLoginError).fault).toBe('taken');
     expect(calls('auth').map((config) => config.token)).toEqual([SESSION]);
     expect(calls('buy/paymentInfos')).toHaveLength(0);
 
@@ -120,32 +136,108 @@ describe('the EVM address in the DFX account of the wallet', () => {
     const { result } = renderHook(() => useEvmTrade(evm()));
     await expect(result.current.receiveBuy({} as never)).rejects.toThrow('refused');
     expect(calls('auth')).toHaveLength(0);
-    expect(signLogin).not.toHaveBeenCalled();
   });
 
-  it('sends no address for another account, a changed session, an unreadable session or a refused text', async () => {
-    const attempt = async () => {
+  describe('sends no address', () => {
+    const attempt = async (expected: Record<string, unknown> = { fault: 'failed' }) => {
       const { result } = renderHook(() => useEvmTrade(evm()));
-      await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ taken: false });
+      await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject(expected);
       expect(calls('auth')).toHaveLength(0);
+      expect(calls('buy/paymentInfos')).toHaveLength(0);
     };
-    answers.user = () => ({ accountId: 8 });
-    await attempt();
-    answers.user = () => {
-      mockToken = jwt({ account: 9 });
-      return { accountId: 7 };
-    };
-    await attempt();
-    mockToken = 'no token';
-    answers.user = () => ({ accountId: 7 });
-    await attempt();
-    mockToken = undefined;
-    await attempt();
-    mockToken = SESSION;
-    signLogin.mockImplementation(() => {
-      throw new Error('mismatch');
+
+    it.each([
+      ['of another wallet', OTHER],
+      ['that names no account', jwt({ address: 'bc1qlogin', exp: EXP })],
+      ['that names no end', jwt({ account: 7, address: 'bc1qlogin' })],
+      ['that cannot be read', 'no token'],
+      ['that is missing', undefined],
+    ])('with a session %s', async (_name, token) => {
+      mockToken = token;
+      await attempt();
+      expect(mockCall).not.toHaveBeenCalled();
+      expect(signLogin).not.toHaveBeenCalled();
     });
-    await attempt();
+
+    it('for another account or a refused text', async () => {
+      answers.user = () => ({ accountId: 8 });
+      await attempt();
+      signLogin.mockImplementation(() => {
+        throw new Error('mismatch');
+      });
+      await attempt();
+    });
+
+    it('once the session changed while the login text or the proof was on its way', async () => {
+      answers[`auth/signMessage?address=${ADDRESS}`] = () => {
+        mockToken = OTHER;
+        return { message: 'login text' };
+      };
+      await attempt();
+      expect(signLogin).not.toHaveBeenCalled();
+
+      mockToken = SESSION;
+      answers[`auth/signMessage?address=${ADDRESS}`] = () => ({ message: 'login text' });
+      answers.user = () => {
+        mockToken = OTHER;
+        return { accountId: 7 };
+      };
+      await attempt();
+    });
+
+    // The API would read a session that ends on the way as none, and open a second account for the address.
+    describe('with a session that ends', () => {
+      const NOW = EXP * 1000 - SESSION_MARGIN_MS;
+      let now: number;
+      beforeEach(() => {
+        jest.spyOn(Date, 'now').mockImplementation(() => now);
+      });
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it('within the margin, which reads as an expired login', async () => {
+        now = NOW;
+        await attempt({ statusCode: 401 });
+        expect(mockCall).not.toHaveBeenCalled();
+      });
+
+      it('within the margin by the time it is proven', async () => {
+        now = NOW - 5;
+        answers.user = () => {
+          now = NOW;
+          return { accountId: 7 };
+        };
+        await attempt();
+      });
+
+      it('later, when its proof took too long', async () => {
+        now = NOW - 10 * SESSION_PROOF_MS;
+        answers.user = () => {
+          now += SESSION_PROOF_MS + 1;
+          return { accountId: 7 };
+        };
+        await attempt();
+      });
+    });
+  });
+
+  it('orders nothing once the session or the wallet changed while the address was added', async () => {
+    answers.auth = () => {
+      mockToken = OTHER;
+      return { accessToken: EVM_TOKEN };
+    };
+    const { result, rerender } = renderHook(({ side }) => useEvmTrade(side), { initialProps: { side: evm() } });
+    await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ fault: 'failed' });
+
+    mockToken = SESSION;
+    answers.auth = () => {
+      rerender({ side: evm({ address: DEPOSIT }) });
+      return { accessToken: EVM_TOKEN };
+    };
+    await expect(result.current.receiveSell({} as never)).rejects.toMatchObject({ fault: 'failed' });
+    expect(calls('buy/paymentInfos')).toHaveLength(0);
+    expect(calls('sell/paymentInfos')).toHaveLength(0);
   });
 
   it.each([
@@ -156,7 +248,7 @@ describe('the EVM address in the DFX account of the wallet', () => {
   ])('orders nothing with a token %s', async (_name, answer) => {
     answers.auth = answer;
     const { result } = renderHook(() => useEvmTrade(evm()));
-    await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ taken: false });
+    await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ fault: 'failed' });
     expect(calls('buy/paymentInfos')).toHaveLength(0);
   });
 
@@ -173,7 +265,7 @@ describe('the EVM address in the DFX account of the wallet', () => {
     await expect(result.current.receiveBuy({} as never)).resolves.toEqual({ id: 3 });
     expect(calls('auth')).toHaveLength(2);
 
-    mockToken = jwt({ account: 7, address: 'bc1qlogin', iat: 2 });
+    mockToken = jwt({ account: 7, address: 'bc1qlogin', exp: EXP, iat: 2 });
     await result.current.receiveBuy({} as never);
     expect(calls('auth')).toHaveLength(3);
     expect(calls('auth')[2].token).toBe(mockToken);
@@ -181,6 +273,48 @@ describe('the EVM address in the DFX account of the wallet', () => {
     answers['buy/paymentInfos'] = refuse(403);
     await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ statusCode: 403 });
     expect(calls('auth')).toHaveLength(3);
+  });
+
+  // The page says so of the EVM address: the wallet's own login is still good.
+  it('names the refusal of a new token as the one of the EVM address, after one more try with a held one', async () => {
+    answers['buy/paymentInfos'] = refuse(401);
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ fault: 'refused' });
+    expect(calls('auth')).toHaveLength(1);
+    expect(calls('buy/paymentInfos')).toHaveLength(1);
+
+    await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ fault: 'refused' });
+    expect(calls('auth')).toHaveLength(2);
+    expect(calls('buy/paymentInfos')).toHaveLength(3);
+  });
+
+  it('does not try again with a session that changed before the refusal', async () => {
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    await result.current.receiveBuy({} as never);
+    answers['buy/paymentInfos'] = () => {
+      mockToken = OTHER;
+      return refuse(401)();
+    };
+    await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ fault: 'failed' });
+    expect(calls('auth')).toHaveLength(1);
+    expect(calls('buy/paymentInfos')).toHaveLength(2);
+  });
+
+  // Without this a purchase would read as perhaps confirmed although the confirmation never left the wallet.
+  it('says of a confirmation that its sign-in failed, whatever the reason, and passes on what its own request met', async () => {
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    for (const status of [401, 0]) {
+      answers.user = refuse(status);
+      await expect(result.current.confirmBuy(1)).rejects.toMatchObject({ fault: 'failed' });
+    }
+    answers.user = () => ({ accountId: 7 });
+    answers.auth = refuse(409);
+    await expect(result.current.confirmBuy(1)).rejects.toMatchObject({ fault: 'taken' });
+    expect(calls('buy/paymentInfos/1/confirm')).toHaveLength(0);
+
+    answers.auth = () => ({ accessToken: EVM_TOKEN });
+    answers['buy/paymentInfos/1/confirm'] = refuse(0);
+    await expect(result.current.confirmBuy(1)).rejects.toMatchObject({ statusCode: 0 });
   });
 
   it('offers no network without the EVM side, and keeps an open order usable when it goes', async () => {

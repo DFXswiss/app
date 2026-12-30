@@ -35,7 +35,7 @@ import { defaultBankAccount } from '../../../util/bank-account-choice';
 import type { WalletEvmAsset } from '../wallet/passkey-desk';
 import { hasCapability } from '../wallet-buy/wallet-buy-capabilities';
 import { EvmLoginError, type EvmTrade } from '../wallet-trade-kit/evm-orders.hook';
-import { checkEvmSale, isEvmAsset, paymentAsset } from '../wallet-trade-kit/evm-trade';
+import { checkEvmSale, isEvmAsset, paymentAsset, type EvmLoginFault } from '../wallet-trade-kit/evm-trade';
 import { amountInput, quotableAmount } from './wallet-sell-texts';
 
 // How long the typing settles before a quote is asked for (as the app's sell form).
@@ -75,8 +75,8 @@ export type WalletSellQuoteState =
   | { kind: 'expired' }
   // DFX quoted less than the amount entered (it rounds an amount down): the customer may sell that amount instead.
   | { kind: 'rounded'; amount: string }
-  // The wallet's EVM address could not be used for the order; `taken`: it belongs to another DFX account.
-  | { kind: 'evmLogin'; taken: boolean };
+  // The wallet's EVM address could not be used for the order.
+  | { kind: 'evmLogin'; fault: EvmLoginFault };
 
 export interface WalletSellQuote {
   assetsLoaded: boolean;
@@ -85,6 +85,11 @@ export interface WalletSellQuote {
   setAsset: (uniqueName: string) => void;
   // The wallet holds too little of the network's coin to pay the network fee of this asset's payment.
   feeCoinMissing: boolean;
+  // Whether the wallet can say that of an EVM asset: `pending` until it answered, `unknown` where it could not. An
+  // asset of the wallet's Bitcoin chain pays its fee from itself and is always `known`.
+  feeCheck: 'known' | 'pending' | 'unknown';
+  // Asks the wallet for the balance and the fee coin again.
+  retryFeeCheck: () => void;
   // The amount as the field shows it; exactly what is quoted, sent and signed.
   amount: string;
   setAmount: (typed: string) => void;
@@ -178,8 +183,9 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
   const [currencyName, setCurrencyName] = useState<string>();
   const [accountId, setAccountId] = useState<number>();
   const [balances, setBalances] = useState<AssetBalance[]>();
-  // The asset the wallet last answered a balance for (or none), and whether its fee coin is missing.
-  const [balanceFor, setBalanceFor] = useState<{ id: number; feeCoinMissing: boolean }>();
+  // The asset the wallet last answered a balance for (or none: `answered` false), and whether its fee coin is missing.
+  const [balanceFor, setBalanceFor] = useState<{ id: number; answered: boolean; feeCoinMissing: boolean }>();
+  const [balanceToken, setBalanceToken] = useState(0);
   const [assetName, setAssetName] = useState<string>();
   const [state, setState] = useState<WalletSellQuoteState>({ kind: 'idle' });
   const [retryToken, setRetryToken] = useState(0);
@@ -206,7 +212,7 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
     const show = (answer: AssetBalance[] | undefined, feeCoinMissing = false) => {
       if (!current) return;
       setBalances(answer);
-      setBalanceFor({ id: asset.id, feeCoinMissing });
+      setBalanceFor({ id: asset.id, answered: answer !== undefined, feeCoinMissing });
     };
     if (evm && isEvmAsset(asset)) {
       evm.payments?.spendable(paymentAsset(asset) as WalletEvmAsset).then(
@@ -220,9 +226,10 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
     return () => {
       current = false;
     };
-  }, [asset?.id]);
+  }, [asset?.id, balanceToken]);
   const balanceLoading = asset === undefined || balanceFor?.id !== asset.id;
   const feeCoinMissing = !balanceLoading && balanceFor?.feeCoinMissing === true;
+  const feeCheck = !evmAsset ? 'known' : balanceLoading ? 'pending' : balanceFor?.answered ? 'known' : 'unknown';
   const balance = asset ? sellBalance(balances, asset) : undefined;
   const overBalance = balance !== undefined && amountValue !== undefined && amountValue > balance;
 
@@ -298,7 +305,7 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
       .catch((error: ApiError) => {
         if (!current) return;
         if (error instanceof EvmLoginError) {
-          decide({ kind: 'evmLogin', taken: error.taken });
+          decide({ kind: 'evmLogin', fault: error.fault });
           return;
         }
         // A refused login, or DFX's message as it came (sellQuoteFailure): the request carries no coded KYC refusal.
@@ -321,6 +328,11 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
       setTyped(undefined);
     },
     feeCoinMissing,
+    feeCheck,
+    retryFeeCheck: () => {
+      setBalanceFor(undefined);
+      setBalanceToken((token) => token + 1);
+    },
     amount,
     setAmount: (next) => setTyped(amountInput(amount, next, evmAsset?.decimals)),
     balance,

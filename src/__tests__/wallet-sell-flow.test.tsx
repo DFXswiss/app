@@ -177,6 +177,8 @@ function quote(overrides: Record<string, unknown> = {}) {
     asset: BTC,
     setAsset: jest.fn(),
     feeCoinMissing: false,
+    feeCheck: 'known',
+    retryFeeCheck: jest.fn(),
     amount: '0.001',
     setAmount: jest.fn(),
     balance: 0.0123,
@@ -1126,6 +1128,19 @@ describe('WalletSellFlow for an EVM asset', () => {
     view.unmount();
   });
 
+  // The offer may be final before the wallet answered whether it can pay the network fee.
+  it('opens no review before the wallet knows the network fee, and asks it again where it could not say', () => {
+    const waiting = show(evmQuote({ feeCheck: 'pending' }));
+    expect(primary()).toBeDisabled();
+    waiting.unmount();
+    const value = evmQuote({ feeCheck: 'unknown', balance: undefined });
+    show(value);
+    expect(screen.getByTestId('wallet-sell-fee-unknown')).toHaveTextContent('could not check the network fee');
+    fireEvent.click(primary());
+    expect(value.retryFeeCheck).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
   it('offers the amount DFX can quote', () => {
     const value = evmQuote({ amount: '123.4567', state: { kind: 'rounded', amount: '123.45' } });
     show(value);
@@ -1136,15 +1151,21 @@ describe('WalletSellFlow for an EVM asset', () => {
   });
 
   it('says when the EVM address belongs to another account, and offers to try again only when it does not', () => {
-    const view = show(evmQuote({ state: { kind: 'evmLogin', taken: true } }));
+    const view = show(evmQuote({ state: { kind: 'evmLogin', fault: 'taken' } }));
     expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent('already belongs to another DFX account');
     expect(primary()).toBeDisabled();
     view.unmount();
-    const value = evmQuote({ state: { kind: 'evmLogin', taken: false } });
-    show(value);
-    expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent('could not be added to your DFX account');
-    fireEvent.click(primary());
-    expect(value.retry).toHaveBeenCalledTimes(1);
+    for (const [fault, text] of [
+      ['failed', 'could not be added to your DFX account'],
+      ['refused', 'DFX did not accept the EVM address of this wallet for this order.'],
+    ]) {
+      const value = evmQuote({ state: { kind: 'evmLogin', fault } });
+      const again = show(value);
+      expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent(text);
+      fireEvent.click(primary());
+      expect(value.retry).toHaveBeenCalledTimes(1);
+      again.unmount();
+    }
   });
 
   it('names the network in the review and pays against the asset and amount reviewed', async () => {
@@ -1159,6 +1180,18 @@ describe('WalletSellFlow for an EVM asset', () => {
     await expect(route().pay(order())).resolves.toBe('0xhash');
     expect(mockTrade.pay).toHaveBeenLastCalledWith(order(), USDC, 300);
     expect(route().resubmit).toBe(mockTrade.resubmit);
+  });
+
+  it('checks the order against the amount entered, not against the amount the order names', async () => {
+    mockTrade.pay.mockResolvedValue('0xhash');
+    const sell = order();
+    show(evmQuote({ state: { kind: 'quote', sell, final: true } }));
+    // The order names another amount by the time Continue is pressed.
+    sell.amount = 301;
+    fireEvent.click(primary());
+    const { evm } = mockPayment.mock.calls[mockPayment.mock.calls.length - 1][0];
+    await evm.pay(sell);
+    expect(mockTrade.pay).toHaveBeenLastCalledWith(sell, USDC, 300);
   });
 
   it.each([

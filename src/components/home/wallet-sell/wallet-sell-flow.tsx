@@ -34,10 +34,10 @@ import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
 import type { WalletEvmPayments, WalletTradeEvm, WalletTradeFrame } from '../wallet/passkey-desk';
 import { useEvmTrade } from '../wallet-trade-kit/evm-orders.hook';
-import { assetChoices, chooseAsset, isEvmAsset } from '../wallet-trade-kit/evm-trade';
+import { assetChoices, chooseAsset, EVM_LOGIN_TEXTS, isEvmAsset } from '../wallet-trade-kit/evm-trade';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
-import { EVM_ADDRESS_TAKEN, EVM_LOGIN_FAILED, NetworkRow } from '../wallet-trade-kit/network-row';
+import { NetworkRow } from '../wallet-trade-kit/network-row';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
 import { TradeSignInFrame as SignInFrame } from '../wallet-trade-kit/sign-in-frame';
 import { CheckIcon } from '../wallet-trade-kit/trade-icons';
@@ -133,7 +133,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     account: WalletSellQuote['account'];
     currency: WalletSellQuote['currency'];
     asset: WalletSellQuote['asset'];
-    amount: number;
+    amount: number | undefined;
   }>();
   // The payment of an EVM order: checked once more against the asset and the amount of the review, then sent.
   function payEvm(order: Sell): Promise<string> {
@@ -238,7 +238,8 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
           account: quote.account,
           currency: quote.currency,
           asset: quote.asset,
-          amount: order.amount,
+          // The amount the person entered, never the order's own: the order is checked against it before it is paid.
+          amount: quotableAmount(quote.amount),
         });
         setPayError(undefined);
         payment.setWalletError(undefined);
@@ -371,6 +372,8 @@ function SellForm({
     currency !== undefined &&
     state.sell.currency.name === currency.name &&
     !quote.overBalance &&
+    // Whether the wallet can pay the network fee is known, and it can: a sale never fails for that after the review.
+    quote.feeCheck === 'known' &&
     !quote.feeCoinMissing &&
     // The asset was changed and its own offer is still to come.
     (state.sell.asset.id === asset?.id || !(isEvmAsset(state.sell.asset) || isEvmAsset(asset))) &&
@@ -439,11 +442,11 @@ function SellForm({
   } else if (state.kind === 'evmLogin') {
     side = (
       <TradeNotice tone="danger" testId="wallet-sell-evm-login">
-        <span>{b(state.taken ? EVM_ADDRESS_TAKEN : EVM_LOGIN_FAILED)}</span>
+        <span>{b(EVM_LOGIN_TEXTS[state.fault])}</span>
       </TradeNotice>
     );
     // An address of another account stays that account's: asking again changes nothing, another asset does.
-    if (!state.taken) primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
+    if (state.fault !== 'taken') primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
   } else if (quote.feeCoinMissing) {
     const { blockchain } = asset as NonNullable<typeof asset>;
     side = (
@@ -459,6 +462,13 @@ function SellForm({
         </span>
       </TradeNotice>
     );
+  } else if (quote.feeCheck === 'unknown') {
+    side = (
+      <TradeNotice tone="danger" testId="wallet-sell-fee-unknown">
+        <span>{s('This wallet could not check the network fee for this sale. Please try again.')}</span>
+      </TradeNotice>
+    );
+    primary = { label: translate('screens/home', 'Try again'), onClick: quote.retryFeeCheck };
   } else if (state.kind === 'rounded') {
     const { amount } = state;
     const values = { amount, asset: assetName };

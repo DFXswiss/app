@@ -6,6 +6,22 @@ import type { WalletEvmAsset, WalletEvmPayment } from '../wallet/passkey-desk';
 // The EVM side of the wallet's purchase and sale as plain functions: which asset on which network is chosen, and
 // whether an order of the DFX API may be paid.
 
+// Why the wallet's EVM address could not be used for an order: it belongs to another DFX account (`taken`), it was not
+// signed in to the wallet's own account (`failed`), or DFX refused the order's new token of it (`refused`).
+export type EvmLoginFault = 'taken' | 'failed' | 'refused';
+
+// The texts of these, in screens/buy.
+export const EVM_LOGIN_TEXTS: Record<EvmLoginFault, string> = {
+  taken:
+    'The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose Bitcoin, or contact DFX support.',
+  failed:
+    'The EVM address of this wallet could not be added to your DFX account. Nothing was ordered. Please try again.',
+  refused: 'DFX did not accept the EVM address of this wallet for this order. Nothing was ordered. Please try again.',
+};
+// A confirmation of a purchase that did not reach DFX or was refused for any of them; an earlier one may have.
+export const EVM_CONFIRM_FAILED =
+  'The EVM address of this wallet could not be signed in to DFX, so this confirmation was not carried out. Please try again.';
+
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const ZERO_ADDRESS = /^0x0{40}$/;
 

@@ -2279,9 +2279,10 @@ export default function PasskeyDesk({
     });
   }
 
-  // The EVM side of the trade pages (WalletTradeEvm): none while wallet-api does not enable the family.
+  // The EVM side of the trade pages (WalletTradeEvm): none while wallet-api does not enable the family. Its networks are
+  // main networks, so a wallet that shows Testnet, or whose Bitcoin is a test network, trades no EVM asset.
   function tradeEvm(session: OpenPasskey & { keys: KeyRing }): WalletTradeEvm | undefined {
-    if (!shownFamilies.includes('evm')) return undefined;
+    if (!shownFamilies.includes('evm') || !mainnetShown || session.bitcoinNetwork !== 'mainnet') return undefined;
     const networks = familyNetworks('evm', session.bitcoinNetwork).filter((id) => networkPolicy?.[id] === true);
     return { ...evmLogin(session.keys), networks };
   }

@@ -29,7 +29,7 @@ import { personalIbanCurrencies } from '../../../util/personal-iban';
 import { planPersonalIbanRequest, readPersonalIbanAnswer } from '../../../util/personal-iban-choice';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
 import { EvmLoginError, type EvmTrade } from '../wallet-trade-kit/evm-orders.hook';
-import { isEvmAsset } from '../wallet-trade-kit/evm-trade';
+import { EVM_CONFIRM_FAILED, isEvmAsset, type EvmLoginFault } from '../wallet-trade-kit/evm-trade';
 import { hasCapability } from './wallet-buy-capabilities';
 
 // The amount the wallet's buy starts with.
@@ -111,8 +111,8 @@ export type WalletBuyQuoteState =
   | { kind: 'error'; message: string; unreachable: boolean }
   // The DFX login was refused: the wallet signs in again.
   | { kind: 'expired' }
-  // The wallet's EVM address could not be used for the order; `taken`: it belongs to another DFX account.
-  | { kind: 'evmLogin'; taken: boolean }
+  // The wallet's EVM address could not be used for the order.
+  | { kind: 'evmLogin'; fault: EvmLoginFault }
   // The personal IBAN selector of the link is not recognized.
   | { kind: 'unrecognized' };
 
@@ -581,7 +581,7 @@ export function useWalletBuyQuote(blockchain: Blockchain, evm?: EvmTrade): Walle
       if (!open()) return;
       end();
       if (error instanceof EvmLoginError) {
-        put({ kind: 'evmLogin', taken: error.taken });
+        put({ kind: 'evmLogin', fault: error.fault });
         return;
       }
       // The login was refused: a retry would resend the same request.
@@ -707,6 +707,8 @@ export function useWalletBuyQuote(blockchain: Blockchain, evm?: EvmTrade): Walle
   const readConfirmation = (quote: Buy, outcome: { ok: true } | { ok: false; error: ApiError | undefined }) => {
     if (outcome.ok) return 'confirmed' as const;
     const { error } = outcome;
+    // The wallet's EVM address could not sign in for this confirmation, or DFX refused it: this attempt confirmed nothing.
+    if (error instanceof EvmLoginError) return 'failed' as const;
     // No answer reached the browser (a network error: no status, or status 0): the request may have reached the server
     // and confirmed the quote, so its result is unknown, never a plain failure.
     if (error?.statusCode === undefined || error.statusCode === 0) return 'unknown' as const;
@@ -767,7 +769,8 @@ export function useWalletBuyQuote(blockchain: Blockchain, evm?: EvmTrade): Walle
       const result = readConfirmation(quote, outcome);
       if (result === 'failed') {
         const error = (outcome as { ok: false; error: ApiError | undefined }).error;
-        setConfirmFailure({ quoteId: quote.id, message: error?.message ?? 'Unknown error' });
+        const message = error instanceof EvmLoginError ? EVM_CONFIRM_FAILED : (error?.message ?? 'Unknown error');
+        setConfirmFailure({ quoteId: quote.id, message });
       }
       return result;
     },

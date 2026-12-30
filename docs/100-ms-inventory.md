@@ -121,6 +121,19 @@ The page of DFXswiss/app#2607 (the steady payment screen of a Lightning or Spark
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
 | Pages `/wallet/send` and `/wallet/send/address` (whose send panel opens the same Spark flow for a checked Lightning or Spark destination) of a Lightning or Spark payment with the steady payment screen (`passkey-spark-send.tsx`, the merchant confirmation of scan to pay and the views that look up a payment request) | the change adds or changes no request of prepare, confirm or sign, only what the page shows while they run (the leaf swap's value is asked only on the confirm step, not again after the yes); no existing measurement reaches the Spark payment screen: the page visits of DFXswiss/app#2363 end at **To bank**, case 11 of `e2e-stack/specs/spark-lightning.spec.ts` records no response time, and the stack `node scripts/response-times/measure.js` starts today holds too few rows and no Spark session | a heavy run at a volume like production's whose page measurement opens a Spark payment on both routes up to the payment screen; no such measurement exists yet, so this entry stays until one is added | DFXswiss/app#2607 |
 
+The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the DFX Web Wallet):
+
+- **The first EVM offer on `/wallet/buy` and `/wallet/sell`.** It waits for a chain of requests, one after another:
+  `GET /v1/auth/signMessage`, `GET /v2/user`, `POST /v1/auth`, then `PUT /v1/buy/paymentInfos` or
+  `PUT /v1/sell/paymentInfos` twice (the offer and its exact price; on `/wallet/buy` the two run at the same time). The
+  first three run once per visit of the page. Their order is a security rule and cannot run in parallel: the API reads
+  `POST /v1/auth` with a session it no longer accepts as one without a session and would open a second account, so the
+  session is proven after the signature, with the last request before it. Reason: these offers show only while
+  wallet-api's family `evm` is on, and it is off in the stack of `scripts/response-times/measure.js` and in the
+  full-stack harness, so no run reaches them; the time of `/wallet/buy` in
+  [response-times.csv](response-times.csv) is of the Bitcoin offer alone. Run that delivers the figure: the full-stack
+  E2E with a volume like production's, once its wallet-api has the family `evm` on. Entered by DFXswiss/app#2693.
+
 The pages and calls of DFXswiss/app#2180 are measured as [100-ms-rule.md](100-ms-rule.md), section 2, says (the
 full-stack harness, the desktop profile, from the navigation to the frame in which the content selector is visible,
 at the production volume the run is given).
