@@ -573,6 +573,19 @@ for (const size of Object.keys(SIZES) as Size[]) {
       });
     }
 
+    // A wallet-api that does not offer the app's rules generation yet: Waystone is unavailable without an error, and the
+    // page only read the account. The look is that of every unavailable row, so it needs no picture of its own.
+    test('Waystone is unavailable, not an error, while wallet-api names no rules generation', async ({ page }) => {
+      const routes = await openDevTestnet(page, size, { generation: undefined });
+      const row = assetRow(page, 'waystone');
+      await expect(row).toHaveAttribute('data-state', 'unavailable');
+      await expect(row.getByRole('alert')).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      expect(routes.requests.length).toBeGreaterThan(0);
+      expect(routes.requests.every((request) => request === 'GET account')).toBe(true);
+      expect(routes.own()).toBeUndefined();
+    });
+
     for (const account of ['hold', 'error'] as const) {
       test(`Send on Waystone while its account ${account === 'hold' ? 'loads' : 'cannot be read'}`, async ({
         page,

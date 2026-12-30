@@ -1650,12 +1650,12 @@ ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waysto
 Repositorys, die sie festhält). Die Entwürfe gelten auf keinem Bitcoin-Netz als Konsens, und die Test-Coins haben keinen
 Wert. Die Kette heisst «DFX test network v3», die Regeln haben die Generation 3.
 
-| Entwurf                         | Repository           | Commit                                     | Datei                      |
-| ------------------------------- | -------------------- | ------------------------------------------ | -------------------------- |
-| Wayscript                       | BitcoinWaystone/bips | `411ae09456b249a0410ce0a06d2600cd4137f228` | `bip-wayscript.md`         |
-| Waystone (P2MR)                 | BitcoinWaystone/bips | `e656aaba7c9838165a531de302e754f3c4307cac` | `bip-waystone.md`          |
+| Entwurf                          | Repository           | Commit                                     | Datei                      |
+| -------------------------------- | -------------------- | ------------------------------------------ | -------------------------- |
+| Wayscript                        | BitcoinWaystone/bips | `411ae09456b249a0410ce0a06d2600cd4137f228` | `bip-wayscript.md`         |
+| Waystone (P2MR)                  | BitcoinWaystone/bips | `e656aaba7c9838165a531de302e754f3c4307cac` | `bip-waystone.md`          |
 | Schnorr-Signaturen für secp521r1 | BitcoinWaystone/bips | `32ad551193791e36c4aad572d3f42951129798d9` | `bip-schnorr-secp521r1.md` |
-| SHRINCS (BIP 363)               | bitcoin/bips         | `19e39029f73ff8a1b096ec67798d8d9675955406` | `bip-0363.md`              |
+| SHRINCS (BIP 363)                | bitcoin/bips         | `19e39029f73ff8a1b096ec67798d8d9675955406` | `bip-0363.md`              |
 
 **Verfügbarkeit:** wallet-api nennt die Generation in jeder erfolgreichen Antwort des Live-Pfads (`rulesVersion: 3`,
 Vertrag in `docs/waystone-rules.md` von DFXswiss/wallet-api). Fehlt die Angabe oder ist sie eine andere, kennt diese

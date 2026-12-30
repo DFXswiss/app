@@ -491,19 +491,22 @@ describe("wallet-api's rules generation", () => {
     });
   }
 
-  it.each(EARLIER)('answers every call as not available where wallet-api names %s, and submits nothing', async (_c, answer) => {
-    callingPackage();
-    const api = apiWith();
-    api.waystoneLiveAccount.mockResolvedValue(answer);
-    api.waystoneLiveAddress.mockResolvedValue(answer);
-    api.waystoneLivePrepare.mockResolvedValue(answer);
-    const wallet = openWallet(jest.fn(), api);
-    const missing = { kind: 'error', code: 'waystone-generation-unavailable' };
-    await expect(wallet.account()).resolves.toEqual(missing);
-    await expect(wallet.address()).resolves.toEqual(missing);
-    await expect(wallet.send(request)).resolves.toEqual(missing);
-    expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
-  });
+  it.each(EARLIER)(
+    'answers every call as not available where wallet-api names %s, and submits nothing',
+    async (_c, answer) => {
+      callingPackage();
+      const api = apiWith();
+      api.waystoneLiveAccount.mockResolvedValue(answer);
+      api.waystoneLiveAddress.mockResolvedValue(answer);
+      api.waystoneLivePrepare.mockResolvedValue(answer);
+      const wallet = openWallet(jest.fn(), api);
+      const missing = { kind: 'error', code: 'waystone-generation-unavailable' };
+      await expect(wallet.account()).resolves.toEqual(missing);
+      await expect(wallet.address()).resolves.toEqual(missing);
+      await expect(wallet.send(request)).resolves.toEqual(missing);
+      expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
+    },
+  );
 
   it('hands on the answers of wallet-api of this generation unchanged', async () => {
     callingPackage();

@@ -183,7 +183,12 @@ function recordLive(page: Page): LiveCall[] {
       })
       // A request the page's end or a reload cancelled has no body to read; the cases wait for the answers they need.
       .catch(() => undefined);
-    calls.push({ path: pathname.slice(LIVE.length), method: request.method(), status: () => status, answer: () => answer });
+    calls.push({
+      path: pathname.slice(LIVE.length),
+      method: request.method(),
+      status: () => status,
+      answer: () => answer,
+    });
   });
   return calls;
 }
