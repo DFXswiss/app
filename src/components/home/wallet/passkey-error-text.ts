@@ -586,6 +586,13 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // key or the account kind of a request the package built wrongly: nothing the person can fix.
   EmailLoginNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   LoginProofInvalid: null,
+  // Binding a hardware wallet to the account and the key sets of a multisig (core beta.18): the app has neither, so none
+  // of them reaches a page here.
+  KeyFingerprintRepeated: null,
+  ProofInvalid: null,
+  ProofRateLimited: null,
+  ProofRequired: null,
+  SecondProofRequired: null,
   ConfirmPublicKeyInvalid: null,
   EmailAccountRequired: null,
   // wallet-api feature transactionPasskeyConfirmation: a signed submit without a confirmation (wallet-api switched the
