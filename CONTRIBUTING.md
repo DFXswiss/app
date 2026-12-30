@@ -2393,7 +2393,10 @@ user acts or checks: in Send, in Receive, in the details of an asset and in a tr
 
 Known deviation: at app `develop` `6c7cf58` and wallet-api `develop` `7cd69a8`, `assetRows` in
 `src/components/home/wallet/passkey-portfolio.ts` makes one row per holding `<network>:<symbol>` that wallet-api
-answers, so `Bitcoin:BTC` and `Spark:BTC` are separate rows. The correction is a separate order and is not built here.
+answers, so `Bitcoin:BTC` and `Spark:BTC` are separate rows. Beside them the wallet home shows a separate row "Lightning
+(Spark)" with its own balance (`passkey-spark.tsx`, used in `passkey-desk.tsx`), and on Testnet of Expert mode the
+overview has one Bitcoin row with its own balance for each of Mutinynet and Waystone (`passkey-testnet-assets.tsx`). The
+correction is a separate order and is not built here.
 
 ### Wallet client rule
 
