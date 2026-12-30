@@ -37,6 +37,8 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createRef, type ReactNode, type RefObject } from 'react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyPassword, { PasskeyPasswordSheet } from '../components/home/wallet/passkey-password';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
 import { FeatureFlags } from '../config/feature-flags';
@@ -222,6 +224,67 @@ describe('the screens of an e-mail account', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+  });
+
+  // Owner decision of 2026-12-30: shorter texts and grouped fields; the same checks and answers.
+  describe('the password steps in the glass design', () => {
+    const glass = (children: ReactNode) => (
+      <GlassDesignContext.Provider value={createRef<Set<string>>() as RefObject<Set<string>>}>
+        {children}
+      </GlassDesignContext.Provider>
+    );
+    const step = (mode: 'set' | 'unlock', onRememberChange = jest.fn()) =>
+      render(
+        glass(
+          <PasskeyPassword
+            mode={mode}
+            busy={false}
+            rememberDays={7}
+            remember
+            onRememberChange={onRememberChange}
+            onSubmit={jest.fn()}
+            onCancel={jest.fn()}
+          />,
+        ),
+      );
+
+    it('sets the password with one line that nobody can reset it', () => {
+      const onRememberChange = jest.fn();
+      step('set', onRememberChange);
+      expect(screen.getByRole('heading', { name: 'Set your password' })).toBeInTheDocument();
+      expect(screen.getByText('Write it down. Nobody can reset it.')).toBeInTheDocument();
+      expect(screen.queryByText(/Nobody can reset a lost password/)).not.toBeInTheDocument();
+      const keep = screen.getByLabelText('Keep unlocked for 7 days');
+      expect(keep).toBeChecked();
+      fireEvent.click(keep);
+      expect(onRememberChange).toHaveBeenCalledWith(false);
+    });
+
+    it('unlocks with the known sentence', () => {
+      step('unlock');
+      expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+      expect(screen.getByText('Enter the password of this wallet.')).toBeInTheDocument();
+    });
+
+    it('groups the fields of the password change in cards', () => {
+      render(
+        glass(
+          <PasskeyPasswordSheet
+            onChange={jest.fn()}
+            loadDeviceUntil={() => Promise.resolve(undefined)}
+            onForgetDevice={() => Promise.resolve()}
+            onClose={jest.fn()}
+            accountId="account-1"
+            email={{}}
+          />,
+        ),
+      );
+      const card = (label: string) => screen.getByLabelText(label).closest('.passkey-step-card');
+      expect(card('E-mail address')).not.toBeNull();
+      expect(card('Current password')).not.toBeNull();
+      expect(card('New password')).toBe(card('Current password'));
+      expect(card('Confirm password')).toBe(card('Current password'));
+    });
   });
 
   describe('the welcome step', () => {
