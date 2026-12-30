@@ -1,13 +1,16 @@
 import {
   PASSKEY_ERROR_DEVICE_SIGNED,
+  PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_KEY_ORIGIN,
   PASSKEY_ERROR_KEY_ORIGIN_TEST,
   PASSKEY_ERROR_MULTISIG_ONLY,
   PASSKEY_ERROR_NOT_IN_WALLET,
+  PASSKEY_ERROR_WALLET_NOT_LOADED,
 } from '../components/home/wallet/passkey-error-text';
-import { DEVICE_KEYS, THREE_DEVICES, WALLET_KEY, coded } from '../test-utils/multisig';
+import { DEVICE_KEYS, THREE_DEVICES, WALLET_KEY, WITH_WALLET, coded, listed } from '../test-utils/multisig';
 import {
   multisigErrorText,
+  namedReceive,
   originKey,
   readKeySet,
   SECOND_DECLINED,
@@ -22,6 +25,16 @@ describe('what the own-key views share', () => {
     expect(readKeySet('wsh(multi(2,…))', 'mainnet')).toBeUndefined();
     // A wallet of another network is none of the open one.
     expect(readKeySet(THREE_DEVICES.descriptor, 'testnet4')).toBeUndefined();
+  });
+
+  it('names no receive address of wallet-api that this device does not derive itself', () => {
+    const { address } = THREE_DEVICES.address(0, 0);
+    expect(namedReceive(listed(THREE_DEVICES), 'mainnet')).toEqual({ address, index: 0 });
+    const other = { address: WITH_WALLET.address(0, 0).address, index: 0 };
+    expect(namedReceive(listed(THREE_DEVICES, { receive: other }), 'mainnet')).toEqual({
+      line: PASSKEY_ERROR_WALLET_NOT_LOADED,
+      scanning: false,
+    });
   });
 
   it('writes a key with its origin as the descriptor does', () => {
@@ -41,6 +54,10 @@ describe('what the own-key views share', () => {
     ['a device that shows another address', 'hardware-address-mismatch', DEVICE_ERROR_TEXT.mismatch],
   ])('names %s', (_name, code, text) => {
     expect(multisigErrorText(coded(code), 'mainnet')).toBe(text);
+  });
+
+  it('has a sentence for an error without a code', () => {
+    expect(multisigErrorText('aborted', 'mainnet')).toBe(PASSKEY_ERROR_FALLBACK);
   });
 
   it('shows the example of an origin with the coin type of the open network', () => {

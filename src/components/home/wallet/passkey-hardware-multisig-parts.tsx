@@ -8,7 +8,7 @@ import { historyWithPayments, shownOutgoing } from './passkey-outgoing';
 import { useCopyFeedback } from './passkey-copy';
 import { DEVICE_ERROR_TEXT } from '../../../hardware/device-transport';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
-import { originKey } from './passkey-hardware-multisig-api';
+import { type KeySet, originKey } from './passkey-hardware-multisig-api';
 import type { MultisigDevice } from './passkey-hardware-multisig-device';
 
 // What the own-key views of /wallet/ultra are built of.
@@ -106,7 +106,7 @@ export function DeviceButton({
 
 /** The history of an account with its payments that are on their way, as the wallet's history list shows them. */
 export function accountHistory(
-  account: Pick<WalletBitcoinAccount, 'history' | 'historyComplete' | 'outgoing' | 'unresolvedPayment'>,
+  account: Pick<KeySet, 'history' | 'historyComplete' | 'outgoing'> & Pick<WalletBitcoinAccount, 'unresolvedPayment'>,
   t: (key: string) => string,
   locale: string,
 ) {
@@ -114,7 +114,7 @@ export function accountHistory(
     items: historyWithPayments(
       historyItems(account.history, t, locale),
       account.history.map(({ txid }) => ({ id: txid, txids: [txid] })),
-      shownOutgoing(account.unresolvedPayment ?? undefined, account.outgoing ?? []),
+      shownOutgoing(account.unresolvedPayment ?? undefined, account.outgoing),
       ({ txid }) => txid,
       t,
       account.outgoing,

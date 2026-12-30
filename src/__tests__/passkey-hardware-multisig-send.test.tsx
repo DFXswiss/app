@@ -287,7 +287,8 @@ afterEach(() => {
 
 describe('a payment signed by two BitBox02', () => {
   it('is prepared from the fresh account view, confirmed once and signed by one device after the other', async () => {
-    const { wallet } = await open(THREE_DEVICES);
+    // An older wallet-api lists no prepared payments.
+    const { wallet } = await open(THREE_DEVICES, { prepared: undefined });
     const { confirm, done } = await pay();
     expect(lastSend().sender.send.mock.calls[0][0]).toMatchObject({ wallet, destination: 'bc1qto', amount: 15000n });
     expect(confirm).toHaveBeenCalledTimes(1);
@@ -666,6 +667,19 @@ describe('one payment after the other', () => {
     expect(await second.done()).toBe(SENT);
   });
 
+  it('counts no signature a device gives for the earlier one after the new one started', async () => {
+    await open(THREE_DEVICES);
+    await pay();
+    const device = bitbox(0);
+    let sign!: (psbt: string) => void;
+    device.signPsbt.mockReturnValueOnce(new Promise((resolve) => (sign = resolve)));
+    mockOpen.mockResolvedValueOnce(device);
+    await click(CONNECT);
+    await pay();
+    await act(async () => sign('psbt'));
+    expect(signatures()).toHaveTextContent('0 of 2 signatures');
+  });
+
   it('is not prepared while a payment another tab prepared holds the coins', async () => {
     await open(THREE_DEVICES, { prepared: [{ preparedId: 'other' } as never] });
     const { done } = await pay();
@@ -719,7 +733,10 @@ describe('one payment after the other', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
-  it('asks no device for one that ended while the device connected', async () => {
+  it.each([
+    ['before', false],
+    ['as', true],
+  ])('asks no device for one that ended %s the device named its key', async (_name, together) => {
     await open(THREE_DEVICES);
     const { done } = await pay();
     const device = bitbox(0);
@@ -729,8 +746,9 @@ describe('one payment after the other', () => {
     await click(CONNECT);
     await act(async () => {
       pageBack();
-      member(DEVICE_KEYS[0]);
+      if (together) member(DEVICE_KEYS[0]);
     });
+    await act(async () => member(DEVICE_KEYS[0]));
     expect(((await done()) as Failure).code).toBe('send-cancelled');
     expect(device.signPsbt).not.toHaveBeenCalled();
   });
@@ -755,6 +773,26 @@ describe('Try again of a payment whose submit failed', () => {
       expect.objectContaining({ outcomeUnknown: true }),
     );
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not stopped by Back while it is on its way', async () => {
+    submit = async () => Promise.reject(coded('submit-unknown', { prepared: lastSend().prepared, signed: SIGNED }));
+    await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    const failure = await done();
+    let sent!: (result: typeof SENT) => void;
+    lastSend().sender.submit.mockReturnValueOnce(new Promise((resolve) => (sent = resolve)));
+    let outcome!: Promise<unknown>;
+    act(() => {
+      outcome = (mockPanel.resubmit as (failure: unknown) => Promise<unknown>)(failure);
+    });
+    act(() => pageBack());
+    expect(panelBack).not.toHaveBeenCalled();
+    expect(lastSend().sender.cancel).not.toHaveBeenCalled();
+    await act(async () => sent(SENT));
+    expect(await outcome).toBe(SENT);
   });
 
   it('keeps the outcome when the account cannot be read after it', async () => {

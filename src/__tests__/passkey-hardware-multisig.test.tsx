@@ -54,6 +54,9 @@ import PasskeyHardwareMultisig, { type OwnKeysStart } from '../components/home/w
 import { PROOF_WITH_BITBOX, PROOF_WITH_WALLET } from '../components/home/wallet/passkey-hardware-multisig-proof';
 import { NOTHING_SPENDABLE, PREPARED_PAYMENT } from '../components/home/wallet/passkey-hardware-multisig-wallet';
 import { UNSUPPORTED_TEXT } from '../hardware/platform-support';
+import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
+import type { MultisigDevice } from '../components/home/wallet/passkey-hardware-multisig-device';
+import { DeviceLine } from '../components/home/wallet/passkey-hardware-multisig-parts';
 import { THREE_DEVICES, WITH_WALLET, bitbox, coded, listed, walletRing } from '../test-utils/multisig';
 import { OwnKeysPage, click, openSession, ownKeys } from '../test-utils/multisig-view';
 import {
@@ -132,6 +135,12 @@ describe('a wallet of own keys', () => {
     expect(mockOpen).not.toHaveBeenCalled();
     await click('Reload data');
     expect(mockOpen).not.toHaveBeenCalled();
+  });
+
+  it('says that a BitBox02 may still show an earlier request', () => {
+    const device = { connecting: { earlierRequest: true }, asked: false } as MultisigDevice;
+    render(<DeviceLine device={device} />);
+    expect(screen.getByRole('status')).toHaveTextContent(DEVICE_ERROR_TEXT['earlier-request']);
   });
 
   it('says that nothing can be sent while no coin is confirmed and free', () => {
@@ -256,7 +265,7 @@ describe('a wallet of own keys', () => {
     const ADDRESS = THREE_DEVICES.address(0, 0).address;
 
     it('is the one both sides derive, and any BitBox02 of the wallet checks it', async () => {
-      open();
+      const { keys } = open();
       await click('Receive');
       expect(screen.getByRole('heading', { level: 2, name: 'Receive' })).toHaveFocus();
       expect(document.body).toHaveTextContent(ADDRESS);
@@ -269,7 +278,10 @@ describe('a wallet of own keys', () => {
       await act(async () => shown(ADDRESS));
       expect(device.showAddress).toHaveBeenCalledWith(expect.anything(), 0, 0);
       expect(screen.getByText(DEVICE_SHOWS_SAME)).toBeInTheDocument();
+      (keys.load as jest.Mock).mockRejectedValueOnce(coded('x'));
       await click('Reload data');
+      expect(keys.load).toHaveBeenCalledTimes(1);
+      expect(document.body).toHaveTextContent(ADDRESS);
     });
 
     it.each([
@@ -341,9 +353,9 @@ describe('a wallet of own keys', () => {
   });
 
   describe('its removal', () => {
-    async function remove(prepare: () => void = () => undefined) {
+    async function remove(prepare: () => void = () => undefined, keys = ownKeys([listed(THREE_DEVICES)])) {
       prepare();
-      const opened = open();
+      const opened = open(keys);
       await click('Remove from this account');
       expect(
         screen.getByText(`Remove Multisig wallet ${THREE_DEVICES.checksum} from this account?`),
@@ -357,6 +369,14 @@ describe('a wallet of own keys', () => {
       expect(mockClient.ultraRemove).toHaveBeenCalledWith(expect.objectContaining({ token: 'token' }), 'set-1');
       expect(keys.load).toHaveBeenCalledTimes(1);
       expect(onLeave).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts as done when the account cannot be read after it', async () => {
+      const keys = ownKeys([listed(THREE_DEVICES)]);
+      (keys.load as jest.Mock).mockRejectedValue(coded('x'));
+      await remove(undefined, keys);
+      expect(onLeave).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('counts as done when another device removed it before', async () => {
@@ -392,6 +412,7 @@ describe('the views of own keys', () => {
   it('say that the wallet is loading, or could not be loaded or read, with a way to ask again', async () => {
     const { keys, show } = open(ownKeys([]));
     expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    (keys.load as jest.Mock).mockRejectedValueOnce(coded('x'));
     await click('Reload data');
     expect(keys.load).toHaveBeenCalledTimes(1);
     show({ keys: ownKeys([], { failed: true }) });
