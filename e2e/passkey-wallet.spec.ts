@@ -955,8 +955,8 @@ test.describe('Passkey wallet', () => {
       await review.getByRole('button', { name: 'Confirm and send' }).click();
       const notice = page.getByTestId('passkey-send-confirmed-error');
       await expect(notice).toContainText('The payment was refused.');
-      await expect(notice).toContainText('This payment has expired. Nothing was sent. Please start it again.');
-      await expect(notice).not.toContainText('PrepareExpired');
+      await expect(notice).toContainText('The payment was not sent. Please start it again.');
+      await expect(notice).not.toContainText('BroadcastRejected');
       // No sentence of wallet-api, so no retryable flag: a refusal of its own is final.
       await expect(review.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
       await expect(

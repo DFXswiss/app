@@ -73,7 +73,7 @@ import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
-import { walletAnswerText } from './passkey-submit';
+import { prepareEnded, walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
@@ -2008,6 +2008,8 @@ export default function PasskeyDesk({
           input,
           review: held.review,
           error: paymentErrorText(caught),
+          // The panel that confirmed it prepares the payment again (PasskeySendPanel).
+          ...(prepareEnded(caught) ? { ended: true } : {}),
         });
         // wallet-api may hold the payment although the answer was lost: its account answer says so at once.
         reloadOpenWallet();
@@ -2037,7 +2039,13 @@ export default function PasskeyDesk({
       reloadOpenWallet();
       return sent;
     } catch (caught) {
-      settleDeskSend(paymentSession, operation, { status: 'failed', input, review, error: paymentErrorText(caught) });
+      settleDeskSend(paymentSession, operation, {
+        status: 'failed',
+        input,
+        review,
+        error: paymentErrorText(caught),
+        ...(prepareEnded(caught) ? { ended: true } : {}),
+      });
       // As after the first attempt: wallet-api may hold the resubmitted payment although the answer was lost.
       if (held) reloadOpenWallet();
       throw caught;

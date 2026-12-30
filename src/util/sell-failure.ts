@@ -7,3 +7,32 @@ export const WALLET_SELL_FAILED = 'The payment from your wallet failed. Please t
 // The text of a failed payment from a browser wallet: Retry loads the order again, with its deposit address for a manual
 // transfer.
 export const SELL_FAILED_MANUAL = 'Transaction failed. Click Retry to see the deposit address for manual transfer.';
+
+// The prepared payment of a passkey wallet's sale can no longer be sent (prepareEnded of passkey-submit.ts). A sale shows
+// no figure of the prepared payment, so the order stays on the page and the next confirmation prepares it again.
+export const SALE_PREPARE_ENDED =
+  'The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.';
+
+// Shown with the new quote of a sale whose confirmed quote no longer holds (saleQuoteHolds).
+export const SALE_QUOTE_CHANGED = 'The offer for this sale changed. Nothing was sent. Check it and confirm again.';
+
+// What the check of a sale's quote compares; the DFX API's quote of a sale and of a sale into a fiat balance have it.
+export interface SaleQuote {
+  isValid: boolean;
+  depositAddress?: string;
+  amount: number;
+  estimatedAmount: number;
+}
+
+// Whether a sale the customer confirmed may be paid by the DFX API's newest answer for the same sale. A quote ends on
+// the DFX API, never by this device's clock, and no route answers whether an older quote is still open: the API is asked
+// for the quote again at the confirmation. It settles a payment by the newest quote of that amount, so the payment goes
+// ahead only when the new quote sends the same amount to the same address and pays out no less than the confirmed one.
+export function saleQuoteHolds(newest: SaleQuote, confirmed: SaleQuote): boolean {
+  return (
+    newest.isValid &&
+    newest.depositAddress === confirmed.depositAddress &&
+    newest.amount === confirmed.amount &&
+    newest.estimatedAmount >= confirmed.estimatedAmount
+  );
+}

@@ -20,6 +20,7 @@ import {
   type KeptSellPayment,
   type SellPayment,
 } from '../../../hooks/sell-shared.hook';
+import { SALE_QUOTE_CHANGED } from '../../../util/sell-failure';
 import { Modal } from '../../modal';
 import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
@@ -47,7 +48,7 @@ import {
   TradeUnit,
 } from '../wallet-trade-kit/trade-parts';
 import { useMenuDismiss, useMenuPlacement } from './wallet-sell-menu.hook';
-import { useWalletSellQuote, type WalletSellQuote } from './wallet-sell-quote.hook';
+import { judgeSellAnswer, useWalletSellQuote, type WalletSellQuote } from './wallet-sell-quote.hook';
 import { quotableAmount, sellRate, sellRateQuote, shortIban } from './wallet-sell-texts';
 import './wallet-sell.css';
 
@@ -108,8 +109,9 @@ export interface WalletSellFlowProps {
 // (sell-shared.hook.ts); this screen shows them in the wallet's design and never scrolls (FitScreen). It has no way
 // into the main app (owner decision of 2026-12-17): the KYC path and missing data show a notice without a button.
 export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSellFlowProps): JSX.Element {
+  const { translate } = useSettingsContext();
   const [payError, setPayError] = useState<string>();
-  const payment = useSellPayment({ wallet: true, onBusy, setErrorMessage: setPayError });
+  const payment = useSellPayment({ wallet: true, onBusy, setErrorMessage: setPayError, onRequote: showRequote });
   // While a payment is kept or went through, the page shows no offer: none is asked for behind that view.
   const settled = payment.keptPayment !== undefined || (payment.isTxDone && payment.confirmedPaymentInfo !== undefined);
   const quote = useWalletSellQuote(blockchain, settled);
@@ -156,12 +158,24 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
     [],
   );
 
+  // The confirmed offer no longer holds and nothing was sent: the review shows the new one for a new confirmation. An
+  // answer that may not be sold (a limit, verification) leads back to the form, which asks again and names the reason.
+  function showRequote(order: Sell): void {
+    setReviewed((shown) => shown && { ...shown, order });
+    if (judgeSellAnswer(order, order.amount) === undefined) {
+      setPayError(translate('screens/sell', SALE_QUOTE_CHANGED));
+    } else {
+      setStep('form');
+      quote.retry();
+    }
+  }
+
   async function sell({ order, account, currency }: NonNullable<typeof reviewed>): Promise<void> {
     if (started.current !== undefined) return;
     started.current = order.id;
     const result = await payment.pay(order, account, currency);
     // A payment that sent nothing may be tried again for the same quote; one that went through or is kept may not.
-    if (result === 'failed') started.current = undefined;
+    if (result === 'failed' || result === 'requoted') started.current = undefined;
   }
 
   // Try again of a kept payment submits exactly it again. When wallet-api then refuses it for good, nothing was sent

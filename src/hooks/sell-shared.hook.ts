@@ -21,12 +21,17 @@ import {
   keepSellPayment,
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
-import { paymentCause, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import {
+  paymentCause,
+  paymentFailure,
+  prepareEnded,
+  submitFailureCode,
+} from '../components/home/wallet/passkey-submit';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useWalletContext } from '../contexts/wallet.context';
-import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
+import { useWalletContext, WalletType } from '../contexts/wallet.context';
+import { SALE_PREPARE_ENDED, saleQuoteHolds, SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
 import { useTxHelper } from './tx-helper.hook';
 import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from './wallets/injected-provider';
 
@@ -255,8 +260,9 @@ export function useSellLists(ownAccounts: boolean): SellLists {
 }
 
 // How a payment ended: it went through, it is kept for a resubmit, nothing was sent (a failure or the customer's
-// refusal), or the order was handed to the integrator's wallet.
-export type SellPaymentResult = 'done' | 'kept' | 'failed' | 'handoff';
+// refusal), the confirmed quote no longer holds and nothing was sent (onRequote), or the order was handed to the
+// integrator's wallet.
+export type SellPaymentResult = 'done' | 'kept' | 'failed' | 'requoted' | 'handoff';
 
 export interface SellPayment {
   // A payment runs (from the click on, also a resubmit).
@@ -282,20 +288,27 @@ export interface SellPayment {
 
 // The payment of a sell from the paying wallet. `wallet`: the passkey wallet's own page /wallet/sell, which never ends
 // in a manual transfer; its `onBusy` holds the wallet's Back while a payment runs or waits to be submitted again.
-// `setErrorMessage` shows the general failure on the screen.
+// `setErrorMessage` shows the general failure on the screen. `onRequote`: the passkey wallet's confirmed quote no longer
+// holds (saleQuoteHolds); the screen shows the new quote for a new confirmation. `externalTransactionId` goes with that
+// quote as with the screen's own.
 export function useSellPayment({
   wallet,
   onBusy,
   setErrorMessage,
+  onRequote,
+  externalTransactionId,
 }: {
   wallet: boolean;
   onBusy?: (busy: boolean) => void;
   setErrorMessage: (message: string | undefined) => void;
+  onRequote: (quote: Sell) => void;
+  externalTransactionId?: string;
 }): SellPayment {
   const { translate } = useSettingsContext();
   const { handOff } = useAppHandlingContext();
   const { updateAccount } = useBankAccountContext();
   const { activeWallet } = useWalletContext();
+  const { receiveFor } = useSell();
   const { sendTransaction, resubmitTransaction, canSendTransaction } = useTxHelper();
 
   const [isProcessing, setIsProcessing] = useState(false);
@@ -329,7 +342,8 @@ export function useSellPayment({
   // A payment wallet-api refused for good: its sentence on the wallet's page (walletError), the manual transfer on the
   // app's /sell.
   function showFinalFailure(error: unknown): void {
-    if (wallet) setWalletError(translate('screens/home', paymentFailure(error).text));
+    if (wallet && prepareEnded(error)) setWalletError(translate('screens/sell', SALE_PREPARE_ENDED));
+    else if (wallet) setWalletError(translate('screens/home', paymentFailure(error).text));
     else setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
   }
 
@@ -338,6 +352,10 @@ export function useSellPayment({
   // text of the error's code; only an error without a known cause shows the general failure, which offers to try the
   // payment again. The app's /sell offers the manual transfer.
   function showPaymentFailure(error: unknown): void {
+    if (wallet && prepareEnded(error)) {
+      setWalletError(translate('screens/sell', SALE_PREPARE_ENDED));
+      return;
+    }
     const cause = wallet ? paymentCause(error) : undefined;
     if (cause) setWalletError(translate('screens/home', cause));
     else setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
@@ -384,10 +402,12 @@ export function useSellPayment({
   }
 
   async function pay(
-    paymentInfo: Sell,
+    confirmed: Sell,
     account: BankAccount | undefined,
     currency: Fiat | undefined,
   ): Promise<SellPaymentResult> {
+    // The order that is paid: the confirmed one, or for the passkey wallet the DFX API's newest quote of the same sale.
+    let paymentInfo = confirmed;
     setIsProcessing(true);
     setErrorMessage(undefined);
     setWalletError(undefined);
@@ -406,6 +426,24 @@ export function useSellPayment({
       if (canSendTransaction() && !activeWallet) {
         handOff({ type: CloseType.SELL, isComplete: false, sell: paymentInfo });
         return 'handoff';
+      }
+
+      if (activeWallet === WalletType.PASSKEY && canSendTransaction()) {
+        const { amount, asset, currency: payout } = confirmed;
+        const iban = (account as BankAccount).iban;
+        const newest = await receiveFor({
+          amount,
+          asset,
+          currency: payout,
+          iban,
+          externalTransactionId,
+          exactPrice: true,
+        });
+        if (!saleQuoteHolds(newest, confirmed)) {
+          onRequote(newest);
+          return 'requoted';
+        }
+        paymentInfo = newest;
       }
 
       if (canSendTransaction()) {

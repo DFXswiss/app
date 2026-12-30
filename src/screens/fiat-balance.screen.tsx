@@ -26,9 +26,14 @@ import {
   keepSellPayment,
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import {
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  prepareEnded,
+  submitFailureCode,
+} from '../components/home/wallet/passkey-submit';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useWalletContext } from '../contexts/wallet.context';
+import { useWalletContext, WalletType } from '../contexts/wallet.context';
 import {
   FIAT_BALANCE_CURRENCIES,
   FiatBalanceCurrency,
@@ -42,6 +47,7 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { mapWalletErrorMessage, PENDING_WALLET_REQUEST_HINT } from '../util/pending-wallet-request';
+import { SALE_PREPARE_ENDED, SALE_QUOTE_CHANGED, saleQuoteHolds } from '../util/sell-failure';
 
 // The DFX order pages of the EUR and CHF balances (/wallet/fiat-balance?action=…&currency=…). The passkey wallet shows
 // the balances from wallet-api and opens this page after the DFX login. Each action is one order on the DFX API; the API
@@ -189,15 +195,10 @@ export const KEPT_PAYMENT_WAITS =
 const WALLET_INSUFFICIENT_FUNDS = 'InsufficientFunds';
 
 // The refusals of @dfx.swiss/wallet's re-check between the confirmation and the signature (2.0.0-beta.10,
-// DFXswiss/packages#405): the prepare was released, changed or expired, or the app's check before the signature
-// refused (wallet-client.ts openSessionCheck). Nothing was signed. Their `message` is the package's English sentence,
-// so the page shows the wallet's text of the code (passkeyErrorText) instead; other errors keep their path below.
-const DEVICE_SIGN_REFUSALS: ReadonlySet<string> = new Set([
-  'prepare-expired',
-  'prepare-changed',
-  'sign-check-refused',
-  'send-cancelled',
-]);
+// DFXswiss/packages#405): the prepare was released or changed, or the app's check before the signature refused
+// (wallet-client.ts openSessionCheck). Nothing was signed. Their `message` is the package's English sentence, so the page
+// shows the wallet's text of the code (passkeyErrorText) instead; other errors keep their path below.
+const DEVICE_SIGN_REFUSALS: ReadonlySet<string> = new Set(['prepare-changed', 'sign-check-refused', 'send-cancelled']);
 
 // The text of a failed wallet payment of a sale, read like the passkey desk reads it (paymentErrorText of
 // passkey-transfer.tsx): a failure after signing shows wallet-api's sentence or the text of its submit code
@@ -205,6 +206,8 @@ const DEVICE_SIGN_REFUSALS: ReadonlySet<string> = new Set([
 // text and is translated with it (screens/home); a payment the wallet cannot fund gets a sentence of this page, and an
 // error without a message this page's fallback.
 export function walletPaymentText(error: unknown, translate: (namespace: string, key: string) => string): string {
+  // The prepared payment can no longer be sent and nothing was sent; the next click prepares it again.
+  if (prepareEnded(error)) return translate('screens/sell', SALE_PREPARE_ENDED);
   if (submitFailureCode(error)) return translate('screens/home', paymentFailure(error).text);
   if (fiatErrorCode(error) === WALLET_INSUFFICIENT_FUNDS) {
     return translate(SCREEN, 'Your wallet does not hold enough for this payment and its network fee.');
@@ -631,6 +634,7 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { sell } = useFiatBalance();
   const { sendTransaction, canSendTransaction } = useTxHelper();
+  const { activeWallet } = useWalletContext();
   const assets = useSessionAssets({ sellable: true });
   const [amount, setAmount] = useState('');
   const [assetId, setAssetId] = useState('');
@@ -638,6 +642,8 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const [paying, setPaying] = useState(false);
   const [paid, setPaid] = useState<string>();
   const [paymentError, setPaymentError] = useState<unknown>();
+  // The confirmed quote no longer held: the page shows the new one until the next click.
+  const [quoteChanged, setQuoteChanged] = useState(false);
   // From a failure after signing on, Try again submits only the kept transaction again (resubmitSellPayment), never a new
   // payment, until it went through or wallet-api refused it for good (paymentFailure(error).retry false): then nothing
   // was sent and it is dropped. A kept payment found on mount is shown alone, with its sale and Try again.
@@ -654,10 +660,22 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const saleCurrency = restored?.currency ?? currency;
   const shownError = paymentError ?? kept?.failure;
 
-  // `transfer` is the new payment of `sale`; with a kept payment only that one is submitted again.
+  // `transfer` is the new payment of `sale`; with a kept payment only that one is submitted again. The passkey wallet asks
+  // the DFX API for the sale's newest quote first (saleQuoteHolds): one that no longer holds is shown for a new
+  // confirmation, and nothing is sent.
   async function pay(sale: FiatBalanceSell, transfer: Sell): Promise<void> {
     setPaying(true);
+    setQuoteChanged(false);
     try {
+      if (!kept && activeWallet === WalletType.PASSKEY) {
+        const newest = await sell({ assetId: sale.asset.id, currency: saleCurrency, amount: sale.amount });
+        await order.submit(async () => newest);
+        if (!saleQuoteHolds(newest, sale)) {
+          setPaymentError(undefined);
+          setQuoteChanged(true);
+          return;
+        }
+      }
       const txid = kept ? await resubmitSellPayment(kept.failure) : await sendTransaction(transfer);
       setKept(undefined);
       setPaymentError(undefined);
@@ -746,6 +764,11 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
           />
           {info.depositAddress && <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />}
         </div>
+        {quoteChanged && (
+          <p role="status" className="text-dfxGray-800">
+            {translate('screens/sell', SALE_QUOTE_CHANGED)}
+          </p>
+        )}
         {shownError !== undefined && (
           <StyledVerticalStack gap={2} full>
             <ErrorHint message={walletPaymentText(shownError, translate)} />

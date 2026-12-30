@@ -572,8 +572,9 @@ späteres Lesen den Knopf wieder zurücknimmt. **The latest state of this transa
 was stopped. Nothing was sent.** berichtet selbst in der Vergangenheit und braucht diese Zeile nicht. Ein Satz, der von
 jetzt spricht (**This transaction cannot be sped up right now. Nothing was sent.** und **Speeding up is not available
 right now. Nothing was sent.**), steht nur, bis die Seite **Speed up** wieder anbietet, und verschwindet dann; der
-Grund der Zeile folgt ohnehin der neuesten Antwort. Ist eine signierte Beschleunigung beim Einreichen abgelaufen, steht
-**This speed-up has expired. Nothing was sent.**; **Speed up prepares a new one.** steht darunter nur, solange die Seite
+Grund der Zeile folgt ohnehin der neuesten Antwort. Kann auch eine neu vorbereitete Beschleunigung nicht mehr gesendet
+werden, steht **This speed-up can no longer be sent. Nothing was sent.**; **Speed up prepares a new one.** steht darunter
+nur, solange die Seite
 den Knopf zeigt (nicht offline, nicht während sie neu liest und nicht, wenn die neueste Antwort ihn nicht mehr anbietet).
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
@@ -1583,11 +1584,8 @@ DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatu
 der Wallet: eine Zahlung vom Desk, einen Verkauf an DFX (auch auf der Seite **/sell-info**), eine Zahlung einer
 importierten Wallet, die Stornierung einer Zahlung und ihre Beschleunigung, für eine PRF- und eine Passwort-Wallet
 gleich. Signiert wird nichts, und die vorbereitete Transaktion wird
-bei wallet-api freigegeben oder läuft mit ihrer Gültigkeit ab, wenn
+bei wallet-api freigegeben, wenn
 
-- ihre Gültigkeit nach der Uhr des Geräts abgelaufen ist: **This payment has expired. Nothing was sent. Please start it
-  again.** Geht die Uhr des Geräts der von wallet-api um mehr als die Gültigkeit einer Vorbereitung voraus, endet so
-  jede Zahlung, bis die Uhr stimmt;
 - sie sich nach deiner Prüfung geändert hat: **The payment no longer matches what you confirmed. Nothing was sent.
   Please start the payment again.**;
 - die Prüfung der App ablehnt: Die App fragt nichts bei wallet-api nach und entscheidet nichts von wallet-api. Sie
@@ -1596,6 +1594,23 @@ bei wallet-api freigegeben oder läuft mit ihrer Gültigkeit ab, wenn
   abgemeldet, zeigt die Wallet ihre Anmeldung statt des Desks; eine Seite, die dann noch offen ist (die Aufträge der
   EUR- und CHF-Guthaben, die Seite **/sell-info** eines Verkaufs), sagt **This payment can no longer be signed. Nothing
   was sent. Please start it again.**
+
+Eine vorbereitete Zahlung hat kein Zeitlimit: Du kannst sie bestätigen, egal wie lange die Prüfung schon offen ist, und
+die Uhr des Geräts entscheidet nichts darüber. Nur wallet-api sagt, dass sie nicht mehr gesendet werden kann, etwa weil
+eine neuere Zahlung (auch auf einem zweiten Gerät) sie abgelöst hat, ihr Betrag schon ausgegeben ist oder ihre Gebühr
+nicht mehr reicht. Dann wurde nichts gesendet, und die Seite bereitet dieselbe Zahlung einmal neu vor, mit demselben
+Betrag, Empfänger und derselben Wahl der Gebühr, und zeigt sie zur neuen Bestätigung: **This payment had to be prepared
+again. Nothing was sent. Check it and confirm again.**, mit der alten und der neuen Gebühr und dem Betrag, wo sie sich
+geändert haben. Gesendet wird sie erst nach dieser neuen Bestätigung. Endet auch sie sofort wieder so, steht **This
+payment can no longer be sent. Nothing was sent. Please start it again.** Ist unklar, ob eine Zahlung gesendet wurde,
+wird nie eine neue vorbereitet. Bis die App ein `@dfx.swiss/wallet` ohne eigene Zeitprüfung verwendet, kann das Gerät
+eine Zahlung noch nach seiner Uhr ablehnen (`prepare-expired`); auch dann bereitet die Seite sie so neu vor.
+
+Bei einem Verkauf gilt zusätzlich das Angebot von DFX. Beim Klick auf den Verkauf fragt die Wallet DFX nach dem
+aktuellen Angebot für denselben Betrag. Zahlt es mindestens so viel aus wie das bestätigte, wird bezahlt; sonst wird
+nichts gesendet, und das neue Angebot steht zur Bestätigung da: **The offer for this sale changed. Nothing was sent.
+Check it and confirm again.** Kann die Zahlung eines Verkaufs nicht mehr gesendet werden, steht **The payment for this
+sale had to be stopped. Nothing was sent. Check the sale and confirm it again.**
 
 Der Satz von `@dfx.swiss/wallet` selbst erscheint nie: Desk, **/wallet/sell**, **/sell-info**, die importierte Wallet
 und die Aufträge der EUR- und CHF-Guthaben zeigen den übersetzten Satz der App (die Aufträge der Guthaben für eine in der
@@ -1606,15 +1621,17 @@ keine zweite Zahlung entsteht, und der Auftrag bleibt ohne neuen Kurs; kommt die
 Abschluss. Eine andere Wallet als die DFX Web Wallet zeigt dort nach einem Fehler **Transaction failed. Click Retry to
 see the deposit address for manual transfer.** mit **Retry**, wie **/sell**.
 
-Bei **Cancel payment** stehen dieselben Fälle in den Worten der Stornierung: **This cancellation has expired. Nothing
+Bei **Cancel payment** stehen dieselben Fälle in den Worten der Stornierung: **This cancellation had to be prepared
+again. Nothing was sent. Check it and confirm again.**, **This cancellation can no longer be sent. Nothing
 was sent. Cancel payment prepares a new one.**, **This cancellation no longer matches what you confirmed. Nothing was
 sent. Cancel payment prepares a new one.** und **The cancellation was not sent. The payment is still waiting for
 confirmation.**; bei einem Verkauf mit **Cancel sale** statt **Cancel payment** und **The sale is still waiting for
 confirmation.** In keinem dieser Fälle gibt es **Try again**: nichts wurde signiert.
 
-Bei **Speed up** stehen sie in den Worten der Beschleunigung: Ist die Vorbereitung abgelaufen, endet die Prüfung mit
-**This speed-up has expired. Nothing was sent.** (darunter **Speed up prepares a new one.**, solange die Seite **Speed
-up** anbietet); hat sie sich geändert, bereitet die Prüfung die Beschleunigung zur selben Rate neu vor und zeigt sie mit
+Bei **Speed up** stehen sie in den Worten der Beschleunigung: **This speed-up had to be prepared again. Nothing was sent.
+Check it and confirm again.**; kann auch die neue nicht mehr gesendet werden, endet die Prüfung mit
+**This speed-up can no longer be sent. Nothing was sent.** (darunter **Speed up prepares a new one.**, solange die Seite
+**Speed up** anbietet); hat sie sich geändert, bereitet die Prüfung die Beschleunigung zur selben Rate neu vor und zeigt sie mit
 **The details of the speed-up changed. Check them and confirm again.**, signiert wird erst nach deiner neuen Bestätigung;
 lehnt die Prüfung der App ab, steht **This speed-up can no longer be signed. Nothing was sent, and this transaction stays
 as it is. Please start the speed-up again.** Auch hier gibt es kein **Try again**.

@@ -1125,10 +1125,15 @@ cover API data with and without the feature.
   confirmation that is not a payment, `confirmWithPassword`. Every such `BitcoinSend` also carries the app's check
   between that confirmation and the signature (`beforeSign` of DFXswiss/packages#405, `openSessionCheck` of
   `wallet-client.ts`): it signs only while the session the send was built for is still open in this tab and its key
-  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-expired`,
-  `prepare-changed`). A new flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts
-  of `sign-check-refused`, `prepare-expired` and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel
-  payment does).
+  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-changed`). A new
+  flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts of `sign-check-refused`
+  and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel payment does).
+  A prepared Bitcoin payment has no time limit: no page counts one down, ends a review after a time or reads the
+  device's clock or `expiresAt` for it. Only an answer that it can no longer be sent ends it (`prepareEnded` of
+  `passkey-submit.ts`: 410 `PrepareExpired`, 404 `PrepareNotFound`, the package's `prepare-expired`). Nothing was sent
+  then, and the page prepares the same payment again, once, and shows it with what changed for a new confirmation; it
+  never sends the new one without that, and never prepares again while the outcome of a submit is unknown
+  (`submit-unknown`).
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate

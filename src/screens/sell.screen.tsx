@@ -80,6 +80,7 @@ import {
 } from '../hooks/sell-shared.hook';
 import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { displayWalletAddress } from '../util/lnurl';
+import { SALE_QUOTE_CHANGED } from '../util/sell-failure';
 
 // The texts of the wallet's sell page and of a form that could not load, shared with the wallet's own sale.
 export { SELL_FORM_LOAD_FAILED, WALLET_SELL_FAILED, WALLET_SELL_UNAVAILABLE } from '../hooks/sell-shared.hook';
@@ -202,7 +203,19 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     sellTxId,
     pay,
     resubmitKept,
-  } = useSellPayment({ wallet: wallet !== undefined, onBusy: wallet?.onBusy, setErrorMessage });
+  } = useSellPayment({
+    wallet: wallet !== undefined,
+    onBusy: wallet?.onBusy,
+    setErrorMessage,
+    externalTransactionId,
+    // The confirmed quote no longer holds and nothing was sent: the form asks for its quote again and shows it.
+    onRequote: () => {
+      setQuoteChanged(true);
+      setRetryToken((token) => token + 1);
+    },
+  });
+  // The note beside the new quote, until the customer confirms again.
+  const [quoteChanged, setQuoteChanged] = useState(false);
 
   // form
   const { control, handleSubmit, setValue, resetField } = useForm<FormData>({ mode: 'onTouched' });
@@ -676,6 +689,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     )
       return;
     if (selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private')) return;
+    setQuoteChanged(false);
     void pay(paymentInfo, selectedBankAccount, selectedCurrency);
   }
 
@@ -952,6 +966,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                       message={quoteErrorMessage}
                       onRetry={() => setRetryToken((token) => token + 1)}
                     />
+                  )}
+
+                  {quoteChanged && paymentInfo && (
+                    <p role="status" className="w-full text-left text-dfxBlue-800" data-testid="sell-quote-changed">
+                      {translate('screens/sell', SALE_QUOTE_CHANGED)}
+                    </p>
                   )}
 
                   {walletError && (

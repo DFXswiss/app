@@ -37,9 +37,20 @@ import {
 import { useEffect, useState, type JSX } from 'react';
 import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
-import { paymentCause, paymentFailure, submitFailureCode } from 'src/components/home/wallet/passkey-submit';
+import {
+  paymentCause,
+  paymentFailure,
+  prepareEnded,
+  submitFailureCode,
+} from 'src/components/home/wallet/passkey-submit';
 import { WalletType, useWalletContext } from 'src/contexts/wallet.context';
-import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
+import {
+  SALE_PREPARE_ENDED,
+  SALE_QUOTE_CHANGED,
+  saleQuoteHolds,
+  SELL_FAILED_MANUAL,
+  WALLET_SELL_FAILED,
+} from 'src/util/sell-failure';
 import { hasUserRejectedCode } from 'src/util/user-rejection';
 import { useCountdown } from 'src/hooks/countdown.hook';
 import { useTxHelper } from 'src/hooks/tx-helper.hook';
@@ -251,8 +262,23 @@ export default function SellInfoScreen(): JSX.Element {
     setPaymentError(undefined);
 
     try {
-      if (canSendTransaction()) await sendTransaction(paymentInfo).then(setSellTxId);
-      setConfirmedPaymentInfo(paymentInfo);
+      let order = paymentInfo;
+      if (activeWallet === WalletType.PASSKEY && canSendTransaction()) {
+        const { amount, asset, currency } = paymentInfo;
+        const iban = bankAccount?.iban;
+        const newest = await receiveFor({ amount, asset, currency, iban, externalTransactionId, exactPrice: true });
+        if (!saleQuoteHolds(newest, paymentInfo)) {
+          // The confirmed quote no longer holds and nothing was sent: the page loads its order again and shows it.
+          setPaymentError(translate('screens/sell', SALE_QUOTE_CHANGED));
+          fetchData();
+          return;
+        }
+        // The page and its polling follow the order that is paid.
+        order = newest;
+        setPaymentInfo(newest);
+      }
+      if (canSendTransaction()) await sendTransaction(order).then(setSellTxId);
+      setConfirmedPaymentInfo(order);
       setShowsCompletion(true);
     } catch (error) {
       showPaymentFailure(error);
@@ -272,6 +298,10 @@ export default function SellInfoScreen(): JSX.Element {
     if (hasUserRejectedCode(error)) return;
     if (activeWallet !== WalletType.PASSKEY) {
       setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
+      return;
+    }
+    if (prepareEnded(error)) {
+      setPaymentError(translate('screens/sell', SALE_PREPARE_ENDED));
       return;
     }
     if (submitFailureCode(error)) {
@@ -414,7 +444,11 @@ export default function SellInfoScreen(): JSX.Element {
                   </div>
                 )}
                 {paymentError && (
-                  <p role="alert" className="pt-2 w-full text-left text-dfxRed-150" data-testid="sell-info-payment-error">
+                  <p
+                    role="alert"
+                    className="pt-2 w-full text-left text-dfxRed-150"
+                    data-testid="sell-info-payment-error"
+                  >
                     {paymentError}
                   </p>
                 )}

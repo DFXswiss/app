@@ -736,13 +736,9 @@ export interface DeskRouteOptions {
   prepareError?: Record<string, unknown>;
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
   prepare?: boolean;
-  // With `prepare`: the prepared payment's `expiresAt` has passed. The review shows it as always, and after "Confirm and
-  // send" @dfx.swiss/wallet (2.0.0-beta.10, DFXswiss/packages#405) refuses to sign it (`prepare-expired`), as when the
-  // review or the passkey took longer than the prepare lives or the device clock runs ahead of wallet-api.
-  prepareExpired?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
-  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation; and wallet-api's
+  // unknown), a refusal wallet-api calls retryable, and the refusal of a prepare that can no longer be sent; and wallet-api's
   // refusals of the passkey confirmation: a confirmation it refused, and a submit without one while its feature is on.
   submit?:
     | 'ok'
@@ -1140,7 +1136,6 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
       const prepared: Record<string, unknown> = {
         ...preparedPayment(request.postData()),
-        ...(options.prepareExpired ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
       };
       preparedTxid = String(prepared.txid);
       const fiat = { ...SEND_PREPARE_FIAT, stale: options.fiatStale === true };
@@ -1188,7 +1183,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       }
       if (options.submit === 'expired') {
         const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
-        return fulfillJson(route, { ...body, userMessage: 'This payment has expired.', retryable: false }, 410);
+        return fulfillJson(route, { ...body, userMessage: 'Please prepare it again.', retryable: false }, 410);
       }
       return fulfillJson(route, {
         txid: preparedTxid,

@@ -17,7 +17,7 @@ import { holdWalletLock } from './passkey-guard';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { SALE_SPEED_UP_RATE_EVERYTHING, SALE_SPEED_UP_REVIEW_BODY, SALE_SPEED_UP_REVIEW_TITLE } from './passkey-sale';
 import { getOpenPasskey } from './passkey-session';
-import { retryKeptPayment } from './passkey-submit';
+import { FEE_CHANGED_NOTE, prepareEnded, retryKeptPayment } from './passkey-submit';
 import {
   applicableCustomFeeRate,
   CUSTOM_APPLY_HINT,
@@ -69,13 +69,15 @@ export const SPEED_UP_SENT = 'The speed-up was sent. Its status is shown on this
 export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again submits this same speed-up again.';
 // A refused submit changes nothing about the transaction, whatever state it is in now (it may also have been confirmed).
 export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for this transaction.';
-// The expiry promises no button: the page adds SPEED_UP_EXPIRED_NEW below it only while it offers Speed up
-// (passkey-tx-detail.tsx), since a later answer may no longer offer it, and nothing is offered offline or while the
-// page reads again.
-// Also the device's own refusal of an expired prepare after the review or right before the signature (`prepare-expired`
-// of @dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing was signed, and the package released it.
-export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent.';
+// The sentence of a speed-up that can no longer be sent (prepareEnded) promises no button: the page adds
+// SPEED_UP_EXPIRED_NEW below it only while it offers Speed up (passkey-tx-detail.tsx), since a later answer may no longer
+// offer it, and nothing is offered offline or while the page reads again. The review ends with it only when the speed-up
+// prepared again (SPEED_UP_PREPARED_AGAIN) ends the same way.
+export const SPEED_UP_EXPIRED = 'This speed-up can no longer be sent. Nothing was sent.';
 export const SPEED_UP_EXPIRED_NEW = 'Speed up prepares a new one.';
+// Shown with the review prepared again after the confirmed speed-up could no longer be sent.
+export const SPEED_UP_PREPARED_AGAIN =
+  'This speed-up had to be prepared again. Nothing was sent. Check it and confirm again.';
 // Shown with the review prepared again after the confirmation's prepare differed from the shown one in anything
 // sameSpeedUp compares (a figure, but also only the test-value hint or the mark of a price that is not current), or after
 // the device refused it (`speed-up-mismatch`, or `prepare-changed` of @dfx.swiss/wallet 2.0.0-beta.10: the prepare changed
@@ -283,10 +285,10 @@ export function refusedRateBounds(error: unknown): { min: number; max: number } 
   return min > 0 && min <= max && Number.isFinite(max) ? { min, max } : undefined;
 }
 
-// The text of a refused submit: a submit failure always carries a code (its own, or wallet-api's below it).
+// The text of a refused submit: a submit failure always carries a code (its own, or wallet-api's below it). A speed-up
+// that can no longer be sent never comes here (prepareAgain).
 function refusedText(error: unknown): string {
   const code = passkeyErrorCode(error) as string;
-  if (code === 'PrepareExpired' || code === 'PrepareNotFound') return SPEED_UP_EXPIRED;
   if (SPEED_UP_STALE_CODES.includes(code)) return speedUpErrorMessage(error);
   return SPEED_UP_NOT_SENT;
 }
@@ -418,8 +420,8 @@ export function speedUpFiat(
   return reviewFiat(withPrepareFiat({ amount, fee: p.fee }, p).fiat, currency);
 }
 
-// A sentence above the figures, with the values of its placeholders.
-type Note = { text: string; values?: Record<string, string | number> };
+// A sentence above the figures, with the values of its placeholders. `next`: a second sentence after it.
+type Note = { text: string; values?: Record<string, string | number>; next?: Omit<Note, 'next'> };
 
 type Step =
   | { status: 'preparing' }
@@ -605,6 +607,9 @@ export default function PasskeySpeedUp({
   const declinedOff = useRef(false);
   // Set when the confirmation was declined on this device because the newest answer no longer offers the speed-up.
   const declinedWithdrawn = useRef(false);
+  // Set once a confirmed speed-up could no longer be sent and was prepared again: the next one that ends the same way
+  // ends the review. A rate the customer applies starts anew.
+  const preparedAgain = useRef(false);
   const context = useRef<Context | undefined>(undefined);
   // The shown preview, released when it is left, replaced or confirmed. A new prepare starts only from a shown review
   // or an answer, never while another one runs, so an answer is always that of the latest prepare.
@@ -729,7 +734,8 @@ export default function PasskeySpeedUp({
   // asked once the review was left or closed (Keep), once the switch reads off or once the newest account answer no
   // longer offers the speed-up, also while the shown preview was being released; an answer that arrives after that is
   // released, not shown.
-  async function prepare(rate: number, shownNote?: Note): Promise<void> {
+  // `ended`: the confirmed speed-up this one replaces; a different fee is named with the note.
+  async function prepare(rate: number, shownNote?: Note, ended?: PreparedBitcoinSpeedUp): Promise<void> {
     const ctx = context.current as Context;
     setStep({ status: 'preparing' });
     setNote(undefined);
@@ -753,7 +759,17 @@ export default function PasskeySpeedUp({
       if (prepared.prepare.feeRateLimits) limits.current = prepared.prepare.feeRateLimits;
       setEntry(feeRateText(rate, separator));
       setHighFeeChecked(false);
-      setNote(shownNote);
+      setNote(
+        shownNote && ended && ended.prepare.fee !== prepared.prepare.fee
+          ? {
+              ...shownNote,
+              next: {
+                text: FEE_CHANGED_NOTE,
+                values: { from: formatBtc(ended.prepare.fee), to: formatBtc(prepared.prepare.fee) },
+              },
+            }
+          : shownNote,
+      );
       setStep({ status: 'review', prepared, rate });
     } catch (error) {
       if (!mayAsk()) return;
@@ -860,7 +876,19 @@ export default function PasskeySpeedUp({
       setEntryError(true);
       return;
     }
+    preparedAgain.current = false;
     void prepare(rate);
+  }
+
+  // A confirmed speed-up can no longer be sent and nothing was sent (prepareEnded): the same speed-up is prepared again
+  // and shown for a new confirmation. Once; when that one ends the same way, the review ends with the sentence.
+  async function prepareAgain(ended: PreparedBitcoinSpeedUp, rate: number): Promise<void> {
+    if (preparedAgain.current) {
+      onEndedRef.current(SPEED_UP_EXPIRED);
+      return;
+    }
+    preparedAgain.current = true;
+    await prepare(rate, { text: SPEED_UP_PREPARED_AGAIN }, ended);
   }
 
   async function confirm(shown: PreparedBitcoinSpeedUp, rate: number): Promise<void> {
@@ -926,14 +954,13 @@ export default function PasskeySpeedUp({
         await prepare(rate, { text: SPEED_UP_CHANGED });
         return;
       }
-      // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10): the prepare expired after the
-      // review or during the passkey ceremony, or the app's check after the ceremony refused (the wallet was locked or
-      // signed out). Nothing was signed and the package released it; the review ends with the speed-up's own sentence,
-      // never the payment's, and offers no Try again (nothing signed is kept, a new click prepares a new speed-up).
-      if (code === 'prepare-expired') {
-        onEndedRef.current(SPEED_UP_EXPIRED);
+      if (prepareEnded(error)) {
+        await prepareAgain(shown, rate);
         return;
       }
+      // The app's check after the ceremony refused before the signature (@dfx.swiss/wallet 2.0.0-beta.10): the wallet was
+      // locked or signed out. Nothing was signed and the package released it; the review ends with the speed-up's own
+      // sentence, never the payment's, and offers no Try again (nothing signed is kept, a new click prepares a new one).
       if (code === 'sign-check-refused') {
         onEndedRef.current(SPEED_UP_SIGN_CHECK_REFUSED);
         return;
@@ -964,7 +991,10 @@ export default function PasskeySpeedUp({
       await retryKeptPayment(sendRef.current, failure);
       if (alive.current) onSentRef.current();
     } catch (error) {
-      if (alive.current) failed(error);
+      if (!alive.current) return;
+      // wallet-api's final answer that the speed-up was never sent and no longer can be: it is prepared again.
+      if (prepareEnded(error)) await prepareAgain(failure.prepared, failure.prepared.feeRate);
+      else failed(error);
     } finally {
       hold();
     }
@@ -982,6 +1012,7 @@ export default function PasskeySpeedUp({
       {note && (
         <p role="status" className="pt-3 text-dfxGray-800">
           {t(note.text, note.values)}
+          {note.next ? ` ${t(note.next.text, note.next.values)}` : null}
         </p>
       )}
       {/* The owner's hint stands in the steps of the incoming review from its first prepared child on, while it is true:

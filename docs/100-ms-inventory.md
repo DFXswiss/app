@@ -748,8 +748,8 @@ in STG and PRD.
   2.0.0-beta.10), to show them for a new confirmation. The review never asks again after a refusal that asks to wait.
 - `POST prepare/:prepareId/cancel`: the release of a prepared speed-up the review no longer shows, before the next
   prepare, when the review closes or ends, after a declined confirmation, and after a refusal of the device before the
-  signature (`prepare-expired`, `prepare-changed`, `sign-check-refused` of 2.0.0-beta.10; the app's own check,
-  `openSessionCheck`, reads only the device and makes no call).
+  signature (`prepare-changed`, `sign-check-refused` of 2.0.0-beta.10; the app's own check, `openSessionCheck`, reads
+  only the device and makes no call). A confirmed speed-up that can no longer be sent is prepared again once.
 - `POST prepare/:prepareId/confirm/begin`: the confirmation, before the passkey ceremony, while wallet-api's switch
   `transactionPasskeyConfirmation` is on.
 - `POST submit`: the confirmation, after the signature, and Try again (also as the outcome of a kept payment, the same

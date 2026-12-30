@@ -37,7 +37,11 @@ export const PASSKEY_ERROR_TOO_MANY_INPUTS =
 // More than 25 unconfirmed transactions or 101 kvB with them (mempool policy): only a confirmation helps.
 export const PASSKEY_ERROR_UNCONFIRMED_CHAIN =
   'This payment would depend on too many unconfirmed payments. Please wait for a confirmation and try again.';
+// A Lightning payment, whose offer has a time limit.
 export const PASSKEY_ERROR_EXPIRED = 'This payment has expired. Nothing was sent. Please start it again.';
+// A prepared Bitcoin payment that can no longer be sent. It has no time limit, so the text names none.
+export const PASSKEY_ERROR_PREPARE_ENDED =
+  'This payment can no longer be sent. Nothing was sent. Please start it again.';
 export const PASSKEY_ERROR_REQUEST_EXPIRED = 'This request has expired. Please start again.';
 export const PASSKEY_ERROR_NOT_SENT = 'The payment was not sent. Please start it again.';
 export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
@@ -425,9 +429,10 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PeriodInvalid: null,
   // A cancel of a prepared payment that was already submitted (409); the wallet's release() swallows it today.
   PrepareAlreadySubmitted: null,
-  PrepareExpired: PASSKEY_ERROR_EXPIRED,
-  // Also a prepared payment deleted a day after it expired, whose transaction may have gone out.
-  PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
+  PrepareExpired: PASSKEY_ERROR_PREPARE_ENDED,
+  // wallet-api deletes only prepared payments that were never submitted; a submitted one keeps its outcome. A lost
+  // answer to a submit is `submit-unknown` with its own text.
+  PrepareNotFound: PASSKEY_ERROR_PREPARE_ENDED,
   PrepareRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   PrfResultsRefused: null,
   PricesNotSynced: PASSKEY_ERROR_SYNCING,
@@ -916,11 +921,11 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'passkey-not-started': PASSKEY_ERROR_PASSKEY_NOT_STARTED,
   // Added in @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405): BitcoinSend re-checks the prepared transaction
   // after the review and again right before the signature, and runs the app's check after the passkey ceremony. Each
-  // refusal signs nothing and releases the prepared transaction. A prepare whose lifetime ran out on this device's clock
-  // (also a clock ahead of wallet-api's) has the expired text of wallet-api's PrepareExpired; one that changed after its
+  // refusal signs nothing and releases the prepared transaction. A prepare this package refuses by this device's clock
+  // (no version of the app decides by it) has the text of wallet-api's PrepareExpired; one that changed after its
   // review the text of a payment that no longer matches what was confirmed. Cancel payment names the three in the words
   // of the cancellation (passkey-cancel-payment.tsx).
-  'prepare-expired': PASSKEY_ERROR_EXPIRED,
+  'prepare-expired': PASSKEY_ERROR_PREPARE_ENDED,
   'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
   'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
 };
