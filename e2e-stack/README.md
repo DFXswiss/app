@@ -272,7 +272,7 @@ itself, and the case only reads it (`GET /v1/bank/frick/loc/paymentOrders`) unti
 API to import the debit and complete the sale.
 
 The stand-in (DFXswiss/backend#7162) and its three loc switches (DFXswiss/backend#7168) are merged into the backend's
-`develop`, so the API image the Full-stack E2E workflow builds from backend `develop` by default carries both (locally:
+`develop`, so an API image built from backend `develop` carries both (locally:
 build `E2E_API_IMAGE` from backend `develop`). With an API image without the stand-in or the switches, both cases fail at
 the bank step.
 
@@ -871,7 +871,7 @@ with four places, each `true` or `false`:
 "new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
 ```
 
-- `ci` is this test stack with its synthetic data (`playwright.config.ts`, the Full-stack E2E workflow): it runs
+- `ci` is this test stack with its synthetic data (`playwright.config.ts`, the full-stack runs): it runs
   exactly the files with `"ci": true`.
 - `dev`, `stg` and `prd` are the running systems (`playwright.environments.config.ts`). A run there takes exactly the
   files with `true` for it, the app and API addresses `scripts/build.sh` builds that environment with, and the

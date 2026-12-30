@@ -14,13 +14,14 @@
  *                                               each only an entry has
  *
  * runs.json beside this file is the one definition: the name of a run, and either its spec files, which its group (the
- * name up to the `/`) starts with the command of that group, or a command of its own. A run only GitHub can do names
- * its workflow, which its command starts. A run of `jest` names the beginnings of
- * its test files' names (`tests`); a file belongs to the longest one that fits. `topics` says which code a run belongs
- * to (touched.js).
+ * name up to the `/`) starts with the command of that group, or a command of its own. A run of `jest` names the
+ * beginnings of its test files' names (`tests`); a file belongs to the longest one that fits. `topics` says which code
+ * a run belongs to (touched.js).
  *
  * No heavy run takes place in the CI of a pull request or a branch: they run in the nightly measuring run
- * (.agent/measuring.json) and with start.js, and the CI judges their rows alone. What is started by hand against live services or real
+ * (.agent/measuring.json) and with start.js, and the CI judges their rows alone. No workflow is a run: those that stay
+ * judge nothing (visual-update.yml renders new baselines, codeql.yml and pr-review-bot.yml only report what they find),
+ * and scripts/checks/ci-start-rule.test.mjs refuses any other. What is started by hand against live services or real
  * wallets is no part of the list: the project `local` of e2e/, e2e/synpress, e2e/wallet-login, a run of the harness on
  * dev, stg or prd, and the Waystone acceptance. What is heavy is read from the code, so nothing heavy is without a run
  * and no run is about something that is gone:
@@ -33,8 +34,6 @@
  *   e2e run holds the time of its tests alone;
  * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
  * - `jest`: every Jest test file, so no run is the whole suite;
- * - the workflows only GitHub can run (the concurrency group `heavy:<suite>`) but visual-update.yml, which renders new
- *   baselines and tests nothing;
  * - the commands of OTHER_COMMANDS: the long tests of the CI tooling, the two builds and the handbook image;
  * - the light checks of PR CI together (light-checks.js): a pull request runs them before its merge, a release has only
  *   this run of them.
@@ -71,7 +70,7 @@ const GROUPS = {
 };
 const LIGHT_CHECKS = 'node scripts/test-runs/light-checks.js';
 const STACK_SETUP = 'node scripts/test-runs/start.js "e2e/stack setup"';
-// Heavy commands no test file, workflow or step stands for, each a run.
+// Heavy commands no test file stands for, each a run.
 const OTHER_COMMANDS = [
   'bash scripts/deploy-prd-by-hand.test.sh',
   'node --test scripts/checks/release-gate.test.mjs',
@@ -140,7 +139,7 @@ function commandOf(run, commands, root) {
   return commands[groupOf(run)].replace('{image}', image).replace('{files}', files);
 }
 
-// Everything heavy in the code, as the names a run claims it by: a test file, a workflow or a command.
+// Everything heavy in the code, as the names a run claims it by: a test file or a command.
 function heavyParts(root) {
   const { gateSpecs, liveBackendSpecs } = require('../visual/gate.cjs');
   const places = JSON.parse(read(root, 'e2e-stack/test-environments.json'));
@@ -150,16 +149,9 @@ function heavyParts(root) {
     liveBackendSpecs(path.join(root, 'e2e/visual/live-backend-specs.json')),
   );
 
-  const workflows = fs
-    .readdirSync(path.join(root, '.github/workflows'))
-    .filter((file) => !file.startsWith('heavy-cancel-'))
-    .map((file) => `.github/workflows/${file}`)
-    .filter((file) => /^ {2}group: heavy:/m.test(read(root, file)) && file !== BASELINES);
-
   return [
     ...harness.map((spec) => GROUPS.e2e.directory + spec),
     ...gate.map((spec) => GROUPS.visual.directory + spec),
-    ...workflows,
     ...OTHER_COMMANDS,
     LIGHT_CHECKS,
     STACK_SETUP,
@@ -167,8 +159,7 @@ function heavyParts(root) {
   ];
 }
 
-const claimsOf = (run) =>
-  run.files ? run.files.map((file) => GROUPS[groupOf(run)].directory + file) : [run.workflow ?? run.command];
+const claimsOf = (run) => (run.files ? run.files.map((file) => GROUPS[groupOf(run)].directory + file) : [run.command]);
 
 // What is wrong between the definition and the code, one line each.
 function problemsOf(runs, parts, topics) {

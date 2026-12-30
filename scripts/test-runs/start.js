@@ -27,9 +27,6 @@
  * succeeded; a red setup ends the call red, as every red run does. Started alone, that run brings the stack up and down
  * and nothing else. The lock is freed and the copy removed however the call ends.
  *
- * What only GitHub can run is not started here: its command is named, and the same call enters the newest run a person
- * started on the branch checked out here, once it ended (read with `gh`).
- *
  * A result comes only from a run that ended: its output must show that tests ran or could not be read, and a green one
  * that a test of its own passed (a run whose tests are all skipped is none), else the row stays as it is. It is printed
  * as one line, which --record reads again:
@@ -42,7 +39,7 @@
  * started here: e2e-stack/scripts/run.sh runs spec files with that set and enters nothing.
  */
 
-const { execFileSync, spawn } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -94,8 +91,6 @@ read -r _ || true`;
 // docs/test-results/ holds the entries of the list and is copied.
 const NOT_COPIED =
   /(^|\/)(node_modules|(?<!^docs\/)test-results|playwright-report|\.env|\.env\.(backup|generated|local))$|^(\.git|\.cache-synpress|build|coverage|dist|widget)$/;
-// What the workflows that run only on GitHub print about their machine.
-const CORES = /\bcpu cores: ([1-9]\d*)$/m;
 
 const toSeconds = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -300,41 +295,6 @@ async function runOnStack(runs, { stack }, { root, log, now, report }) {
   report(setup, lineOf(setup, setup.start, setup.seconds, cores, setup.isPassed));
 }
 
-// The line of the newest run a person started on GitHub for the branch checked out here, or null when none has ended.
-// Its time is the sum of its jobs: they run one after another, and jobs of other suites may run in between.
-// Without a branch (a detached head) there is none either: `gh` would take an empty name for every branch.
-function readRun(run, root) {
-  const read = (program, ...args) => execFileSync(program, args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
-  const branch = read('git', 'branch', '--show-current').trim();
-  if (!branch) return null;
-
-  const filter = ['--workflow', path.basename(run.workflow), '--branch', branch, '--event', 'workflow_dispatch'];
-  const fields = ['--limit', '1', '--json', 'databaseId,status'];
-  const [newest] = JSON.parse(read('gh', 'run', 'list', ...filter, ...fields));
-  if (newest?.status !== 'completed') return null;
-
-  const id = String(newest.databaseId);
-  const { jobs } = JSON.parse(read('gh', 'run', 'view', id, '--json', 'jobs'));
-  // A cancelled or skipped job says nothing about the code.
-  if (!jobs.length || !jobs.every(({ conclusion }) => ['success', 'failure'].includes(conclusion))) return null;
-  const cores = CORES.exec(read('gh', 'run', 'view', id, '--log'));
-  if (!cores) return null;
-  const start = Math.min(...jobs.map((job) => Date.parse(job.startedAt)));
-  const time = jobs.reduce((sum, job) => sum + Date.parse(job.completedAt) - Date.parse(job.startedAt), 0);
-  const isPassed = jobs.every(({ conclusion }) => conclusion === 'success');
-  return lineOf(run, new Date(start), time / 1000, cores[1], isPassed);
-}
-
-// The same where git or gh is missing, not signed in or without an answer: a reason to go on, not to stop.
-function tryReadRun(run, root, log) {
-  try {
-    return readRun(run, root);
-  } catch (error) {
-    log(`${run.name}: GitHub cannot be read here (${error.message.split('\n')[0]})`);
-    return null;
-  }
-}
-
 async function main(args, { root = ROOT, log = console.log, now = Date.now } = {}) {
   const [option, file] = args;
   if (['--record', '--into-file'].includes(option) && args.length === 2) {
@@ -380,16 +340,15 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
 
   let isRed = false;
   let isMissing = false;
-  const report = (run, line, isOnGithub = false) => {
-    if (line) log(line);
-    // A run on GitHub whose result the row already holds is no new one.
-    if (line && (enterRecords(line, { root, now: now(), log }) || !isOnGithub)) {
-      isRed ||= line.includes(' fail ');
+  const report = (run, line) => {
+    if (!line) {
+      isMissing = true;
+      log(`${run.name}: no test ran, its row stays as it is`);
       return;
     }
-    isMissing = true;
-    if (isOnGithub) log(`${run.name}: runs only on GitHub; no new result there, start it: ${run.command}`);
-    else log(`${run.name}: no test ran, its row stays as it is`);
+    log(line);
+    enterRecords(line, { root, now: now(), log });
+    isRed ||= line.includes(' fail ');
   };
   let hasStack = false;
   for (const run of started) {
@@ -399,9 +358,7 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
       hasStack = true;
       continue;
     }
-    const isOnGithub = run.command?.startsWith('gh workflow run ');
-    const line = isOnGithub ? tryReadRun(run, root, log) : await startRun(run, definition, { root, log, now });
-    report(run, line, isOnGithub);
+    report(run, await startRun(run, definition, { root, log, now }));
   }
   if (isRed) return 1;
   return isMissing ? 2 : 0;

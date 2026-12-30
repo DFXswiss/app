@@ -52,12 +52,10 @@ function repository(t, runs) {
   write('e2e/visual/live-backend-specs.json', '[{ "file": "live.spec.ts", "reason": "x" }]');
   write('e2e/home.spec.ts', 'await expect(page).toHaveScreenshot();');
   write('e2e/live.spec.ts', 'await expect(page).toHaveScreenshot();');
-  write('.github/workflows/codeql.yml', 'concurrency:\n  group: heavy:codeql:x\n');
   write(
     '.github/workflows/visual-update.yml',
     'concurrency:\n  group: heavy:visual-update:x\n    container:\n      image: play@sha256:1\n',
   );
-  write('.github/workflows/heavy-cancel-codeql.yml', 'concurrency:\n  group: heavy:codeql:x\n');
   for (const name of ['buy-info', 'buy', 'sell']) write(`src/__tests__/${name}.test.ts`, '');
   write('src/buy.ts', '');
   const definition = {
@@ -73,7 +71,6 @@ function repository(t, runs) {
 const RUNS = [
   { name: 'visual/home', files: ['home.spec.ts'] },
   { name: 'e2e/buy', topics: ['shop', 'trade'], files: ['buy.spec.ts'] },
-  { name: 'codeql', workflow: '.github/workflows/codeql.yml', command: 'start codeql' },
   { name: 'a', command: 'npm run build:dev' },
   { name: 'b', command: 'npm run widget:dev' },
   { name: 'light', command: 'node scripts/test-runs/light-checks.js' },
@@ -108,8 +105,6 @@ test('every kind of heavy part is found in the repository', () => {
     'e2e-stack/specs/buy.spec.ts',
     'e2e-stack/specs/shared/login.spec.ts',
     'e2e/passkey-wallet.spec.ts',
-    '.github/workflows/codeql.yml',
-    '.github/workflows/pr-review-bot.yml',
     'src/__tests__/passkey-desk.test.tsx',
     'src/util/__tests__/country.util.test.ts',
     'bash scripts/deploy-prd-by-hand.test.sh',
@@ -122,29 +117,25 @@ test('every kind of heavy part is found in the repository', () => {
   ]) {
     assert.ok(parts.includes(part), part);
   }
-  // The update of the baselines tests nothing.
-  assert.ok(!parts.includes('.github/workflows/visual-update.yml'));
+  // No workflow is one: those that stay judge nothing, and the CI start rule refuses any other.
+  assert.deepEqual(
+    parts.filter((part) => part.startsWith('.github/')),
+    [],
+  );
 });
 
-test('a command that starts a workflow starts the one the run names', () => {
-  const onGithub = loadDefinition(ROOT).runs.filter(({ command }) => command?.startsWith('gh '));
-  assert.deepEqual(
-    onGithub.map(({ name }) => name),
-    ['codeql', 'pr review bot'],
-  );
-  for (const { name, workflow, command } of onGithub) {
-    assert.ok(command.startsWith(`gh workflow run ${path.basename(workflow)} `), name);
-  }
+test('no run needs GitHub, so the nightly measuring run can start each in a VM', () => {
+  const { commands, runs } = loadDefinition(ROOT);
+  for (const entry of runs) assert.doesNotMatch(commandOf(entry, commands, ROOT), /(^|[\s;&|(])gh\s/, entry.name);
 });
 
 test('writes a row for every run, keeps a result and drops the row of a run that is gone', (t) => {
   const { root, file } = repository(t, RUNS);
   assert.equal(run(['--check'], { root }).code, 1);
-  assert.deepEqual(run([], { root }), { code: 0, lines: ['12 runs, 0 ignored'] });
+  assert.deepEqual(run([], { root }), { code: 0, lines: ['11 runs, 0 ignored'] });
   const names = [
     'a',
     'b',
-    'codeql',
     'deploy by hand',
     'e2e/buy',
     'e2e/stack setup',
@@ -159,15 +150,15 @@ test('writes a row for every run, keeps a result and drops the row of a run that
   assert.equal(listOf(file), `${[HEADER, ...rows].join('\n')}\n`);
   assert.equal(run(['--check'], { root }).code, 0);
 
-  fs.writeFileSync(file, `${HEADER}\ngone,0,0,0,\ncodeql,${RAN}\n`);
+  fs.writeFileSync(file, `${HEADER}\ngone,0,0,0,\nimage,${RAN}\n`);
   assert.match(run(['--check'], { root }).lines[1], /is not current/);
   run([], { root });
-  assert.equal(listOf(file), `${[HEADER, ...rows].join('\n')}\n`.replace('codeql,0,0,0,,', `codeql,${RAN},`));
+  assert.equal(listOf(file), `${[HEADER, ...rows].join('\n')}\n`.replace('image,0,0,0,,', `image,${RAN},`));
 });
 
 test('names what no run holds, what a run holds in vain, and what two runs hold', (t) => {
   const { root } = repository(t, [
-    ...RUNS.slice(1, 7),
+    ...RUNS.slice(1, 6),
     SETUP,
     ...OTHERS,
     { name: 'e2e/again', files: ['buy.spec.ts', 'gone.spec.ts'] },
@@ -199,9 +190,9 @@ test('prints the command that starts each run alone', (t) => {
   assert.deepEqual(run(['--commands'], { root }).lines.slice(0, 3), [
     'visual/home: docker play@sha256:1 e2e/home.spec.ts',
     'e2e/buy: stack specs/buy.spec.ts',
-    'codeql: start codeql',
+    'a: npm run build:dev',
   ]);
-  assert.deepEqual(run(['--commands'], { root }).lines.slice(6, 9), [
+  assert.deepEqual(run(['--commands'], { root }).lines.slice(5, 8), [
     'jest/trade: jest src/__tests__/buy.test.ts src/__tests__/sell.test.ts',
     'jest/buy info: jest src/__tests__/buy-info.test.ts',
     'e2e/stack setup: node scripts/test-runs/start.js "e2e/stack setup"',
@@ -211,7 +202,7 @@ test('prints the command that starts each run alone', (t) => {
 });
 
 test('a Jest test file whose name fits no run is named', (t) => {
-  const { root } = repository(t, RUNS.slice(0, 6).concat({ name: 'jest/trade', tests: ['buy'] }, SETUP, ...OTHERS));
+  const { root } = repository(t, RUNS.slice(0, 5).concat({ name: 'jest/trade', tests: ['buy'] }, SETUP, ...OTHERS));
   assert.deepEqual(run(['--check'], { root }).lines.slice(1), ['- src/__tests__/sell.test.ts: heavy, but in no run']);
 });
 
@@ -282,10 +273,10 @@ test('a row is ignored until a time at most 30 days ahead', () => {
 test('--ignore and --unignore change the last column of one row alone', (t) => {
   const { root, file } = repository(t, RUNS);
   const call = (...args) => run(args, { root, now: NOW });
-  fs.writeFileSync(file, `${HEADER}\ncodeql,${RAN},\n`);
-  assert.deepEqual(call('--ignore', 'codeql', '2027-01-24T12:00:00Z'), {
+  fs.writeFileSync(file, `${HEADER}\nimage,${RAN},\n`);
+  assert.deepEqual(call('--ignore', 'image', '2027-01-24T12:00:00Z'), {
     code: 0,
-    lines: ['12 runs, 1 ignored', '- codeql: ignored until 2027-01-24T12:00:00Z, pass on 2026-12-24T08:00:00Z'],
+    lines: ['11 runs, 1 ignored', '- image: ignored until 2027-01-24T12:00:00Z, pass on 2026-12-24T08:00:00Z'],
   });
   // A run without a row gets one.
   assert.equal(
@@ -293,7 +284,7 @@ test('--ignore and --unignore change the last column of one row alone', (t) => {
     '- a: ignored until 2027-01-10T00:00:00Z, never run',
   );
   const text = listOf(file);
-  assert.ok(text.includes(`\ncodeql,${RAN},2027-01-24T12:00:00Z\n`));
+  assert.ok(text.includes(`\nimage,${RAN},2027-01-24T12:00:00Z\n`));
   assert.ok(text.includes('\na,0,0,0,,2027-01-10T00:00:00Z\n'));
   assert.equal(call('--check').code, 0);
 
@@ -309,8 +300,8 @@ test('--ignore and --unignore change the last column of one row alone', (t) => {
   assert.equal(call('--unignore', 'gone').code, 2);
   assert.equal(listOf(file), text);
 
-  assert.deepEqual(call('--unignore', 'codeql').lines.length, 2);
-  assert.ok(listOf(file).includes(`\ncodeql,${RAN},\n`));
+  assert.deepEqual(call('--unignore', 'image').lines.length, 2);
+  assert.ok(listOf(file).includes(`\nimage,${RAN},\n`));
 });
 
 test('--check names a wrong time and is red, and takes a list from before the column', (t) => {
@@ -327,7 +318,7 @@ test('--check names a wrong time and is red, and takes a list from before the co
   ]) {
     assert.deepEqual(check(text.replace('\na,0,0,0,,', `$&${until}`)), {
       code: 1,
-      lines: ['12 runs, 0 ignored', `- a: ${reason}`],
+      lines: ['11 runs, 0 ignored', `- a: ${reason}`],
     });
   }
   assert.equal(run(['--unignore', 'a'], { root, now: NOW }).code, 0);
@@ -336,7 +327,7 @@ test('--check names a wrong time and is red, and takes a list from before the co
   // Every row without the column, with the header of then or of now, and one alone.
   const old = text.replaceAll(',,\n', ',\n');
   for (const content of [old.replace(HEADER, OLD_HEADER), old, text.replace('\na,0,0,0,,', '\na,0,0,0,')]) {
-    assert.deepEqual(check(content), { code: 0, lines: ['12 runs, 0 ignored'] });
+    assert.deepEqual(check(content), { code: 0, lines: ['11 runs, 0 ignored'] });
     run([], { root });
     assert.equal(listOf(file), text);
   }

@@ -76,8 +76,18 @@
     },
     {
       "workflow": ".github/workflows/pr-review-bot.yml",
+      "job": "audit",
+      "reason": "PR review bot: npm audit of the lock file, by hand for a pull request and once a day for develop. It installs nothing and reads only. Not author-measured CI."
+    },
+    {
+      "workflow": ".github/workflows/pr-review-bot.yml",
       "job": "review",
-      "reason": "PR review bot (unverified commits, advisory comment). Not author-measured CI."
+      "reason": "PR review bot: lint, type check and new TODOs as advice for a pull request, by hand only. It reads only. Not author-measured CI."
+    },
+    {
+      "workflow": ".github/workflows/pr-review-bot.yml",
+      "job": "comment",
+      "reason": "PR review bot: checks for unverified commits and posts the advisory comment of a run by hand. Not a code or test suite."
     },
     {
       "workflow": ".github/workflows/light-cancel-pr-ci.yml",
@@ -107,7 +117,7 @@
     {
       "workflow": ".github/workflows/release-gate-main.yml",
       "job": "evaluate",
-      "reason": "Release gate into main (stage 3 of the A38 protocol): reads the release records of the head through the API and sets the commit statuses release gate and release gate / <item>. The verdict is the commit status release gate, never a green run of this job. Checks out nothing; judges the two result files of the head with the scripts of the default branch. Not a code or test suite."
+      "reason": "Release gate into main (stage 3 of the A38 protocol): reads the release records of the head through the API and sets the commit statuses release gate and release gate / <item>. The verdict is the commit status release gate, never a green run of this job. Checks out nothing; judges the two result files of the head with the scripts of the default branch, and reads whether both security analyses ran. Not a code or test suite."
     },
     {
       "workflow": ".github/workflows/auto-release-pr.yaml",

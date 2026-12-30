@@ -135,8 +135,10 @@ so none counts here.
 - The [release gate](../.github/workflows/release-gate-main.yml) judges `staging` → `main`. It runs when that
   PR opens or gets a commit and when a person re-runs it, and is separate from the tests
   of the gate, the heavy test run `tooling/release gate`, which runs outside the CI.
-- A dash in a branch column means no automatic runner work for that branch. The three
-  [workflows by hand](../CONTRIBUTING.md#tests-on-demand) start on no event. PRD and handbook deployment are disabled
+- A dash in a branch column means no automatic runner work for that branch. Of the three
+  [long workflows](../CONTRIBUTING.md#tests-on-demand) one starts by hand only; the two others, CodeQL and the PR review
+  bot, also run once a day on `develop` (`schedule`), less than 254 s together (of the bot only its audit), which belong
+  to no push. PRD and handbook deployment are disabled
   on GitHub. The four cancellation workflows skip their only job and use no runner.
 - `Ø mm:ss` is the [sample mean](../scripts/checks/ci-workflows.mjs) of active time per successful first attempt
   (up to 20 samples per workflow, cutoff 2026-12-17 19:39 UTC, before #2298). It counts overlapping successful job

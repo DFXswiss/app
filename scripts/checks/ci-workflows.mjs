@@ -69,6 +69,7 @@ export const MEASUREMENTS = {
 const NONE = '—';
 const cells = (main, staging, develop) => ({ main, staging, develop });
 const OFF = cells(NONE, NONE, NONE);
+const DAILY = cells(NONE, NONE, 'schedule');
 const RELEASE = cells('release PR', 'release PR', NONE);
 
 // GitHub-managed workflows without a file that run today: the workflow cell and the branch cells of their row. Code
@@ -80,14 +81,14 @@ export const DYNAMIC = {
 // The canonical branch cells and the digest (digestOf) of every workflow file.
 export const WORKFLOWS = {
   'auto-release-pr.yaml': { ...cells(NONE, 'push', 'push'), digest: '1752b9f8c6e0f52b' },
-  'codeql.yml': { ...OFF, digest: 'ff6b21ca1ecafe83' },
+  'codeql.yml': { ...DAILY, digest: '1748fc5622a4e4ca' },
   'dev.yml': { ...cells(NONE, NONE, 'push'), digest: '98af066b5012525d' },
   'handbook-deploy.yaml': { ...OFF, digest: '91fb264ddce55baa' },
   'heavy-cancel-codeql.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
   'heavy-cancel-pr-review-bot.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
   'heavy-cancel-visual-update.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
   'light-cancel-pr-ci.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
-  'pr-review-bot.yml': { ...OFF, digest: 'fefa3d20db4db215' },
+  'pr-review-bot.yml': { ...DAILY, digest: 'fc60bc1476e50b09' },
   'pr.yml': { ...cells('push', NONE, 'push + PR after Review 1'), digest: '74fc0898e355e9b3' },
   'prd.yml': { ...OFF, digest: '33fd63b22ec94cbd' },
   'release-gate-main.yml': { ...cells('release PR', NONE, NONE), digest: '8b5d80b540a2d5a8' },
