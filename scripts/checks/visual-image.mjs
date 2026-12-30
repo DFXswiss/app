@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The visual baselines are made and compared in one pinned Playwright image. This check fails when the
-// workflows name different images, an image without a digest, or a Playwright version other than the
+// The visual baselines are made (visual-update.yml) and compared (the visual runs of scripts/test-runs/runs.json, which take
+// the image from that workflow) in one pinned Playwright image. This check fails when it names different images, an image without a digest, or a Playwright version other than the
 // @playwright/test version of package-lock.json (the test runner and the browser build must match).
 //
 // Usage (lint job of the PR workflow): node scripts/checks/visual-image.mjs
@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const WORKFLOWS = ['.github/workflows/visual.yml', '.github/workflows/visual-update.yml'];
+export const WORKFLOWS = ['.github/workflows/visual-update.yml'];
 const IMAGE = /image:\s*mcr\.microsoft\.com\/playwright:(\S+)/g;
 const PINNED = /^v(\d+\.\d+\.\d+)-[a-z]+@sha256:[0-9a-f]{64}$/;
 

@@ -86,8 +86,8 @@ it reads, as production has them) and records the figures, except as the next pa
 empty or small database is no proof. A value over the bound goes into the known violations of
 [docs/100-ms-inventory.md](100-ms-inventory.md) with its cause.
 
-A figure only a held heavy run can deliver (provisional). As long as the owner holds the heavy runs (the heavy suites
-of the section "Tests on demand" of [CONTRIBUTING.md](../CONTRIBUTING.md), among them the Full-stack E2E, and the heavy
+A figure only a held heavy run can deliver (provisional). As long as the owner holds the heavy runs (the heavy test runs
+of the section "Tests on demand" of [CONTRIBUTING.md](../CONTRIBUTING.md), among them the full-stack runs, and the heavy
 runs of DFXswiss/backend), a figure this decision asks for that only such a run can deliver may be missing. The pull
 request then enters the page or call in [docs/100-ms-inventory.md](100-ms-inventory.md), section "Not measured while
 the heavy runs are held", as not measured, with the reason and the run that will deliver the figure. The missing figure

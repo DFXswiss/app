@@ -11,7 +11,6 @@
  * Compared are the commit the branch forked from and the files here, also before the commit (a new file counts once it
  * is added to git). A change touches a run when it changes
  * - one of its test files, or a screenshot one of its spec files compares with;
- * - its workflow;
  * - code of one of its topics (runs.json). A topic names its code by the beginnings of paths, or of file names below
  *   src/; a run of `jest` also has the topic of its own name, with the beginnings of its test files' names. A file
  *   belongs to the topic of the longest beginning that fits.
