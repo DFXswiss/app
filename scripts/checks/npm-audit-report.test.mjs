@@ -115,10 +115,13 @@ test('the review bot runs the report on both audits and puts its section into th
     /\n +echo "::stop-commands::\$\{mark\}"\n +cat audit-report\.md\n +printf '\\n::%s::\\n' "\$mark"\n/,
   );
   assert.match(step, /echo "npm audit: no high or critical finding [^"]*" \| tee -a "\$GITHUB_STEP_SUMMARY"/);
-  assert.ok(start < workflow.indexOf('run: npm ci'), 'the audit runs before any install script');
+  // Every audit reads a new, empty cache, set before the first one; that the job installs nothing and restores no cache
+  // is rule (x) of ci-start-rule.test.mjs.
+  const cache = step.indexOf('npm_config_cache="$(mktemp -d)"\n          export npm_config_cache\n');
+  assert.ok(cache > 0 && cache < step.indexOf('npm audit --json'), 'the audits have a cache of their own');
   const comment = workflow.slice(workflow.indexOf('      - name: Post PR comment\n'));
-  assert.match(comment, /AUDIT_STATUS: \$\{\{ needs\.review\.outputs\.audit_status \}\}/);
-  assert.match(workflow, /audit_status: \$\{\{ steps\.audit\.outputs\.status \}\}/);
+  assert.match(comment, /AUDIT_STATUS: \$\{\{ needs\.audit\.outputs\.status \}\}/);
+  assert.match(workflow, /\n {6}status: \$\{\{ steps\.audit\.outputs\.status \}\}/);
   assert.match(comment, /auditSection: read\('review-output\/audit-report\.md'\)/);
 });
 

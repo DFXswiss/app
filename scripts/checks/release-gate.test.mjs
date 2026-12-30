@@ -147,16 +147,24 @@ const table = (...rows) => `${['endpoint,duration_ms,measured_at,ignored_until',
 const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},140.2,${hoursAgo(2)}`];
 const MEASURED_TEXT = 'All 2 pages measured within 72 h, 1 over 100 ms, 0 ignored';
 
-// The completed daily runs of the two security analyses on develop, newest first as GitHub lists them.
+// The daily runs of the two security analyses on develop, newest first as GitHub lists them.
 const CODEQL = 'codeql.yml';
 const REVIEW_BOT = 'pr-review-bot.yml';
 const analysisTarget = (file) =>
-  `repos/${REPO}/actions/workflows/${file}/runs?branch=develop&event=schedule&status=completed&per_page=100`;
+  `repos/${REPO}/actions/workflows/${file}/runs?branch=develop&event=schedule&per_page=100`;
 const analysisRun = (hours, conclusion = 'success', repository = REPO, event = 'schedule') => ({
   event,
+  status: 'completed',
+  head_branch: 'develop',
   created_at: ranAt(hours),
   conclusion,
   head_repository: { full_name: repository },
+});
+// A newest run without an end: its first start, or the re-run of one that was red before.
+const unfinished = (hours, state, attempt = 1) => ({
+  ...analysisRun(hours, null),
+  status: state,
+  run_attempt: attempt,
 });
 const byHand = (hours, conclusion) => analysisRun(hours, conclusion, REPO, 'workflow_dispatch');
 const ANALYSES_TEXT = 'the daily runs of CodeQL and the review bot succeeded within 72 h';
@@ -564,7 +572,7 @@ export const CASES = [
     exit: 1,
     notPosted: [itemContext(RESPONSE_TIMES)],
   },
-  // The security analyses: the newest completed daily run of each on develop.
+  // The security analyses: the newest daily run of each on develop.
   ...[
     ['no run of CodeQL', { [CODEQL]: [] }, 'CodeQL: no daily run'],
     ['no run of the review bot', { [REVIEW_BOT]: [] }, 'review bot: no daily run'],
@@ -579,6 +587,27 @@ export const CASES = [
     [
       'a successful run by hand after a stale daily one',
       { [CODEQL]: [byHand(1), analysisRun(73)] },
+      'CodeQL: older than 72 h',
+    ],
+    ['a run of another branch', { [CODEQL]: [{ ...analysisRun(1), head_branch: 'trunk' }] }, 'CodeQL: no daily run'],
+    [
+      'one running and one failed',
+      { [CODEQL]: [unfinished(1, 'in_progress')], [REVIEW_BOT]: [analysisRun(1, 'failure')] },
+      'CodeQL: newest daily run not completed; review bot: newest daily run not successful',
+    ],
+    [
+      'one failed and one running',
+      { [CODEQL]: [analysisRun(1, 'failure')], [REVIEW_BOT]: [unfinished(1, 'queued')] },
+      'CodeQL: newest daily run not successful; review bot: newest daily run not completed',
+    ],
+    [
+      'a re-run that failed again',
+      { [CODEQL]: [{ ...analysisRun(1, 'failure'), run_attempt: 2 }, analysisRun(25)] },
+      'CodeQL: newest daily run not successful',
+    ],
+    [
+      'a green re-run of a stale run',
+      { [CODEQL]: [{ ...analysisRun(73), run_attempt: 2, run_started_at: ranAt(1) }] },
       'CodeQL: older than 72 h',
     ],
     ['a stale run', { [CODEQL]: [analysisRun(73)] }, 'CodeQL: older than 72 h'],
@@ -608,7 +637,19 @@ export const CASES = [
     description: 'failed: security analyses',
     items: [status('failure', description, ANALYSES_CONTEXT)],
   })),
+  // While the newest run has no end no older green one counts in its place.
   ...[
+    ['a re-run of a red run in progress', unfinished(2, 'in_progress', 2)],
+    ['a first start in the queue', unfinished(1, 'queued')],
+  ].map(([what, run]) => ({
+    name: `the security analyses with ${what} after a green run wait`,
+    world: change((w) => (w.analyses[CODEQL].workflow_runs = [run, analysisRun(26)])),
+    final: 'pending',
+    description: 'waiting for: security analyses',
+    items: [status('pending', 'CodeQL: newest daily run not completed', ANALYSES_CONTEXT)],
+  })),
+  ...[
+    ['a green re-run of a red run', [{ ...analysisRun(2), run_attempt: 2 }, analysisRun(26)]],
     ['a run of 71 hours ago', [analysisRun(71)]],
     ['a successful run after a failed one', [analysisRun(1), analysisRun(25, 'failure')]],
     ['a failed run by hand after a successful daily one', [byHand(1, 'failure'), analysisRun(2)]],
@@ -1658,20 +1699,19 @@ export const MUTATIONS = [
   ['the analysis CodeQL', "for analysis in 'codeql.yml CodeQL' ", 'for analysis in '],
   ['the analysis of the review bot', " 'pr-review-bot.yml review bot'; do", '; do'],
   ['the branch of the analyses', 'runs?branch=develop&event', 'runs?event'],
-  ['only daily runs of the analyses asked for', '&event=schedule&status', '&status'],
-  ['only daily runs of the analyses counted', '.event == "schedule" and .head_repository', '.head_repository'],
-  ['only completed runs of the analyses', '&status=completed&per_page', '&per_page'],
+  ['only daily runs of the analyses asked for', '&event=schedule&per_page', '&per_page'],
+  ['only daily runs of the analyses counted', '.event == "schedule" and .head_branch', '.head_branch'],
+  ['the branch of an analysis', ' and .head_branch == "develop"', ''],
+  ['an analysis without an end', 'elif .status != "completed" then', 'elif false then'],
+  ['an analysis without an end waits', 'analyses=pending', 'analyses=success'],
+  ['a failed analysis beside a running one', 'elif [ "$analyses" = success ]; then', 'else'],
   ['a list of the runs', 'else error("no list of runs") end', 'else [] end'],
   ['the repository of an analysis', ' and .head_repository.full_name == $repo))', '))'],
   ['the newest run of an analysis', '| max_by(.created_at)\n', '| min_by(.created_at)\n'],
   ['an analysis without a run', 'if . == null then "no daily run"', 'if . == null then "passed"'],
   ['the end of an analysis', 'elif .conclusion != "success" then', 'elif false then'],
   ['the age of an analysis', 'elif now - (.created_at | fromdateiso8601) > 72 * 3600 then', 'elif false then'],
-  [
-    'an unproven analysis fails its item',
-    `item "$head" 'security analyses' failure "$unproven"`,
-    `item "$head" 'security analyses' success "$unproven"`,
-  ],
+  ['an unproven analysis fails its item', 'analyses=failure\n', 'analyses=success\n'],
   ['the status context', "context='release gate'", "context='Release gate'"],
   ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
 ];
@@ -1784,7 +1824,11 @@ export const CAUGHT_BY = {
   'the branch of the analyses': 'everything recorded on the head passes',
   'only daily runs of the analyses asked for': 'everything recorded on the head passes',
   'only daily runs of the analyses counted': 'the security analyses with only a successful run by hand on develop fail',
-  'only completed runs of the analyses': 'everything recorded on the head passes',
+  'the branch of an analysis': 'the security analyses with a run of another branch fail',
+  'an analysis without an end': 'the security analyses with a re-run of a red run in progress after a green run wait',
+  'an analysis without an end waits':
+    'the security analyses with a re-run of a red run in progress after a green run wait',
+  'a failed analysis beside a running one': 'the security analyses with one failed and one running fail',
   'a list of the runs': 'an answer without a list of runs sets the status error and fails, never no run',
   'the repository of an analysis': 'the security analyses with only a run of a fork whose branch is named develop fail',
   'the newest run of an analysis': 'the security analyses with a failed run after a successful one fail',

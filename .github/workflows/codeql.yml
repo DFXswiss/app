@@ -60,6 +60,10 @@ jobs:
         languages: ${{ matrix.language }}
         build-mode: ${{ matrix.build-mode }}
         config-file: ./.github/codeql/codeql-config.yml
+        # No cache of an earlier run is restored: other jobs of develop, which run code of dependencies, could write one,
+        # and the release gate reads a green daily run as an analysis of the code itself.
+        trap-caching: false
+        dependency-caching: false
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4

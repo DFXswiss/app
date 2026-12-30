@@ -32,7 +32,8 @@
 // and no retired workflow comes back, (u) every canceller is ignored by pr-guard.json and excluded by a38.json, (v)
 // lifecycle.light_workflows of pr-guard.json is exactly the light workflows the Hub dispatches after Review 1, (w) no
 // reason of an exclusion in a38.json is over the limit of the A38 policy, (x) the daily analyses have exactly their
-// pinned jobs, permissions and conditions and fail without a usable npm audit report, (z) the stable control workflows are pinned as whole files by the SHA-256 of their normalised text.
+// pinned jobs, permissions and conditions, install nothing and restore no cache, and fail without a usable npm audit
+// report, (z) the stable control workflows are pinned as whole files by the SHA-256 of their normalised text.
 // A new light, control, canceller or deploy job must be added to its allowlist here, with the reason in
 // CONTRIBUTING.md.
 import assert from 'node:assert/strict';
@@ -153,15 +154,27 @@ export const DAILY_ANALYSES_JOBS = {
     analyze: { permissions: { actions: 'read', contents: 'read', packages: 'read', 'security-events': 'write' } },
   },
   'pr-review-bot.yml': {
-    review: { permissions: { contents: 'read' } },
+    audit: { permissions: { contents: 'read' } },
+    review: { permissions: { contents: 'read' }, if: "github.event_name == 'workflow_dispatch'" },
     comment: {
       permissions: { contents: 'read', 'pull-requests': 'write' },
-      needs: 'review',
+      needs: ['audit', 'review'],
       if: "${{ !cancelled() && github.event_name == 'workflow_dispatch' }}",
     },
   },
 };
-// The last step of the job review: a run without a usable npm audit report is red, so a green daily run is one that
+// The actions of the jobs a schedule starts, each with the inputs that keep it from restoring a cache: a job of develop
+// that runs code of a dependency could have written it, and the release gate reads these runs as evidence. Such a job
+// installs nothing either.
+export const DAILY_ACTIONS = {
+  'actions/checkout@v7': {},
+  'actions/setup-node@v7': { cache: undefined, 'package-manager-cache': false },
+  'actions/upload-artifact@v7': {},
+  'github/codeql-action/init@v4': { 'trap-caching': false, 'dependency-caching': false },
+  'github/codeql-action/analyze@v4': {},
+};
+const INSTALL = /\b(npm\s+(ci|i|install|exec|run|rebuild)|npx|yarn|pnpm)\b/;
+// The last step of the job audit: a run without a usable npm audit report is red, so a green daily run is one that
 // analysed the dependencies.
 export const AUDIT_STEP = {
   name: 'Fail without a usable npm audit report',
@@ -483,7 +496,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': '0884401d926e8b2b023fb3d94b99a55b228446f91a393957683291b6cfbecd7a',
-  'release-gate-main.yml': 'fe8abd4b93c7c813a725f234c413317de3adcafe80f4d1c4d825fa20f62c1b95',
+  'release-gate-main.yml': 'c8d761e2e735ae033fc8c4023bd1f0c1faa56fb7fe9f32c3ea57400e39a10ee0',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -1677,15 +1690,28 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
         fail('x', `job ${id} must have exactly the permissions ${sortedJson(pin.permissions ?? null)}`);
       }
       if (job.if !== pin.if) fail('x', `job ${id} must have ${pin.if ? `the condition ${pin.if}` : 'no condition'}`);
-      if (job.needs !== pin.needs) fail('x', `job ${id} must need ${pin.needs ?? 'no job'}`);
+      if (sortedJson(job.needs ?? null) !== sortedJson(pin.needs ?? null)) {
+        fail('x', `job ${id} must need ${pin.needs?.join(', ') ?? 'no job'}`);
+      }
+      if (pin.if === undefined) {
+        for (const step of job.steps ?? []) {
+          const inputs = DAILY_ACTIONS[step.uses];
+          if ('uses' in step && !inputs) fail('x', `job ${id} runs on a schedule and must not use ${step.uses}`);
+          for (const [input, value] of Object.entries(inputs ?? {})) {
+            if (step.with?.[input] !== value)
+              fail('x', `job ${id}: ${step.uses} must have ${input}: ${value ?? 'unset'}`);
+          }
+          if (INSTALL.test(step.run ?? '')) fail('x', `job ${id} runs on a schedule and must install nothing`);
+        }
+      }
       if ('continue-on-error' in job) fail('x', `job ${id} has continue-on-error; a failed analysis must fail its run`);
       const writes = Object.values(pin.permissions ?? {}).includes('write');
       if (writes && (job.steps ?? []).some((step) => 'run' in step)) {
         fail('x', `job ${id} has a write permission and must run no command`);
       }
     }
-    if (name === 'pr-review-bot.yml' && sortedJson(workflow?.jobs?.review?.steps?.at(-1)) !== sortedJson(AUDIT_STEP)) {
-      fail('x', `the last step of the job review must be exactly "${AUDIT_STEP.name}"`);
+    if (name === 'pr-review-bot.yml' && sortedJson(workflow?.jobs?.audit?.steps?.at(-1)) !== sortedJson(AUDIT_STEP)) {
+      fail('x', `the last step of the job audit must be exactly "${AUDIT_STEP.name}"`);
     }
   }
 
@@ -3473,17 +3499,17 @@ export const MUTATIONS = [
   ],
   // (x) The rights, conditions and evidence of the daily analyses.
   [
-    'X01 the daily review may write to pull requests',
+    'X01 the daily audit may write to pull requests',
     'pr-review-bot.yml',
-    '    permissions:\n      contents: read\n    outputs:',
-    '    permissions:\n      contents: read\n      pull-requests: write\n    outputs:',
+    '    permissions:\n      contents: read\n    outputs:\n      status:',
+    '    permissions:\n      contents: read\n      pull-requests: write\n    outputs:\n      status:',
     ['x'],
   ],
   [
-    'X02 the daily review without rights of its own',
+    'X02 the daily audit without rights of its own',
     'pr-review-bot.yml',
-    '    permissions:\n      contents: read\n    outputs:',
-    '    outputs:',
+    '    permissions:\n      contents: read\n    outputs:\n      status:',
+    '    outputs:\n      status:',
     ['x'],
   ],
   [
@@ -3503,22 +3529,22 @@ export const MUTATIONS = [
   [
     'X05 the comment job installs the dependencies',
     'pr-review-bot.yml',
-    '      - name: Get the lists of the review\n',
-    '      - run: npm ci\n      - name: Get the lists of the review\n',
+    '      - name: Get the list of the review\n',
+    '      - run: npm ci\n      - name: Get the list of the review\n',
     ['x'],
   ],
   [
-    'X06 a review without a usable npm audit report ends green',
+    'X06 an audit without a usable npm audit report ends green',
     'pr-review-bot.yml',
     "        if: steps.audit.outputs.status != 'ok'\n",
     '        if: false\n',
     ['x'],
   ],
   [
-    'X07 a failed review ends green',
+    'X07 a failed audit ends green',
     'pr-review-bot.yml',
-    '  review:\n',
-    '  review:\n    continue-on-error: true\n',
+    '  audit:\n',
+    '  audit:\n    continue-on-error: true\n',
     ['x'],
   ],
   [
@@ -3533,6 +3559,43 @@ export const MUTATIONS = [
     'codeql.yml',
     '      actions: read\n      contents: read\n',
     '      actions: read\n      contents: write\n',
+    ['x'],
+  ],
+  [
+    'X11 the daily audit installs the dependencies',
+    'pr-review-bot.yml',
+    '      - name: Security Audit\n',
+    '      - run: npm ci\n      - name: Security Audit\n',
+    ['x'],
+  ],
+  [
+    'X12 the daily audit restores the cache of npm',
+    'pr-review-bot.yml',
+    '          package-manager-cache: false\n',
+    "          cache: 'npm'\n",
+    ['x'],
+  ],
+  [
+    'X13 the daily audit lets setup-node choose a cache',
+    'pr-review-bot.yml',
+    '          package-manager-cache: false\n',
+    '',
+    ['x'],
+  ],
+  [
+    'X14 the daily audit restores another cache',
+    'pr-review-bot.yml',
+    '      - name: Security Audit\n',
+    '      - uses: actions/cache@v5\n      - name: Security Audit\n',
+    ['x'],
+  ],
+  ['X15 CodeQL restores its TRAP cache', 'codeql.yml', '        trap-caching: false\n', '', ['x']],
+  ['X16 CodeQL restores dependencies', 'codeql.yml', '        dependency-caching: false\n', '', ['x']],
+  [
+    'X17 a schedule starts the review with the dependencies',
+    'pr-review-bot.yml',
+    "  review:\n    if: github.event_name == 'workflow_dispatch'\n",
+    '  review:\n',
     ['x'],
   ],
   ['X10 CodeQL can be skipped', 'codeql.yml', '  analyze:\n', '  analyze:\n    if: false\n', ['x']],
@@ -3918,7 +3981,7 @@ test('(x) a schedule starts no job of the daily analyses that may write to a pul
   for (const file of DAILY_ANALYSES) {
     const { jobs, concurrency } = parse(readWorkflow(file));
     const started = Object.values(jobs).filter((job) => job.if === undefined || evaluate(job.if, daily));
-    assert.ok(started.length > 0, `${file} runs a job on its schedule`);
+    assert.equal(started.length, 1, `${file} runs one job on its schedule`);
     for (const job of started) assert.ok(!('pull-requests' in job.permissions), `${file} writes to no pull request`);
     const byHand = interpolate(concurrency.group, dispatchContext(SHA, 'develop'));
     assert.match(byHand, /^heavy:[a-z-]+:develop$/);

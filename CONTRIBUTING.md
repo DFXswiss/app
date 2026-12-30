@@ -1410,8 +1410,10 @@ one exception this repository makes for a heavy suite: each also starts once a d
 the release gate, no run by hand, and none of them may write to a pull request. They are no runs of the list of the heavy test
 runs and take no test VM: they run on GitHub's runners and look in unchanged code for advisories and rules that are new,
 which no change of this repository announces and no review of a diff can see. The release gate needs a successful daily run of each within 72 hours (`release gate / security analyses`, see [Test and review protocol](#test-and-review-protocol)); a run by hand does not count, because it can be of an older state whose success proves no `npm audit`, and because
-every release would wait for a person. The job `review` of the bot, all that the schedule starts, only reads the code;
-its job `comment`, which posts the comment of a run by hand and installs nothing, is the only one that may write to a
+every release would wait for a person. The job `audit` of the bot, all that the
+schedule starts, reads the lock file, installs nothing and restores no cache, and CodeQL restores none either: other
+jobs of `develop` run code of dependencies and could have written one. The job `review`, which installs the
+dependencies, runs by hand only and only reads the code; the job `comment`, which posts the comment of a run by hand and installs nothing, is the only one that may write to a
 pull request.
 
 **Pull requests of measuring runs** exist for this repository as well (`.agent/measuring.json`). The Hub of
@@ -1743,8 +1745,9 @@ person started by hand.
   the pin in the test; the light workflow `pr.yml` keeps its structural checks;
 - a daily security analysis (`codeql.yml`, `pr-review-bot.yml`) has other jobs than its pinned ones, other permissions
   or another condition on one of them, a job with a write permission that runs a command, or `continue-on-error` on a
-  job; or the job `review` of the bot does not end with exactly the step that fails a run without a usable `npm audit`
-  report;
+  job; or a job the
+  schedule starts installs something, uses another action than its pinned ones or may restore a cache; or the job
+  `audit` of the bot does not end with exactly the step that fails a run without a usable `npm audit` report;
 - any job condition, or the condition of a light job's first step, contains `${{` without being exactly one `${{ … }}`
   with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);
@@ -1967,8 +1970,7 @@ column "In dependencies" says whether a high advisory of the package is also in
 includes build tooling such as `react-scripts`; it is not the browser bundle.
 The section goes into the log, into the job summary and, on a run by hand, into
 the bot's comment; the daily run has no pull request to comment on. Log and
-summary say so when there is no high or critical finding. The audit runs before
-the dependencies are installed. A comment
+summary say so when there is no high or critical finding. The audit runs in a job of its own that installs nothing, with an empty cache. A comment
 longer than GitHub allows is cut at 60,000 characters with a note at its top;
 the job summary keeps the full security section. Advisory titles, reasons and
 commit subjects show without HTML, markdown formatting or @-mentions (issue
@@ -3387,12 +3389,14 @@ This is this repository's row of the
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
   - `release gate / response times`: `success` or `failure` with the counts of `scripts/response-times/check.js`
     ([Heavy tests and response times](#heavy-tests-and-response-times)); the whole report is in the log of the run.
-  - `release gate / security analyses`: `success` when the newest completed daily run of CodeQL and of the PR review bot on
-    `develop` each ended with success and was created within the last 72 hours; `failure` naming the analysis with
+  - `release gate / security analyses`: `success` when the newest daily run of CodeQL and of the PR review bot on `develop` each ended with success and was created within the last 72 hours; `pending` while
+    the newest one is not completed, a re-run too, so no older run counts in its place; `failure` naming the analysis with
     "no daily run", "newest daily run not successful" (a cancelled one too) or "older than 72 h". Both start every day
     ([CI start rule](#ci-start-rule)). Only a run of the event `schedule` counts: GitHub starts it only from the workflow
     file on the default branch, so no other branch, no fork and no start by hand makes one. After a red daily run a person
-    re-runs that run, or the next day brings a new one.
+    re-runs that run, or the next day brings a new one. A re-run counts with the result of its newest attempt: it analyses
+    the same commit with the same workflow file against the advisories of today, and its 72 hours still count from the
+    first start.
   - `release gate`, the required status: `success` only when every item is `success`,
     `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
     otherwise, and `error` when a run stops on an error while it judges.

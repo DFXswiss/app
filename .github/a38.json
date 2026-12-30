@@ -111,8 +111,13 @@
     },
     {
       "workflow": ".github/workflows/pr-review-bot.yml",
+      "job": "audit",
+      "reason": "PR review bot: npm audit of the lock file, by hand for a pull request and once a day for develop. It installs nothing and reads only. Not author-measured CI."
+    },
+    {
+      "workflow": ".github/workflows/pr-review-bot.yml",
       "job": "review",
-      "reason": "PR review bot: lint, type check and npm audit as advice, by hand for a pull request and once a day for develop. It reads only. Not author-measured CI."
+      "reason": "PR review bot: lint, type check and new TODOs as advice for a pull request, by hand only. It reads only. Not author-measured CI."
     },
     {
       "workflow": ".github/workflows/pr-review-bot.yml",

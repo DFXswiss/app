@@ -11,8 +11,8 @@
 #   `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry;
 # - `release gate / test runs` and `release gate / response times`: `success` or `failure` with the counts of the script
 #   that judges the list, whose whole report is in the log of the run;
-# - `release gate / security analyses`: `success` when the newest completed daily run of CodeQL and of the PR review bot
-#   on develop each succeeded within 72 hours, else `failure` with what is missing;
+# - `release gate / security analyses`: `success` when the newest daily run of CodeQL and of the PR review bot on develop
+#   each succeeded within 72 hours, `pending` while the newest one still runs, else `failure` with what is missing;
 # - `release gate`, the required one: `success` only when every item is `success`, `failure` when any item is `failure`,
 #   `pending` otherwise, and `error` when a run stops on an error while it judges;
 # - `Release gate (main)`, the status this gate set before: no rule may require it any more, but a `success` of it left
@@ -75,13 +75,15 @@
 #   comment's creation is invisible (updated_at has a resolution of one second);
 # - scripts/response-times/check.js passes docs/response-times.csv and the router at that SHA (CONTRIBUTING.md, "Heavy
 #   tests and response times"). The 72 hours count at the moment of the run;
-# - the newest completed daily run of codeql.yml and of pr-review-bot.yml on develop each ended with success and was
-#   created within the last 72 hours. Both start every day by themselves, so a new advisory for an unchanged lock file
+# - the newest daily run of codeql.yml and of pr-review-bot.yml on develop each ended with success and was created
+#   within the last 72 hours. Both start every day by themselves, so a new advisory for an unchanged lock file
 #   and a new CodeQL rule are looked for before every release. Only a run of the event `schedule` counts: GitHub starts
 #   it only from the workflow file on the default branch, so no other branch, no fork and no start by hand makes one, and
 #   none is older than the step that fails a run without a usable npm audit report. A run by hand, green or red, on
 #   develop too, changes nothing here. No daily run, a newest one with another end (cancelled too) and an older one fail
-#   the item. A successful run says that the analysis was made, not that it found nothing: the release review reads its
+#   the item. A newest one that is not completed, a first start or a re-run, holds it pending: no older run counts in its
+#   place. A re-run counts with the result of its newest attempt: it analyses the same commit of develop with the same
+#   workflow file against the advisories of today, and its 72 hours still count from the first start. A successful run says that the analysis was made, not that it found nothing: the release review reads its
 #   findings.
 #
 # When it judges (the job evaluate, one run at a time for all release pull requests, in a job-level group without
@@ -402,29 +404,33 @@ jobs:
           fetch_entries docs/response-times
           judge_list response-times scripts/response-times/check.js
 
-          # 4. The security analyses: the newest completed daily run of each on develop succeeded within 72 hours. Only the
+          # 4. The security analyses: the newest daily run of each on develop succeeded within 72 hours. Only the
           #    event schedule counts, asked for and checked again in the answer: a run by hand could be of an older state
           #    whose success does not prove the analysis. A run of a fork whose branch is named develop is no run
-          #    of this repository. An answer without a list of runs, or no answer, stops the run (status error).
+          #    of this repository. Runs of every status are read: a newest run that is not completed, a re-run of a red one
+          #    too, holds the item pending, so no older green run counts meanwhile. An answer without a list of runs, or no answer, stops the run (status error).
           unproven=''
+          analyses=success
           for analysis in 'codeql.yml CodeQL' 'pr-review-bot.yml review bot'; do
-            runs="$(gh api "repos/${REPO}/actions/workflows/${analysis%% *}/runs?branch=develop&event=schedule&status=completed&per_page=100")"
+            runs="$(gh api "repos/${REPO}/actions/workflows/${analysis%% *}/runs?branch=develop&event=schedule&per_page=100")"
             verdict="$(jq -r --arg repo "$REPO" 'if (.workflow_runs | type) == "array" then .workflow_runs else error("no list of runs") end
-              | map(select(.event == "schedule" and .head_repository.full_name == $repo)) | max_by(.created_at)
+              | map(select(.event == "schedule" and .head_branch == "develop" and .head_repository.full_name == $repo)) | max_by(.created_at)
               | if . == null then "no daily run"
+                elif .status != "completed" then "newest daily run not completed"
                 elif .conclusion != "success" then "newest daily run not successful"
                 elif now - (.created_at | fromdateiso8601) > 72 * 3600 then "older than 72 h"
                 else "passed" end' <<< "$runs")"
             echo "${analysis#* } on develop: ${verdict}"
             if [ "$verdict" != 'passed' ]; then
               unproven="${unproven:+${unproven}; }${analysis#* }: ${verdict}"
+              if [ "$verdict" != 'newest daily run not completed' ]; then
+                analyses=failure
+              elif [ "$analyses" = success ]; then
+                analyses=pending
+              fi
             fi
           done
-          if [ -n "$unproven" ]; then
-            item "$head" 'security analyses' failure "$unproven"
-          else
-            item "$head" 'security analyses' success 'the daily runs of CodeQL and the review bot succeeded within 72 h'
-          fi
+          item "$head" 'security analyses' "$analyses" "${unproven:-the daily runs of CodeQL and the review bot succeeded within 72 h}"
 
           # 5. The overall status: success only when every item is success, failure when any item failed, else pending.
           if [ -n "$failed" ]; then
