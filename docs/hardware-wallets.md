@@ -17,10 +17,13 @@ wallet-api call is loaded. While it is on, wallet-api decides the rest:
 | `walletManagement` not `true` in `features`, or no config at all | "Hardware wallets are not available for this wallet right now."; no device, no request to the wallet routes |
 | `walletManagement`                                               | the device selection, the accounts, adding, the overview, receive and remove                                |
 | the wallet carries `receive`                                     | the receive address that follows the payments (RCV-1 to RCV-4); without the field the address of index 0    |
-| `hardwareWallets`, and the wallet carries `device`               | the proof with the BitBox02 and, once `device.bound` is true, the send; without either no proof and no send |
+| `hardwareWallets`, and the wallet carries `device`               | the proof with the BitBox02; without either no proof and no send                                            |
+| the same, `device.bound` true and `wpkh` in its script types     | the send (`spendableScriptTypes`, API-4)                                                                    |
 
-A missing field is no error, and the page sends no request to a route of the function it belongs to. The page follows the
-live updates of the open session and has the control "Reload data". Without internet it shows "Your own-key wallets are
+A missing field is no error, and the page sends no request to a route of the function it belongs to. Every function
+follows the newest answer: what a later list or config no longer says is offered no more, also in a view that is open.
+The page follows the live updates of the open session, reads the list on opening Receive and has the control "Reload
+data". Without internet it shows "Your own-key wallets are
 not available offline." and no balance, history or address; only a payment whose submit has started keeps its view (HW-4).
 
 ## A BitBox02 as a device account
@@ -32,7 +35,9 @@ The IDs are those `docs/own-key-wallets.md` refers to.
   it. An account whose proof failed or was given up stays watch-only. An unbound account that carries `device` offers
   "Confirm with your BitBox02" while the connected BitBox02 holds its key. An account that was used before is taken over
   with its coins: once its first scan has ended, the overview shows them and Receive shows the address after the highest
-  used index.
+  used index. A connected device belongs to the page from the moment it opened: leaving the page, a lock, a sign-out,
+  another session, a lost connection, or a page wallet-api offers no more closes it and gives up the connect that runs.
+  Whatever step of the registration was waiting then goes no further: no request to the device, no proof and no binding.
 - **HW-2 Overview.** The page lists the accounts from the wallet list alone. Opening an account loads its account view
   (`POST /v1/wallet/bitcoin/:blockchain/account` with the wallet's id as `importId`) and shows its balance, its history
   and its outgoing payments as that view answers them; a reload of an open account asks the list and that view side by
@@ -55,6 +60,11 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     signed payment. The form comes only after that, and with it the view is kept no longer. A lock, another session and a
     reload lose the view; the way to Send then leads through the overview, which lists the payment as soon as wallet-api
     holds it.
+  - When the newest list or config no longer lets the account send (the table above), the overview takes the place of the
+    send view and says why: the sentence of `ProofRequired` for a key that is not confirmed, else "This account cannot
+    send with your BitBox02 right now." The read before a payment counts like every other. A payment that is confirmed
+    and not submitted yet ends, also while the BitBox02 shows it, with "This account can no longer send with your
+    BitBox02. Nothing was sent."; one whose submit has started keeps the view as above, and leads to the overview.
   - Back while the BitBox02 signs ends the send as well and disconnects the device. The next payment, or leaving the
     view, also ends one that still waits for its device.
   - When the confirmation has expired before the submit, or wallet-api refuses it, the send asks for it once more. A

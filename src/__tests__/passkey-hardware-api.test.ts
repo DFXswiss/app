@@ -4,11 +4,14 @@ import {
   RECEIVE_ADDRESS_CAP,
   RECEIVE_SCANNING,
   RECEIVE_SYNC_ERROR,
+  SEND_NOT_AVAILABLE,
   descriptorFingerprint,
   deviceAccountQuery,
   errorCode,
   hardwareReceive,
   registrationErrorText,
+  sendsFromDevice,
+  withdrawnSendText,
   type HardwareWalletEntry,
 } from '../components/home/wallet/passkey-hardware-api';
 import { PASSKEY_ERROR_WALLET_NOT_LOADED } from '../components/home/wallet/passkey-error-text';
@@ -53,6 +56,21 @@ describe('hardware wallet calls of wallet-api', () => {
     ['null', null],
   ])('shows the general text for %s', (_name, error) => {
     expect(registrationErrorText(error)).toBe(HARDWARE_ACCOUNT_REFUSED);
+  });
+
+  it('lets an account send that is confirmed and has coins the device can spend, and no other one', () => {
+    expect(sendsFromDevice(entry({ device: { bound: true }, spendableScriptTypes: ['wpkh'] }))).toBe(true);
+    expect(sendsFromDevice(undefined)).toBe(false);
+  });
+
+  const NOT_CONFIRMED = 'This wallet is not confirmed for this account. Confirm it with its key to send.';
+  it.each<[string, Partial<HardwareWalletEntry>, string]>([
+    ['bound without a script type', { device: { bound: true } }, SEND_NOT_AVAILABLE],
+    ['not bound', { device: { bound: false }, spendableScriptTypes: ['wpkh'] }, NOT_CONFIRMED],
+    ['no device account', { spendableScriptTypes: ['wpkh'] }, NOT_CONFIRMED],
+  ])('says why an account does not send that is %s', (_name, patch, text) => {
+    expect(sendsFromDevice(entry(patch))).toBe(false);
+    expect(withdrawnSendText(entry(patch))).toBe(text);
   });
 
   it('reads the fingerprint of an account descriptor', () => {

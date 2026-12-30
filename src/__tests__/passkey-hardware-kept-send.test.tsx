@@ -17,6 +17,8 @@ const mockPrepared = {
 };
 let mockDeviceWaits = false;
 let mockOffered = 'on';
+let mockDeviceAccounts = true;
+let mockLive = 0;
 let mockWalletApi: Record<string, unknown> = {};
 
 jest.mock('../contexts/settings.context', () => ({
@@ -27,11 +29,11 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 jest.mock('@dfx.swiss/react', () => ({ useWalletApi: () => mockWalletApi }));
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-wallet-features'),
-  useWalletFeature: (name: string) => name === 'hardwareWallets',
+  useWalletFeature: (name: string) => name === 'hardwareWallets' && mockDeviceAccounts,
   useWalletFeatureState: () => mockOffered,
 }));
 jest.mock('../components/home/wallet/passkey-live', () => ({
-  useLiveVersion: () => 0,
+  useLiveVersion: () => mockLive,
   usePasskeyLiveUpdates: () => undefined,
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
@@ -67,7 +69,7 @@ jest.mock('../hardware/device-transport', () => ({
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { PASSKEY_ERROR_EXPIRED } from '../components/home/wallet/passkey-error-text';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { HARDWARE_NOT_AVAILABLE, HARDWARE_OFFLINE } from '../components/home/wallet/passkey-hardware-api';
+import { HARDWARE_NOT_AVAILABLE, HARDWARE_OFFLINE, SEND_WITHDRAWN } from '../components/home/wallet/passkey-hardware-api';
 import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
 import { CONFIRM_AGAIN } from '../components/home/wallet/passkey-hardware-send';
 import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
@@ -86,7 +88,7 @@ const WALLET = {
   kind: 'xpub',
   blockchains: ['Bitcoin'],
   watchOnly: true,
-  spendableScriptTypes: [],
+  spendableScriptTypes: ['wpkh'],
   syncState: 'synced',
   device: { bound: true },
   descriptor: `wpkh([f23a9c01/84h/0h/0h]${XPUB}/<0;1>/*)`,
@@ -166,6 +168,11 @@ const form = () => screen.queryByRole('button', { name: 'Enter' }) ?? screen.que
 
 // From the empty form to the confirmed payment.
 async function pay(): Promise<void> {
+  await enterAddress();
+  await confirmAmount();
+}
+
+async function enterAddress(): Promise<void> {
   if (glass) {
     await act(async () => fireEvent.change(screen.getByLabelText('Bitcoin address'), { target: { value: TO } }));
   } else {
@@ -174,7 +181,6 @@ async function pay(): Promise<void> {
     fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: TO } });
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
   }
-  await confirmAmount();
 }
 
 async function review(): Promise<void> {
@@ -192,6 +198,7 @@ beforeEach(async () => {
   jest.resetAllMocks();
   mockDeviceWaits = false;
   mockOffered = 'on';
+  mockDeviceAccounts = true;
   FeatureFlags.walletDataCentral = false;
   FeatureFlags.walletFiatValues = false;
   FeatureFlags.walletBtcAmount = false;
@@ -335,6 +342,85 @@ inBothDesigns('a payment whose submit runs when the internet is lost', () => {
     await connection(true);
     expect(screen.queryByText(NOT_SIGNED)).not.toBeInTheDocument();
     expect(form()).not.toBeNull();
+  });
+});
+
+// A newer answer of wallet-api no longer lets the account send: nothing more reaches the device, and a payment that was
+// submitted keeps its outcome.
+inBothDesigns('an account that can send no more', () => {
+  let view: ReturnType<typeof page>;
+
+  beforeEach(async () => {
+    view = page();
+    await openAccount();
+    await press('Send');
+  });
+
+  const withdrawals: [string, () => void][] = [
+    ['its key is not confirmed', () => list({ device: { bound: false } })],
+    ['none of its coins can be spent', () => list({ spendableScriptTypes: [] })],
+    ['wallet-api offers no device accounts', () => (mockDeviceAccounts = false)],
+  ];
+  function list(patch: object): void {
+    mockWalletApi.getWallets = async () => ({ items: [{ ...WALLET, ...patch }] });
+  }
+  async function newer(withdraw: () => void): Promise<void> {
+    withdraw();
+    mockLive += 1;
+    await act(async () => view.rerender(tree()));
+  }
+  const overview = () => screen.queryByRole('button', { name: 'Remove wallet' });
+
+  it.each(withdrawals)('closes the form when %s', async (_name, withdraw) => {
+    await newer(withdraw);
+    expect(form()).toBeNull();
+    expect(overview()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+  });
+
+  it.each(withdrawals)('closes the review, and nothing of it can be confirmed, when %s', async (_name, withdraw) => {
+    await enterAddress();
+    await review();
+    await newer(withdraw);
+    expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+    expect(overview()).toBeInTheDocument();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each(withdrawals)('ends the payment the device shows when %s, and says that nothing was sent', async (_n, end) => {
+    mockDeviceWaits = true;
+    await pay();
+    await newer(end);
+    expect(screen.getByRole('alert')).toHaveTextContent(SEND_WITHDRAWN);
+    expect(overview()).toBeInTheDocument();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each(withdrawals)('keeps a payment on the screen that is being submitted when %s', async (_name, withdraw) => {
+    const submit = submitWaits();
+    await pay();
+    await newer(withdraw);
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument();
+    await act(async () => submit.fails(failed('submit-unknown')));
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+    // The same signed payment goes again: that asks no device.
+    mockSubmit.mockResolvedValueOnce({ txid: TXID });
+    await press('Try again');
+    expect(await screen.findByText('Payment sent')).toBeInTheDocument();
+    expect(screen.queryByText(SEND_WITHDRAWN)).not.toBeInTheDocument();
+    await press('Done');
+    expect(overview()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+  });
+
+  it.each(withdrawals)('leads from the outcome to the overview, never to the form, when %s', async (_name, withdraw) => {
+    mockSubmit.mockRejectedValueOnce(failed('submit-unknown'));
+    await pay();
+    await newer(withdraw);
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+    await press('Back');
+    expect(form()).toBeNull();
+    expect(overview()).toBeInTheDocument();
   });
 });
 

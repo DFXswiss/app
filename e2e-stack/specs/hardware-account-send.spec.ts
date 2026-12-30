@@ -289,15 +289,21 @@ test.describe('Payments of a BitBox02 as a device account', () => {
       second.relay.unplug();
       await desk.expectReleased(moved);
       desk.plugIn('a');
-      if (session !== 'email' && (await desk.confirmationOn())) {
-        // A passkey confirmation begins at wallet-api, which knows the payment is over. The password of an e-mail wallet
-        // confirms on the device, and this page would ask the BitBox02 it no longer holds.
-        await review.getByRole('button', { name: 'Confirm and send' }).click();
-        await expect(page.getByText(PAYMENT_EXPIRED)).toBeVisible({ timeout: 60_000 });
+      // The page closes Send with the first list that no longer names the key for this wallet: one it reads by itself
+      // after an event of wallet-api, or the one it reads before the next payment.
+      const closed = page.getByRole('alert').filter({ hasText: PROOF_REQUIRED });
+      if (!(await closed.isVisible())) {
+        if (session !== 'email' && (await desk.confirmationOn())) {
+          // A passkey confirmation begins at wallet-api, which knows the payment is over. The password of an e-mail
+          // wallet confirms on the device, and this page would ask the BitBox02 it no longer holds.
+          await review.getByRole('button', { name: 'Confirm and send' }).click();
+          await expect(page.getByText(PAYMENT_EXPIRED)).toBeVisible({ timeout: 60_000 });
+        }
+        await desk.back();
+        await desk.continuePayment();
       }
-      await desk.back();
-      await desk.continuePayment();
-      await expect(page.getByTestId('passkey-send-review-error')).toContainText(PROOF_REQUIRED, { timeout: 60_000 });
+      await expect(closed).toBeVisible({ timeout: 60_000 });
+      await desk.expectWatchOnly();
       await desk.reopen(wallet);
       await desk.expectWatchOnly();
       await desk.expectNotSent(moved);

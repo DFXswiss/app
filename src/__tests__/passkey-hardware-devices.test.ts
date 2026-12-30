@@ -2,6 +2,7 @@
 const mockOpen = jest.fn();
 const mockClose = jest.fn();
 jest.mock('../hardware/device-transport', () => ({
+  ...jest.requireActual('../hardware/device-transport'),
   openDeviceTransport: (...args: unknown[]) => mockOpen(...args),
   closeDeviceTransport: (...args: unknown[]) => mockClose(...args),
 }));
@@ -19,7 +20,7 @@ import type { DeviceSigner } from '../hardware/hardware-signer';
 const BITBOX = { device: 'bitbox02', transport: 'webhid', supported: true } as const;
 const LEDGER = { device: 'ledger', transport: 'webhid', supported: true } as const;
 
-type Options = { onPairingCode: (code: string) => void; onClose: () => void };
+type Options = { onPairingCode: (code: string) => void; onClose: () => void; signal: AbortSignal };
 const signer = (name: string) => ({ name }) as unknown as DeviceSigner;
 
 function setup(scope: string | undefined = 'a') {
@@ -164,6 +165,65 @@ describe('the devices of the hardware wallet page', () => {
     await expect(opening).resolves.toBeUndefined();
   });
 
+  // A device is open from the moment it answered, not from the moment a wallet holds it: a registration that waits for
+  // wallet-api has one no wallet holds yet.
+  it.each([
+    ['the scope is left', (view: ReturnType<typeof setup>) => view.rerender({ current: 'b' })],
+    ['the page is left', (view: ReturnType<typeof setup>) => view.unmount()],
+  ])('closes a device no wallet holds yet when %s, and keeps and asks it no more', async (_name, leave) => {
+    const view = setup();
+    const { hold, ask, life } = view.result.current;
+    const shown = life();
+    const device = await connect(view);
+    expect(shown()).toBe(true);
+    await act(async () => leave(view));
+    expect(shown()).toBe(false);
+    expect(mockClose.mock.calls).toEqual([[device.signer]]);
+    await act(async () => hold('w1', device));
+    expect(view.result.current.of('w1')).toBeUndefined();
+    const request = jest.fn();
+    await expect(ask(device, request)).rejects.toMatchObject({ code: 'failed' });
+    expect(request).not.toHaveBeenCalled();
+    // Closed once: a second close finds nothing.
+    await view.result.current.close(device);
+    expect(mockClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops what a device answers after it was closed', async () => {
+    const view = setup();
+    const device = await connect(view);
+    let answer!: (value: string) => void;
+    const asked = view.result.current.ask(device, () => new Promise((resolve) => (answer = resolve)));
+    await act(async () => view.result.current.close(device));
+    answer('signed');
+    await expect(asked).rejects.toMatchObject({ code: 'failed' });
+  });
+
+  it.each<[string, string | undefined, (view: ReturnType<typeof setup>) => unknown]>([
+    // What the hook answered last stays in the view of a page that is gone.
+    ['the page is left', 'bitbox02', (view) => view.unmount()],
+    ['the scope changes', undefined, (view) => view.rerender({ current: 'b' })],
+    ['it is given up', undefined, (view) => view.result.current.giveUpConnect()],
+    ['another one begins', 'ledger', (view) => void view.result.current.open(LEDGER, 'regtest')],
+  ])('ends a connect at once when %s, without waiting for the device', async (_name, connecting, leave) => {
+    mockOpen.mockReturnValue(new Promise(() => undefined));
+    const view = setup();
+    let opening!: Promise<ConnectedDevice | undefined>;
+    await act(async () => {
+      opening = view.result.current.open(BITBOX, 'regtest');
+    });
+    const { signal, onClose } = mockOpen.mock.calls[0][2] as Options;
+    // The device goes before it was open: nothing to forget.
+    act(() => onClose());
+    expect(signal.aborted).toBe(false);
+    await act(async () => {
+      leave(view);
+    });
+    expect(signal.aborted).toBe(true);
+    await expect(opening).resolves.toBeUndefined();
+    expect(view.result.current.connecting?.device).toBe(connecting);
+  });
+
   // The BitBox02 keeps a request on its screen after the tab gave it up and answers no connect until it is ended there.
   describe('after a request was given up', () => {
     async function giveUp(view: ReturnType<typeof setup>, entry: typeof BITBOX | typeof LEDGER): Promise<void> {
@@ -206,6 +266,23 @@ describe('the devices of the hardware wallet page', () => {
       const next = setup();
       expect(await waitForHint(next, BITBOX)).toBe(true);
       expect(await waitForHint(next, BITBOX)).toBe(false);
+    });
+
+    // Another BitBox02 than the one that kept the request: it answers with its code, which the visitor compares slowly.
+    it('keeps the pairing code on the screen however long the visitor compares it', async () => {
+      const view = setup();
+      await giveUp(view, BITBOX);
+      jest.useFakeTimers();
+      mockOpen.mockReturnValueOnce(new Promise(() => undefined));
+      await act(async () => {
+        void view.result.current.open(BITBOX, 'regtest');
+      });
+      const { onPairingCode } = mockOpen.mock.calls[1][2] as Options;
+      act(() => onPairingCode('ABCD'));
+      act(() => {
+        jest.advanceTimersByTime(EARLIER_REQUEST_AFTER_MS * 2);
+      });
+      expect(view.result.current.connecting).toEqual({ device: 'bitbox02', pairingCode: 'ABCD', earlierRequest: false });
     });
 
     it('says nothing of it for another device, or when no request was given up', async () => {

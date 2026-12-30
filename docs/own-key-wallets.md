@@ -475,6 +475,8 @@ The sentences of these flows; `/wallet/hardware` has those that concern configur
 | A second key is needed (`SecondProofRequired`)                                      | Another wallet account uses this wallet. Confirm with a second key to move it.                                |
 | The proof is wrong, used or expired (`ProofInvalid`)                                | This confirmation could not be checked or is no longer valid. Please confirm again.                           |
 | The registration is not bound to this account (`ProofRequired`)                     | This wallet is not confirmed for this account. Confirm it with its key to send.                               |
+| The device account can send no more, though its key is confirmed (HW-4)             | This account cannot send with your BitBox02 right now.                                                        |
+| The same, for a payment that was confirmed and not submitted yet (HW-4)             | This account can no longer send with your BitBox02. Nothing was sent.                                         |
 | Too many open proof requests (`ProofRateLimited`)                                   | The sentence the wallet has for a rate limit (`PASSKEY_ERROR_RATE_LIMITED`).                                  |
 | A payment of the wallet is prepared or queued (`WalletPaymentPending`, HW-6, MS-17) | The sentence the wallet list has for that code.                                                               |
 | The limit of key sets is reached (`TooManyDescriptors`, MS-8)                       | This account already has the most multisig wallets. Remove one to add another.                                |

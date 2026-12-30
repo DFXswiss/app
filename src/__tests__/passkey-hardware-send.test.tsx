@@ -35,7 +35,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => ({
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComponentProps, JSX } from 'react';
 import { FeatureFlags } from '../config/feature-flags';
-import type { HardwareWalletEntry } from '../components/home/wallet/passkey-hardware-api';
+import { SEND_WITHDRAWN, type HardwareWalletEntry } from '../components/home/wallet/passkey-hardware-api';
 import type { ConnectedDevice, HardwareDevices } from '../components/home/wallet/passkey-hardware-devices';
 import PasskeyHardwareSend, { CONFIRM_AGAIN, CONFIRM_ON_BITBOX } from '../components/home/wallet/passkey-hardware-send';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -55,7 +55,9 @@ const coded = (code: string) => Object.assign(new Error(code), { code });
 const signPsbt = jest.fn();
 const device = { device: 'bitbox02', signer: { account: () => ACCOUNT, signPsbt } } as unknown as ConnectedDevice;
 const close = jest.fn();
+const giveUpConnect = jest.fn();
 const devices = {
+  giveUpConnect,
   ask: (held: ConnectedDevice, request: (signer: unknown) => unknown) => request(held.signer),
   close,
 } as unknown as HardwareDevices;
@@ -96,9 +98,10 @@ const props = {
 // The sentences handed to the page; the start of a payment clears the one before with undefined.
 const sentences = () => props.onEnded.mock.calls.map(([sentence]) => sentence).filter((sentence) => sentence);
 
-function show() {
-  return render(<PasskeyHardwareSend session={SESSION} availableSats="200000" devices={devices} {...props} />);
-}
+const view = (offered: boolean) => (
+  <PasskeyHardwareSend session={SESSION} availableSats="200000" devices={devices} offered={offered} {...props} />
+);
+const show = () => render(view(true));
 
 function pay(confirm: (review: SendReview) => Promise<boolean> = async () => true) {
   let outcome!: Promise<unknown>;
@@ -443,6 +446,44 @@ describe('the send of a device account', () => {
     await waitFor(() => expect(signPsbt).toHaveBeenCalledTimes(2));
     await act(async () => signed('late'));
     expect(screen.getByText(CONFIRM_ON_BITBOX)).toBeInTheDocument();
+  });
+
+  it('gives the connect of its device up when the view is left', () => {
+    const { unmount } = show();
+    expect(giveUpConnect).not.toHaveBeenCalled();
+    unmount();
+    expect(giveUpConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a payment the device shows when the account can send no more, and hands the page its sentence', async () => {
+    deviceShows();
+    const { rerender } = show();
+    const outcome = pay();
+    await screen.findByText(CONFIRM_ON_BITBOX);
+    await act(async () => rerender(view(false)));
+    await expect(outcome).resolves.toMatchObject({ code: 'sign-check-refused' });
+    expect(close.mock.calls).toEqual([[device]]);
+    expect(sentences()).toEqual([SEND_WITHDRAWN]);
+    expect(props.onHeld).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['was sent', () => Promise.resolve(SENT)],
+    ['may have been sent', () => Promise.reject(coded('submit-unknown'))],
+  ])('says nothing of its own when the account can send no more during a submit that %s', async (_name, answer) => {
+    let settle!: () => void;
+    mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
+      await confirm(REVIEW);
+      return new Promise((resolve) => (settle = () => resolve(answer())));
+    });
+    const { rerender } = show();
+    const outcome = pay();
+    await waitFor(() => expect(settle).toBeDefined());
+    await act(async () => rerender(view(false)));
+    await act(async () => settle());
+    await outcome;
+    expect(sentences()).toEqual([]);
+    expect(props.onHeld).toHaveBeenLastCalledWith(true);
   });
 
   it('does nothing on Back before a payment runs', () => {

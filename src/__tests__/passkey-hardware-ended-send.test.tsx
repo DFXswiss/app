@@ -62,7 +62,7 @@ const WALLET = {
   kind: 'xpub',
   blockchains: ['Bitcoin'],
   watchOnly: true,
-  spendableScriptTypes: [],
+  spendableScriptTypes: ['wpkh'],
   syncState: 'synced',
   device: { bound: true },
   descriptor: `wpkh([f23a9c01/84h/0h/0h]${XPUB}/<0;1>/*)`,

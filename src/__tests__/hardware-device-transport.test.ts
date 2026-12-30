@@ -136,6 +136,48 @@ describe('hardware device transport', () => {
     expect(mockSigner.disconnect).toHaveBeenCalledTimes(1);
   });
 
+  describe('a connect that is given up', () => {
+    it('asks the browser for no device when it was given up while its signer loaded', async () => {
+      const attempt = new AbortController();
+      const opening = failure(openDeviceTransport('bitbox02', 'webhid', { ...MAINNET, signal: attempt.signal }));
+      attempt.abort();
+      expect((await opening).code).toBe('cancelled');
+      expect(mockSigner.connect).not.toHaveBeenCalled();
+      expect(mockSigner.disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes its signer at once, and again when the device opens all the same', async () => {
+      let open!: () => void;
+      mockSigner.connect.mockReturnValueOnce(new Promise<void>((resolve) => (open = resolve)));
+      const attempt = new AbortController();
+      const opening = failure(openDeviceTransport('ledger', 'webhid', { ...MAINNET, signal: attempt.signal }));
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(mockSigner.connect).toHaveBeenCalledTimes(1);
+      attempt.abort();
+      expect(mockSigner.disconnect).toHaveBeenCalledTimes(1);
+      open();
+      expect((await opening).code).toBe('cancelled');
+      expect(mockSigner.disconnect).toHaveBeenCalledTimes(2);
+    });
+
+    it('starts no Suite Web after it', async () => {
+      const attempt = new AbortController();
+      mockSigner.connect.mockImplementationOnce(async () => {
+        attempt.abort();
+        throw localNetworkRefused();
+      });
+      await failure(openDeviceTransport('trezor', 'webusb', { ...MAINNET, signal: attempt.signal }));
+      expect(mockTrezor).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a device that is open already to the page', async () => {
+      const attempt = new AbortController();
+      await openDeviceTransport('bitbox02', 'webhid', { ...MAINNET, signal: attempt.signal });
+      attempt.abort();
+      expect(mockSigner.disconnect).not.toHaveBeenCalled();
+    });
+  });
+
   it('reports a signer that cannot be built (for example the regtest gate)', async () => {
     mockLedger.mockImplementationOnce(() => {
       throw walletError('network-not-allowed');
