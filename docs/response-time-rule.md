@@ -47,6 +47,10 @@ front-api forwards is held to its maximum end to end at front-api, not only at t
 not a deadline: front-api does not cut a forwarded request (its CONTRIBUTING.md, "This process"). Only the network
 before the request reaches front-api and after it handed the last byte does not count.
 
+An event stream is judged by its opening. DFXswiss/wallet-api, which serves the app's one stream: "The measure of an
+event stream (`GET /v1/wallet/events`) ends when the service has handed the first event to the transport. The time the
+stream stays open is no answer time." front-api, which forwards it, judges it until its head is sent.
+
 ### 2. Every page within its maximum
 
 Every page has its own maximum too, 500 ms by default, in its row of `docs/response-times.csv` (`max_ms`, and
@@ -65,12 +69,16 @@ the initial JavaScript).
 ### 3. A higher maximum needs a reason
 
 A maximum above the default stands with its reason, in the same row. The reason names what the endpoint does that needs
-the time, not how long it takes today: "it is slow" is none. The reasons that hold by the nature of a call are a held
-request that waits on purpose for another actor, a call that waits for a chain confirmation it started, a live channel
-that stays open, and a whole file in one answer. Each such call has a row with its maximum and its reason in
-[docs/response-time-inventory.md](response-time-inventory.md), section "Calls with a higher maximum"; the value follows
-from a limit that is documented, and the row names it. There is no list of exemptions: such a call is judged like every
-other one, against its own maximum.
+the time, not how long it takes today: "it is slow" is none. The reason that holds by the nature of a call is a wait by
+design for something outside the request, with a bound of its own: a held request that waits for another actor, or a
+call that waits for the confirmation of a transaction it sent. The value is that bound plus the default for the call's
+own work. A whole file in one answer (a PDF, a receipt, a CSV export) is no such reason and keeps the default, and so
+does an event stream, whose opening is judged and not the time it stays open (section 1). There is no list of
+exemptions: a call that waits is judged like every other one, against its own maximum.
+
+For a call the repository that serves it sets value and reason (section 1). Each call of this app with a higher maximum
+has a row in [docs/response-time-inventory.md](response-time-inventory.md), section "Calls with a higher maximum", that
+copies both; this repository derives no value of its own.
 
 `node scripts/response-times/check.js` and `node scripts/response-times/update.js --check` are red on a page without a
 maximum and on a maximum above the default without a reason. Whether a reason holds is judged by the review of the pull
@@ -84,8 +92,8 @@ within their maximum), or a call to another system moved out of the request into
 (its `docs/target.md`).
 
 Not allowed: a higher maximum without a reason or for one client or environment; measuring something narrower than
-section 1 (only the handler, only the time to the first byte, a percentile); dropping data or cutting an answer below
-what the visitor needs.
+section 1 (only the handler, only the time to the first byte, except for the opening of an event stream, a percentile);
+dropping data or cutting an answer below what the visitor needs.
 
 ### 4. A violation is a product defect
 

@@ -3212,9 +3212,11 @@ the handbook build), the maxima of the calls and the measured figures are in `do
   within the maximum of its endpoint; no average, no percentile, no timeout and no error answer makes up for one above
   it.
 - **A higher maximum has a reason.** It stands with the maximum, in the same row, and names what the endpoint does that
-  needs the time: a held wait, a wait for a chain confirmation, a live channel, a whole file. That it is slow today is
-  no reason. The maximum of a page is in `docs/response-times.csv`. That of a call is defined in the list of the
-  repository that serves it, and `docs/response-time-inventory.md` copies it; a difference is a defect of the copy.
+  needs the time: a held wait, or a wait for a chain confirmation, each with a bound of its own. That it is slow today
+  is no reason. A whole file in one answer keeps the default, and so does an event stream, which is judged by its
+  opening. The maximum of a page is in `docs/response-times.csv`. That of a call is defined, with its reason, in the
+  list of the repository that serves it, and `docs/response-time-inventory.md` copies it; a difference is a defect of
+  the copy.
 - **Every API call within its maximum.** The calls are the requests this app sends to `api.dfx.swiss`, measured end to
   end at front-api, the server that receives them: from the request line and headers received to the last byte of the
   answer handed to the transport, every wait included, also the forwarding to the DFX backend or wallet-api and their
