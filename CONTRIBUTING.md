@@ -3309,9 +3309,9 @@ smoke, full-stack E2E, visual regression and CodeQL).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no `local_ci`
 record: the gate records the reason `public repository`, and the required
-GitHub checks of `lifecycle.required_checks` must be green. That key changes
-nothing about the reviews (above), and a pull request without conflict stays
-required. A `local_ci` record that is given anyway only covers the light local jobs in
+GitHub checks of `lifecycle.required_checks` must be green. `public_ci_on_github`
+changes nothing about the reviews (above), and a pull request without conflict
+stays required. A `local_ci` record that is given anyway only covers the light local jobs in
 `.github/a38.json` (`npm run lint` and `npm run format:md:check`). Do not run
 Jest, production builds, widget builds, handbook Docker, or full-stack E2E
 locally for A38.
