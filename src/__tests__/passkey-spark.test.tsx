@@ -562,7 +562,7 @@ describe('the comparison with the Spark network', () => {
     ['a passkey session', passkey()],
     ['an e-mail session, whose seed its password opens', passkey({ email: { address: 'person@example.com' } })],
     ['a password session', passkey({ password: true } as never)],
-  ])('starts by itself when the session of %s runs, shows while it runs and ends with its result', async (_name, open) => {
+  ])('starts by itself once %s runs, shows while it runs and ends with its result', async (_name, open) => {
     const session = device();
     mockSparkSession.mockReturnValue(session);
     mockRequestRefresh.mockResolvedValue({ refresh: RUNNING, joined: false });

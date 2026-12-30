@@ -25,7 +25,8 @@ function refresh(patch: Partial<SparkRefresh> = {}): SparkRefresh {
 }
 
 const LATER = '2026-12-01T10:01:00.000Z';
-const refusal = (statusCode: number, extra: object = {}) => Object.assign(new Error('refused'), { statusCode, ...extra });
+const refusal = (statusCode: number, extra: object = {}) =>
+  Object.assign(new Error('refused'), { statusCode, ...extra });
 
 describe('what wallet-api names', () => {
   it.each([
