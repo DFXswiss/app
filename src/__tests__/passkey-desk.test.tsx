@@ -8846,6 +8846,7 @@ describe('PasskeyDesk with the portfolio', () => {
     assets: [
       {
         id: 'BitcoinRegtest:BTC',
+        asset: 'test:BTC',
         network: 'BitcoinRegtest',
         family: 'bitcoin',
         symbol: 'BTC',
@@ -9169,8 +9170,8 @@ describe('PasskeyDesk with the portfolio', () => {
         { id: 'Spark', name: 'Spark', family: 'spark', testnet: false },
       ],
       assets: [
-        { ...REGISTRY.assets[0], id: 'Bitcoin:BTC', network: 'Bitcoin' },
-        { ...REGISTRY.assets[0], id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 2 },
+        { ...REGISTRY.assets[0], id: 'Bitcoin:BTC', asset: 'BTC', network: 'Bitcoin' },
+        { ...REGISTRY.assets[0], id: 'Spark:BTC', asset: 'BTC', network: 'Spark', family: 'spark', sortOrder: 2 },
       ],
     });
     const chain = {
@@ -9235,7 +9236,7 @@ describe('PasskeyDesk with the portfolio', () => {
       networks: [...REGISTRY.networks, { id: 'Spark', name: 'Spark', family: 'spark', testnet: false }],
       assets: [
         ...REGISTRY.assets,
-        { ...REGISTRY.assets[0], id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 2 },
+        { ...REGISTRY.assets[0], id: 'Spark:BTC', asset: 'BTC', network: 'Spark', family: 'spark', sortOrder: 2 },
       ],
     });
     // wallet-api answers only the holdings of its effective networks with their total (DFXswiss/wallet-api#233).
@@ -9346,7 +9347,15 @@ describe('PasskeyDesk with the portfolio', () => {
       assets: [
         ...REGISTRY.assets,
         { ...REGISTRY.assets[0], id: 'BitcoinTestnet4:BTC', network: 'BitcoinTestnet4' },
-        { ...REGISTRY.assets[0], id: 'Ethereum:ETH', network: 'Ethereum', family: 'evm', symbol: 'ETH', name: 'Ether' },
+        {
+          ...REGISTRY.assets[0],
+          id: 'Ethereum:ETH',
+          asset: 'ETH',
+          network: 'Ethereum',
+          family: 'evm',
+          symbol: 'ETH',
+          name: 'Ether',
+        },
       ],
     });
     mockGetPortfolio.mockImplementation((currency: string) => {

@@ -468,6 +468,7 @@ const REGISTRY = {
   assets: [
     {
       id: 'BitcoinRegtest:BTC',
+      asset: 'test:BTC',
       network: 'BitcoinRegtest',
       family: 'bitcoin',
       symbol: 'BTC',
