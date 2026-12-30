@@ -43,7 +43,8 @@
 #   group per head branch, and light-cancel-pr-ci.yml, on every push of another branch, enters that
 #   same group with cancel-in-progress and a job that is skipped (no runner).
 # Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
-# here; they start only by hand (workflow_dispatch).
+# here; they start only by hand (workflow_dispatch), CodeQL and the review bot also once a day on develop
+# (CONTRIBUTING.md, "CI start rule").
 #
 # In Build and test, a dispatch with the input base (the Hub's gate passes the base of
 # the pull request) runs only Jest `--findRelatedTests` on changed files under `src/**` and

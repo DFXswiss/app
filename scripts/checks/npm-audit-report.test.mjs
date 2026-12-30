@@ -109,9 +109,20 @@ test('the review bot runs the report on both audits and puts its section into th
     /node scripts\/checks\/npm-audit-report\.mjs --audit audit-output\.json --runtime audit-runtime\.json --exceptions \.github\/npm-audit-exceptions\.json --markdown audit-report\.md --github-output "\$GITHUB_OUTPUT"/,
   );
   assert.match(step, /cat audit-report\.md >> "\$GITHUB_STEP_SUMMARY"/);
+  // The log has it as well, as text that is no workflow command, and says so when there is nothing to report.
+  assert.match(
+    step,
+    /\n +echo "::stop-commands::\$\{mark\}"\n +cat audit-report\.md\n +printf '\\n::%s::\\n' "\$mark"\n/,
+  );
+  assert.match(step, /echo "npm audit: no high or critical finding [^"]*" \| tee -a "\$GITHUB_STEP_SUMMARY"/);
+  // Every audit reads a new, empty cache, set before the first one; that the job installs nothing and restores no cache
+  // is rule (x) of ci-start-rule.test.mjs.
+  const cache = step.indexOf('npm_config_cache="$(mktemp -d)"\n          export npm_config_cache\n');
+  assert.ok(cache > 0 && cache < step.indexOf('npm audit --json'), 'the audits have a cache of their own');
   const comment = workflow.slice(workflow.indexOf('      - name: Post PR comment\n'));
-  assert.match(comment, /AUDIT_STATUS: \$\{\{ steps\.audit\.outputs\.status \}\}/);
-  assert.match(comment, /auditSection: read\('audit-report\.md'\)/);
+  assert.match(comment, /AUDIT_STATUS: \$\{\{ needs\.audit\.outputs\.status \}\}/);
+  assert.match(workflow, /\n {6}status: \$\{\{ steps\.audit\.outputs\.status \}\}/);
+  assert.match(comment, /auditSection: read\('review-output\/audit-report\.md'\)/);
 });
 
 test('the committed exceptions file fits the contract', () => {

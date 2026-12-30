@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { parse } from 'yaml';
 import {
   BOT_MARKER,
   MAX_BODY,
@@ -36,7 +37,27 @@ test('the review bot loads this module in both script steps and posts through pl
   assert.match(workflow, /github\.paginate\(github\.rest\.pulls\.listCommits, \{/);
   assert.match(workflow, /github\.paginate\(github\.rest\.issues\.listComments, \{/);
   assert.match(workflow, /const plan = planComment\(sections, existing\);/);
-  assert.match(workflow, /persist-credentials: false/);
+  assert.equal(workflow.match(/persist-credentials: false/g).length, 3, 'no checkout keeps a token');
+  // Every value of the comment comes from an output a job before it declares, every list from its artifact.
+  const { audit, review, comment } = parse(workflow).jobs;
+  const env = Object.values(comment.steps.at(-1).env).join('\n');
+  const used = [...env.matchAll(/needs\.(\w+\.outputs\.\w+)/g)].map(([, name]) => name);
+  const declared = Object.entries({ audit, review }).flatMap(([id, job]) =>
+    Object.keys(job.outputs).map((name) => `${id}.outputs.${name}`),
+  );
+  assert.deepEqual(used.sort(), declared.sort());
+  const downloads = comment.steps.filter((step) => step.uses?.startsWith('actions/download-artifact@'));
+  const uploads = [audit, review].map((job) =>
+    job.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@')),
+  );
+  assert.deepEqual(
+    downloads.map((step) => step.with.name),
+    uploads.map((step) => step.with.name),
+  );
+  uploads.forEach((upload, index) => {
+    const file = `${downloads[index].with.path}/${upload.with.path}`;
+    assert.ok(comment.steps.at(-1).with.script.includes(`read('${file}')`), file);
+  });
   const guards = workflow.match(
     /const prNumber = pullRequestNumber\([^)]*\);\n\s+if \(prNumber === null\) \{\n\s+core\.setFailed\('No pull request number: a manual run needs the input pr_number\.'\);\n\s+return;\n\s+\}/g,
   );
