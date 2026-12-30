@@ -48,7 +48,8 @@ test('the maximum of a row and its reason stand in the CSV file alone, and no ru
   assert.equal(readList(TIMES, file), list(...merged));
   const [entry, ...others] = fs.readdirSync(folderOf(file));
   assert.deepEqual(others, []);
-  const lines = fs.readFileSync(path.join(folderOf(file), entry), 'utf8').trimEnd().split('\n');
+  const text = fs.readFileSync(path.join(folderOf(file), entry), 'utf8');
+  const lines = text.trimEnd().split('\n');
   const fields = lines.map((line) => line.split(','));
   // The mark is random, so it is judged by its form alone.
   for (const [mark] of fields) assert.match(mark, /^[0-9a-f]{8}$/);
