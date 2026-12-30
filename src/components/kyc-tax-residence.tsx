@@ -28,7 +28,7 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { RefObject, useEffect, useRef, useState, type JSX } from 'react';
+import { Fragment, PropsWithChildren, RefObject, useEffect, useRef, useState, type JSX } from 'react';
 import {
   Control,
   FieldError,
@@ -235,6 +235,12 @@ function nameIn(context: string, label: string): string {
 // The accessible name of a list that opens from a button: its label and what is chosen, as the button shows it.
 function nameWithValue(name: string, value: string): string {
   return `${name}: ${value}`;
+}
+
+// Mounts its children anew whenever `on` changes. The key stands in a component of its own, because the Form of the
+// component library replaces the key of every element it reaches by the element's position.
+function MountedAnew({ on, children }: PropsWithChildren<{ on: number }>): JSX.Element {
+  return <Fragment key={on}>{children}</Fragment>;
 }
 
 function countryFilter(item: Country, search?: string): boolean {
@@ -643,21 +649,22 @@ function TaxResidenceFormView({
         )}
 
         {isOrganization && needsCriterion(entityType) && (
-          <StyledDropdown<TaxEntityCriterion>
-            key={criterionResets}
-            {...bind('entityCriterion')}
-            rootRef={rootRef}
-            label={translate('screens/kyc', 'Criterion the organisation meets')}
-            aria-label={nameWithValue(
-              translate('screens/kyc', 'Criterion the organisation meets'),
-              form.entityCriterion ? translate('screens/kyc', criterionTexts()[form.entityCriterion]) : selectText,
-            )}
-            placeholder={selectText}
-            items={criteriaOf(entityType)}
-            labelFunc={(item) => translate('screens/kyc', criterionTexts()[item])}
-            full
-            smallLabel
-          />
+          <MountedAnew on={criterionResets}>
+            <StyledDropdown<TaxEntityCriterion>
+              {...bind('entityCriterion')}
+              rootRef={rootRef}
+              label={translate('screens/kyc', 'Criterion the organisation meets')}
+              aria-label={nameWithValue(
+                translate('screens/kyc', 'Criterion the organisation meets'),
+                form.entityCriterion ? translate('screens/kyc', criterionTexts()[form.entityCriterion]) : selectText,
+              )}
+              placeholder={selectText}
+              items={criteriaOf(entityType)}
+              labelFunc={(item) => translate('screens/kyc', criterionTexts()[item])}
+              full
+              smallLabel
+            />
+          </MountedAnew>
         )}
 
         {isOrganization && entityType === TaxEntityType.PASSIVE_ENTITY && (
