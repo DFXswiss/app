@@ -173,8 +173,8 @@ describe('a code with the sign of its network', () => {
     expect(readCode(container)).toBe(data);
     const mark = screen.getByTestId('passkey-qr-mark');
     expect(mark).toHaveAttribute('data-sign', sign);
-    // The sign is white on black, never blue.
-    expect(mark.querySelector('circle')).toHaveAttribute('fill', '#000000');
+    // The sign, the last part of the mark, is white on black, never blue.
+    expect(mark.lastElementChild?.firstElementChild).toHaveAttribute('fill', '#000000');
   });
 
   it('repairs at least 15 % and avoids the sizes whose middle holds a pattern', () => {

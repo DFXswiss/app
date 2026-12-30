@@ -450,9 +450,7 @@ export function SendDoneScreen({
       testId="passkey-send-done"
       main={
         <div className="wtk-done">
-          <span className="wtk-done-check">
-            {onItsWay ? <ClockIcon /> : <CheckIcon size={24} strokeWidth={2.4} />}
-          </span>
+          <span className="wtk-done-check">{onItsWay ? <ClockIcon /> : <CheckIcon size={24} strokeWidth={2.4} />}</span>
           <h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-base font-semibold focus:outline-none">
             <span role="status">{title ?? translate('screens/home', 'Payment sent')}</span>
           </h2>

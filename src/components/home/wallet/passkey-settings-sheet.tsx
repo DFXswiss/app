@@ -409,12 +409,7 @@ function ExpertModeChoice({
   );
   const networkMode = ready?.settings.networkMode ?? 'mainnet';
   const offOn = (describedBy: string | undefined) => (
-    <div
-      role="group"
-      aria-labelledby="passkey-settings-expert-mode"
-      aria-describedby={describedBy}
-      className={choices}
-    >
+    <div role="group" aria-labelledby="passkey-settings-expert-mode" aria-describedby={describedBy} className={choices}>
       {[false, true].map((value) => (
         <button
           key={String(value)}

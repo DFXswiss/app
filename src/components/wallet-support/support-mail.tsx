@@ -228,7 +228,9 @@ export default function SupportMail({
           </>
         }
       >
-        <p className="passkey-support-lead mb-4 text-dfxBlue-400">{translate('screens/kyc', 'Is this email address correct?')}</p>
+        <p className="passkey-support-lead mb-4 text-dfxBlue-400">
+          {translate('screens/kyc', 'Is this email address correct?')}
+        </p>
         {address}
       </SupportFrame>
     );
