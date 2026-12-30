@@ -454,7 +454,7 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .dfx-wallet-glass .passkey-turn {
+    .dfx-wallet-glass :is(.passkey-turn, .wtk-rate .wtk-chevron) {
       transition: transform var(--glass-turn-duration) var(--glass-fold-curve);
     }
   }
@@ -1844,8 +1844,11 @@
       padding: 8px 0 8px 16px;
     }
 
-    & > p {
+    & > .passkey-reveal {
       grid-column: 1 / -1;
+    }
+
+    & p {
       padding: 0 12px 14px 50px;
     }
   }

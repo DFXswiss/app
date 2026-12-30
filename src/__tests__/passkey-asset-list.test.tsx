@@ -482,7 +482,20 @@ describe('PasskeyAssetList', () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Copy address Bitcoin' }));
       expect(shown.onCopy).toHaveBeenCalledWith(address);
       fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
-      expect(screen.queryByTestId('passkey-asset-address')).toBeNull();
+      // The panel folds away with its content (GlassReveal), hidden from sight and from the keyboard.
+      expect(panel).not.toBeVisible();
+    });
+
+    it('reads no address before a glass row is opened', () => {
+      const shown = addresses('Bitcoin');
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyAssetList rows={[mainnetRow]} currency="EUR" addresses={shown} />
+        </GlassDesignContext.Provider>,
+      );
+      expect(shown.read).not.toHaveBeenCalled();
+      fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
+      expect(shown.read).toHaveBeenCalled();
     });
 
     it('folds the glass list from the third asset on', () => {

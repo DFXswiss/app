@@ -66,7 +66,7 @@ export function GlassRow({
   );
 }
 
-// A part of a card that opens below its own line. Its content stays out of the page while it is closed.
+// A part of a card that opens below its own line. Its content stays out of the page until it is opened.
 export function GlassDisclosure({
   title,
   sub,
@@ -91,8 +91,8 @@ export function GlassDisclosure({
         </span>
         <GlassIcon path={CHEVRON_DOWN} className="passkey-turn h-5 w-5 shrink-0" />
       </button>
-      <GlassReveal id={id} open={open}>
-        {open && children}
+      <GlassReveal id={id} open={open} late>
+        {children}
       </GlassReveal>
     </div>
   );

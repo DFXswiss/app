@@ -196,8 +196,8 @@ function Details({ id, open, children }: { id: string; open: boolean; children: 
   const glass = useContext(GlassDesignContext);
   if (glass) {
     return (
-      <GlassReveal id={id} open={open}>
-        {open && <dl className="px-4 pb-2">{children}</dl>}
+      <GlassReveal id={id} open={open} late>
+        <dl className="px-4 pb-2">{children}</dl>
       </GlassReveal>
     );
   }

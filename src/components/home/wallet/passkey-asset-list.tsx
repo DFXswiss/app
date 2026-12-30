@@ -127,7 +127,7 @@ interface RowView {
   icon?: AssetIconVariant;
   // The right side: the balance and its value, or the state of the row.
   right: ReactNode;
-  // The address the row expands to, read only while it is expanded; the icon that stands in for its label.
+  // The address the row expands to, read only once it is expanded; the icon that stands in for its label.
   expand?: {
     family: string;
     read: () => AssetAddress;
@@ -140,6 +140,11 @@ interface RowView {
   // expand: the error of a network row with its Try again. A sentence and a button beside the name and the value
   // would leave the sentence a column of a few letters on a phone.
   below?: ReactNode;
+}
+
+// Reads the address of a row only once the row is opened (GlassReveal, `late`).
+function PanelContent({ content }: { content: () => JSX.Element }): JSX.Element {
+  return content();
 }
 
 // The line of `below`: from the name's column (the second with icons, the first without) to the end of the row.
@@ -276,7 +281,8 @@ export default function PasskeyAssetList({
   // The one row of the list, for every source.
   function rowOf(view: RowView, index: number): JSX.Element {
     const showSubtitle = (!icons && !glass) || !repeatsTitle(view.title, view.subtitle);
-    const open = view.expand !== undefined && expanded.has(view.key);
+    const { expand } = view;
+    const open = expand !== undefined && expanded.has(view.key);
     const panelId = `passkey-asset-addresses-${index}`;
     const columns = rowColumns(icons, view.expand !== undefined);
     const content = (
@@ -337,12 +343,12 @@ export default function PasskeyAssetList({
             {view.below}
           </div>
         )}
-        {glass && view.expand ? (
-          <GlassReveal id={panelId} open={open}>
-            {open && addressPanel(panelId, view.title, view.expand)}
+        {glass && expand ? (
+          <GlassReveal id={panelId} open={open} late>
+            <PanelContent content={() => addressPanel(panelId, view.title, expand)} />
           </GlassReveal>
         ) : (
-          open && view.expand && addressPanel(panelId, view.title, view.expand)
+          open && expand && addressPanel(panelId, view.title, expand)
         )}
       </li>
     );
