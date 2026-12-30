@@ -21,7 +21,10 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * overview with the step in its list; the staff tab of a staff account
  * without a verified name and of one whose name cannot be loaded, of a save whose KYC log fails and of a step moved to
  * another account; twenty controlling persons; and the staff tab with a rejection without a reason (Save disabled) and of
- * a failed step whose stored comment holds a reason code (shown as its label in a row of its own). The staff tabs show
+ * a failed step whose stored comment holds a reason code (shown as its label in a row of its own); the form of an
+ * organization with its known answers (an active and a passive entity from the onboarding, a renewal from the last
+ * self-certification); and the staff tab with an onboarding answer that differs from the submitted classification and
+ * with one that agrees. The staff tabs show
  * the whole panel down to Save. The spec answers the API itself and only brings each screen into its state; what a
  * submission does is the real test's job in e2e-stack/.
  */
@@ -104,6 +107,8 @@ const LOAD_FAILURE = { statusCode: 500, message: 'Internal server error' };
 interface Options {
   accountType?: string;
   birthdayRequired?: boolean;
+  // what the API knows already of an organization; without it the form info has no such field
+  prefill?: object;
   formStatus?: number;
   findings?: string[];
   submitError?: { statusCode: number; message: string; error?: string };
@@ -190,6 +195,7 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
       await fulfillJson(route, {
         accountType: options.accountType ?? 'Personal',
         birthdayRequired: options.birthdayRequired ?? false,
+        ...(options.prefill ? { prefill: options.prefill } : {}),
       });
       return;
     }
@@ -935,7 +941,90 @@ test.describe('KYC step TaxResidence', () => {
     await expect(hint).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('kyc-tax-residence-43-staff-step-not-on-account.png', { fullPage: true });
   });
+
+  // The answers the API knows already (`prefill` of the form info of an organization): the classification with its hint,
+  // the criterion left open, and the persons with their hint and only the missing fields empty.
+  test('active entity known from the onboarding', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization', prefill: ONBOARDING_ACTIVE }, 1200);
+
+    await expect(page.getByText(ONBOARDING_HINT)).toBeVisible({ timeout: 20000 });
+    await expect(buttonAfter(page, 'Classification of the organisation')).toContainText('Active entity');
+    await expect(buttonAfter(page, 'Criterion the organisation meets')).toContainText('Select...');
+    await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-44-prefill-active-entity.png', { fullPage: true });
+  });
+
+  test('passive entity with a person known from the onboarding', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization', prefill: ONBOARDING_PASSIVE }, 2100);
+
+    await expect(page.getByText(ONBOARDING_HINT)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(PERSONS_HINT)).toBeVisible();
+    await expect(inputAfter(page, 'Last name')).toHaveValue('Muster');
+    await expect(inputAfter(page, 'Country')).toHaveValue('Austria');
+    await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-45-prefill-passive-entity.png', { fullPage: true });
+  });
+
+  test('active entity known from the last self-certification', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization', prefill: RENEWAL }, 1200);
+
+    await expect(page.getByText(/^Selected based on the last tax self-certification/)).toBeVisible({ timeout: 20000 });
+    await expect(inputAfter(page, 'Tax identification number (TIN)')).toHaveValue('123456789');
+    await expect(buttonAfter(page, 'Criterion the organisation meets')).toContainText('Start-up');
+    await expect(page.getByRole('button', { name: 'Next' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('kyc-tax-residence-46-prefill-renewal.png', { fullPage: true });
+  });
+
+  // The onboarding answer on the operational activity beside the submitted classification: in red when it suggests
+  // another one, plain when it suggests the same.
+  for (const [index, name, isOperational, comment] of [
+    [47, 'differs', false, 'EntitySelfCertification;TaxEntityClassificationDiffersFromOnboarding'],
+    [48, 'agrees', true, 'EntitySelfCertification'],
+  ] as const) {
+    test(`staff review tab with an onboarding answer that ${name}`, async ({ page }) => {
+      const entityType = isOperational ? 'ActiveEntity' : 'PassiveEntity';
+      const onboardingClassification = { isOperational, entityType, kycStepId: 900002 };
+      await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.rejection });
+      await installComplianceApi(page, { ...ACTIVE_ENTITY_RESULT, onboardingClassification }, 'Organization', comment);
+      await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+      await expect(page.getByText('Angabe im Onboarding', { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText(/\(weicht von der Klassifikation der Selbstauskunft ab\)$/)).toHaveCount(
+        isOperational ? 0 : 1,
+      );
+      await expectWholeStaffPanel(page);
+      await expect(page).toHaveScreenshot(`kyc-tax-residence-${index}-staff-onboarding-${name}.png`, {
+        fullPage: true,
+      });
+    });
+  }
 });
+
+// --- KNOWN ANSWERS --- //
+
+const ONBOARDING_HINT = /^Selected based on the answer in the onboarding/;
+const PERSONS_HINT = /^Persons known from earlier answers are already entered/;
+
+// the known answers as the API hands them out with the form info; a synthetic person and TIN
+const ONBOARDING_PERSON = {
+  origin: 'BeneficialOwner',
+  firstName: 'Erika',
+  lastName: 'Muster',
+  address: { street: 'Hauptstrasse', houseNumber: '5', zip: '1010', city: 'Wien', country: { id: 3, symbol: 'AT' } },
+  roles: ['Ownership'],
+};
+const ONBOARDING_ACTIVE = {
+  source: 'Onboarding',
+  entityType: 'ActiveEntity',
+  controllingPersons: [ONBOARDING_PERSON],
+};
+const ONBOARDING_PASSIVE = { ...ONBOARDING_ACTIVE, entityType: 'PassiveEntity' };
+const RENEWAL = {
+  source: 'SelfCertification',
+  entityType: 'ActiveEntity',
+  entityCriterion: 'StartUp',
+  taxResidences: [{ country: { id: 4, symbol: 'XO' }, tin: '123456789' }],
+};
 
 // --- QUOTE HINT --- //
 

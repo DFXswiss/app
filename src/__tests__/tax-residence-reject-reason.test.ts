@@ -41,6 +41,12 @@ describe('splitTaxResidenceComment', () => {
       ['TaxResidenceVerifiedCountryMismatch'],
       [],
     ],
+    [
+      'the review reason of a classification that differs from the onboarding',
+      'TaxEntityClassificationDiffersFromOnboarding;EntityClassificationNotPlausible',
+      ['TaxEntityClassificationDiffersFromOnboarding'],
+      ['Klassifikation der Organisation nicht plausibel'],
+    ],
     ['parts named like properties of every object', 'constructor;toString', ['constructor', 'toString'], []],
     ['free text of an older fail', 'TIN nicht plausibel', ['TIN nicht plausibel'], []],
     ['empty parts', ';TinNotPlausible;', [], ['TIN nicht plausibel']],

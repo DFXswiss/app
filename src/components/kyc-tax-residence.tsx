@@ -52,7 +52,6 @@ import {
   currentFindings,
   emptyControllingPerson,
   emptyResidence,
-  emptyTaxResidenceForm,
   getApiFindings,
   isTaxResidenceFormComplete,
   isValidBirthday,
@@ -63,6 +62,12 @@ import {
   toShownFindings,
   toTaxResidenceData,
 } from '../util/tax-residence';
+import {
+  TaxPrefillSource,
+  hasTaxResidencePrefill,
+  initialTaxResidenceForm,
+  readTaxResidencePrefill,
+} from '../util/tax-residence-prefill';
 import { CheckboxRow } from './checkbox-row';
 import { ErrorHint } from './error-hint';
 
@@ -78,10 +83,10 @@ export interface KycTaxResidenceProps {
 }
 
 // The KYC step TaxResidence: the tax self-certification of the crypto AEOI (CARF). The form follows what the API
-// hands out for the step (GET data/tax/:id: the account type and whether the date of birth is asked); a 404 means
-// the step is switched off or no longer open.
+// hands out for the step (GET data/tax/:id: the account type, whether the date of birth is asked and, for an
+// organization, what is known already); a 404 means the step is switched off or no longer open.
 export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, countries } = useSettingsContext();
   const { getTaxResidenceData } = useKyc();
   const { code, step, onBack } = props;
 
@@ -138,7 +143,10 @@ export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
     );
   }
 
-  if (!info) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
+  // the form takes a prefill once, when it opens: one that names countries by id waits for the country list
+  if (!info || (!countries.length && hasTaxResidencePrefill(info.data))) {
+    return <StyledLoadingSpinner size={SpinnerSize.LG} />;
+  }
 
   return <TaxResidenceFormView {...props} url={info.url} info={info.data} />;
 }
@@ -200,6 +208,14 @@ const roleTexts = (): Record<ControllingPersonRole, string> => ({
   [ControllingPersonRole.ARRANGEMENT_BENEFICIARY]: 'Beneficiary-equivalent of another legal arrangement',
   [ControllingPersonRole.ARRANGEMENT_OTHER]: 'Other controlling person of another legal arrangement',
 });
+
+// where a classification selected in advance comes from
+const prefillTexts: Record<TaxPrefillSource, string> = {
+  [TaxPrefillSource.ONBOARDING]:
+    'Selected based on the answer in the onboarding on whether the organisation is operationally active. Please check it, because the tax definition differs: a holding company of operating subsidiaries can be an active entity without being operationally active itself, and an operationally active company can be a passive entity if at least 50% of its income or assets are passive.',
+  [TaxPrefillSource.SELF_CERTIFICATION]:
+    'Selected based on the last tax self-certification of the organisation. Please check whether it still applies.',
+};
 
 // error keys the shared validation texts know; every other message of a rule below is already translated
 const SharedErrorKeys = ['required', 'date_format'];
@@ -405,9 +421,13 @@ function TaxResidenceFormView({
   const [findings, setFindings] = useState<ShownFinding[]>([]);
   const [submitError, setSubmitError] = useState<string>();
 
+  // what the API knows already, read once when the form opens: a later render or a reload of the country list never
+  // overwrites what the customer entered
+  const [prefill] = useState(() => readTaxResidencePrefill(info, countries));
+
   const { control, handleSubmit, setValue, getValues, getFieldState, formState, trigger } = useForm<TaxResidenceForm>({
     mode: 'onTouched',
-    defaultValues: emptyTaxResidenceForm(),
+    defaultValues: initialTaxResidenceForm(prefill),
   });
 
   const personList = useFieldArray({ control, name: 'controllingPersons' });
@@ -421,10 +441,13 @@ function TaxResidenceFormView({
     setFindings((shown) => currentFindings(shown, form));
   }, [form]);
 
-  // a criterion belongs to one classification, so a new classification starts without one; a passive entity starts
-  // with one controlling person
+  // a criterion belongs to one classification, so a new classification starts without one (the form may open with a
+  // criterion of the classification it opens with); a passive entity starts with one controlling person. The persons
+  // stay in the form while another classification is chosen, so switching back shows them as they were.
   useEffect(() => {
-    if (form.entityCriterion) setValue('entityCriterion', undefined);
+    if (form.entityCriterion && !criteriaOf(entityType).includes(form.entityCriterion)) {
+      setValue('entityCriterion', undefined);
+    }
     if (entityType === TaxEntityType.PASSIVE_ENTITY && !personList.fields.length) {
       personList.append(emptyControllingPerson(), { shouldFocus: false });
     }
@@ -605,6 +628,12 @@ function TaxResidenceFormView({
                 {translate('screens/kyc', entityTypeTexts()[entityType].description)}
               </p>
             )}
+            {/* only while the classification is the one selected in advance: another one is the customer's own choice */}
+            {prefill?.entityType && entityType === prefill.entityType && (
+              <p className="text-dfxGray-700 text-xs text-start ml-3">
+                {translate('screens/kyc', prefillTexts[prefill.source])}
+              </p>
+            )}
           </StyledVerticalStack>
         )}
 
@@ -627,6 +656,14 @@ function TaxResidenceFormView({
 
         {isOrganization && entityType === TaxEntityType.PASSIVE_ENTITY && (
           <StyledVerticalStack gap={6} full>
+            {!!prefill?.controllingPersons.length && (
+              <p className="text-dfxGray-700 text-xs text-start ml-3">
+                {translate(
+                  'screens/kyc',
+                  'Persons known from earlier answers are already entered. Please check them, complete what is missing, and add or remove persons if needed: the onboarding only asks for owners of 25% or more, but every person who controls the organisation must be declared here.',
+                )}
+              </p>
+            )}
             {personList.fields.map((field, p) => {
               const prefix = `controllingPersons.${p}` as const;
               const personTitle = translate('screens/kyc', 'Controlling person {{number}}', { number: p + 1 });

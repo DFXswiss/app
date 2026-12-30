@@ -1005,7 +1005,8 @@ beneficial owner …`, `/kyc manual identification …`) inserts, through `creat
   `e2e-stack/specs/fixtures/factories.ts`, an InProgress `kyc_step` NationalityData, BeneficialOwner or Ident of
   type Manual as the starting state and opens it with `/kyc?code=…&step=…`. A green run does **not** prove that the
   API opens these steps for a customer after the earlier steps of the KYC ladder.
-- **The beneficial owner case SQL-seeds a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` (`seedStrictTfa`) inserts a
+- **The beneficial owner cases SQL-seed a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` and the two onboarding cases of
+  `e2e-stack/specs/kyc-tax-residence.spec.ts` (`seedStrictTfa` in `e2e-stack/specs/fixtures/strict-tfa.ts`) insert a
   `kyc_log` TfaLog `Strict (App)` for the addresses the browser's requests reach the API from (front-api, or the
   tests container), because the API asks for a strict 2FA as soon as a BeneficialOwner step is open. A green run does
   **not** prove the 2FA step in front of the beneficial owner form; the 2FA screen itself is covered in
@@ -1142,7 +1143,12 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the form with the keyboard alone (Tab, typing, Space, Enter). The spec finds every control of the tax residence
   form and of the staff tab by its role and accessible name; it finds the heading that opens the Pending Reviews
   section by its text, and in the Safe cases the amount field of the order form by its placeholder and the target
-  asset of the swap by the picker's text. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
+  asset of the swap by the picker's text. In two cases a company first answers its onboarding steps OperationalActivity
+  and BeneficialOwner in the real app (both open steps are inserted by SQL as well) and then completes the tax step.
+  Each records whether the API handed these answers to the form (`prefill` of `GET /v2/kyc/data/tax/:id`, annotation
+  `dfx-api:taxResidencePrefill`): with them it enters only what is missing, without them everything, so a green run
+  proves the prefilled form only with the annotation `on`. A self-certification that is renewed is **not** proven here:
+  the unit tests cover its form. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
   create the customer's bank account through the API first. The case of `/swap` is written the same way and does

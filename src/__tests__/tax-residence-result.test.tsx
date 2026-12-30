@@ -126,6 +126,68 @@ describe('TaxResidenceResult', () => {
     ).toEqual(expect.arrayContaining(['Name', '-', 'Adresse', 'Geburtsdatum', 'Rollen', 'Steuerliche Wohnsitze']));
   });
 
+  describe('the onboarding answer on the operational activity', () => {
+    const LABEL = 'Angabe im Onboarding';
+    const NOTE = '(weicht von der Klassifikation der Selbstauskunft ab)';
+    const organization = (fields: object) => step({ accountType: 'Organization', confirmed: true, ...fields });
+
+    it.each([
+      ['ActiveEntity', false, 'PassiveEntity', 'Nein'],
+      ['PassiveEntity', true, 'ActiveEntity', 'Ja'],
+      ['ExcludedPerson', true, 'ActiveEntity', 'Ja'],
+    ])('stands in red beside %s when it suggests another one', (entityType, isOperational, suggested, answer) => {
+      render(
+        <TaxResidenceResult
+          step={organization({
+            entityType,
+            onboardingClassification: { isOperational, entityType: suggested, kycStepId: 7 },
+          })}
+        />,
+      );
+
+      expect(rowValue('Klassifikation')).toHaveTextContent(new RegExp(`^${entityType}$`));
+      expect(rowValue(LABEL).textContent).toBe(`Operativ tätig: ${answer}, entspricht ${suggested} ${NOTE}`);
+      expect(rowValue(LABEL).firstChild).toHaveClass('text-dfxRed-100');
+    });
+
+    it('stands plain beside the same classification', () => {
+      render(
+        <TaxResidenceResult
+          step={organization({
+            entityType: 'ActiveEntity',
+            onboardingClassification: { isOperational: true, entityType: 'ActiveEntity', kycStepId: 7 },
+          })}
+        />,
+      );
+
+      expect(rowValue(LABEL).textContent).toBe('Operativ tätig: Ja, entspricht ActiveEntity');
+      expect(rowValue(LABEL).firstChild).not.toHaveClass('text-dfxRed-100');
+    });
+
+    it.each([
+      ['a result of an older API', { entityType: 'ActiveEntity' }],
+      ['a null', { entityType: 'ActiveEntity', onboardingClassification: null }],
+      ['an answer without a classification', { entityType: 'ActiveEntity', onboardingClassification: {} }],
+      ['a result without a classification', { onboardingClassification: { entityType: 'ActiveEntity' } }],
+    ])('is not shown for %s', (_case, fields) => {
+      render(<TaxResidenceResult step={organization(fields)} />);
+      expect(screen.queryByText(LABEL)).not.toBeInTheDocument();
+    });
+
+    it('shows the review reason of a contradiction as a reason of the review, not of a rejection', () => {
+      render(
+        <TaxResidenceResult
+          step={step({ confirmed: true }, 'EntitySelfCertification;TaxEntityClassificationDiffersFromOnboarding')}
+        />,
+      );
+
+      expect(rowValue('Gründe der manuellen Prüfung')).toHaveTextContent(
+        /^EntitySelfCertification;TaxEntityClassificationDiffersFromOnboarding$/,
+      );
+      expect(screen.queryByText('Ablehnungsgründe')).not.toBeInTheDocument();
+    });
+  });
+
   // the API adds the reason codes of a staff fail to the codes of the review job in the stored comment
   it('shows the reasons of the review and the labels of the reason codes of a fail in rows of their own', () => {
     render(
