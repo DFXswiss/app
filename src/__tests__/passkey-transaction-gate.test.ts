@@ -3,6 +3,7 @@ import {
   PASSKEY_ERROR_CONFIRMATION_FAILED,
   PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
   PASSKEY_ERROR_CONFIRMATION_REQUIRED,
+  PASSKEY_ERROR_EXPIRED,
   passkeyErrorText,
 } from '../components/home/wallet/passkey-error-text';
 import {
@@ -87,7 +88,8 @@ describe('confirmTransactionWithPasskey', () => {
     ['another passkey', { code: 'credential-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
     ['a challenge of another payment', { code: 'confirmation-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
     ['no passkey of the session', { code: 'credential-required' }, PASSKEY_CONFIRMATION_NO_PASSKEY, false],
-    ['a refused begin', { statusCode: 410, code: 'PrepareExpired' }, PASSKEY_CONFIRMATION_FAILED, false],
+    ['a payment that is over', { statusCode: 410, code: 'PrepareExpired' }, PASSKEY_ERROR_EXPIRED, false],
+    ['a refused begin', { statusCode: 404, code: 'PrepareNotFound' }, PASSKEY_CONFIRMATION_FAILED, false],
     // wallet-api switched the feature off after the gate read it as on: fail closed, read it again next time.
     ['the feature switched off (package)', { code: 'confirmation-unavailable' }, PASSKEY_CONFIRMATION_FAILED, true],
     ['the feature switched off (wallet-api)', featureOff, PASSKEY_CONFIRMATION_FAILED, true],
@@ -107,6 +109,7 @@ describe('confirmTransactionWithPasskey', () => {
     expect(passkeyErrorText(new Error(PASSKEY_CONFIRMATION_NO_PASSKEY))).toBe(PASSKEY_CONFIRMATION_NO_PASSKEY);
     expect(passkeyErrorText(new Error(PASSKEY_CONFIRMATION_CANCELLED))).toBe(PASSKEY_CONFIRMATION_CANCELLED);
     expect(passkeyErrorText(new Error(PASSKEY_CONFIRMATION_FAILED))).toBe(PASSKEY_CONFIRMATION_FAILED);
+    expect(passkeyErrorText(new Error(PASSKEY_ERROR_EXPIRED))).toBe(PASSKEY_ERROR_EXPIRED);
     expect(passkeyErrorText({ statusCode: 403, code: 'TransactionConfirmationRequired' })).toBe(
       PASSKEY_ERROR_CONFIRMATION_REQUIRED,
     );

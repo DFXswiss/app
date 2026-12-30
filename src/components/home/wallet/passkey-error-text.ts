@@ -371,6 +371,8 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   PASSKEY_ERROR_CONFIRMATION_CANCELLED,
   PASSKEY_ERROR_CONFIRMATION_FAILED,
   PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
+  // The passkey gate, where wallet-api answers that the prepared payment is over.
+  PASSKEY_ERROR_EXPIRED,
   // The password gate of an e-mail account while the switch cannot be read (wallet-client.ts emailTransactionGate).
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
   // passkey-bitcoin.ts: the receive address before wallet-api named its index, and an index or address this device

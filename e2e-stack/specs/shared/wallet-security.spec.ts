@@ -340,13 +340,15 @@ test.describe('DFX Web Wallet: security and export', () => {
         { type: 'topic-label', description: 'Hardware wallets page offers the devices' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       test.skip(!featureSwitch('hardwareWallets'), 'hardwareWallets is off in this environment: no hardware wallets');
       const { page } = runWallet;
       const settings = await openSettings(page);
       await openGroup(settings, 'Security');
-      // The page reads the device accounts of the open wallet (GET /v1/wallet/wallets?kind=xpub, passkey-hardware-page.tsx,
-      // load); a refused read shows only a notice beside the devices, so the answer itself is checked.
+      const managed = await walletApiFeature(request, 'walletManagement');
+      // With `walletManagement` the page reads the device accounts of the open wallet (GET /v1/wallet/wallets?kind=xpub,
+      // passkey-hardware-page.tsx); a refused read shows only a notice beside the devices, so the answer itself is
+      // checked.
       const accounts = page
         .waitForResponse(
           (response) => {
@@ -364,27 +366,24 @@ test.describe('DFX Web Wallet: security and export', () => {
       await expect(page).toHaveURL(/\/wallet\/hardware(\?|$)/);
       await expect(page.getByRole('heading', { level: 1, name: 'Hardware wallets' })).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText('Open your wallet first to add a hardware wallet.')).toHaveCount(0);
-      // The installed wallet client without the calls of hardware wallets says so (HARDWARE_BACKEND_MISSING).
-      const missing = page.getByText('Hardware wallets are not available in this version of the wallet yet.');
-      if (await missing.isVisible()) {
-        await page.getByRole('button', { name: 'Back' }).first().click();
-        test.skip(true, "this version's wallet client has no calls for hardware wallets");
-      }
       const devices = page.getByRole('group', { name: 'Devices' });
+      if (!managed) {
+        await expect(page.getByText('Hardware wallets are not available for this wallet right now.')).toBeVisible({
+          timeout: 30_000,
+        });
+        await expect(devices).toHaveCount(0);
+        await page.getByRole('button', { name: 'Back' }).first().click();
+        test.skip(
+          true,
+          "walletManagement is off in this environment's wallet-api: it keeps no hardware wallet accounts",
+        );
+      }
       for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
         await expect(devices.getByRole('button', { name: device, exact: true })).toBeVisible();
       }
       const answer = await accounts;
       if (answer === null)
         throw new Error('The page read no device accounts (GET /v1/wallet/wallets?kind=xpub) within 30 s.');
-      const body = (await answer.json().catch(() => null)) as { code?: unknown; error?: unknown } | null;
-      if (body !== null && (body.code === 'WalletFeatureDisabled' || body.error === 'WalletFeatureDisabled')) {
-        await page.getByRole('button', { name: 'Back' }).first().click();
-        test.skip(
-          true,
-          "this environment's wallet-api answers WalletFeatureDisabled: it keeps no hardware wallet accounts",
-        );
-      }
       expect(answer.ok(), `GET /v1/wallet/wallets?kind=xpub answered ${answer.status()}`).toBe(true);
       await expect(page.getByText('Your hardware wallet accounts could not be loaded. Try again later.')).toHaveCount(
         0,

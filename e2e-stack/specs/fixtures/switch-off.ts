@@ -69,7 +69,8 @@ export async function expectWalletFeatureDisabled(routes: readonly WalletApiRout
  * The wallet-api features behind an app switch, with one route of each that wallet-api's WalletFeatureGuard refuses while
  * the feature is off (the guard runs before the session, so a request without one gets the refusal). A wallet-api feature
  * without a route of its own (customFeeRate, lastPasskeyConfirmation, hardwareWallets: fields of other answers) is not
- * listed; the case shows its position on the screen.
+ * listed; the case shows its position on the screen. The app switch hardwareWallets rests on wallet-api's
+ * `walletManagement`, without which its page offers nothing.
  */
 export const WALLET_API_FEATURES_OF: Readonly<Record<string, Readonly<Record<string, readonly WalletApiRoute[]>>>> = {
   passwordWallet: { passwordWallet: [{ method: 'GET', path: '/v1/wallet/seed' }] },

@@ -125,13 +125,18 @@ build_app_images() {
 
 # The BitBox02 simulators are linux/amd64 programs (compose.yml). A machine of another architecture runs them under
 # emulation: Docker Desktop brings it, a Linux host such as the arm64 runner of full-stack-e2e.yml needs QEMU registered
-# in its kernel, which the pinned image below does until the next boot. Nothing is registered where such a container
-# already runs.
+# in its kernel, which the pinned image below does until the next boot. It is registered only where the kernel has no
+# interpreter for the program (`exec format error`); every other failure of the probe ends here with what Docker said.
 AMD64_PROBE_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 BINFMT_IMAGE=tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 ensure_amd64_containers() {
-  if docker run --rm --platform linux/amd64 "$AMD64_PROBE_IMAGE" true > /dev/null 2>&1; then
+  local refusal
+  if refusal="$(docker run --rm --platform linux/amd64 "$AMD64_PROBE_IMAGE" true 2>&1 > /dev/null)"; then
     return 0
+  fi
+  if [[ "$refusal" != *"exec format error"* ]]; then
+    log_error "The probe for linux/amd64 containers (for the BitBox02 simulators) failed: ${refusal}"
+    return 1
   fi
   log_info "Registering the emulation of linux/amd64 (for the BitBox02 simulators)..."
   docker run --rm --privileged "$BINFMT_IMAGE" --install amd64 > /dev/null || true

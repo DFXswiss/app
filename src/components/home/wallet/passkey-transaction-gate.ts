@@ -1,6 +1,6 @@
 import type { WalletConfig, WalletTransactionConfirmation } from '@dfx.swiss/core';
 import type { ConfirmableBitcoinPayment } from '@dfx.swiss/wallet';
-import { passkeyErrorCode } from './passkey-error-text';
+import { PASSKEY_ERROR_EXPIRED, passkeyErrorCode } from './passkey-error-text';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // The passkey confirmation of every transaction of the passkey wallet, the owner's order of 2026-12-15: "wenn ich eine
@@ -122,6 +122,9 @@ export async function confirmTransactionWithPasskey(
 function gateError(error: unknown): Error {
   const code = passkeyErrorCode(error) ?? (error as { name?: unknown } | null)?.name;
   if (code === 'credential-required') return new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
+  // The prepared payment is over (its lifetime, or a device account that moved to another wallet account): the passkey
+  // was not asked, and another try cannot confirm it.
+  if (code === 'PrepareExpired') return new Error(PASSKEY_ERROR_EXPIRED);
   return new Error(
     typeof code === 'string' && CANCELLED.has(code) ? PASSKEY_CONFIRMATION_CANCELLED : PASSKEY_CONFIRMATION_FAILED,
   );

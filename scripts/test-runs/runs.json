@@ -652,6 +652,11 @@
         "wallet-connect.spec.ts"
       ]
     },
+    {
+      "name": "e2e/wallet device account",
+      "topics": ["wallet connections"],
+      "files": ["hardware-account-send.spec.ts", "hardware-account.spec.ts"]
+    },
     { "name": "e2e/wallet entry points", "topics": ["wallet client"], "files": ["wallet-entry-points.spec.ts"] },
     {
       "name": "e2e/wallet support",
@@ -916,6 +921,11 @@
         "wallet-cancel.spec.ts",
         "wallet-sell-flow.spec.ts"
       ]
+    },
+    {
+      "name": "visual/passkey hardware wallets",
+      "topics": ["wallet connections"],
+      "files": ["passkey-hardware.spec.ts"]
     },
     {
       "name": "visual/passkey wallet states",

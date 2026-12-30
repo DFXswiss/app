@@ -1,9 +1,10 @@
 /**
  * A page of the harness that runs a library of the maker on the `navigator.hid` of fixtures/bitbox02-hid.ts. It proves
- * what the library and the firmware do where the product has no code for it yet; it is no page of the app.
+ * what the library and the firmware do by themselves; it is no page of the app.
  *
  * It loads one of two libraries, each in the version package.json pins: `@bitboxswiss/bitbox-api`, the maker's
- * successor, or `bitbox-api`, which the app and its signer use today. Both have the same methods.
+ * successor, which the wallet's signer uses, or `bitbox-api`, which the BitBox sign-in of the main app uses. Both have
+ * the same methods.
  */
 import * as fs from 'fs';
 import * as path from 'path';
