@@ -91,7 +91,7 @@ function resolveGroupKeys(filenames) {
 /**
  * Project / platform badges from Playwright naming conventions: the macOS baselines from before the
  * visual gate (`-chromium-darwin`, MetaMask `-chromium-metamask-darwin`) and the CI baselines of the
- * gate (`-chromium-linux`, .github/workflows/visual.yml).
+ * gate (`-chromium-linux`, scripts/visual/gate.cjs).
  */
 function parseBadges(filename) {
   if (/-chromium-metamask-darwin\.png$/i.test(filename)) {
