@@ -27,6 +27,7 @@ import type { ReactNode } from 'react';
 import type { SendFiat } from '../components/home/wallet/passkey-fiat-value';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { CLIPBOARD_EMPTY, CLIPBOARD_REFUSED, PasskeySendForm } from '../components/home/wallet/passkey-send-glass';
+import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
 import {
   AMOUNT_FROM_CODE,
   PasskeySendPanel,
@@ -55,6 +56,7 @@ const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 const setClipboard = (parts: object) =>
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: mockCopy, ...parts } });
 
+beforeAll(preloadSendGlass);
 beforeEach(() => {
   Object.assign(FeatureFlags, { walletBtcAmount: true, walletFiatAmount: true, walletFiatValues: true });
   mockCopy.mockReset().mockResolvedValue(undefined);
@@ -115,6 +117,14 @@ const enter = async (text: string) => {
   const field = screen.queryByRole('textbox', { name: ADDRESS_FIELD });
   if (field) await act(async () => void fireEvent.keyDown(field, { key: 'Enter' }));
 };
+
+// The first case of the file: no page of a send was rendered before it.
+it('shows the form at once when the preload brought its code', async () => {
+  const shown = open();
+  expect(screen.getByTestId('passkey-send-form')).toBeInTheDocument();
+  expect(screen.queryByTestId('passkey-send-code-pending')).toBeNull();
+  await shown;
+});
 
 describe('the form', () => {
   it('opens on both cards without the camera and leads on only with an amount and an address', async () => {
@@ -468,6 +478,105 @@ describe('the form', () => {
     expect(report).toHaveBeenLastCalledWith('Scan', expect.anything());
     await act(async () => (setBack.mock.calls.at(-1)?.[0] as () => void)());
     expect(screen.getByTestId('passkey-send-form')).toBeInTheDocument();
+  });
+
+  describe('after Back while wallet-api still checks the scanned code', () => {
+    const detector = Object.getOwnPropertyDescriptor(globalThis, 'BarcodeDetector');
+    const devices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    const secure = Object.getOwnPropertyDescriptor(globalThis, 'isSecureContext');
+    const restore = (target: object, name: string, before?: PropertyDescriptor) =>
+      before ? Object.defineProperty(target, name, before) : Reflect.deleteProperty(target, name);
+
+    beforeEach(() => {
+      class Detector {
+        static getSupportedFormats = async () => ['qr_code'];
+        detect = async () => [{ rawValue: 'any code' }];
+      }
+      const getUserMedia = async () => ({ getTracks: () => [{ stop: jest.fn() }] });
+      Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+      Object.defineProperty(globalThis, 'isSecureContext', { configurable: true, value: true });
+      jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    });
+    afterEach(() => {
+      restore(globalThis, 'BarcodeDetector', detector);
+      restore(navigator, 'mediaDevices', devices);
+      restore(globalThis, 'isSecureContext', secure);
+      jest.restoreAllMocks();
+    });
+
+    // The form with an amount, then the camera, which reads a code whose check is on its way.
+    async function leave() {
+      const setBack = jest.fn();
+      const answers: { resolve: (destination: unknown) => void; reject: (error: unknown) => void }[] = [];
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <SendPageStepContext.Provider value={{ report: jest.fn(), setBack, setBusy: jest.fn() } as never}>
+            <PasskeySendPanel
+              form
+              loadFees={async () => ({ rates: {} }) as never}
+              send={pays()}
+              onDone={jest.fn()}
+              network="regtest"
+              availableSats="150000"
+              checkDestination={() => new Promise((resolve, reject) => answers.push({ resolve, reject } as never))}
+              lightning={() => <p>Lightning view</p>}
+            />
+          </SendPageStepContext.Provider>
+        </GlassDesignContext.Provider>,
+      );
+      await act(async () => undefined);
+      await type(amount(), '0.0002');
+      await press('Scan');
+      expect(await screen.findByTestId('passkey-send-checking')).toBeInTheDocument();
+      expect(answers).toHaveLength(1);
+      await act(async () => (setBack.mock.calls.at(-1)?.[0] as () => void)());
+      return answers[0];
+    }
+
+    const unchanged = () => {
+      expect(screen.getByTestId('passkey-send-form')).toBeInTheDocument();
+      expect(amount()).toHaveValue('0.0002');
+      expect(address()).toHaveValue('');
+      expect(address()).toBeEnabled();
+      expect(screen.queryByTestId('passkey-send-checking')).toBeNull();
+      expect(screen.queryByText('Lightning view')).toBeNull();
+    };
+
+    it.each([
+      ['an address with an amount', { kind: 'bitcoinAddress', family: 'bitcoin', normalized: ADDR, amountSats: 10000 }],
+      ['a Lightning code', { kind: 'bolt11', family: 'spark', normalized: 'lnbcrt1' }],
+    ])('takes nothing of %s', async (_what, destination) => {
+      const answer = await leave();
+      unchanged();
+      await act(async () => answer.resolve(destination));
+      unchanged();
+    });
+
+    it('shows no error of the code', async () => {
+      const answer = await leave();
+      await act(async () => answer.reject(new Error('refused')));
+      unchanged();
+      expect(addressNote()).toBeEmptyDOMElement();
+    });
+  });
+
+  // The kit hides `wtk-optional` on its compact steps; the reason of the amount is no such part.
+  it.each(['0', '1', '2', '3', '4'])('says on density step %s that the fee is taken from the amount', async (step) => {
+    const style = document.createElement('style');
+    // The rule of wallet-trade-kit.css.
+    style.textContent = ['2', '3', '4']
+      .map((compact) => `.wtk-fit[data-density='${compact}'] .wtk-optional { display: none !important; }`)
+      .join('\n');
+    document.head.append(style);
+    try {
+      await open();
+      await press('Send everything');
+      screen.getByTestId('passkey-send-form').dataset.density = step;
+      expect(screen.getByText('The network fee is taken from the amount.')).toBeVisible();
+    } finally {
+      style.remove();
+    }
   });
 });
 

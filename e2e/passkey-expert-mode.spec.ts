@@ -730,6 +730,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(walletPage(page, 'Send').getByTestId('passkey-no-network')).toHaveText(none);
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Enter', exact: true })).toHaveCount(0);
+      await expect(page.getByTestId('passkey-send-form')).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-no-network-send.png`);
     });
 

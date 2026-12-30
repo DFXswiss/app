@@ -13,7 +13,6 @@ import { GlassIcon } from './passkey-glass/page-parts';
 export const CLIPBOARD_EMPTY = 'Clipboard is empty';
 export const CLIPBOARD_REFUSED = 'Press and hold the field and choose Paste';
 export const AMOUNT_MISSING = 'Enter an amount';
-export const OVER_BALANCE = "You don't have that much available";
 export const NO_BALANCE = 'You have no balance yet';
 
 const SMALL_BUTTON =
@@ -305,7 +304,7 @@ export function PasskeySendForm({
       }
       actions={
         <>
-          {hint ? <p className="wtk-micro wtk-optional">{hint}</p> : null}
+          {hint ? <p className="wtk-micro">{hint}</p> : null}
           <button
             type="button"
             className="wtk-primary"

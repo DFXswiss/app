@@ -272,10 +272,9 @@ beforeEach(() => {
 });
 
 describe('WalletBuyFlow', () => {
-  it('loads the catalog, says when it could not and tries again, and says when the chain sells nothing', () => {
-    const failed = quote({ catalog: 'failed' });
+  it('loads the catalog with the form in its place in the glass design', () => {
     glass = true;
-    const { update } = show(quote({ catalog: 'loading' }));
+    show(quote({ catalog: 'loading' }));
     // The form stands in its place already, every value a placeholder and the main button busy.
     const frame = screen.getByTestId('wallet-buy-loading');
     expect(within(frame).getByRole('status')).toHaveTextContent('Loading offer');
@@ -285,6 +284,13 @@ describe('WalletBuyFlow', () => {
     expect(busy).toBeDisabled();
     expect(busy).toHaveAttribute('aria-busy', 'true');
     expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])('says when the catalog failed and when the chain sells nothing (glass %p)', (on) => {
+    glass = on;
+    const failed = quote({ catalog: 'failed' });
+    const { update } = show(quote({ catalog: 'loading' }));
+    expect(screen.getByTestId('wallet-buy-loading')).toBeInTheDocument();
 
     update(failed);
     expect(screen.getByTestId('wallet-buy-catalog-failed')).toHaveTextContent(
@@ -362,10 +368,14 @@ describe('WalletBuyFlow', () => {
     expect(within(screen.getByTestId('wallet-buy-loading')).getByTestId('spinner')).toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-loading')).toHaveClass('wtk-loading');
     expect(screen.queryByText('You spend')).not.toBeInTheDocument();
-    // While the offer loads, "0" stands for the amount.
+    // While the offer loads, "0" stands for the amount, and the button stays off until the offer is final.
     update(quote({ state: { kind: 'loading' } }));
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
     expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0');
+    expect(primary()).toBeDisabled();
     expect(document.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
+    update(quote({ state: { kind: 'quote', buy: buy(), final: false, key: 'k' } }));
+    expect(primary()).toBeDisabled();
     unmount();
 
     show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));

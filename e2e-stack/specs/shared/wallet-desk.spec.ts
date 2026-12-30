@@ -35,11 +35,11 @@ const TOTAL_STATE = /^\s*Total balance\s+(\d[\d'’ ,.]*[.,]\s*\d{2}\s*(CHF|€|
 
 test.describe('DFX Web Wallet: the desk', () => {
   test(
-    'the open wallet shows its settings, its two actions and its total balance',
+    'a new wallet shows its settings with the actions and the total, in the glass design with the welcome view',
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Desk' },
-        { type: 'topic-label', description: 'Open wallet shows its balance and actions' },
+        { type: 'topic-label', description: 'New wallet shows its actions and total or the welcome view' },
       ],
     },
     async ({ runWallet }) => {
@@ -68,11 +68,11 @@ test.describe('DFX Web Wallet: the desk', () => {
   );
 
   test(
-    'the history of a new wallet says that it has no transactions yet',
+    'the history of a new wallet is empty, in the glass design the welcome view shows none',
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Desk' },
-        { type: 'topic-label', description: 'History of a new wallet is empty' },
+        { type: 'topic-label', description: 'New wallet shows no transactions' },
       ],
     },
     async ({ runWallet }) => {
@@ -88,11 +88,11 @@ test.describe('DFX Web Wallet: the desk', () => {
   );
 
   test(
-    'the cash balances show EUR and CHF with their actions where wallet-api offers them',
+    'the cash balances of a new wallet show EUR and CHF, in the glass design the welcome view shows none',
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Desk' },
-        { type: 'topic-label', description: 'Cash balances show EUR and CHF' },
+        { type: 'topic-label', description: 'New wallet shows EUR and CHF or the welcome view' },
       ],
     },
     async ({ runWallet }) => {

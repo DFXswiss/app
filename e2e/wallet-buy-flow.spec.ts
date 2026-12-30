@@ -1262,9 +1262,51 @@ test.describe('wallet buy page with walletBuyFlow off', () => {
     await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
     await expect(page.locator('.wtk-fit')).toHaveCount(0);
     await expect(page.locator('main.passkey-fit-main')).toHaveCount(0);
-    // The style sheet of wallet-trade-kit is there for the send form; nothing of the app's form carries a class of it.
+    // Nothing of the app's form carries a class of wallet-trade-kit.
     await expect(buy.locator('[class*="wtk-"]')).toHaveCount(0);
     expect(unexpected).toEqual([]);
+  });
+
+  // The kit is also the kit of the wallet's own sale and of the send pages of the glass design, so the three switches are
+  // off. walletGlassDesign has no runtime switch-off: the scripts arrive as built but for its value.
+  test.describe('and walletSellFlow and walletGlassDesign off', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('the page loads nothing of wallet-trade-kit', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.assign(window, { __dfxWalletBuyFlowOff: true, __dfxWalletSellFlowOff: true });
+      });
+      let switched = 0;
+      await page.route(/\/static\/js\/.*\.js$/, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+          /(\\?"?walletGlassDesign\\?"?:\s*)(?:true|!0)/g,
+          (_match, name) => {
+            switched += 1;
+            return `${name}false`;
+          },
+        );
+        await route.fulfill({ response, body });
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      const unexpected = await openWalletBuy(page, 'ok', { form: false, kycLevel: 30 });
+      const buy = page.getByRole('region', { name: 'Buy' });
+      await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 30_000 });
+      expect(switched, 'walletGlassDesign was found in the scripts').toBeGreaterThan(0);
+      await expect(page.locator('.dfx-wallet-glass')).toHaveCount(0);
+      // The style sheet of wallet-trade-kit is not in the document: `--wtk-gap` is a property only it declares.
+      const kitStyles = await page.evaluate(() =>
+        Array.from(document.styleSheets).some((sheet) => {
+          try {
+            return Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('--wtk-gap'));
+          } catch {
+            return false;
+          }
+        }),
+      );
+      expect(kitStyles, 'the style sheet of wallet-trade-kit is loaded with walletBuyFlow off').toBe(false);
+      expect(unexpected).toEqual([]);
+    });
   });
 });
 

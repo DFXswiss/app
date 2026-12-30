@@ -131,7 +131,9 @@ export async function fillAmount(step: Locator, sats: number): Promise<string> {
  */
 export async function fillSats(step: Locator, sats: number): Promise<string> {
   if (glassOn()) return fillAmount(step, sats);
-  await (await amountInSats(step)).fill(String(sats));
+  const field = step.getByLabel('Amount (sats)', { exact: true });
+  // Once in sats the chip leads on to the next unit, so it is tapped only while the field is in BTC.
+  await ((await field.isVisible()) ? field : await amountInSats(step)).fill(String(sats));
   return `${sats} sats`;
 }
 

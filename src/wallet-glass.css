@@ -303,6 +303,7 @@
 
   .dfx-wallet-glass [data-testid='passkey-asset-row'][data-state='loading'] .animate-pulse,
   .dfx-wallet-glass [data-testid='wallet-referral-loading'] .animate-pulse.bg-dfxGray-400,
+  .dfx-wallet-glass [data-testid='passkey-spark-unknown'].bg-dfxGray-300,
   .dfx-wallet-glass #passkey-assets-heading + div [data-testid='passkey-assets-skeleton'] {
     background-color: #b6bcc6;
   }
@@ -2766,7 +2767,6 @@
     --notch: 4px;
     inline-size: 28px;
     block-size: 28px;
-    margin-block: calc(var(--wtk-gap) * -1 - 10px);
     border: 0;
     border-radius: 50%;
     background: var(--glass-ground);
@@ -2907,7 +2907,6 @@
 
   .dfx-wallet-glass .wtk-group-title {
     flex: none;
-    margin: 0 0 calc(4px - var(--wtk-gap));
     font-size: 14px;
     font-weight: 600;
     line-height: 1.3;

@@ -4,7 +4,7 @@ import {
   RECOVERY_CHALLENGE_SIZE,
   recoveryWordOptions,
 } from '@dfx.swiss/wallet';
-import { Fragment, useCallback, useContext, useEffect, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyPasswordUsername } from './passkey-password';
 import PasskeySheet, { SheetPageContext } from './passkey-sheet';

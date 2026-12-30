@@ -17,7 +17,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, type JSX } from 'react';
 import type { ExitDetails } from '../components/home/wallet/passkey-exit';
 import PasskeyExitSheet, { WATCH_ITEMS, WATCH_LABELS } from '../components/home/wallet/passkey-exit-sheet';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';

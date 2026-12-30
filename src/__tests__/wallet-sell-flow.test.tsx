@@ -310,9 +310,9 @@ describe('the IBAN of the payout row', () => {
 });
 
 describe('WalletSellFlow', () => {
-  it('waits for the assets and the lists, says when the chain sells nothing and when a list failed', () => {
+  it('waits for the assets with the form in its place in the glass design', () => {
     glass = true;
-    const { rerender, onBusy } = show(quote({ assetsLoaded: false }));
+    show(quote({ assetsLoaded: false }));
     // The form stands in its place already, every value a placeholder and the main button busy.
     const frame = screen.getByTestId('wallet-sell-loading');
     expect(within(frame).getByRole('status')).toHaveTextContent('Loading offer');
@@ -324,6 +324,12 @@ describe('WalletSellFlow', () => {
     const busy = within(frame).getByRole('button', { name: 'Continue to review' });
     expect(busy).toBeDisabled();
     expect(busy).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it.each([true, false])('waits for the lists, says when nothing sells and when a list failed (glass %p)', (on) => {
+    glass = on;
+    const { rerender, onBusy } = show(quote({ assetsLoaded: false }));
+    expect(screen.getByTestId('wallet-sell-loading')).toBeInTheDocument();
     expect(mockPayment).toHaveBeenLastCalledWith(expect.objectContaining({ wallet: true, onBusy }));
 
     mockQuote.mockReturnValue(quote({ asset: undefined }));
@@ -381,10 +387,17 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-loading')).toHaveClass('wtk-loading');
     expect(screen.queryByText('You sell')).not.toBeInTheDocument();
     unmount();
-    show(quote({ balance: undefined, balanceLoading: true, state: { kind: 'loading' } }));
+    const { rerender } = show(quote({ balance: undefined, balanceLoading: true, state: { kind: 'loading' } }));
     expect(screen.queryByTestId('wallet-sell-balance-loading')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-sell-received')).toHaveTextContent('0');
     expect(document.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
+    // The button stays off until the offer is final.
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+    mockQuote.mockReturnValue(quote({ state: { kind: 'quote', sell: sale(), final: false } }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(primary()).toBeDisabled();
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
   });
 
   it('keeps the line of the balance free until the wallet answered', () => {
@@ -630,6 +643,15 @@ describe('WalletSellFlow', () => {
 
     act(() => lastBack()?.());
     expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
+  // The kit hides `wtk-optional` on its compact steps. When the rate is set is no such part in the glass design.
+  it.each([true, false])('says when the rate is set on every density step only with glass (%s)', (on) => {
+    glass = on;
+    show(quote());
+    fireEvent.click(primary());
+    const line = screen.getByText('The effective rate is set when DFX has received the Bitcoin.');
+    expect(line.classList.contains('wtk-optional')).toBe(!on);
   });
 
   it('names the password for an e-mail account and the screening note where the DFX API asks for it', () => {

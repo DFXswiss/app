@@ -839,6 +839,7 @@ function SellReview({
   onSell: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
   const asset = order.asset.description || order.asset.name;
   const fees = walletFeeRows(order.feesTarget, order.currency, TransactionType.SELL);
@@ -914,7 +915,7 @@ function SellReview({
             {/* The fee of the wallet's own payment to DFX is not among them: the wallet pays it on top. */}
             {row('network', s('Network fee of your wallet'), s('Set when sending'), s('paid by your wallet'))}
           </dl>
-          <p className="wtk-micro wtk-optional wsf-left">
+          <p className={`wtk-micro ${glass ? '' : 'wtk-optional '}wsf-left`}>
             {s('The effective rate is set when DFX has received the {{asset}}.', { asset })}
           </p>
         </>

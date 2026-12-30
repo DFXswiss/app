@@ -313,6 +313,8 @@ async function openSale(page: Page, wallet: Wallet): Promise<string | undefined>
   const deposit = await seedRegtestDeposit();
   // Ends with the reload of the sell page, up to the action that pays the sale (reloadSell).
   await makeTradeReady(page, wallet.address);
+  // The reload asks wallet-api about addresses again; until they are read, it refuses a payment (AccountSyncPending).
+  await waitForAccountSynced(wallet.accountId, 90_000, ENV);
   return deposit;
 }
 
@@ -681,6 +683,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
       // Confirmed: the wallet pays the deposit address.
       await reloadSell(page);
+      await waitForAccountSynced(wallet.accountId, 90_000, ENV);
       await completeSale(page).click();
       await expectSold(page);
       await expectNoPasswordPrompt(page);

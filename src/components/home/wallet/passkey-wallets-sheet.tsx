@@ -451,7 +451,7 @@ export default function PasskeyWalletsSheet({
   // Only the newest recognition goes on: leaving the add screen while wallet-api checks an extended key drops its answer.
   const checkAttempt = useRef(0);
   // The wait before the check of an extended public key asks wallet-api again; a step change and the close end it.
-  const pollTimer = useRef<ReturnType<typeof setTimeout>>();
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The wallet management every call of the sheet goes to: the session's, until the password of a password session
   // replaces it with one that holds the password key (unlockAndAdd). The old one is wiped then, so a list, an add or a
   // removal that ran on it would read no names; this ref keeps them on the newest one, also before the open session

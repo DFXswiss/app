@@ -382,16 +382,25 @@ if (profile === 'lightning' || profile === 'spark') {
           }
           await page.getByRole('button', { name: on, exact: true }).click();
           const receive = page.getByTestId('passkey-spark-receive');
-          if (!bitcoin) await expect(receive).toBeVisible({ timeout: 60_000 });
-          for (const method of ['Lightning invoice', 'Spark address']) {
-            await expect(receive.getByRole('button', { name: method, exact: true })).toHaveCount(0);
+          if (!bitcoin) {
+            await expect(receive).toBeVisible({ timeout: 60_000 });
+            for (const method of ['Lightning invoice', 'Spark address']) {
+              await expect(receive.getByRole('button', { name: method, exact: true })).toHaveCount(0);
+            }
           }
           if (bitcoin) {
             // The glass design has no invoice form: Lightning is the wallet's Lightning address, Spark its Spark address.
             await expect(page.getByRole('button', { name: on, exact: true })).toHaveAttribute('aria-pressed', 'true');
             if (profile === 'spark')
               await expect(address).toHaveAttribute('aria-label', /^spark1/, { timeout: 120_000 });
-            else await expect(receive).toHaveCount(0);
+            else {
+              // The address with its code, or the notice of why there is none: never an empty page.
+              const shown = page
+                .getByTestId('passkey-receive-card')
+                .or(page.getByTestId('passkey-deposit-unavailable'));
+              await expect(shown).toBeVisible({ timeout: 60_000 });
+              await expect(receive).toHaveCount(0);
+            }
             await expect(page.getByTestId('passkey-spark-invoice-form')).toHaveCount(0);
           } else if (profile === 'lightning') {
             // The invoice form at once, no Spark address; the invoice is made on Lightning.

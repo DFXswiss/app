@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   CHART_HEIGHT,

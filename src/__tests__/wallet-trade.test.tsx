@@ -444,12 +444,20 @@ describe('WalletTrade', () => {
     expect(screen.queryByTestId('wallet-trade-code-pending')).not.toBeInTheDocument();
     plain.unmount();
     // Glass design: no spinner in the form's place, only the status for a screen reader.
-    render(<GlassDesignContext.Provider value={{ current: new Set<string>() }}>{trade}</GlassDesignContext.Provider>);
+    const glass = render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>{trade}</GlassDesignContext.Provider>,
+    );
     expect(screen.getByRole('status')).toHaveTextContent('Loading offer');
     expect(screen.getByRole('status')).toHaveClass('sr-only');
     expect(screen.queryByTestId('trade-loading')).not.toBeInTheDocument();
     expect(await screen.findByTestId('wallet-buy-flow')).toBeInTheDocument();
     expect(screen.queryByTestId('wallet-trade-code-pending')).not.toBeInTheDocument();
+    expect(mockFlowProps).toHaveBeenLastCalledWith({ blockchain: 'Bitcoin', onDone, onBusy, onHolding });
+    // The same flow without the glass design.
+    glass.unmount();
+    mockFlowProps.mockClear();
+    render(trade);
+    expect(await screen.findByTestId('wallet-buy-flow')).toBeInTheDocument();
     expect(mockFlowProps).toHaveBeenLastCalledWith({ blockchain: 'Bitcoin', onDone, onBusy, onHolding });
     expect(mockBuyProps).not.toHaveBeenCalled();
   });

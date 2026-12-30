@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from 'react';
+import { useContext, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { QrBasic } from '../../payment/qr-code';
 import { EVM_EXIT_PATH, type ExitDetails } from './passkey-exit';

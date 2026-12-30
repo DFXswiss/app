@@ -1197,6 +1197,15 @@
     place-items: center;
   }
 
+  /* Glass design: the two margins of wallet-glass.css that need --wtk-gap, a property only this file names. */
+  .dfx-wallet-glass .wtk-arrow {
+    margin-block: calc(var(--wtk-gap) * -1 - 10px);
+  }
+
+  .dfx-wallet-glass .wtk-group-title {
+    margin: 0 0 calc(4px - var(--wtk-gap));
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .wtk-chevron {
       transition: none;

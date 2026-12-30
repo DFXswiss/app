@@ -698,7 +698,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     test.setTimeout(600_000);
     await followDestinationCheck();
     const page = a.page;
-    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
     const invoice = await invoiceOfR(1_200, 'steady screen');
     const sendsBefore = (await sparkSends(a.accountId)).length;
     const since = a.requests.length;

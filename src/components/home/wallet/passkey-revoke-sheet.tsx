@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeySheet, { SheetPageContext } from './passkey-sheet';
 

@@ -110,7 +110,7 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
     path: '/wallet/receive/address',
     shows: async (page) => {
       // The glass design calls the page Receive.
-      await expect(walletPage(page, 'Receive Bitcoin to my address').or(walletPage(page, 'Receive'))).toBeVisible({
+      await expect(walletPage(page, glassOn() ? 'Receive' : 'Receive Bitcoin to my address')).toBeVisible({
         timeout: 30_000,
       });
     },

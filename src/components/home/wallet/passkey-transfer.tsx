@@ -75,7 +75,7 @@ import {
   SendFacts,
   SendReviewCards,
   SendReviewScreen,
-} from './passkey-send-glass';
+} from './passkey-send-views';
 import { useSendPageStep } from './passkey-wallet-page';
 import {
   formatFiatValue,
@@ -2424,7 +2424,7 @@ export function PasskeySendPanel({
       stage === 'lightning'
         ? () => (lightningBackRef.current ?? leaveLightningRef.current)()
         : formFirst && stage === 'camera'
-          ? () => setStage('amount')
+          ? leaveScan
           : (stage === 'amount' || stage === 'preparing') && !formFirst
             ? () => goToScanRef.current()
             : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
@@ -2810,6 +2810,14 @@ export function PasskeySendPanel({
       setDestinationError(DESTINATION_UNSUPPORTED);
       setCaptureKey((key) => key + 1);
     }
+  }
+
+  // From the camera to the form without a scanned code: a check that is still on its way no longer changes the page.
+  function leaveScan(): void {
+    destinationGenRef.current += 1;
+    setChecking(false);
+    setDestinationError(undefined);
+    setStage('amount');
   }
 
   // From the hint of the camera page: the Lightning view without a destination. A check that is still on its way
@@ -3709,7 +3717,7 @@ export function PasskeySendPanel({
       scrollRef={scrollRef}
       busy={sellBusy || checking}
       onSelect={selectDestination}
-      onManual={glass ? () => setStage('amount') : undefined}
+      onManual={glass ? leaveScan : undefined}
       // wallet-api's destination check decides what a text is; without it the field takes Bitcoin recipients only.
       check={checkDestination ? undefined : recipientReason}
       texts={lightning ? SEND_RECIPIENT_TEXTS_ANY : undefined}

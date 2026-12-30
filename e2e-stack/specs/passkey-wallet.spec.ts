@@ -126,6 +126,7 @@ import {
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
+  sendPage,
   reopenSell,
   sendContinue,
   settingsStep,
@@ -1138,6 +1139,27 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(await openReceiveAddress(page)).toBe(address);
   });
 
+  // chooseDeskAction clicks again where the page did not open, so a lost first click would not show there.
+  it('one click on Send and one on Receive open their page once the desk has settled', async ({ page }) => {
+    test.setTimeout(240_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'Single click wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payTo(address, 50_000);
+    const received = page.getByRole('region', { name: 'History' }).getByRole('button', { name: /Received Bitcoin/ });
+    await reloadUntilShown(page, received);
+    const actions = page.getByRole('navigation', { name: 'Actions' });
+    await actions.getByRole('button', { name: /^Send( or sell)?$/ }).click();
+    const send = walletPage(page, 'Send').or(sendPage(page)).first();
+    await expect(send).toBeVisible();
+    await send.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(received).toBeVisible();
+    await actions.getByRole('button', { name: /^Receive( or buy)?$/ }).click();
+    await expect(walletPage(page, 'Receive')).toBeVisible();
+  });
+
   // The wallet is a product of its own (owner decision of 2026-12-10): neither the unlock form nor the open wallet
   // offers a link or a menu into the main app, and the logo of the wallet card stays in the wallet. The one way out of
   // the unlock form is its "Back to DFX" at the top left (no page the customer cannot get out of: a decision of
@@ -1631,7 +1653,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     const pending = history.getByRole('button').filter({ hasText: 'Sent, waiting for confirmation' });
     await reloadUntilShown(page, pending);
     await expect(pending).toHaveCount(1);
-    await expect(pending).toContainText('0.00015');
+    // The amount alone, or with the network fee once the sync service has seen the payment in the mempool.
+    const { fees } = await bitcoinRpc<{ fees: { base: number } }>('getmempoolentry', [sent.txid]);
+    const withFee = String((15_000 + Math.round(fees.base * 100_000_000)) / 100_000_000);
+    await expect(pending).toContainText(new RegExp(`-(0\\.00015|${withFee.replace('.', '\\.')}) BTC`));
     // Once the sync service has seen the broadcast payment in the mempool, it is also in the chain history, unconfirmed:
     // the row stays one row, and the transaction page, which reads the history first, opens that entry.
     await expect(async () => {

@@ -133,9 +133,9 @@ export async function deskAfterReload(page: Page): Promise<void> {
   await expect(settings.or(receive).first()).toBeVisible({ timeout: 30_000 });
   if (await receive.isVisible()) {
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
-    if (!glassOn()) {
-      await expect(receive.getByRole('button', { name: 'Bank purchase' })).toBeVisible({ timeout: 30_000 });
-    }
+    await expect(receive.getByRole('button', { name: glassOn() ? 'Copy' : 'Bank purchase', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
     await backToDesk(page, 'Receive');
   }
   await expectDesk(page);

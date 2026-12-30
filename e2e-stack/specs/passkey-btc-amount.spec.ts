@@ -121,7 +121,9 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
       // In the other unit: wallet-api prepared exactly 12 345 sats, and the review shows sats where they were typed.
       await sendContinue(step).click();
       let review = await preparedReview(page, accountId);
-      if (!glassOn()) {
+      if (glassOn()) {
+        await expect(review.getByTestId('passkey-review-amount')).toHaveText('0.00012345 BTC');
+      } else {
         await expect(review.getByText('12345 sats', { exact: true })).toBeVisible();
         await expect(review.getByText('0.00012345 BTC', { exact: true })).toHaveCount(0);
       }

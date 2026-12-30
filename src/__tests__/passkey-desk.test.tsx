@@ -319,6 +319,7 @@ import PasskeyDesk, {
   type WalletSupportActions,
   type WalletTradeFrameSlot,
 } from '../components/home/wallet/passkey-desk';
+import { sendGlassCode } from '../components/home/wallet/passkey-send-views';
 import { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { GlassChoiceContext } from '../components/home/wallet/passkey-glass/choice';
@@ -3506,6 +3507,15 @@ describe('PasskeyDesk', () => {
       // Another page of the wallet requests nothing.
       await browse('/wallet/receive');
       expect(supportCode).toHaveBeenCalledTimes(1);
+    });
+
+    // The send pages of the glass design bring wallet-trade-kit with them: without the design nothing asks for it.
+    it.each([true, false])('requests the code of the glass send pages with the desk only (glass %s)', async (glass) => {
+      const load = jest.spyOn(sendGlassCode, 'load');
+      open();
+      await renderDesk({}, '/wallet', glass);
+      expect(load).toHaveBeenCalledTimes(glass ? 1 : 0);
+      load.mockRestore();
     });
 
     // As a trade page: once the support page showed over the wallet's own DFX session, a session that stops being the

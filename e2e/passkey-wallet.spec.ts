@@ -1065,7 +1065,7 @@ test.describe('Passkey wallet', () => {
 
   test('reloads the wallet-api data', async ({ page }) => {
     await registerUnlockedDesk(page);
-    await openSettings(page);
+    await openSettingsAtRest(page);
     await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.', { exact: true })).toBeVisible();
@@ -1076,7 +1076,7 @@ test.describe('Passkey wallet', () => {
 
   test('shows the passkeys of this wallet-api account', async ({ page }) => {
     await registerUnlockedDesk(page);
-    await openSettings(page);
+    await openSettingsAtRest(page);
     await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByText('Passkeys on this account: 1.', { exact: true })).toBeVisible();
@@ -1086,7 +1086,7 @@ test.describe('Passkey wallet', () => {
 
   test('records a diagnostic', async ({ page }) => {
     await registerUnlockedDesk(page);
-    await openSettings(page);
+    await openSettingsAtRest(page);
     await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Record a diagnostic' }).click();
     await expect(page.getByText('Diagnostic recorded.', { exact: true })).toBeVisible();
@@ -1527,7 +1527,7 @@ test.describe('Passkey wallet design', () => {
   test('shows the Export group of the settings with the recovery words and the way out of DFX', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsAtRest(page);
     const dialog = page.getByRole('dialog', { name: 'Settings' });
     // Owner order of 2026-12-15: the recovery phrase and the way out of DFX sit under Export, which starts closed and
     // opens in place above Help and the closed danger zone. There is no group Advanced to open: the glass design has a heading of that name, and only

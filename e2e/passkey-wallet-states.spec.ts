@@ -1005,6 +1005,29 @@ test.describe('Passkey receive and send states', () => {
     });
   }
 
+  // The code of the send pages is a file of its own (passkey-send-views.tsx), which the desk asks for beside its data.
+  test('says that the code of the send pages did not load, and loads it with Try again', async ({ page }) => {
+    let blocked = true;
+    await page.route(/passkey-send-glass[^/]*\.js$/, (route) => (blocked ? route.abort() : route.fallback()));
+    await openLoadedWallet(page);
+    const row = page.locator('.passkey-action-choice').getByRole('button', { name: /^Send Enter/ });
+    await page
+      .getByRole('navigation', { name: 'Actions' })
+      .getByRole('button', { name: /^Send( or sell)?$/ })
+      .click();
+    await row.click();
+    const failed = page.getByTestId('passkey-send-code-failed');
+    await expect(failed.getByRole('alert')).toContainText('DFX could not be reached');
+    await expect(page.getByTestId('passkey-send-form')).toHaveCount(0);
+    await shot(page, 'passkey-send-code-failed.png');
+    await failed.getByRole('button', { name: 'Try again' }).click();
+    await expect(failed).toBeVisible();
+    blocked = false;
+    await failed.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('passkey-send-form')).toBeVisible();
+    await expect(failed).toHaveCount(0);
+  });
+
   // The device's re-check right before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the
   // prepared payment expired after the review, so the device signs nothing and releases it, and the page says so without
   // Try again. The prepare-changed and sign-check-refused texts of the send have no state of their own: no visitor
@@ -5177,6 +5200,11 @@ test.describe('Passkey Lightning payment states', () => {
     ]);
     await expect(payment.getByText('21000 sats', { exact: true })).toBeVisible();
     await expect(payment.getByTestId('passkey-spark-unknown')).toHaveCount(4);
+    // The bar of the total stands out from the ground of the glass design.
+    await expect(payment.getByTestId('passkey-spark-payment-total').getByTestId('passkey-spark-unknown')).toHaveCSS(
+      'background-color',
+      'rgb(182, 188, 198)',
+    );
     await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-lightning-preparing.png');
   });

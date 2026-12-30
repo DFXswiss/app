@@ -100,6 +100,7 @@ import {
   type WalletCurrency,
 } from './passkey-price';
 import { sendReview } from './passkey-send-review';
+import { preloadSendGlass } from './passkey-send-views';
 import { rememberWalletConfig } from './passkey-transaction-gate';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
@@ -1421,6 +1422,11 @@ export default function PasskeyDesk({
     if (isSupportPage(page)) supportCode?.();
     if (page === 'kyc') kycCode?.();
   }, [page]);
+
+  // Glass design: the code of the send pages comes beside the desk's requests, so Send opens without waiting for it.
+  useEffect(() => {
+    if (glass) void preloadSendGlass();
+  }, []);
 
   // A trade page without the wallet's own DFX session signs in on arrival, again when another passkey takes over that
   // page, and again when the DFX session stops being the wallet's own. A tile click is not repeated for the new

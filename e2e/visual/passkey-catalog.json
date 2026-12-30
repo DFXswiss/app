@@ -1335,6 +1335,12 @@
       "description": "Selection of Send after the DFX sign-in for Sell failed (1280 × 720)"
     },
     {
+      "id": "send-code-failed",
+      "source": "src/components/home/wallet/passkey-send-views.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-code-failed",
+      "description": "The code of the send pages did not load: DFX could not be reached, with Try again"
+    },
+    {
       "id": "send-prepare-expired",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-prepare-expired",
