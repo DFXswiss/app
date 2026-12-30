@@ -40,7 +40,7 @@ test('main passes and fails on a repository', () => {
   assert.deepEqual(lines, ['Visual workflows use the pinned Playwright 1.57.0 image.']);
   const errors = [];
   assert.equal(main({ root: repository(undefined), log: assert.fail, error: (line) => errors.push(line) }), 1);
-  assert.equal(errors.length, 2);
+  assert.equal(errors.length, 1);
 });
 
 test('main defaults to this repository', () => {

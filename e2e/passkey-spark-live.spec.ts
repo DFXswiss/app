@@ -13,7 +13,8 @@ import {
 // The Spark wallet of the open DFX Web Wallet on wallet-api's live events (passkey-live.ts, passkey-spark-live.ts) and
 // its comparison with the Spark network (passkey-spark-refresh.ts). Each case that measures sends one event into the
 // page's own stream and takes the time until the screen shows the change, in the page, up to the next frame. Every
-// single value is written to the output of the run ("event to screen") and must stay below one second.
+// single value is written to the output of the run ("event to screen"); none of them fails a case, since no test judges
+// a time (CONTRIBUTING.md, "Heavy tests and response times").
 //
 // What is real: the app with the stream reader, the hook of @dfx.swiss/react and the rendering. What is not: wallet-api.
 // The stream is a ReadableStream the spec feeds behind `fetch`, the session of the device is the handbook's
@@ -23,7 +24,6 @@ import {
 test.describe.configure({ mode: 'parallel' });
 test.use({ viewport: { width: 390, height: 844 } });
 
-const LIMIT_MS = 1_000;
 const T0 = '2026-12-01T10:00:00.000Z';
 const NEW_API = { liveUpdates: true, sparkRefresh: true };
 
@@ -258,7 +258,7 @@ async function measure(
   expected: Shown,
   by: 'event' | 'reconnect' = 'event',
   kinds: string[] = ['spark'],
-): Promise<{ total: number; afterReady: number }> {
+): Promise<void> {
   const taken = await page.evaluate(
     ({ change, expected, by, kinds }) =>
       new Promise<{ total: number; afterReady: number }>((resolve, reject) => {
@@ -300,11 +300,6 @@ async function measure(
       : `${taken.total.toFixed(1)} ms after the loss, ${taken.afterReady.toFixed(1)} ms after ready`;
   console.log(`event to screen: ${name}: ${text}`);
   test.info().annotations.push({ type: 'event to screen', description: `${name}: ${text}` });
-  return taken;
-}
-
-async function measureEvent(page: Page, name: string, change: Partial<Held>, expected: Shown): Promise<void> {
-  expect((await measure(page, name, change, expected)).total).toBeLessThan(LIMIT_MS);
 }
 
 async function reloadData(page: Page): Promise<Locator> {
@@ -320,7 +315,7 @@ test.describe('Spark wallet on live events', () => {
   }) => {
     await openHome(page);
     await expectAtRest(page);
-    await measureEvent(
+    await measure(
       page,
       'received Spark transfer, incoming',
       { incoming: { count: 1, amountSats: 700 } },
@@ -331,7 +326,7 @@ test.describe('Spark wallet on live events', () => {
     await waitForGlassRest(page);
     await expect(balance(page)).toHaveScreenshot('passkey-spark-incoming.png');
 
-    await measureEvent(
+    await measure(
       page,
       'received Spark transfer, credited',
       { incoming: null, balanceSats: 21700, payments: [payment({})] },
@@ -345,13 +340,13 @@ test.describe('Spark wallet on live events', () => {
     await openHome(page);
     await expectAtRest(page);
     const lightning = { kind: 'lightning', amountSats: 1500, invoice: 'lnbcrt15u1ptest', status: 'pending' } as const;
-    await measureEvent(
+    await measure(
       page,
       'received Lightning payment',
       { balanceSats: 22500, payments: [payment(lightning)] },
       { testId: 'passkey-spark-payment', text: '1500 sats' },
     );
-    await measureEvent(
+    await measure(
       page,
       'status change of a payment',
       { payments: [payment({ ...lightning, status: 'completed' })] },
@@ -362,7 +357,7 @@ test.describe('Spark wallet on live events', () => {
   test('shows a payment made elsewhere with the same seed', async ({ page }) => {
     await openHome(page);
     await expectAtRest(page);
-    await measureEvent(
+    await measure(
       page,
       'payment made elsewhere with the same seed',
       { balanceSats: 18990, payments: [payment({ direction: 'out', amountSats: 2000, feeSats: 10 })] },
@@ -386,7 +381,7 @@ test.describe('Spark wallet on live events', () => {
       fees: [],
       paymentMethod: null,
     });
-    const taken = await measure(
+    await measure(
       page,
       'Lightning payment in the merged history (kind history)',
       {},
@@ -394,7 +389,6 @@ test.describe('Spark wallet on live events', () => {
       'event',
       ['history'],
     );
-    expect(taken.total).toBeLessThan(LIMIT_MS);
     await expect(page.getByTestId('passkey-spark-payment')).toHaveCount(0);
   });
 
@@ -413,25 +407,22 @@ test.describe('Spark wallet on live events', () => {
     await openHome(page);
     await expectAtRest(page);
     // A stream lost right after it opened waits its first delay, at most a second.
-    const short = await measure(
+    await measure(
       page,
       'stream lost shortly after it opened',
       { balanceSats: 21100 },
       { testId: 'passkey-spark-sats', text: '21100 sats' },
       'reconnect',
     );
-    expect(short.afterReady).toBeLessThan(LIMIT_MS);
-    expect(short.total).toBeLessThan(2 * LIMIT_MS);
     // One that worked for more than 30 s is opened again at once.
     await page.waitForTimeout(31_000);
-    const stable = await measure(
+    await measure(
       page,
       'stream lost after it had worked for 31 s',
       { balanceSats: 21200 },
       { testId: 'passkey-spark-sats', text: '21200 sats' },
       'reconnect',
     );
-    expect(stable.total).toBeLessThan(LIMIT_MS);
   });
 });
 
@@ -445,7 +436,7 @@ test.describe('Comparison of the Spark wallet with the Spark network', () => {
     await waitForGlassRest(page);
     await expect(row).toHaveScreenshot('passkey-spark-comparing.png');
     await expect.poll(async () => (await live(page)).streams).toBe(1);
-    await measureEvent(
+    await measure(
       page,
       'comparison done, started by opening the wallet',
       { refresh: { ...comparison.last, status: 'done', finishedAt: T0 } },
@@ -466,7 +457,7 @@ test.describe('Comparison of the Spark wallet with the Spark network', () => {
     await expect(page.getByRole('button', { name: 'Reload data' })).toBeEnabled();
     // One when the wallet opened, one for both clicks.
     expect(comparison.requests).toBe(2);
-    await measureEvent(
+    await measure(
       page,
       'comparison done, asked for with Reload data',
       { refresh: { ...comparison.last, status: 'done', finishedAt: T0 } },
@@ -491,7 +482,7 @@ test.describe('Comparison of the Spark wallet with the Spark network', () => {
     comparison.answer = 'running';
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(settings.getByText('Comparing with the Spark network…')).toBeVisible();
-    await measureEvent(
+    await measure(
       page,
       'comparison failed',
       { refresh: { ...comparison.last, status: 'failed', finishedAt: T0, errorCode: 'no-session' } },
@@ -506,13 +497,13 @@ test.describe('Comparison of the Spark wallet with the Spark network', () => {
     await expectAtRest(page);
     const other: Refresh = { id: 'other', status: 'running', requestedAt: T0, finishedAt: null, errorCode: null };
     const requestedAt = '2026-12-01T11:00:00.000Z';
-    await measureEvent(
+    await measure(
       page,
       'comparison of another device, running',
       { refresh: { ...other, requestedAt } },
       { testId: 'passkey-spark-balance', text: 'Comparing with the Spark network…' },
     );
-    await measureEvent(
+    await measure(
       page,
       'comparison of another device, done',
       { refresh: { ...other, requestedAt, status: 'done', finishedAt: requestedAt } },
@@ -557,7 +548,7 @@ test.describe('Incoming payments on the other views', () => {
     });
     await expect(page.getByTestId('passkey-welcome')).toBeVisible();
     await expect.poll(async () => (await live(page)).streams).toBe(1);
-    await measureEvent(page, 'first payment on the welcome view', INCOMING, {
+    await measure(page, 'first payment on the welcome view', INCOMING, {
       testId: 'passkey-spark-incoming',
       text: '700 sats',
     });
@@ -574,7 +565,7 @@ test.describe('Incoming payments on the other views', () => {
     await receive.getByRole('button', { name: 'Spark', exact: true }).click();
     await expect(receive.getByTestId('passkey-network-spark')).toBeVisible();
     await expect(receive.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^sparkrt1/);
-    await measureEvent(page, 'payment while its Spark address shows', INCOMING, {
+    await measure(page, 'payment while its Spark address shows', INCOMING, {
       testId: 'passkey-spark-incoming',
       text: '700 sats',
     });

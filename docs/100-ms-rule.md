@@ -63,7 +63,10 @@ it started (the confirm routes of sell and swap), a live channel that stays open
 downloads). Only the owner decides an exemption for such a call. Until then each one is open and listed in
 [docs/100-ms-inventory.md](100-ms-inventory.md), section "Open calls", with a proposal: the opening and the answer
 within 100 ms and the wait itself not counted for a held request or a channel, accept and return for a call that
-waits for work it started, and a bound in bytes for a file.
+waits for work it started, and a bound in bytes for a file. The
+[hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+requires the open event stream of wallet-api; its response time is bound as the response-time rule of this repository
+defines it.
 
 ### 4. A violation is a product defect
 
@@ -86,8 +89,8 @@ it reads, as production has them) and records the figures, except as the next pa
 empty or small database is no proof. A value over the bound goes into the known violations of
 [docs/100-ms-inventory.md](100-ms-inventory.md) with its cause.
 
-A figure only a held heavy run can deliver (provisional). As long as the owner holds the heavy runs (the heavy suites
-of the section "Tests on demand" of [CONTRIBUTING.md](../CONTRIBUTING.md), among them the Full-stack E2E, and the heavy
+A figure only a held heavy run can deliver (provisional). As long as the owner holds the heavy runs (the heavy test runs
+of the section "Tests on demand" of [CONTRIBUTING.md](../CONTRIBUTING.md), among them the full-stack runs, and the heavy
 runs of DFXswiss/backend), a figure this decision asks for that only such a run can deliver may be missing. The pull
 request then enters the page or call in [docs/100-ms-inventory.md](100-ms-inventory.md), section "Not measured while
 the heavy runs are held", as not measured, with the reason and the run that will deliver the figure. The missing figure

@@ -423,6 +423,11 @@ lädt **Reload data** in den Einstellungen neu. Ist Lightning an, vergleicht jed
 zusätzlich mit dem Spark-Netzwerk (Abschnitt «Live-Ereignisse und Abgleich mit dem Spark-Netzwerk»); die Anzeige
 **Reloading…** und der Pfeil laufen, bis auch dieser Abgleich zu Ende ist.
 
+Bekannter Mangel: Ausser für die Spark-Wallet lesen alle diese Wege nur den Stand, den wallet-api zuletzt gespeichert
+hat. Die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+verlangt, dass ein Neuladen sofort einen echten Abgleich mit der Quelle auslöst.
+
 ![Startseite der installierten App, während nach unten gezogen wird](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-armed-chromium-linux.png)
 
 ![Startseite, während das Neuladen läuft](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-reloading-chromium-linux.png)
@@ -508,6 +513,10 @@ gesendet oder wartet auf Bestätigung (**Cancelling…**), die Zahlung ist storn
 **Confirmed**), oder das Netzwerk hat die Stornierung abgelehnt (**Sent, waiting for confirmation**); dann bietet die
 Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Seite den Stand von wallet-api alle
 30 Sekunden neu.
+
+Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+Ohne den Ereignisstrom von wallet-api hängt die Seite daran, und was es findet, wird nicht als Mangel protokolliert.
 
 ![Stornierung wartet auf Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-pending-chromium-linux.png)
 
@@ -839,6 +848,10 @@ die genannte Adresse mit der eigenen übereinstimmt. Hat wallet-api noch keinen 
 Adresse, sondern **The receive address is not known yet. Please try again in a few seconds.** Solange wallet-api die
 Wallet noch synchronisiert, fragt die App bis zu zwölfmal im Abstand von fünf Sekunden nach.
 
+Bekannter Mangel: Dieses Nachfragen nach Zeitplan verletzt die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+Das Ende der Synchronisierung muss als Ereignis in unter einer Sekunde ankommen.
+
 ![Empfangsseite, bevor wallet-api einen Empfangsindex genannt hat](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-pending-chromium-linux.png)
 
 **Buy** öffnet mit `walletTradePages` die Seite /wallet/buy; **Back** führt von dort zur Auswahl zurück. Ohne diesen
@@ -943,6 +956,10 @@ Wartezeit und ohne die übrigen Daten der Wallet. Reisst der Stream ab, verbinde
 länger als 30 Sekunden lief, sofort) und liest beim ersten Ereignis des neuen Streams alles nach. Solange der Stream
 steht, liest kein Takt mit. Nur ohne Stream oder mit einer älteren wallet-api, die keine Spark-Ereignisse kennt, liest
 die Wallet alle 15 Sekunden und eine offene Rechnung alle 5 Sekunden.
+
+Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+Ohne den Stream hängt die Wallet daran, und was es findet, wird nicht als Mangel protokolliert.
 
 Eine eingetroffene Überweisung gehört erst zum Guthaben, wenn das Gerät ihre Gutschrift signiert hat. Bis dahin steht
 **Incoming: … sats, not part of the balance yet.** mit dem Betrag, den wallet-api nennt (`wallet.incoming`): unter der
@@ -1717,6 +1734,9 @@ ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waysto
   Schreibbudget von wallet-api für Zahlungen nicht aufbrauchen; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
   registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto alle paar
   Sekunden.
+  Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
+  [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
+  Eingänge und neue Zustände müssen als Ereignis in unter einer Sekunde ankommen.
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
 - **Guthaben und Verlauf:** Das Guthaben der Zeile ist die Summe der Coins (bestätigt, darunter der noch nicht
   bestätigte Teil). Der gemeinsame Verlauf zeigt die Startgutschrift mit ihrem Zustand, die empfangenen Beträge

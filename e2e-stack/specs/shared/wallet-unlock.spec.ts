@@ -31,6 +31,7 @@
 
 import type { Request, Response } from '@playwright/test';
 import { expect, featureSwitch, test, walletApiFeature } from '../fixtures/environment';
+import { deskAction, newWalletDesk, welcomeStart } from '../fixtures/run-wallet-desk';
 
 test.describe('DFX Web Wallet: the session', () => {
   test(
@@ -59,7 +60,7 @@ test.describe('DFX Web Wallet: the session', () => {
       try {
         await page.reload();
         await expect(page).toHaveURL(/\/wallet(\?|$)/);
-        await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
         await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
       } finally {
         page.off('request', watchSignIn);
@@ -88,7 +89,7 @@ test.describe('DFX Web Wallet: the session', () => {
         { type: 'topic-label', description: 'Wallet locks and opens again with its passkey' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request: api }) => {
       const { page } = runWallet;
       await page.getByRole('button', { name: 'Settings' }).click();
       const sheet = page.getByRole('dialog', { name: 'Settings' });
@@ -168,16 +169,15 @@ test.describe('DFX Web Wallet: the session', () => {
 
       // The same passkey opens the same wallet again: its desk, as before the sign-out.
       await page.getByRole('button', { name: 'Log in' }).click();
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
-      if (featureSwitch('walletGlassDesign')) {
-        // The glass design welcomes the empty wallet of the run in place of the actions.
-        const start = page.getByRole('region', { name: 'How would you like to start?' });
-        await expect(start.getByRole('button', { name: /^Transfer to your wallet / })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
+      if (featureSwitch('walletGlassDesign') && (await newWalletDesk(page, api)) === 'welcome') {
+        // The glass design welcomes the empty wallet of the run in place of the actions, where wallet-api knows that it is
+        // empty (fixtures/run-wallet-desk.ts).
+        await expect(welcomeStart(page, 'Transfer to your wallet')).toBeVisible();
         return;
       }
-      const actions = page.getByRole('navigation', { name: 'Actions' });
-      await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
-      await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+      await expect(deskAction(page, 'Receive')).toBeVisible();
+      await expect(deskAction(page, 'Send')).toBeVisible();
     },
   );
 });
