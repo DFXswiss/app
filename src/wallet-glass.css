@@ -4053,7 +4053,9 @@
   @media (prefers-contrast: more), (forced-colors: active) {
     .dfx-wallet-glass.dfx-wallet-opaque {
       --glass-track-outline: 1px solid currentColor;
-      --glass-dock-rim: currentColor;
+      /* The outline of the cut halves of the home bar. */
+      --dock-lift: drop-shadow(0.5px 0 0 currentColor) drop-shadow(-0.5px 0 0 currentColor)
+        drop-shadow(0 0.5px 0 currentColor) drop-shadow(0 -0.5px 0 currentColor);
       --glass-dark: #124370;
       --glass-dark-lens-ground: #124370;
       --glass-edge: 0 0 0 1px rgb(0 0 0 / 20%);
