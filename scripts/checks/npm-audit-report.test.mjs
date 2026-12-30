@@ -109,9 +109,17 @@ test('the review bot runs the report on both audits and puts its section into th
     /node scripts\/checks\/npm-audit-report\.mjs --audit audit-output\.json --runtime audit-runtime\.json --exceptions \.github\/npm-audit-exceptions\.json --markdown audit-report\.md --github-output "\$GITHUB_OUTPUT"/,
   );
   assert.match(step, /cat audit-report\.md >> "\$GITHUB_STEP_SUMMARY"/);
+  // The log has it as well, as text that is no workflow command, and says so when there is nothing to report.
+  assert.match(
+    step,
+    /\n +echo "::stop-commands::\$\{mark\}"\n +cat audit-report\.md\n +printf '\\n::%s::\\n' "\$mark"\n/,
+  );
+  assert.match(step, /echo "npm audit: no high or critical finding [^"]*" \| tee -a "\$GITHUB_STEP_SUMMARY"/);
+  assert.ok(start < workflow.indexOf('run: npm ci'), 'the audit runs before any install script');
   const comment = workflow.slice(workflow.indexOf('      - name: Post PR comment\n'));
-  assert.match(comment, /AUDIT_STATUS: \$\{\{ steps\.audit\.outputs\.status \}\}/);
-  assert.match(comment, /auditSection: read\('audit-report\.md'\)/);
+  assert.match(comment, /AUDIT_STATUS: \$\{\{ needs\.review\.outputs\.audit_status \}\}/);
+  assert.match(workflow, /audit_status: \$\{\{ steps\.audit\.outputs\.status \}\}/);
+  assert.match(comment, /auditSection: read\('review-output\/audit-report\.md'\)/);
 });
 
 test('the committed exceptions file fits the contract', () => {

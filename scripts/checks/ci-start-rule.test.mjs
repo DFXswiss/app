@@ -15,7 +15,7 @@
 //      request, a release pull request that a newer commit leaves conflicted (GitHub starts no pull_request run then,
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
 //      deploy workflows keep their serialization, and a running release gate is never cancelled.
-// Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t) to (w) and (z) below fail the light
+// Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t) to (x) and (z) below fail the light
 // checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
 // request or per ref otherwise), (e) no schedule (but of DAILY_ANALYSES) or workflow_run outside control and no label but `ci`, (f) the triggers
@@ -31,7 +31,8 @@
 // every workflow has exactly its allowlisted triggers, none starts on status, check_suite, check_run or merge_group,
 // and no retired workflow comes back, (u) every canceller is ignored by pr-guard.json and excluded by a38.json, (v)
 // lifecycle.light_workflows of pr-guard.json is exactly the light workflows the Hub dispatches after Review 1, (w) no
-// reason of an exclusion in a38.json is over the limit of the A38 policy, (z) the stable control workflows are pinned as whole files by the SHA-256 of their normalised text.
+// reason of an exclusion in a38.json is over the limit of the A38 policy, (x) the daily analyses have exactly their
+// pinned jobs, permissions and conditions and fail without a usable npm audit report, (z) the stable control workflows are pinned as whole files by the SHA-256 of their normalised text.
 // A new light, control, canceller or deploy job must be added to its allowlist here, with the reason in
 // CONTRIBUTING.md.
 import assert from 'node:assert/strict';
@@ -140,14 +141,41 @@ export const RETIRED_NAMES = Object.values(RETIRED_WORKFLOWS);
 
 // The two heavy suites that also start once a day by a schedule, so on develop, the default branch: they judge develop
 // against new advisories and new rules, which no change of the repository announces, and the release gate needs a
-// successful run of each within 72 hours. Their only automatic trigger is the schedule of ALLOWED_TRIGGERS.
+// successful daily run of each within 72 hours. Their only automatic trigger is the schedule of ALLOWED_TRIGGERS.
 export const DAILY_ANALYSES = ['codeql.yml', 'pr-review-bot.yml'];
 
+// Their jobs, each with exactly its rights and its condition (x): what a schedule starts holds no write permission but
+// the one with which CodeQL uploads its alerts, and only the job that no schedule starts may write to a pull request. A
+// job with a write permission runs no command, so no install script of a dependency ever has it.
+export const DAILY_ANALYSES_PERMISSIONS = { contents: 'read' };
+export const DAILY_ANALYSES_JOBS = {
+  'codeql.yml': {
+    analyze: { permissions: { actions: 'read', contents: 'read', packages: 'read', 'security-events': 'write' } },
+  },
+  'pr-review-bot.yml': {
+    review: { permissions: { contents: 'read' } },
+    comment: {
+      permissions: { contents: 'read', 'pull-requests': 'write' },
+      needs: 'review',
+      if: "${{ !cancelled() && github.event_name == 'workflow_dispatch' }}",
+    },
+  },
+};
+// The last step of the job review: a run without a usable npm audit report is red, so a green daily run is one that
+// analysed the dependencies.
+export const AUDIT_STEP = {
+  name: 'Fail without a usable npm audit report',
+  if: "steps.audit.outputs.status != 'ok'",
+  run: 'echo "::error::npm audit gave no usable report, so this run analysed no dependency."\nexit 1\n',
+};
+
 // Heavy suites, started by hand only (but DAILY_ANALYSES). Each has one concurrency group per branch (`heavy:<name>:<branch>`; full-stack
-// E2E per app target, the input app or else the input branch) and a canceller.
+// E2E per app target, the input app or else the input branch) and a canceller. The daily run of DAILY_ANALYSES has a
+// group of its own, so no run by hand on develop cancels it; no branch name holds a colon, so none shares it.
+const dailyOrBranch = "${{ github.event_name == 'schedule' && 'daily:develop' || github.ref_name }}";
 export const HEAVY = {
-  'codeql.yml': 'heavy:codeql:${{ github.ref_name }}',
-  'pr-review-bot.yml': 'heavy:pr-review-bot:${{ github.ref_name }}',
+  'codeql.yml': `heavy:codeql:${dailyOrBranch}`,
+  'pr-review-bot.yml': `heavy:pr-review-bot:${dailyOrBranch}`,
   'visual.yml': 'heavy:visual:${{ github.ref_name }}',
   'visual-update.yml': 'heavy:visual-update:${{ github.ref_name }}',
   'handbook-check.yaml': 'heavy:handbook-check:${{ github.ref_name }}',
@@ -455,7 +483,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': '0884401d926e8b2b023fb3d94b99a55b228446f91a393957683291b6cfbecd7a',
-  'release-gate-main.yml': '3b8f943338288387ce678ca2ea778440c8c02721714e05a98c82f474edd26220',
+  'release-gate-main.yml': 'fe8abd4b93c7c813a725f234c413317de3adcafe80f4d1c4d825fa20f62c1b95',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -1321,7 +1349,7 @@ export const RULE_ITEM_SENTENCES = [
   'The label `ci` does not lift this.',
   'A draft is treated like any other pull request.',
   'The label `ci` is no condition of the gate.',
-  'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says.',
+  'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says; only the two security analyses of `develop` below also start once a day by themselves.',
   'That a newer commit cancels the runs of the older one says the A38 method, [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks). On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running release gate (`release-gate-main.yml`): that runs to its end (see [What runs where](#what-runs-where)).',
   'The limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
@@ -1332,6 +1360,7 @@ export const RULE_ITEM_SENTENCES = [
 export const DAILY_ANALYSES_SENTENCES = [
   '**The two security analyses of `develop`**, CodeQL (`codeql.yml`) and the PR review bot (`pr-review-bot.yml`), are the one exception this repository makes for a heavy suite: each also starts once a day by a `schedule`, which GitHub runs on `develop` only.',
   'No pull request, push, label or comment starts them.',
+  'Only these daily runs count for the release gate, no run by hand, and none of them may write to a pull request.',
 ];
 export const DOC_SENTENCES = [
   ...RULE_ITEM_SENTENCES,
@@ -1631,6 +1660,35 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     if (daily && event === 'schedule') continue;
     if (event in on && control.length === 0) fail('e', `${event} trigger outside the control allowlist`);
   }
+
+  // (x) The daily analyses have exactly their pinned jobs, rights and conditions, and fail without a usable npm audit.
+  if (daily) {
+    if (sortedJson(workflow?.permissions) !== sortedJson(DAILY_ANALYSES_PERMISSIONS)) {
+      fail('x', `the workflow permissions must be exactly ${sortedJson(DAILY_ANALYSES_PERMISSIONS)}`);
+    }
+    const pins = DAILY_ANALYSES_JOBS[name];
+    const ids = jobs.map(([id]) => id).sort();
+    if (sortedJson(ids) !== sortedJson(Object.keys(pins).sort())) {
+      fail('x', `the jobs must be exactly ${Object.keys(pins).join(', ')}`);
+    }
+    for (const [id, job] of jobs) {
+      const pin = pins[id] ?? {};
+      if (sortedJson(job.permissions ?? null) !== sortedJson(pin.permissions ?? null)) {
+        fail('x', `job ${id} must have exactly the permissions ${sortedJson(pin.permissions ?? null)}`);
+      }
+      if (job.if !== pin.if) fail('x', `job ${id} must have ${pin.if ? `the condition ${pin.if}` : 'no condition'}`);
+      if (job.needs !== pin.needs) fail('x', `job ${id} must need ${pin.needs ?? 'no job'}`);
+      if ('continue-on-error' in job) fail('x', `job ${id} has continue-on-error; a failed analysis must fail its run`);
+      const writes = Object.values(pin.permissions ?? {}).includes('write');
+      if (writes && (job.steps ?? []).some((step) => 'run' in step)) {
+        fail('x', `job ${id} has a write permission and must run no command`);
+      }
+    }
+    if (name === 'pr-review-bot.yml' && sortedJson(workflow?.jobs?.review?.steps?.at(-1)) !== sortedJson(AUDIT_STEP)) {
+      fail('x', `the last step of the job review must be exactly "${AUDIT_STEP.name}"`);
+    }
+  }
+
   for (const [id, job] of jobs) {
     const conditions = [job.if, ...(job.steps ?? []).map((step) => step.if)].filter((c) => c !== undefined);
     for (const condition of conditions) {
@@ -2722,8 +2780,22 @@ export const MUTATIONS = [
   [
     'H01 CodeQL group per ref, not per branch name',
     'codeql.yml',
-    'group: heavy:codeql:${{ github.ref_name }}',
+    `group: ${HEAVY['codeql.yml']}`,
     'group: codeql-${{ github.ref }}',
+    ['d'],
+  ],
+  [
+    'H01b a CodeQL run by hand on develop cancels the daily run',
+    'codeql.yml',
+    `group: ${HEAVY['codeql.yml']}`,
+    'group: heavy:codeql:${{ github.ref_name }}',
+    ['d'],
+  ],
+  [
+    'H04b a review bot run by hand on develop cancels the daily run',
+    'pr-review-bot.yml',
+    `group: ${HEAVY['pr-review-bot.yml']}`,
+    'group: heavy:pr-review-bot:${{ github.ref_name }}',
     ['d'],
   ],
   [
@@ -2743,7 +2815,7 @@ export const MUTATIONS = [
   [
     'H04 PR review bot group per pull request number',
     'pr-review-bot.yml',
-    'group: heavy:pr-review-bot:${{ github.ref_name }}',
+    `group: ${HEAVY['pr-review-bot.yml']}`,
     'group: heavy:pr-review-bot:${{ inputs.pr_number }}',
     ['d'],
   ],
@@ -3399,6 +3471,71 @@ export const MUTATIONS = [
     "on:\n  schedule:\n    - cron: '17 3 * * *'\n",
     ['a', 'e', 't'],
   ],
+  // (x) The rights, conditions and evidence of the daily analyses.
+  [
+    'X01 the daily review may write to pull requests',
+    'pr-review-bot.yml',
+    '    permissions:\n      contents: read\n    outputs:',
+    '    permissions:\n      contents: read\n      pull-requests: write\n    outputs:',
+    ['x'],
+  ],
+  [
+    'X02 the daily review without rights of its own',
+    'pr-review-bot.yml',
+    '    permissions:\n      contents: read\n    outputs:',
+    '    outputs:',
+    ['x'],
+  ],
+  [
+    'X03 the whole review bot may write to pull requests',
+    'pr-review-bot.yml',
+    'permissions:\n  contents: read\n\n',
+    'permissions:\n  contents: read\n  pull-requests: write\n\n',
+    ['x'],
+  ],
+  [
+    'X04 a schedule starts the comment',
+    'pr-review-bot.yml',
+    "    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}\n",
+    '',
+    ['x'],
+  ],
+  [
+    'X05 the comment job installs the dependencies',
+    'pr-review-bot.yml',
+    '      - name: Get the lists of the review\n',
+    '      - run: npm ci\n      - name: Get the lists of the review\n',
+    ['x'],
+  ],
+  [
+    'X06 a review without a usable npm audit report ends green',
+    'pr-review-bot.yml',
+    "        if: steps.audit.outputs.status != 'ok'\n",
+    '        if: false\n',
+    ['x'],
+  ],
+  [
+    'X07 a failed review ends green',
+    'pr-review-bot.yml',
+    '  review:\n',
+    '  review:\n    continue-on-error: true\n',
+    ['x'],
+  ],
+  [
+    'X08 another job in the review bot',
+    'pr-review-bot.yml',
+    '  comment:\n',
+    '  label:\n    runs-on: ubuntu-latest\n    permissions:\n      pull-requests: write\n    steps:\n      - run: echo\n  comment:\n',
+    ['x'],
+  ],
+  [
+    'X09 CodeQL may write to the repository',
+    'codeql.yml',
+    '      actions: read\n      contents: read\n',
+    '      actions: read\n      contents: write\n',
+    ['x'],
+  ],
+  ['X10 CodeQL can be skipped', 'codeql.yml', '  analyze:\n', '  analyze:\n    if: false\n', ['x']],
   // The complete trigger set of every workflow.
   [
     'M60 CodeQL on push of every branch',
@@ -3774,6 +3911,21 @@ test('(a) a heavy job on an automatic trigger fails; on workflow_dispatch it pas
     ).join('\n'),
     /\(a\) job e2e/,
   );
+});
+
+test('(x) a schedule starts no job of the daily analyses that may write to a pull request, and shares no group', () => {
+  const daily = { github: { event_name: 'schedule', ref_name: 'develop', event: {} }, inputs: {} };
+  for (const file of DAILY_ANALYSES) {
+    const { jobs, concurrency } = parse(readWorkflow(file));
+    const started = Object.values(jobs).filter((job) => job.if === undefined || evaluate(job.if, daily));
+    assert.ok(started.length > 0, `${file} runs a job on its schedule`);
+    for (const job of started) assert.ok(!('pull-requests' in job.permissions), `${file} writes to no pull request`);
+    const byHand = interpolate(concurrency.group, dispatchContext(SHA, 'develop'));
+    assert.match(byHand, /^heavy:[a-z-]+:develop$/);
+    assert.equal(interpolate(concurrency.group, daily), byHand.replace(/develop$/, 'daily:develop'));
+  }
+  const { comment } = parse(readWorkflow('pr-review-bot.yml')).jobs;
+  assert.equal(evaluate(comment.if, dispatchContext(SHA)), true);
 });
 
 test('(n) the jobs of every heavy workflow share one runner group per branch; a job that calls a workflow has none', () => {

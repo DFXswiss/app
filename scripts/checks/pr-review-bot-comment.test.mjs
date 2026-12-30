@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { parse } from 'yaml';
 import {
   BOT_MARKER,
   MAX_BODY,
@@ -36,7 +37,18 @@ test('the review bot loads this module in both script steps and posts through pl
   assert.match(workflow, /github\.paginate\(github\.rest\.pulls\.listCommits, \{/);
   assert.match(workflow, /github\.paginate\(github\.rest\.issues\.listComments, \{/);
   assert.match(workflow, /const plan = planComment\(sections, existing\);/);
-  assert.match(workflow, /persist-credentials: false/);
+  assert.equal(workflow.match(/persist-credentials: false/g).length, 2, 'both checkouts keep no token');
+  // Every value of the comment comes from an output the job review declares, every list from its artifact.
+  const { review, comment } = parse(workflow).jobs;
+  const env = Object.values(comment.steps.at(-1).env).join('\n');
+  const used = [...env.matchAll(/needs\.review\.outputs\.(\w+)/g)].map(([, name]) => name);
+  assert.deepEqual(used.sort(), Object.keys(review.outputs).sort());
+  const upload = review.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
+  const download = comment.steps.find((step) => step.uses?.startsWith('actions/download-artifact@'));
+  assert.equal(download.with.name, upload.with.name);
+  for (const file of upload.with.path.trim().split('\n')) {
+    assert.ok(comment.steps.at(-1).with.script.includes(`read('${download.with.path}/${file}')`), file);
+  }
   const guards = workflow.match(
     /const prNumber = pullRequestNumber\([^)]*\);\n\s+if \(prNumber === null\) \{\n\s+core\.setFailed\('No pull request number: a manual run needs the input pr_number\.'\);\n\s+return;\n\s+\}/g,
   );

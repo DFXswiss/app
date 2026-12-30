@@ -147,17 +147,19 @@ const table = (...rows) => `${['endpoint,duration_ms,measured_at,ignored_until',
 const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},140.2,${hoursAgo(2)}`];
 const MEASURED_TEXT = 'All 2 pages measured within 72 h, 1 over 100 ms, 0 ignored';
 
-// The completed runs of the two security analyses on develop, newest first as GitHub lists them.
+// The completed daily runs of the two security analyses on develop, newest first as GitHub lists them.
 const CODEQL = 'codeql.yml';
 const REVIEW_BOT = 'pr-review-bot.yml';
 const analysisTarget = (file) =>
-  `repos/${REPO}/actions/workflows/${file}/runs?branch=develop&status=completed&per_page=100`;
-const analysisRun = (hours, conclusion = 'success', repository = REPO) => ({
+  `repos/${REPO}/actions/workflows/${file}/runs?branch=develop&event=schedule&status=completed&per_page=100`;
+const analysisRun = (hours, conclusion = 'success', repository = REPO, event = 'schedule') => ({
+  event,
   created_at: ranAt(hours),
   conclusion,
   head_repository: { full_name: repository },
 });
-const ANALYSES_TEXT = 'CodeQL and the review bot ran on develop within 72 h';
+const byHand = (hours, conclusion) => analysisRun(hours, conclusion, REPO, 'workflow_dispatch');
+const ANALYSES_TEXT = 'the daily runs of CodeQL and the review bot succeeded within 72 h';
 
 // A module of the entries that gives the text of every file of a folder, and the script of the other list.
 const READ_FOLDER = `const fs = require('node:fs');
@@ -562,27 +564,40 @@ export const CASES = [
     exit: 1,
     notPosted: [itemContext(RESPONSE_TIMES)],
   },
-  // The security analyses: the newest completed run of each on develop.
+  // The security analyses: the newest completed daily run of each on develop.
   ...[
-    ['no run of CodeQL', { [CODEQL]: [] }, 'CodeQL: no run'],
-    ['no run of the review bot', { [REVIEW_BOT]: [] }, 'review bot: no run'],
+    ['no run of CodeQL', { [CODEQL]: [] }, 'CodeQL: no daily run'],
+    ['no run of the review bot', { [REVIEW_BOT]: [] }, 'review bot: no daily run'],
+    // A run by hand may be of a state whose success says nothing about the npm audit; the answer is checked, not only
+    // asked for.
+    ['only a successful run by hand on develop', { [REVIEW_BOT]: [byHand(1)] }, 'review bot: no daily run'],
+    [
+      'a successful run by hand after a failed daily one',
+      { [REVIEW_BOT]: [byHand(1), analysisRun(2, 'failure'), analysisRun(26)] },
+      'review bot: newest daily run not successful',
+    ],
+    [
+      'a successful run by hand after a stale daily one',
+      { [CODEQL]: [byHand(1), analysisRun(73)] },
+      'CodeQL: older than 72 h',
+    ],
     ['a stale run', { [CODEQL]: [analysisRun(73)] }, 'CodeQL: older than 72 h'],
-    ['a failed run', { [REVIEW_BOT]: [analysisRun(1, 'failure')] }, 'review bot: newest run not successful'],
-    ['a cancelled run', { [CODEQL]: [analysisRun(1, 'cancelled')] }, 'CodeQL: newest run not successful'],
+    ['a failed run', { [REVIEW_BOT]: [analysisRun(1, 'failure')] }, 'review bot: newest daily run not successful'],
+    ['a cancelled run', { [CODEQL]: [analysisRun(1, 'cancelled')] }, 'CodeQL: newest daily run not successful'],
     [
       'a failed run after a successful one',
       { [CODEQL]: [analysisRun(1, 'failure'), analysisRun(25)] },
-      'CodeQL: newest run not successful',
+      'CodeQL: newest daily run not successful',
     ],
     [
       'only a run of a fork whose branch is named develop',
       { [CODEQL]: [analysisRun(1, 'success', 'someone/app')] },
-      'CodeQL: no run',
+      'CodeQL: no daily run',
     ],
     [
       'both unproven',
       { [CODEQL]: [analysisRun(1, 'failure')], [REVIEW_BOT]: [analysisRun(100)] },
-      'CodeQL: newest run not successful; review bot: older than 72 h',
+      'CodeQL: newest daily run not successful; review bot: older than 72 h',
     ],
   ].map(([what, runs, description]) => ({
     name: `the security analyses with ${what} fail`,
@@ -596,6 +611,7 @@ export const CASES = [
   ...[
     ['a run of 71 hours ago', [analysisRun(71)]],
     ['a successful run after a failed one', [analysisRun(1), analysisRun(25, 'failure')]],
+    ['a failed run by hand after a successful daily one', [byHand(1, 'failure'), analysisRun(2)]],
     ['a failed run of a fork after a successful one', [analysisRun(1, 'failure', 'someone/app'), analysisRun(2)]],
   ].map(([what, list]) => ({
     name: `the security analyses with ${what} pass`,
@@ -1641,12 +1657,14 @@ export const MUTATIONS = [
   // The security analyses.
   ['the analysis CodeQL', "for analysis in 'codeql.yml CodeQL' ", 'for analysis in '],
   ['the analysis of the review bot', " 'pr-review-bot.yml review bot'; do", '; do'],
-  ['the branch of the analyses', 'runs?branch=develop&status', 'runs?status'],
+  ['the branch of the analyses', 'runs?branch=develop&event', 'runs?event'],
+  ['only daily runs of the analyses asked for', '&event=schedule&status', '&status'],
+  ['only daily runs of the analyses counted', '.event == "schedule" and .head_repository', '.head_repository'],
   ['only completed runs of the analyses', '&status=completed&per_page', '&per_page'],
   ['a list of the runs', 'else error("no list of runs") end', 'else [] end'],
-  ['the repository of an analysis', ' | map(select(.head_repository.full_name == $repo))', ' | map(.)'],
+  ['the repository of an analysis', ' and .head_repository.full_name == $repo))', '))'],
   ['the newest run of an analysis', '| max_by(.created_at)\n', '| min_by(.created_at)\n'],
-  ['an analysis without a run', 'if . == null then "no run"', 'if . == null then "passed"'],
+  ['an analysis without a run', 'if . == null then "no daily run"', 'if . == null then "passed"'],
   ['the end of an analysis', 'elif .conclusion != "success" then', 'elif false then'],
   ['the age of an analysis', 'elif now - (.created_at | fromdateiso8601) > 72 * 3600 then', 'elif false then'],
   [
@@ -1764,6 +1782,8 @@ export const CAUGHT_BY = {
   'the analysis CodeQL': 'the security analyses with no run of CodeQL fail',
   'the analysis of the review bot': 'the security analyses with no run of the review bot fail',
   'the branch of the analyses': 'everything recorded on the head passes',
+  'only daily runs of the analyses asked for': 'everything recorded on the head passes',
+  'only daily runs of the analyses counted': 'the security analyses with only a successful run by hand on develop fail',
   'only completed runs of the analyses': 'everything recorded on the head passes',
   'a list of the runs': 'an answer without a list of runs sets the status error and fails, never no run',
   'the repository of an analysis': 'the security analyses with only a run of a fork whose branch is named develop fail',

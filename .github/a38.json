@@ -112,7 +112,12 @@
     {
       "workflow": ".github/workflows/pr-review-bot.yml",
       "job": "review",
-      "reason": "PR review bot (unverified commits, advisory comment). Not author-measured CI."
+      "reason": "PR review bot: lint, type check and npm audit as advice, by hand for a pull request and once a day for develop. It reads only. Not author-measured CI."
+    },
+    {
+      "workflow": ".github/workflows/pr-review-bot.yml",
+      "job": "comment",
+      "reason": "PR review bot: checks for unverified commits and posts the advisory comment of a run by hand. Not a code or test suite."
     },
     {
       "workflow": ".github/workflows/light-cancel-pr-ci.yml",
