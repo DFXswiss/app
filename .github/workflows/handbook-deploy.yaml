@@ -21,7 +21,6 @@ on:
       - 'Dockerfile.handbook'
       - 'handbook.nginx.conf'
       - '.github/workflows/handbook-deploy.yaml'
-      - '.github/workflows/handbook-check.yaml'
   workflow_dispatch:
 
 permissions:

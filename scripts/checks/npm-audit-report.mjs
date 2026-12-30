@@ -1,21 +1,22 @@
-// Turns the JSON report of `npm audit` into the security section of the PR review bot
-// (.github/workflows/pr-review-bot.yml), so high and critical findings show in the comment on the
-// pull request it runs for instead of only being counted.
+// Turns the JSON report of `npm audit` into the report of the heavy test run `security/npm audit`
+// (scripts/checks/npm-audit.sh), so high and critical findings show in its log instead of only being
+// counted.
 //
 // - A package counts as high (critical) when it has an advisory of that severity, or depends on a
 //   package that has one, never above the severity npm gives it: the way `npm audit` counts.
 // - An advisory accepted as an exception in .github/npm-audit-exceptions.json (one entry per package
 //   and advisory, with the package's install paths it was accepted for, whether it was accepted in
 //   the `dependencies` tree, the reason and the decision) does not count. It counts again, and the
-//   section says why, when the package gains an install path the entry does not list, or when an
+//   report says why, when the package gains an install path the entry does not list, or when an
 //   entry accepted for dev tooling only finds the advisory in `npm audit --omit=dev` (or cannot
 //   check it because that report is unusable).
-// - The section names every exception it applied and every exception that matches no finding.
+// - The report names every exception it applied and every exception that matches no finding.
 // - An exceptions file that does not fit the contract is reported, and none of its entries applies.
 //
-// The review bot runs it after `npm audit --json`:
-//   node scripts/checks/npm-audit-report.mjs --audit audit-output.json --runtime audit-runtime.json \
-//     --exceptions .github/npm-audit-exceptions.json --markdown audit-report.md --github-output "$GITHUB_OUTPUT"
+// scripts/checks/npm-audit.sh runs it after `npm audit --json`:
+//   node scripts/checks/npm-audit-report.mjs --audit audit.json --runtime runtime.json \
+//     --exceptions .github/npm-audit-exceptions.json --markdown report.md
+// It ends with 0 whatever it found, and with 1 without a usable report of npm.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -263,7 +264,7 @@ const WHY_NOT = {
     '`npm audit --omit=dev` gave no usable report, so it is unknown whether the advisory reaches the `dependencies` tree',
 };
 
-/** The markdown section of the bot comment; empty when there is nothing to report. */
+/** The report as markdown; empty when there is nothing to report. */
 export function render(result, problems = []) {
   const parts = [];
   if (problems.length > 0) {
@@ -355,14 +356,14 @@ function readJson(file) {
  */
 export function parseArgs(argv) {
   if (argv.length === 2 && argv[0] === '--check-exceptions') return { checkExceptions: argv[1] };
-  const names = ['audit', 'runtime', 'exceptions', 'markdown', 'github-output'];
+  const names = ['audit', 'runtime', 'exceptions', 'markdown'];
   const args = {};
   for (let index = 0; index < argv.length; index += 2) {
     const name = argv[index].replace(/^--/, '');
     if (!argv[index].startsWith('--') || !names.includes(name) || argv[index + 1] === undefined) return null;
     args[name] = argv[index + 1];
   }
-  for (const name of ['audit', 'exceptions', 'markdown', 'github-output']) if (args[name] === undefined) return null;
+  for (const name of ['audit', 'exceptions', 'markdown']) if (args[name] === undefined) return null;
   return args;
 }
 
@@ -370,7 +371,7 @@ export function main({ argv = process.argv.slice(2), log = console.log, error = 
   const args = parseArgs(argv);
   if (args === null) {
     error(
-      'usage: npm-audit-report.mjs --audit <file> [--runtime <file>] --exceptions <file> --markdown <file> --github-output <file>\n' +
+      'usage: npm-audit-report.mjs --audit <file> [--runtime <file>] --exceptions <file> --markdown <file>\n' +
         '       npm-audit-report.mjs --check-exceptions <file>',
     );
     return 2;
@@ -388,19 +389,16 @@ export function main({ argv = process.argv.slice(2), log = console.log, error = 
     return 0;
   }
 
-  const output = (lines) => fs.appendFileSync(args['github-output'], lines.map((line) => `${line}\n`).join(''));
   const { exceptions, problems } = parseExceptions(readText(args.exceptions));
   let result;
   try {
     result = evaluate(readJson(args.audit), exceptions, args.runtime === undefined ? null : readJson(args.runtime));
   } catch (cause) {
     error(`npm audit produced no usable report: ${cause.message}`);
-    output(['status=failed', 'high=0', 'critical=0']);
     return 1;
   }
   const markdown = render(result, problems);
   fs.writeFileSync(args.markdown, markdown === '' ? '' : `${markdown}\n`);
-  output(['status=ok', `high=${result.high}`, `critical=${result.critical}`]);
   log(
     `npm audit: ${result.critical} critical, ${result.high} high after ${result.applied.length} accepted exceptions ` +
       `(npm counts ${result.npmCritical} critical, ${result.npmHigh} high).`,

@@ -1,7 +1,7 @@
 // The full-stack harness (e2e-stack/scripts/up.sh) builds the app images of the hosted relying parties and the isolated
 // loc profiles as many at once as fit into the memory of the Docker host, at most two (e2e-stack/scripts/lib.sh,
 // build_app_images): one `compose build` call builds every service it names at once, and four app builds at once ran the
-// CI runner out of memory (run 50645985752 of full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143). These
+// CI runner out of memory (run 50645985752 of the former full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143). These
 // tests run the real function with a stand-in `docker` and `compose` and read up.sh and compose.yml, so an app build
 // that is not in the list, or too many at once, fails here, not on the runner.
 // The step "Check the front-api switch set of the full-stack harness" of .github/workflows/pr.yml runs them: its file
