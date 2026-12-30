@@ -152,7 +152,9 @@ async function checkAssetPage(page: Page): Promise<void> {
       const { position } = await openAsset(page, TEST_BTC);
       const answer = (await position.json()) as PositionAnswer;
       expect(answer).toMatchObject({ state: 'synced', amount: '100000', value: 72.51 });
-      await expect(section.getByTestId('passkey-asset-network')).toHaveCount(answer.networks.length, { timeout: 5_000 });
+      await expect(section.getByTestId('passkey-asset-network')).toHaveCount(answer.networks.length, {
+        timeout: 5_000,
+      });
     }).toPass({ timeout: 180_000, intervals: [2_000] });
     await expect(fact(page, 'Balance')).toHaveText('0.001 BTC');
     await expect(fact(page, 'Value')).toHaveText('CHF 72.51');
