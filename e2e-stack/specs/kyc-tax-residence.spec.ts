@@ -586,7 +586,9 @@ async function openStepWithPrefill(
   );
   await openStep(page, customer.jwt);
   const { prefill } = (await (await formInfo).json()) as { prefill?: Prefill };
-  test.info().annotations.push({ type: 'switch', description: `dfx-api:taxResidencePrefill=${prefill ? 'on' : 'off'}` });
+  test
+    .info()
+    .annotations.push({ type: 'switch', description: `dfx-api:taxResidencePrefill=${prefill ? 'on' : 'off'}` });
   return { kycStepId, prefill };
 }
 

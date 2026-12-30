@@ -122,9 +122,7 @@ describe('a prefill from the onboarding', () => {
   });
 
   it('opens the form with it, unconfirmed and with the tax residences still to be entered', () => {
-    expect(
-      initialTaxResidenceForm(onboarding({ entityType: 'PassiveEntity', controllingPersons: [OWNER] })),
-    ).toEqual({
+    expect(initialTaxResidenceForm(onboarding({ entityType: 'PassiveEntity', controllingPersons: [OWNER] }))).toEqual({
       taxResidences: [emptyResidence()],
       entityType: 'PassiveEntity',
       entityCriterion: undefined,
@@ -139,7 +137,10 @@ describe('a prefill from the last self-certification', () => {
     const prefill = declared({
       entityType: 'ActiveEntity',
       entityCriterion: 'StartUp',
-      taxResidences: [{ country: ref(DE), tin: ' 12 ' }, { country: ref(EO), noTin: true }],
+      taxResidences: [
+        { country: ref(DE), tin: ' 12 ' },
+        { country: ref(EO), noTin: true },
+      ],
       controllingPersons: [
         {
           ...OWNER,
