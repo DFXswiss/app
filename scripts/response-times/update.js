@@ -38,7 +38,7 @@
  * scripts/test-runs/entries.js; docs/response-time-rule.md). Both are edited by hand, in the CSV file: no measurement
  * and no option of this script changes them, and an endpoint the code adds gets the default. A row without a maximum
  * and one above the default without a reason are wrong. In a file with the header from before these columns every row
- * has the default.
+ * has the default, and one that holds these columns all the same cannot be read.
  *
  * `ignored_until` follows the rule of scripts/test-runs/list.js (`ignoreState`); a value within the maximum of its row
  * empties it, one over it leaves it. The release gate has that file beside this one
@@ -75,8 +75,19 @@ const RECORD = new RegExp(
 // eslint-disable-next-line no-control-regex -- the colour codes of a terminal
 const COLOUR = /\x1b\[[0-9;]*m/g;
 // A measurement, or `0,0` for an endpoint that was never measured, and what may follow: `ignored_until`,
-// and behind it `max_ms` and `max_reason`, a text without a comma and without a quotation mark.
-const ROW = new RegExp(`^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|0,0)(?:,([^,]*)(?:,([1-9]\\d{0,8})?,([^,"]*))?)?$`);
+// and behind it `max_ms` and `max_reason`, a text without a comma, a quotation mark and a control character. A carriage
+// return is one of those: other readers of CSV end the row there, and what follows it would be a row of its own.
+const ROW = new RegExp(
+  `^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|0,0)(?:,([^,]*)(?:,([1-9]\\d{0,8})?,([^,"\\p{Cc}\\p{Zl}\\p{Zp}]*))?)?$`,
+  'u',
+);
+
+// The parts of a row in a file with this header, null for a line that is none. The header from before `max_ms` names no
+// maximum, so a row with one below it is none either: read without it, a maximum without a reason would pass.
+function matchRow(header, line) {
+  const match = ROW.exec(line);
+  return header === OLD_HEADER && match?.[6] !== undefined ? null : match;
+}
 
 const pathOf = (endpoint) => endpoint.slice(endpoint.indexOf('/'));
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -104,7 +115,7 @@ function parseCsv(text) {
 
   const rows = new Map();
   for (const line of lines) {
-    const match = ROW.exec(line);
+    const match = matchRow(header, line);
     if (!match || (match[3] && !isPastTime(match[3]))) throw new Error(`not a row: ${line}`);
     if (rows.has(match[1])) throw new Error(`two rows for ${match[1]}`);
     const [, endpoint, duration = '', measuredAt = '', ignoredUntil = '', max = '', reason = ''] = match;
@@ -275,12 +286,12 @@ module.exports = {
   LIMIT_PROBLEMS,
   OLD_HEADER,
   ROOT,
-  ROW,
   byPath,
   formatCsv,
   formatDuration,
   limitProblem,
   main,
+  matchRow,
   maxOf,
   parseCsv,
   parseRecords,

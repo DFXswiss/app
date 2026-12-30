@@ -91,13 +91,15 @@ Values that broke the earlier bounds and hold the maximum of 500 ms, each with t
 `/account` broke the earlier bound of a page too (275.6 ms for a staff member at the seeded volume). Its last load,
 1,862.1 ms, is over the maximum, so it stays a violation with the pages of [response-times.csv](response-times.csv).
 
-### Whole files and the event stream
+### Whole files, the event stream and the long poll of a send
 
-Calls that answer a whole file, and the event stream of the wallet. The repositories that serve them hold them at the
-default of 500 ms, and so does this document. DFXswiss/backend: "A route that answers a whole file (a PDF, a receipt, a
-CSV export) keeps the default unless its row gives a reason." (its `docs/response-time-rule.md`); no row of these calls
-gives one. The stream is judged by its opening, not by how long it stays open
-([response-time-rule.md](response-time-rule.md), section 1).
+Calls that answer a whole file, the event stream of the wallet and the call for one Lightning send. The repositories
+that serve them hold them at the default of 500 ms, and so does this document. DFXswiss/backend: "A route that answers a
+whole file (a PDF, a receipt, a CSV export) keeps the default unless its row gives a reason." (its
+`docs/response-time-rule.md`); no row of these calls gives one. The stream is judged by its opening and not by how long
+it stays open, the call for a send without its wait of at most 20 s for a change, both by the measure
+DFXswiss/wallet-api defines for them ([response-time-rule.md](response-time-rule.md), section 1). The app asks for a
+send through `SparkDeviceSession` of `@dfx.swiss/wallet`, which names no wait, so such a request holds none.
 
 Every recorded figure is within the maximum. Each is the last single request in the list of the response times
 (`docs/response-times.csv` with its entries) of the serving repository, read on 2026-12-30 at the commits named under
@@ -131,6 +133,7 @@ its own and stands under "Not measured while the heavy runs are held".
 | `GET /v1/wallet/bitcoin/:blockchain/transactions/:txid/receipt`                            |             75.7 | 2026-12-27 |        500 | DFXswiss/wallet-api |
 | `GET /v1/wallet/history/export/cointracking`                                               |              2.5 | 2026-12-24 |        500 | DFXswiss/wallet-api |
 | `GET /v1/wallet/events` (the event stream, switch `walletLiveUpdates`; to its first event) |              2.0 | 2026-12-24 |        500 | DFXswiss/wallet-api |
+| `GET /v1/wallet/spark/send/:id` (Spark wallet, the long poll of a send; without its wait)  |              1.6 | 2026-12-30 |        500 | DFXswiss/wallet-api |
 
 `PUT /v1/transaction/detail/csv`, which only prepares the transaction CSV, answers with no file and has the default too.
 
@@ -217,15 +220,16 @@ at the production volume the run is given).
 | `POST /v1/support/issue/:uid/message` (a message of the chat)                                   | - (Send)                                                                                                                                              | only the full-stack harness at production volume delivers it, a heavy run the owner holds                                                                                   | the measurement of `docs/response-times.csv` at the volume of production, once it covers this page, visit or call (see below) | DFXswiss/app#2180 |        500 |
 | `GET /v1/auth/signMessage`, `POST /v1/auth` (the wallet's sign-in)                              | a support page that arrives without the wallet's own DFX session (the first after the wallet opened, or after that session ended), before its content | only the full-stack harness at production volume delivers it, a heavy run the owner holds; at production's rows of `user_data` and `user`, not of the other tables it reads | the measurement of `docs/response-times.csv` at the volume of production, once it covers this page, visit or call (see below) | DFXswiss/app#2180 |        500 |
 
-The message files of support (`GET /v1/support/issue/:uid/message/:messageId/file`), which the chat loads on a click, hold
-the default like every other call; their recorded figure stands under "Whole files and the event stream". A support page signs in only when the DFX
-session is not the wallet's own; over that session it reads its data only. The rule binds "a signed-in visitor who opens
-a page inside the app" ([response-time-rule.md](response-time-rule.md), section 2): the visitor is signed in to the
-wallet, and the wallet's sign-in to the DFX API is the page's own work, so each kind of visit is held to the maximum of
-its page and each call it waits for, the sign-in's two included, to that of its endpoint. A third kind of visit is the
-first support page of a fresh page load over the wallet's own DFX session (a reload, then `/wallet/referral`), while the
-code of the support pages is not loaded yet. The chat has no such visit: its chosen ticket lives in the memory of the
-page, which a reload empties.
+The message files of support (`GET /v1/support/issue/:uid/message/:messageId/file`), which the chat loads on a click,
+hold the default like every other call; their recorded figure stands under "Whole files, the event stream and the long
+poll of a send". A support page signs in only when the DFX session is not the wallet's own; over that session it reads
+its data only. The rule binds "a signed-in visitor who opens a page inside the app"
+([response-time-rule.md](response-time-rule.md), section 2): the visitor is signed in to the wallet, and the wallet's
+sign-in to the DFX API is the page's own work, so each kind of visit is held to the maximum of its page and each call it
+waits for, the sign-in's two included, to that of its endpoint. A third kind of visit is the first support page of a
+fresh page load over the wallet's own DFX session (a reload, then `/wallet/referral`), while the code of the support
+pages is not loaded yet. The chat has no such visit: its chosen ticket lives in the memory of the page, which a reload
+empties.
 
 These figures were to come from the spec `e2e-stack/specs/wallet-support-timing.spec.ts`, a test of the full-stack
 runs that failed on a time. DFXswiss/app#2601 removed it: no test of a test run judges a time, the response time rule is
@@ -281,7 +285,7 @@ maximum; none is exempt. The repository of the last column defines the maximum i
 `docs/response-times.csv` (`max_ms`, `max_reason`), and the row here copies value and reason from there: a difference is
 a defect of the row here.
 
-Compared on 2026-12-30 with DFXswiss/backend at `731f1123` (DFXswiss/backend#7409) and DFXswiss/wallet-api at `1d930434`
+Compared on 2026-12-30 with DFXswiss/backend at `cf98b8b2` (DFXswiss/backend#7409) and DFXswiss/wallet-api at `398caa70`
 (DFXswiss/wallet-api#408). Both pull requests were not merged yet at that time; a value that changes before their merge
 is corrected here.
 

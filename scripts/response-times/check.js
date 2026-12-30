@@ -28,7 +28,7 @@ const path = require('node:path');
 const { DEFAULT_MAX_MS, TIMES, readList } = require('../test-runs/entries');
 const { IGNORE_PROBLEMS, baseOf, ignoreState, isHeldByChange, optionsOf } = require('../test-runs/list');
 const { listEndpoints, pagesOfSource } = require('./routes');
-const { HEADER, OLD_HEADER, ROOT, ROW, byPath, limitProblem, maxOf } = require('./update');
+const { HEADER, OLD_HEADER, ROOT, byPath, limitProblem, matchRow, maxOf } = require('./update');
 
 const MAX_AGE_HOURS = 72;
 const HOUR_MS = 60 * 60 * 1000;
@@ -82,7 +82,7 @@ function readRows(text, pages) {
   const cutLine = lines.pop();
   lines.forEach((line, index) => {
     const endpoint = line.split(',')[0];
-    const match = ROW.exec(line);
+    const match = matchRow(header, line);
     if (!match && !pages.has(endpoint)) strayLines.push(index + 2);
     else rows.set(endpoint, { match, isDouble: rows.has(endpoint), ...limitOf(match) });
   });

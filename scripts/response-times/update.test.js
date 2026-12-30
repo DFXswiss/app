@@ -416,6 +416,51 @@ describe('the maximum of an endpoint', () => {
       assert.throws(() => parseCsv(csv(`GET /v1/b,0,0,,${end}`)), /not a row/, end);
     }
   });
+
+  test('has a reason without a control character: a carriage return would end the row for other readers', () => {
+    for (const reason of ['\r', `${REASON}\r`, 'a\rb', 'a\tb', 'a\0b', 'a\x1bb', 'a\x7fb', 'a\x85b', 'a\u2028b']) {
+      const row = `GET /v1/a/{id},0,0,,501,${reason}`;
+      assert.throws(() => check(row, ...rest), /not a row/, JSON.stringify(reason));
+    }
+    assert.equal(check('GET /v1/a/{id},0,0,,501,waits for the receipt – at most 60 s', ...rest).code, 0);
+  });
+
+  test('makes a row unreadable in a file whose header is from before the column', () => {
+    const old = (row) => `${[OLD_HEADER, row, ...rest].join('\n')}\n`;
+
+    for (const end of [',900,', `,900,${REASON}`, ',500,', ',,']) {
+      const before = old(`GET /v1/a/{id},0,0,${end}`);
+      assert.throws(() => run({ before, args: ['--check'] }), /not a row/, end);
+      assert.throws(() => run({ before }), /not a row/, end);
+    }
+    for (const row of ['GET /v1/a/{id},0,0', 'GET /v1/a/{id},0,0,']) {
+      assert.equal(run({ before: old(row), args: ['--check'] }).code, 0);
+    }
+  });
+
+  test('comes from the file alone: a line of an entry with further columns is refused', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-'));
+    const file = path.join(directory, 'response-times.csv');
+    try {
+      fs.writeFileSync(file, csv('GET /v1/a/{id},0,0', ...rest));
+      fs.mkdirSync(path.join(directory, 'response-times'));
+      const entry = path.join(directory, 'response-times', '20260101T000100Z-0a1b2c3d.csv');
+      const judge = () => main(['--check'], { file, endpoints: ENDPOINTS, log: () => undefined });
+      const line = `0a1b2c3d,${T1},5.0,,GET /v1/a/{id}`;
+
+      fs.writeFileSync(entry, `${line}\n`);
+      assert.equal(judge(), 0);
+      for (const more of [',900,', ',900,a\r', ',900,a reason']) {
+        fs.writeFileSync(entry, `${line}${more}\n`);
+        assert.throws(judge, /is no entry of endpoint rows/);
+      }
+      // One in the columns an entry has stays in its own cell, where no form of a row takes it.
+      fs.writeFileSync(entry, `${line.replace('5.0', '5.0\r')}\n`);
+      assert.throws(judge, /not a row/);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('reading records', () => {

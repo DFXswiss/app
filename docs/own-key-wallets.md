@@ -542,14 +542,16 @@ a device account releases it (API-6), and a multisig payment is offered with "Di
 
 ### 5.1 wallet-api
 
-Every route answers from the database of wallet-api only and within its maximum response time (section 6.6), except
-the two that 6.6 names, which wallet-api judges by the maximum of their rows. A new field and a new route change nothing
-for an app that does not know them. These items change what an existing route does: API-1 (the account view of an
-account without a key set), API-3 (a key set without a proof no longer prepares, and the refusal of KEY-6), API-4 (the
-fields `watchOnly`, `readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet), API-7 (which change address a
-payment takes), API-8 (60 minutes in place of ten), API-9 (a lower bound of inputs), API-12 (a refusal of the delete)
-and API-14 (`prepare` of an account without the proof). No app in use is affected, because no app registers a key set,
-prepares a payment of one or sends from an `xpub` wallet today.
+Every route answers from the database of wallet-api only and within its maximum response time, that of its row in
+wallet-api's list (section 6.6). The two calls that 6.6 names were recorded as violations before 2026-12-30, against the
+bounds of that time; since then they are judged like every other one, by the maximum of their row. The recorded figure
+of the account view is within it, and that of `submit` stays a violation (`docs/response-time-inventory.md`). A new
+field and a new route change nothing for an app that does not know them. These items change what an existing route does:
+API-1 (the account view of an account without a key set), API-3 (a key set without a proof no longer prepares, and the
+refusal of KEY-6), API-4 (the fields `watchOnly`, `readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet),
+API-7 (which change address a payment takes), API-8 (60 minutes in place of ten), API-9 (a lower bound of inputs),
+API-12 (a refusal of the delete) and API-14 (`prepare` of an account without the proof). No app in use is affected,
+because no app registers a key set, prepares a payment of one or sends from an `xpub` wallet today.
 
 - **API-1 Account view of Ultra wallets.** `POST /v1/wallet/ultra/:blockchain/account` without `id` answers 200 also for
   an account without a key set, with `wallets: []`, and 404 `DescriptorNotRegistered` only for an `id` the account does

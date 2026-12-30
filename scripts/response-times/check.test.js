@@ -237,6 +237,25 @@ describe('the maximum of a page', () => {
     assert.equal(code, 0);
     assert.equal(verdict, 'All 2 pages measured within 72 h, 1 over their maximum, 0 ignored');
   });
+
+  test('makes a row unreadable in a file whose header is from before the column', () => {
+    for (const end of [',900,', `,900,${REASON}`, ',500,', ',,']) {
+      const { code, verdict } = run({ text: `${[OLD_HEADER, A, `${slow}${end}`].join('\n')}\n` });
+
+      assert.equal(code, 1, end);
+      assert.equal(verdict, '2 pages: 1 unreadable; 0 over their maximum, 0 ignored');
+    }
+  });
+
+  test('has a reason without a control character: a carriage return would end the row for other readers', () => {
+    for (const reason of ['\r', `${REASON}\r`, 'a\rb', 'a\tb', 'a\0b', 'a\x1bb', 'a\x7fb', 'a\x85b', 'a\u2028b']) {
+      const { code, verdict } = run({ text: csv(A, `${slow},1500,${reason}`) });
+
+      assert.equal(code, 1, JSON.stringify(reason));
+      assert.equal(verdict, '2 pages: 1 unreadable; 0 over their maximum, 0 ignored');
+    }
+    assert.equal(run({ text: csv(A, `${slow},1500,waits for the receipt – at most 60 s`) }).code, 0);
+  });
 });
 
 describe('a pull request', () => {
@@ -300,6 +319,24 @@ describe('a pull request', () => {
     const before = `${[OLD_HEADER, `${A},`, `${old},`].join('\n')}\n`;
     assert.equal(judgeChange(before, csv(A, old)).code, 0);
     assert.equal(judgeChange(before, csv(A, none)).code, 1);
+  });
+
+  test('is held by a maximum it gives a row below the old header and by a control character in a reason', () => {
+    const below = (row) => `${[OLD_HEADER, `${A},`, row].join('\n')}\n`;
+    const broken = csv(A, `${old},,900,a\r`);
+
+    assert.equal(judgeChange(below(`${old},`), below(`${old},`)).code, 0);
+    for (const [before, after] of [
+      [below(`${old},`), below(`${old},,900,`)],
+      [below(`${old},`), below(`${old},,900,a reason`)],
+      [csv(A, old), below(`${old},,900,`)],
+      [csv(A, old), broken],
+    ]) {
+      const { code, output } = judgeChange(before, after);
+      assert.equal(code, 1);
+      assert.deepEqual(output.slice(-3), ['## Brought by this change', '', '- /b/{id}: unreadable']);
+      assert.equal(judgeChange(after, after).code, 0);
+    }
   });
 
   test('is held by a new page without a row, not by one that had none before', () => {

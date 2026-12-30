@@ -47,9 +47,12 @@ front-api forwards is held to its maximum end to end at front-api, not only at t
 not a deadline: front-api does not cut a forwarded request (its CONTRIBUTING.md, "This process"). Only the network
 before the request reaches front-api and after it handed the last byte does not count.
 
-An event stream is judged by its opening. DFXswiss/wallet-api, which serves the app's one stream: "The measure of an
-event stream (`GET /v1/wallet/events`) ends when the service has handed the first event to the transport. The time the
-stream stays open is no answer time." front-api, which forwards it, judges it until its head is sent.
+The repository that serves a call may define a measure of its own for it, in its `docs/response-time-rule.md`; the call
+is then judged by that one. DFXswiss/wallet-api does so for two calls (its section 2). An event stream is judged by its
+opening: "The measure of an event stream (`GET /v1/wallet/events`) ends when the service has handed the first event to
+the transport. The time the stream stays open is no answer time." front-api, which forwards it, judges it until its head
+is sent. The long poll `GET /v1/wallet/spark/send/{id}` is judged by its own work: "The wait for a change of the send,
+up to 20 s, is no part of it."
 
 ### 2. Every page within its maximum
 
@@ -72,13 +75,13 @@ A maximum above the default stands with its reason, in the same row. The reason 
 the time, not how long it takes today: "it is slow" is none. The reason that holds by the nature of a call is a wait by
 design for something outside the request, with a bound of its own: a held request that waits for another actor, or a
 call that waits for the confirmation of a transaction it sent. The value is that bound plus the default for the call's
-own work. A whole file in one answer (a PDF, a receipt, a CSV export) is no such reason and keeps the default, and so
-does an event stream, whose opening is judged and not the time it stays open (section 1). There is no list of
-exemptions: a call that waits is judged like every other one, against its own maximum.
+own work. There is no list of exemptions: a call that waits is judged like every other one, against its own maximum.
 
-For a call the repository that serves it sets value and reason (section 1). Each call of this app with a higher maximum
-has a row in [docs/response-time-inventory.md](response-time-inventory.md), section "Calls with a higher maximum", that
-copies both; this repository derives no value of its own.
+For a call the repository that serves it sets value and reason (section 1), and its row decides. That an answer is a
+whole file (a PDF, a receipt, a CSV export) is no reason here by itself: such a call has the default unless its row
+there gives a reason, and on 2026-12-30 no row of a file call of this app did. Each call of this app with a higher
+maximum has a row in [docs/response-time-inventory.md](response-time-inventory.md), section "Calls with a higher
+maximum", that copies both; this repository derives no value of its own.
 
 `node scripts/response-times/check.js` and `node scripts/response-times/update.js --check` are red on a page without a
 maximum and on a maximum above the default without a reason. Whether a reason holds is judged by the review of the pull
@@ -92,14 +95,15 @@ within their maximum), or a call to another system moved out of the request into
 (its `docs/target.md`).
 
 Not allowed: a higher maximum without a reason or for one client or environment; measuring something narrower than
-section 1 (only the handler, only the time to the first byte, except for the opening of an event stream, a percentile);
-dropping data or cutting an answer below what the visitor needs.
+section 1 (only the handler, only the time to the first byte, a percentile), unless it is the measure the repository
+that serves the call defines for it (section 1); dropping data or cutting an answer below what the visitor needs.
 
 ### 4. A violation is a product defect
 
-A call or a page over its maximum is a product defect, and so is a statement over that of its endpoint. That one in this
-repository is documented and holds no merge, also when the pull request itself adds or changes the call or page, says
-the [method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times).
+A call or a page over its maximum is a product defect, and so is a statement over its own (section 1: 500 ms, or the
+maximum of the endpoint behind which it runs where that is higher). That one in this repository is documented and holds
+no merge, also when the pull request itself adds or changes the call or page, says the
+[method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times).
 
 The task that measures a violation records it with its figures and its cause in
 [docs/response-time-inventory.md](response-time-inventory.md) (in
@@ -135,13 +139,13 @@ wallet-api and front-api keep the rule fully strict.
 The rule requires the following; this decision states them as requirements, not as things that exist:
 
 - A measurement of the response times that judges every single request of a call and every page visit against the
-  maximum of its own endpoint, and every statement against that of the endpoint behind which it runs, measured as above,
-  at a volume like production's, unless that violation is recorded with its measured figures and cause in the known
-  violations of [docs/response-time-inventory.md](response-time-inventory.md). It is kept apart from
-  the tests of the software (since DFXswiss/app#2601, CONTRIBUTING.md, "Heavy tests and response times"): it judges in
-  its own list `docs/response-times.csv` and its own checks (`scripts/response-times/`), and no test of a test run fails
-  on a time. Today it measures pages, on a small stack; single calls, statements and the volume of production are still
-  to come.
+  maximum of its own endpoint, and every statement against its own (section 1: 500 ms, or the maximum of the endpoint
+  behind which it runs where that is higher), measured as above, at a volume like production's, unless that violation is
+  recorded with its measured figures and cause in the known violations of
+  [docs/response-time-inventory.md](response-time-inventory.md). It is kept apart from the tests of the software (since
+  DFXswiss/app#2601, CONTRIBUTING.md, "Heavy tests and response times"): it judges in its own list
+  `docs/response-times.csv` and its own checks (`scripts/response-times/`), and no test of a test run fails on a time.
+  Today it measures pages, on a small stack; single calls, statements and the volume of production are still to come.
 - The servers record the duration of every request, per route, as section 1 measures it, and of every statement,
   without bodies, parameters or secrets; a metric of these durations and an alarm for every single request and
   statement over its maximum; a view of the routes and statements that broke it recently.
