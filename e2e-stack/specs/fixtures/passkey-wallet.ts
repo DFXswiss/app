@@ -605,8 +605,12 @@ export async function leaveToDesk(page: Page, region: Locator): Promise<void> {
   await region.getByRole('button', { name: 'Back' }).click();
   if (glassOn(page)) {
     const choice = page.locator('.passkey-action-choice');
-    await expect(page.getByRole('button', { name: 'Settings' }).or(choice).first()).toBeVisible({ timeout: 30_000 });
-    if (await choice.isVisible()) await page.getByRole('button', { name: 'Back', exact: true }).click();
+    // A selection still seen while it closes has no Back any more a moment later: look again instead of waiting for it.
+    await expect(async () => {
+      if (await choice.isVisible())
+        await page.getByRole('button', { name: 'Back', exact: true }).click({ timeout: 2_000 });
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
   }
   await expectDesk(page);
 }
