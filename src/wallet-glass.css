@@ -2746,6 +2746,13 @@
     }
   }
 
+  /* A payment that came in stands alone, as a sent one does; Done leads back to the wallet. */
+  .dfx-wallet-glass
+    .passkey-page:has(.passkey-receive-stage [data-testid='passkey-send-done'])
+    :is(.passkey-page-head, [data-testid='passkey-network-choice']) {
+    display: none;
+  }
+
   .dfx-wallet-glass .passkey-receive-tiles[data-columns],
   .dfx-wallet-glass .passkey-send-tiles {
     display: grid;

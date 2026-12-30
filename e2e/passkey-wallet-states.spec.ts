@@ -811,6 +811,8 @@ test.describe('Passkey receive and send states', () => {
     await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.00025 BTC');
     await expect(page.getByText('Waiting for confirmation', { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-receive-qr')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-network-choice')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
     await shot(page, 'passkey-receive-incoming.png');
 
     account.history = [{ ...DESK_UNCONFIRMED, confirmed: true, height: 210, confirmations: 1 }, DESK_RECEIVED];
