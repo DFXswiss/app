@@ -17,7 +17,7 @@
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
 //      deploy workflows keep their serialization, and a running release gate is never cancelled.
 // Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t) to (w) and (z) below fail the light
-// checks when a change breaks the rule: (a) no heavy check in any workflow, whatever starts it, (b) light jobs without services, containers, Docker, a browser, a build of the app or the widget or an install that asks for a dependency audit, (c) the light gate
+// checks when a change breaks the rule: (a) no heavy check in any workflow, whatever starts it, and no install that asks for a dependency audit, (b) light jobs without services, containers, Docker, a browser or a build of the app or the widget, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
 // request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
 // and dispatch inputs of a light workflow, (g) the pinned concurrency of deploy and serialized control workflows, (h)
@@ -1051,6 +1051,10 @@ const SCRIPT_NAME = new RegExp(
   String.raw`\b(?:npm|pnpm|yarn)\s+(?:(?:run(?:-script)?|${PREFIX}\S+|-\S+)\s+)*["']?([\w:.-]+)`,
   'g',
 );
+// A package manager with everything that may stand before the name of its command or script: `run` and options, each
+// with a value after `=` or, separated by a space, as the next word (`npm --prefix e2e-stack audit`).
+const OPTIONS = String.raw`(?:(?:run(?:-script)?|-\S+(?:\s+[^\s-]\S*)??)\s+)*`;
+const PACKAGE_MANAGER = String.raw`\b(?:npm|pnpm|yarn)\s+${OPTIONS}`;
 const scriptNames = (command) => [...command.matchAll(SCRIPT_NAME)].map((match) => match[1]);
 
 // The package a command of npm works in: the directory of `--prefix`, else the nearest one with a package.json.
@@ -1110,7 +1114,9 @@ export function commandsOf(run, { dir = '/', scripts, depth = 0 } = {}) {
         if (typeof called.scripts[name] !== 'string') continue;
         found.push(...commandsOf(called.scripts[name], { dir: called.at, scripts, depth: depth + 1 }));
       }
-      for (const { file, shell } of calledFiles(command, at)) {
+      for (const { file: named, shell } of calledFiles(command, at)) {
+        // Node also finds a script that is named without its `.js`.
+        const file = !shell && readRepoFile(named) === null ? `${named}.js` : named;
         const text = readRepoFile(file);
         if (text === null) continue;
         found.push(file.slice(1));
@@ -1137,7 +1143,7 @@ export const runsBrowser = (run, options) =>
 // An npm command that installs packages, and the option that keeps it from asking for a dependency audit, which npm
 // does by default: the audit is the heavy test run `security/npm audit`.
 const NPM_INSTALL =
-  /(?<![\w./-])npm\s+(?:(?:--prefix\s+\S+|-\S+)\s+)*(?:ci|ic|cit|clean-install|install-clean|i|in|it|install|install-test|install-ci-test|add|update|up|upgrade|dedupe)(?![\w:.-])/;
+  /(?<![\w./-])npm\s+(?:-\S+(?:\s+[^\s-]\S*)??\s+)*(?:ci|ic|cit|clean-install|install-clean|i|in|it|install|install-test|install-ci-test|add|update|up|upgrade|dedupe)(?![\w:.-])/;
 const NO_AUDIT = /\s(?:--no-audit|--audit=false)(?![\w=-])/;
 export const installsWithAudit = (run, options) =>
   commandsOf(run, options).some((command) => NPM_INSTALL.test(command) && !NO_AUDIT.test(command));
@@ -1148,11 +1154,29 @@ export const installsWithAudit = (run, options) =>
 // Both are looked for in every command of commandsOf. A package script counts with options and quotes too, and a script
 // by its file name, also in a directory that commandsOf cannot follow.
 const WORKFLOW_START = /gh\s+workflow\s+run|\/dispatches\b|gh\s+run\s+rerun/i;
-const HEAVY_COMMAND =
-  /\b(?:npm|pnpm|yarn)\s+(?:(?:run(?:-script)?|-\S+)\s+)*(?:["']?(?:test:e2e|e2e:stack|test:all)|audit\b)|e2e-stack\/scripts\/|\b(?:e2e-test|image-smoke|deploy-prd-by-hand\.test|codeql-scan|npm-audit)\.sh\b|\b(?:start|measure)\.js\b|\brelease-gate\.test\.mjs\b|\bcodeql\s+(?:database|github)\b/i;
-// A build of the app or the widget, which only a deploy job runs.
-const BUILD_COMMAND =
-  /\b(?:npm|pnpm|yarn)\s+(?:(?:run(?:-script)?|-\S+)\s+)*["']?(?:build|widget)(?::\w+)?\b|\bbuild(?:-widget)?\.sh\b/i;
+const HEAVY_COMMAND = new RegExp(
+  [
+    String.raw`${PACKAGE_MANAGER}["']?(?:test:e2e|e2e:stack|test:all|audit\b)`,
+    String.raw`e2e-stack\/scripts\/`,
+    String.raw`\b(?:e2e-test|image-smoke|deploy-prd-by-hand\.test|codeql-scan|npm-audit)\.sh\b`,
+    // Node also finds a script that is called without its `.js`.
+    String.raw`\b(?:start|measure)\.js\b`,
+    String.raw`\b(?:test-runs\/start|response-times\/measure)(?![\w.-])`,
+    String.raw`\brelease-gate\.test\.mjs\b`,
+    String.raw`\bcodeql\s+(?:database|github)\b`,
+  ].join('|'),
+  'i',
+);
+// A build of the app or the widget, which only a deploy job runs: a package script, a build script of scripts/ or the
+// builder itself.
+const BUILD_COMMAND = new RegExp(
+  [
+    String.raw`${PACKAGE_MANAGER}["']?(?:build|widget)(?::\w+)?\b`,
+    String.raw`\bbuild(?:-widget)?\.sh\b`,
+    String.raw`\breact-(?:app-rewired|scripts)\s+(?:-\S+\s+)*build\b`,
+  ].join('|'),
+  'i',
+);
 // The actions of the code scanning, which no job may use: the scan is the heavy test run `security/code scanning`.
 const SCAN_ACTION = /^github\/codeql-action\//i;
 // The Playwright commands of the update of the baselines: one renders them anew, one keeps those that still match.
@@ -1484,7 +1508,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     typeof step.run === 'string' && commandsOf(step.run, placeOf(job, step)).some((command) => pattern.test(command));
 
   // (a) No heavy check in the CI: every job is light, control, canceller or deploy, or one of a workflow of HEAVY, which
-  // starts by hand only, runs no heavy command and no build and compares nothing. No job of any workflow scans the code.
+  // starts by hand only, runs no heavy command and no build and compares nothing. No job of any workflow scans the code
+  // or installs packages with a dependency audit.
   const listed = [...light, ...control, ...deploy, ...cancellerJobs];
   if (name in REMOVED_HEAVY) fail('a', `${name} was removed: a heavy check runs only outside the CI`);
   const removedName = String(workflow?.name ?? '').toLowerCase();
@@ -1494,6 +1519,10 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   for (const [id, job] of jobs) {
     const scan = (job.steps ?? []).find((step) => SCAN_ACTION.test(String(step.uses ?? '')));
     if (scan) fail('a', `job ${id} scans the code with ${scan.uses}`);
+    for (const step of job.steps ?? []) {
+      if (typeof step.run !== 'string' || !installsWithAudit(step.run, placeOf(job, step))) continue;
+      fail('a', `job ${id} installs packages without --no-audit in step "${step.name ?? step.run.split('\n')[0]}"`);
+    }
     if (listed.includes(id)) continue;
     if (!(name in HEAVY)) {
       fail(
@@ -1513,8 +1542,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     }
   }
 
-  // (b) A light job uses no service container, no job container, no service on the runner, no Docker and no browser, builds
-  // neither the app nor the widget, and installs packages only without a dependency audit.
+  // (b) A light job uses no service container, no job container, no service on the runner, no Docker and no browser, and
+  // builds neither the app nor the widget.
   for (const [id, job] of jobs) {
     if (!light.includes(id)) continue;
     if (job.services) fail('b', `light job ${id} has services`);
@@ -1545,9 +1574,6 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       }
       if (runs(job, step, BUILD_COMMAND)) {
         fail('b', `light job ${id} builds the app or the widget in step "${label}"`);
-      }
-      if (typeof step.run === 'string' && installsWithAudit(step.run, placeOf(job, step))) {
-        fail('b', `light job ${id} installs packages without --no-audit in step "${label}"`);
       }
     }
   }
@@ -2924,6 +2950,9 @@ export const MUTATIONS = [
     'cd e2e-stack && ./scripts/run.sh',
     '(cd e2e-stack/scripts; node waystone-dev-acceptance.mjs)',
     'npm run e2e:waystone-dev',
+    'npm --prefix e2e-stack audit',
+    'node scripts/test-runs/start "e2e/stack setup"',
+    'cd scripts/test-runs && node start',
   ].map((command) => [
     `H30 PR CI runs ${command}`,
     'pr.yml',
@@ -2938,12 +2967,26 @@ export const MUTATIONS = [
     '      - name: Heavy\n        working-directory: e2e-stack/scripts\n        run: bash run.sh\n',
     ['i'],
   ],
-  [
-    'H37 PR CI installs packages with a dependency audit',
-    'pr.yml',
+  ...['pr.yml', 'prd.yml'].map((file) => [
+    `H37 ${file} installs packages with a dependency audit`,
+    file,
     '        run: npm ci --no-audit --no-fund\n',
     '        run: npm ci\n',
-    ['b'],
+    ['a'],
+  ]),
+  ...['dev.yml', 'stg.yml', 'prd.yml'].map((file) => [
+    `H40 ${file} installs Wrangler with a dependency audit`,
+    file,
+    'npm install -g --no-audit --no-fund wrangler@4',
+    'npm install -g wrangler@4',
+    ['a'],
+  ]),
+  [
+    'H41 the update of the baselines installs packages with a dependency audit',
+    'visual-update.yml',
+    'npm ci --ignore-scripts --no-audit --no-fund',
+    'npm ci --ignore-scripts',
+    ['a'],
   ],
   [
     'H38 the update of the baselines also builds the app',
@@ -2965,6 +3008,7 @@ export const MUTATIONS = [
     'bash scripts/build.sh dev',
     'bash scripts/deploy-prd-by-hand.sh build HEAD',
     'cd scripts && ./deploy-prd-by-hand.sh build HEAD',
+    'npx react-app-rewired build',
   ].map((command) => [
     `H35 PR CI builds with ${command}`,
     'pr.yml',
@@ -4045,7 +4089,7 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
   }
 });
 
-test('(b) a light job that installs packages with a dependency audit fails', () => {
+test('(a) a job of any workflow that installs packages with a dependency audit fails', () => {
   for (const run of [
     'npm ci',
     'npm ci --no-fund',
@@ -4058,7 +4102,7 @@ test('(b) a light job that installs packages with a dependency audit fails', () 
   ]) {
     assert.match(
       light(lightGood.replace('      - run: npm test', () => `      - run: ${JSON.stringify(run)}`)).join('\n'),
-      /\(b\) light job lint installs packages without --no-audit/,
+      /\(a\) job lint installs packages without --no-audit/,
       run,
     );
   }
@@ -4073,8 +4117,29 @@ test('(b) a light job that installs packages with a dependency audit fails', () 
   ]) {
     assert.equal(installsWithAudit(run), false, run);
   }
-  // Only a light job is held to it: the deploys and their installs are left as they are.
-  assert.deepEqual(problems('prd.yml', readWorkflow('prd.yml')), []);
+});
+
+test('a heavy command or a build is found behind a new package script, an option with a value and without its .js', () => {
+  const matches = (pattern, run, options) => commandsOf(run, options).some((command) => pattern.test(command));
+  const scripts = {
+    pages: 'react-app-rewired build',
+    check: 'npm --prefix e2e-stack audit',
+    rows: 'node scripts/test-runs/start',
+  };
+  assert.ok(matches(BUILD_COMMAND, 'npm run pages', { scripts }));
+  assert.ok(matches(HEAVY_COMMAND, 'npm run check', { scripts }));
+  assert.ok(matches(HEAVY_COMMAND, 'npm run rows', { scripts }));
+  assert.ok(matches(HEAVY_COMMAND, 'npm --loglevel error audit --json'));
+  assert.ok(matches(HEAVY_COMMAND, 'cd "$OUT" && node ../response-times/measure'));
+  for (const run of [
+    'react-app-rewired test --watchAll=false',
+    'npm ci --no-audit --no-fund',
+    'npm --prefix e2e-stack run lint',
+    'node --test scripts/test-runs/start.test.js',
+    'node scripts/test-runs/touched.js origin/develop',
+  ]) {
+    assert.ok(!matches(HEAVY_COMMAND, run) && !matches(BUILD_COMMAND, run), run);
+  }
 });
 
 test('commandsOf follows package scripts, shell scripts and changes of directory', () => {
