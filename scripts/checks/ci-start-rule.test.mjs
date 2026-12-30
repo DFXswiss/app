@@ -17,12 +17,12 @@
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
 //      deploy workflows keep their serialization, and a running release gate is never cancelled.
 // Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t) to (w) and (z) below fail the light
-// checks when a change breaks the rule: (a) no heavy check in any workflow, whatever starts it, (b) light jobs without services, containers, Docker, a browser or a build of the app or the widget, (c) the light gate
+// checks when a change breaks the rule: (a) no heavy check in any workflow, whatever starts it, (b) light jobs without services, containers, Docker, a browser, a build of the app or the widget or an install that asks for a dependency audit, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
 // request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
 // and dispatch inputs of a light workflow, (g) the pinned concurrency of deploy and serialized control workflows, (h)
 // control jobs do control work only, (i) no automatically started job starts a workflow, a heavy suite command,
-// services or a container, (j) every job that a pull-request event can start is release-pull-request-only, the release
+// services or a container, nor, outside a deploy, a build of the app or the widget, (j) every job that a pull-request event can start is release-pull-request-only, the release
 // gate's, a canceller's or `if: false`, (k) the same, evaluated: no job condition is true for any simulated event of an
 // ordinary pull request before Review 1, (l) the release gate as pinned, and no skipped or canceller job carries a
 // required check name, (m) CONTRIBUTING.md keeps the pinned sentences of the rule, lists their topics and names no
@@ -33,6 +33,7 @@
 // and no retired workflow comes back, (u) every canceller is ignored by pr-guard.json and excluded by a38.json, (v)
 // lifecycle.light_workflows of pr-guard.json is exactly the light workflows the Hub dispatches after Review 1, (w) no
 // reason of an exclusion in a38.json is over the limit of the A38 policy, (z) the stable control workflows are pinned as whole files by the SHA-256 of their normalised text.
+// The commands of a step are judged with those of the package scripts and shell scripts it calls (commandsOf).
 // A new light, control, canceller or deploy job must be added to its allowlist here, with the reason in
 // CONTRIBUTING.md.
 import assert from 'node:assert/strict';
@@ -40,6 +41,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
 
@@ -1034,41 +1036,121 @@ export function isOwnershipGate(command) {
   return projects.length === 1 && projects[0] === 'coverage-gate' && /(?:^|\s)--no-deps(?:\s|$)/.test(command);
 }
 
-// The scripts of the root package.json: a browser installed through a package script (`npm run synpress:setup`) is
-// still a browser.
-const PACKAGE_SCRIPTS = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8')).scripts ?? {};
+// What a step runs, followed into the package scripts and shell scripts it calls. Directories are absolute, with the
+// root of the repository as `/`: `pathIn` gives a path of a command there, or null when it holds a variable.
+const pathIn = (dir, target) => (/[$`]/.test(target) ? null : path.posix.resolve('/', dir, target));
+const readRepoFile = (file) => {
+  const url = new URL(`.${encodeURI(file)}`, root);
+  return fs.statSync(url, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(url, 'utf8') : null;
+};
 
-// The package scripts a command calls: `npm run <name>`, `npm <name>` (`npm test`), `yarn <name>`, `pnpm <name>`.
-function scriptNames(command) {
-  return [...command.matchAll(/\b(?:npm|pnpm|yarn)\s+(?:run(?:-script)?\s+)?([\w:.-]+)/g)].map((match) => match[1]);
+// The package scripts a command calls: `npm run <name>`, `npm <name>` (`npm test`), `yarn <name>`, `pnpm <name>`, with
+// options before the name and quotes around it.
+const PREFIX = String.raw`(?:--prefix|--dir|--cwd|-C)(?:=|\s+)`;
+const SCRIPT_NAME = new RegExp(
+  String.raw`\b(?:npm|pnpm|yarn)\s+(?:(?:run(?:-script)?|${PREFIX}\S+|-\S+)\s+)*["']?([\w:.-]+)`,
+  'g',
+);
+const scriptNames = (command) => [...command.matchAll(SCRIPT_NAME)].map((match) => match[1]);
+
+// The package a command of npm works in: the directory of `--prefix`, else the nearest one with a package.json.
+function packageOf(command, dir) {
+  const prefix = new RegExp(String.raw`\s${PREFIX}["']?([^\s"']+)`).exec(command);
+  let at = (prefix && pathIn(dir, prefix[1])) ?? dir;
+  while (at !== '/' && readRepoFile(path.posix.join(at, 'package.json')) === null) at = path.posix.dirname(at);
+  return { at, scripts: JSON.parse(readRepoFile(path.posix.join(at, 'package.json')) ?? '{}').scripts ?? {} };
 }
 
-// A browser: installing one, Puppeteer, Synpress, any `playwright test` command but the route ownership gate, or a
-// package script that does one of these (followed through `npm run`, up to five levels). A `run` is split into commands
-// at `&&`, `||`, `;`, `|` and new lines (a line continuation joins its lines first).
-export function runsBrowser(run, scripts = PACKAGE_SCRIPTS, depth = 0) {
-  if (/playwright\s+install|puppeteer|synpress/i.test(run)) return true;
-  const commands = run
+// The files a command runs: the argument of a shell, `source`, `.` or Node (after its options; `bash -n` only parses),
+// and a shell script called by its path.
+const INTERPRETED =
+  /(?<![\w./-])(bash|sh|source|\.|node)\s+((?:-\w*o\s+\S+\s+|-\S+\s+)*)["']?(?=([^\s"'`();|&<>]+))/g;
+const BEFORE_CALL =
+  /^(?:[!({]\s*|\w+=["']?\$\(|\w+=(?:"[^"]*"|'[^']*'|\S*)\s+|(?:if|then|else|elif|while|until|do|exec|env|sudo|time|nohup|command)\s+)+/;
+const CALLED = /^["']?([^\s"'`();|&<>]+\.sh)(?=["'`)\s]|$)/;
+function calledFiles(command, dir) {
+  const calls = [...command.matchAll(INTERPRETED)]
+    .filter(([, program, options]) => program === 'node' || !/(?:^|\s)-\w*n/.test(options))
+    .map(([, program, , file]) => ({ file, shell: program !== 'node' }));
+  const direct = CALLED.exec(command.replace(BEFORE_CALL, ''));
+  if (direct) calls.push({ file: direct[1], shell: true });
+  return calls.map(({ file, shell }) => ({ file: pathIn(dir, file), shell })).filter(({ file }) => file !== null);
+}
+
+// How a shell script names its own directory.
+const OWN_DIRECTORY = /\$\(dirname (?:-- )?"?\$(?:0|\{?BASH_SOURCE(?:\[0\])?\}?)"?\)/g;
+
+// Every command a `run` runs in a directory, up to five levels deep: its own, those of the package scripts and shell
+// scripts it calls, and each called file as its path from the root, so `cd e2e-stack/scripts && bash run.sh` is seen as
+// `e2e-stack/scripts/run.sh`. A `run` is split into commands at `&&`, `||`, `;`, `|` and new lines (a line continuation
+// joins its lines first); comment lines are left out. A `cd` counts until its subshell ends. `scripts` replaces the
+// package scripts. A name or directory held in a variable is not followed.
+export function commandsOf(run, { dir = '/', scripts, depth = 0 } = {}) {
+  const found = [];
+  const outer = [];
+  let at = dir;
+  let open = 0;
+  const lines = run
+    .replace(/^[ \t]*#.*$/gm, '')
     .replace(/\\\r?\n/g, ' ')
-    .split(/&&|\|\||;|\||\n/)
-    .map((command) => command.trim());
-  return commands.some((command) => {
-    if (/playwright\s+test\b/i.test(command) && !isOwnershipGate(command)) return true;
-    if (depth >= 5) return false;
-    return scriptNames(command).some(
-      (name) => typeof scripts[name] === 'string' && runsBrowser(scripts[name], scripts, depth + 1),
-    );
-  });
+    .replace(/\$\{?GITHUB_WORKSPACE\b\}?|\$\{\{\s*github\.workspace\s*\}\}/g, '/.')
+    .split(/&&|\|\||;|\||\n/);
+  for (const command of lines.map((line) => line.trim()).filter(Boolean)) {
+    found.push(command);
+    open += command.split('(').length - 1;
+    const target = /(?<![\w./-])(?:cd|pushd)\s+(?:--\s+)?["']?([^\s"'`();|&<>]+)/.exec(command);
+    if (target) {
+      if (open > (outer.at(-1)?.open ?? 0)) outer.push({ at, open });
+      at = pathIn(at, target[1]) ?? at;
+    }
+    if (depth < 5) {
+      const names = scriptNames(command);
+      const called = names.length === 0 || scripts ? { at, scripts } : packageOf(command, at);
+      for (const name of names) {
+        if (typeof called.scripts[name] !== 'string') continue;
+        found.push(...commandsOf(called.scripts[name], { dir: called.at, scripts, depth: depth + 1 }));
+      }
+      for (const { file, shell } of calledFiles(command, at)) {
+        const text = readRepoFile(file);
+        if (text === null) continue;
+        found.push(file.slice(1));
+        if (!shell) continue;
+        const own = text.replace(OWN_DIRECTORY, path.posix.dirname(file));
+        found.push(...commandsOf(own, { dir: at, scripts, depth: depth + 1 }));
+      }
+    }
+    open = Math.max(0, open - (command.split(')').length - 1));
+    while (outer.length > 0 && open < outer.at(-1).open) at = outer.pop().at;
+  }
+  return found;
 }
+
+// A browser: installing one, Puppeteer, Synpress, or any `playwright test` command but the route ownership gate, also
+// through a package script or a shell script.
+export const runsBrowser = (run, options) =>
+  commandsOf(run, options).some(
+    (command) =>
+      /playwright\s+install|puppeteer|synpress/i.test(command) ||
+      (/playwright\s+test\b/i.test(command) && !isOwnershipGate(command)),
+  );
+
+// An npm command that installs packages, and the option that keeps it from asking for a dependency audit, which npm
+// does by default: the audit is the heavy test run `security/npm audit`.
+const NPM_INSTALL =
+  /(?<![\w./-])npm\s+(?:(?:--prefix\s+\S+|-\S+)\s+)*(?:ci|ic|cit|clean-install|install-clean|i|in|it|install|install-test|install-ci-test|add|update|up|upgrade|dedupe)(?![\w:.-])/;
+const NO_AUDIT = /\s(?:--no-audit|--audit=false)(?![\w=-])/;
+export const installsWithAudit = (run, options) =>
+  commandsOf(run, options).some((command) => NPM_INSTALL.test(command) && !NO_AUDIT.test(command));
 
 // A heavy command or the start of another workflow, which no job may run (the Hub starts the light checks after Review 1,
 // from outside GitHub Actions). The heavy commands are those of scripts/test-runs/runs.json but the Jest runs, whose tests
-// the light checks run in the scope of a change, and the two builds (BUILD_COMMAND), which the deploy workflows need. A
-// package script counts with options and quotes too, and a script by its file name, as after a `cd`.
+// the light checks run in the scope of a change, and the two builds (BUILD_COMMAND), which the deploy workflows need.
+// Both are looked for in every command of commandsOf. A package script counts with options and quotes too, and a script
+// by its file name, also in a directory that commandsOf cannot follow.
 const WORKFLOW_START = /gh\s+workflow\s+run|\/dispatches\b|gh\s+run\s+rerun/i;
 const HEAVY_COMMAND =
   /\b(?:npm|pnpm|yarn)\s+(?:(?:run(?:-script)?|-\S+)\s+)*(?:["']?(?:test:e2e|e2e:stack|test:all)|audit\b)|e2e-stack\/scripts\/|\b(?:e2e-test|image-smoke|deploy-prd-by-hand\.test|codeql-scan|npm-audit)\.sh\b|\b(?:start|measure)\.js\b|\brelease-gate\.test\.mjs\b|\bcodeql\s+(?:database|github)\b/i;
-// A build of the app or the widget, which no light job runs.
+// A build of the app or the widget, which only a deploy job runs.
 const BUILD_COMMAND =
   /\b(?:npm|pnpm|yarn)\s+(?:(?:run(?:-script)?|-\S+)\s+)*["']?(?:build|widget)(?::\w+)?\b|\bbuild(?:-widget)?\.sh\b/i;
 // The actions of the code scanning, which no job may use: the scan is the heavy test run `security/code scanning`.
@@ -1076,11 +1158,8 @@ const SCAN_ACTION = /^github\/codeql-action\//i;
 // The Playwright commands of the update of the baselines: one renders them anew, one keeps those that still match.
 const MAKES_BASELINES = /--update-snapshots=all\b|--config scripts\/visual\/keep-matching\.config\.ts$/;
 // Whether a step compares or tests with Playwright.
-const comparesInBrowser = (run) =>
-  run
-    .replace(/\\\r?\n/g, ' ')
-    .split(/&&|\|\||;|\||\n/)
-    .some((command) => /playwright\s+test\b/i.test(command) && !MAKES_BASELINES.test(command.trim()));
+const comparesInBrowser = (run, options) =>
+  commandsOf(run, options).some((command) => /playwright\s+test\b/i.test(command) && !MAKES_BASELINES.test(command));
 
 // Control steps do control work only: no package manager, Node, make or Docker, and only these actions per file.
 const CONTROL_TOOL = /(?:^|[\s;&|(`])(?:npm|npx|node|yarn|pnpm|make|docker|docker-compose)(?=\s|$)/m;
@@ -1396,9 +1475,16 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   const deploy = DEPLOY[name] ?? [];
   const canceller = CANCELLERS[name];
   const cancellerJobs = canceller?.jobs ?? [];
+  // The directory a step runs in, and whether one of the commands it runs there (commandsOf) matches a pattern.
+  const placeOf = (job, step) => {
+    const own = [step, job.defaults?.run, workflow.defaults?.run].map((holder) => holder?.['working-directory']);
+    return { dir: pathIn('/', String(own.find(Boolean) ?? '.')) ?? '/' };
+  };
+  const runs = (job, step, pattern) =>
+    typeof step.run === 'string' && commandsOf(step.run, placeOf(job, step)).some((command) => pattern.test(command));
 
   // (a) No heavy check in the CI: every job is light, control, canceller or deploy, or one of a workflow of HEAVY, which
-  // starts by hand only, runs no heavy command and compares nothing. No job of any workflow scans the code.
+  // starts by hand only, runs no heavy command and no build and compares nothing. No job of any workflow scans the code.
   const listed = [...light, ...control, ...deploy, ...cancellerJobs];
   if (name in REMOVED_HEAVY) fail('a', `${name} was removed: a heavy check runs only outside the CI`);
   const removedName = String(workflow?.name ?? '').toLowerCase();
@@ -1420,13 +1506,15 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     if (typeof job.uses === 'string') fail('a', `job ${id} calls the workflow ${job.uses}`);
     for (const step of job.steps ?? []) {
       const run = String(step.run ?? '');
-      if (HEAVY_COMMAND.test(run) || comparesInBrowser(run)) {
+      const heavy = runs(job, step, HEAVY_COMMAND) || runs(job, step, BUILD_COMMAND);
+      if (heavy || comparesInBrowser(run, placeOf(job, step))) {
         fail('a', `job ${id} runs a heavy check in step "${step.name ?? run.split('\n')[0]}"`);
       }
     }
   }
 
-  // (b) A light job uses no service container, no job container, no Docker and no browser.
+  // (b) A light job uses no service container, no job container, no service on the runner, no Docker and no browser, builds
+  // neither the app nor the widget, and installs packages only without a dependency audit.
   for (const [id, job] of jobs) {
     if (!light.includes(id)) continue;
     if (job.services) fail('b', `light job ${id} has services`);
@@ -1443,20 +1531,23 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       if (typeof step.uses === 'string' && DOCKER_ACTION.test(step.uses)) {
         fail('b', `light job ${id} uses the Docker action ${step.uses}`);
       }
-      if (typeof step.run === 'string' && SERVICE_START.test(step.run)) {
+      if (runs(job, step, SERVICE_START)) {
         fail('b', `light job ${id} starts a service in step "${label}"`);
       }
       if (typeof step.uses === 'string' && BROWSER_ACTION.test(step.uses)) {
         fail('b', `light job ${id} uses the browser action ${step.uses}`);
       }
-      if (typeof step.run === 'string' && DOCKER_RUN.test(step.run)) {
+      if (runs(job, step, DOCKER_RUN)) {
         fail('b', `light job ${id} runs Docker in step "${label}"`);
       }
-      if (typeof step.run === 'string' && runsBrowser(step.run)) {
+      if (typeof step.run === 'string' && runsBrowser(step.run, placeOf(job, step))) {
         fail('b', `light job ${id} runs a browser in step "${label}"`);
       }
-      if (typeof step.run === 'string' && BUILD_COMMAND.test(step.run)) {
+      if (runs(job, step, BUILD_COMMAND)) {
         fail('b', `light job ${id} builds the app or the widget in step "${label}"`);
+      }
+      if (typeof step.run === 'string' && installsWithAudit(step.run, placeOf(job, step))) {
+        fail('b', `light job ${id} installs packages without --no-audit in step "${label}"`);
       }
     }
   }
@@ -1684,7 +1775,7 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   }
 
   // (i) No automatically started job (light, control or deploy) starts another workflow, runs a heavy suite command or
-  // has services or a container.
+  // has services or a container, and only a deploy builds the app or the widget.
   if (automatic.length > 0) {
     for (const [id, job] of jobs) {
       if (job.services) fail('i', `job ${id} starts automatically and has services`);
@@ -1695,9 +1786,13 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       for (const step of job.steps ?? []) {
         if (typeof step.run !== 'string') continue;
         const label = step.name ?? step.run.split('\n')[0];
-        if (WORKFLOW_START.test(step.run)) fail('i', `job ${id} starts a workflow in step "${label}"`);
-        if (HEAVY_COMMAND.test(step.run) || runsBrowser(step.run)) {
+        if (runs(job, step, WORKFLOW_START)) fail('i', `job ${id} starts a workflow in step "${label}"`);
+        if (runs(job, step, HEAVY_COMMAND) || runsBrowser(step.run, placeOf(job, step))) {
           fail('i', `job ${id} runs a heavy suite command in step "${label}"`);
+        }
+        // Of a light job rule (b) says it.
+        if (!light.includes(id) && !deploy.includes(id) && runs(job, step, BUILD_COMMAND)) {
+          fail('i', `job ${id} is no deploy and builds the app or the widget in step "${label}"`);
         }
       }
     }
@@ -2825,6 +2920,10 @@ export const MUTATIONS = [
     'npm run -s e2e:stack',
     "npm run 'e2e:stack'",
     'cd scripts/checks && bash codeql-scan.sh',
+    'cd e2e-stack/scripts && bash run.sh',
+    'cd e2e-stack && ./scripts/run.sh',
+    '(cd e2e-stack/scripts; node waystone-dev-acceptance.mjs)',
+    'npm run e2e:waystone-dev',
   ].map((command) => [
     `H30 PR CI runs ${command}`,
     'pr.yml',
@@ -2832,7 +2931,41 @@ export const MUTATIONS = [
     `      - name: Heavy\n        if: github.event_name == 'workflow_dispatch'\n        run: ${command}\n`,
     ['i'],
   ]),
-  ...['npm run build:dev', 'npm run widget:dev', 'bash scripts/build.sh dev'].map((command) => [
+  [
+    'H36 PR CI runs the full stack from its directory',
+    'pr.yml',
+    '      - name: Run linter\n        run: npm run lint\n',
+    '      - name: Heavy\n        working-directory: e2e-stack/scripts\n        run: bash run.sh\n',
+    ['i'],
+  ],
+  [
+    'H37 PR CI installs packages with a dependency audit',
+    'pr.yml',
+    '        run: npm ci --no-audit --no-fund\n',
+    '        run: npm ci\n',
+    ['b'],
+  ],
+  [
+    'H38 the update of the baselines also builds the app',
+    'visual-update.yml',
+    '    steps:\n',
+    '    steps:\n      - run: npm run build:dev\n',
+    ['a'],
+  ],
+  [
+    'H39 a control job builds the app and the widget',
+    'auto-release-pr.yaml',
+    '    steps:\n',
+    '    steps:\n      - run: bash scripts/deploy-prd-by-hand.sh build HEAD\n',
+    ['i'],
+  ],
+  ...[
+    'npm run build:dev',
+    'npm run widget:dev',
+    'bash scripts/build.sh dev',
+    'bash scripts/deploy-prd-by-hand.sh build HEAD',
+    'cd scripts && ./deploy-prd-by-hand.sh build HEAD',
+  ].map((command) => [
     `H35 PR CI builds with ${command}`,
     'pr.yml',
     '      - name: Run linter\n        run: npm run lint\n',
@@ -3868,9 +4001,15 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
     browsers: 'npx playwright install chromium',
     lint: 'eslint .',
   };
-  assert.equal(runsBrowser('npm run e2e', scripts), true);
-  assert.equal(runsBrowser('pnpm browsers', scripts), true);
-  assert.equal(runsBrowser('npm run lint && npm test', scripts), false);
+  assert.equal(runsBrowser('npm run e2e', { scripts }), true);
+  assert.equal(runsBrowser('pnpm browsers', { scripts }), true);
+  assert.equal(runsBrowser('npm run lint && npm test', { scripts }), false);
+  // The script `test` of e2e-stack/package.json is a browser run, the one of the root is Jest.
+  for (const run of ['cd e2e-stack && npm test', 'npm test --prefix e2e-stack', 'npm --prefix=e2e-stack run test']) {
+    assert.equal(runsBrowser(run), true, run);
+  }
+  assert.equal(runsBrowser('npm test', { dir: '/e2e-stack' }), true);
+  assert.equal(runsBrowser('(cd e2e-stack && npm ci --no-audit)\nnpm test'), false);
   for (const run of [
     'npm run lint',
     'npm test',
@@ -3903,6 +4042,90 @@ test('(b) a light job with a browser fails; the route ownership gate passes', ()
     'npx playwright test --project=coverage-gate \\\n  --no-deps --reporter=list',
   ]) {
     assert.equal(runsBrowser(run), false, run);
+  }
+});
+
+test('(b) a light job that installs packages with a dependency audit fails', () => {
+  for (const run of [
+    'npm ci',
+    'npm ci --no-fund',
+    'npm install marked@15.0.7',
+    'npm i',
+    'npm --prefix e2e-stack ci',
+    'npm ci --no-audit --no-fund\nnpm ci --prefix e2e-stack',
+    'npm ci --audit',
+    'npm ci \\\n  --no-fund',
+  ]) {
+    assert.match(
+      light(lightGood.replace('      - run: npm test', () => `      - run: ${JSON.stringify(run)}`)).join('\n'),
+      /\(b\) light job lint installs packages without --no-audit/,
+      run,
+    );
+  }
+  assert.equal(installsWithAudit('npm run setup', { scripts: { setup: 'npm ci' } }), true);
+  for (const run of [
+    'npm ci --no-audit --no-fund',
+    'npm ci --audit=false',
+    'npm ci --ignore-scripts \\\n  --no-audit',
+    'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7',
+    'npm run lint',
+    'npm test',
+  ]) {
+    assert.equal(installsWithAudit(run), false, run);
+  }
+  // Only a light job is held to it: the deploys and their installs are left as they are.
+  assert.deepEqual(problems('prd.yml', readWorkflow('prd.yml')), []);
+});
+
+test('commandsOf follows package scripts, shell scripts and changes of directory', () => {
+  const runsFile = (run, file, options) => assert.ok(commandsOf(run, options).includes(file), run);
+  for (const run of [
+    'bash scripts/build.sh',
+    './scripts/build.sh dev',
+    'cd scripts && bash build.sh',
+    'cd "scripts"; ./build.sh',
+    'CI=true bash -eu scripts/build.sh',
+    'CI=true ./scripts/build.sh',
+    'if ! scripts/build.sh; then exit 1; fi',
+    'out=$(bash scripts/build.sh)',
+    "bash -c 'cd scripts && ./build.sh'",
+    'bash "$GITHUB_WORKSPACE/scripts/build.sh"',
+    'cd e2e-stack && cd ../scripts && . ./build.sh',
+    '(cd e2e-stack && echo) && bash scripts/build.sh',
+    'root="$(cd e2e-stack && pwd)"\nbash scripts/build.sh',
+    '# a comment ends with a backslash \\\nbash scripts/build.sh',
+    'npm run build',
+  ]) {
+    runsFile(run, 'scripts/build.sh');
+  }
+  runsFile('bash build.sh', 'scripts/build.sh', { dir: '/scripts' });
+  runsFile('bash scripts/checks/light-mode.sh', 'scripts/checks/release-evidence.sh');
+  for (const run of [
+    '# bash scripts/build.sh',
+    'bash -n scripts/build.sh',
+    'cat scripts/build.sh',
+    'cd e2e-stack && bash scripts/build.sh',
+    'bash scripts/no-such-file.sh',
+  ]) {
+    assert.ok(!commandsOf(run).includes('scripts/build.sh'), run);
+  }
+  // A package script that calls itself ends.
+  assert.equal(commandsOf('npm run loop', { scripts: { loop: 'npm run loop' } }).length, 6);
+});
+
+test('(b) and (i) the light commands of this repository and those that only read a heavy script pass', () => {
+  for (const run of [
+    'npm run lint',
+    'npm run format:md:check',
+    'bash scripts/checks/type-check.sh',
+    'bash scripts/release-ancestry.test.sh',
+    'node --test scripts/checks/codeql-scan-report.test.mjs',
+    'node scripts/test-runs/check.js',
+    'bash -n scripts/deploy-prd-by-hand.sh',
+    'shellcheck scripts/deploy-prd-by-hand.sh',
+    'cd e2e-stack && npm ci --no-audit --no-fund',
+  ]) {
+    assert.deepEqual(light(lightGood.replace('npm test', run)), [], run);
   }
 });
 

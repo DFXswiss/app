@@ -187,6 +187,11 @@ jobs:
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/npm-audit-report.mjs' scripts/checks/npm-audit-report.test.mjs
           node scripts/checks/npm-audit-report.mjs --check-exceptions .github/npm-audit-exceptions.json
 
+      # The heavy test run `security/code scanning` (scripts/checks/codeql-scan.sh) reads its results with
+      # codeql-scan-report.mjs, which fails on a file without a list of results. Tested on fixtures; no scan runs here.
+      - name: Check the code scan report
+        run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/codeql-scan-report.mjs' scripts/checks/codeql-scan-report.test.mjs
+
       # The visual runs compare in one pinned Playwright image, and every passkey wallet
       # state of e2e/visual/passkey-catalog.json has its committed baseline. See CONTRIBUTING.md,
       # "Visual regression tests (Playwright)".
@@ -589,7 +594,7 @@ jobs:
 
       - name: Install packages
         if: steps.mode.outputs.evidence == 'false'
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       # The light checks build nothing; the type check of the app build, without the build. On a push of develop the app
       # build itself runs (dev.yml) and reports the same errors.
