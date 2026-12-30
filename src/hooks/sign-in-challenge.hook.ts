@@ -1,6 +1,13 @@
 import { ApiError, CallConfig, useApi } from '@dfx.swiss/react';
 import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { useCallback, useMemo } from 'react';
+import {
+  AddToAccount,
+  AddToAccountField,
+  AddToAccountRefused,
+  addToAccountRefusal,
+  sessionAccount,
+} from '../util/login-address.util';
 
 /**
  * The answer of `GET auth/signMessage`: the static sign message and, from an API that issues one, the single-use
@@ -22,7 +29,7 @@ export function signsStaticMessage(address: string): boolean {
   return /^(LNURL|LNDHUB)/i.test(address) || /^\S+@\S+\.\S+$/.test(address);
 }
 
-interface SignInRequest {
+interface SignInRequest extends AddToAccountField {
   address: string;
   signature: string;
   key?: string;
@@ -52,7 +59,34 @@ export interface SignInChallengeInterface {
     challenge: string | undefined,
     inviteKey?: string,
     withoutSession?: boolean,
+    addTo?: AddToAccount,
   ) => Promise<string>;
+}
+
+type ApiCall = ReturnType<typeof useApi>['call'];
+
+async function addToAccount(call: ApiCall, data: SignInRequest, addTo: AddToAccount): Promise<string> {
+  const { accountId, token, isCurrent } = addTo;
+  // The last moment before the request: another tab, a logout or another sign-in may have changed the session.
+  if (!isCurrent()) throw new AddToAccountRefused('session-changed', false);
+
+  const answer = await call<{ accessToken: string }>({
+    url: 'auth',
+    method: 'POST',
+    data: { ...data, accountId },
+    token,
+    // a 401 neither clears the session nor sends the request again with another one
+    skipAuthHandling: true,
+  }).catch((e: ApiError) => {
+    const reason = addToAccountRefusal(e);
+    throw reason ? new AddToAccountRefused(reason, true) : e;
+  });
+
+  // An API that does not know the field could answer for another account: that session is not taken over.
+  if (sessionAccount(answer.accessToken) !== accountId) throw new AddToAccountRefused('session-changed', true);
+  // The customer signed in elsewhere or out meanwhile: the newer state stays.
+  if (!isCurrent()) throw new AddToAccountRefused('session-changed', false);
+  return answer.accessToken;
 }
 
 // The released @dfx.swiss/react (1.11.0) returns only the static message of `auth/signMessage` and cannot send a
@@ -73,6 +107,9 @@ export function useSignInChallenge(): SignInChallengeInterface {
   // access token. `withoutSession` sends it without the current session from the start (the request of the 409 repeat):
   // the DFX API would otherwise add a new address to the account of that session (the passkey wallet's sign-in that
   // replaces another account's session or renews its own after a merge, passkey-dfx-account.ts).
+  // `addTo` adds the address to exactly the account the customer was shown, or fails (AddToAccountRefused): it goes with
+  // that account's own token and id, only while that session is still open, and is never repeated without the session,
+  // which would open a separate account.
   const authenticate = useCallback(
     (
       address: string,
@@ -87,6 +124,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
       challenge: string | undefined,
       inviteKey?: string,
       withoutSession?: boolean,
+      addTo?: AddToAccount,
     ): Promise<string> => {
       const data: SignInRequest = {
         address,
@@ -107,6 +145,8 @@ export function useSignInChallenge(): SignInChallengeInterface {
         if (isNaN(walletId)) data.wallet = wallet;
         else data.walletId = walletId;
       }
+
+      if (addTo) return addToAccount(call, data, addTo);
 
       const config: CallConfig = withoutSession
         ? { url: 'auth', method: 'POST', data, token: false }
