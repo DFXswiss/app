@@ -2381,6 +2381,20 @@ a function strictly requires, each place with its reason.** This is binding:
 8. Where another section of this file or a document of wallet-api says that the client keeps a wallet datum on the
    device, this rule comes first and that text is out of date.
 
+### Balances by asset, never by blockchain
+
+**The portfolio overview of the DFX Web Wallet shows one row per asset, never a row, group, section or subtotal per
+blockchain.** This is binding, decided by the owner on 2026-12-30, for every asset and every network family, whatever
+the position of any feature switch. The app shows the balances and values as wallet-api answers them by asset; it never
+sums or groups holdings itself (see [Where the logic lives](#where-the-logic-lives)). The network is shown where the
+user acts or checks: in Send, in Receive, in the details of an asset and in a transaction. The full rule is in the
+[README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md) of DFXswiss/wallet-api, part "Portfolio",
+"Balances by asset, never by blockchain".
+
+Known deviation: at app `develop` `6c7cf58` and wallet-api `develop` `7cd69a8`, `assetRows` in
+`src/components/home/wallet/passkey-portfolio.ts` makes one row per holding `<network>:<symbol>` that wallet-api
+answers, so `Bitcoin:BTC` and `Spark:BTC` are separate rows. The correction is a separate order and is not built here.
+
 ### Wallet client rule
 
 **The DFX Web Wallet talks to wallet-api only.** This is binding and comes before the other sections of this file.
