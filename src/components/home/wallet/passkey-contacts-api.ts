@@ -18,7 +18,8 @@ export const CONTACTS_FEATURE = 'contacts';
 
 export interface ContactAddress {
   id: string;
-  // Normalised by wallet-api: what the destination check and the send routes take.
+  // Normalised by wallet-api: what the destination check and the send routes take. A Lightning address is name@host in
+  // lower case, which the destination check answers as `address`; its `normalized` is the URL behind it.
   address: string;
   kind: string;
   family: string;
@@ -149,8 +150,9 @@ export function loadContacts(token: string): Promise<ContactBook> {
   return walletContactRequest<ContactBook>(token, { url: 'wallet/contacts', method: 'GET' });
 }
 
-// The contact that has an address, compared letter by letter: `address` is one wallet-api answered (the destination
-// check, a payment), in the same form as the addresses of the contacts. The app normalises nothing.
+// The contact that has an address, compared letter by letter: `address` is one wallet-api answered (a payment, or
+// `address ?? normalized` of the destination check), in the form of the addresses of the contacts. The app normalises
+// nothing.
 export function contactOf(contacts: Contact[], address: string): Contact | undefined {
   return contacts.find((contact) => contact.addresses.some((item) => item.address === address));
 }

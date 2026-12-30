@@ -3450,7 +3450,10 @@ export function PasskeySendPanel({
         {contactName !== undefined && handover !== undefined ? (
           <div className="rounded-[16px] bg-dfxGray-300 px-4 py-3 text-left">
             {contactLine}
-            <p className="break-all font-mono text-sm leading-[1.43] text-dfxBlue-800">{handover.normalized}</p>
+            {/* `normalized` of a Lightning address is a URL, `address` the address itself. */}
+            <p className="break-all font-mono text-sm leading-[1.43] text-dfxBlue-800">
+              {handover.address ?? handover.normalized}
+            </p>
           </div>
         ) : null}
         {/* The stage is only entered with the view (see the initial stage and resolveDestination). */}

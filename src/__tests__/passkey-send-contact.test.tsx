@@ -15,9 +15,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
   DESTINATION_NOT_SCANNED: 'The server named another destination.',
-  bindScannedDestination: (input: string, answer: { kind: string; normalized: string }) => {
-    if (input !== answer.normalized) throw new Error('mismatch');
-    return { paid: { kind: answer.kind, address: answer.normalized } };
+  bindScannedDestination: (input: string, answer: { kind: string; normalized: string; address?: string }) => {
+    const address = answer.address ?? answer.normalized;
+    if (input !== address) throw new Error('mismatch');
+    return { paid: { kind: answer.kind, address } };
   },
 }));
 const mockRequest = jest.fn();
@@ -42,6 +43,7 @@ type Panel = Parameters<typeof PasskeySendPanel>[0];
 const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
 const OTHER = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
 const LNADDR = 'anna@dfx.swiss';
+const SPARK = 'sparkrt1pgssanna';
 const ANNA = { name: 'Anna', address: ADDR };
 const review = (destination: string): SendReview => ({ destination, amount: 15000, fee: 282, feeRate: 2, change: 1 });
 const bitcoin = async (normalized: string) => ({ kind: 'bitcoinAddress', family: 'bitcoin', normalized });
@@ -173,19 +175,33 @@ describe.each([
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('hands a Lightning address to the Lightning view, with the name and the address above it', async () => {
+  // wallet-api answers a Lightning address with the URL behind it as `normalized`: the user sees the address, not the URL.
+  it.each([
+    [
+      'Lightning',
+      LNADDR,
+      {
+        kind: 'lightningAddress',
+        normalized: 'https://dfx.swiss/.well-known/lnurlp/anna',
+        resolver: 'device' as const,
+        address: LNADDR,
+      },
+    ],
+    ['Spark', SPARK, { kind: 'sparkAddress', normalized: SPARK }],
+  ])('hands a %s address to the Lightning view, name and address above it', async (_kind, address, answer) => {
     await open({
-      contact: { name: 'Anna', address: LNADDR },
-      checkDestination: async () => ({ kind: 'lightningAddress', family: 'spark', normalized: LNADDR }),
+      contact: { name: 'Anna', address },
+      checkDestination: async () => ({ family: 'spark', ...answer }),
       lightning: (destination, back) => (
         <button type="button" onClick={back}>
-          {`Lightning ${destination?.normalized}`}
+          {`Lightning view of ${destination?.kind}`}
         </button>
       ),
     });
-    expect(screen.getByRole('button', { name: `Lightning ${LNADDR}` })).toBeVisible();
+    expect(screen.getByRole('button', { name: `Lightning view of ${answer.kind}` })).toBeVisible();
     expect(name()).toHaveTextContent('Anna');
-    expect(screen.getByText(LNADDR)).toBeVisible();
+    expect(screen.getByText(address)).toBeVisible();
+    expect(document.body).not.toHaveTextContent('https://');
   });
 
   it('offers to save an address that is in no contact, after the payment only', async () => {

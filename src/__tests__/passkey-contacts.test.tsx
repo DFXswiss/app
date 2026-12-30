@@ -502,8 +502,8 @@ describe.each([
     });
 
     it('follows a Lightning payment to its end: only an own published payment to a reusable address', async () => {
-      const destination = (kind: string): WalletDestination => ({ kind, family: 'spark', normalized: 'new@dfx.swiss' });
-      const show = (kind = 'lightningAddress') =>
+      const destination = (kind: string): WalletDestination => ({ kind, family: 'spark', normalized: 'spark1new' });
+      const show = (kind = 'sparkAddress') =>
         design(
           glass,
           <PasskeyContactSaving token={TOKEN}>
@@ -531,6 +531,42 @@ describe.each([
       expect(await again('bolt11')).toBeNull();
       expect(mockRequest).not.toHaveBeenCalled();
       expect(await again()).toBeVisible();
+    });
+
+    // wallet-api answers a Lightning address with the URL behind it as `normalized`; a contact keeps the address itself.
+    const lightning = (name: string): WalletDestination => ({
+      kind: 'lightningAddress',
+      family: 'spark',
+      normalized: `https://dfx.swiss/.well-known/lnurlp/${name}`,
+      resolver: 'device',
+      address: `${name}@dfx.swiss`,
+    });
+    it.each<[string, WalletDestination, string | undefined]>([
+      ['offers a new Lightning address, not its URL', lightning('new'), 'new@dfx.swiss'],
+      ['knows a saved Lightning address', lightning('ben'), undefined],
+      ['offers a new Spark address', { kind: 'sparkAddress', family: 'spark', normalized: 'spark1new' }, 'spark1new'],
+      ['knows a saved Spark address', { kind: 'sparkAddress', family: 'spark', normalized: SPARK }, undefined],
+    ])('%s after the payment', async (_case, destination, offered) => {
+      const show = () =>
+        design(
+          glass,
+          <PasskeyContactSaving token={TOKEN}>
+            <PasskeySaveSparkContact destination={destination} />
+          </PasskeyContactSaving>,
+        );
+      mockSpark = { status: 'open', wallet: { sending: { stage: 'idle' } } };
+      const view = render(show());
+      mockSpark = { status: 'open', wallet: { sending: { stage: 'done', result: { outcome: 'published' } } } };
+      view.rerender(show());
+      await settle();
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+      if (offered === undefined) {
+        expect(screen.queryByRole('button', { name: 'Save as contact' })).toBeNull();
+        return;
+      }
+      await press('Save as contact');
+      const dialog = within(screen.getByRole('dialog', { name: 'Add contact' }));
+      expect(dialog.getByLabelText('Address')).toHaveValue(offered);
     });
   });
 });

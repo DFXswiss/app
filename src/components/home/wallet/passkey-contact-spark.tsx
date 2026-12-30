@@ -17,5 +17,7 @@ export default function PasskeySaveSparkContact({
   const sending = spark?.status === 'open' ? spark.wallet.sending : undefined;
   if (sending?.stage === 'idle') own.current = true;
   if (!own.current || sending?.stage !== 'done' || sending.result.outcome !== 'published') return null;
-  return contactKind(destination.kind) ? <PasskeySaveContact address={destination.normalized} /> : null;
+  // `normalized` of a Lightning address is the URL that answers for it; the address itself is what a contact keeps.
+  const address = destination.address ?? destination.normalized;
+  return contactKind(destination.kind) ? <PasskeySaveContact address={address} /> : null;
 }
