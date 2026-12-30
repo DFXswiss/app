@@ -14,8 +14,17 @@
     --glass-dark-selection: transparent;
     --glass-track: #dedee4;
     --glass-dark-track: #103456;
-    --glass-ink: #072440;
+    --glass-ink: #000;
     --glass-dark-ink: #fff;
+    --glass-danger: #c8405c;
+    --glass-danger-tint: color-mix(in srgb, var(--glass-danger) 14%, #fff);
+    /* The glass pill of every light control: the chosen part of a segment, and over a fill the buttons. */
+    --glass-pill-fill: linear-gradient(170deg, #fff, #fff);
+    --glass-pill-edge: 0 0 0 1px rgb(0 0 0 / 20%);
+    --glass-button-fill: #e3e3e9;
+    /* Every row that unfolds takes this long and this curve. */
+    --glass-fold-duration: 320ms;
+    --glass-fold-curve: cubic-bezier(0.2, 0.72, 0.2, 1);
     --glass-choice-press: rgb(7 36 64 / 26%);
     --glass-dark-choice-press: rgb(255 255 255 / 45%);
     --glass-ground: #f2f2f7;
@@ -30,8 +39,8 @@
     --glass-card-top: 12px;
     --glass-page-top: var(--glass-card-top);
     --glass-surface: #fff;
-    --glass-secondary: #566278;
-    --glass-label: #124370;
+    --glass-secondary: #5f5f66;
+    --glass-label: var(--glass-secondary);
     --glass-menu-shadow: 0 16px 38px rgb(7 36 64 / 16%);
     --glass-divider: rgb(60 60 67 / 18%);
     --glass-veil: rgb(0 0 0 / 18%);
@@ -339,11 +348,7 @@
   }
 
   .dfx-wallet-glass .dfx-wallet-content :is(input, textarea, select)[aria-invalid='true'] {
-    border: 2px solid #ae445f;
-  }
-
-  .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) :is(.text-dfxRed-100, .text-dfxRed-150) {
-    color: #ae445f;
+    border: 2px solid var(--glass-danger);
   }
 
   .dfx-wallet-glass [role='group']:has(+ #passkey-import-words-check) > button.bg-dfxGray-300 {
@@ -377,6 +382,335 @@
       --glass-selection: rgb(255 255 255 / 4%);
       --glass-dark-selection: rgb(255 255 255 / 2%);
       --glass-dark-lens-ground: #072440;
+      --glass-pill-fill: linear-gradient(
+        170deg,
+        rgb(255 255 255 / 70%),
+        rgb(255 255 255 / 12%) 48%,
+        rgb(255 255 255 / 45%)
+      );
+      --glass-pill-edge:
+        inset 0 1px 0 #fff, inset 0 -1px 0 rgb(255 255 255 / 85%), inset 0 0 7px rgb(255 255 255 / 75%),
+        0 0 0 var(--glass-hairline) rgb(0 0 0 / 16%), 0 2px 6px rgb(0 0 0 / 7%);
+    }
+  }
+
+  /* Text and icons are black; dark blue is left for the wallet card, the camera and the logo. */
+  .dfx-wallet-glass
+    :is(.dfx-wallet-content, [role='dialog'])
+    .text-dfxBlue-800:not(:disabled, header *, .passkey-camera-surface *, [role='alert'] *) {
+    color: var(--glass-ink);
+  }
+
+  .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) :is(.text-dfxRedBlue-400, .text-dfxRed-100, .text-dfxRed-150) {
+    color: var(--glass-danger);
+  }
+
+  /* A row that unfolds (passkey-glass/reveal.tsx): its panel grows from no height, fading in, and closes the same way. */
+  .dfx-wallet-glass .passkey-reveal {
+    display: grid;
+    grid-template-rows: 1fr;
+
+    & > div {
+      min-block-size: 0;
+      min-inline-size: 0;
+      overflow: clip;
+      overflow-clip-margin: 4px;
+    }
+
+    &[hidden] {
+      display: none;
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        grid-template-rows var(--glass-fold-duration) var(--glass-fold-curve),
+        opacity var(--glass-fold-duration) var(--glass-fold-curve),
+        display var(--glass-fold-duration) allow-discrete;
+
+      &:not([hidden]) {
+        @starting-style {
+          grid-template-rows: 0fr;
+          opacity: 0;
+        }
+      }
+    }
+  }
+
+  .dfx-wallet-glass [aria-expanded='true'] > .passkey-turn {
+    transform: rotate(180deg);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dfx-wallet-glass .passkey-turn {
+      transition: transform var(--glass-fold-duration) var(--glass-fold-curve);
+    }
+  }
+
+  /* A gray button inside a white card: the glass pill over a gray ground. */
+  .dfx-wallet-glass .passkey-glass-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-block-size: 44px;
+    padding-inline: 8px;
+    border: 0;
+    border-radius: var(--glass-pill);
+    background: var(--glass-pill-fill), var(--glass-button-fill);
+    box-shadow: var(--glass-pill-edge);
+    color: var(--glass-ink);
+    font-size: 14px;
+    font-weight: 600;
+
+    &:enabled:active {
+      background: var(--glass-pill-fill), color-mix(in srgb, var(--glass-button-fill) 88%, #000);
+    }
+
+    &:disabled {
+      color: var(--glass-secondary);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--glass-ink);
+      outline-offset: 2px;
+    }
+
+    @media (forced-colors: active) {
+      border: 1px solid ButtonText;
+    }
+  }
+
+  /* The history of the home page: one centred line, its list below it once it is open. */
+  .dfx-wallet-glass .passkey-history-fold {
+    margin-block-start: 12px;
+    scroll-margin-block-end: var(--glass-home-dock-reserve);
+
+    & > h2 > button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-block-size: 44px;
+      margin-inline: auto;
+      padding-inline: 20px;
+      border: 0;
+      border-radius: var(--glass-pill);
+      background: transparent;
+      color: var(--glass-secondary);
+      font-size: 16px;
+      font-weight: 500;
+
+      &:focus-visible {
+        outline: 2px solid var(--glass-ink);
+        outline-offset: -2px;
+      }
+    }
+  }
+
+  /* The sign of the network in the middle of a receive code. */
+  .dfx-wallet-glass .passkey-qr-mark {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    inline-size: 20%;
+    block-size: 20%;
+    margin: auto;
+    padding: 1%;
+    border-radius: 50%;
+    background: #fff;
+
+    & > svg,
+    & > span:first-child,
+    & > span:first-child > svg {
+      inline-size: 100% !important;
+      block-size: 100% !important;
+    }
+
+    & > span:last-child {
+      position: absolute;
+      inset: auto -8% -8% auto;
+      display: grid;
+      place-items: center;
+      inline-size: 44%;
+      block-size: 44%;
+      padding: 5%;
+      border-radius: 50%;
+      background: #fff;
+
+      & > svg {
+        inline-size: 100%;
+        block-size: 100%;
+      }
+    }
+  }
+
+  .dfx-wallet-glass .passkey-receive-asked {
+    flex: none;
+    text-align: center;
+    font-size: 14px;
+    line-height: 1.43;
+    overflow-wrap: anywhere;
+
+    & > p {
+      color: var(--glass-secondary);
+    }
+
+    & > p:first-child {
+      color: var(--glass-ink);
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+
+    & > .passkey-receive-note {
+      color: var(--glass-ink);
+    }
+  }
+
+  .dfx-wallet-glass .passkey-receive-amount {
+    flex: none;
+    inline-size: 100%;
+    border-radius: var(--glass-group-radius);
+    background: var(--glass-surface);
+  }
+
+  .dfx-wallet-glass .passkey-receive-form {
+    display: grid;
+    gap: 8px;
+    padding: 4px 16px 16px;
+
+    & label {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    & > input {
+      inline-size: 100%;
+      padding-inline: 16px;
+      background: var(--glass-ground);
+    }
+
+    & > .passkey-receive-form-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-block-size: var(--glass-circle);
+
+      & > [data-glass='segment'] {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(56px, 1fr));
+      }
+    }
+
+    & > .passkey-receive-form-amount {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+
+      & > input {
+        min-inline-size: 0;
+        flex: 1 1 0;
+        border: 0;
+        background: transparent;
+        font-size: 28px;
+        font-weight: 700;
+      }
+
+      & > span {
+        flex: none;
+        color: var(--glass-secondary);
+        font-size: 14px;
+      }
+    }
+
+    & > .passkey-receive-form-buttons {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      gap: 8px;
+      margin-block-start: 8px;
+
+      & > button {
+        min-block-size: 44px;
+      }
+    }
+  }
+
+  .dfx-wallet-glass .passkey-hardware-panel {
+    padding: 4px 16px 16px;
+  }
+
+  /* The account at the top of the settings. */
+  .dfx-wallet-glass .passkey-settings-account {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    margin-block-end: 12px;
+    padding: 16px;
+    border-radius: var(--glass-group-radius);
+    background: var(--glass-surface);
+
+    & > .passkey-settings-avatar {
+      display: grid;
+      grid-row: 1 / span 2;
+      place-items: center;
+      inline-size: 56px;
+      block-size: 56px;
+      border-radius: 50%;
+      background: linear-gradient(#124370, #072440);
+      color: #fff;
+    }
+
+    & > b {
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.3;
+
+      &:has(+ :last-child) {
+        grid-row: 1 / span 2;
+      }
+    }
+
+    & > small {
+      grid-column: 2 / -1;
+      color: var(--glass-secondary);
+      font-size: 14px;
+    }
+
+    & > .passkey-settings-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-radius: var(--glass-pill);
+      background: #e4f3ea;
+      color: #1c6b40;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.33;
+
+      & > svg {
+        inline-size: 12px;
+        block-size: 12px;
+      }
+    }
+
+    @media (max-width: 359px) {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+
+      & > .passkey-settings-avatar {
+        inline-size: 40px;
+        block-size: 40px;
+      }
+
+      & > .passkey-settings-badge > svg {
+        display: none;
+      }
     }
   }
 
@@ -482,13 +816,22 @@
     --glass-control-edge: 0 0 transparent;
     --glass-control-shadow: 0 0 transparent;
     --glass-control-inner: 0 0 transparent;
-    color: var(--glass-primary-disabled-ink, #566174) !important;
+    color: var(--glass-primary-disabled-ink, var(--glass-secondary)) !important;
     opacity: 1;
+  }
+
+  /* A notice of an error: the one red on its light tint. */
+  .dfx-wallet-glass [class~='text-[#ae445f]'] {
+    color: var(--glass-danger);
+  }
+
+  .dfx-wallet-glass [class~='bg-[#f7ecef]'] {
+    background: var(--glass-danger-tint);
   }
 
   .dfx-wallet-glass
     :is(button.bg-dfxRedBlue-400.text-white, .dfx-wallet-primary-action.dfx-wallet-danger):not(:disabled) {
-    --glass-fill: var(--glass-danger-fill, #ae445f);
+    --glass-fill: var(--glass-danger-fill, var(--glass-danger));
     --glass-control-shadow: var(--glass-shadow);
   }
 
@@ -740,6 +1083,8 @@
       calc(var(--dock-end) + 4.78px) 50.427px, calc(var(--dock-end) + 4.319px) 50.5px,
       calc(var(--dock-end) - 10px) 50.5px, 0 50.5px;
     --dock-rim: var(--glass-dock-rim);
+    /* The same glass as the gray buttons; the edge is a shadow of the cut shape. */
+    --glass-fill: var(--glass-pill-fill), rgb(227 227 233 / 92%);
     --glass-control-edge: 0 0 transparent;
     --glass-control-shadow: 0 0 transparent;
     --glass-light-color: 7 36 64;
@@ -749,10 +1094,13 @@
     gap: 8px;
     padding-inline: 4px;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 600;
     line-height: 1.25;
-    filter: var(--dock-lift, drop-shadow(var(--glass-shadow-near)));
+    filter: var(
+      --dock-lift,
+      drop-shadow(0 0 0.5px rgb(0 0 0 / 35%)) drop-shadow(0 2px 4px rgb(0 0 0 / 10%))
+    );
     border-radius: 26px;
 
     &:last-child {
@@ -781,10 +1129,7 @@
 
     & small {
       display: block;
-      color: #536176;
-      font-size: 90%;
-      font-weight: 400;
-      line-height: 1.2;
+      font-size: inherit;
     }
 
     &::before,
@@ -813,10 +1158,6 @@
 
     @media (forced-colors: active) {
       --dock-rim: ButtonText;
-
-      & small {
-        color: inherit;
-      }
     }
   }
 
@@ -1907,32 +2248,14 @@
     }
   }
 
+  /* Copy and Share belong to the code: they stand inside its card. */
   .dfx-wallet-glass .passkey-receive-buttons {
-    display: flex;
+    display: grid;
     flex: none;
-    gap: 12px;
-  }
-
-  /* Copy and Share lie flat below the code: one colour each, no glass, no shadow. */
-  .dfx-wallet-glass .passkey-receive-button {
-    --flat-fill: var(--glass-surface);
-    border: 0;
-    border-radius: var(--glass-pill);
-    background: var(--flat-fill);
-    color: var(--glass-ink);
-
-    &:active {
-      background: color-mix(in srgb, var(--flat-fill) 94%, #000);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--glass-ink);
-      outline-offset: 2px;
-    }
-
-    @media (forced-colors: active) {
-      border: 1px solid ButtonText;
-    }
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
+    inline-size: 100%;
   }
 
   /* A phone held across: the code on the left, everything else beside it. */
@@ -1964,12 +2287,7 @@
       }
 
       & .passkey-receive-qr {
-        flex-basis: min(280px, 100dvh - 168px);
-      }
-
-      & .passkey-receive-buttons {
-        grid-column: 2;
-        align-self: start;
+        flex-basis: min(280px, 100dvh - 220px);
       }
     }
   }
@@ -2296,8 +2614,8 @@
           border-radius: inherit;
           outline: var(--glass-marker-outline, none);
           outline-offset: -1px;
-          background: var(--glass-selected-fill, var(--glass-segment-fill, var(--glass-clear)));
-          box-shadow: var(--glass-inner), var(--glass-marker-shadow);
+          background: var(--glass-selected-fill, var(--glass-segment-fill, var(--glass-pill-fill)));
+          box-shadow: var(--glass-pill-edge);
         }
       }
     }
@@ -2379,13 +2697,8 @@
 
       &::after {
         opacity: var(--glass-switch-strength, 0);
-        background: linear-gradient(170deg, rgb(255 255 255 / 70%), rgb(255 255 255 / 12%) 48%, rgb(255 255 255 / 45%));
-        box-shadow:
-          inset 0 1px 0 #fff,
-          inset 0 -1px 0 rgb(255 255 255 / 85%),
-          inset 0 0 7px rgb(255 255 255 / 75%),
-          0 0 0 var(--glass-hairline) rgb(7 36 64 / 16%),
-          0 2px 6px rgb(7 36 64 / 7%);
+        background: var(--glass-pill-fill);
+        box-shadow: var(--glass-pill-edge);
       }
     }
   }
@@ -2588,7 +2901,7 @@
   }
 
   /* The settings: the line above a row starts at its text, and the entries of a group that opens in place stand below
-     its text, without icons. */
+     its text, each with its small icon. */
   .dfx-wallet-glass .passkey-settings-row {
     --glass-secondary: var(--glass-label);
 
@@ -2602,7 +2915,7 @@
     }
 
     &[aria-controls='passkey-settings-danger'] > span.grid.bg-white {
-      background: rgb(174 68 95 / 12%);
+      background: var(--glass-danger-tint);
     }
   }
 
@@ -2620,15 +2933,24 @@
   }
 
   .dfx-wallet-glass .passkey-settings-panel {
+    /* The icon of an entry has no tile and stands in the column of the tiles. */
     & .passkey-settings-row {
-      padding-inline-start: var(--glass-row-indent);
+      & > span.grid.bg-white {
+        block-size: 20px;
+        background: transparent;
+        color: var(--glass-secondary);
+      }
 
-      & > span.grid {
-        display: none;
+      & > .min-w-0 {
+        font-weight: 400;
+      }
+
+      &.text-dfxRedBlue-400 > span {
+        color: var(--glass-danger);
       }
     }
 
-    & > div:not(:has(> .passkey-settings-row)) {
+    & > div:not(:has(> .passkey-settings-row), [role='group']) {
       padding-inline-start: var(--glass-row-indent);
     }
   }

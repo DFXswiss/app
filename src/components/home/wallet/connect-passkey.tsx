@@ -316,7 +316,7 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
 // `supportCode`, which requests their code (see PasskeyDeskProps).
 // `kyc`: the KYC flow of /wallet/kyc, handed on the same way (see WalletKycSlot), and `kycCode`, which requests its code
-// (see PasskeyDeskProps).
+// (see PasskeyDeskProps). `kycLevel`: the KYC level the app already holds, only shown in the settings.
 export default function ConnectPasskey(
   props: ConnectProps & {
     invitation?: boolean;
@@ -330,6 +330,7 @@ export default function ConnectPasskey(
     supportCode?: () => void;
     kyc?: WalletKycSlot;
     kycCode?: () => void;
+    kycLevel?: number;
   },
 ): JSX.Element {
   const {
@@ -346,6 +347,7 @@ export default function ConnectPasskey(
     supportCode,
     kyc,
     kycCode,
+    kycLevel,
     loginReturn,
   } = props;
   const { translate } = useSettingsContext();
@@ -1537,6 +1539,7 @@ export default function ConnectPasskey(
           supportCode={supportCode}
           kyc={kyc}
           kycCode={kycCode}
+          kycLevel={kycLevel}
           onOpenTransaction={(id, known) => setOpened({ token: open.token, id, known })}
           onCancel={onCancel}
           onRevoked={() => setNotice('The DFX Web Wallet was revoked.')}

@@ -5,6 +5,8 @@ import { useNavigation } from '../../../hooks/navigation.hook';
 import type { BusinessHistoryClient } from './passkey-business';
 import { PasskeyCoinTrackingExport } from './passkey-business-history';
 import { GlassChoiceContext } from './passkey-glass/choice';
+import { GlassIcon } from './passkey-glass/page-parts';
+import { GlassReveal } from './passkey-glass/reveal';
 import GlassSwitch from './passkey-glass/switch';
 import { useShownChoice } from './passkey-glass/shown-choice';
 import { passkeySupportUrl } from './passkey-help-links';
@@ -57,6 +59,8 @@ interface PasskeySettingsSheetProps {
   // An account of an e-mail address and a password (wallet-api feature emailPasswordLogin): it has no passkey, so the sheet names its
   // factor and offers no passkey status, no "Use another passkey" and no Block passkey; Change password and Sign out stay.
   emailAccount?: boolean;
+  // The KYC level of this wallet's own DFX session, only shown (glass design); undefined while the app holds none.
+  kycLevel?: number;
   // Switch walletExpertMode: Expert mode and, while it is on, the choice of Mainnet or Testnet (passkey-network-mode.ts).
   // Without it (switch off) the Display group has neither.
   expert?: ExpertSettings;
@@ -92,6 +96,10 @@ const icons = {
   network:
     'M12 2.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM5 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM19 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM12 7.5V11M5 15.5V11h14v4.5',
   danger: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7.5v5M12 16h.01',
+  account: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21v-1a8 8 0 0116 0v1',
+  unlocked: 'M7 11V8a5 5 0 019.6-2M5 11h14v10H5z',
+  display: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z',
+  share: 'M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7',
 };
 
 function Glyph({ path }: { path: string }): JSX.Element {
@@ -170,7 +178,41 @@ const glassRow = `${rowBase} passkey-settings-row relative py-2 focus-visible:ou
 const text = 'min-w-0 flex-1 text-base font-medium';
 const sub = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
 
-type SettingsGroupName = 'security' | 'export' | 'help' | 'danger';
+type SettingsGroupName = 'display' | 'security' | 'export' | 'help' | 'danger';
+
+export const YOUR_ACCOUNT = 'Your account';
+export const NOT_VERIFIED_YET = 'Not verified yet';
+
+// The account at the top of the glass design: the KYC level the app already holds of this wallet's own DFX session and
+// the state of the passkey. Without such a session the level is not known, and the card says nothing about it.
+function AccountCard({
+  kycLevel,
+  emailAccount,
+  t,
+}: {
+  kycLevel: number | undefined;
+  emailAccount: boolean;
+  t: (key: string) => string;
+}): JSX.Element {
+  return (
+    <div className="passkey-settings-account" data-testid="passkey-settings-account">
+      <span className="passkey-settings-avatar" aria-hidden="true">
+        <Glyph path={icons.account} />
+      </span>
+      <b>{t(YOUR_ACCOUNT)}</b>
+      <span className="passkey-settings-badge">
+        <Glyph path={icons.unlocked} />
+        <span className="sr-only">{t(emailAccount ? 'E-mail and password' : 'Passkey on this device')}: </span>
+        {t('Unlocked')}
+      </span>
+      {kycLevel === undefined ? null : (
+        <small data-testid="passkey-settings-kyc">
+          {kycLevel ? `${t('KYC level')} ${kycLevel}` : t(NOT_VERIFIED_YET)}
+        </small>
+      )}
+    </div>
+  );
+}
 
 interface SettingsGroupProps {
   id: string;
@@ -213,11 +255,11 @@ function SettingsGroup({ id, title, toggle, fold, className, children }: Setting
             {title}
             <small className={sub}>{fold.sub}</small>
           </span>
-          <Disclosure open={toggle.open} />
+          <GlassIcon path="M6 9l6 6 6-6" className="passkey-turn h-[18px] w-[18px] shrink-0 text-dfxBlue-400" />
         </button>
-        <div id={id} className="passkey-settings-panel" hidden={!toggle.open}>
+        <GlassReveal id={id} open={toggle.open} className="passkey-settings-panel">
           {children}
-        </div>
+        </GlassReveal>
       </>
     );
   }
@@ -244,6 +286,40 @@ function Folds({ glass, title, children }: { glass: boolean; title?: string; chi
       {title && <h3 className={glassHeading}>{title}</h3>}
       <div className={`${card} ${title ? '' : 'mt-7'}`}>{children}</div>
     </>
+  );
+}
+
+// Display: an open card under its heading, and in the glass design (`toggle`) a row that opens in place like the others.
+function DisplayGroup({
+  title,
+  sub: inside,
+  toggle,
+  children,
+}: {
+  title: string;
+  sub: string;
+  toggle: SettingsGroupProps['toggle'];
+  children: ReactNode;
+}): JSX.Element {
+  if (!toggle) {
+    return (
+      <>
+        <h3 className={groupHeading}>{title}</h3>
+        <div className={card}>{children}</div>
+      </>
+    );
+  }
+  return (
+    <Folds glass>
+      <SettingsGroup
+        id="passkey-settings-display"
+        title={title}
+        toggle={toggle}
+        fold={{ icon: icons.display, sub: inside }}
+      >
+        {children}
+      </SettingsGroup>
+    </Folds>
   );
 }
 
@@ -514,21 +590,21 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
       busy={props.busy}
       mark={glass ? 'passkey-settings-sheet' : undefined}
     >
-      <div
-        className={`${glass ? 'mb-2 min-h-[60px] px-4 py-2' : `${tileSpace} p-4`} flex items-center gap-3 rounded-[16px] bg-dfxBlue-100`}
-      >
-        <Icon path={icons.key} />
-        <div className={glass ? 'flex min-w-0 flex-1 items-center justify-between gap-3' : undefined}>
-          <b className={`block text-base ${glass ? 'font-medium' : 'font-semibold'}`}>
-            {t(props.emailAccount ? 'E-mail and password' : 'Passkey on this device')}
-          </b>
-          <span
-            className={`${glass ? 'shrink-0 rounded-full' : 'mt-1 rounded-[6px]'} inline-flex bg-dfxGreen-50 px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300`}
-          >
-            {t('Unlocked')}
-          </span>
+      {glass ? (
+        <AccountCard kycLevel={props.kycLevel} emailAccount={props.emailAccount === true} t={t} />
+      ) : (
+        <div className={`${tileSpace} flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4`}>
+          <Icon path={icons.key} />
+          <div>
+            <b className="block text-base font-semibold">
+              {t(props.emailAccount ? 'E-mail and password' : 'Passkey on this device')}
+            </b>
+            <span className="mt-1 inline-flex rounded-[6px] bg-dfxGreen-50 px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
+              {t('Unlocked')}
+            </span>
+          </div>
         </div>
-      </div>
+      )}
       {/* Switch walletReferral: the DFX referral link and invitations, a box of its own right below the tile, without a
           group heading, for every kind of account. Without it there is no entry, as there is no route. */}
       {props.onReferral && (
@@ -548,8 +624,11 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           {t(alertText)}
         </p>
       )}
-      <h3 className={group}>{t('Display')}</h3>
-      <div className={card}>
+      <DisplayGroup
+        title={t('Display')}
+        sub={[t('Currency'), t('Language'), t('Glass effect')].join(', ')}
+        toggle={glass ? toggleOf('display') : undefined}
+      >
         <p id="passkey-settings-currency" className="px-4 pb-2 pt-3 text-base font-medium">
           {t('Currency')}
         </p>
@@ -608,7 +687,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
             />
           </>
         )}
-      </div>
+      </DisplayGroup>
       {glass && props.expert && (
         <>
           <h3 className={group}>{t('Advanced')}</h3>
@@ -698,7 +777,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           toggle={toggleOf('export')}
           fold={
             glass
-              ? { icon: icons.words, sub: t(props.onExit ? 'Recovery words and exit' : 'Recovery words') }
+              ? { icon: icons.share, sub: t(props.onExit ? 'Recovery words and exit' : 'Recovery words') }
               : undefined
           }
         >

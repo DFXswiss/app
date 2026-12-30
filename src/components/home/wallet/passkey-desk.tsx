@@ -496,6 +496,9 @@ export interface PasskeyDeskProps {
   // Requests the code of the KYC flow (connect-wrapper.tsx). The desk calls it as soon as the KYC page is shown, beside
   // the page's DFX sign-in, so the code is not requested only after the sign-in (docs/100-ms-rule.md).
   kycCode?: () => void;
+  // The KYC level of the DFX account the app holds at this moment (connect-wrapper.tsx), only to show it in the
+  // settings. Nothing is requested for it, and the desk shows it only while that session is this wallet's own.
+  kycLevel?: number;
   // A history row opens the page of `id`: what the row shows of it (none where the page may show other figures).
   onOpenTransaction?: (id: string, known?: KnownTransaction) => void;
   onCancel: () => void;
@@ -604,6 +607,7 @@ export default function PasskeyDesk({
   supportCode,
   kyc,
   kycCode,
+  kycLevel,
   onOpenTransaction,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
@@ -2218,6 +2222,9 @@ export default function PasskeyDesk({
     read: (family) => readAddress(sessionKeys, family as DerivedReceiveFamily),
     note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : null),
     onCopy: (address) => void copyAddress(address),
+    // Only Bitcoin has a Receive page of this very address.
+    onShowCode: (family) =>
+      glass && family === 'bitcoin' && networkSources.bitcoin ? () => openPage('receive', true) : undefined,
   };
   const toastView = toast && (
     <div
@@ -3262,6 +3269,7 @@ export default function PasskeyDesk({
         <PasskeySettingsSheet
           busy={busy || submissionPending || importSending}
           emailAccount={open.email !== undefined}
+          kycLevel={ownDfx ? kycLevel : undefined}
           expert={
             expertModeOn()
               ? {

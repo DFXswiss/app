@@ -58,8 +58,16 @@ const addedHomeKeys = [
   'Full access',
   // The hardware wallets in the glass design.
   'Connect {{device}} with {{transport}}',
-  'Show address',
-  'Hardware wallet address',
+  'Set an amount',
+  'Note for the payer',
+  'For example dinner',
+  'Payment request copied',
+  'Payment on its way',
+  'Via',
+  'Note',
+  'Your account',
+  'KYC level',
+  'Not verified yet',
   // The recipient of a transfer in the glass design.
   'Postal code',
   // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).

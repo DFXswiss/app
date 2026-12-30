@@ -1,5 +1,6 @@
 import { useId, useState, type JSX, type ReactNode } from 'react';
 import { CopyGlyph } from './copy-glyph';
+import { GlassReveal } from './reveal';
 
 // The parts of the glass wallet's pages: rows with an icon tile, folds and values with a copy control.
 
@@ -88,11 +89,11 @@ export function GlassDisclosure({
           <span className="block text-base font-medium">{title}</span>
           {sub && <span className="block text-sm text-dfxGray-800">{sub}</span>}
         </span>
-        <GlassIcon path={CHEVRON_DOWN} className={`h-5 w-5 shrink-0${open ? ' rotate-180' : ''}`} />
+        <GlassIcon path={CHEVRON_DOWN} className="passkey-turn h-5 w-5 shrink-0" />
       </button>
-      <div id={id} hidden={!open}>
+      <GlassReveal id={id} open={open}>
         {open && children}
-      </div>
+      </GlassReveal>
     </div>
   );
 }

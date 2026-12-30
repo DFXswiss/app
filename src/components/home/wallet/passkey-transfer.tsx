@@ -1649,6 +1649,7 @@ export function PasskeyRecipientCapture({
   onManual?: () => void;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const t = (key: string) => translate('screens/home', key);
   const [manualOpen, setManualOpen] = useState(false);
   const [entry, setEntry] = useState('');
@@ -1982,7 +1983,10 @@ export function PasskeyRecipientCapture({
             ) : null}
           </div>
         ) : (
-          <p className={CAMERA_HINT}>{t(texts.hint)}</p>
+          // Every scan page of the glass design's Send says the same, whatever the wallet can pay.
+          <p className={CAMERA_HINT}>
+            {t(glass && texts === SEND_RECIPIENT_TEXTS ? SEND_RECIPIENT_TEXTS_ANY.hint : texts.hint)}
+          </p>
         )}
         {!cameraOff ? (
           <div className={CAMERA_FINDER_LAYER}>
