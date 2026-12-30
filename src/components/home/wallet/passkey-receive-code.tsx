@@ -54,9 +54,7 @@ export default function PasskeyReceiveCode({
           </div>
         ) : null}
         <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-          {address !== '' ? (
-            <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} />
-          ) : null}
+          {address !== '' ? <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} /> : null}
         </div>
         <button
           type="button"
@@ -85,7 +83,10 @@ export default function PasskeyReceiveCode({
                 void share.call(navigator, { text: request ? request.payload : address }).catch(() => undefined)
               }
             >
-              <GlassIcon path="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" className="h-5 w-5 shrink-0" />
+              <GlassIcon
+                path="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7"
+                className="h-5 w-5 shrink-0"
+              />
               {t('Share')}
             </button>
           ) : null}

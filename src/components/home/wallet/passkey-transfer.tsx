@@ -1090,9 +1090,7 @@ export function ReceiveDeposit({
             sign={sign}
             request={request}
             copied={copied}
-            onCopy={() =>
-              void (request ? copy(request.payload, PAYMENT_REQUEST_COPIED) : copy(shown, ADDRESS_COPIED))
-            }
+            onCopy={() => void (request ? copy(request.payload, PAYMENT_REQUEST_COPIED) : copy(shown, ADDRESS_COPIED))}
             notice={notice}
           />
         ) : (

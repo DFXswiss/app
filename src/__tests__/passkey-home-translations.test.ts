@@ -68,6 +68,12 @@ const addedHomeKeys = [
   'Your account',
   'KYC level',
   'Not verified yet',
+  'Your referral link',
+  'Welcome to DFX',
+  'Give your wallet a name',
+  'Set your password',
+  'Write it down. Nobody can reset it.',
+  'Keep unlocked for {{days}} days',
   // The recipient of a transfer in the glass design.
   'Postal code',
   // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).

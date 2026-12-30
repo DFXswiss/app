@@ -100,9 +100,7 @@ export function OnchainAsk({
   return children({
     state,
     request: asked && { ...asked, payload: bitcoinPaymentLink(state.address, asked) },
-    amount: (
-      <PasskeyReceiveAmount asked={asked} fiat={fiat} onApply={setAsked} onRemove={() => setAsked(undefined)} />
-    ),
+    amount: <PasskeyReceiveAmount asked={asked} fiat={fiat} onApply={setAsked} onRemove={() => setAsked(undefined)} />,
   });
 }
 

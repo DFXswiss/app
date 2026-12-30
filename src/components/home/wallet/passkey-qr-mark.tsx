@@ -5,8 +5,7 @@ export type QrSign = 'onchain' | 'lightning' | 'spark';
 
 // The signs of the networks, drawn in black (24×24 viewBox).
 const SIGNS: Record<QrSign, string> = {
-  onchain:
-    'M10 13a5 5 0 007.07 0l3-3a5 5 0 00-7.07-7.07l-1.5 1.5M14 11a5 5 0 00-7.07 0l-3 3a5 5 0 007.07 7.07l1.5-1.5',
+  onchain: 'M10 13a5 5 0 007.07 0l3-3a5 5 0 00-7.07-7.07l-1.5 1.5M14 11a5 5 0 00-7.07 0l-3 3a5 5 0 007.07 7.07l1.5-1.5',
   lightning: 'M13 3L5 14h6l-1 7 8-11h-6z',
   spark: 'M12 12V4M12 12l7.6-2.5M12 12l4.7 6.5M12 12l-4.7 6.5M12 12L4.4 9.5',
 };

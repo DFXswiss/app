@@ -1,7 +1,14 @@
 import { useId, useState, type JSX, type KeyboardEvent } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { browserLanguages, decimalSeparator, formatBtc, typedSeparator } from './passkey-bitcoin';
-import { entrySats, isFiatUnit, satsToFiat, switchEntryUnit, useBtcPrices, type EntryUnit } from './passkey-fiat-amount';
+import {
+  entrySats,
+  isFiatUnit,
+  satsToFiat,
+  switchEntryUnit,
+  useBtcPrices,
+  type EntryUnit,
+} from './passkey-fiat-amount';
 import { formatFiatValue, PRICES_NOT_CURRENT, type SendFiat } from './passkey-fiat-value';
 import { GlassIcon } from './passkey-glass/page-parts';
 import { GlassReveal } from './passkey-glass/reveal';

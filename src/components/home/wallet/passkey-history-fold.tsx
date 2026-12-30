@@ -15,7 +15,11 @@ const FOLLOW_MS = 400;
 
 // The history of the glass home page: one centred line that unfolds the list below it. While the list opens the page
 // follows, only as far as the list would otherwise lie under the dock, and stops as soon as the customer scrolls.
-export default function PasskeyHistoryFold({ open, onToggle, children }: HistoryFold & { children: ReactNode }): JSX.Element {
+export default function PasskeyHistoryFold({
+  open,
+  onToggle,
+  children,
+}: HistoryFold & { children: ReactNode }): JSX.Element {
   const { translate } = useSettingsContext();
   const section = useRef<HTMLElement>(null);
   const shown = useRef(open);

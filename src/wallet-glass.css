@@ -401,7 +401,9 @@
     color: var(--glass-ink);
   }
 
-  .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) :is(.text-dfxRedBlue-400, .text-dfxRed-100, .text-dfxRed-150) {
+  .dfx-wallet-glass
+    :is(.dfx-wallet-content, [role='dialog'])
+    :is(.text-dfxRedBlue-400, .text-dfxRed-100, .text-dfxRed-150) {
     color: var(--glass-danger);
   }
 
@@ -1097,10 +1099,7 @@
     font-size: 14px;
     font-weight: 600;
     line-height: 1.25;
-    filter: var(
-      --dock-lift,
-      drop-shadow(0 0 0.5px rgb(0 0 0 / 35%)) drop-shadow(0 2px 4px rgb(0 0 0 / 10%))
-    );
+    filter: var(--dock-lift, drop-shadow(0 0 0.5px rgb(0 0 0 / 35%)) drop-shadow(0 2px 4px rgb(0 0 0 / 10%)));
     border-radius: 26px;
 
     &:last-child {
@@ -1564,7 +1563,17 @@
     background: var(--glass-surface);
   }
 
-  /* A second action inside a white card: flat and gray, no glass. */
+  .dfx-wallet-glass [data-testid='wallet-referral'] {
+    & > .passkey-step-label:first-child {
+      margin-block-start: 0;
+    }
+
+    & dt {
+      color: var(--glass-secondary);
+    }
+  }
+
+  /* A second action inside a white card: the same gray glass as passkey-glass-button, as wide as the card. */
   .dfx-wallet-glass .passkey-step-button {
     display: flex;
     align-items: center;
@@ -1574,7 +1583,8 @@
     min-block-size: 44px;
     padding-inline: var(--glass-gutter);
     border-radius: var(--glass-pill);
-    background: var(--glass-ground);
+    background: var(--glass-pill-fill), var(--glass-button-fill);
+    box-shadow: var(--glass-pill-edge);
     font-size: 14px;
     font-weight: 600;
 
@@ -1583,7 +1593,11 @@
     }
 
     &:enabled:active {
-      background: var(--glass-track);
+      background: var(--glass-pill-fill), color-mix(in srgb, var(--glass-button-fill) 88%, #000);
+    }
+
+    @media (forced-colors: active) {
+      border: 1px solid ButtonText;
     }
   }
 
@@ -1782,7 +1796,7 @@
     }
   }
 
-  .dfx-wallet-glass main.passkey-step-main input[type='checkbox'] {
+  .dfx-wallet-glass :is(main.passkey-step-main, .dfx-wallet-auth, [role='dialog']) input[type='checkbox'] {
     appearance: none;
     inline-size: 24px;
     block-size: 24px;
