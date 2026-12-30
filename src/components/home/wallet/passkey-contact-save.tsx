@@ -11,7 +11,7 @@ export function PasskeyContactName({ name }: { name: string }): JSX.Element {
   return (
     <span
       data-testid="passkey-send-contact"
-      className="block whitespace-normal font-sans text-base font-semibold leading-[1.5] text-dfxBlue-800 [overflow-wrap:anywhere]"
+      className="block whitespace-normal text-base font-semibold leading-[1.5] text-dfxBlue-800 [font-family:var(--passkey-font)] [overflow-wrap:anywhere]"
     >
       {name}
     </span>
