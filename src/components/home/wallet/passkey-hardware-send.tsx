@@ -97,8 +97,15 @@ export default function PasskeyHardwareSend({
     return () => turn.current === own;
   }
 
-  // Leaving the view ends its payment, also one that still waits for its device or the wallet list.
-  useEffect(() => () => void takeTurn(), []);
+  // Leaving the view ends its payment, also one that still waits for its device or the wallet list, and holds the page no
+  // longer, whichever way it was left.
+  useEffect(
+    () => () => {
+      takeTurn();
+      onHeld(false);
+    },
+    [],
+  );
 
   const payment: SendPayment = async (input, confirm) => {
     const current = takeTurn();
@@ -189,6 +196,8 @@ export default function PasskeyHardwareSend({
       signing={{
         // Back gives the payment up: a signed one is released, any other step of it ends at once.
         onBack: () => (again ? decide(false) : running.current?.end()),
+        // The outcome was seen: what follows is a form with the balance of the account, which the page shows only online.
+        onForm: () => onHeld(false),
         note: again ? (
           <div className="grid gap-2" data-testid="hardware-send-again">
             <DangerNotice title={t(again.reason)} />

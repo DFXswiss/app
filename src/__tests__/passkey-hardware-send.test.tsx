@@ -336,7 +336,23 @@ describe('the send of a device account', () => {
     unmount();
     accept(true);
     await outcome;
-    expect(props.onHeld.mock.calls).toEqual([[false]]);
+    // The start of the payment and the end of the view.
+    expect(props.onHeld.mock.calls).toEqual([[false], [false]]);
+  });
+
+  it.each<[string, (unmount: () => void) => void]>([
+    ['Back leads from its outcome to the form', () => panel().signing?.onForm()],
+    ['its view is left', (unmount) => unmount()],
+  ])('holds the page no longer when %s', async (_name, leave) => {
+    mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
+      await confirm(REVIEW);
+      throw coded('submit-unknown');
+    });
+    const { unmount } = show();
+    await pay();
+    expect(props.onHeld).toHaveBeenLastCalledWith(true);
+    act(() => leave(unmount));
+    expect(props.onHeld).toHaveBeenLastCalledWith(false);
   });
 
   it.each<[string, () => unknown, () => void]>([

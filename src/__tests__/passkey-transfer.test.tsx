@@ -1985,7 +1985,7 @@ describe('PasskeySendPanel', () => {
       },
       undefined,
       undefined,
-      { signing: { note: <p>Confirm on the device</p>, onBack } },
+      { signing: { note: <p>Confirm on the device</p>, onBack, onForm: jest.fn() } },
     );
     enterAmount(ADDR, '15000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -2005,6 +2005,7 @@ describe('PasskeySendPanel', () => {
 
   it('takes the Back of the page to the payment a device signs, and back to the amount before it is confirmed', async () => {
     const onBack = jest.fn();
+    const onForm = jest.fn();
     render(
       <PasskeyWalletPage title="Send" onBack={jest.fn()}>
         <PasskeySendPanel
@@ -2015,7 +2016,7 @@ describe('PasskeySendPanel', () => {
           }}
           onDone={jest.fn()}
           network="regtest"
-          signing={{ note: null, onBack }}
+          signing={{ note: null, onBack, onForm }}
         />
       </PasskeyWalletPage>,
     );
@@ -2026,6 +2027,7 @@ describe('PasskeySendPanel', () => {
     await screen.findByTestId('passkey-send-review');
     pageBack();
     expect(onBack).not.toHaveBeenCalled();
+    expect(onForm).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('passkey-send-review')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -2033,6 +2035,8 @@ describe('PasskeySendPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     pageBack();
     expect(onBack).toHaveBeenCalledTimes(1);
+    // The payment still runs: no form is shown, so none is reported.
+    expect(onForm).toHaveBeenCalledTimes(1);
   });
 
   it('restores a confirmed payment while it submits and after it succeeds or fails', async () => {

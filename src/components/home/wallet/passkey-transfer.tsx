@@ -2003,8 +2003,9 @@ export function PasskeySendPanel({
   signing,
 }: {
   // A payment a hardware wallet signs: what the review shows while the payment is confirmed, signed and sent, and the
-  // Back of that step, which ends the payment instead of leaving it to run behind the page.
-  signing?: { note: ReactNode; onBack: () => void };
+  // Back of that step, which ends the payment instead of leaving it to run behind the page. `onForm`: Back led from the
+  // review, or from the outcome of the payment, to the amount form.
+  signing?: { note: ReactNode; onBack: () => void; onForm: () => void };
   // With wallet-api's destination check on: asks wallet-api what the text is. Absent, the text is taken as the
   // Bitcoin destination unchanged and no request is made, as before.
   checkDestination?: (input: string) => Promise<WalletDestination>;
@@ -2503,6 +2504,7 @@ export function PasskeySendPanel({
       setReviewStale(false);
       confirmedRef.current = false;
       setStage('amount');
+      signing?.onForm();
     } else {
       confirmedRef.current = true;
       setStage('submitting');

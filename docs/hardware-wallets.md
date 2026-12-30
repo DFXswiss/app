@@ -52,8 +52,9 @@ The IDs are those `docs/own-key-wallets.md` refers to.
   - From the start of its submit until its outcome was seen, a payment keeps the send view, also without internet and
     while wallet-api offers the page no more, as the wallet's own Send keeps its page: the view then shows that the
     payment was sent, that it was refused, or "The payment may have been sent." with "Try again", which submits the same
-    signed payment. The empty form comes only after that. A lock, another session and a reload lose the view; the way to
-    Send then leads through the overview, which lists the payment as soon as wallet-api holds it.
+    signed payment. The form comes only after that, and with it the view is kept no longer. A lock, another session and a
+    reload lose the view; the way to Send then leads through the overview, which lists the payment as soon as wallet-api
+    holds it.
   - Back while the BitBox02 signs ends the send as well and disconnects the device. The next payment, or leaving the
     view, also ends one that still waits for its device.
   - When the confirmation has expired before the submit, or wallet-api refuses it, the send asks for it once more. A

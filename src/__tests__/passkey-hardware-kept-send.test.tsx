@@ -66,7 +66,7 @@ jest.mock('../hardware/device-transport', () => ({
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { PASSKEY_ERROR_EXPIRED } from '../components/home/wallet/passkey-error-text';
-import { HARDWARE_OFFLINE } from '../components/home/wallet/passkey-hardware-api';
+import { HARDWARE_NOT_AVAILABLE, HARDWARE_OFFLINE } from '../components/home/wallet/passkey-hardware-api';
 import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
 import { CONFIRM_AGAIN } from '../components/home/wallet/passkey-hardware-send';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -302,6 +302,180 @@ describe('a payment whose submit runs when the internet is lost', () => {
     await connection(true);
     expect(screen.queryByText(NOT_SIGNED)).not.toBeInTheDocument();
     expect(form()).not.toBeNull();
+  });
+});
+
+// The page holds the view for an outcome that is still to be seen, and for nothing else: the form shows the balance.
+describe('the page once the outcome of a payment was seen', () => {
+  let view: ReturnType<typeof page>;
+
+  beforeEach(async () => {
+    view = page();
+    await openAccount();
+    await press('Send');
+  });
+
+  const losses: [string, string, () => Promise<void>][] = [
+    ['the internet is lost', HARDWARE_OFFLINE, () => connection(false)],
+    [
+      'wallet-api stops offering the page',
+      HARDWARE_NOT_AVAILABLE,
+      async () => {
+        mockOffered = 'off';
+        await act(async () => view.rerender(<PasskeyHardwarePage platform={CHROME} />));
+      },
+    ],
+  ];
+
+  async function unknown(): Promise<void> {
+    mockSubmit.mockRejectedValueOnce(failed('submit-unknown'));
+    await pay();
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+  }
+
+  const pageBack = () => act(async () => fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]));
+  const ways: [string, () => Promise<void>][] = [
+    [
+      'Back from an unknown outcome',
+      async () => {
+        await unknown();
+        await press('Back');
+      },
+    ],
+    [
+      'the Back of the page from an unknown outcome',
+      async () => {
+        await unknown();
+        await pageBack();
+      },
+    ],
+    [
+      'Back from a refusal',
+      async () => {
+        mockSubmit.mockRejectedValueOnce(
+          failed('submit-refused', { refusal: { userMessage: REFUSED, retryable: false } }),
+        );
+        await pay();
+        await press('Back');
+      },
+    ],
+    [
+      'Back after Try again was refused',
+      async () => {
+        await unknown();
+        mockSubmit.mockRejectedValueOnce(
+          failed('submit-refused', { refusal: { userMessage: REFUSED, retryable: false } }),
+        );
+        await press('Try again');
+        await press('Back');
+      },
+    ],
+    [
+      'Back to the form and on to the recipient',
+      async () => {
+        await unknown();
+        await press('Back');
+        await pageBack();
+      },
+    ],
+    [
+      'Done',
+      async () => {
+        mockSubmit.mockResolvedValueOnce({ txid: TXID });
+        await pay();
+        await press('Done');
+      },
+    ],
+    [
+      'a new payment that is not confirmed yet',
+      async () => {
+        await unknown();
+        await press('Back');
+        fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
+        await press('Continue');
+        await screen.findByRole('button', { name: 'Confirm and send' });
+      },
+    ],
+    [
+      'an error before the submit',
+      async () => {
+        mockSubmit.mockRejectedValueOnce(new Error('the device did not sign'));
+        await pay();
+      },
+    ],
+    [
+      'a wallet list that named the account no more, and then again',
+      async () => {
+        const answer = submitWaits();
+        await pay();
+        const { getWallets } = mockWalletApi;
+        mockWalletApi.getWallets = async () => ({ items: [] });
+        await act(async () => answer.fails(failed('submit-unknown')));
+        await screen.findByRole('heading', { name: 'Choose your hardware wallet' });
+        mockWalletApi.getWallets = getWallets;
+        await press('Reload data');
+        expect(form()).not.toBeNull();
+      },
+    ],
+  ];
+
+  it.each(ways.flatMap(([way, leave]) => losses.map(([loss, line, lose]) => ({ way, leave, loss, line, lose }))))(
+    'shows no form and no balance when $loss after $way',
+    async ({ leave, line, lose }) => {
+      await leave();
+      expect(screen.queryByText(line)).not.toBeInTheDocument();
+      await lose();
+      expect(screen.getByText(line)).toBeInTheDocument();
+      expect(form()).toBeNull();
+      expect(screen.queryByTestId('hardware-balance')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-review')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(losses)('goes from the outcome to its own line with Back when %s before', async (_name, line, lose) => {
+    await unknown();
+    await lose();
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+    await press('Back');
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(form()).toBeNull();
+  });
+
+  it.each(losses)('keeps the outcome of the next payment as well when %s', async (_name, line, lose) => {
+    await unknown();
+    await press('Back');
+    const second = submitWaits();
+    await confirmAmount();
+    await lose();
+    expect(screen.queryByText(line)).not.toBeInTheDocument();
+    await act(async () => second.sent());
+    expect(screen.getByText('Payment sent')).toBeInTheDocument();
+    await press('Done');
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  it.each(losses)('keeps the outcome of Try again when %s while it runs', async (_name, _line, lose) => {
+    await unknown();
+    const repeated = submitWaits();
+    await press('Try again');
+    await lose();
+    // Back cannot leave a submit that has started.
+    await press('Back');
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument();
+    await act(async () => repeated.fails(failed('submit-unknown')));
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+  });
+
+  it('holds nothing in the next session, whose line without internet is its own', async () => {
+    await unknown();
+    await act(async () => setOpenPasskey(undefined));
+    await act(async () => setOpenPasskey(open('next')));
+    await openAccount();
+    await press('Send');
+    expect(form()).not.toBeNull();
+    await connection(false);
+    expect(screen.getByText(HARDWARE_OFFLINE)).toBeInTheDocument();
+    expect(form()).toBeNull();
   });
 });
 
