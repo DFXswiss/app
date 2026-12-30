@@ -32,9 +32,7 @@ export default function PasskeyAccountQuestionSheet({
     );
   }
   if (separate) {
-    return (
-      <PasskeySeparateAccountSheet notice={separate} replaces={replaces} onSeparate={onOwn} onCancel={onCancel} />
-    );
+    return <PasskeySeparateAccountSheet notice={separate} replaces={replaces} onSeparate={onOwn} onCancel={onCancel} />;
   }
   return <PasskeyReplaceSessionSheet notice={notice} onContinue={onOwn} onCancel={onCancel} />;
 }

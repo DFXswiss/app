@@ -152,10 +152,7 @@ test('/login/passkey opens a separate account after a refusal only by its name',
     signIns.push(route.request().postDataJSON());
     return fulfillJson(route, { statusCode: 403, message: 'Forbidden' }, 403);
   });
-  await page
-    .getByRole('dialog', { name: CHOICE })
-    .getByRole('button', { name: ADD, exact: true })
-    .click();
+  await page.getByRole('dialog', { name: CHOICE }).getByRole('button', { name: ADD, exact: true }).click();
 
   // DFX still does not know the wallet: no sign-in follows by itself, and the page names what is left.
   const dialog = page.getByRole('dialog', { name: SEPARATE });
