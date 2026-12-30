@@ -77,9 +77,9 @@ describe('what is measured', () => {
     assert.match(output, /\nresponse-time \S+ 23\.456ms 200 \/b\/\{id\}$/);
     assert.deepEqual(started, ['/b/{id}']);
     const rows = text.split('\n');
-    assert.equal(rows[1], `${fresh},`);
+    assert.equal(rows[1], whole(fresh));
     assert.match(rows[2], /^\/b\/\{id\},23\.5,/);
-    assert.equal(rows[3], `${other},`);
+    assert.equal(rows[3], whole(other));
   });
 
   test('no ignored page, which is named, and none whose ignored_until is wrong', async () => {
@@ -146,7 +146,7 @@ describe('what is not measured is said', () => {
     });
 
     assert.equal(code, 1);
-    assert.ok(text.includes(`${old},\n`), text);
+    assert.ok(text.includes(`${whole(old)}\n`), text);
     assert.match(output, /1 of 2 pages measured; commit the new entries in docs\/response-times\/\./);
     assert.match(output, /the old row stays:\n- \/a /);
   });
