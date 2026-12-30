@@ -905,7 +905,8 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page), `evm-signer.ts` (an
   Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
   `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect),
-  `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call); so no
+  `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call),
+  `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -1086,6 +1087,12 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   before left the app, for example with `page.goto` to another address, or closed the page), the wallet is lost: the
   worker's remaining wallet tests are skipped with that reason. A wallet test therefore never calls `page.goto` to a
   wallet page and never leaves the app.
+- **The desk in the glass design.** A test that needs the desk's actions, total or history asks `newWalletDesk` of
+  `specs/fixtures/run-wallet-desk.ts` which desk the new wallet has, and never waits for the welcome view on its own. The app shows that view only for a wallet it knows to be empty, which needs a wallet-api that syncs the
+  wallet's Bitcoin chain. The helper reads that from wallet-api's tip height: a height demands the welcome view, 503
+  `ChainNotSynced` demands the normal desk (`actions`), any other answer fails the test; in `ci` the stack syncs its
+  regtest, so the welcome view is always demanded. Its waits end after 30 s, below the 60 s of a test, and a welcome view
+  that does not come names wallet-api's last answers.
 - **Logs.** The wallet's context is guarded like every other (`guardContext`). The open wallet keeps requests running
   of its own (its polls, and on dev the live-update stream `GET /v1/wallet/events`), so no test's end waits for a
   request of this page: each writes its line, console line or refusal into the log of the test that runs when it

@@ -18,7 +18,7 @@
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
 //      deploy workflows keep their serialization, and a running release gate is never cancelled.
 // Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t) to (w) and (z) below fail the light
-// checks when a change breaks the rule: (a) no heavy check in any workflow, whatever starts it, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
+// checks when a change breaks the rule: (a) no heavy check in any workflow, whatever starts it, (b) light jobs without services, containers, Docker, a browser or a build of the app or the widget, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
 // request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
 // and dispatch inputs of a light workflow, (g) the pinned concurrency of deploy and serialized control workflows, (h)
@@ -46,7 +46,7 @@ import { parse } from 'yaml';
 const root = new URL('../../', import.meta.url);
 const workflowsDir = new URL('.github/workflows/', root);
 
-// Light: format, lint, type check, build and unit tests without service container, database, browser or Docker,
+// Light: format, lint, type check and unit tests without a build, service container, database, browser or Docker,
 // normally under about 5 minutes. They start on a dispatch of the Hub after Review 1 (or of a person) and on a push of
 // develop or main (Default CI budget: a push of staging is checked by its deploy workflow, and a release pull request
 // shows the checks of the push run of its head).
@@ -1050,11 +1050,15 @@ export function runsBrowser(run, scripts = PACKAGE_SCRIPTS, depth = 0) {
 
 // A heavy command or the start of another workflow, which no job may run (the Hub starts the light checks after Review 1,
 // from outside GitHub Actions). The heavy commands are those of scripts/test-runs/runs.json but the Jest runs, whose tests
-// the light checks run in the scope of a change, and the two builds, which the deploy workflows need; and the rendering
-// of the visual baselines.
+// the light checks run in the scope of a change, and the two builds (BUILD_COMMAND), which the deploy workflows need; and
+// the rendering of the visual baselines. A package script counts with options and quotes too, and a script by its file
+// name, as after a `cd`.
 const WORKFLOW_START = /gh\s+workflow\s+run|\/dispatches\b|gh\s+run\s+rerun/i;
 const HEAVY_COMMAND =
-  /npm\s+run\s+(?:test:e2e|e2e:stack|test:all)|e2e-stack\/scripts\/|scripts\/e2e-test\.sh|scripts\/test-runs\/start\.js|scripts\/response-times\/measure\.js|scripts\/handbook\/image-smoke\.sh|scripts\/deploy-prd-by-hand\.test\.sh|scripts\/checks\/release-gate\.test\.mjs|scripts\/checks\/(?:codeql-scan|npm-audit)\.sh|node\s+scripts\/visual\/render\.mjs|\bcodeql\s+(?:database|github)\b/i;
+  /\b(?:npm|pnpm|yarn)\s+(?:(?:run(?:-script)?|-\S+)\s+)*(?:["']?(?:test:e2e|e2e:stack|test:all)|audit\b)|e2e-stack\/scripts\/|\b(?:e2e-test|image-smoke|deploy-prd-by-hand\.test|codeql-scan|npm-audit)\.sh\b|\b(?:start|measure)\.js\b|\brelease-gate\.test\.mjs\b|\bnode\s+(?:-\S+\s+)*(?:[^\s=]*\/)?render\.mjs\b|\bcodeql\s+(?:database|github)\b/i;
+// A build of the app or the widget, which no light job runs.
+const BUILD_COMMAND =
+  /\b(?:npm|pnpm|yarn)\s+(?:(?:run(?:-script)?|-\S+)\s+)*["']?(?:build|widget)(?::\w+)?\b|\bbuild(?:-widget)?\.sh\b/i;
 // The actions of the code scanning, which no job may use: the scan is the heavy test run `security/code scanning`.
 const SCAN_ACTION = /^github\/codeql-action\//i;
 
@@ -1414,6 +1418,9 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       }
       if (typeof step.run === 'string' && runsBrowser(step.run)) {
         fail('b', `light job ${id} runs a browser in step "${label}"`);
+      }
+      if (typeof step.run === 'string' && BUILD_COMMAND.test(step.run)) {
+        fail('b', `light job ${id} builds the app or the widget in step "${label}"`);
       }
     }
   }
@@ -2715,6 +2722,10 @@ export const MUTATIONS = [
     'bash scripts/checks/codeql-scan.sh',
     'bash scripts/checks/npm-audit.sh',
     'codeql database create db --language=actions',
+    'npm audit --json',
+    'npm run -s e2e:stack',
+    "npm run 'e2e:stack'",
+    'cd scripts/checks && bash codeql-scan.sh',
     'node scripts/visual/render.mjs a.spec.ts',
     'npx playwright test --project=chromium --update-snapshots=all',
   ].map((command) => [
@@ -2725,6 +2736,13 @@ export const MUTATIONS = [
     ['i'],
   ]),
   ['H31 the DEV deploy also renders the baselines', 'dev.yml', '\njobs:\n', `\njobs:\n${RENDER_JOB}`, ['a', 'i']],
+  ...['npm run build:dev', 'npm run widget:dev', 'bash scripts/build.sh dev'].map((command) => [
+    `H35 PR CI builds with ${command}`,
+    'pr.yml',
+    '      - name: Run linter\n        run: npm run lint\n',
+    `      - name: Heavy\n        if: github.event_name == 'workflow_dispatch'\n        run: ${command}\n`,
+    ['b'],
+  ]),
   [
     'H34 the DEV deploy also scans the code',
     'dev.yml',
@@ -3257,8 +3275,8 @@ export const MUTATIONS = [
   [
     'F01 lint without the stale step',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
-    '      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run',
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      - name: Use Node.js`,
+    '      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      - name: Use Node.js',
     ['c'],
   ],
   [
@@ -3285,8 +3303,8 @@ export const MUTATIONS = [
   [
     'F05 the stale step after the checkout',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
-    `      - name: Checkout\n        uses: actions/checkout@v7\n\n${STALE_YAML}      # The mode of this run`,
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      - name: Use Node.js`,
+    `      - name: Checkout\n        uses: actions/checkout@v7\n\n${STALE_YAML}      - name: Use Node.js`,
     ['c'],
   ],
   [

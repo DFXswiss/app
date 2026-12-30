@@ -397,7 +397,7 @@ jobs:
       - name: Require the evidence of the release gate
         if: steps.mode.outputs.evidence == 'missing'
         run: |
-          echo '::error::No evidence that this commit was tested (no release merge of a staging commit with the same tree whose release gate passed). No run in the CI can make up for it: let the release gate pass on the head of staging, then re-run this job.'
+          echo '::error::No evidence that this commit was tested (no release merge of a staging commit with the same tree whose release gate passed). No run in the CI can make up for it, and the release gate judges no merged pull request: merge the next release pull request into main with a green release gate, whose push carries the evidence.'
           exit 1
 
       # A push of develop compares itself with the newest earlier commit of develop that passed, so the changes of a run

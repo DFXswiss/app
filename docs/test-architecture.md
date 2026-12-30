@@ -354,7 +354,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   does not prove that the booked figures match the ledger, how a difference with live movements is named, or the
   names of a year other than 2024; the label cases are pinned in `kundengelder.accounts.spec.ts` of the API. Until
   DFXswiss/backend#7034 is on the API branch a run uses, the case fails by design (the row shows the bare key); run
-  it before that with the workflow input `backend=7034`.
+  it before that outside the CI, with a local checkout of that pull request as the API.
 - **The RealUnit payouts CSV export has no full-stack case.** `src/components/realunit/payouts-panel.tsx` builds
   the payouts file with `toSemicolonCsv`. The e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
   `realUnit` is off and the RealUnit staff dashboard switch is on, so `GET /v1/realunit/referral/admin/payouts`

@@ -14,7 +14,7 @@ const { finderOf, main } = require('./touched');
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');
 const RUNS = [
-  { name: 'container', workflow: '.github/workflows/container.yml', command: 'start container' },
+  { name: 'container', command: 'start container' },
   { name: 'e2e/buy', topics: ['buy', 'image'], files: ['buy.spec.ts'] },
   { name: 'jest/buy', tests: ['buy'] },
   { name: 'jest/buy info', topics: ['forms'], tests: ['buy-info', 'zip'] },
@@ -23,7 +23,7 @@ const RUNS = [
 const TOPICS = { buy: ['asset-input'], forms: ['src/forms/', 'zip'], image: ['Dockerfile', 'scripts/image/'] };
 const DEFINITION = { topics: TOPICS, runs: RUNS };
 
-test('a changed file touches the runs of its test file, its workflow or its topic', () => {
+test('a changed file touches the runs of its test file or its topic', () => {
   const before = [
     { name: 'jest/buy', tests: ['buy'] },
     { name: 'visual/buy', files: ['gone.spec.ts'] },
@@ -32,7 +32,8 @@ test('a changed file touches the runs of its test file, its workflow or its topi
   const runsOf = finderOf(DEFINITION, before);
   const buy = ['e2e/buy', 'jest/buy', 'visual/buy'];
   for (const [file, names] of [
-    ['.github/workflows/container.yml', ['container']],
+    // No workflow is a run.
+    ['.github/workflows/container.yml', []],
     ['e2e-stack/specs/buy.spec.ts', ['e2e/buy']],
     ['e2e/buy.spec.ts', ['visual/buy']],
     ['e2e/screenshots/baseline/buy-late.spec.ts-open-chromium-linux.png', ['visual/buy']],

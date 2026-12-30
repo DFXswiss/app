@@ -1480,7 +1480,8 @@ How each automatic event of this repository stays within the budget (how to coun
 - **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
   (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
   newest `release gate` status by GitHub Actions is `success`. Without it the job fails, and no run in the CI makes up
-  for it: once the release gate of that commit is green, a re-run of the failed job passes.
+  for it. The release gate judges no merged pull request, so a re-run of the job stays red: the next release pull
+  request merged with a green release gate brings a head of `main` with evidence.
 
 #### The gate
 
@@ -1772,7 +1773,7 @@ person started by hand.
   a job of a canceller or any job with `if: false` carries a required check name;
 - a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
-  ownership gate `--project=coverage-gate --no-deps` alone); a light job uses any action but exactly
+  ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a light job uses any action but exactly
   `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
   `$GITHUB_PATH`, or start a container); another workflow outside the control list has `schedule` or
@@ -1912,7 +1913,7 @@ names the source commit. It signs out again when it signed in.
 `pack`, `publish`, the smoke test and `rollback` against a local git repository in place of GitHub, a fake
 `wrangler` and a local HTTP server in place of app.dfx.swiss, the GitHub API and the Cloudflare API; nothing
 leaves the machine. Its `DEPLOY_TEST_*` variables work only all together: with one of them missing the script
-refuses to run. The PR workflow runs the test file in its lint job.
+refuses to run. The test file is the heavy test run `tooling/prd deploy by hand`; no workflow runs it.
 
 Rollback: the earlier production deployment stays in Cloudflare Pages. Its id is the top production entry of
 `$OUT/deployments-before.txt`.

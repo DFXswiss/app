@@ -30,7 +30,7 @@ case "${EVENT_NAME:-}" in
     echo "$answer"
     grep -qx 'evidence=true' <<< "$answer" &&
       decide true 'Push of main with release evidence: nothing is tested again.'
-    echo "::error::No evidence that ${SHA:-HEAD} was tested. No run in the CI can make up for it: let the release gate pass on the head of staging, then re-run the failed job."
+    echo "::error::No evidence that ${SHA:-HEAD} was tested. No run in the CI can make up for it, and the release gate judges no merged pull request: merge the next release pull request into main with a green release gate, whose push carries the evidence."
     decide missing 'Push of main without release evidence.'
     ;;
   *)

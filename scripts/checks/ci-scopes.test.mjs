@@ -139,7 +139,7 @@ test('light-mode: a push of main needs evidence; without it the message names th
   assert.deepEqual(push('success').outputs, { evidence: 'true' });
   assert.deepEqual(push('pending').outputs, { evidence: 'missing' });
   assert.deepEqual(push(null).outputs, { evidence: 'missing' });
-  assert.match(push('pending').text, /let the release gate pass on the head of staging/);
+  assert.match(push('pending').text, /merge the next release pull request into main with a green release gate/);
   assert.doesNotMatch(push('pending').text, /gh workflow run/);
 });
 

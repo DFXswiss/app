@@ -118,7 +118,7 @@ test('every kind of heavy part is found in the repository', () => {
   ]) {
     assert.ok(parts.includes(part), part);
   }
-  // No workflow is one: the long one that stays judges nothing, and the CI start rule refuses any other.
+  // No workflow is one, and the CI start rule refuses any.
   assert.deepEqual(
     parts.filter((part) => part.startsWith('.github/')),
     [],
