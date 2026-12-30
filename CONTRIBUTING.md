@@ -188,7 +188,7 @@ this repository:
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
   skipped check is no green evidence (see the [CI start rule](#ci-start-rule)). GitHub counts a skipped check as
   passing;
-- for a pull request into `develop`: the reviews of the method hold for the final head, the light checks of that head
+- for a pull request into `develop`: which reviews it needs says [A38](#a38); the light checks of the final head
   must have run and ended with `success`, and the Hub's check run `agent/approval` on that head is green. The release
   pull request into `staging` carries only commits that passed this in their own pull requests into `develop`; A38
   does not apply to it (`.github/pr-guard.json` excludes `staging`), and it is merged with a merge commit only after
@@ -3332,6 +3332,15 @@ lifecycle: `.github/pr-guard.json`, whose lifecycle sets no automatic Ready (`au
 `workflow_approval` and `held_run_drain` are off (`enabled` false), because nothing approves or drains held fork runs
 any more since the guard is gone; `workflow_approval.workflows` keeps its list.
 
+**Which reviews a pull request needs.** A pull request into `develop` gets Review 1 and then Review 2. The exceptions,
+which of the two Ready and a merge need, and who decides that, are in the A38 method,
+[Which reviews Ready and a merge need](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#which-reviews-ready-and-a-merge-need).
+The value of the organization's merge setting for this repository and a base is read on the page
+`/o/<org>/settings/merge-rules` of agent.dfx.swiss or with `agent-platform repo merge-rule list --org <org>`; no
+document of this repository repeats it. The list `one_review_authors` of `.github/pr-guard.json`
+waives no review on the platform: neither the Hub's Ready nor its merge is decided by it. Only the local `agent` CLI
+acts on it here: for an opener on the list, its task ledger and its coordinator can go on without Review 2.
+
 This is a **public** repository. GitHub-hosted runners execute PR CI (Jest; `build:dev`
 and `widget:dev` in the full run) and, on demand, the heavy suites (handbook
 smoke, full-stack E2E, visual regression and CodeQL); CodeQL and the PR review
@@ -3339,9 +3348,9 @@ bot also run once a day on `develop` ([CI start rule](#ci-start-rule)).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no `local_ci`
 record: the gate records the reason `public repository`, and the required
-GitHub checks of `lifecycle.required_checks` must be green. The reviews,
-the required checks and a pull request without conflict stay required. A
-`local_ci` record that is given anyway only covers the light local jobs in
+GitHub checks of `lifecycle.required_checks` must be green. `public_ci_on_github`
+changes nothing about the reviews (above), and a pull request without conflict
+stays required. A `local_ci` record that is given anyway only covers the light local jobs in
 `.github/a38.json` (`npm run lint` and `npm run format:md:check`). Do not run
 Jest, production builds, widget builds, handbook Docker, or full-stack E2E
 locally for A38.
