@@ -41,6 +41,8 @@ alone. In this repository:
   up to 10.4 GiB there (tr-ba659ddda081). On 4 cores with 8 GiB the dev server can stop during the run
   (tr-149ba42beae2, tr-c5468a6004ed): every later test then fails with `net::ERR_CONNECTION_REFUSED` before it compares
   a picture, so such a red result says nothing about a screen and is no reason to renew a baseline.
+- `tooling/light checks` needs a test VM of 8 cores with 16 GiB as well: on 4 cores with 8 GiB its step `Run linter`
+  ended without a finding, as ESLint ran out of memory (tr-814000009db0: JavaScript heap out of memory).
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself. `topics` in `runs.json` says which code a run belongs to; code in no
   topic is only named. PR CI runs it on a pull request into `develop` (step `Judge the rows of the touched test runs`)
