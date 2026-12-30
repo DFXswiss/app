@@ -287,7 +287,9 @@ export function PasskeySendForm({
                   data-testid="passkey-send-recipient"
                 >
                   {/* Beside a contact's name the address stands in full. */}
-                  {address.contact ? addressGroups(address.recognised).join(' ') : shortMiddle(address.recognised, 8, 8)}
+                  {address.contact
+                    ? addressGroups(address.recognised).join(' ')
+                    : shortMiddle(address.recognised, 8, 8)}
                 </span>
                 <button
                   type="button"
