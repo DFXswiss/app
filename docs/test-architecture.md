@@ -3468,7 +3468,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/wallet-sell-flow.test.tsx` covers its notice. The real tests are the sell cases of
   `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-transaction-confirmation.spec.ts`, which quote
   against the real API and pay the quoted deposit address from a real regtest wallet; no real bank payout is part of
-  either. The cases of the app's sell form in the wallet page (`e2e/wallet-sell-bank-account-dialog.spec.ts`, the sell
+  either. The sell cases of `passkey-wallet.spec.ts` start the sale only once wallet-api has read every address the
+  wallet asked about after its reload, so they do not prove a sale pressed before that, which wallet-api refuses with
+  `409 AccountSyncPending` and the page answers with its sentence. The cases of the app's sell form in the wallet page (`e2e/wallet-sell-bank-account-dialog.spec.ts`, the sell
   case of `e2e/wallet-trade-unavailable.spec.ts` and the failed sign-in of `e2e/passkey-wallet-states.spec.ts`) set
   `window.__dfxWalletSellFlowOff` before the page loads (`switchSellFlowOff`), so they show `/wallet/sell` as a build
   with the switch `walletSellFlow` off has it.
