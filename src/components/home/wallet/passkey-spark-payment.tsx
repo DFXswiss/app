@@ -88,6 +88,12 @@ export function SparkPaymentTitle({ text }: { text: SparkFact }): JSX.Element {
   );
 }
 
+// The ref of what the wallet says after a tap at the end of a long payment: it scrolls into view when it appears, so no
+// sentence and no button of it stays below the edge of the screen. What is in view already does not move.
+export function showWhole(node: HTMLElement | null): void {
+  node?.scrollIntoView?.({ block: 'nearest' });
+}
+
 // The progress of a waiting stage, in the place of the confirm button: a spinner and the stage's text, announced as a
 // status. After SPARK_WAIT_LONG_MS in the same stage a second line says that it takes longer than usual, and, only
 // while the user has not confirmed the payment (`nothingSent`), that nothing has been sent.
@@ -105,7 +111,8 @@ export function SparkProgress({ text, values, testId, nothingSent }: SparkProgre
   const long = useLongWait(`${testId}|${text}`);
   return (
     <div
-      className="flex min-h-[52px] w-full items-center justify-center gap-3 rounded-[12px] border border-dfxGray-400 bg-white px-4 py-2"
+      ref={showWhole}
+      className="flex min-h-[52px] w-full scroll-mb-4 items-center justify-center gap-3 rounded-[12px] border border-dfxGray-400 bg-white px-4 py-2"
       data-testid="passkey-spark-progress"
     >
       <svg
@@ -123,7 +130,11 @@ export function SparkProgress({ text, values, testId, nothingSent }: SparkProgre
       <div role="status" className="grid min-w-0 gap-0.5 text-left" data-testid={testId}>
         <span className="text-base font-semibold leading-[1.5] text-dfxBlue-800">{t(text, values)}</span>
         {long ? (
-          <span className="text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-spark-progress-long">
+          <span
+            ref={showWhole}
+            className="scroll-mb-6 text-sm leading-[1.43] text-dfxGray-800"
+            data-testid="passkey-spark-progress-long"
+          >
             {nothingSent ? `${t(SPARK_WAIT_LONG)} ${t(SPARK_WAIT_NOTHING_SENT)}` : t(SPARK_WAIT_LONG)}
           </span>
         ) : null}

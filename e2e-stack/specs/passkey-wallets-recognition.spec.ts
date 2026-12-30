@@ -135,7 +135,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     await enterWallet(sheet, key.wif);
     await expectRecognised(sheet, 'Private key', 'Can send');
     // The confirmation never shows the key.
-    await expect(sheet.getByText(key.wif)).toHaveCount(0);
+    expect((await sheet.innerText()).includes(key.wif), 'the key is on the confirmation').toBe(false);
     await expect(sheet.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
     await sheet.getByLabel('Name').fill(name);
     await submitAdd(page);

@@ -218,7 +218,7 @@ import {
 } from './fixtures/wallet-api';
 import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
-import { NO_RECORDING } from './fixtures/no-recording';
+import { clickAt, NO_RECORDING } from './fixtures/no-recording';
 
 // Recovery words or keys are on the page: a failure keeps no recording of it.
 test.use(NO_RECORDING);
@@ -2468,18 +2468,24 @@ test.describe('Passkey wallet with wallet-api', () => {
       expect(asked).not.toContain(position);
       const expected = words[position - 1];
       const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
-      expect(options).toContain(expected);
+      // No assertion and no locator names a word: the report would show it (fixtures/no-recording.ts).
+      expect(options.includes(expected), 'the asked word is one of the options').toBe(true);
       // Every option is a word of the same list: nothing on the screen gives the answer away.
-      for (const option of options) expect(words).toContain(option);
+      expect(
+        options.every((option) => words.includes(option)),
+        'every option is one of the 12 words',
+      ).toBe(true);
       if (!wrongTried) {
         wrongTried = true;
-        const wrong = options.find((option) => option !== expected) as string;
-        await check.getByRole('button', { name: wrong, exact: true }).click();
+        await clickAt(
+          check.getByRole('button'),
+          options.findIndex((option) => option !== expected),
+        );
         await expect(feedback).toHaveText('That is not right. Look at your paper again.');
         await expect(check.locator('legend')).toHaveText(legend);
       }
       asked.push(position);
-      await check.getByRole('button', { name: expected, exact: true }).click();
+      await clickAt(check.getByRole('button'), options.indexOf(expected));
       await answered(legend);
     }
     // Twelve words: the check asks RECOVERY_CHALLENGE_SIZE (3) different positions.
@@ -2499,7 +2505,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       const position = Number(/(\d+)/.exec(legend)?.[1]);
       expect(askedAgain).not.toContain(position);
       askedAgain.push(position);
-      await check.getByRole('button', { name: words[position - 1], exact: true }).click();
+      const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
+      await clickAt(check.getByRole('button'), options.indexOf(words[position - 1]));
       await answered(legend);
     }
     expect(askedAgain).toHaveLength(3);

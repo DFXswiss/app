@@ -83,7 +83,7 @@ import {
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
-import { NO_RECORDING } from './fixtures/no-recording';
+import { fillSecret, NO_RECORDING } from './fixtures/no-recording';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
 // local API http://localhost:3015.
@@ -123,7 +123,7 @@ async function fillAdd(page: Page, kind: WalletKind, name: string, value: string
   const step = await openKinds(page);
   await chooseKind(step, kind);
   await step.getByLabel('Name').fill(name);
-  await step.getByLabel(/^(Addresses, one per line|Extended public key|Private key \(WIF\))$/).fill(value);
+  await fillSecret(step.getByLabel(/^(Addresses, one per line|Extended public key|Private key \(WIF\))$/), value);
 }
 
 /** Closes and opens the list again until the row shows `text` (the balance of a wallet the sync service reads). */
@@ -304,13 +304,13 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
     // Eleven words: the package refuses them on this device (mnemonic-word-count), nothing goes to wallet-api.
     const eleven = mnemonic.split(' ').slice(0, 11).join(' ');
-    await sheet.getByLabel('Recovery words').fill(eleven);
+    await fillSecret(sheet.getByLabel('Recovery words'), eleven);
     await sheet.getByRole('button', { name: 'Add wallet' }).click();
     await expect(sheet.getByRole('alert')).toHaveText('Enter 12, 15, 18, 21 or 24 recovery words.');
     expect(await accountWallets(walletAccountId)).toEqual([]);
     expect(await accountSeedImports(walletAccountId)).toEqual([]);
 
-    await sheet.getByLabel('Recovery words').fill(mnemonic);
+    await fillSecret(sheet.getByLabel('Recovery words'), mnemonic);
     await submitAdd(page);
     await expect(walletRow(page, 'Paper wallet')).toBeVisible();
 
@@ -362,7 +362,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     ] as const) {
       for (const secret of secrets) {
         await chooseKind(sheet, choice);
-        await sheet.getByLabel(label).fill(secret);
+        await fillSecret(sheet.getByLabel(label), secret);
         await sheet.getByRole('button', { name: 'Add wallet' }).click();
         await expect(sheet.getByRole('alert')).toContainText('It was not sent.');
         await sheet.getByRole('button', { name: 'Back' }).click();
@@ -371,7 +371,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       // name field takes 64 characters: a key fits, recovery words do not).
       await chooseKind(sheet, choice);
       await sheet.getByLabel(label).fill(value);
-      await sheet.getByLabel('Name').fill(key.wif);
+      await fillSecret(sheet.getByLabel('Name'), key.wif);
       await sheet.getByRole('button', { name: 'Add wallet' }).click();
       await expect(sheet.getByRole('alert')).toHaveText(
         'The name looks like a key or recovery words. It was not saved. Choose another name.',
@@ -447,7 +447,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // A key as the name is refused on the device: nothing is sent, the name on wallet-api stays.
     await walletRow(page, 'Shop till').click();
     await page.getByRole('button', { name: 'Rename wallet' }).click();
-    await sheet.getByLabel('Name').fill(randomRegtestWif().wif);
+    await fillSecret(sheet.getByLabel('Name'), randomRegtestWif().wif);
     await sheet.getByRole('button', { name: 'Save' }).click();
     await expect(sheet.getByRole('alert')).toHaveText(
       'The name looks like a key or recovery words. It was not saved. Choose another name.',

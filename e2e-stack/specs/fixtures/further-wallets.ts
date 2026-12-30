@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, type Request } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './hosted-wallet';
 import { followSwitch, followWalletApiFeature } from './follow-switch';
+import { fillSecret } from './no-recording';
 import {
   expectNoSettingsEntry,
   glassOn,
@@ -183,9 +184,9 @@ export async function enterWallet(step: Locator, text: string): Promise<void> {
   const proceed = step.getByRole('button', { name: 'Continue' });
   if (glassOn()) {
     await expect(proceed).toBeDisabled();
-    await field.fill(text);
+    await fillSecret(field, text);
     await expect(step.getByTestId('passkey-wallet-recognised')).toContainText('Recognised');
-  } else await field.fill(text);
+  } else await fillSecret(field, text);
   await proceed.click();
 }
 
@@ -196,7 +197,7 @@ export async function enterWallet(step: Locator, text: string): Promise<void> {
 export async function enterRefused(step: Locator, text: string, sentence: string): Promise<void> {
   const field = await anyWalletField(step);
   const proceed = step.getByRole('button', { name: 'Continue' });
-  await field.fill(text);
+  await fillSecret(field, text);
   if (glassOn()) {
     await expect(proceed).toBeDisabled();
     await field.blur();

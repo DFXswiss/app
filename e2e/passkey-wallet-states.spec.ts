@@ -5448,6 +5448,8 @@ test.describe('Passkey Lightning payment states', () => {
     );
     await page.clock.runFor(10_000);
     await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+    // Below the figures of a long payment the sentence scrolls into view by itself.
+    await expect(page.getByTestId('passkey-spark-progress-long')).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-lightning-swapping-long.png');
   });
 
@@ -5571,7 +5573,9 @@ test.describe('Passkey Lightning payment states', () => {
     await expect(page.getByTestId('passkey-spark-send-failed')).toContainText(
       'The payment no longer matches what you confirmed.',
     );
-    await expect(page.getByRole('button', { name: 'Show the new offer', exact: true })).toBeVisible();
+    // The failure stands below the figures of the payment: its sentence and its buttons scroll into view by themselves.
+    await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Show the new offer', exact: true })).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-lightning-swap-changed.png');
   });
 
@@ -5957,6 +5961,7 @@ test.describe('Passkey scan to pay states', () => {
       await shot(page, `passkey-scan-${name}.png`);
       await page.clock.runFor(10_000);
       await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+      await expect(page.getByTestId('passkey-spark-progress-long')).toBeInViewport({ ratio: 1 });
       await shot(page, `passkey-scan-${name}-long.png`);
     });
   }

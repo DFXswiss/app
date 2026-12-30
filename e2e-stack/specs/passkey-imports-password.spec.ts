@@ -51,7 +51,7 @@ import {
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
-import { NO_RECORDING } from './fixtures/no-recording';
+import { fillSecret, NO_RECORDING } from './fixtures/no-recording';
 
 /**
  * The isolated loc build on DEV's wallet-api profile, in both switch sets: the position of wallet-api's feature
@@ -223,7 +223,7 @@ test.describe('Imported wallets of a password account', () => {
     const name = 'E2E password savings';
     let sheet = await openImportsSheet(page);
     await sheet.getByRole('button', { name: 'Add existing wallet' }).click();
-    await sheet.getByLabel('Recovery words').fill(words);
+    await fillSecret(sheet.getByLabel('Recovery words'), words);
     const preview = sheet.locator('p', { hasText: 'First address' }).locator('b');
     await expect(preview).toHaveText(regtestReceiveAddress(words, 0), { timeout: 30_000 });
     // The note names the factor of this account.

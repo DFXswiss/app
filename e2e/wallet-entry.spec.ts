@@ -485,6 +485,9 @@ test.describe('/wallet passkey entry', () => {
     await expect(page.getByRole('img', { name: 'DFX' })).toHaveCount(0);
     await expect(page.getByText('Do you already have a DFX Web Wallet?')).toHaveCount(0);
     await expectWalletAddress(page);
+    // shoot measures the height of the page: the assets and the history must be there before.
+    await expect(page.getByText('No assets yet', { exact: true })).toBeVisible();
+    await expect(page.locator('p', { hasText: /^Not available yet$/ })).toBeVisible();
     await shoot(page, 'wallet-entry-signed-in-passkey.png', [settings]);
   });
 

@@ -4895,9 +4895,10 @@ The other runs `touched.js` names (`jest/…`, `build/…`, `tooling/…`) run w
   (below) holds over all shards. Its job summary lists the commit each
   repository ran, why (head of the branch or override) and the head of the
   branch at the end of the run. The merged Playwright HTML report, with
-  traces, screenshots and videos of failed tests (none of a spec file that has
-  recovery words or a private key on its pages, `specs/fixtures/no-recording.ts`),
-  is the artifact
+  traces, screenshots and videos of failed tests (none of a spec file directly in
+  `specs/` that has recovery words or a private key on its pages,
+  `specs/fixtures/no-recording.ts`; the shared `specs/shared/wallet-security.spec.ts`
+  shows the words of a test wallet without value and keeps its recordings), is the artifact
   `full-stack-e2e-report`; each shard artifact (`e2e-shard-<n>`) holds its raw
   results and the logs of the services listed in
   `e2e-stack/public-log-services.txt` only (public code, no private data); a

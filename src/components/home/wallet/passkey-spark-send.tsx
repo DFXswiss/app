@@ -36,6 +36,7 @@ import {
   SparkMerchantStatus,
 } from './passkey-spark-merchant';
 import {
+  showWhole,
   SparkPaymentHeadline,
   SparkPaymentRows as Rows,
   SparkProgress,
@@ -1530,7 +1531,9 @@ function SparkSendFlow({
             {t('Try again')}
           </button>
         ) : null}
-        {back}
+        <div ref={showWhole} className="grid scroll-mb-4">
+          {back}
+        </div>
       </div>
     );
   }
