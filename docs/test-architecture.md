@@ -2064,8 +2064,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   The shots render the idle, preparing, choice, welcome, creating, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
-  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`, `/wallet/ultra`) signed out with the
-  virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
+  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`, `/wallet/swap`, `/wallet/ultra`) signed out
+  with the virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
   and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
   cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
   hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened
@@ -3478,6 +3478,23 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   case of `e2e/wallet-trade-unavailable.spec.ts` and the failed sign-in of `e2e/passkey-wallet-states.spec.ts`) set
   `window.__dfxWalletSellFlowOff` before the page loads (`switchSellFlowOff`), so they show `/wallet/sell` as a build
   with the switch `walletSellFlow` off has it.
+- **The wallet swap visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-swap-flow.spec.ts` opens the
+  fixture wallet of `e2e/helpers/passkey-wallet.ts` with the fixtures of `e2e/helpers/wallet-swap-fixtures.ts`:
+  `GET /v1/wallet/config` with the feature `dfxSwap` on (or off), `GET /v1/wallet/swap/assets` with one source
+  (Lightning Bitcoin) and one target (Bitcoin Onchain), or none, the DFX sign-in as for the wallet sell, and
+  `PUT /v1/swap/paymentInfos` with an order (or `AmountTooLow`, `KycRequired`, `LimitExceeded`, a `400`, a `503`, an
+  order that runs out after four seconds, or no answer at all). The Spark session is a script
+  (`window.__dfxHandbookSpark`): it prepares exactly the invoice it is given and ends as the case says. A green run
+  proves that the steps and states fit the display, how they look, that the order names the two assets and the amount
+  without `includeTx`, and that without the feature or without a pair the wallet shows no entry, leaves `/wallet/swap`
+  and asks for no order. It does not prove a rate, a fee, an invoice, a signature or a payment of the real services, nor
+  that DFX carries a swap out.
+- **The unit tests of the wallet swap script the DFX API, wallet-api and the wallet's signer.** `passkey-swap`,
+  `wallet-swap-logic`, `wallet-swap-bitcoin`, `wallet-swap-spark`, `wallet-swap-flow` and `wallet-swap-page` in
+  `src/__tests__/` prove which pairs are offered, how an order and its refusals are read, that a prepared payment whose
+  destination or amount differs from the order is never signed, and what each end of a payment shows. They do not prove
+  the shape of a real answer. No full-stack case swaps: the harness's wallet-api has no `dfxSwap` yet, so its page visit
+  of `/wallet/swap` proves only that the wallet leads to its home.
 - **The checks of the wallet's glass look answer every API themselves.** `e2e/wallet-glass-look.spec.ts` walks through
   the pages of `/wallet` (`e2e/helpers/wallet-walk.ts`) with the fixture wallet of `e2e/helpers/passkey-wallet.ts` and
   the fixtures of the buy, the sell, the support, the recommendations and the hardware wallets named in this list. It

@@ -1,8 +1,8 @@
 /**
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /login/key-pair, /wallet, /wallet/receive, /wallet/receive/address,
- *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/new, /wallet/tx/:txid,
- *   /wallet/receive/choice, /wallet/send/choice, /wallet/wallets, /wallet/words, /wallet/other-app,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/swap, /wallet/ultra, /wallet/new,
+ *   /wallet/tx/:txid, /wallet/receive/choice, /wallet/send/choice, /wallet/wallets, /wallet/words, /wallet/other-app,
  *   /wallet/block-passkey, /wallet/hardware, /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
@@ -2072,6 +2072,7 @@ test.describe('Auth area e2e', () => {
     '/wallet/send',
     '/wallet/send/address',
     '/wallet/sell',
+    '/wallet/swap',
     '/wallet/ultra',
     ...glassPages,
   ]) {
