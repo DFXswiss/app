@@ -693,6 +693,7 @@
       "name": "e2e/passkey fiat values",
       "topics": ["passkey values"],
       "files": [
+        "passkey-asset-details.spec.ts",
         "passkey-fiat-balances.spec.ts",
         "passkey-fiat-values-bound.spec.ts",
         "passkey-fiat-values-cases.spec.ts",

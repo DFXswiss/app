@@ -25,6 +25,7 @@ const claims: RouteClaim[] = [
   { path: '/wallet/referral', spec: 'passkey-referral.spec.ts' },
   { path: '/wallet/kyc', spec: 'passkey-kyc.spec.ts' },
   { path: '/wallet/tx/:txid', spec: 'auth.spec.ts' },
+  { path: '/wallet/asset/:asset', spec: 'passkey-asset-details.spec.ts' },
   { path: '/wallet/hardware', spec: 'auth.spec.ts' },
   { path: '/wallet/support', spec: 'wallet-support.spec.ts' },
   { path: '/wallet/support/new', spec: 'wallet-support.spec.ts' },

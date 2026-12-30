@@ -325,6 +325,18 @@ Vermögenswerte und die untere Leiste fehlen in dieser Ansicht.
 In der Grafik kannst du zwischen einem Tag, einer Woche, einem Monat, einem Jahr und dem gesamten Zeitraum
 wechseln.
 
+Jeder Vermögenswert hat eine eigene Seite unter `/wallet/asset/<Schlüssel>`, Bitcoin zum Beispiel unter
+`/wallet/asset/BTC`; der Schlüssel ist der, den wallet-api in der Liste der Vermögenswerte nennt, mit seiner Gross- und
+Kleinschreibung. Von der Startseite führt noch kein Link dorthin. Die Seite zeigt den aktuellen Preis mit seiner Quelle
+(**Market price** oder **Price of the asset contract**) und seiner Zeit, die Preisgrafik über dieselben fünf Zeiträume
+mit der Änderung des Preises (**Price change**) und unter **Your position** deinen Bestand und seinen Wert über alle
+Netzwerke, mit dem Anteil jedes Netzwerks (**Share per network**). Einen Gewinn oder Verlust nennt sie nicht, weil die
+Wallet keine Kaufpreise kennt. Alle Zahlen rechnet wallet-api, auch die Summen, Anteile und Änderungen. Was nicht
+bekannt ist, steht nie als 0 da: Ohne Preis steht **Price not known** mit dem Grund, ohne Wert **Value not known**, und
+solange wallet-api den Bestand eines Vermögenswerts nicht liefert, **Your position is not available at the moment.** Ein
+Preis, der nicht mehr aktuell ist, ein simulierter Preis und eine Testmünze sind als solche bezeichnet. Offline fragt
+die Seite nichts an und behält, was sie zeigt. Passkey- und Passwort-Konten sehen dieselbe Seite.
+
 ![Wallet-Startseite mit Bitcoin-Bestand und der Schaltfläche Copy address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-expanded-chromium-linux.png)
 
 Wenn die Bitcoin-Kontodaten vorübergehend fehlen, markiert die Wallet die betreffenden Werte als nicht verfügbar
