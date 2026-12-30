@@ -11,6 +11,7 @@ import {
   SPARK_LOOKUP_OTHER,
   SPARK_LOOKUP_RECEIVER,
 } from './passkey-spark-lookup';
+import { SparkMerchantPending } from './passkey-spark-merchant';
 import { FIELD, LABEL, PRIMARY, QUIET } from './passkey-spark-receive';
 import { DangerNotice } from './passkey-transfer';
 
@@ -49,13 +50,16 @@ export function sparkDeviceFailureText(caught: unknown): string {
 }
 
 type View =
-  | { step: 'fetching' }
+  // The sats of the invoice the device asks for, once an amount is known.
+  | { step: 'fetching'; amountSats?: number }
   | { step: 'amount'; payRequest: SparkLnurlPayRequest }
   | { step: 'error'; text: string; payRequest?: SparkLnurlPayRequest };
 
 interface SparkDeviceLnurlProps {
   // The text that was scanned, pasted or typed, as wallet-api's destination check took it.
   input: string;
+  // The receiver as the device read it from that text (the Lightning address or the link), shown while it is fetched.
+  receiver?: string;
   lnurl: SparkLnurlDevice;
   // The invoice the device fetched and checked: the payment goes on with exactly it.
   onInvoice: (invoice: SparkWalletLnurlInvoice) => void;
@@ -64,6 +68,7 @@ interface SparkDeviceLnurlProps {
 
 export default function PasskeySparkDeviceLnurl({
   input,
+  receiver,
   lnurl,
   onInvoice,
   onBack,
@@ -77,7 +82,7 @@ export default function PasskeySparkDeviceLnurl({
 
   async function fetchInvoice(payRequest: SparkLnurlPayRequest, sats: number): Promise<void> {
     const gen = ++generation.current;
-    setView({ step: 'fetching' });
+    setView({ step: 'fetching', amountSats: sats });
     try {
       const invoice = await lnurl.invoice(payRequest, sats);
       if (gen === generation.current) onInvoice(invoice);
@@ -118,14 +123,21 @@ export default function PasskeySparkDeviceLnurl({
   );
 
   if (view.step === 'fetching') {
+    // The screen of the merchant confirmation it leads to, with what is not known yet as such; nothing is paid before
+    // the confirmation.
     return (
-      <div className="grid gap-3" data-testid="passkey-spark-device-fetching">
-        <p role="status" className="pt-6 text-center text-dfxBlue-800">
-          {t(SPARK_LOOKUP_LOOKING)}
-        </p>
-        <p className="text-center text-sm leading-[1.43] text-dfxGray-800">{t(SPARK_DEVICE_FETCHING_HINT)}</p>
-        {back}
-      </div>
+      <SparkMerchantPending
+        testId="passkey-spark-device-fetching"
+        receiver={receiver}
+        amountSat={view.amountSats}
+        progress={{ text: SPARK_LOOKUP_LOOKING, testId: 'passkey-spark-device-progress', nothingSent: true }}
+        actions={
+          <>
+            <p className="text-center text-sm leading-[1.43] text-dfxGray-800">{t(SPARK_DEVICE_FETCHING_HINT)}</p>
+            {back}
+          </>
+        }
+      />
     );
   }
 

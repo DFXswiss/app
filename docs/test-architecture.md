@@ -2116,7 +2116,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
   itself; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
-  of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; and the refusal
+  of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; the steady
+  payment screen of a send: while it is prepared the receiver and the amount as values and fee and total as grey bars, after
+  the yes the confirmed total and fee without a grey bar, both waits with the progress and its long-wait line and
+  no confirm button, and at the end **Payment sent** with the amount (the real answers of the prepared send and of the
+  signature reach the page only after the visitor waited); and the refusal
   of an expired invoice and of an LNURL over plain http. It does not prove: real Spark leaves, leaf swaps and FROST
   signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), an
   invoice of a wallet's own Lightning address, a
