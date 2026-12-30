@@ -331,7 +331,7 @@ export default function PasskeyOpenCryptoPay({
       <SparkPaymentHeadline text={fiat ?? (pending ? null : undefined)} />
     </div>
   );
-  const sats = (value: string): string => `${value} ${t('sats')}`;
+  const sats = (value: number | string): string => `${value} ${t('sats')}`;
   const renew = (id: string): void => void run(SPARK_LOOKUP_LOOKING, () => client.renew(id));
   const newOffer = (of: WalletOpenCryptoPayPayment, text = OCP_NEW_OFFER, style = PRIMARY): JSX.Element => (
     <button type="button" className={style} onClick={() => renew(of.id)}>

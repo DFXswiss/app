@@ -199,9 +199,9 @@ describe('the methods and sentences of OpenCryptoPay', () => {
 
   it('writes bitcoin in sats and any other asset in its own unit', () => {
     expect(openCryptoPayAmount(LIGHTNING, 'sats')).toBe('21000 sats');
-    expect(openCryptoPayAmount({ ...LIGHTNING, symbol: 'ZCHF', decimals: 18, amount: '12500000000000000000' }, 'sats')).toBe(
-      '12.5 ZCHF',
-    );
+    expect(
+      openCryptoPayAmount({ ...LIGHTNING, symbol: 'ZCHF', decimals: 18, amount: '12500000000000000000' }, 'sats'),
+    ).toBe('12.5 ZCHF');
   });
 
   it('gives every code its sentence and an unknown one the general sentence', () => {
@@ -255,7 +255,9 @@ describe('from the link to the offer', () => {
 
   it('offers only a new offer once the quote ran out, and says when its amount changed', async () => {
     client.create.mockResolvedValue(payment({ quote: { id: 'q-1', expiresAt: '2026-12-01T10:00:02.000Z' } }));
-    client.renew.mockResolvedValue(payment({ id: 'p-2', amountChanged: true, requested: { currency: 'CHF', amount: '13' } }));
+    client.renew.mockResolvedValue(
+      payment({ id: 'p-2', amountChanged: true, requested: { currency: 'CHF', amount: '13' } }),
+    );
     await show();
     await advance(3000);
     expect(screen.getByTestId('passkey-ocp-expired')).toHaveTextContent(PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED);
@@ -590,9 +592,9 @@ describe('a payment whose outcome is unknown', () => {
     await press(OCP_RECOVER);
     expect(client.send).toHaveBeenCalledWith(expect.objectContaining({ id: 'p-1' }), 'recover', expect.any(Function));
     expect(screen.getByTestId('passkey-ocp-review')).toHaveTextContent(OCP_RECOVER_REVIEW);
-    client.read.mockResolvedValueOnce(unknown('2026-12-01T09:00:00.000Z')).mockResolvedValueOnce(
-      payment({ status: 'recovered', bitcoin: { ...ONCHAIN, txid: 'tx-2' } }),
-    );
+    client.read
+      .mockResolvedValueOnce(unknown('2026-12-01T09:00:00.000Z'))
+      .mockResolvedValueOnce(payment({ status: 'recovered', bitcoin: { ...ONCHAIN, txid: 'tx-2' } }));
     await press('Confirm and send');
     expect(screen.getByTestId('passkey-ocp-progress')).toHaveTextContent(OCP_RECOVERING);
     expect(screen.queryByRole('button', { name: OCP_RECOVER })).not.toBeInTheDocument();

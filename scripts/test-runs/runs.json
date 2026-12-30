@@ -340,6 +340,7 @@
         "passkey-bitcoin",
         "passkey-confirm-host",
         "passkey-lnurl",
+        "passkey-open-crypto-pay",
         "passkey-outgoing",
         "passkey-payment",
         "passkey-qr-decoder",

@@ -225,7 +225,7 @@ describe('the check before the signature of every send of the wallet client', ()
   it.each([
     ['a passkey', passkeySession],
     ['a password or e-mail', emailSession],
-  ])("checks and gates the OpenCryptoPay payment of %s session on the payment's own routes", async (_name, sessionOf) => {
+  ])('checks and gates the OpenCryptoPay payment of %s session on its own routes', async (_name, sessionOf) => {
     const keys = ring();
     const session = sessionOf(keys);
     setOpenPasskey(session);
