@@ -21,8 +21,8 @@
  * invoices, can bring the payer none. The spark family counts as off while wallet-api offers neither network, as in the
  * app. Case 2 proves that a BIP-21 code with an address goes on-chain only while the destination check is off; with only
  * the spark family or the network Lightning off it accepts the amount screen or a refusal. While the account of case 13
- * or 15 is off, that case scans nothing and proves only that this build offers no such account. Cases 11 and 13 to 16
- * reach these proofs only once the pinned wallet package can cancel (`CANCEL_SEND` below); until then they are skipped.
+ * or 15 is off, that case scans nothing and proves only that this build offers no such account. Only the pinned wallet
+ * package skips one of them: it can cancel (`CANCEL_SEND` below), so case 12 is skipped and cases 11 and 13 to 16 run.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -152,10 +152,9 @@ const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 /** wallet-api in DEV itself, past front-api (compose.tests.yml), as fixtures/wallet-api.ts names it. */
 const WALLET_API_DEV_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
 
-// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441); 2.0.0-beta.15 has not. The
-// version bump that brings it sets this to true. It is never read from the screen: with the wrong value case 12 fails,
-// or cases 11 and 13 to 16.
-const CANCEL_SEND = false;
+// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441): 2.0.0-beta.21 has it. It is never
+// read from the screen: with the wrong value case 12 fails, or cases 11 and 13 to 16.
+const CANCEL_SEND: boolean = true;
 
 // The cases that prove what a scan does while the spark family, the destination check or a network is off (scanPaysOn);
 // the others are skipped without the spark family.
@@ -1080,11 +1079,11 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await offer.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(payment).toBeVisible({ timeout: 90_000 });
     await expect.poll(close.held, { timeout: 60_000 }).toBe(1);
-    expect((await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status)).toEqual([
-      'refused',
-      'refused',
-      'prepared',
-    ]);
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
+        timeout: 60_000,
+      })
+      .toEqual(['refused', 'refused', 'prepared']);
     await close.release();
     expect((await readSparkOffer(page)).amount).toBe(1_700);
     expect((await confirmOffer(page)).outcome).toBe('published');

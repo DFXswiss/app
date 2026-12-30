@@ -5005,7 +5005,7 @@ test-only start command `sync-hermetic` of wallet-api's build target `e2e`; e2e-
 runs it. The DEV build of the app scans, receives, pays and confirms as a visitor does; the simulator pays and
 receives inside its own ledger, with the shapes of mainnet, and the harness runs no Spark network, Lightning node or
 Breez key of its own. Each case follows wallet-api's switches in DEV: cases 1, 3 to 6, 8 to 10 and 17 are skipped with their
-reason while one they need is off, cases 2, 7 and 11 to 16 prove the off position instead (11 and 13 to 16 only once the
-pinned wallet package has `cancelSend`; until then they are skipped; the reality declaration names what each proves in
-which position). What the cases leave out, and what a green run does not prove, is in the reality declaration of
+reason while one they need is off, cases 2, 7 and 11 to 16 prove the off position instead (12 only for a wallet
+package without `cancelSend`; it is skipped, as the app pins one that has it; the reality declaration names what each
+proves in which position). What the cases leave out, and what a green run does not prove, is in the reality declaration of
 `docs/test-architecture.md`.

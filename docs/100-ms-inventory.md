@@ -199,7 +199,7 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                      | DFXswiss/app#2477 |
 
 - **The Lightning send view of `/wallet/send` after a scan (its preparing screen) and the call that prepares the
-  payment, `POST /v1/wallet/spark/send`.** With a wallet package that has `cancelSend` (DFXswiss/packages#441) the view
+  payment, `POST /v1/wallet/spark/send`.** The view
   sends the call by itself for a code with a fixed amount, after `POST /v1/wallet/destination` has answered and the
   answer matches the scanned code. Exemption: the owner exempts this one wait (the destination check, then the
   preparation) from the rule of [REVIEW.md](../REVIEW.md) that a page that waits for one request before it starts the
@@ -212,8 +212,7 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
   `full-stack-e2e.yml` on `develop` at a volume like production's that records these times, once the owner releases the
   heavy runs; case 11 of `e2e-stack/specs/spark-lightning.spec.ts` opens the preparing screen and sends the call. Entered
   by DFXswiss/app#2609.
-- **The call that closes such a payment unsigned, `POST /v1/wallet/spark/send/:id/refusal`.** With a wallet package that
-  has `cancelSend` the package also sends it when the view of the payment is left before the confirmation. No view waits
+- **The call that closes such a payment unsigned, `POST /v1/wallet/spark/send/:id/refusal`.** The wallet package also sends it when the view of the payment is left before the confirmation. No view waits
   for it. Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's Spark
   service. Run that delivers the figure: the same run of `full-stack-e2e.yml` on `develop` at a volume like production's,
   once the owner releases the heavy runs; cases 7, 11, 13, 15 and 16 of `e2e-stack/specs/spark-lightning.spec.ts` send the

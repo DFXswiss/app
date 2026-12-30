@@ -144,8 +144,10 @@ describe('hardware device transport', () => {
 
   it.each([
     // The signer's own codes, and the SDK errors it keeps as cause: Ledger an Error with its own name, WebHID/WebUSB
-    // a DOMException, bitbox-api a plain { code, message }.
+    // a DOMException, @bitboxswiss/bitbox-api an Error with a code.
     [walletError('hardware-cancelled'), 'cancelled'],
+    [walletError('hardware-not-selected'), 'cancelled'],
+    [walletError('hardware-firmware-outdated'), 'firmware'],
     [walletError('hardware-address-mismatch'), 'mismatch'],
     [walletError('hardware-account-mismatch'), 'mismatch'],
     [walletError('hardware-sdk-unavailable'), 'unavailable'],
@@ -158,6 +160,13 @@ describe('hardware device transport', () => {
     ],
     [walletError('hardware-device-error', new DOMException('No device selected.', 'NotFoundError')), 'cancelled'],
     [walletError('hardware-device-error', { code: 'could-not-open', message: 'Could not open device' }), 'busy'],
+    [
+      walletError(
+        'hardware-device-error',
+        Object.assign(new Error('Could not open device'), { code: 'could-not-open' }),
+      ),
+      'busy',
+    ],
     [
       walletError('hardware-device-error', new DOMException('The device is already open.', 'InvalidStateError')),
       'busy',

@@ -536,8 +536,8 @@ the default project, so every run of the suite runs it; alone:
 `npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6, 8 to 10
 and 17 are skipped with the reason while one they need is off (`destinationCheck` for every payment started from a scan), cases
 2, 7 and 11 to 16 prove the off position of the spark family, of its networks, of `destinationCheck` and, for a Lightning
-address or an LNURL-pay, of the LNURL lookup instead (11 and 13 to 16 only once the pinned wallet package has
-`cancelSend`; until then they are skipped; what each case proves in which position is in the reality declaration);
+address or an LNURL-pay, of the LNURL lookup instead (12 only for a wallet package without `cancelSend`; it is skipped, as the app
+pins one that has it; what each case proves in which position is in the reality declaration);
 cases 7 (a Lightning address and an LNURL-pay) and 8 (a DFX payment link) run in both positions of the lookup. What it leaves
 out is in the reality declaration of `docs/test-architecture.md`.
 
@@ -657,13 +657,13 @@ the running stack has no route to the download.
   screens it showed.
 - `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, for what the app has no code for:
   `@bitboxswiss/bitbox-api`, which `esbuild` bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')`
-  the one the app uses. `package.json` pins both; the version of `bitbox-api` is the app's, so change these two together.
+  the older one of the main app's BitBox02 sign-in. `package.json` pins both at the versions of the app, so change them
+  together.
 - `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1 exactly. npm lists the advisory GHSA-8vv3-6qpc-gpw6 for it,
   rated critical and fixed in 7.0.2: the check of the merkle root of a whole block can accept a forged list of
   transactions. It stays as published, without an `overrides` entry, because the proofs have to run the maker's library
-  exactly as the maker publishes it. The library does not import that part (`Block`), and the package is used by these
-  tests only and reaches no build of the product. Whoever brings the library into `@dfx.swiss/wallet`
-  (`docs/own-key-wallets.md`, PKG-3) has to settle it there.
+  exactly as the maker publishes it. The library does not import that part (`Block`). The app itself, whose hardware
+  wallet page uses the library, overrides it with its own `bitcoinjs-lib` (`overrides` of the app's `package.json`).
 
 `specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
 `@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`. All have passed but proof 6, a refusal on

@@ -437,7 +437,9 @@ describe('PasskeySparkSend: what is asked before the payment', () => {
     await show(spark(), invoice);
 
     expect(actions.resetSend).toHaveBeenCalledTimes(1);
-    expect(row('Payment')).toHaveTextContent('Lightning invoice');
+    // The steady screen of the payment from the first moment on.
+    expect(screen.getByTestId('passkey-spark-send-payment')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
     // The receiver as the device read it from the scanned text, in full.
     expect(row('To')).toHaveTextContent(INVOICE);
     expect(mockBind).toHaveBeenCalledWith('scanned text', invoice);
@@ -459,15 +461,15 @@ describe('PasskeySparkSend: what is asked before the payment', () => {
   });
 
   it.each([
-    ['an invoice without an amount', { kind: 'bolt11', normalized: INVOICE }, 'Lightning invoice'],
-    ['a Spark address', { kind: 'sparkAddress', normalized: SPARK_ADDRESS }, 'Spark address'],
+    ['an invoice without an amount', { kind: 'bolt11', normalized: INVOICE }],
+    ['a Spark address', { kind: 'sparkAddress', normalized: SPARK_ADDRESS }],
   ])(
     'shows the amount of the code around %s as coming from the code, asks for none and lets the package pay it',
-    async (_name, target, kind) => {
+    async (_name, target) => {
       const fromCode = { ...target, family: 'spark', amountSats: 4200, amountSource: 'uri' } as WalletDestination;
       await show(spark(), fromCode);
 
-      expect(row('Payment')).toHaveTextContent(kind);
+      expect(row('To')).toHaveTextContent(target.normalized);
       expect(row('Amount')).toHaveTextContent('4200 sats');
       expect(screen.getByTestId('passkey-spark-send-amount-from-code')).toHaveTextContent(
         'The amount comes from the scanned or pasted code.',
@@ -719,10 +721,11 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
       openInvoice,
     );
     expect(row('Amount you entered')).toHaveTextContent('10.50 CHF');
-    expect(screen.queryByText('Amount', { selector: 'dt' })).not.toBeInTheDocument();
+    // Its sats are wallet-api's to name: not known yet, a grey bar without a figure.
+    expect(within(row('Amount')).getByTestId('passkey-spark-unknown')).toBeInTheDocument();
     // A stage that names no request shows no amount.
     rerender(view, spark({ stage: 'checking' } as Sending), openInvoice);
-    expect(screen.queryByText('Amount', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(within(row('Amount')).getByTestId('passkey-spark-unknown')).toBeInTheDocument();
     expect(screen.queryByText('Amount you entered', { selector: 'dt' })).not.toBeInTheDocument();
   });
 
@@ -1622,8 +1625,10 @@ describe('PasskeySparkSend: a failed payment', () => {
     const expectOwnFactsOnly = (view: ReturnType<typeof render>): void => {
       rerender(view, spark(preparing), scan);
       expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
-      expect(screen.queryByTestId('passkey-spark-send-payment')).not.toBeInTheDocument();
+      expect(row('Amount')).toHaveTextContent('500 sats');
       expect(view.container).not.toHaveTextContent('21000');
+      expect(screen.queryByTestId('passkey-spark-send-amount-from-code')).not.toBeInTheDocument();
+      expect(screen.queryByText('Expires')).not.toBeInTheDocument();
 
       rerender(view, spark(offer), scan);
       expect(row('Amount')).toHaveTextContent('500 sats');
@@ -2068,7 +2073,7 @@ describe('PasskeySparkSend: scan to pay', () => {
       () => ({ stage: 'preparing', request: { lookupId: 'lookup-1', scanned: 'scanned text' } }) as Sending,
       () => {
         expect(screen.getByTestId('passkey-spark-send-preparing')).toHaveTextContent('Preparing the payment…');
-        expect(screen.queryByText('To', { selector: 'dt' })).not.toBeInTheDocument();
+        expect(row('To')).toHaveTextContent(String(payLink.normalized));
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
         pressHeaderBack();
       },
@@ -2211,7 +2216,11 @@ describe('PasskeySparkSend: scan to pay', () => {
   });
 
   it('prepares the send of a lookup on the screen of the merchant confirmation, with what is not known yet as such', async () => {
-    await show(
+    const view = await show(withLookups(spark()), payLink);
+    const { onInvoice } = mockLookupView.mock.calls[mockLookupView.mock.calls.length - 1][0];
+    act(() => onInvoice({ id: 'lookup-1', status: 'invoice' }));
+    rerender(
+      view,
       withLookups(spark({ stage: 'preparing', request: { lookupId: 'lookup-1', scanned: 'scanned text' } } as Sending)),
       payLink,
     );
@@ -2893,7 +2902,8 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
   });
 
   it('shows the receiver and the amount of the invoice while it prepares, the rest of the confirm step as grey bars', async () => {
-    await show(spark({ stage: 'preparing', request: { destination: INVOICE } } as Sending), invoice);
+    const view = await show(spark(), invoice);
+    rerender(view, spark({ stage: 'preparing', request: { destination: INVOICE } } as Sending), invoice);
 
     expect(terms()).toEqual(CONFIRM_TERMS);
     expect(row('To')).toHaveTextContent(INVOICE);
@@ -2951,7 +2961,8 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
   });
 
   it('names the receiver the device read from the scanned code while the request names none yet', async () => {
-    await show(spark({ stage: 'checking' } as Sending), invoice);
+    const view = await show(spark(), invoice);
+    rerender(view, spark({ stage: 'checking' } as Sending), invoice);
     expect(row('To')).toHaveTextContent(INVOICE);
   });
 
@@ -2960,13 +2971,14 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     unknown('To');
   });
 
-  it('names no receiver when the scanned code does not bind to the answer, and shows no value in its place', async () => {
+  it('names neither receiver nor amount of a scanned code that does not bind to the answer: no payment of it runs', async () => {
     mockBind.mockImplementation(() => {
       throw new Error('another destination');
     });
     await show(spark({ stage: 'checking' } as Sending), invoice);
     unknown('To');
-    expect(row('Amount')).toHaveTextContent('21000 sats');
+    unknown('Amount');
+    expect(actions.sendDestination).not.toHaveBeenCalled();
   });
 
   it('keeps the confirmed leaf swap in place after the yes', async () => {
@@ -2994,14 +3006,16 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
       holding(spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice),
     );
     view.rerender(
-      <PasskeySparkSend
-        destination={invoice}
-        currency="CHF"
-        fiat={fiat}
-        networks={networks}
-        onBack={onBack}
-        onDone={onDone}
-      />,
+      inPage(
+        <PasskeySparkSend
+          destination={invoice}
+          currency="CHF"
+          fiat={fiat}
+          networks={networks}
+          onBack={onBack}
+          onDone={onDone}
+        />,
+      ),
     );
     expect(screen.getByTestId('passkey-spark-send-swap-fiat')).toHaveTextContent('4.00');
     later(FIAT_VALUE_DEBOUNCE_MS);
@@ -3023,14 +3037,16 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
       holding(spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice),
     );
     view.rerender(
-      <PasskeySparkSend
-        destination={invoice}
-        currency="EUR"
-        fiat={{ currency: 'EUR', load }}
-        networks={networks}
-        onBack={onBack}
-        onDone={onDone}
-      />,
+      inPage(
+        <PasskeySparkSend
+          destination={invoice}
+          currency="EUR"
+          fiat={{ currency: 'EUR', load }}
+          networks={networks}
+          onBack={onBack}
+          onDone={onDone}
+        />,
+      ),
     );
     expect(screen.getByTestId('passkey-spark-send-swap-fiat').textContent).toBe(atClick);
   });
@@ -3050,14 +3066,16 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
       holding(spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice),
     );
     view.rerender(
-      <PasskeySparkSend
-        destination={invoice}
-        currency="CHF"
-        fiat={fiat}
-        networks={networks}
-        onBack={onBack}
-        onDone={onDone}
-      />,
+      inPage(
+        <PasskeySparkSend
+          destination={invoice}
+          currency="CHF"
+          fiat={fiat}
+          networks={networks}
+          onBack={onBack}
+          onDone={onDone}
+        />,
+      ),
     );
     await act(async () => answer({ value: '4.00', testValue: false }));
     later(FIAT_VALUE_DEBOUNCE_MS);

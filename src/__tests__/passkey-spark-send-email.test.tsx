@@ -9,7 +9,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { JSX } from 'react';
 
 const mockStore: { current: unknown } = { current: undefined };
-// `cancelSend` of a package that has it (DFXswiss/packages#441); undefined as in the installed release.
+// `cancelSend` of the wallet; undefined as in a package without it, where a payment waits for Continue.
 const mockCancelSend: { current?: jest.Mock } = {};
 
 // The package's hook, bound to the real store of the package (useSparkWallet is that binding); the store starts with
