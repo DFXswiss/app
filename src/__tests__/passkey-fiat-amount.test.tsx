@@ -31,7 +31,12 @@ import {
 } from '../components/home/wallet/passkey-fiat-amount';
 import type { FiatValueAnswer, SendFiat } from '../components/home/wallet/passkey-fiat-value';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
-import { PasskeySendPanel, type SendPayment, type SendReview } from '../components/home/wallet/passkey-transfer';
+import {
+  PasskeySendPanel,
+  SEND_HIGHEST,
+  type SendPayment,
+  type SendReview,
+} from '../components/home/wallet/passkey-transfer';
 import { FeatureFlags } from '../config/feature-flags';
 
 // A valid regtest address: the panel checks the recipient against the wallet's network as it is entered.
@@ -492,6 +497,26 @@ describe('the send amount in fiat', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     const done = await screen.findByTestId('passkey-send-done');
     expect(within(done).getByText('0.00012513 BTC')).toBeInTheDocument();
+  });
+
+  it('sends the highest amount wallet-api names in place of a fiat amount that needs too many coins', async () => {
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
+      if (Number(input.amount) > 20_000) throw Object.assign(new Error('x'), { code: 'TooManyInputs', max: 20_000 });
+      await confirm({ ...REVIEW, amount: input.amount });
+      return new Promise(() => undefined);
+    });
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' }, send);
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    type('Amount (CHF)', '60');
+    await act(async () => fireEvent.click(continueButton()));
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ amount: '75000' }), expect.any(Function));
+    await act(async () => fireEvent.click(chip(SEND_HIGHEST.replace('{{amount}}', '0.0002 BTC'))));
+    // Exactly those sats, not what the fiat text would convert to.
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ amount: '20000' }), expect.any(Function));
+    expect(screen.getByTestId('passkey-send-review')).toHaveTextContent('0.0002 BTC');
+    expect(chip('Confirm and send')).toBeEnabled();
   });
 
   it('marks the BTC and the balance of a fiat entry whose price is not current, and only in that currency', async () => {

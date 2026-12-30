@@ -843,12 +843,12 @@ function CameraSurface({
   children,
   scrollRef,
   className,
-  inline = false,
+  inline,
 }: {
   children: ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   className?: string;
-  inline?: boolean;
+  inline: boolean;
 }): JSX.Element {
   // The styles make a `passkey-camera-surface` outside a sheet the whole page in the glass design.
   const kind = inline ? 'passkey-camera-panel' : 'passkey-camera-surface';
