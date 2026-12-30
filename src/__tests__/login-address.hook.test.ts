@@ -50,7 +50,7 @@ describe('useLoginAddress', () => {
       ['the session names no account', () => signedIn('session')],
       ['the API says nothing about it', () => (mockUser = { ...mockUser, capabilities: undefined })],
       ['the API does not allow it', () => (mockUser = { ...mockUser, capabilities: { canAddLoginAddress: false } })],
-      ['the answer of the API is malformed', () => (mockUser = { ...mockUser, capabilities: { canAddLoginAddress: 'yes' } })],
+      ['the API answer is malformed', () => (mockUser = { ...mockUser, capabilities: { canAddLoginAddress: 'yes' } })],
       ['nothing names the account to its owner', () => (mockUser = { ...mockUser, mail: undefined })],
     ])('offers no account when %s', (_name, change) => {
       change();
@@ -86,7 +86,7 @@ describe('useLoginAddress', () => {
 
     beforeEach(() => sign.mockReset().mockResolvedValue('signature'));
 
-    it.each([true, false])('signs the login message of the address and answers %s, without the session', async (known) => {
+    it.each([true, false])('signs the login message and answers %s, without the session', async (known) => {
       mockCall.mockResolvedValueOnce({ message: 'login text' }).mockResolvedValueOnce({ known });
 
       await expect(hook().isAddressKnown('bc1 q&x', sign)).resolves.toBe(known);

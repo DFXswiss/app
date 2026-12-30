@@ -50,15 +50,7 @@ jest.mock('../components/home/wallet/passkey-business-history', () => ({
 jest.mock('../components/home/wallet/passkey-replace-session-sheet', () => ({
   __esModule: true,
   REPLACE_SESSION_CANCEL_TEXT: 'If you cancel, you stay signed in as before.',
-  default: ({
-    notice,
-    onContinue,
-    onCancel,
-  }: {
-    notice?: string;
-    onContinue: () => void;
-    onCancel: () => void;
-  }) => (
+  default: ({ notice, onContinue, onCancel }: { notice?: string; onContinue: () => void; onCancel: () => void }) => (
     <div role="dialog">
       {notice}
       <button onClick={onContinue}>Continue</button>

@@ -46,7 +46,8 @@ export function useLoginAddress(): LoginAddressInterface {
     if (!token || refused.current.has(token)) return undefined;
     const isCurrent = () => getAuthToken() === token && storedSessionToken() === token;
     // the loaded user may still be the one of the session before
-    if (!isCurrent() || !user || user.accountId !== sessionAccount(token) || !canAddLoginAddress(user)) return undefined;
+    if (!isCurrent() || !user || user.accountId !== sessionAccount(token) || !canAddLoginAddress(user))
+      return undefined;
     const hint = accountHint(user);
     return hint ? { accountId: user.accountId, token, hint, isCurrent } : undefined;
   }

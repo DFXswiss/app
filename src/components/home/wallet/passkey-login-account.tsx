@@ -4,7 +4,12 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyAccountChoiceSheet from './passkey-account-choice-sheet';
 import { useBusinessClient } from './passkey-business-history';
-import { DfxAddRefused, DfxReplaceNotConfirmed, usePasskeyDfxAccount, type DfxOpenAccount } from './passkey-dfx-account';
+import {
+  DfxAddRefused,
+  DfxReplaceNotConfirmed,
+  usePasskeyDfxAccount,
+  type DfxOpenAccount,
+} from './passkey-dfx-account';
 import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
 import { passkeyMessage, PASSKEY_LOGIN_HEADING, PASSKEY_RETRY } from './passkey-host';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice } from './passkey-login-frame';
