@@ -538,6 +538,13 @@ describe('PasskeyHardwarePage', () => {
       expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
       await act(async () => checking.resolve(ADDRESS));
       expect(address()).toHaveTextContent('The device shows the same address.');
+      device.showAddress.mockResolvedValueOnce('bc1qsomethingelse');
+      await act(async () => fireEvent.click(check));
+      expect(within(address()).getByRole('alert')).toHaveTextContent(
+        'The device shows another address. Do not use this address.',
+      );
+      device.showAddress.mockResolvedValueOnce(ADDRESS);
+      await act(async () => fireEvent.click(check));
 
       // Back to the guide; the account is listed there and opens its address again, without the last answer.
       back();

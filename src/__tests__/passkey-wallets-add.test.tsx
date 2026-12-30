@@ -1545,6 +1545,27 @@ describe('Add wallet as a page of the glass design', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['two words', 'abandon ab', true],
+    ['the beginning of a private key', 'L1aW4', true],
+    ['an extended private key', 'xprv9s21', true],
+    ['one word', 'abandon', false],
+    ['an address', 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', false],
+    ['an extended public key', 'xpub6CUGRUo', false],
+    ['a descriptor of public keys', 'combo(xpub6CUGRUo)', false],
+  ])('masks %s while it is typed: %s, %s', async (_name, text, masked) => {
+    await openChoice();
+    click(/^Enter/);
+    mockRecognize.mockReturnValue({ kind: 'unsupported' });
+    const field = screen.getByLabelText('Words, key or address');
+    fireEvent.change(field, { target: { value: text } });
+    expect(field.className.includes('[-webkit-text-security:disc]')).toBe(masked);
+    // What the package recognises as words or a key is masked whatever it looks like.
+    mockRecognize.mockReturnValue({ kind: 'seed' });
+    fireEvent.change(field, { target: { value: `${text} ` } });
+    expect(field).toHaveClass('[-webkit-text-security:disc]');
+  });
+
   it('leads the steps of a listed wallet back one by one', async () => {
     const wallets = management();
     wallets.list.mockResolvedValue([lockedKey]);

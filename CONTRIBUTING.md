@@ -782,7 +782,8 @@ build with the switch off has it.
   the amount step also offers CHF, EUR and USD (the display currency first, each only once wallet-api's value route
   answered its price of one bitcoin). A fiat amount shows the BTC it sends, is turned into whole sats once at Continue,
   and review, a change of the fee and Try again keep those sats. The amount step also refuses more than the balance in
-  every unit. When it is off, the unit button switches BTC and sats only and the amount step asks for no price, as
+  every unit. The send form of the glass design (`walletGlassDesign`) offers only BTC and the display currency, no sats
+  and no further currency. When `walletFiatAmount` is off, the unit button switches BTC and sats only and the amount step asks for no price, as
   before; `src/__tests__/passkey-fiat-amount.test.tsx` tests both positions, and
   `src/__tests__/passkey-send-amount-unit.test.tsx` and `src/__tests__/passkey-fiat-value.test.tsx` run with it off.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is

@@ -88,7 +88,7 @@ test.describe('DFX Web Wallet: the desk', () => {
   );
 
   test(
-    'the cash balances of a new wallet show EUR and CHF, in the glass design the welcome view shows none',
+    'the cash balances of a new wallet show EUR and CHF, in the glass design below the welcome view',
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Desk' },
@@ -99,12 +99,9 @@ test.describe('DFX Web Wallet: the desk', () => {
       const { page } = runWallet;
       if (featureSwitch('walletGlassDesign')) {
         await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 60_000 });
-        await expect(page.getByRole('region', { name: 'Cash balances' })).toHaveCount(0);
-        return;
-      }
+      } else await expect(page.getByText('Total balance').first()).toBeVisible({ timeout: 30_000 });
       // The section follows wallet-api's answer (features.fiatBalances of GET /v1/wallet/config), read on the desk the
-      // config already loaded: Total balance shows once the desk has its data.
-      await expect(page.getByText('Total balance').first()).toBeVisible({ timeout: 30_000 });
+      // config already loaded: the welcome view or Total balance shows once the desk has its data.
       const section = page.getByRole('region', { name: 'Cash balances' });
       test.skip((await section.count()) === 0, "this environment's wallet-api offers no cash balances");
 

@@ -166,6 +166,9 @@ const VALUE_LABELS: Record<AddKind, string> = {
 // The kinds whose value is a secret: masked, named (the name is encrypted with it), encrypted on this device.
 const SECRET_KINDS: AddKind[] = ['private-key', 'seed'];
 const SECRET_TARGETS: WalletImportTarget['kind'][] = ['private-key', 'seed'];
+// What reads like recovery words or a private key (WIF or extended), also while it is not complete yet: more than one
+// word, or the beginning of such a key.
+const LOOKS_SECRET = /^[a-z]+\s+[a-z]|^[59KLc][1-9A-HJ-NP-Za-km-z]{4,}$|[tuvxyz]prv/i;
 
 // A descriptor wallet gets no name (CONTRIBUTING.md, the device never stores wallet data): the name of a watch-only
 // wallet would stay on this device (`dfx.wallet.labels.v1`), and the descriptor kind is new, so it adds no such datum.
@@ -1083,6 +1086,9 @@ export default function PasskeyWalletsSheet({
     if (view.name === 'enter') {
       const found = recognizeWalletImport(value.trim(), session.bitcoinNetwork);
       const recognised = value.trim() !== '' && found.kind !== 'unsupported' ? found.kind : undefined;
+      // Words and private keys are masked like in the fields of their own kind; an address or a public key stays readable.
+      const secret =
+        LOOKS_SECRET.test(value.trim()) || (recognised !== undefined && SECRET_TARGETS.includes(recognised));
       return (
         <div className={step}>
           <p id="passkey-wallet-enter-hint" className="mb-4 text-base leading-[1.5]">
@@ -1092,7 +1098,7 @@ export default function PasskeyWalletsSheet({
             <label className="block text-sm font-semibold">
               {t('Words, key or address')}
               <textarea
-                className={`${field} min-h-[120px] break-all font-mono text-sm`}
+                className={`${field} min-h-[120px] break-all font-mono text-sm${secret ? ' [-webkit-text-security:disc]' : ''}`}
                 aria-describedby="passkey-wallet-enter-hint"
                 value={value}
                 {...secretProps}

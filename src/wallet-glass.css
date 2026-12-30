@@ -3284,7 +3284,33 @@
     }
   }
 
+  /* The code of a page that is still on its way: nothing at first, then its sentence (passkey-send-views.tsx). */
+  .dfx-wallet-glass .passkey-code-pending {
+    padding: 30vh 16px 0;
+    color: var(--glass-secondary);
+    text-align: center;
+    opacity: 0;
+    animation: wallet-code-pending 200ms 600ms forwards;
+  }
+
+  @keyframes wallet-code-pending {
+    to {
+      opacity: 1;
+    }
+  }
+
   @media (prefers-contrast: more), (forced-colors: active) {
+    /* Also with the glass effect chosen by hand: a field shows its own border here; its outline stays the focus ring. */
+    .dfx-wallet-glass
+      :is(input, textarea, select):not(
+        [type='checkbox'],
+        [type='radio'],
+        [aria-invalid='true'],
+        .border-dfxRedBlue-400
+      ) {
+      border-color: currentColor;
+    }
+
     .dfx-wallet-glass.dfx-wallet-opaque {
       --glass-track-outline: 1px solid currentColor;
       --glass-dark: #124370;
@@ -3321,17 +3347,6 @@
         ) {
         outline: 1px solid currentColor;
         outline-offset: -1px;
-      }
-
-      /* A field shows its own border here; its outline stays the focus ring. */
-      &
-        :is(input, textarea, select):not(
-          [type='checkbox'],
-          [type='radio'],
-          [aria-invalid='true'],
-          .border-dfxRedBlue-400
-        ) {
-        border-color: currentColor;
       }
 
       &
