@@ -1691,9 +1691,9 @@
     },
     {
       "id": "asset-year",
-      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "source": "src/components/home/wallet/passkey-asset-price-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-asset-year",
-      "description": "Details page of an asset over a year the price history does not reach back over, which names the day it starts on"
+      "description": "Price chart of an asset over a year the price history does not reach back over, on its details page, which names the day it starts on"
     },
     {
       "id": "asset-stale",
