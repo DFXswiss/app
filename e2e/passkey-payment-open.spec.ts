@@ -8,8 +8,7 @@ import {
   openSend,
   openSendAmount,
   registerUnlockedDesk,
-  sendShot,
-  shootFitted,
+  waitForGlassRest,
 } from './helpers/passkey-spec';
 import { deskAccountAnswer, deskOutgoing } from './helpers/passkey-wallet';
 
@@ -45,6 +44,8 @@ for (const viewport of [
     await expect(done.getByText('Payment sent, outcome open', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(done.getByRole('alert')).toContainText('please do not pay again');
     await expect(done.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
-    await shootFitted(page, sendShot(viewport.tag, 'send-not-final'), done);
+    await expect(done.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
+    await waitForGlassRest(page);
+    await expect(page).toHaveScreenshot(`passkey-${viewport.tag}-send-not-final.png`, { fullPage: false });
   });
 }
