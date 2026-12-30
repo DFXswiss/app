@@ -53,7 +53,7 @@
  * 12. a payment to the Spark address of an open wallet shows on its desk, balance and payment, with a live event
  *    (switch `walletLiveUpdates`, wallet-api features `liveUpdates` and `portfolioHistory`): the loads that repeat every
  *    15 seconds or more are held back on that page, so the Lightning timer cannot bring it. While one of them is off,
- *    the timer brings the payment;
+ *    nothing is held back and the payment shows without a live event;
  * 13. the same for a password session, an e-mail account.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
@@ -812,9 +812,10 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
    * A payment to the wallet `openAccount` opens on a page of its own shows on its desk, balance and payment. wallet-api
    * sends no event for its Spark tables: the portfolio, which holds the Lightning balance, sends it. While
    * `walletLiveUpdates` and wallet-api's `liveUpdates`, `portfolioHistory` and `destinationCheck` are on, only a live
-   * event can bring the payment. While one of them is off, the wallet's 15 s timer brings it; without the first or the
-   * second the page never asks for the event stream, and without the second wallet-api refuses it. Without the
-   * destination check no wallet pays from a scan, so the simulator's faucet pays an invoice of the wallet instead.
+   * event can bring the payment. While one of them is off, nothing is held back and the payment shows, after Reload data
+   * where the desk needs it; the case does not tell which load brought it. Without the first or the second the page never
+   * asks for the event stream, and without the second wallet-api refuses it. Without the destination check no wallet pays
+   * from a scan, so the simulator's faucet pays an invoice of the wallet, which reads its balance once that is paid.
    * `openAccount` answers false where it proved that the build offers no such account: the case ends there.
    */
   async function showsReceivedPayment(openAccount: (page: Page) => Promise<boolean>): Promise<void> {
@@ -852,6 +853,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       const since = requests.length;
       expect((await payScanned(a, address, 1_500)).end.outcome).toBe('published');
       await backToDesk(a.page);
+      // Without a live event an empty wallet of the glass design stays on its welcome view until its data is reloaded.
+      if (!live) await reloadUntilShown(page, page.getByTestId('passkey-spark-sats').first(), 180_000);
       await expectSparkBalance(page, 1_500);
       // The load that brought the balance read the payments with it.
       expect(statuses(requests, since, /^\/v1\/wallet\/spark\/payments$/)).toContain(200);

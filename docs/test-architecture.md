@@ -2137,11 +2137,15 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
-  Cases 12 and 13 replace `window.setInterval` on the page of the receiving wallet, so that loads repeating every 15
-  seconds or more do nothing while the payment arrives; the live events come from the real wallet-api. A green run with
-  the switches of the live updates on proves that a received payment reaches the Lightning balance and the listed
-  payments through a live event; it does not prove the 15 s timer (`src/__tests__/passkey-spark-live.test.tsx` covers
-  it). While one of these switches is off, nothing is held back and the run proves that the timer brings the payment.
+  Cases 12 and 13 replace `window.setInterval` on the page of the receiving wallet. While `walletLiveUpdates` and
+  wallet-api's `liveUpdates`, `portfolioHistory` and `destinationCheck` are all on, loads repeating every 15 seconds or
+  more do nothing there while the payment arrives; the live events come from the real wallet-api. A green run then proves
+  that a received payment reaches the Lightning balance and the listed payments through a live event. While one of them is
+  off, nothing is held back and a green run proves that the payment shows, not which load brought it: the case may reload
+  the data (Settings › Help › Reload data), and without `destinationCheck` the wallet reads its balance itself once the
+  faucet paid its invoice. It proves too that the page asks for no event stream while `walletLiveUpdates` or `liveUpdates`
+  is off, and that wallet-api refuses it (403 `WalletFeatureDisabled`) while `liveUpdates` is off. No position proves the
+  15 s timer (`src/__tests__/passkey-spark-live.test.tsx` covers it).
 - **`e2e-stack/specs/pl-lightning-address.spec.ts`: `/pl` with the Lightning address of a DFX Web Wallet, the
   Lightning wallet of the device a stand-in.** The cases open `/pl?lightning=` on the DEV and the STG build of the
   harness, served on http://localhost (`ensureLocalBuildPage`), with the LNURL of
