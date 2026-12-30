@@ -26,7 +26,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
 import {
-  backOverSelection,
+  expectDeskAgain,
   newWalletDesk,
   openFromActions,
   welcomeStart,
@@ -41,12 +41,17 @@ async function openAction(page: Page, action: 'Receive' | 'Send'): Promise<Locat
   return shown;
 }
 
-/** Glass design: Receive from the desk the new wallet has, its welcome view or its actions. Returns the page. */
-async function openGlassReceive(page: Page, desk: NewWalletDesk): Promise<Locator> {
-  await (desk === 'welcome' ? welcomeStart(page, 'Transfer to your wallet').click() : openFromActions(page, 'Receive'));
+/**
+ * Glass design: Receive from the desk the new wallet has, its welcome view or its actions. Returns whether it was opened
+ * over the selection of "Receive or buy".
+ */
+async function openGlassReceive(page: Page, desk: NewWalletDesk): Promise<boolean> {
+  let overSelection = false;
+  if (desk === 'welcome') await welcomeStart(page, 'Transfer to your wallet').click({ timeout: 30_000 });
+  else overSelection = await openFromActions(page, 'Receive');
   const receive = page.getByRole('region', { name: 'Receive' });
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible({ timeout: 30_000 });
-  return receive;
+  return overSelection;
 }
 
 /**
@@ -56,7 +61,8 @@ async function openGlassReceive(page: Page, desk: NewWalletDesk): Promise<Locato
  * synced chain, that it is not enough, and leads on nowhere. Back leads over the camera to the desk; nothing was prepared.
  */
 async function expectNothingToSend(page: Page, desk: NewWalletDesk, destination: string): Promise<void> {
-  if (desk === 'actions') await openFromActions(page, 'Send');
+  let overSelection = false;
+  if (desk === 'actions') overSelection = await openFromActions(page, 'Send');
   else {
     await page.evaluate(() => {
       window.history.pushState({}, '', '/wallet/send');
@@ -92,7 +98,7 @@ async function expectNothingToSend(page: Page, desk: NewWalletDesk, destination:
   await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Back' }).first().click();
   await expect(form).toHaveCount(0);
   await camera.getByRole('button', { name: 'Back' }).first().click();
-  await backOverSelection(page, 'Send');
+  await expectDeskAgain(page, 'Send', overSelection);
 }
 
 /**
@@ -100,7 +106,10 @@ async function expectNothingToSend(page: Page, desk: NewWalletDesk, destination:
  * desk of the glass design, undefined without it.
  */
 async function ownAddress(page: Page, desk: NewWalletDesk | undefined): Promise<string> {
-  const receive = await (desk ? openGlassReceive(page, desk) : openAction(page, 'Receive'));
+  const receive = page.getByRole('region', { name: 'Receive' });
+  let overSelection = false;
+  if (desk) overSelection = await openGlassReceive(page, desk);
+  else await openAction(page, 'Receive');
   const address = receive.getByTestId('passkey-receive-address');
   const bitcoin = receive.locator('button[aria-pressed]', { hasText: /^Bitcoin/ });
   await expect(address.or(bitcoin).first()).toBeVisible({ timeout: 30_000 });
@@ -110,7 +119,7 @@ async function ownAddress(page: Page, desk: NewWalletDesk | undefined): Promise<
   await expect(address).toHaveAttribute('aria-label', /^(bc1q|bcrt1q)/, { timeout: 30_000 });
   const text = (await address.getAttribute('aria-label')) ?? '';
   await receive.getByRole('button', { name: 'Back' }).click();
-  await backOverSelection(page, 'Receive');
+  await expectDeskAgain(page, 'Receive', overSelection);
   return text;
 }
 

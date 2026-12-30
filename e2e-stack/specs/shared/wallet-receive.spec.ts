@@ -20,7 +20,7 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
 import {
-  backOverSelection,
+  expectDeskAgain,
   newWalletDesk,
   openFromActions,
   openSelection,
@@ -29,17 +29,22 @@ import {
 
 /**
  * Opens Receive from the desk: with the desk's actions, or in the glass design (switch walletGlassDesign), where the
- * empty wallet of the run shows its welcome view, with that view's row for a transfer. Returns the page.
+ * empty wallet of the run shows its welcome view, with that view's row for a transfer. Returns the page, and whether it
+ * was opened over the selection of "Receive or buy".
  */
-async function openReceive(page: Page, request: APIRequestContext): Promise<Locator> {
+async function openReceive(
+  page: Page,
+  request: APIRequestContext,
+): Promise<{ receive: Locator; overSelection: boolean }> {
   const receive = page.getByRole('region', { name: 'Receive' });
+  let overSelection = false;
   if (featureSwitch('walletGlassDesign') && (await newWalletDesk(page, request)) === 'welcome') {
-    await welcomeStart(page, 'Transfer to your wallet').click();
+    await welcomeStart(page, 'Transfer to your wallet').click({ timeout: 30_000 });
   } else {
-    await openFromActions(page, 'Receive');
+    overSelection = await openFromActions(page, 'Receive');
   }
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible({ timeout: 30_000 });
-  return receive;
+  return { receive, overSelection };
 }
 
 /** The Bitcoin address of the open Receive page; with several networks the Bitcoin choice is made first. */
@@ -55,9 +60,9 @@ async function bitcoinAddress(receive: Locator): Promise<Locator> {
 }
 
 /** Back of the Receive page: the desk again, over the selection where the page was opened from it. */
-async function backToDesk(page: Page, receive: Locator): Promise<void> {
+async function backToDesk(page: Page, receive: Locator, overSelection: boolean): Promise<void> {
   await receive.getByRole('button', { name: 'Back' }).click();
-  await backOverSelection(page, 'Receive');
+  await expectDeskAgain(page, 'Receive', overSelection);
 }
 
 test.describe('DFX Web Wallet: receive', () => {
@@ -71,14 +76,14 @@ test.describe('DFX Web Wallet: receive', () => {
     },
     async ({ runWallet, request }) => {
       const { page } = runWallet;
-      const receive = await openReceive(page, request);
+      const { receive, overSelection } = await openReceive(page, request);
       await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
       const address = await bitcoinAddress(receive);
       // bc1q on Bitcoin mainnet (dev), bcrt1q on the stack's regtest (ci): the full address is the paragraph's name.
       await expect(address).toHaveAttribute('aria-label', /^(bc1q|bcrt1q)[02-9ac-hj-np-z]{38,58}$/, {
         timeout: 30_000,
       });
-      await backToDesk(page, receive);
+      await backToDesk(page, receive, overSelection);
     },
   );
 
@@ -103,13 +108,13 @@ test.describe('DFX Web Wallet: receive', () => {
         }
         const selection = await openSelection(page, 'Receive');
         await expect(selection.getByRole('button', { name: /^Buy / })).toBeEnabled();
-        await backOverSelection(page, 'Receive');
+        await expectDeskAgain(page, 'Receive', true);
         return;
       }
-      const receive = await openReceive(page, request);
+      const { receive, overSelection } = await openReceive(page, request);
       await bitcoinAddress(receive);
       await expect(receive.getByRole('button', { name: 'Bank purchase' })).toBeEnabled({ timeout: 30_000 });
-      await backToDesk(page, receive);
+      await backToDesk(page, receive, overSelection);
     },
   );
 });

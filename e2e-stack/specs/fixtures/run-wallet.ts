@@ -220,8 +220,9 @@ export function errorCodeOf(body: string | undefined): string | undefined {
 
 /**
  * Whether wallet-api syncs a Bitcoin chain, from its answer to GET /v1/wallet/esplora/<blockchain>/blocks/tip/height:
- * the height (200) when it holds a tip, however old, and 503 `ChainNotSynced` when it holds none, because its sync
- * service syncs no such chain (SYNC_BITCOIN_BLOCKCHAINS of the deployment). Any other answer says neither and throws.
+ * the height (200) when it holds a tip, however old, and 503 `ChainNotSynced` when it holds none: its sync service has
+ * never synced that chain, as where the deployment names none (SYNC_BITCOIN_BLOCKCHAINS). Any other answer says neither
+ * and throws.
  */
 export function syncsChain(status: number, body: string | undefined): boolean {
   if (status === 200 && /^\d+$/.test((body ?? '').trim())) return true;

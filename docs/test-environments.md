@@ -109,9 +109,10 @@ of the DFX Web Wallet at `/wallet` on dev is checked by the live check, one tile
 - In the glass design the app greets the new wallet with its welcome view only where wallet-api can know that it is
   empty, so only where its sync service syncs the wallet's Bitcoin chain. wallet-api of dev held no Bitcoin chain on
   2026-12-30 (`GET /v1/wallet/esplora/Bitcoin/blocks/tip/height` answered 503 `ChainNotSynced`): every new wallet there
-  keeps the normal desk. Each tile asks for that answer first and then demands the one desk that belongs to it
-  (`newWalletDesk` of `e2e-stack/specs/fixtures/run-wallet-desk.ts`): the welcome view where the chain is synced, else
-  the actions, the total and the history. Once dev syncs the chain, the tiles demand the welcome view by themselves.
+  keeps the normal desk. The files that check the desk or start from it (`wallet-desk`, `wallet-receive`,
+  `wallet-send`, `wallet-unlock`, `wallet-z-sell`, `wallet-z-total`) ask for that answer first and then demand the one
+  desk that belongs to it (`newWalletDesk` of `e2e-stack/specs/fixtures/run-wallet-desk.ts`): the welcome view where the chain is synced, else
+  the actions, the total and the history. Once dev syncs the chain, they demand the welcome view by themselves.
 
 The writes of the wallet functions on the dev list, each `a write (owner order of 2026-12-28, dev only)`:
 

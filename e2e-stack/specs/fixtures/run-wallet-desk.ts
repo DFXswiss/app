@@ -16,7 +16,7 @@
  */
 
 import type { APIRequestContext, Locator, Page, Response } from '@playwright/test';
-import { expect, runEnvironment, test } from './environment';
+import { expect, featureSwitch, runEnvironment, test } from './environment';
 import { syncsChain } from './run-wallet';
 
 /** How long a desk may take to show; below the 60 s of a test, so a wait that runs out ends with its own reason. */
@@ -41,11 +41,14 @@ async function bitcoinSynced(request: APIRequestContext): Promise<boolean> {
   return synced;
 }
 
-/** One of the two actions of the desk; where it leads to a selection its name says so ("Receive or buy"). */
+/**
+ * One of the two actions of the desk. Only in the glass design an action may lead to a selection, and its name then says
+ * so ("Receive or buy"); the other design has the plain names alone.
+ */
 export function deskAction(page: Page, action: 'Receive' | 'Send'): Locator {
-  return page
-    .getByRole('navigation', { name: 'Actions' })
-    .getByRole('button', { name: action === 'Receive' ? /^Receive( or buy)?$/ : /^Send( or sell)?$/ });
+  const actions = page.getByRole('navigation', { name: 'Actions' });
+  if (!featureSwitch('walletGlassDesign')) return actions.getByRole('button', { name: action, exact: true });
+  return actions.getByRole('button', { name: action === 'Receive' ? /^Receive( or buy)?$/ : /^Send( or sell)?$/ });
 }
 
 /**
@@ -118,7 +121,7 @@ export async function openSelection(page: Page, action: 'Receive' | 'Send'): Pro
   await page
     .getByRole('navigation', { name: 'Actions' })
     .getByRole('button', { name: action === 'Receive' ? 'Receive or buy' : 'Send or sell', exact: true })
-    .click();
+    .click({ timeout: DESK_MS });
   const selection = page.getByRole('region', { name: action }).locator('.passkey-action-choice');
   await expect(selection).toBeVisible({ timeout: DESK_MS });
   return selection;
@@ -127,23 +130,31 @@ export async function openSelection(page: Page, action: 'Receive' | 'Send'): Pro
 /**
  * Opens Receive, or the camera of Send, from the Actions as a customer does: directly, or through the row of the
  * selection where the action also buys or sells. Only the glass design has such an action, named "Receive or buy" or
- * "Send or sell" by its aria-label; the buttons of the other design have none.
+ * "Send or sell" by its aria-label; the buttons of the other design have none. Returns whether it went over the
+ * selection, which Back then leads to first (expectDeskAgain).
  */
-export async function openFromActions(page: Page, action: 'Receive' | 'Send'): Promise<void> {
+export async function openFromActions(page: Page, action: 'Receive' | 'Send'): Promise<boolean> {
   const button = deskAction(page, action);
   await expect(button).toBeEnabled({ timeout: DESK_MS });
   if (!/ or (buy|sell)$/.test((await button.getAttribute('aria-label')) ?? '')) {
-    return button.click({ timeout: DESK_MS });
+    await button.click({ timeout: DESK_MS });
+    return false;
   }
   const selection = await openSelection(page, action);
-  await selection.getByRole('button', { name: action === 'Receive' ? /^Receive / : /^Scan QR code / }).click();
+  const row = selection.getByRole('button', { name: action === 'Receive' ? /^Receive / : /^Scan QR code / });
+  await row.click({ timeout: DESK_MS });
+  return true;
 }
 
-/** After Back on a page opened from the desk: over the selection of its action, where it was opened there, to the desk. */
-export async function backOverSelection(page: Page, action: 'Receive' | 'Send'): Promise<void> {
-  const settings = page.getByRole('button', { name: 'Settings' });
-  const opened = page.getByRole('region', { name: action });
-  await expect(settings.or(opened.locator('.passkey-action-choice')).first()).toBeVisible({ timeout: DESK_MS });
-  if (!(await settings.isVisible())) await opened.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(settings).toBeVisible({ timeout: DESK_MS });
+/**
+ * After Back on a page opened from the desk. `overSelection` says whether the page was opened over the selection of its
+ * action: then exactly that selection must show, and its Back leads to the desk; else the desk itself must show.
+ */
+export async function expectDeskAgain(page: Page, action: 'Receive' | 'Send', overSelection: boolean): Promise<void> {
+  if (overSelection) {
+    const opened = page.getByRole('region', { name: action });
+    await expect(opened.locator('.passkey-action-choice')).toBeVisible({ timeout: DESK_MS });
+    await opened.getByRole('button', { name: 'Back', exact: true }).click({ timeout: DESK_MS });
+  }
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: DESK_MS });
 }
