@@ -1174,6 +1174,11 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expect.poll(() => dropped, { timeout: 60_000 }).toBe(3);
     await backToDesk(page);
     await page.unroute(isRefusal, drop);
+    // From here on no request to close a payment leaves the page: a database read could miss one that stalls.
+    const refusals: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && isRefusal(new URL(request.url()))) refusals.push(request.url());
+    });
     await showOnCamera(stored.invoice);
     await scan(page);
     expect((await readSparkOffer(page)).amount).toBe(1_750);
@@ -1181,6 +1186,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await offer.getByRole('button', { name: 'Back', exact: true }).click();
     await backToDesk(page);
     await page.waitForTimeout(10_000);
+    expect(refusals).toEqual([]);
     expect(await older()).toEqual([[olderId, 'prepared', null]]);
 
     // The same after the page is loaded again, which leaves the payment stored and unsigned (as in case 5).
@@ -1195,6 +1201,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await offer.getByRole('button', { name: 'Back', exact: true }).click();
     await backToDesk(page);
     await page.waitForTimeout(10_000);
+    expect(refusals).toEqual([]);
     expect(await older()).toEqual([[olderId, 'prepared', null]]);
     // The next scan of the invoice shows its offer again, and the older payment itself is paid.
     await showOnCamera(stored.invoice);

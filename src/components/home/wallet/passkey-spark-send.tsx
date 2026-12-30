@@ -58,7 +58,7 @@ import {
   type SparkSendNetworks,
 } from './passkey-spark-open';
 import { FIELD, LABEL, PILL_OFF, PILL_ON, PRIMARY, QUIET } from './passkey-spark-receive';
-import { forgetSparkSendTakenUp, sparkSendTakenUp } from './passkey-spark-taken-up';
+import { forgetSparkSendTakenUp, leaveSparkSend, sparkSendTakenUp } from './passkey-spark-taken-up';
 import { useLightningBack } from './passkey-send-back';
 import { AMOUNT_FROM_CODE, DangerNotice, DESTINATION_UNSUPPORTED } from './passkey-transfer';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
@@ -372,7 +372,8 @@ function scannedTextOf(wallet: SparkWalletInterface, destination: WalletDestinat
 // Cancels the send a view with a destination started itself (`ownSend`), once, when the view is left before the user's
 // yes; answers whether it did. Never any other send, also not one that names the same code (one taken up from the
 // unfinished payments, a send of an earlier view, or an unfinished one of the scanned invoice the package went on with),
-// and never one the user confirmed.
+// and never one the user confirmed. While the package may go on with such an unfinished one, the cancel waits until the
+// package shows that it does not (leaveSparkSend).
 function cancelSendOfView(
   wallet: SparkWalletInterface,
   destination: WalletDestination | undefined,
@@ -388,9 +389,8 @@ function cancelSendOfView(
   if (!cancelSend || !destination || !ownSend.current || followsOpen.current) return false;
   if (!CANCELLABLE_STAGES.includes(sending.stage) && sending !== startedFrom.current) return false;
   if (sending.stage === 'confirming' && !sparkSendUnconfirmed(sending)) return false;
-  if (sparkSendTakenUp(sendIdentity(sending).sendId)) return false;
   ownSend.current = false;
-  cancelSend();
+  leaveSparkSend(cancelSend);
   return true;
 }
 
@@ -969,8 +969,8 @@ function SparkSendFlow({
   // and the wallet stays on its offer (the package has no call that lets go of a send without closing it), which the
   // next scan of the invoice shows again.
   const decline = (): void => {
-    const older = sparkSendTakenUp(sendIdentity(sending).sendId);
-    if (!older && !cancelSendOfView(wallet, destination, ownSend, followsOpen, startedFrom)) wallet.declineSend();
+    if (!sparkSendTakenUp() && !cancelSendOfView(wallet, destination, ownSend, followsOpen, startedFrom))
+      wallet.declineSend();
     onBack();
   };
   // The Back of the page header: a payment that waits for its confirmation is declined, as by the Back of the confirm

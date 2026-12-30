@@ -30,7 +30,7 @@ jest.mock('../contexts/settings.context', () => ({
 import { act, render, screen } from '@testing-library/react';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
-import { notingTakenUpSends, sparkSendTakenUp } from '../components/home/wallet/passkey-spark-taken-up';
+import { leaveSparkSend, notingTakenUpSends, sparkSendTakenUp } from '../components/home/wallet/passkey-spark-taken-up';
 import {
   PasskeySparkBalance,
   sparkClaimBlocked,
@@ -331,26 +331,35 @@ describe('PasskeySparkScope', () => {
     });
   });
 
-  // What was noted of an older send holds for the session that met it (passkey-spark-taken-up.ts).
+  // What was noted of an older send, and the wish to cancel a payment left meanwhile, hold for the session that met it
+  // (passkey-spark-taken-up.ts).
   it.each([
     ['the sign-out', undefined],
     ['the idle lock', passkey({ keys: undefined })],
     ['another account', passkey({ token: 'other-token', accountId: 'account-2' })],
-  ])('forgets with %s which older send the last payment of the session went on with', async (_name, next) => {
+  ])('forgets with %s the older send and the kept wish to cancel of the last payment', async (_name, next) => {
     mockSparkSession.mockImplementation(() => device());
     const view = render(scope(passkey(), SPARK_ON));
     await settle();
     const open = Object.assign(new Error('open'), { code: 'SparkInvoiceSendOpen', sendId: 'send-older' });
-    const api = notingTakenUpSends({ sparkCreateSend: () => Promise.reject(open) } as never);
-    await expect(api.sparkCreateSend({} as never)).rejects.toBe(open);
+    const created = { id: 'send-1' };
+    const create = jest.fn().mockRejectedValueOnce(open).mockResolvedValue(created);
+    const api = notingTakenUpSends({ sparkCreateSend: create, sparkSend: () => Promise.resolve({}) } as never);
+    const payment = { clientRequestId: 'request-1' } as never;
+    await expect(api.sparkCreateSend(payment)).rejects.toBe(open);
+    await api.sparkSend('send-older');
+    const cancel = jest.fn();
+    leaveSparkSend(cancel);
     view.rerender(scope(passkey(), SPARK_ON));
     await settle();
-    expect(sparkSendTakenUp('send-older')).toBe(true);
+    expect(sparkSendTakenUp()).toBe(true);
 
     if (next) view.rerender(scope(next, SPARK_ON));
     else view.unmount();
     await settle();
-    expect(sparkSendTakenUp('send-older')).toBe(false);
+    expect(sparkSendTakenUp()).toBe(false);
+    await expect(api.sparkCreateSend(payment)).resolves.toBe(created);
+    expect(cancel).not.toHaveBeenCalled();
   });
 
   it('closes the session when the desk unmounts', async () => {

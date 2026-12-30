@@ -1149,7 +1149,8 @@ geschlossen. Sie zeigt beim Vorbereiten und in ihrem Angebot nur die eigenen Ang
 Ablauf des gerade gescannten Codes.
 
 Scannst du dieselbe Rechnung wieder, während deine abgebrochene Zahlung noch geschlossen wird, wartet das Wallet-Paket
-darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine.
+darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine. Solange das Paket wartet, gibt es die
+Seite nicht sofort frei: Scannst du dann einen anderen Code, beginnt seine Zahlung, sobald die abgebrochene geschlossen ist.
 
 Hat die gescannte Rechnung schon eine andere offene, unsignierte Zahlung (etwa von vor einem Neuladen, aus einer früheren
 Sitzung der Wallet oder weil das Schliessen einer abgebrochenen Zahlung scheiterte), legt wallet-api keine
