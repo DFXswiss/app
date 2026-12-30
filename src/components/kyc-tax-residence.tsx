@@ -430,15 +430,16 @@ function TaxResidenceFormView({
     defaultValues: { ...initialTaxResidenceForm(prefill), entityCriterion: undefined },
   });
 
-  // The known criterion is set once after the form opens and is no default value: a new classification clears it, and
-  // a field of react-hook-form that opened with a value shows that value again when it is set to undefined.
-  useEffect(() => {
-    if (prefill?.entityCriterion) setValue('entityCriterion', prefill.entityCriterion);
-  }, []);
-
   const personList = useFieldArray({ control, name: 'controllingPersons' });
   const form = useWatch({ control }) as TaxResidenceForm;
   const entityType = form.entityType;
+
+  // The known criterion is set once after the form opens and is no default value: a new classification clears it, and
+  // a field of react-hook-form that opened with a value shows that value again when it is set to undefined. The effect
+  // stands after the watch of the form, which otherwise misses the value.
+  useEffect(() => {
+    if (prefill?.entityCriterion) setValue('entityCriterion', prefill.entityCriterion);
+  }, []);
 
   // The API names the rows of a finding by their position in the submission. A finding stays only while that still
   // holds: once a row or controlling person is added or removed or the classification changes, or the part a finding
