@@ -1,10 +1,10 @@
 import type { WalletOpenCryptoPayPayment } from '@dfx.swiss/core';
-import type { OpenCryptoPayStep } from '@dfx.swiss/wallet';
+import type { PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { answeredReceiveIndex, RECEIVE_PENDING, sendAddresses } from './passkey-bitcoin';
 import { holdWalletLock } from './passkey-guard';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT } from './passkey-payment';
-import { sendReview } from './passkey-send-review';
+import { checkCancelFee, sendReview } from './passkey-send-review';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -15,7 +15,10 @@ import {
 } from './passkey-session';
 import { retryKeptPayment } from './passkey-submit';
 import { defaultFeeChoice, type SendReview } from './passkey-transfer';
-import { createWalletClient, type BitcoinSubmitFailure } from './wallet-client';
+import { createWalletClient, type BitcoinSubmitFailure, type WalletBitcoinSend } from './wallet-client';
+
+/** `pay`: the payment itself. `recover`: its coins back to this wallet, once its outcome stays unknown. */
+export type OpenCryptoPayStep = 'pay' | 'recover';
 
 // What the view of an OpenCryptoPay payment (passkey-open-crypto-pay.tsx) asks for: wallet-api's routes of the payment
 // and, for Bitcoin on-chain, the send of the wallet package. This device asks no other service for it: wallet-api reads
@@ -60,26 +63,26 @@ async function holdPayment(session: OpenPasskey, run: (reserve: () => boolean) =
   }
 }
 
-// The package checks the prepared transaction against the payment (its address and amount, the change to this wallet,
-// the fee) and sendReview checks its outputs again for what the review shows, as for a send of the desk. The fee is the
-// one the desk preselects; it is never below the provider's minimum (openCryptoPaySendApi of the package).
-async function send(
-  payment: WalletOpenCryptoPayPayment,
-  step: OpenCryptoPayStep,
-  confirm: ConfirmReview,
-): Promise<void> {
-  const session = openSession();
-  if (getDeskSend()?.operation) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
-  const { sender, params } = createWalletClient().openCryptoPaySend(session, session.keys, payment, step);
+// The fee the desk preselects; for a payment it is never below the provider's minimum (openCryptoPaySendApi of the
+// package), and for a recovery never below what replacing the payment asks for (wallet-api).
+const feeRate = () => defaultFeeChoice(FeatureFlags.walletUltraFee);
+
+// The addresses of this wallet the payment spends from and the one its change, or the recovered coins, go to.
+async function ownAddresses(session: UnlockedPasskey, sender: WalletBitcoinSend) {
   const answer = await sender.receiveAccount();
   const receiveIndex = answeredReceiveIndex(session.keys, answer) ?? session.receiveIndex;
   if (receiveIndex === undefined) throw new Error(RECEIVE_PENDING);
-  const own = sendAddresses(session.keys, answer, receiveIndex);
-  const request = params({
-    ...own,
-    feeRate: defaultFeeChoice(FeatureFlags.walletUltraFee),
-    includeUnconfirmed: true,
-  });
+  return sendAddresses(session.keys, answer, receiveIndex);
+}
+
+// The package checks the prepared transaction against the payment (its address and amount, the change to this wallet,
+// the fee) and sendReview checks its outputs again for what the review shows, as for a send of the desk.
+async function pay(payment: WalletOpenCryptoPayPayment, confirm: ConfirmReview): Promise<void> {
+  const session = openSession();
+  if (getDeskSend()?.operation) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+  const { sender, params } = createWalletClient().openCryptoPaySend(session, session.keys, payment);
+  const own = await ownAddresses(session, sender);
+  const request = params({ ...own, feeRate: feeRate(), includeUnconfirmed: true });
   await holdPayment(session, (reserve) =>
     sender.send(request, async (prepared) => {
       const review = sendReview(prepared, {
@@ -92,13 +95,49 @@ async function send(
   );
 }
 
+// A recovery replaces the payment, so it is a cancellation to this device: the package checks that every coin goes back
+// to `changeAddress` of this wallet, and checkCancelFee limits its fee as the one of Cancel payment. The review shows
+// what the checked transaction pays.
+async function recover(payment: WalletOpenCryptoPayPayment, confirm: ConfirmReview): Promise<void> {
+  const session = openSession();
+  if (getDeskSend()?.operation) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+  const client = createWalletClient();
+  const { changeAddress } = await ownAddresses(session, client.bitcoinSend(session, session.keys));
+  const options = { changeAddress, feeRate: feeRate() };
+  // Refuses a payment that was not submitted, so its txid is there.
+  const sender = client.openCryptoPayRecovery(session, session.keys, payment, options);
+  await holdPayment(session, (reserve) =>
+    sender.cancelPayment(payment.bitcoin?.txid as string, async (prepared) => {
+      checkCancelFee(prepared, await sender.fees());
+      const { summary, prepare } = prepared;
+      const review: SendReview = {
+        destination: changeAddress,
+        amount: summary.outputs[0].amount.toString(),
+        fee: summary.fee.toString(),
+        feeRate: prepare.feeRate,
+        change: '0',
+      };
+      return (await confirm(review)) && reserve();
+    }),
+  );
+}
+
+const send: OpenCryptoPayClient['send'] = (payment, step, confirm) =>
+  step === 'recover' ? recover(payment, confirm) : pay(payment, confirm);
+
 async function resubmit(
   payment: WalletOpenCryptoPayPayment,
   step: OpenCryptoPayStep,
   failure: unknown,
 ): Promise<void> {
   const session = openSession();
-  const { sender } = createWalletClient().openCryptoPaySend(session, session.keys, payment, step);
+  const client = createWalletClient();
+  // The kept recovery names the own address it pays.
+  const refund = () => (failure as { prepared: PreparedBitcoinCancel }).prepared.prepare.refundAddress;
+  const sender =
+    step === 'recover'
+      ? client.openCryptoPayRecovery(session, session.keys, payment, { changeAddress: refund() })
+      : client.openCryptoPaySend(session, session.keys, payment).sender;
   await holdPayment(session, (reserve) => {
     reserve();
     return retryKeptPayment(sender, failure as BitcoinSubmitFailure);

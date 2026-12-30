@@ -24,7 +24,7 @@ import {
   KeyRing,
   LIGHTNING_ADDRESS_DOMAINS,
   lightningAddressOf,
-  openCryptoPayRecoveryParams,
+  openCryptoPayRecoveryApi,
   openCryptoPaySendApi,
   openCryptoPaySendParams,
   PasskeyCeremonies,
@@ -40,8 +40,8 @@ import {
   type BeforeSignCheck,
   type BitcoinSendKeyOptions,
   type ConfirmableBitcoinPayment,
+  type OpenCryptoPayRecoveryOptions,
   type OpenCryptoPaySendOptions,
-  type OpenCryptoPayStep,
   type OpenedImportedWallet,
   type PreparedSparkConfirmation,
   type TransactionConfirmer,
@@ -1143,19 +1143,22 @@ export function createWalletClient() {
       renew: (id: string) => api.openCryptoPayRenew(id, session.token),
       select: (id: string, methodId: string) => api.openCryptoPaySelect(id, { methodId }, session.token),
     }),
-    // Its Bitcoin payment, or the recovery of its coins: the send of the wallet with the same gate, on the payment's own
-    // prepare and submit routes. The package binds the transaction to the payment (its address and amount) or, for a
-    // recovery, to an address of this wallet; the provider broadcasts it, never this device.
-    openCryptoPaySend: (
+    // Its Bitcoin payment: the send of the wallet with the same gate, on the payment's own prepare and submit routes. The
+    // package binds the transaction to the payment (its address and amount); the provider broadcasts it, never this
+    // device.
+    openCryptoPaySend: (session: OpenPasskey, keys: KeyRing, payment: WalletOpenCryptoPayPayment) => ({
+      sender: gatedSend(session, { api: openCryptoPaySendApi(api, payment), keys, token: session.token }),
+      params: (own: OpenCryptoPaySendOptions) => openCryptoPaySendParams(payment, own),
+    }),
+    // The recovery of its coins, with the same gate: `cancelPayment` of this send, which the package binds to
+    // `changeAddress`, an address of this wallet.
+    openCryptoPayRecovery: (
       session: OpenPasskey,
       keys: KeyRing,
       payment: WalletOpenCryptoPayPayment,
-      step: OpenCryptoPayStep,
-    ) => ({
-      sender: gatedSend(session, { api: openCryptoPaySendApi(api, payment, step), keys, token: session.token }),
-      params: (own: OpenCryptoPaySendOptions) =>
-        step === 'pay' ? openCryptoPaySendParams(payment, own) : openCryptoPayRecoveryParams(own),
-    }),
+      options: OpenCryptoPayRecoveryOptions,
+    ): WalletBitcoinSend =>
+      gatedSend(session, { api: openCryptoPayRecoveryApi(api, payment, options), keys, token: session.token }),
     // Mutinynet of the Testnet (switch walletExpertMode): registers the Bitcoin addresses of its ring once (no other
     // family), then reads the account on BitcoinMutinynet. Undefined where wallet-api does not offer it; any other
     // failure is thrown, for Try again.

@@ -1,5 +1,4 @@
 import type { WalletOpenCryptoPayMethod, WalletOpenCryptoPayPayment } from '@dfx.swiss/core';
-import type { OpenCryptoPayStep } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -12,6 +11,7 @@ import {
   keepOpenCryptoPay,
   keptOpenCryptoPay,
   type OpenCryptoPayClient,
+  type OpenCryptoPayStep,
 } from './passkey-open-crypto-pay-send';
 import { useLightningBack } from './passkey-send-back';
 import {

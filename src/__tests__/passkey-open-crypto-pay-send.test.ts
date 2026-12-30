@@ -1,6 +1,14 @@
-const mockSender = { send: jest.fn(), submit: jest.fn(), outcome: jest.fn(), receiveAccount: jest.fn() };
+const mockSender = {
+  send: jest.fn(),
+  cancelPayment: jest.fn(),
+  fees: jest.fn(),
+  submit: jest.fn(),
+  outcome: jest.fn(),
+  receiveAccount: jest.fn(),
+};
 const mockParams = jest.fn();
 const mockOpenCryptoPaySend = jest.fn();
+const mockOpenCryptoPayRecovery = jest.fn();
 const mockRoutes = { create: jest.fn(), read: jest.fn(), renew: jest.fn(), select: jest.fn() };
 const mockOpenCryptoPay = jest.fn();
 const mockRelease = jest.fn();
@@ -15,6 +23,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     openCryptoPaySend: (...args: unknown[]) => {
       mockOpenCryptoPaySend(...args);
       return { sender: mockSender, params: mockParams };
+    },
+    bitcoinSend: () => mockSender,
+    openCryptoPayRecovery: (...args: unknown[]) => {
+      mockOpenCryptoPayRecovery(...args);
+      return mockSender;
     },
   }),
 }));
@@ -35,7 +48,7 @@ import {
   openCryptoPayClient,
 } from '../components/home/wallet/passkey-open-crypto-pay-send';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT } from '../components/home/wallet/passkey-payment';
-import { PAYMENT_MISMATCH } from '../components/home/wallet/passkey-send-review';
+import { FEE_RATE_TOO_HIGH, PAYMENT_MISMATCH } from '../components/home/wallet/passkey-send-review';
 import {
   getDeskSend,
   reserveDeskSend,
@@ -51,7 +64,7 @@ const keys = {
   bitcoinAddress: (_account: number, index: number) => ({ address: own(index) }),
 } as unknown as NonNullable<OpenPasskey['keys']>;
 const session: OpenPasskey = { token: 'wallet-token', credentialId: 'cred', keys, bitcoinNetwork: 'regtest' };
-const payment = { id: 'p-1' } as WalletOpenCryptoPayPayment;
+const payment = { id: 'p-1', bitcoin: { txid: 'tx-1' } } as WalletOpenCryptoPayPayment;
 
 const account = (receiveIndex?: number) => ({
   addresses: Array.from({ length: 5 }, (_, index) => ({ address: own(index), used: false })),
@@ -71,6 +84,16 @@ const prepared = (destination = MERCHANT) => ({
   },
 });
 
+// What BitcoinSend hands to the confirm of a cancellation: every coin back to the own address.
+const recovery = (fee: number) => ({
+  prepare: { feeRate: fee / 110, originalFee: 282 },
+  summary: {
+    inputs: [{ amount: BigInt(30000) }],
+    outputs: [{ address: own(0), amount: BigInt(30000 - fee) }],
+    fee: BigInt(fee),
+  },
+});
+
 type Confirm = (value: unknown) => Promise<boolean>;
 
 beforeEach(() => {
@@ -81,6 +104,7 @@ beforeEach(() => {
   }
   setOpenPasskey(session);
   mockSender.receiveAccount.mockResolvedValue(account(0));
+  mockSender.fees.mockResolvedValue({ rates: { fast: 2, normal: 1, slow: 1 } });
   mockParams.mockImplementation((options: object) => ({ ...options, destination: MERCHANT, amount: BigInt(21000) }));
 });
 
@@ -110,7 +134,7 @@ describe('openCryptoPayClient', () => {
     });
     const confirm = jest.fn().mockResolvedValue(true);
     await openCryptoPayClient.send(payment, 'pay', confirm);
-    expect(mockOpenCryptoPaySend).toHaveBeenCalledWith(open, keys, payment, 'pay');
+    expect(mockOpenCryptoPaySend).toHaveBeenCalledWith(open, keys, payment);
     expect(mockSender.send.mock.calls[0][0]).toEqual({
       addresses: [own(0), own(1), own(2), own(3), own(4)],
       changeAddress: own(0),
@@ -164,9 +188,49 @@ describe('openCryptoPayClient', () => {
     await expect(openCryptoPayClient.send(payment, 'pay', async () => true)).rejects.toThrow(RECEIVE_PENDING);
     setOpenPasskey({ ...session, receiveIndex: 1 });
     mockSender.send.mockResolvedValue({ txid: 'tx-1' });
-    await openCryptoPayClient.send(payment, 'recover', async () => true);
-    expect(mockOpenCryptoPaySend).toHaveBeenLastCalledWith(expect.anything(), keys, payment, 'recover');
+    await openCryptoPayClient.send(payment, 'pay', async () => true);
     expect(mockSender.send.mock.calls[0][0]).toMatchObject({ changeAddress: own(1) });
+  });
+
+  it('takes the coins back as a cancellation of the payment, to an own address, after a review', async () => {
+    mockSender.cancelPayment.mockImplementation(async (_txid: string, confirm: Confirm) => {
+      expect(await confirm(recovery(330))).toBe(true);
+      expect(getDeskSend()?.operation).toBeDefined();
+    });
+    const confirm = jest.fn().mockResolvedValue(true);
+    await openCryptoPayClient.send(payment, 'recover', confirm);
+    expect(mockOpenCryptoPayRecovery).toHaveBeenCalledWith(session, keys, payment, {
+      changeAddress: own(0),
+      feeRate: 'fast',
+    });
+    expect(mockSender.cancelPayment).toHaveBeenCalledWith('tx-1', expect.any(Function));
+    expect(confirm).toHaveBeenCalledWith({ destination: own(0), amount: '29670', fee: '330', feeRate: 3, change: '0' });
+    expect(mockSender.send).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(getDeskSend()).toBeUndefined();
+  });
+
+  it('shows no review of a recovery whose fee is above the limit of a cancellation', async () => {
+    mockSender.cancelPayment.mockImplementation(async (_txid: string, confirm: Confirm) => confirm(recovery(11000)));
+    const confirm = jest.fn();
+    await expect(openCryptoPayClient.send(payment, 'recover', confirm)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(mockHold).not.toHaveBeenCalled();
+  });
+
+  it('holds nothing for a declined recovery, and starts none while a payment is sent', async () => {
+    mockSender.cancelPayment.mockImplementation(async (_txid: string, confirm: Confirm) => {
+      expect(await confirm(recovery(330))).toBe(false);
+    });
+    await openCryptoPayClient.send(payment, 'recover', async () => false);
+    expect(mockHold).not.toHaveBeenCalled();
+    mockSender.cancelPayment.mockClear();
+    const progress = { review: {}, input: {} } as unknown as Parameters<typeof reserveDeskSend>[2];
+    reserveDeskSend(session, Promise.resolve(), progress);
+    await expect(openCryptoPayClient.send(payment, 'recover', async () => true)).rejects.toThrow(
+      PASSKEY_PAYMENT_IN_FLIGHT,
+    );
+    expect(mockSender.cancelPayment).not.toHaveBeenCalled();
   });
 
   it('hands the kept transaction in again and prepares nothing', async () => {
@@ -181,6 +245,12 @@ describe('openCryptoPayClient', () => {
     expect(mockSender.send).not.toHaveBeenCalled();
     expect(mockRelease).toHaveBeenCalledTimes(1);
     expect(getDeskSend()).toBeUndefined();
+
+    const recovered = { ...failure, prepared: { prepare: { prepareId: 'prep-2', refundAddress: own(3) } } };
+    await openCryptoPayClient.resubmit(payment, 'recover', recovered);
+    expect(mockOpenCryptoPayRecovery).toHaveBeenCalledWith(session, keys, payment, { changeAddress: own(3) });
+    expect(mockSender.submit).toHaveBeenLastCalledWith(recovered.prepared, failure.signed, { outcomeUnknown: true });
+    expect(mockSender.cancelPayment).not.toHaveBeenCalled();
   });
 
   it("asks wallet-api's routes of the payment with the open session, and refuses a locked wallet", async () => {

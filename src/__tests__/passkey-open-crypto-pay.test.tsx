@@ -160,7 +160,12 @@ async function show(lightning: typeof lightningView | undefined = lightningView)
 }
 const without = () => show(null as unknown as undefined);
 const press = (name: string | RegExp) => act(async () => void fireEvent.click(screen.getByRole('button', { name })));
-const advance = (ms: number) => act(async () => jest.advanceTimersByTimeAsync(ms));
+const advance = (ms: number) =>
+  act(async () => {
+    jest.advanceTimersByTime(ms);
+    // What a timer started, such as the next read of the payment, answers before the view is looked at.
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+  });
 
 // A send that asks for the review and ends as `end` says once the user confirmed.
 function sends(end: () => Promise<void> = async () => undefined): void {
@@ -302,6 +307,14 @@ describe('from the link to the offer', () => {
     expect(screen.queryByTestId('passkey-spark-payment-total')).not.toBeInTheDocument();
   });
 
+  it('shows no time left for an offer that names no end', async () => {
+    client.create.mockResolvedValue(payment({ quote: null }));
+    await show();
+    expect(screen.getByTestId('passkey-ocp-offer')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-ocp-countdown')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-ocp-expired')).not.toBeInTheDocument();
+  });
+
   it('changes nothing any more once the view is left', async () => {
     let answer: (value: WalletOpenCryptoPayPayment) => void = () => undefined;
     client.create.mockReturnValue(new Promise((resolve) => (answer = resolve)));
@@ -352,6 +365,14 @@ describe('over Lightning', () => {
     await without();
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD);
     expect(screen.getByRole('button', { name: OCP_NEW_OFFER })).toBeInTheDocument();
+  });
+
+  it('shows a Lightning payment that is on its way, without a second one or a recovery', async () => {
+    client.create.mockResolvedValue(payment({ status: 'submitted', lightning: { lookupId: 'lookup-1' } }));
+    await show();
+    expect(screen.getByTestId('passkey-ocp-progress')).toHaveTextContent(OCP_SENDING);
+    expect(screen.queryByRole('button', { name: OCP_NEW_OFFER })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: OCP_RECOVER })).not.toBeInTheDocument();
   });
 });
 

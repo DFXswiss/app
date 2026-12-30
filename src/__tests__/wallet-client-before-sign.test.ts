@@ -81,9 +81,9 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return {};
   },
   createDefaultKeyValueStore: () => ({}),
-  openCryptoPaySendApi: (api: object, payment: object, step: string) => ({ ...api, payment, step }),
+  openCryptoPaySendApi: (api: object, payment: object) => ({ ...api, pays: payment }),
   openCryptoPaySendParams: (payment: object, own: object) => ({ pays: payment, ...own }),
-  openCryptoPayRecoveryParams: (own: object) => ({ recovers: true, ...own }),
+  openCryptoPayRecoveryApi: (api: object, payment: object, own: object) => ({ ...api, recovers: payment, ...own }),
 }));
 
 jest.mock('@dfx.swiss/core', () => ({
@@ -231,18 +231,17 @@ describe('the check before the signature of every send of the wallet client', ()
     setOpenPasskey(session);
     const payment = { id: 'p-1' } as unknown as WalletOpenCryptoPayPayment;
     const own = { addresses: ['bcrt1qown'], changeAddress: 'bcrt1qown' };
-    const pay = createWalletClient().openCryptoPaySend(session, keys, payment, 'pay');
-    expect(pay.sender).toMatchObject({
-      options: { api: { payment, step: 'pay' }, keys, token: session.token, confirmTransaction: expect.any(Function) },
-    });
+    const gated = { keys, token: session.token, confirmTransaction: expect.any(Function) };
+    const pay = createWalletClient().openCryptoPaySend(session, keys, payment);
+    expect(pay.sender).toMatchObject({ options: { api: { pays: payment }, ...gated } });
     expect(pay.params(own)).toEqual({ pays: payment, ...own });
-    const recover = createWalletClient().openCryptoPaySend(session, keys, payment, 'recover');
-    expect(recover.sender).toMatchObject({ options: { api: { payment, step: 'recover' } } });
-    expect(recover.params(own)).toEqual({ recovers: true, ...own });
-    const check = checkOf(pay.sender);
-    await expect(Promise.resolve(check(PREPARED))).resolves.toBe(true);
+    const back = { changeAddress: 'bcrt1qown', feeRate: 'fast' as const };
+    const recovery = createWalletClient().openCryptoPayRecovery(session, keys, payment, back);
+    expect(recovery).toMatchObject({ options: { api: { recovers: payment, ...back }, ...gated } });
+    const checks = [checkOf(pay.sender), checkOf(recovery)];
+    for (const check of checks) await expect(Promise.resolve(check(PREPARED))).resolves.toBe(true);
     setOpenPasskey(undefined);
-    await expect(Promise.resolve(check(PREPARED))).resolves.toBe(false);
+    for (const check of checks) await expect(Promise.resolve(check(PREPARED))).resolves.toBe(false);
   });
 
   it("asks wallet-api's OpenCryptoPay routes with the token of the session", async () => {

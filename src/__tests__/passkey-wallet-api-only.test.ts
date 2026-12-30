@@ -347,11 +347,12 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       // The sign-out removes the device's records of the Lightning payments (security review A3): it deletes entries of
       // the page's device store and calls no service.
       'forgetSparkSendRecords',
-      // OpenCryptoPay: the send of the wallet on the routes of the payment. openCryptoPaySendApi wraps the one WalletApi of
-      // this file, the two others only build the parameters of the send; none has a connection of its own.
+      // OpenCryptoPay: the send of the wallet on the routes of the payment. openCryptoPaySendApi and
+      // openCryptoPayRecoveryApi wrap the one WalletApi of this file, openCryptoPaySendParams only builds the parameters
+      // of the send; none has a connection of its own.
       'openCryptoPaySendApi',
       'openCryptoPaySendParams',
-      'openCryptoPayRecoveryParams',
+      'openCryptoPayRecoveryApi',
     ]),
   },
   // The guards of the open wallet (M-07): the idle timer and the one-tab claim. Both run only in this browser (a timer,
