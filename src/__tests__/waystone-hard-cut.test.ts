@@ -26,10 +26,8 @@ const FORBIDDEN: [string, RegExp][] = [
   ['the disposable keys', /\bWaystoneLiveWallet\b/],
   ['the experiment', /\bWaystoneRegtestExperiment\b/],
   ['the offline demo', /\brunWaystoneOfflineDemo\b/],
-  [
-    'the key version, version or domain of the DFX test network v2',
-    /\b0xa7\b|4c93a7|waystone-triple\/v2|DFX\/Waystone\/v2/i,
-  ],
+  // Not `waystone-triple/v2`: the package keeps that name for the derivation of the three secret keys, which is unchanged.
+  ['the key version or domain of the DFX test network v2', /\b0xa7\b|4c93a7|DFX\/Waystone\/v2/i],
   ['a key derivation of the app', /\bwithWaystone[A-Za-z]*Key\b|\bwaystone[A-Za-z]*SecretKey[A-Za-z0-9]*\b/],
 ];
 

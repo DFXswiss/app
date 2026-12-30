@@ -45,8 +45,8 @@
  * Where wallet-api's account answer carries no `rulesVersion: 3`, both registration cases prove instead that Waystone is
  * unavailable without an error: no alert, no Try again, only the account was read, and wallet-api's rows are unchanged.
  *
- * The change of the generation: an account whose stable address is still one of an earlier generation, with its grant
- * paid there, opens the wallet. It registers the wallet's current address (secp256k1 + secp521r1 + SHRINCS, key type
+ * The change of the generation: an account whose stable address is still the triple address of generation 2, with its
+ * grant paid there, opens the wallet. It registers the wallet's current address (secp256k1 + secp521r1 + SHRINCS, key type
  * 0x43), wallet-api archives the earlier address with its coins left behind and gives the account the welcome grant once
  * on the new generation; Waystone's row shows a balance of 0 sats, the history nothing received and the new grant as
  * pending, and Receive the current address, also after a reload. Before the starting
@@ -85,7 +85,7 @@
  * Owns no route: /wallet is claimed by auth.spec.ts (registry/auth-account.ts).
  */
 
-import type { Page, Request } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { openInApp } from './fixtures/business-history';
 import {
@@ -136,19 +136,17 @@ import {
   withEarlierWaystoneAddress,
   withWaystoneNetworkUp,
 } from './fixtures/wallet-api';
+import { generationMissing, LIVE, recordLive } from './fixtures/waystone-live';
 
 // The DEV build calls dev.api.dfx.swiss and is served on dev-app.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const ORIGIN = `https://${HOSTED.dev.appHost}`;
-const LIVE = '/v1/wallet/waystone/regtest/live/';
 const REQUEST_FAILED = 'The DFX server did not answer. Please try again in a moment.';
 const NODE_UNAVAILABLE = 'The Waystone network cannot be reached right now. Nothing was sent.';
 const GRANT_PENDING = '10000 sats are being prepared for this wallet.';
 /** The one key type of the wallet's Waystone identity, as wallet-api names it. */
 const TRIPLE_KEY_TYPE = 'secp256k1+secp521r1+shrincs';
-/** The rules generation of the app (WAYSTONE_RULES_VERSION of src/util/waystone-wallet.ts). */
-const RULES_VERSION = 3;
 
 /** Whether the build of the run allows Waystone at all, in either position of walletExpertMode (the header). */
 const WAYSTONE_ALLOWED = runSwitchSet() === 'test';
@@ -158,59 +156,6 @@ const WALLET_API_DEV = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-
 
 type Kind = 'prf' | 'password' | 'email';
 const KINDS: readonly Kind[] = ['prf', 'password', 'email'];
-
-/** A request of the page to a live Waystone route, the status of its answer, and the body of an answer 200 once read. */
-interface LiveCall {
-  path: string;
-  method: string;
-  status: () => number | undefined;
-  answer: () => { rulesVersion?: unknown } | undefined;
-}
-
-/** The page's requests to wallet-api's live Waystone routes, with each answer. */
-function recordLive(page: Page): LiveCall[] {
-  const calls: LiveCall[] = [];
-  page.on('request', (request: Request) => {
-    const { pathname } = new URL(request.url());
-    if (!pathname.startsWith(LIVE)) return;
-    let status: number | undefined;
-    let answer: { rulesVersion?: unknown } | undefined;
-    void request
-      .response()
-      .then(async (response) => {
-        status = response?.status();
-        if (response && status === 200) answer = (await response.json()) as { rulesVersion?: unknown };
-      })
-      // A request the page's end or a reload cancelled has no body to read; the cases wait for the answers they need.
-      .catch(() => undefined);
-    calls.push({
-      path: pathname.slice(LIVE.length),
-      method: request.method(),
-      status: () => status,
-      answer: () => answer,
-    });
-  });
-  return calls;
-}
-
-/**
- * Whether the wallet-api of the run does not offer the app's rules generation, read from the first account answer 200
- * the page got and recorded on the case. Where it does not, this proves what the wallet then shows and does: Waystone is
- * unavailable, with no alert and no Try again, and the page only read the account; the case checks the rows itself.
- */
-async function generationMissing(page: Page, live: LiveCall[]): Promise<boolean> {
-  const read = () => live.find((call) => call.path === 'account' && call.answer() !== undefined);
-  await expect.poll(() => read() !== undefined, { timeout: 60_000 }).toBe(true);
-  const generation = read()?.answer()?.rulesVersion;
-  test.info().annotations.push({ type: 'wallet-api rulesVersion', description: String(generation ?? 'none') });
-  if (generation === RULES_VERSION) return false;
-  const row = testnetRow(page, 'waystone');
-  await expect(row).toHaveAttribute('data-state', 'unavailable', { timeout: 60_000 });
-  await expect(row.getByRole('alert')).toHaveCount(0);
-  await expect(row.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-  expect(live.filter((call) => call.path !== 'account' || call.method !== 'GET')).toEqual([]);
-  return true;
-}
 
 /** A new e-mail address per run: wallet-api keeps one account per address. */
 function newAddress(): string {
@@ -606,7 +551,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           if (await generationMissing(page, live)) {
             // wallet-api was asked to register nothing: the earlier address and its grant stay as they were.
             expect(await waystoneAddresses(accountId)).toEqual([
-              { address: earlier.address, stable: true, key_type: 'secp521r1' },
+              { address: earlier.address, stable: true, key_type: TRIPLE_KEY_TYPE },
             ]);
             expect(await waystoneGrants(accountId)).toEqual([
               { address: earlier.address, status: 'confirmed', amount_sats: '10000' },
@@ -648,7 +593,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           });
           expect(stored.address).not.toBe(earlier.address);
           expect(await waystoneRetiredAddresses(accountId)).toEqual([
-            { address: earlier.address, key_type: 'secp521r1', stable: true, funded: true },
+            { address: earlier.address, key_type: TRIPLE_KEY_TYPE, stable: true, funded: true },
           ]);
           const grants = [
             { address: earlier.address, status: 'confirmed', amount_sats: '10000' },

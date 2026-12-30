@@ -2189,6 +2189,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   only `Waystone` true, `Bitcoin` and `Lightning` true, or `Bitcoin` and `Spark` true), and runs it as
   `wallet-api-dev-waystone` behind the real front-api, wallet-link-dev and DEV's database, with the hosted DEV build
   of the app; nothing of the config is stubbed, and the case reads `networks` from the answer the app loads. The
+  Waystone profile follows the rules generation of the given wallet-api, recorded on the case: without
+  `rulesVersion: 3` it proves that the one row is unavailable and nothing is registered, not the registration. The
   Lightning and Spark profiles use the one Spark session on the Spark simulator of `wallet-sync-dev` ("Spark in DEV" of
   `e2e-stack/README.md`): the receive of the offered network only, the refusal of a scanned destination of the other
   network with nothing prepared (wallet-api's destination check refuses it first; the app's own gate of the same rule
@@ -2589,7 +2591,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   repeating the registration by itself until wallet-api stores it, then the row ready and the grant's state, exactly one stable address and one welcome grant row in
   wallet-api's database, the same address in Receive, and the same address and single grant after a reload. A second
   case proves the change of the rules generation (the published BIP drafts on the DFX test network v3): an account
-  whose stable address is still one of an earlier generation, with its grant paid there, opens the wallet; it
+  whose stable address is still the triple address of generation 2, with its grant paid there, opens the wallet; it
   registers the current address, wallet-api archives the earlier one in `waystone_retired_address` (funded) and gives
   the account the grant once on the new generation, and the screen shows a balance of 0 sats, nothing received, the new
   grant as pending and the current address in Receive, also after a reload. Both cases follow the generation of the
@@ -2603,7 +2605,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   case first checks that Waystone's row shows the network as unreachable and that wallet-api was only read and holds no
   address, grant or archived address for the account. Its starting state is the earlier address row and its paid
   grant row, written after that check and before the visitor opens the wallet again on wallet-api-dev-waystone; it
-  needs a wallet-api with `waystone_retired_address` in the harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key
+  needs a wallet-api with `waystone_retired_address` in the harness. A green run of that case does not prove that the earlier address is the wallet's real earlier
   address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api marks
   an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
   `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. These cases are declared
@@ -2622,7 +2624,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition
   (a network that is up), again every 15 s while the case runs because wallet-api admits a registration only while that
   row is younger than 60 s, and puts the earlier row back afterwards; in production the sync service writes it from the
-  node every few seconds. The refusal is wallet-api's database refusing the insert, a `CHECK (false) NOT VALID` constraint on
+  node every few seconds. Where wallet-api has rules generations, the row also names generation 3 (`rules_version`,
+  `rules_checked_at`), because wallet-api counts no other check. The refusal is wallet-api's database refusing the insert, a `CHECK (false) NOT VALID` constraint on
   `waystone_live_address` that the case adds and drops, so wallet-api answers 500. The address and the grant row are
   wallet-api's own writes. A green run does not prove any node, sync, mining, submission or payout of the grant (in the
   first case it stays `pending`, in the second the earlier one is a planted `confirmed` row and the new one stays

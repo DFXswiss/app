@@ -437,7 +437,8 @@ the shared asset row, deposit view and common history. The harness has no Waysto
 mode: nothing is mined, submitted or paid, and the grant stays `pending`. Before the visitor acts, the case writes the
 starting condition of a network that is up, the one row of `waystone_node_state` (`withWaystoneNetworkUp`), and puts the
 earlier row back afterwards; wallet-api admits a registration only while that row is younger than 60 s, so the fixture
-writes it again every 15 s while the case runs, as the sync service does in production. It makes wallet-api's database refuse the registration for a
+writes it again every 15 s while the case runs, as the sync service does in production. Where the table has the columns
+of the rules generation, the row names generation 3, the only check such a wallet-api counts. The case makes wallet-api's database refuse the registration for a
 while with a constraint (`whileWaystoneAddressRefused`), as the diagnostic case does. Everything else, the stable address
 and the grant row included, is written by wallet-api.
 
