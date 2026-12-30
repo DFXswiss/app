@@ -9,21 +9,27 @@ import {
   Utils,
 } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { getOfferableCollectionAccount, personalIbanMismatchSentence } from '../../../util/personal-iban';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
 import { applyIbanSwitchTarget, ibanSwitchLabelKey, nextIbanSwitchTarget } from '../../payment/payment-info-buy';
 import { QrBasic } from '../../payment/qr-code';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
-import { COPY_FAILED, writeClipboard } from '../wallet/passkey-copy';
+import { COPY_FAILED, COPY_FEEDBACK_MS, writeClipboard } from '../wallet/passkey-copy';
+import { GlassDesignContext } from '../wallet/passkey-glass/context';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
+import type { WalletTradeFrame } from '../wallet/passkey-desk';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
+import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
-import { CheckIcon, CopyIcon, SwapIcon } from '../wallet-trade-kit/trade-icons';
+import { TradeSignInFrame as SignInFrame } from '../wallet-trade-kit/sign-in-frame';
+import { CheckIcon, ClockIcon, CopyIcon, SwapIcon } from '../wallet-trade-kit/trade-icons';
 import {
   AmountCard,
   CardArrow,
+  CardNote,
+  Placeholder,
   Segment,
   TradeNotice,
   TradeUnit,
@@ -33,12 +39,34 @@ import { useWalletBuyQuote, type ConfirmResult, type WalletBuyQuote } from './wa
 import { BUY_UNAVAILABLE, cryptoAmount, fiatAmount, rateQuote } from './wallet-buy-texts';
 
 // The frame of the page's sign-in states comes with the flow's code: one request for both (walletTradeFrame and
-// walletBuyFlowCode of wallet-trade.tsx), and none while the flow is off.
-export { TradeSignInFrame } from '../wallet-trade-kit/sign-in-frame';
+// walletBuyFlowCode of wallet-trade.tsx), and none while the flow is off. In the glass design a state that only waits
+// (`waiting`) shows the form with placeholders.
+export function TradeSignInFrame(frame: WalletTradeFrame): JSX.Element {
+  const glass = useContext(GlassDesignContext);
+  return !glass || frame.waiting === undefined ? (
+    <SignInFrame {...frame} />
+  ) : (
+    <BuyFormFrame status={frame.waiting} testId={frame.testId} />
+  );
+}
+
+// Step 1 before its values are there.
+function BuyFormFrame({ status, testId }: { status: string; testId?: string }): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <TradeFormFrame
+      status={status}
+      testId={testId}
+      spend={{ label: translate('screens/buy', 'You spend'), labelId: 'wallet-buy-spend', below: <SegmentFrame /> }}
+      receive={{ label: translate('screens/buy', 'You get about'), labelId: 'wallet-buy-receive' }}
+      primary={translate('screens/buy', 'Continue to transfer')}
+    />
+  );
+}
 
 // Up to this many currencies the buy offers them as a segment under the amount; more open as a menu at the unit.
 const SEGMENT_CURRENCIES = 3;
-// How long a copy button shows its tick.
+// How long a copy button shows its tick; in the glass design as long as everywhere in it (COPY_FEEDBACK_MS).
 export const COPIED_MS = 1400;
 
 // What the wallet says for a reason that stands before a buy. The wallet has no pages of its own for verification,
@@ -105,6 +133,8 @@ export interface WalletBuyFlowProps {
 // (step 2) and the confirmation. It runs on the DFX API like the app's buy form (the buy exception of the wallet client
 // rule), opens no page of the app, and never scrolls (FitScreen).
 export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }: WalletBuyFlowProps): JSX.Element {
+  const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
   const quote = useWalletBuyQuote(blockchain);
   const [step, setStep] = useState<Step>('form');
   const [done, setDone] = useState<Done>();
@@ -276,7 +306,9 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
     (outcomes.unknown.includes(held.buy.id) || (confirming && outcomes.settled[held.buy.id] !== undefined));
 
   if (quote.catalog === 'loading') {
-    return (
+    return glass ? (
+      <BuyFormFrame status={translate('screens/buy', 'Loading offer')} testId="wallet-buy-loading" />
+    ) : (
       <div className="wtk-loading" data-testid="wallet-buy-loading">
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       </div>
@@ -290,7 +322,8 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
     return (
       <BuyTransfer
         quote={quote}
-        buy={switching ? undefined : held.buy}
+        buy={switching ? withoutBankDetails(held.buy) : held.buy}
+        updating={switching}
         amount={held.amount}
         confirming={confirming}
         dead={dead}
@@ -298,7 +331,12 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
         // The note of the fallback belongs to the quote that delivered the shown IBAN: only for a quote asked without the
         // personal IBAN chosen (a fallback, or Bank Frick without the capability; never a held Bank Frick transfer) whose
         // answer is explicitly no personal IBAN.
-        fallbackHint={quote.personalIbanFallbackHint && held.provider === undefined && held.buy.isPersonalIban !== true}
+        fallbackHint={
+          !switching &&
+          quote.personalIbanFallbackHint &&
+          held.provider === undefined &&
+          held.buy.isPersonalIban !== true
+        }
         showCollection={held.collection === true}
         showBank={held.showBank}
         onShowCollection={(shown) => setHeld({ ...held, collection: shown })}
@@ -342,16 +380,54 @@ export function bankDetailsComplete(buy: Buy): boolean {
   return Boolean(buy.iban?.trim() && buy.name?.trim() && (buy.isPersonalIban === true || buy.remittanceInfo?.trim()));
 }
 
+// Stands in withoutBankDetails for a detail that was there; it is never shown.
+const DETAIL_GONE = '…';
+// The shape of the IBANs the DFX banks give out (CH and LI, 21 characters), for the placeholder of the next one.
+const IBAN_SHAPE = '0000 0000 0000 0000 0000 0';
+
+// The held quote while the customer's provider switch asks for another one: which details it had, so the transfer keeps
+// its rows and their labels, but none of the details themselves. The transfer is rendered from this copy, so an old
+// IBAN, recipient, remittance info or QR code cannot reach the page while the new ones load.
+export function withoutBankDetails(buy: Buy): Buy {
+  const gone = (detail: string | undefined) => (detail?.trim() ? DETAIL_GONE : undefined);
+  const details = {
+    iban: gone(buy.iban),
+    bic: gone(buy.bic),
+    bank: gone(buy.bank),
+    name: gone(buy.name),
+    street: gone(buy.street),
+    number: gone(buy.number),
+    zip: gone(buy.zip),
+    city: gone(buy.city),
+    country: gone(buy.country),
+    remittanceInfo: gone(buy.remittanceInfo),
+    paymentRequest: gone(buy.paymentRequest),
+    collectionAccount: undefined,
+    collectionPaymentRequest: undefined,
+  };
+  return { ...buy, ...details } as Buy;
+}
+
 // The recipient of a transfer in the lines a bank's form asks for, each with its own value: name, street and number,
-// postal code, city, country. A line without a value is left out.
+// postal code, city, country. A line without a value is left out. The glass design has "Recipient" as the heading of the
+// lines, so they start with the name and the street.
 export function recipientLines(
   buy: Pick<Buy, 'name' | 'street' | 'number' | 'zip' | 'city' | 'country'>,
   translate: (key: string, text: string) => string,
+  glass = false,
 ): { key: string; label: string; value: string }[] {
   const lines = [
-    { key: 'recipient', label: translate('screens/payment', 'Recipient'), value: buy.name },
-    { key: 'address', label: translate('screens/buy', 'Address'), value: `${buy.street ?? ''} ${buy.number ?? ''}` },
-    { key: 'zip', label: translate('screens/buy', 'Postal code'), value: buy.zip },
+    {
+      key: 'recipient',
+      label: glass ? translate('screens/home', 'Name') : translate('screens/payment', 'Recipient'),
+      value: buy.name,
+    },
+    {
+      key: 'address',
+      label: glass ? translate('screens/kyc', 'Street') : translate('screens/buy', 'Address'),
+      value: `${buy.street ?? ''} ${buy.number ?? ''}`,
+    },
+    { key: 'zip', label: translate(glass ? 'screens/home' : 'screens/buy', 'Postal code'), value: buy.zip },
     { key: 'city', label: translate('screens/kyc', 'City'), value: buy.city },
     { key: 'country', label: translate('screens/payment', 'Country'), value: buy.country },
   ];
@@ -406,6 +482,10 @@ function BuyForm({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const errorText = useQuoteErrorText(TransactionType.BUY);
+  const glass = useContext(GlassDesignContext) !== null;
+  const amountField = useRef<HTMLInputElement>(null);
+  // Glass design: the main button was pressed without an amount; from then on an empty field says what is missing.
+  const [checked, setChecked] = useState(false);
   const { state, asset } = quote;
   const resumed = resume?.buy;
   // The flow shows the form only once the currencies are there (WalletBuyFlow).
@@ -448,7 +528,8 @@ function BuyForm({
           : undefined;
   // Any refusal or answer that names no amount of its own (a reason before the buy, a limit, an error, an offer that is
   // not valid, a refused login or selector): "You get about" stays empty. The "0" stays only while there is no amount
-  // yet and while the offer loads.
+  // yet and while the offer loads; in the glass design a placeholder stands there meanwhile (`loading`).
+  const loading = glass && resume === undefined && state.kind === 'loading';
   const refusedWithoutAmount =
     resume === undefined &&
     received === undefined &&
@@ -471,6 +552,7 @@ function BuyForm({
     <RateDisclosure
       texts={{ key: translate('screens/payment', 'Exchange rate'), details: translate('screens/payment', 'Details') }}
       quote={figures ? rateQuote(figures, translate) : undefined}
+      loading={loading}
       pending={
         state.kind === 'idle' || state.kind === 'invalid'
           ? {
@@ -608,38 +690,79 @@ function BuyForm({
     primary = { label: t('New offer'), onClick: quote.retry };
   }
 
-  const limitLine = resume
-    ? undefined
-    : state.kind === 'amount'
-      ? t(
-          state.error === TransactionError.AMOUNT_TOO_LOW
-            ? 'Minimum amount: {{amount}} {{currency}}'
-            : 'Maximum amount: {{amount}} {{currency}}',
-          {
-            amount: fiatAmount(
-              state.error === TransactionError.AMOUNT_TOO_LOW ? state.buy.minVolume : state.buy.maxVolume,
-            ),
-            currency: state.buy.currency.name,
-          },
-        )
-      : state.kind === 'invalid'
-        ? t('Enter the amount without sign and thousands separator, with at most two decimals.')
-        : undefined;
+  // Glass design: why the amount cannot be taken, in short beside the label. The main button stays usable for it: it
+  // names a missing amount and leads to the field.
+  const typed = quote.amount.trim();
+  const amountFault =
+    !glass || resume
+      ? undefined
+      : state.kind === 'amount'
+        ? state.error === TransactionError.AMOUNT_TOO_LOW
+          ? t('At least {{amount}} {{currency}}', {
+              amount: fiatAmount(state.buy.minVolume),
+              currency: state.buy.currency.name,
+            })
+          : t('At most {{amount}} {{currency}}', {
+              amount: fiatAmount(state.buy.maxVolume),
+              currency: state.buy.currency.name,
+            })
+        : state.kind === 'invalid'
+          ? t(/^\d+[.,]\d{3,}$/.test(typed) ? 'At most 2 decimals' : 'Digits only, for example 1000.50')
+          : // Empty or zero.
+            Number(typed.replace(',', '.')) === 0
+            ? translate('screens/home', 'Enter an amount')
+            : undefined;
+  const amountNote = typed === '' && !checked ? undefined : amountFault;
+  if (amountFault !== undefined && !quote.needsPersonalIbanAcknowledgement) {
+    primary = {
+      label: primary.label,
+      onClick: () => {
+        setChecked(true);
+        amountField.current?.focus();
+      },
+    };
+  }
+
+  const limitLine =
+    resume || glass
+      ? undefined
+      : state.kind === 'amount'
+        ? t(
+            state.error === TransactionError.AMOUNT_TOO_LOW
+              ? 'Minimum amount: {{amount}} {{currency}}'
+              : 'Maximum amount: {{amount}} {{currency}}',
+            {
+              amount: fiatAmount(
+                state.error === TransactionError.AMOUNT_TOO_LOW ? state.buy.minVolume : state.buy.maxVolume,
+              ),
+              currency: state.buy.currency.name,
+            },
+          )
+        : state.kind === 'invalid'
+          ? t('Enter the amount without sign and thousands separator, with at most two decimals.')
+          : undefined;
 
   return (
     <FitScreen
       testId="wallet-buy-form"
       main={
         <>
-          <AmountCard label={t('You spend')} labelId="wallet-buy-spend" testId="wallet-buy-spend">
+          <AmountCard
+            label={t('You spend')}
+            labelId="wallet-buy-spend"
+            note={glass ? <CardNote id="wallet-buy-amount-note" text={amountNote} /> : undefined}
+            testId="wallet-buy-spend"
+          >
             <div className="wtk-amount-row">
               <input
+                ref={amountField}
                 className="wtk-amount"
                 data-fit-text
                 inputMode="decimal"
                 autoComplete="off"
                 aria-label={t('You spend')}
-                aria-invalid={(!resume && state.kind === 'invalid') || undefined}
+                aria-describedby={glass ? 'wallet-buy-amount-note' : undefined}
+                aria-invalid={(!resume && state.kind === 'invalid') || amountNote !== undefined || undefined}
                 placeholder="0"
                 // The held transfer's amount, held while its result is unknown.
                 value={resume ? String(resume.amount) : quote.amount}
@@ -684,9 +807,17 @@ function BuyForm({
                 data-testid="wallet-buy-received"
               >
                 {/* A refusal or answer without an amount of its own (refusedWithoutAmount): nothing, so nothing is
-                    announced either (CONTRIBUTING.md, buyPriceEstimate). The placeholder "0" stays for no amount and
-                    while the offer loads. */}
-                {received !== undefined ? cryptoAmount(received) : refusedWithoutAmount ? '' : '0'}
+                    announced either (CONTRIBUTING.md, buyPriceEstimate). The "0" stays for no amount and while the
+                    offer loads, where the glass design has a placeholder. */}
+                {received !== undefined ? (
+                  cryptoAmount(received)
+                ) : loading ? (
+                  <Placeholder width="6ch" />
+                ) : refusedWithoutAmount ? (
+                  ''
+                ) : (
+                  '0'
+                )}
               </output>
               <TradeUnit
                 options={assetOptions}
@@ -706,6 +837,7 @@ function BuyForm({
           type="button"
           className="wtk-primary"
           disabled={primary.disabled}
+          aria-busy={loading || undefined}
           onClick={primary.onClick}
           data-testid="wallet-buy-primary"
         >
@@ -720,6 +852,7 @@ function BuyForm({
 function BuyTransfer({
   quote,
   buy,
+  updating,
   amount,
   confirming,
   dead,
@@ -733,8 +866,11 @@ function BuyTransfer({
   onNewOffer,
 }: {
   quote: WalletBuyQuote;
-  // The held quote to pay; undefined while the customer's provider switch asks for another one.
-  buy: Buy | undefined;
+  // The held quote to pay; without its bank details (withoutBankDetails) while `updating`.
+  buy: Buy;
+  // The customer's provider switch asks for another quote. In the glass design the amount, the view and the labels stay,
+  // every other value is a placeholder, and nothing can be copied or confirmed.
+  updating: boolean;
   // The amount the quote was asked with: the one the DFX API's QR code carries (HeldTransfer). The transfer lists,
   // copies and encodes it, never the answer's rounded `amount`.
   amount: number;
@@ -756,6 +892,7 @@ function BuyTransfer({
   onNewOffer: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const [tab, setTab] = useState<'text' | 'qr'>('text');
   const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -769,7 +906,7 @@ function BuyTransfer({
   // When the shown bank details change (another quote, or the collection account instead of the personal IBAN) and when
   // the transfer leaves, no copy still running counts as the latest any more: a refusal that comes late shows nothing
   // and puts no older value back on the clipboard by selection.
-  const shownDetails = buy === undefined ? undefined : `${buy.id}|${showCollection}`;
+  const shownDetails = updating ? undefined : `${buy.id}|${showCollection}`;
   useEffect(
     () => () => {
       latestCopy.current += 1;
@@ -777,8 +914,8 @@ function BuyTransfer({
     [shownDetails],
   );
 
-  // While the details change (another provider), the old ones are gone and nothing is confirmed.
-  if (!buy) {
+  // Without the glass design the old details are gone while they change (another provider), and nothing is confirmed.
+  if (updating && !glass) {
     return (
       <FitScreen
         testId="wallet-buy-transfer"
@@ -811,7 +948,7 @@ function BuyTransfer({
   const shownBank = shownCollection ? shownCollection.bank : showBank ? buy.bank : undefined;
   // The other provider is offered for the held quote only (the live answer it was read from is that quote).
   const switchTarget =
-    quote.state.kind === 'quote' && quote.state.buy.id === buy.id ? quote.providerSwitchTarget : undefined;
+    !updating && quote.state.kind === 'quote' && quote.state.buy.id === buy.id ? quote.providerSwitchTarget : undefined;
   // One switch at the IBAN, in the order of the app's buy page: the personal IBAN, the collection account, the other
   // provider (nextIbanSwitchTarget); a second click on the collection account leads back. The other provider's quote
   // starts on its personal IBAN, where the order begins again.
@@ -847,7 +984,7 @@ function BuyTransfer({
     if (own !== latestCopy.current) return;
     setCopied({ key, value, ok });
     clearTimeout(copiedTimer.current);
-    copiedTimer.current = setTimeout(() => setCopied(undefined), COPIED_MS);
+    copiedTimer.current = setTimeout(() => setCopied(undefined), glass ? COPY_FEEDBACK_MS : COPIED_MS);
   }
 
   const row = (
@@ -855,7 +992,9 @@ function BuyTransfer({
     label: string,
     value: ReactNode,
     copyValue: string,
-    options: { mono?: boolean; highlight?: boolean; extra?: ReactNode } = {},
+    // `kept`: the value is the customer's own and stays while the bank details change (the amount).
+    // `waiting`: what stands for the value meanwhile, where a plain placeholder would not keep the row's height.
+    options: { mono?: boolean; highlight?: boolean; extra?: ReactNode; kept?: boolean; waiting?: ReactNode } = {},
   ) => {
     const result = copied && copied.key === key && copied.value === copyValue ? copied : undefined;
     const status = result
@@ -867,7 +1006,9 @@ function BuyTransfer({
       <div className={`wtk-list-row${options.highlight ? ' wtk-key' : ''}`} key={key} data-testid={`wallet-buy-${key}`}>
         <div className="wtk-list-text">
           <dt>{label}</dt>
-          <dd className={options.mono ? 'wtk-mono' : undefined}>{value}</dd>
+          <dd className={options.mono ? 'wtk-mono' : undefined}>
+            {updating && !options.kept ? (options.waiting ?? <Placeholder width="14ch" />) : value}
+          </dd>
         </div>
         {options.extra}
         <button
@@ -875,6 +1016,7 @@ function BuyTransfer({
           className="wtk-copy"
           aria-label={`${label}: ${status}`}
           data-copied={result?.ok || undefined}
+          disabled={updating}
           onClick={() => void onCopy(key, copyValue)}
         >
           {result?.ok ? <CheckIcon /> : <CopyIcon />}
@@ -886,8 +1028,17 @@ function BuyTransfer({
   const ibanSwitchLabel = ibanSwitch ? p(ibanSwitchLabelKey(ibanSwitch)) : undefined;
   const list = (
     // data-quote-id: the id of the quote whose details these are (the full-stack cases compare it with the API's answer).
-    <dl className="wtk-list" data-testid="wallet-buy-details" data-quote-id={buy.id}>
-      {row('amount', p('Amount in {{currency}}', { currency: buy.currency.name }), amountText, amountText)}
+    // None while they change.
+    <dl
+      className="wtk-list"
+      aria-labelledby={glass ? 'wallet-buy-payment-title' : undefined}
+      data-testid="wallet-buy-details"
+      data-quote-id={updating ? undefined : buy.id}
+      aria-busy={updating || undefined}
+    >
+      {row('amount', p('Amount in {{currency}}', { currency: buy.currency.name }), amountText, amountText, {
+        kept: true,
+      })}
       {buy.remittanceInfo
         ? row('remittance', p('Remittance info'), buy.remittanceInfo, buy.remittanceInfo, {
             mono: true,
@@ -896,7 +1047,15 @@ function BuyTransfer({
         : null}
       {row('iban', p('IBAN'), <IbanText iban={shownIban} />, shownIban, {
         mono: true,
-        extra: ibanSwitch ? (
+        // Drawn as bars that break on a narrow phone as an IBAN does. The button beside it keeps its place.
+        waiting: (
+          <span className="wtk-placeholder-text" aria-hidden="true">
+            <IbanText iban={IBAN_SHAPE} />
+          </span>
+        ),
+        extra: updating ? (
+          <span className="wtk-copy" />
+        ) : ibanSwitch ? (
           <button
             type="button"
             className="wtk-copy"
@@ -917,11 +1076,26 @@ function BuyTransfer({
 
   // The recipient in five lines, each copied on its own as the bank's form asks for it; a line without a value is left
   // out. It is a list of its own: under the details on a phone held upright, on the right above the notice held across.
-  const recipient = recipientLines(buy, translate);
+  // The glass design heads both lists.
+  const recipient = recipientLines(buy, translate, glass);
+  const heading = (id: string, text: string) =>
+    glass ? (
+      <h2 className="wtk-group-title wtk-dense-hidden" id={id}>
+        {text}
+      </h2>
+    ) : null;
   const recipientList = (
-    <dl className="wtk-list wtk-recipient" data-testid="wallet-buy-recipient-list">
-      {recipient.map((line) => row(line.key, line.label, line.value, line.value))}
-    </dl>
+    <>
+      {heading('wallet-buy-recipient-title', p('Recipient'))}
+      <dl
+        className="wtk-list wtk-recipient"
+        aria-labelledby={glass ? 'wallet-buy-recipient-title' : undefined}
+        data-testid="wallet-buy-recipient-list"
+        aria-busy={updating || undefined}
+      >
+        {recipient.map((line) => row(line.key, line.label, line.value, line.value))}
+      </dl>
+    </>
   );
   const qrShown = tab === 'qr' && Boolean(qrValue);
   // The amount on top. With the details it repeats their first line and gives way on the densest steps; in the QR view
@@ -933,7 +1107,11 @@ function BuyTransfer({
         {fiatAmount(amount)} {buy.currency.name}
       </span>
       <span className="wtk-summary-sub wtk-dense-hidden">
-        {t('for ≈ {{amount}} {{asset}}', { amount: cryptoAmount(buy.estimatedAmount), asset: buy.asset.name })}
+        {updating ? (
+          <Placeholder width="14ch" />
+        ) : (
+          t('for ≈ {{amount}} {{asset}}', { amount: cryptoAmount(buy.estimatedAmount), asset: buy.asset.name })
+        )}
       </span>
     </div>
   );
@@ -970,12 +1148,70 @@ function BuyTransfer({
     });
   }
 
+  // What to do with the details, or what became of the offer. The glass design says it before the details, in the QR view
+  // beside the code.
+  const notice = dead ? (
+    <TradeNotice tone="danger" testId="wallet-buy-dead">
+      <span>{t(deadSentence(buy))}</span>
+    </TradeNotice>
+  ) : unknown ? (
+    <TradeNotice tone="danger" title={t('Result unknown')} testId="wallet-buy-unknown">
+      <span>
+        {t(
+          'DFX gave no clear answer, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.',
+        )}
+      </span>
+    </TradeNotice>
+  ) : (
+    <TradeNotice testId="wallet-buy-instruction">
+      {buy.remittanceInfo ? (
+        glass ? (
+          <span>
+            {t(
+              qrShown
+                ? 'Scan the code with your banking app.'
+                : 'Transfer the amount with these details through your bank.',
+            )}{' '}
+            <strong>
+              {t(qrShown ? 'Check the remittance info, it is important!' : 'The remittance info is important!')}
+            </strong>
+          </span>
+        ) : (
+          <strong>{t('The remittance info is important.')}</strong>
+        )
+      ) : (
+        <span>
+          {t(
+            'Please transfer the purchase amount using this information via your banking application. This IBAN is unique to this asset, no remittance info is required.',
+          )}
+        </span>
+      )}
+      {hints.map((hint) => (
+        <span
+          key={hint.key}
+          // The note of the fallback is set tighter held across (wallet-trade-kit.css), so step 2 fits 667×375.
+          className={
+            hint.key === 'personal-iban-fallback' ? 'wtk-notice-hint wtk-notice-hint-fallback' : 'wtk-notice-hint'
+          }
+          data-testid={`wallet-buy-${hint.key}`}
+        >
+          {hint.text}
+        </span>
+      ))}
+    </TradeNotice>
+  );
+
   return (
     <FitScreen
       testId="wallet-buy-transfer"
       qr={tab === 'qr'}
       main={
         <>
+          {updating ? (
+            <p role="status" className="sr-only" data-testid="wallet-buy-updating">
+              {t('Updating the bank details…')}
+            </p>
+          ) : null}
           {/* The QR view shows the amount with the notice (on the right held across, on top held upright). */}
           {qrShown ? null : summary}
           {qrValue ? (
@@ -992,62 +1228,32 @@ function BuyTransfer({
           ) : null}
           {qrShown ? (
             // The payment text the code carries, for a check against the quote (a GiroCode, or the QR bill's SVG).
-            <div className="wtk-qr" data-testid="wallet-buy-qr" data-qr-value={qrValue}>
+            <div className="wtk-qr" data-testid="wallet-buy-qr" data-qr-value={updating ? undefined : qrValue}>
               <div className="wtk-qr-square">
-                <QrBasic data={qrValue as string} frame={false} />
+                {updating ? (
+                  <span className="wtk-qr-placeholder" aria-hidden="true" />
+                ) : (
+                  <QrBasic data={qrValue as string} frame={false} />
+                )}
               </div>
             </div>
           ) : (
-            list
+            <>
+              {glass ? notice : null}
+              {heading('wallet-buy-payment-title', translate('screens/home', 'Payment'))}
+              {list}
+            </>
           )}
         </>
       }
       side={
         <>
           {qrShown ? <div className="wtk-summary-side">{summary}</div> : recipientList}
-          {dead ? (
-            <TradeNotice tone="danger" testId="wallet-buy-dead">
-              <span>{t(deadSentence(buy))}</span>
-            </TradeNotice>
-          ) : unknown ? (
-            <TradeNotice tone="danger" title={t('Result unknown')} testId="wallet-buy-unknown">
-              <span>
-                {t(
-                  'DFX gave no clear answer, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.',
-                )}
-              </span>
-            </TradeNotice>
-          ) : (
-            <TradeNotice testId="wallet-buy-instruction">
-              {buy.remittanceInfo ? (
-                <strong>{t('The remittance info is important.')}</strong>
-              ) : (
-                <span>
-                  {t(
-                    'Please transfer the purchase amount using this information via your banking application. This IBAN is unique to this asset, no remittance info is required.',
-                  )}
-                </span>
-              )}
-              {hints.map((hint) => (
-                <span
-                  key={hint.key}
-                  // The note of the fallback is set tighter held across (wallet-trade-kit.css), so step 2 fits 667×375.
-                  className={
-                    hint.key === 'personal-iban-fallback'
-                      ? 'wtk-notice-hint wtk-notice-hint-fallback'
-                      : 'wtk-notice-hint'
-                  }
-                  data-testid={`wallet-buy-${hint.key}`}
-                >
-                  {hint.text}
-                </span>
-              ))}
-            </TradeNotice>
-          )}
+          {glass && !qrShown ? null : notice}
           {/* The error of a confirmation shows only with the quote it came for, and never next to a quote the API called
               no longer valid: that definite result replaces an earlier failure (a late 400 of an attempt after a
               paused "Check again"). */}
-          {quote.confirmError && quote.confirmErrorQuoteId === buy.id && !dead ? (
+          {quote.confirmError && quote.confirmErrorQuoteId === buy.id && !dead && !updating ? (
             <TradeNotice tone="danger" testId="wallet-buy-confirm-error">
               <span>{quote.confirmError}</span>
             </TradeNotice>
@@ -1065,7 +1271,7 @@ function BuyTransfer({
           <button
             type="button"
             className="wtk-primary"
-            disabled={confirming}
+            disabled={confirming || updating}
             onClick={() => onTransferred(buy)}
             data-testid="wallet-buy-transferred"
           >
@@ -1099,7 +1305,10 @@ function IbanText({ iban }: { iban: string }): JSX.Element {
 function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Element {
   const { translate } = useSettingsContext();
   const { user } = useUserContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const { buy, result } = done;
+  // Glass design: nothing has arrived yet, so it names the transfer and shows a clock, not a check.
+  const onItsWay = glass && result === 'confirmed';
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
   const values = {
     // The amount of the transfer (the requested one), as the transfer showed it.
@@ -1112,11 +1321,15 @@ function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Elem
       testId="wallet-buy-done"
       main={
         <div className="wtk-done" role="status">
-          <div className="wtk-done-check">
-            <CheckIcon size={24} strokeWidth={2.4} />
-          </div>
+          <div className="wtk-done-check">{onItsWay ? <ClockIcon /> : <CheckIcon size={24} strokeWidth={2.4} />}</div>
           <h2 className="wtk-done-title">
-            {t(result === 'confirmed' ? 'Purchase confirmed' : 'Purchase confirmed before')}
+            {t(
+              onItsWay
+                ? 'Transfer on its way'
+                : result === 'confirmed'
+                  ? 'Purchase confirmed'
+                  : 'Purchase confirmed before',
+            )}
           </h2>
           <div className="wtk-done-amount" data-fit-text>
             ≈ {cryptoAmount(buy.estimatedAmount)} {buy.asset.name}
@@ -1144,7 +1357,7 @@ function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Elem
       }
       actions={
         <button type="button" className="wtk-primary" onClick={onDone} data-testid="wallet-buy-to-wallet">
-          {t('To the wallet')}
+          {glass ? translate('screens/home', 'Done') : t('To the wallet')}
         </button>
       }
     />

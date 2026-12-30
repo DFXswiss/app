@@ -1,12 +1,14 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './visual/fixtures';
 import {
+  TO_REVIEW,
+  enterSendAddress,
   fulfillJson,
   installPasskeySpecHooks,
   openCameraFixture,
   openDesk,
-  openSend,
   openSendAmount,
+  openSendForm,
   openSettings,
 } from './helpers/passkey-spec';
 import { answerSparkChallenge, openSettingsGroup, walletNetworks, WALLET_NETWORK_IDS } from './helpers/passkey-wallet';
@@ -223,10 +225,9 @@ function confirmAnswers(page: Page): Promise<unknown> {
 
 // From the desk to the prompt: Send, an address, 0.00015 BTC, Confirm and send.
 async function sendToPrompt(page: Page): Promise<void> {
-  await openSend(page);
   const amount = await openSendAmount(page);
   await amount.getByLabel('Amount (BTC)').fill('0.00015');
-  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await amount.getByRole('button', { name: TO_REVIEW }).click();
   await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
   await expect(page.getByRole('dialog', { name: 'Confirm the payment' })).toBeVisible();
 }
@@ -277,7 +278,7 @@ async function reloadKeptTab(page: Page): Promise<void> {
 // A reload of the open tab of an e-mail account without the device unlock, opened again with the password: the tab knows
 // no address. Only a reload of the same tab keeps the wallet (walletPasskeyOnOpen): a navigation to /wallet is a new
 // opening, which drops the kept entry. The reload keeps the page's address with `feature=Passkey`, which the wallet's own
-// links carry on (openSend expects `/wallet/send?feature=Passkey`).
+// links carry on (openReceive expects `/wallet/receive?feature=Passkey`).
 async function reloadAndUnlock(page: Page): Promise<void> {
   await reloadKeptTab(page);
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
@@ -374,11 +375,7 @@ async function openLightningConfirm(page: Page, restart: boolean): Promise<void>
     }),
   );
   await createAccount(page);
-  await openSend(page);
-  await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Enter', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Enter address' });
-  await dialog.getByRole('textbox', { name: 'Address or invoice' }).fill(LN_INVOICE);
-  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  await enterSendAddress(await openSendForm(page), LN_INVOICE);
   await page.getByTestId('passkey-spark-send-entry').getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByTestId('passkey-spark-send-confirm')).toBeVisible({ timeout: 60000 });
 }

@@ -29,6 +29,8 @@ import {
   openSendAmount,
   registerWallet,
   reloadUntilShown,
+  reviewFeeSats,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import {
@@ -91,7 +93,7 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     const amount = await openSendAmount(page, destination, ENV);
     // test.json has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
     // Until the sync service has read the addresses Send asked about, prepare answers 409 AccountSyncPending ("still
@@ -169,12 +171,9 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await expect(notice).toHaveCount(0);
     await expect(confirm).toBeEnabled();
     // The network fee wallet-api prepared for that rate.
-    const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
     // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
-    // after the sats, "≈ CHF 0.41".
-    const feeText = ((await feeRow.locator('dd').textContent()) ?? '').trim();
-    const shownFee = Number(/^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(feeText)?.[1]);
-    expect(Number.isInteger(shownFee) && shownFee > 0, `network fee ${shownFee}`).toBe(true);
+    // after it, "≈ CHF 0.41".
+    const paidFee = await reviewFeeSats(review, { exact: true });
     await confirm.click();
 
     const done = page.getByTestId('passkey-send-done');
@@ -187,12 +186,12 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
       () => outgoingTransactions(accountId, ENV),
       (rows) => rows[0]?.status === 'broadcast',
     );
-    expect(sent).toMatchObject({ amount: '15000', destination, fee: String(shownFee) });
+    expect(sent).toMatchObject({ amount: '15000', destination, fee: String(paidFee) });
     expect(await mempoolTxids()).toContain(sent.txid);
     const entry = await bitcoinRpc<{ vsize: number; fees: { base: number } }>('getmempoolentry', [sent.txid]);
-    expect(Math.round(entry.fees.base * 100_000_000)).toBe(shownFee);
-    expect(shownFee / entry.vsize).toBeGreaterThanOrEqual(rate);
-    expect(shownFee / entry.vsize).toBeLessThan(rate + 1);
+    expect(Math.round(entry.fees.base * 100_000_000)).toBe(paidFee);
+    expect(paidFee / entry.vsize).toBeGreaterThanOrEqual(rate);
+    expect(paidFee / entry.vsize).toBeLessThan(rate + 1);
 
     await mineBlocks(1);
     await waitFor(

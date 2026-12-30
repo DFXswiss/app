@@ -50,14 +50,19 @@ import {
   clickSpeedUp,
   confirmSpeedUp,
   createWallet,
+  expectNoReviewedRecipient,
+  expectPageRecipient,
   expectPreparedAt,
+  expectReviewedPayment,
   ENV,
   nextSpeedUpPrepare,
+  shownRates,
   shownRateText,
   fundConfirmed,
   kindName,
   livePrepares,
   openOutgoing,
+  newRateLabel,
   openSpeedUpReview,
   outbox,
   outboxRow,
@@ -66,7 +71,9 @@ import {
   rateOfShown,
   receiveAddress,
   reopenOutgoing,
+  rateField,
   reviewBounds,
+  reviewTitle,
   reviewValue,
   satsOfShown,
   sendAtRate,
@@ -107,7 +114,7 @@ const BOUNDS = { min: 0.1, max: 1000 };
  * its rules accept; before #204: `minimumSpeedUpRate`, the rate paid now, rounded up to 0.1, plus 0.1), always above the
  * requested one. The review
  * asks nothing again by itself: it shows that rate in the field with the sentence that names both rates, without an
- * alert and without figures, and the visitor applies it. «New fee rate» is the rate wallet-api reports for the prepared
+ * alert and without figures, and the visitor applies it. The new rate is the rate wallet-api reports for the prepared
  * fee: that rate or a step above it (fees are whole satoshis; with 141 vB at 1.1 sat/vB the fee of 156 sat reports 1.2).
  * Returns that rate.
  */
@@ -115,7 +122,7 @@ async function applyBelowFloor(review: Locator, rate: number): Promise<number> {
   // Two prepares: the one wallet-api refuses below the floor and the one at the floor the visitor applies (wallet-api's
   // prepare window, fixtures/speed-up.ts).
   await paceForPrepares(review.page(), 2);
-  const field = review.getByLabel('Fee rate (sat/vB)');
+  const field = await rateField(review);
   await field.fill(String(rate));
   await review.getByRole('button', { name: 'Apply' }).click();
   const note = review.getByText(atAnyRate(TEXT.nextRate));
@@ -125,7 +132,7 @@ async function applyBelowFloor(review: Locator, rate: number): Promise<number> {
   await expect(note).toHaveText(TEXT.nextRate(String(rate), String(floor)));
   await expect(review.getByRole('alert')).toHaveCount(0);
   // Nothing is prepared at the floor until the visitor applies it.
-  await expect(review.getByText('New fee rate', { exact: true })).toHaveCount(0);
+  await expect(newRateLabel(review)).toHaveCount(0);
   const prepare = nextSpeedUpPrepare(review.page());
   await review.getByRole('button', { name: 'Apply' }).click();
   await expectPreparedAt(review, floor, prepare);
@@ -172,10 +179,9 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       // sentence above the kept rate field and asks nothing by itself; the visitor applies again (clickSpeedUp).
       const review = await openSpeedUpReview(page, reopenOutgoing);
       test.info().annotations.push({ type: 'AccountSyncPending answers', description: String(speedUpSyncWaits(page)) });
-      await expect(review.getByRole('heading', { name: TEXT.titleOutgoing })).toBeVisible();
-      await expect(reviewValue(review, 'Recipient')).toHaveText(destination);
-      expect(satsOfShown(await reviewValue(review, 'Amount').textContent())).toBe(PAYMENT_SATS);
-      expect(Math.round(rateOfShown(await reviewValue(review, 'Current fee rate').textContent()))).toBe(SLOW);
+      await expect(review.getByRole('heading', { name: reviewTitle('outgoing') })).toBeVisible();
+      await expectReviewedPayment(review, destination, PAYMENT_SATS);
+      expect(Math.round(rateOfShown((await shownRates(review)).current))).toBe(SLOW);
       const bounds = await reviewBounds(review);
       expect({ min: bounds.min, max: bounds.max }).toEqual(BOUNDS);
       await expect(review.getByText(TEXT.hint)).toHaveCount(0);
@@ -194,7 +200,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       };
       await expect(reviewValue(review, 'New total network fee').locator('span')).toContainText('CHF');
       await expect(reviewValue(review, 'New total network fee').locator('span')).toContainText(chf(shownFee));
-      await expect(reviewValue(review, 'Amount').locator('span')).toContainText(chf(PAYMENT_SATS));
+      await expectReviewedPayment(review, destination, PAYMENT_SATS, chf(PAYMENT_SATS));
       await expect(reviewValue(review, 'Additional network fee').locator('span')).toHaveCount(0);
       await expect(reviewValue(review, 'Stays in your wallet').locator('span')).toHaveCount(0);
       await expect(review.getByText(TEXT.testValue, { exact: true })).toBeVisible();
@@ -234,7 +240,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       }).toPass({ timeout: 90_000 });
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(TEXT.speedingUp);
       await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
-      await expect(page.getByTestId('passkey-tx-recipient')).toContainText(destination);
+      await expectPageRecipient(page, destination);
 
       // A block holds the replacement: the page says the payment was confirmed with the higher fee.
       await mineBlocks(1);
@@ -330,7 +336,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       const { max } = await reviewBounds(review);
       expect(unpayable).toBeLessThanOrEqual(max);
       // The refusal depends on the rate: the review keeps the rate field with it, for the rate asked.
-      const field = review.getByLabel('Fee rate (sat/vB)');
+      const field = await rateField(review);
       await paceForPrepares(page, 1);
       await field.fill(String(unpayable));
       await review.getByRole('button', { name: 'Apply' }).click();
@@ -355,7 +361,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       const original = await spentOutpoints(txid);
       review = await openSpeedUpReview(page, reopenOutgoing);
       await applyReviewRate(review, 60);
-      await expect(reviewValue(review, 'Recipient')).toHaveText(destination);
+      await expectReviewedPayment(review, destination);
       const known = new Set((await outbox(accountId)).map((row) => row.txid));
       await confirmSpeedUp(page, review);
       const replacement = await outboxRow(
@@ -505,14 +511,14 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       await applyBelowFloor(review, SLOW);
       await expect(confirm).toBeEnabled();
       // Above the maximum: refused at the field with wallet-api's bounds, before wallet-api is asked.
-      await review.getByLabel('Fee rate (sat/vB)').fill(String(bounds.max + 1));
+      await (await rateField(review)).fill(String(bounds.max + 1));
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(review.getByRole('alert')).toHaveText(TEXT.rateRange(...bounds.text));
       await expect(confirm).toBeDisabled();
       // The maximum is allowed, after the high-fee confirmation. (The rate above the maximum asked wallet-api nothing;
       // this one prepares again.)
       await paceForPrepares(page, 1);
-      await review.getByLabel('Fee rate (sat/vB)').fill(String(bounds.max));
+      await (await rateField(review)).fill(String(bounds.max));
       const prepare = nextSpeedUpPrepare(page);
       await review.getByRole('button', { name: 'Apply' }).click();
       await expectPreparedAt(review, bounds.max, prepare);
@@ -552,15 +558,15 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
 
       await openOutgoing(page);
       const review = await openSpeedUpReview(page, reopenOutgoing);
-      await expect(review.getByRole('heading', { name: TEXT.titleOutgoing })).toBeVisible();
+      await expect(review.getByRole('heading', { name: reviewTitle('outgoing') })).toBeVisible();
       // The replacement pays for the parent as well: its own rate (`feeRate`, rounded up) is above the package rate it
-      // reaches (`packageFeeRate`, rounded down), and «New fee rate» shows the package rate, of the same kind as the
+      // reaches (`packageFeeRate`, rounded down), and the new rate of the review is the package rate, of the same kind as the
       // current rate (expectPreparedAt checks both rows against the page's own prepare).
       const answer = await applyReviewRate(review, FASTER);
       expect(answer.packageFeeRate, `packageFeeRate of the prepare: ${JSON.stringify(answer)}`).toBeDefined();
       expect(answer.feeRate).toBeGreaterThan(answer.packageFeeRate!);
-      await expect(reviewValue(review, 'New fee rate')).toHaveText(shownRateText(answer.packageFeeRate!));
-      await expect(reviewValue(review, 'New fee rate')).not.toHaveText(shownRateText(answer.feeRate));
+      expect((await shownRates(review)).next).toBe(shownRateText(answer.packageFeeRate!));
+      expect((await shownRates(review)).next).not.toBe(shownRateText(answer.feeRate));
 
       // Keep as it is releases the prepared speed-up: nothing was sent.
       await review.getByRole('button', { name: TEXT.keep }).click();
@@ -585,7 +591,6 @@ test.describe('Passkey wallet: speed up a sale with wallet-api', () => {
     waiting: 'Sale waits for confirmation',
     speedingUp: 'Sale is being sped up…',
     confirmed: 'Sale confirmed, DFX is processing it',
-    review: 'Speed up this sale?',
     pending: 'A faster version of this sale is being sent. It waits for confirmation.',
     spedUp: 'This sale was confirmed with the higher network fee. DFX is processing it.',
   };
@@ -629,9 +634,8 @@ test.describe('Passkey wallet: speed up a sale with wallet-api', () => {
 
       // The review of a sale: its title, no recipient (never DFX's deposit address).
       const review = await openSpeedUpReview(page, reopenSale);
-      await expect(review.getByRole('heading', { name: SALE_TEXT.review })).toBeVisible();
-      await expect(review.getByText('Recipient', { exact: true })).toHaveCount(0);
-      await expect(review.getByText(destination)).toHaveCount(0);
+      await expect(review.getByRole('heading', { name: reviewTitle('sale') })).toBeVisible();
+      await expectNoReviewedRecipient(review, destination);
       await applyReviewRate(review, FASTER);
       await confirmSpeedUp(page, review);
 

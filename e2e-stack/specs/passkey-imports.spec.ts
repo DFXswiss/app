@@ -28,6 +28,8 @@ import { expect, test } from './fixtures';
 import { randomMnemonic, regtestReceiveAddress } from './fixtures/bip84';
 import { followSwitch } from './fixtures/follow-switch';
 import {
+  blockButton,
+  blockStep,
   expectNoSettingsEntry,
   installPrfAuthenticator,
   openSettingsGroup,
@@ -385,13 +387,14 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
-    await expect(page.getByRole('dialog').getByRole('note').filter({ hasText: 'imported wallets' })).toHaveText(
+    const block = blockStep(page);
+    await expect(block.getByRole('note').filter({ hasText: 'imported wallets' })).toHaveText(
       'After this, DFX can no longer open these imported wallets: E2E only this passkey. Do you have their recovery words?',
       { timeout: 30_000 },
     );
     // A warning, never a forced step: blocking works as before.
-    await page.getByLabel('I understand that this cannot be undone.').check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await block.getByLabel('I understand that this cannot be undone.').check();
+    await blockButton(block).click();
     await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
 
     // The slot of the blocked passkey is gone; the ciphertext is left that no passkey of the account can open.

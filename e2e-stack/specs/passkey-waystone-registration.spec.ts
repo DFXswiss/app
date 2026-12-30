@@ -349,9 +349,7 @@ async function expectWaystoneOutOfReach(page: Page, kind: Kind): Promise<void> {
       await page.getByRole('button', { name: 'Settings' }).click();
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await expect(settings).toBeVisible();
-      await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(
-        testSwitch('walletExpertMode') ? 1 : 0,
-      );
+      await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(testSwitch('walletExpertMode') ? 1 : 0);
       await page.keyboard.press('Escape');
       await expect(settings).toHaveCount(0);
 

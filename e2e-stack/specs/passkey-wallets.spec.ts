@@ -56,17 +56,22 @@ import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import {
   accountSeedImports,
   accountWallets,
+  chooseKind,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
+  leaveWallets,
   newWallet,
+  openKinds,
   openWallets,
   requestsTo,
   seedImportAddresses,
   submitAdd,
   walletAddresses,
   walletRow,
+  walletsStep,
+  type WalletKind,
 } from './fixtures/further-wallets';
-import { countPasskeySignIns, expectDesk, SIGN_IN, signOutWallet } from './fixtures/passkey-wallet';
+import { countPasskeySignIns, expectDesk, glassOn, SIGN_IN, signOutWallet } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { expectWalletFeatureDisabled } from './fixtures/switch-off';
 import {
@@ -111,14 +116,12 @@ async function deviceWalletData(page: Page): Promise<{ labels: string | null; cu
   }));
 }
 
-/** Add wallet › Choose type › `kind`, then the name and the value as a visitor pastes them. */
-async function fillAdd(page: Page, kind: RegExp, name: string, value: string): Promise<void> {
-  await page.getByRole('button', { name: 'Add wallet' }).click();
-  await page.getByRole('button', { name: 'Choose type' }).click();
-  await page.getByRole('button', { name: kind }).click();
-  const sheet = page.getByRole('dialog', { name: 'Add wallet' });
-  await sheet.getByLabel('Name').fill(name);
-  await sheet.getByLabel(/^(Addresses, one per line|Extended public key|Private key \(WIF\))$/).fill(value);
+/** Add wallet, the kind, then its name and its value as a visitor pastes them. */
+async function fillAdd(page: Page, kind: WalletKind, name: string, value: string): Promise<void> {
+  const step = await openKinds(page);
+  await chooseKind(step, kind);
+  await step.getByLabel('Name').fill(name);
+  await step.getByLabel(/^(Addresses, one per line|Extended public key|Private key \(WIF\))$/).fill(value);
 }
 
 /** Closes and opens the list again until the row shows `text` (the balance of a wallet the sync service reads). */
@@ -133,11 +136,8 @@ async function reopenUntilRowShows(page: Page, name: string, text: string, timeo
     } catch (error) {
       if (Date.now() - started > timeoutMs) throw error;
     }
-    // The sheet has two buttons named Close (its header and its foot); the header one is first. Closing it leaves the
-    // wallet home, so the list is opened again through Settings.
-    const sheet = page.getByRole('dialog', { name: 'Wallets' });
-    await sheet.getByRole('button', { name: 'Close', exact: true }).first().click();
-    await expect(sheet).toBeHidden();
+    // The list is read again when it is opened again.
+    await leaveWallets(page);
     await openWallets(page);
   }
 }
@@ -170,7 +170,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     const passkey = walletRow(page, 'DFX Web Wallet');
     await expect(passkey).toContainText('Shown on the wallet home');
     await passkey.click();
-    await expect(page.getByRole('dialog', { name: 'Wallet' })).toBeVisible();
+    await expect(walletsStep(page, 'Wallet')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Remove wallet' })).toHaveCount(0);
   });
 
@@ -182,7 +182,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     const second = await receiverAddress();
     await openWallets(page);
 
-    await fillAdd(page, /^Addresses/, 'Savings watch', `${first}\n${second}`);
+    await fillAdd(page, 'Addresses', 'Savings watch', `${first}\n${second}`);
     await submitAdd(page);
     const row = walletRow(page, 'Savings watch');
     await expect(row).toContainText('Watch-only');
@@ -232,13 +232,13 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
     // A private extended key pasted by mistake is refused on the device and never sent.
     const vprv = regtestAccountVprv(mnemonic);
-    await fillAdd(page, /^Extended public key/, 'Cold storage', vprv);
-    await page.getByRole('dialog', { name: 'Add wallet' }).getByRole('button', { name: 'Add wallet' }).click();
+    await fillAdd(page, 'Extended public key', 'Cold storage', vprv);
+    await walletsStep(page, 'Add wallet').getByRole('button', { name: 'Add wallet' }).click();
     await expect(page.getByRole('alert')).toContainText('It was not sent.');
     expect(sent.filter((request) => request.includes(vprv))).toEqual([]);
     expect(await accountWallets(walletAccountId)).toEqual([]);
 
-    await page.getByRole('dialog', { name: 'Add wallet' }).getByLabel('Extended public key').fill(vpub);
+    await walletsStep(page, 'Add wallet').getByLabel('Extended public key').fill(vpub);
     await submitAdd(page);
     await expect(walletRow(page, 'Cold storage')).toContainText('Watch-only');
 
@@ -269,10 +269,8 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     const descriptor = withDescriptorChecksum(`wpkh([00000000/84'/1'/0']${regtestAccountTpub(mnemonic)}/0/*)`);
     await openWallets(page);
 
-    await page.getByRole('button', { name: 'Add wallet' }).click();
-    await page.getByRole('button', { name: 'Choose type' }).click();
-    await page.getByRole('button', { name: /output descriptor/ }).click();
-    const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+    const sheet = await openKinds(page);
+    await chooseKind(sheet, 'Descriptor');
     // No name: the device stores no new wallet datum (CONTRIBUTING.md, the device never stores wallet data).
     await expect(sheet.getByLabel('Name')).toHaveCount(0);
     await sheet.getByLabel('Descriptor').fill(descriptor);
@@ -298,10 +296,8 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
     await openWallets(page);
 
-    await page.getByRole('button', { name: 'Add wallet' }).click();
-    await page.getByRole('button', { name: 'Choose type' }).click();
-    await page.getByRole('button', { name: /12, 15, 18, 21 or 24 recovery words/ }).click();
-    const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+    const sheet = await openKinds(page);
+    await chooseKind(sheet, 'Recovery words');
     await sheet.getByLabel('Name').fill('Paper wallet');
 
     // Eleven words: the package refuses them on this device (mnemonic-word-count), nothing goes to wallet-api.
@@ -356,16 +352,14 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       mnemonic.replace(/ /g, '\n'),
     ];
     await openWallets(page);
-    await page.getByRole('button', { name: 'Add wallet' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Add wallet' });
-    await sheet.getByRole('button', { name: 'Choose type' }).click();
+    const sheet = await openKinds(page);
 
     for (const [choice, label, value] of [
-      [/^Addresses/, 'Addresses, one per line', await receiverAddress()],
-      [/^Extended public key/, 'Extended public key', regtestAccountVpub(mnemonic)],
+      ['Addresses', 'Addresses, one per line', await receiverAddress()],
+      ['Extended public key', 'Extended public key', regtestAccountVpub(mnemonic)],
     ] as const) {
       for (const secret of secrets) {
-        await sheet.getByRole('button', { name: choice }).click();
+        await chooseKind(sheet, choice);
         await sheet.getByLabel(label).fill(secret);
         await sheet.getByRole('button', { name: 'Add wallet' }).click();
         await expect(sheet.getByRole('alert')).toContainText('It was not sent.');
@@ -373,7 +367,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       }
       // A secret as the name of a watch-only wallet is refused before anything is sent or kept on the device (the
       // name field takes 64 characters: a key fits, recovery words do not).
-      await sheet.getByRole('button', { name: choice }).click();
+      await chooseKind(sheet, choice);
       await sheet.getByLabel(label).fill(value);
       await sheet.getByLabel('Name').fill(key.wif);
       await sheet.getByRole('button', { name: 'Add wallet' }).click();
@@ -412,7 +406,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     if (!on) return;
     const dataCentral = followSwitch('walletDataCentral');
     await openWallets(page);
-    await fillAdd(page, /^Addresses/, 'Till', await receiverAddress());
+    await fillAdd(page, 'Addresses', 'Till', await receiverAddress());
     await submitAdd(page);
     const [stored] = await waitFor(
       'the address wallet',
@@ -441,7 +435,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // Rename: the sheet sends the new name, wallet-api stores it, the list shows it.
     await walletRow(page, 'Till').click();
     await page.getByRole('button', { name: 'Rename wallet' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Rename wallet' });
+    const sheet = walletsStep(page, 'Rename wallet');
     await expect(sheet.getByLabel('Name')).toHaveValue('Till');
     await sheet.getByLabel('Name').fill('Shop till');
     await sheet.getByRole('button', { name: 'Save' }).click();
@@ -542,16 +536,16 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await openWallets(page);
 
     // The key pasted into the address field is refused before anything is sent.
-    await fillAdd(page, /^Addresses/, 'Wrong field', key.wif);
-    await page.getByRole('dialog', { name: 'Add wallet' }).getByRole('button', { name: 'Add wallet' }).click();
+    await fillAdd(page, 'Addresses', 'Wrong field', key.wif);
+    await walletsStep(page, 'Add wallet').getByRole('button', { name: 'Add wallet' }).click();
     await expect(page.getByRole('alert')).toContainText('It was not sent.');
-    // Back to the kinds, to the recipient field, to the list.
-    for (let step = 0; step < 3; step += 1) {
-      await page.getByRole('dialog', { name: 'Add wallet' }).getByRole('button', { name: 'Back' }).click();
+    // Back to the kinds and to the list; without the glass design the recipient field stands between the two.
+    for (let step = 0; step < (glassOn() ? 2 : 3); step += 1) {
+      await walletsStep(page, 'Add wallet').getByRole('button', { name: 'Back' }).click();
     }
     await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible();
 
-    await fillAdd(page, /^Private key/, name, key.wif);
+    await fillAdd(page, 'Private key', name, key.wif);
     await submitAdd(page);
     const row = walletRow(page, name);
     await expect(row).toBeVisible();

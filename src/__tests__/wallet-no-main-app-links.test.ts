@@ -42,6 +42,8 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
+  // The page of the glass design links the same guide.
+  'passkey-exit-page.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
   // The welcome page links the same exit guide on docs.dfx.swiss in a new tab.
   'passkey-welcome.tsx href={passkeyExitGuideUrl(language?.symbol)}': 'external guide on docs.dfx.swiss',
   // The FAQ row of the settings (switch walletSettingsGroups, without walletSupport) opens the DFX FAQ on docs.dfx.swiss in a new tab:
@@ -196,10 +198,11 @@ const WALLET_HREFS: Record<string, string[]> = {
   'passkey-business-detail.tsx': ['other: href={explorer}'],
   // saveFile: a blob: link of a file wallet-api answered, downloaded on this device.
   'passkey-business.ts': ['other: link.href = url'],
+  'passkey-exit-page.tsx': ['other: href={guideUrl}'],
   'passkey-exit-sheet.tsx': ['other: href={guideUrl}'],
   'passkey-settings-sheet.tsx': ['other: href={supportUrl}'],
   'passkey-testnet-assets.tsx': MUTINYNET_HREFS,
-  'passkey-tx-detail.tsx': ['other: href={explorer}', 'other: href={explorer}'],
+  'passkey-tx-detail.tsx': ['other: href={explorer}', 'other: href={explorer}', 'other: href={explorer}'],
   'passkey-wallet-card.tsx': ['other: href={WALLET_ROOT}'],
   // The row's href field, filled only by passkey-waystone.tsx and passkey-testnet-assets.tsx.
   'passkey-wallet-history.tsx': ['other: href?: string;', 'other: tx.href', 'other: href={tx.href}', 'other: tx.href'],

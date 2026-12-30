@@ -37,6 +37,7 @@ import {
   openSendAmount,
   registerWallet,
   reloadUntilShown,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -112,7 +113,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     // the sync service has not read the addresses Send asked about (preparedReview).
     const amount = await openSendAmount(page, await receiverAddress(), ENV);
     const shownAmount = await fillAmount(amount, 15_000);
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = await preparedReview(page, accountId);
     const confirm = review.getByRole('button', { name: 'Confirm and send' });
     const notice = page.getByTestId('passkey-send-review-error');

@@ -568,6 +568,10 @@
     "text": "Your assets",
     "keeps": "Updated "
   },
+  "/wallet/block-passkey": {
+    "as": "wallet",
+    "text": "I understand that this cannot be undone."
+  },
   "/wallet/buy": {
     "as": "wallet",
     "text": "You spend"
@@ -589,13 +593,21 @@
     "as": "wallet",
     "text": "Create a new wallet"
   },
+  "/wallet/other-app": {
+    "as": "wallet",
+    "text": "Compare the first address"
+  },
   "/wallet/receive": {
     "as": "wallet",
-    "text": "Bank purchase"
+    "text": "Copy"
   },
   "/wallet/receive/address": {
     "as": "wallet",
-    "text": "Bank purchase"
+    "text": "Copy"
+  },
+  "/wallet/receive/choice": {
+    "as": "wallet",
+    "text": "By bank transfer"
   },
   "/wallet/referral": {
     "as": "wallet",
@@ -608,13 +620,17 @@
   },
   "/wallet/send": {
     "as": "wallet",
-    "text": "To bank",
+    "text": "Enter address",
     "keeps": "No camera was found."
   },
   "/wallet/send/address": {
     "as": "wallet",
-    "text": "To bank",
+    "text": "Paste",
     "keeps": "No camera was found."
+  },
+  "/wallet/send/choice": {
+    "as": "wallet",
+    "text": "To your bank account"
   },
   "/wallet/tx/{txid}": {
     "as": "wallet",
@@ -636,5 +652,13 @@
   "/wallet/ultra": {
     "as": "wallet",
     "text": "Choose your setup"
+  },
+  "/wallet/wallets": {
+    "as": "wallet",
+    "text": "Add wallet"
+  },
+  "/wallet/words": {
+    "as": "wallet",
+    "text": "These 12 words are the master key to your wallet. Confirm each point."
   }
 }

@@ -313,6 +313,13 @@ async function shot(page: Page, name: string): Promise<void> {
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
+// The refusal of a payment stands at the top of the sheet: the picture shows the sheet from there.
+async function shotOfRefusal(page: Page, name: string): Promise<void> {
+  await page.getByRole('dialog', { name: 'Imported wallets' }).evaluate((sheet) => sheet.scrollTo(0, 0));
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await shot(page, name);
+}
+
 async function openWallet(page: Page, options: ImportRouteOptions = {}): Promise<ImportRouteState> {
   await page.setViewportSize(MOBILE);
   // The second PRF output gives the slot key the imported wallets need.
@@ -512,6 +519,15 @@ test.describe('imported wallets (M-03 part B)', () => {
     const state = await openImports(page);
     await openSavings(page);
     await reviewPayment(page);
+    // Both buttons of the review keep their text on one line.
+    const confirm = page.getByRole('button', { name: 'Confirm and send' });
+    expect((await confirm.boundingBox())?.height).toBeLessThanOrEqual(44);
+    const lines = await confirm.evaluate((button) => {
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      return new Set(Array.from(text.getClientRects(), (rect) => Math.round(rect.top))).size;
+    });
+    expect(lines).toBe(1);
     await shot(page, 'passkey-imports-review.png');
     state.submit = 'hold';
     await page.getByRole('button', { name: 'Confirm and send' }).click();
@@ -538,7 +554,10 @@ test.describe('imported wallets (M-03 part B)', () => {
     await expect(
       page.getByText('Your passkey could not confirm this. Nothing was sent. Please try again.'),
     ).toBeVisible();
-    await shot(page, 'passkey-imports-confirmation-failed.png');
+    // The message comes in above the payment, and the sheet does not scroll on to hold the payment in place.
+    const sheet = page.getByRole('dialog', { name: 'Imported wallets' });
+    await expect(sheet).toHaveCSS('overflow-anchor', 'none');
+    await shotOfRefusal(page, 'passkey-imports-confirmation-failed.png');
   });
 
   // The device's re-check right before the signature: the prepared payment expired after the review, so nothing was
@@ -553,7 +572,7 @@ test.describe('imported wallets (M-03 part B)', () => {
       'This payment has expired. Nothing was sent. Please start it again.',
     );
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-    await shot(page, 'passkey-imports-prepare-expired.png');
+    await shotOfRefusal(page, 'passkey-imports-prepare-expired.png');
   });
 
   test('keeps a payment whose outcome is unknown, or that was refused, for submitting it again', async ({ page }) => {
@@ -697,13 +716,13 @@ test.describe('imported wallets (M-03 part B)', () => {
     await reviewPayment(page);
     await page.getByRole('button', { name: 'Cancel' }).first().click();
     await expect(page.getByRole('alert')).toHaveText('The payment was not sent.');
-    await shot(page, 'passkey-imports-send-cancelled.png');
+    await shotOfRefusal(page, 'passkey-imports-send-cancelled.png');
     state.prepare = 'insufficient';
     await page.getByRole('button', { name: 'Review payment' }).click();
     await expect(page.getByRole('alert')).toHaveText(
       'The amount and the network fee are more than the balance of this wallet.',
     );
-    await shot(page, 'passkey-imports-send-insufficient.png');
+    await shotOfRefusal(page, 'passkey-imports-send-insufficient.png');
   });
 
   test('shows the recovery words of an import with their BIP39 passphrase', async ({ page }) => {

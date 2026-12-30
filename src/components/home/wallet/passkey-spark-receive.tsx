@@ -1,14 +1,15 @@
 import type { WalletSparkAmountFiat, WalletSparkReceive } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
-import { useEffect, useState, type JSX } from 'react';
+import { useContext, useEffect, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
 import { QrBasic } from '../../payment/qr-code';
 import { parseSats, shortMiddle } from './passkey-bitcoin';
 import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
+import { GlassDesignContext } from './passkey-glass/context';
 import { fiatKey, formatWalletAmount, type WalletCurrency } from './passkey-price';
 import { PasskeySparkBalance, sparkStatusText, usePasskeySpark } from './passkey-spark';
-import { DangerNotice, RECEIVE_TILE, TILE_ICON } from './passkey-transfer';
+import { DangerNotice, RECEIVE_TILE, ReceiveDeposit, TILE_ICON } from './passkey-transfer';
 
 // Receiving over Lightning and Spark: the user asks for a Lightning invoice (BOLT11) or the wallet's Spark address,
 // wallet-api answers the payment request (`receive` of the package: pending, then ready or failed), and this screen
@@ -135,6 +136,7 @@ export default function PasskeySparkReceive({
   methods: SparkReceiveMethod[];
 }): JSX.Element | null {
   const { translate, locale } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
   const { copy, isCopying } = useClipboard();
   const spark = usePasskeySpark();
   const { getPrices } = useWalletApi();
@@ -310,6 +312,8 @@ export default function PasskeySparkReceive({
         </button>
       </div>
     );
+  } else if (glass && method === 'sparkAddress') {
+    return <ReceiveDeposit shown={receiving.paymentRequest} whole={false} />;
   } else {
     const { paymentRequest, receive, invoiceExpiresAt } = receiving;
     body = (
@@ -404,7 +408,7 @@ export default function PasskeySparkReceive({
           ))}
         </div>
       ) : null}
-      <PasskeySparkBalance currency={currency} />
+      {glass ? null : <PasskeySparkBalance currency={currency} />}
       {body}
     </div>
   );

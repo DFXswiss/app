@@ -2,6 +2,7 @@ import { expect, test, type Page } from './visual/fixtures';
 import {
   counterChecks,
   fitsEverywhere,
+  layoutOf,
   reachableWhenScrolling,
   settle,
   type TradeFitOptions,
@@ -80,7 +81,8 @@ async function openForm(
 }
 
 async function quoted(page: Page): Promise<void> {
-  await expect(page.getByTestId('wallet-sell-received')).not.toHaveText('0', { timeout: 30_000 });
+  // An amount of the offer: neither the "0" of no amount nor the empty placeholder of one that loads.
+  await expect(page.getByTestId('wallet-sell-received')).toHaveText(/[1-9]/, { timeout: 30_000 });
   await expect(page.getByTestId('wallet-sell-primary')).toBeEnabled();
 }
 
@@ -253,18 +255,48 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await fits(page, 'loading with details');
   });
 
+  // The form stands in its final place from the first moment: nothing moves when the DFX session, the lists, the
+  // balance and the offer arrive, on any size.
+  test('step 1 keeps its place from the DFX sign-in to the offer', async ({ page }) => {
+    let signIn: () => void = () => undefined;
+    let quote: () => void = () => undefined;
+    const hold = {
+      signIn: new Promise<void>((resolve) => (signIn = resolve)),
+      quote: new Promise<void>((resolve) => (quote = resolve)),
+    };
+    await counterChecks(page, FIT);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletSell(page, 'ok', { hold });
+    const pending = page.getByTestId('passkey-trade-pending-fit');
+    await expect(pending.getByRole('status')).toHaveText('Connecting to your DFX account…');
+    await expect(pending.getByRole('button', { name: 'Continue to review' })).toBeDisabled();
+    await shot(page, 'wallet-sell-signin-pending-390.png');
+    const waiting = await layoutOf(page, FIT.sizes);
+    expect(waiting['390x844'].length).toBeGreaterThan(8);
+    signIn();
+    await expect(page.getByTestId('wallet-sell-form')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
+    expect(await layoutOf(page, FIT.sizes)).toEqual(waiting);
+    quote();
+    await quoted(page);
+    expect(await layoutOf(page, FIT.sizes)).toEqual(waiting);
+  });
+
   test('step 1 below the minimum and above the balance', async ({ page }) => {
     await openForm(page, 'min');
-    await expect(page.getByTestId('wallet-sell-limit')).toHaveText('Minimum amount: 0.0001 BTC', { timeout: 30_000 });
-    await expect(page.getByTestId('wallet-sell-primary')).toBeDisabled();
+    await expect(page.locator('#wallet-sell-amount-note')).toHaveText('At least 0.0001 BTC', { timeout: 30_000 });
+    await expect(page.getByTestId('wallet-sell-limit')).toHaveText('Available 0.0015 BTC');
+    await page.getByTestId('wallet-sell-primary').click();
+    await expect(amountField(page)).toBeFocused();
     await shot(page, 'wallet-sell-min-390.png');
     await fits(page, 'minimum');
 
     await amountField(page).fill('0.002');
-    await expect(page.getByTestId('wallet-sell-limit')).toHaveText('More than your balance of 0.0015 BTC');
+    await expect(page.locator('#wallet-sell-amount-note')).toHaveText("You don't have that much available");
     // No offer is asked for above the balance: the rate line says so, never that one loads.
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Enter another amount');
-    await expect(page.getByTestId('wallet-sell-primary')).toBeDisabled();
+    await page.getByTestId('wallet-sell-primary').click();
+    await expect(amountField(page)).toBeFocused();
     await shot(page, 'wallet-sell-over-390.png');
     await fits(page, 'above the balance');
   });
@@ -370,10 +402,10 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
 
     await page.getByTestId('wallet-sell-confirm').click();
     await expect(page.getByTestId('wallet-sell-done')).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Sale waits for confirmation', {
+    await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Bitcoin sent to DFX', {
       timeout: 30_000,
     });
-    await expect(page.getByText('Payout in preparation')).toBeVisible();
+    await expect(page.getByText('Waiting for the Bitcoin network', { exact: true })).toBeVisible();
     await shot(page, 'wallet-sell-done-390.png');
     await fits(page, 'done');
     await page.setViewportSize({ width: 320, height: 568 });
@@ -448,3 +480,75 @@ test.describe('wallet sell flow: where even the compact step does not fit, the c
     expect(scrolled.length, `states that scrolled: ${scrolled.join(', ')}`).toBeGreaterThan(0);
   });
 });
+
+// The steps of a sale on the desktop, and on both sizes with the glass effect off (Settings, "Glass effect"). The
+// phone pictures with the effect on are those of the cases above.
+for (const effect of ['on', 'off'] as const) {
+  test.describe(`wallet sell flow: every step with the glass effect ${effect}`, () => {
+    test.use({ contextOptions: { reducedMotion: 'reduce' } });
+    test.describe.configure({ timeout: 120_000 });
+
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem('dfx.wallet.glass', value), effect);
+    });
+
+    async function shots(page: Page, step: string): Promise<void> {
+      if (effect === 'off') {
+        await expect(page.locator('#app-root')).toHaveClass(/dfx-wallet-opaque/);
+        await shot(page, `wallet-sell-${step}-off-390.png`);
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await settle(page);
+      await shot(page, `wallet-sell-${step}${effect === 'off' ? '-off' : ''}-1280.png`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settle(page);
+    }
+
+    test('the amount, the payout accounts, the review and the confirmation', async ({ page }) => {
+      await openForm(page, 'ok');
+      await quoted(page);
+      await ibanNotCut(page, 'form');
+      await shots(page, 'form');
+      await page.getByRole('button', { name: /Payout to/ }).click();
+      await expect(page.getByRole('listbox', { name: 'Payout account' })).toBeVisible();
+      await shots(page, 'account-menu');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('listbox', { name: 'Payout account' })).toHaveCount(0);
+      await openReview(page);
+      await shots(page, 'review');
+      await page.getByTestId('wallet-sell-confirm').click();
+      await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Bitcoin sent to DFX', {
+        timeout: 60_000,
+      });
+      await shots(page, 'done');
+    });
+
+    test('while the offer loads', async ({ page }) => {
+      await openForm(page, 'loading');
+      await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
+      await shots(page, 'loading');
+    });
+
+    test('below the minimum', async ({ page }) => {
+      await openForm(page, 'min');
+      await expect(page.locator('#wallet-sell-amount-note')).toHaveText('At least 0.0001 BTC', { timeout: 30_000 });
+      await shots(page, 'min');
+    });
+
+    test('without a bank account', async ({ page }) => {
+      await openForm(page, 'noAccount');
+      await expect(page.getByTestId('wallet-sell-no-account')).toContainText('No bank account yet', {
+        timeout: 30_000,
+      });
+      await shots(page, 'no-account');
+    });
+
+    test('when wallet-api refuses the payment', async ({ page }) => {
+      await openForm(page, 'ok', { desk: { submit: 'refused' } });
+      await openReview(page);
+      await page.getByTestId('wallet-sell-confirm').click();
+      await expect(page.getByTestId('wallet-sell-send-error')).toBeVisible({ timeout: 60_000 });
+      await shots(page, 'send-error');
+    });
+  });
+}

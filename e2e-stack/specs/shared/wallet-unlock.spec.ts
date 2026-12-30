@@ -169,9 +169,15 @@ test.describe('DFX Web Wallet: the session', () => {
       // The same passkey opens the same wallet again: its desk, as before the sign-out.
       await page.getByRole('button', { name: 'Log in' }).click();
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
+      if (featureSwitch('walletGlassDesign')) {
+        // The glass design welcomes the empty wallet of the run in place of the actions.
+        const start = page.getByRole('region', { name: 'How would you like to start?' });
+        await expect(start.getByRole('button', { name: /^Transfer to your wallet / })).toBeVisible({ timeout: 60_000 });
+        return;
+      }
       const actions = page.getByRole('navigation', { name: 'Actions' });
-      await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeVisible();
-      await expect(actions.getByRole('button', { name: /^Send( or sell)?$/ })).toBeVisible();
+      await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+      await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
     },
   );
 });

@@ -15,8 +15,11 @@ import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './p
 import {
   backToDesk,
   bitcoinReceiveAddress,
+  cameraTitle,
   countPasskeySignIns,
   expectDesk,
+  enterAddress,
+  glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
   registerWallet,
@@ -106,13 +109,16 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/receive/address',
     shows: async (page) => {
-      await expect(walletPage(page, 'Receive Bitcoin to my address')).toBeVisible({ timeout: 30_000 });
+      // The glass design calls the page Receive.
+      await expect(walletPage(page, glassOn() ? 'Receive' : 'Receive Bitcoin to my address')).toBeVisible({
+        timeout: 30_000,
+      });
     },
   },
   {
     path: '/wallet/send',
     shows: async (page) => {
-      await expect(walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+      await expect(enterAddress(walletPage(page, cameraTitle()))).toBeVisible({
         timeout: 30_000,
       });
     },
@@ -120,14 +126,19 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/send/address',
     shows: async (page) => {
-      // The page names the network Bitcoin Onchain. Only a build of local development or of the test switch set offers it
+      // The page names the network Bitcoin Onchain, in the glass design Bitcoin. Only a build of local development or of the test switch set offers it
       // on the regtest chain of the harness (networkSources of passkey-desk.tsx); a build with the switch set of
       // production says to the open wallet that the network is not available.
       if (runSwitchSet() !== 'test') {
         await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
-          'Bitcoin Onchain is not available for this wallet right now.',
+          `${glassOn() ? 'Bitcoin' : 'Bitcoin Onchain'} is not available for this wallet right now.`,
           { timeout: 30_000 },
         );
+        return;
+      }
+      // The glass design opens the form with the amount and the address.
+      if (glassOn()) {
+        await expect(walletPage(page, 'Send').getByTestId('passkey-send-form')).toBeVisible({ timeout: 30_000 });
         return;
       }
       // The address page shows the send panel (named after its heading, Send, or after the page title).
