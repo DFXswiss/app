@@ -153,13 +153,26 @@ describe('judgeSellAnswer', () => {
     expect(judgeSellAnswer(answer as never, (answer as { amount: number }).amount)).toMatchObject(expected);
   });
 
-  it('refuses an answer of another amount than the one entered, and passes a good one', () => {
-    expect(judgeSellAnswer(sale() as never, 0.002)).toEqual({
-      kind: 'error',
-      message: SELL_OFFER_MISMATCH,
-      unreachable: false,
-    });
+  it('refuses an answer of a higher amount than the one entered or of none, and passes a good one', () => {
+    for (const answer of [sale(), sale({ amount: 0, minVolume: 0 })]) {
+      expect(judgeSellAnswer(answer as never, 0.0005)).toEqual({
+        kind: 'error',
+        message: SELL_OFFER_MISMATCH,
+        unreachable: false,
+      });
+    }
     expect(judgeSellAnswer(sale() as never, 0.001)).toBeUndefined();
+  });
+
+  it('names the amount DFX rounded down to, in full and never in exponent form', () => {
+    expect(judgeSellAnswer(sale({ amount: 0.12345 }) as never, 0.12345678)).toEqual({
+      kind: 'rounded',
+      amount: '0.12345',
+    });
+    const small = sale({ amount: 1e-7, minVolume: 0 });
+    expect(judgeSellAnswer(small as never, 1.1e-7)).toEqual({ kind: 'rounded', amount: '0.0000001' });
+    // What stands before a sale of the rounded amount comes first.
+    expect(judgeSellAnswer(sale({ amount: 0.00001 }) as never, 0.000010001)).toMatchObject({ kind: 'amount' });
   });
 });
 
@@ -221,6 +234,22 @@ describe('useWalletSellQuote', () => {
     expect(result.current.state).toEqual({ kind: 'idle' });
     await settle();
     expect(mockReceiveFor).not.toHaveBeenCalled();
+  });
+
+  it('offers the amount DFX rounded down to, and sells it once it is taken over', async () => {
+    mockReceiveFor.mockImplementation((data: { amount: number; currency: unknown }) =>
+      Promise.resolve(sale({ amount: Number(data.amount.toFixed(6)), currency: data.currency })),
+    );
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    act(() => result.current.setAmount('0.01134512'));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'rounded', amount: '0.011345' });
+    // No exact price is asked for an amount nobody chose.
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.setAmount('0.011345'));
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, sell: { amount: 0.011345 } });
   });
 
   it('asks for no quote above the balance', async () => {

@@ -407,6 +407,21 @@ function SellForm({
       </TradeNotice>
     );
     primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
+  } else if (state.kind === 'rounded') {
+    const { amount } = state;
+    const values = { amount, asset: assetName };
+    side = (
+      <TradeNotice testId="wallet-sell-rounded">
+        <span>{s('DFX can quote {{amount}} {{asset}} for this sale.', values)}</span>
+      </TradeNotice>
+    );
+    primary = {
+      label: s('Use {{amount}} {{asset}}', values),
+      onClick: () => {
+        onAmount();
+        quote.setAmount(amount);
+      },
+    };
   } else {
     // Nothing says an offer is loading while none is asked for (idle): above the balance the line under the amount
     // names the reason and the area asks for another amount, without an account it asks to choose one, and without an

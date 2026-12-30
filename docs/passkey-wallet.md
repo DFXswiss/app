@@ -1873,7 +1873,9 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
   (**Available … BTC**). Liegt der Betrag darüber oder ausserhalb der Grenzen, steht mit `walletGlassDesign` neben **You
   sell** **You don't have that much available**, **At least …** oder **At most …**, ohne Betrag **Enter an amount**;
   **Continue to review** bleibt dafür bedienbar, nennt den Grund und setzt den Fokus ins Betragsfeld. Ohne diesen Schalter
-  steht der Grund unter dem Betrag (**More than your balance of … BTC**), und **Continue to review** ist gesperrt. Das
+  steht der Grund unter dem Betrag (**More than your balance of … BTC**), und **Continue to review** ist gesperrt.
+  Rundet DFX einen langen Betrag ab, steht dort **DFX can quote … BTC for this sale.**, und der Knopf **Use … BTC**
+  übernimmt den gerundeten Betrag ins Feld; die Wallet verkauft nie einen anderen Betrag als den im Feld. Das
   Auszahlungskonto (**Payout to**) wählt eine Liste an Ort und Stelle (**Payout
   account**), die ein Klick daneben oder Escape schliesst; sie zeigt nur die Bankkonten des eigenen DFX-Kontos der
   Wallet. **Add bank account** fügt eine IBAN hinzu, ohne die Seite zu verlassen. Ohne Bankkonto steht dort **No bank

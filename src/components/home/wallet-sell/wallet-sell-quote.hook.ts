@@ -14,6 +14,7 @@ import {
   useFiat,
   useSell,
 } from '@dfx.swiss/react';
+import BigNumber from 'bignumber.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { AssetBalance } from '../../../contexts/balance.context';
@@ -68,7 +69,9 @@ export type WalletSellQuoteState =
   // DFX refused (its message) or could not be reached (`unreachable`: no answer or a server fault).
   | { kind: 'error'; message: string; unreachable: boolean }
   // The DFX login was refused: the wallet signs in again.
-  | { kind: 'expired' };
+  | { kind: 'expired' }
+  // DFX quoted less than the amount entered (it rounds an amount down): the customer may sell that amount instead.
+  | { kind: 'rounded'; amount: string };
 
 export interface WalletSellQuote {
   assetsLoaded: boolean;
@@ -114,6 +117,8 @@ export function judgeSellAnswer(sell: Sell, amount: number): WalletSellQuoteStat
   // An answer that is no valid offer for a reason the page has no sentence for: a general sentence, never the API's
   // code as it came.
   if (!sell.isValid) return { kind: 'error', message: SELL_OFFER_INVALID, unreachable: false };
+  // Written out in full: a small amount in exponent form is none the field takes.
+  if (sell.amount > 0 && sell.amount < amount) return { kind: 'rounded', amount: new BigNumber(sell.amount).toFixed() };
   if (sell.amount !== amount) return { kind: 'error', message: SELL_OFFER_MISMATCH, unreachable: false };
   return undefined;
 }

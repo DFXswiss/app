@@ -545,6 +545,17 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-error')).not.toHaveTextContent('DFX could not be reached');
   });
 
+  it('offers the amount DFX rounded down to, and takes it over with one press', () => {
+    const value = quote({ amount: '0.12345678', state: { kind: 'rounded', amount: '0.12345' } });
+    show(value);
+    expect(screen.getByTestId('wallet-sell-rounded')).toHaveTextContent('DFX can quote 0.12345 BTC for this sale.');
+    expect(screen.queryByTestId('wallet-sell-error')).toBeNull();
+    expect(primary()).toHaveTextContent('Use 0.12345 BTC');
+    fireEvent.click(primary());
+    expect(value.setAmount).toHaveBeenCalledWith('0.12345');
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
   it('leads back into the wallet when the DFX login expired', () => {
     const { onDone } = show(quote({ state: { kind: 'expired' } }));
     expect(screen.getByTestId('wallet-sell-expired')).toHaveTextContent('Your login has expired.');
