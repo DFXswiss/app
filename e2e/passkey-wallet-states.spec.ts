@@ -5450,7 +5450,24 @@ test.describe('Passkey Lightning payment states', () => {
     await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
     // Below the figures of a long payment the sentence scrolls into view by itself.
     await expect(page.getByTestId('passkey-spark-progress-long')).toBeInViewport({ ratio: 1 });
+    // The box keeps a distance from the lower edge of the screen.
+    const progress = await page.getByTestId('passkey-spark-progress').boundingBox();
+    expect((progress?.y ?? Infinity) + (progress?.height ?? 0)).toBeLessThanOrEqual(MOBILE.height - 12);
     await shot(page, 'passkey-lightning-swapping-long.png');
+  });
+
+  // The window gets smaller (a keyboard, a turned phone) while a payment longer than the screen waits for its yes: the
+  // page scrolls to the button, nothing of it is cut off.
+  test('scrolls to the button of a long payment after the window got smaller', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'swap', swap: 'hold' } });
+    const confirm = view.getByRole('button', { name: 'Confirm and send', exact: true });
+    await expect(confirm).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 560 });
+    await page.mouse.move(195, 280);
+    await expect(async () => {
+      await page.mouse.wheel(0, 2000);
+      await expect(confirm).toBeInViewport({ ratio: 1, timeout: 500 });
+    }).toPass({ timeout: 10_000 });
   });
 
   // The header Back leaves a payment that is still under way, and the next code is entered: wallet-api answers it as

@@ -3411,13 +3411,15 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'lightning') {
+    // Not in SendStageFrame: a payment is often longer than the screen, and that frame cuts off taller content when the
+    // window changes and takes away the page's space below. Here the page scrolls like any other.
     return (
-      <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-lightning">
+      <div className={`${flow} gap-3`} data-testid="passkey-send-lightning">
         {/* The stage is only entered with the view (see the initial stage and resolveDestination). */}
         <LightningBackContext.Provider value={registerLightningBack}>
           {(lightning as NonNullable<typeof lightning>)(handover, leaveLightning)}
         </LightningBackContext.Provider>
-      </SendStageFrame>
+      </div>
     );
   }
 
