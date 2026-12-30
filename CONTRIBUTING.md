@@ -2222,9 +2222,9 @@ pull request that sends any of them, or that decrypts or encrypts a seed in this
 incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
-existing buy and sell flows, the existing KYC flow, the orders of the EUR and CHF balances, the invoice of a scanned DFX
-payment link (D1), and the support tickets of the signed-in DFX account with the first e-mail address that a ticket
-needs may use the DFX API (the exceptions below); swap and other banking are not part of it.
+existing buy and sell flows, the swap through DFX, the existing KYC flow, the orders of the EUR and CHF balances, the
+invoice of a scanned DFX payment link (D1), and the support tickets of the signed-in DFX account with the first e-mail
+address that a ticket needs may use the DFX API (the exceptions below); other banking is not part of it.
 
 ### The device never stores wallet data
 
@@ -2427,7 +2427,10 @@ The owner's decision of 2026-12-17 extends it, as narrowly, to the app's
 existing KYC flow on the wallet's own page `/wallet/kyc` (switch `walletKyc`): the wallet signs in the same way, and
 the flow (`src/screens/kyc.screen.tsx`, framed through `src/components/home/wallet-kyc.tsx` outside the wallet files)
 runs on the DFX API.
-Nothing else: not swap, no other banking, and wallet data (balances, history, prices, fees, the blocklist)
+The owner's decision of 2026-12-30 extends it, as narrowly, to the swap through DFX: only through the same DFX login,
+and only to order and carry out a swap at the DFX API. The architecture rule of DFXswiss/wallet-api
+(`docs/architecture-rule.md`) sets its exact extent.
+Nothing else: no other banking, and wallet data (balances, history, prices, fees, the blocklist)
 never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
 the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
