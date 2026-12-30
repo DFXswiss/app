@@ -270,13 +270,16 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
     expect(result.current.state).toMatchObject({ kind: 'error', message: SELL_OFFER_INVALID });
   });
 
-  it.each(['taken', 'failed', 'refused'] as const)('says when the EVM address could not be used (%s)', async (fault) => {
-    receiveSell.mockRejectedValue(new EvmLoginError(fault));
-    const { result } = show();
-    act(() => result.current.setAsset('Ethereum/USDC'));
-    await settle();
-    expect(result.current.state).toEqual({ kind: 'evmLogin', fault });
-  });
+  it.each(['taken', 'failed', 'refused'] as const)(
+    'says when the EVM address could not be used (%s)',
+    async (fault) => {
+      receiveSell.mockRejectedValue(new EvmLoginError(fault));
+      const { result } = show();
+      act(() => result.current.setAsset('Ethereum/USDC'));
+      await settle();
+      expect(result.current.state).toEqual({ kind: 'evmLogin', fault });
+    },
+  );
 
   it('knows the network fee of an EVM sale only once the wallet answered, and asks it again', async () => {
     const answered = deferred<{ amount: string; feeCoinMissing: boolean } | undefined>();

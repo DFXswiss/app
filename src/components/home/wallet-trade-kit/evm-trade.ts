@@ -95,8 +95,9 @@ export function checkEvmSale({
   }
 
   const value = new BigNumber(order.amount);
-  const decimals = asset.decimals ?? value.decimalPlaces() ?? 0;
-  if (!value.isFinite() || !value.gt(0) || !value.eq(amount) || (value.decimalPlaces() ?? 0) > decimals) {
+  // None for NaN and Infinity, which are refused before it counts.
+  const places = value.decimalPlaces() as number;
+  if (!value.isFinite() || !value.gt(0) || !value.eq(amount) || places > (asset.decimals ?? places)) {
     return { fault: 'amount' };
   }
 

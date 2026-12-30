@@ -227,10 +227,11 @@ describe('the EVM address in the DFX account of the wallet', () => {
       mockToken = OTHER;
       return { accessToken: EVM_TOKEN };
     };
-    const { result, rerender } = renderHook(({ side }) => useEvmTrade(side), { initialProps: { side: evm() } });
-    await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ fault: 'failed' });
+    const { result: other } = renderHook(() => useEvmTrade(evm()));
+    await expect(other.current.receiveBuy({} as never)).rejects.toMatchObject({ fault: 'failed' });
 
     mockToken = SESSION;
+    const { result, rerender } = renderHook(({ side }) => useEvmTrade(side), { initialProps: { side: evm() } });
     answers.auth = () => {
       rerender({ side: evm({ address: DEPOSIT }) });
       return { accessToken: EVM_TOKEN };
@@ -256,6 +257,36 @@ describe('the EVM address in the DFX account of the wallet', () => {
     answers.auth = refuse(0);
     const { result } = renderHook(() => useEvmTrade(evm()));
     await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ statusCode: 0 });
+    // A fault without a status is no refusal of the address either.
+    answers.auth = () => {
+      throw new TypeError('Failed to fetch');
+    };
+    await expect(result.current.receiveBuy({} as never)).rejects.toThrow('Failed to fetch');
+  });
+
+  it('keeps the newer sign-in when an older one fails, or when two orders meet the same refusal', async () => {
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    // The sign-in of an earlier session ends in a failure after the one of the session since then began.
+    let fail: () => void = () => undefined;
+    answers.user = () => new Promise((_resolve, reject) => (fail = () => reject(new Error('late'))));
+    const early = result.current.receiveBuy({} as never).catch((error: Error) => error.message);
+    await new Promise((resolve) => setTimeout(resolve));
+    mockToken = jwt({ account: 7, address: 'bc1qlogin', exp: EXP, iat: 2 });
+    answers.user = () => ({ accountId: 7 });
+    await result.current.receiveBuy({} as never);
+    fail();
+    await expect(early).resolves.toBe('late');
+    await result.current.receiveBuy({} as never);
+    expect(calls('auth')).toHaveLength(1);
+
+    answers['buy/paymentInfos'] = jest
+      .fn()
+      .mockImplementationOnce(refuse(401))
+      .mockImplementationOnce(refuse(401))
+      .mockReturnValue({ id: 4 });
+    const both = [result.current.receiveBuy({} as never), result.current.receiveBuy({} as never)];
+    await expect(Promise.all(both)).resolves.toEqual([{ id: 4 }, { id: 4 }]);
+    expect(calls('auth')).toHaveLength(2);
   });
 
   it('asks for a new token once when the one it holds is refused, and signs in anew for another session', async () => {
