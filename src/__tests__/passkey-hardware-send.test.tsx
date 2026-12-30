@@ -87,6 +87,7 @@ const props = {
   accountDevice: jest.fn(),
   loadWallet: jest.fn(),
   onEnded: jest.fn(),
+  onHeld: jest.fn(),
   onSubmitted: jest.fn(),
   onDone: jest.fn(),
 };
@@ -306,6 +307,37 @@ describe('the send of a device account', () => {
       expect(close).not.toHaveBeenCalled();
     },
   );
+
+  // From the confirmed review the page keeps this view, until it is certain that there is no outcome to show.
+  it.each([
+    ['sent', () => Promise.resolve(SENT), [false, true]],
+    ['submit-unknown', () => Promise.reject(coded('submit-unknown')), [false, true]],
+    ['submit-refused', () => Promise.reject(coded('submit-refused')), [false, true]],
+    ['sign-check-refused', () => Promise.reject(coded('sign-check-refused')), [false, true, false]],
+  ])('has the page keep the view of a confirmed payment that ends with %s', async (_name, answer, held) => {
+    mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
+      await confirm(REVIEW);
+      return answer();
+    });
+    show();
+    await pay();
+    expect(props.onHeld.mock.calls).toEqual(held.map((value) => [value]));
+  });
+
+  it('holds no page for a payment that is confirmed as its view is left', async () => {
+    let accept!: (yes: boolean) => void;
+    mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
+      await confirm(REVIEW);
+      throw coded('sign-check-refused');
+    });
+    const { unmount } = show();
+    const outcome = pay(() => new Promise((resolve) => (accept = resolve)));
+    await waitFor(() => expect(accept).toBeDefined());
+    unmount();
+    accept(true);
+    await outcome;
+    expect(props.onHeld.mock.calls).toEqual([[false]]);
+  });
 
   it.each<[string, () => unknown, () => void]>([
     ['its device', () => device, () => expect(props.loadWallet).toHaveBeenCalledTimes(1)],

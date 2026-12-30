@@ -499,7 +499,9 @@ the offline view of the desk takes the place of `/wallet/ultra` as of every page
 in that sum and those rows only. A send that runs when the browser goes offline ends as at a lock (PKG-8 for A, MS-18
 for B and C): no further key signs, whatever a device answers later is dropped, and the signatures of the tab are gone.
 A release that cannot reach wallet-api is left to the lifetime of the prepared payment; back online, the next prepare of
-a device account releases it (API-6), and a multisig payment is offered with "Discard" (MS-16).
+a device account releases it (API-6), and a multisig payment is offered with "Discard" (MS-16). A payment of a device
+account whose submit has started when the browser goes offline keeps its view until its outcome was seen, as a payment of
+the desk does (HW-4 of `docs/hardware-wallets.md`).
 
 ## 5. What each part provides
 

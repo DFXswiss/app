@@ -1,0 +1,367 @@
+// What `/wallet/hardware` says of a payment that was being submitted when the internet was lost, with the page, its send
+// view, the send panel and the send of the wallet client as they are. Only the package's BitcoinSend is replaced, by one
+// that ends as the package does: before the submit at once, after its start with the submit's answer. A payment that may
+// have been sent must be named before a second one can be entered.
+const mockSubmit = jest.fn();
+const mockConfirmAndSubmit = jest.fn();
+const mockPrepared = {
+  prepare: { prepareId: 'prep-1' },
+  summary: {
+    inputs: [{ amount: BigInt(100_000) }],
+    outputs: [
+      { address: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu', amount: BigInt(15_000) },
+      { address: 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g', amount: BigInt(84_859), change: true },
+    ],
+    fee: BigInt(141),
+  },
+};
+let mockDeviceWaits = false;
+let mockOffered = 'on';
+let mockWalletApi: Record<string, unknown> = {};
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({ locale: 'en', translate: (_namespace: string, text: string) => text }),
+}));
+jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => undefined }));
+jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
+jest.mock('@dfx.swiss/react', () => ({ useWalletApi: () => mockWalletApi }));
+jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-wallet-features'),
+  useWalletFeature: (name: string) => name === 'hardwareWallets',
+  useWalletFeatureState: () => mockOffered,
+}));
+jest.mock('../components/home/wallet/passkey-live', () => ({
+  useLiveVersion: () => 0,
+  usePasskeyLiveUpdates: () => undefined,
+}));
+jest.mock('@dfx.swiss/wallet', () => ({
+  ...jest.requireActual('@dfx.swiss/wallet'),
+  BitcoinSend: function BitcoinSend() {
+    let refuse!: (error: unknown) => void;
+    const ended = new Promise((_, reject) => (refuse = reject));
+    ended.catch(() => undefined);
+    return {
+      end: () => refuse(Object.assign(new Error('ended'), { code: 'sign-check-refused' })),
+      cancel: async () => undefined,
+      submit: (...args: unknown[]) => mockSubmit(...args),
+      confirmAndSubmit: (...args: unknown[]) => mockConfirmAndSubmit(...args),
+      send: async (_params: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
+        if (!(await confirm(mockPrepared))) throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
+        if (mockDeviceWaits) await ended;
+        return mockSubmit();
+      },
+    };
+  },
+}));
+jest.mock('../hardware/device-transport', () => ({
+  ...jest.requireActual('../hardware/device-transport'),
+  openDeviceTransport: async () => ({
+    account: () => ({
+      originKey: () =>
+        "[f23a9c01/84'/0'/0']xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V",
+    }),
+  }),
+  closeDeviceTransport: async () => undefined,
+}));
+
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { PASSKEY_ERROR_EXPIRED } from '../components/home/wallet/passkey-error-text';
+import { HARDWARE_OFFLINE } from '../components/home/wallet/passkey-hardware-api';
+import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
+import { CONFIRM_AGAIN } from '../components/home/wallet/passkey-hardware-send';
+import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { PAYMENT_MAY_HAVE_BEEN_SENT } from '../components/home/wallet/passkey-submit';
+import { FeatureFlags } from '../config/feature-flags';
+
+const TO = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+const TXID = 'a'.repeat(64);
+const REFUSED = 'wallet-api says why it refused the payment.';
+const NOT_SIGNED = 'This payment can no longer be signed. Nothing was sent. Please start it again.';
+const XPUB =
+  'xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V';
+const WALLET = {
+  id: 'w1',
+  kind: 'xpub',
+  blockchains: ['Bitcoin'],
+  watchOnly: true,
+  spendableScriptTypes: [],
+  syncState: 'synced',
+  device: { bound: true },
+  descriptor: `wpkh([f23a9c01/84h/0h/0h]${XPUB}/<0;1>/*)`,
+  addresses: [{ blockchain: 'Bitcoin', address: TO, chain: 0, index: 0, syncing: false }],
+};
+const CHROME = {
+  userAgent:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  hid: {},
+  usb: {},
+};
+const open = (token = 'token'): OpenPasskey => ({ token, credentialId: 'AQID', bitcoinNetwork: 'mainnet' });
+const failed = (code: string, extra: object = {}) =>
+  Object.assign(new Error(code), { code, prepared: mockPrepared, signed: { hex: '00', txid: TXID }, ...extra });
+
+type Submit = { sent: () => void; fails: (error: unknown) => void };
+
+// The next submit answers when the case says so.
+function submitWaits(): Submit {
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: unknown) => void;
+  mockSubmit.mockReturnValueOnce(
+    new Promise((done, fail) => {
+      resolve = done;
+      reject = fail;
+    }),
+  );
+  return { sent: () => resolve({ txid: TXID }), fails: (error) => reject(error) };
+}
+
+const flags = {
+  data: FeatureFlags.walletDataCentral,
+  fiat: FeatureFlags.walletFiatValues,
+  btc: FeatureFlags.walletBtcAmount,
+};
+
+async function connection(online: boolean): Promise<void> {
+  await act(async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: online });
+    window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+  });
+}
+
+const press = (name: string | RegExp) =>
+  act(async () => fireEvent.click(screen.getAllByRole('button', { name }).at(-1) as HTMLElement));
+const page = () => render(<PasskeyHardwarePage platform={CHROME} />);
+
+async function openAccount(): Promise<void> {
+  const account = await screen.findByRole('button', { name: /Bitcoin account/ });
+  await act(async () => fireEvent.click(account));
+}
+
+const form = () => screen.queryByRole('button', { name: 'Enter' }) ?? screen.queryByLabelText('Amount (sats)');
+
+// From the empty form to the confirmed payment.
+async function pay(): Promise<void> {
+  await press('Enter');
+  const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+  fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: TO } });
+  await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
+  await confirmAmount();
+}
+
+async function confirmAmount(): Promise<void> {
+  fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
+  await press('Continue');
+  await screen.findByRole('button', { name: 'Confirm and send' });
+  await press('Confirm and send');
+}
+
+beforeEach(async () => {
+  jest.resetAllMocks();
+  mockDeviceWaits = false;
+  mockOffered = 'on';
+  FeatureFlags.walletDataCentral = false;
+  FeatureFlags.walletFiatValues = false;
+  FeatureFlags.walletBtcAmount = false;
+  mockWalletApi = {
+    getWallets: async () => ({ items: [WALLET] }),
+    getBitcoinAccount: async () => ({
+      balance: { confirmed: 200_000, unconfirmed: 0, total: 200_000 },
+      history: [],
+      historyComplete: true,
+    }),
+    getBitcoinFees: async () => ({ rates: { fast: 9, normal: 4, slow: 1 } }),
+  };
+  setOpenPasskey(open());
+});
+
+afterEach(async () => {
+  await connection(true);
+  await act(async () => setOpenPasskey(undefined));
+});
+
+afterAll(() => {
+  FeatureFlags.walletDataCentral = flags.data;
+  FeatureFlags.walletFiatValues = flags.fiat;
+  FeatureFlags.walletBtcAmount = flags.btc;
+});
+
+// wallet-api's account view once it holds the payment.
+function listed(): void {
+  mockWalletApi.getBitcoinAccount = async () => ({
+    balance: { confirmed: 0, unconfirmed: 184_859, total: 184_859 },
+    history: [],
+    historyComplete: true,
+    outgoing: [{ txid: TXID, status: 'queued', amount: 15_000, fee: 141 }],
+  });
+}
+
+describe('a payment whose submit runs when the internet is lost', () => {
+  const outcomes: [string, (submit: Submit) => void, string][] = [
+    ['was sent', (submit) => submit.sent(), 'Payment sent'],
+    ['may have been sent', (submit) => submit.fails(failed('submit-unknown')), PAYMENT_MAY_HAVE_BEEN_SENT],
+    [
+      'was refused',
+      (submit) => submit.fails(failed('submit-refused', { refusal: { userMessage: REFUSED, retryable: false } })),
+      REFUSED,
+    ],
+  ];
+
+  beforeEach(async () => {
+    page();
+    await openAccount();
+    await press('Send');
+  });
+
+  it.each(outcomes)('is shown without internet and after it, when it %s', async (_name, answer, text) => {
+    const submit = submitWaits();
+    await pay();
+    await connection(false);
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument();
+    expect(screen.queryByText(HARDWARE_OFFLINE)).not.toBeInTheDocument();
+    await act(async () => answer(submit));
+    expect(screen.getByText(text)).toBeInTheDocument();
+    await connection(true);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(NOT_SIGNED)).not.toBeInTheDocument();
+    expect(form()).toBeNull();
+  });
+
+  it.each(outcomes)('is shown when the answer comes only after the internet is back: %s', async (_n, answer, text) => {
+    const submit = submitWaits();
+    await pay();
+    await connection(false);
+    await connection(true);
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeInTheDocument();
+    await act(async () => answer(submit));
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(form()).toBeNull();
+  });
+
+  it('is submitted again with Try again, never prepared again', async () => {
+    const submit = submitWaits();
+    await pay();
+    await connection(false);
+    await act(async () => submit.fails(failed('submit-unknown')));
+    await connection(true);
+    mockSubmit.mockResolvedValueOnce({ txid: TXID });
+    await press('Try again');
+    expect(mockSubmit).toHaveBeenLastCalledWith(
+      mockPrepared,
+      { hex: '00', txid: TXID },
+      expect.objectContaining({ outcomeUnknown: true }),
+    );
+    expect(await screen.findByText('Payment sent')).toBeInTheDocument();
+  });
+
+  it('is named before a second one can be entered, and only Back leads from it to the form', async () => {
+    const submit = submitWaits();
+    await pay();
+    await connection(false);
+    await act(async () => submit.fails(failed('submit-unknown')));
+    await connection(true);
+    expect(form()).toBeNull();
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+    await press('Back');
+    const second = submitWaits();
+    await confirmAmount();
+    await act(async () => second.sent());
+    expect(screen.getByText('Payment sent')).toBeInTheDocument();
+    expect(screen.queryByText(PAYMENT_MAY_HAVE_BEEN_SENT)).not.toBeInTheDocument();
+  });
+
+  it('leads with Done to the account that lists it, and holds the page no longer', async () => {
+    const submit = submitWaits();
+    await pay();
+    await connection(false);
+    await act(async () => submit.sent());
+    listed();
+    await connection(true);
+    await press('Done');
+    expect(await screen.findByText('Sent Bitcoin')).toBeInTheDocument();
+    await connection(false);
+    expect(screen.getByText(HARDWARE_OFFLINE)).toBeInTheDocument();
+  });
+
+  it.each(['loading', 'off'])('is shown as well when the page is %s at wallet-api meanwhile', async (offered) => {
+    const submit = submitWaits();
+    await pay();
+    mockOffered = offered;
+    await connection(false);
+    await connection(true);
+    await act(async () => submit.fails(failed('submit-unknown')));
+    expect(screen.getByText(PAYMENT_MAY_HAVE_BEEN_SENT)).toBeInTheDocument();
+  });
+
+  it('gives the page up when it had not started: the offline view says that nothing was sent', async () => {
+    mockDeviceWaits = true;
+    await pay();
+    await connection(false);
+    expect(screen.getByText(NOT_SIGNED)).toBeInTheDocument();
+    expect(screen.getByText(HARDWARE_OFFLINE)).toBeInTheDocument();
+    expect(mockSubmit).not.toHaveBeenCalled();
+    await connection(true);
+    expect(screen.queryByText(NOT_SIGNED)).not.toBeInTheDocument();
+    expect(form()).not.toBeNull();
+  });
+});
+
+// The view goes with its session and with the tab, and nothing of the payment is kept on the device. The way to Send
+// leads through the account, and wallet-api lists there what it holds.
+describe('a payment whose submit runs when its view is lost', () => {
+  it.each<[string, (view: ReturnType<typeof page>) => Promise<void>]>([
+    [
+      'another session takes over',
+      async () => {
+        await act(async () => setOpenPasskey(open('other')));
+      },
+    ],
+    [
+      'the wallet is locked and opened again',
+      async () => {
+        await act(async () => setOpenPasskey(undefined));
+        await act(async () => setOpenPasskey(open('again')));
+      },
+    ],
+    [
+      'the page is loaded again',
+      async (view) => {
+        view.unmount();
+        page();
+      },
+    ],
+  ])('is listed by the account, the only way to Send, when %s', async (_name, lose) => {
+    const view = page();
+    await openAccount();
+    await press('Send');
+    const submit = submitWaits();
+    await pay();
+    listed();
+    await lose(view);
+    await act(async () => submit.sent());
+    expect(screen.getByRole('heading', { name: 'Choose your hardware wallet' })).toBeInTheDocument();
+    expect(screen.queryByText('Payment sent')).not.toBeInTheDocument();
+    expect(form()).toBeNull();
+    await openAccount();
+    expect(await screen.findByText('Sent Bitcoin')).toBeInTheDocument();
+  });
+});
+
+describe('a signed payment that expires before it is confirmed again', () => {
+  it('shows that it has expired and does not ask for another confirmation', async () => {
+    page();
+    await openAccount();
+    await press('Send');
+    mockSubmit.mockRejectedValueOnce(failed('confirmation-failed', { cause: new Error('declined') }));
+    await pay();
+    mockConfirmAndSubmit.mockRejectedValueOnce(
+      failed('confirmation-failed', {
+        cause: Object.assign(new Error(PASSKEY_ERROR_EXPIRED), { code: 'PrepareExpired' }),
+      }),
+    );
+    await press(CONFIRM_AGAIN);
+    expect(screen.getByText(PASSKEY_ERROR_EXPIRED)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CONFIRM_AGAIN })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(mockConfirmAndSubmit).toHaveBeenCalledTimes(1);
+  });
+});

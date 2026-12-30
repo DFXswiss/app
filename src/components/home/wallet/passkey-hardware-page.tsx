@@ -163,7 +163,6 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     return HARDWARE_DEVICES.map((device) => deviceSupport(device, browser));
   }, [platform, policy]);
   const bitbox = support.find((entry) => entry.device === 'bitbox02') as DeviceSupport;
-  const devices = useHardwareDevices(online ? sessionKey : undefined);
   const [list, setList] = useState<{ items?: HardwareWalletEntry[]; failed: boolean }>({ failed: false });
   const [account, setAccount] = useState<{ id: string } & AccountView>();
   // "Reload data", and every change this page made at wallet-api.
@@ -178,6 +177,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const [alert, setAlert] = useState<string>();
   // Why the last payment ended with the session or the internet. It stays while one of them is gone, as the send view is.
   const [ended, setEnded] = useState<string>();
+  // The send view holds a payment that is being sent, or shows its outcome.
+  const [held, setHeld] = useState(false);
   const newestList = useNewest();
   const newestAccount = useNewest();
   const stepHeading = useRef<HTMLHeadingElement>(null);
@@ -190,6 +191,12 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const loads = open !== undefined && online && offered === 'on';
   const wallet = opened && list.items?.find((item) => item.id === opened.id);
   const openedId = wallet?.id;
+  // Such a payment keeps its view without internet and while wallet-api offers the page no more, as on the desk
+  // (sendOutcomeShown in passkey-desk.tsx): after a submit without an answer it is the only place that says the payment
+  // may have been sent, and a blank form in its stead would invite a second one. A payment the lost internet ended before
+  // its submit gives the view up itself, after it closed the device that still showed it.
+  const paying = held && open !== undefined && wallet !== undefined;
+  const devices = useHardwareDevices(online || paying ? sessionKey : undefined);
   const blockchain = open && bitcoinBlockchain(open.bitcoinNetwork);
   const receive = open && wallet && hardwareReceive(wallet, open.bitcoinNetwork);
   const scanning = opened?.view === 'receive' && receive !== undefined && 'line' in receive && receive.scanning;
@@ -205,6 +212,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     setBusy(false);
     setAsked(undefined);
     setAlert(undefined);
+    setHeld(false);
   }, [sessionKey]);
 
   useEffect(() => {
@@ -269,6 +277,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
 
   function show(id: string, view: View): void {
     setAlert(undefined);
+    setHeld(false);
     setOpened({ id, view });
   }
 
@@ -464,7 +473,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     return fingerprint ? t('Bitcoin account {{fingerprint}}', { fingerprint }) : t('Bitcoin account');
   };
 
-  if (!online || offered !== 'on') {
+  if ((!online || offered !== 'on') && !paying) {
     return (
       <main className={COLUMN}>
         <PasskeyWalletPage title={t('Hardware wallets')} onBack={() => navigate('/wallet')}>
@@ -512,6 +521,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                 return fresh;
               }}
               onEnded={setEnded}
+              onHeld={setHeld}
               onSubmitted={reload}
               onDone={overview}
             />

@@ -1158,7 +1158,10 @@ cover API data with and without the feature.
     confirmation is open the signed payment is dropped. The page then shows the sentence of `sign-check-refused` or the
     offline sentence, and nothing was sent. It keeps that sentence only for the payment the lock or the lost internet
     ended (`closed` of `deviceSend`), and only until a wallet is open and online again or the next payment starts. A
-    payment given up with Back, and one whose submit had started, leave no such sentence.
+    payment given up with Back, and one whose submit had started, leave no such sentence. From the start of its submit
+    until its outcome was seen, a payment keeps its view, also without internet, as the desk keeps its send page; a
+    second one cannot be entered before. A signed payment that wallet-api calls expired (`PrepareExpired`) when it is
+    confirmed again is over: the page says so and offers no "Confirm again".
   - wallet-api's `PrepareExpired` at the begin of a confirmation is no failed ceremony: the passkey was not asked. The
     gate keeps the code on its error. A payment shows the sentence of an expired payment; Cancel payment, the
     cancellation of a sale and the speed-up show their own sentence, because the payment they replace is sent and waits.

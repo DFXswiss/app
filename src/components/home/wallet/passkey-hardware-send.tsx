@@ -10,6 +10,7 @@ import { resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
 import { HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
+import { submitFailureCode } from './passkey-submit';
 import {
   DangerNotice,
   PasskeySendPanel,
@@ -35,6 +36,9 @@ interface PasskeyHardwareSendProps {
   // The payment ended because the wallet was locked or the internet is gone, before anything was submitted: the page keeps
   // the sentence, as this view goes. undefined when a payment starts: a sentence of an earlier one does not speak of it.
   onEnded: (sentence: string | undefined) => void;
+  // Whether this view holds a payment that is being sent, or whose outcome it shows: only this view says how that payment
+  // ended and submits it again (Try again), so the page keeps it on the screen, as the desk keeps its send page.
+  onHeld: (held: boolean) => void;
   // A payment was handed to wallet-api, or may have been.
   onSubmitted: () => void;
   onDone: () => void;
@@ -50,6 +54,7 @@ export default function PasskeyHardwareSend({
   accountDevice,
   loadWallet,
   onEnded,
+  onHeld,
   onSubmitted,
   onDone,
 }: PasskeyHardwareSendProps): JSX.Element {
@@ -98,6 +103,7 @@ export default function PasskeyHardwareSend({
   const payment: SendPayment = async (input, confirm) => {
     const current = takeTurn();
     onEnded(undefined);
+    onHeld(false);
     const left = () => Object.assign(new Error('left'), { code: 'sign-check-refused' });
     const device = await accountDevice();
     const account = device?.signer.account();
@@ -127,7 +133,11 @@ export default function PasskeyHardwareSend({
         send,
         wallet,
         input,
-        async (review) => (confirmed = await confirm(review)),
+        async (review) => {
+          confirmed = await confirm(review);
+          if (confirmed && current()) onHeld(true);
+          return confirmed;
+        },
         (cause) =>
           new Promise<boolean>((resolve) => {
             setAgain({ reason: paymentErrorText(cause), answer: resolve });
@@ -137,6 +147,8 @@ export default function PasskeyHardwareSend({
     } catch (error) {
       // Only this code says that nothing was sent; a payment whose submit had started keeps the answer of the submit.
       if (send.closed && errorCode(error) === 'sign-check-refused') onEnded(paymentErrorText(error));
+      // Without a submit there is no outcome to keep.
+      if (submitFailureCode(error) === undefined && current()) onHeld(false);
       // What the device still shows is dropped with its connection, and the account counts as not connected.
       if (send.ended.aborted && asking) await devices.close(device);
       throw error;

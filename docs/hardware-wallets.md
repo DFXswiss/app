@@ -21,7 +21,7 @@ wallet-api call is loaded. While it is on, wallet-api decides the rest:
 
 A missing field is no error, and the page sends no request to a route of the function it belongs to. The page follows the
 live updates of the open session and has the control "Reload data". Without internet it shows "Your own-key wallets are
-not available offline." and no balance, history or address.
+not available offline." and no balance, history or address; only a payment whose submit has started keeps its view (HW-4).
 
 ## A BitBox02 as a device account
 
@@ -48,14 +48,20 @@ The IDs are those `docs/own-key-wallets.md` refers to.
   - A lock, a sign-out or a lost connection ends the send at once, also while the BitBox02 holds the request; what the
     device answers later is dropped. The payment is released, or left to the next prepare of the account where wallet-api
     cannot be reached. The page then says that nothing was sent, until a wallet is open and online again. A payment whose
-    submit had started keeps wallet-api's answer, and the page does not say that. Back while the BitBox02 signs ends the
-    send as well and disconnects the device. The next payment, or leaving the view, also ends one that still waits for
-    its device.
+    submit had started keeps wallet-api's answer, and the page does not say that.
+  - From the start of its submit until its outcome was seen, a payment keeps the send view, also without internet and
+    while wallet-api offers the page no more, as the wallet's own Send keeps its page: the view then shows that the
+    payment was sent, that it was refused, or "The payment may have been sent." with "Try again", which submits the same
+    signed payment. The empty form comes only after that. A lock, another session and a reload lose the view; the way to
+    Send then leads through the overview, which lists the payment as soon as wallet-api holds it.
+  - Back while the BitBox02 signs ends the send as well and disconnects the device. The next payment, or leaving the
+    view, also ends one that still waits for its device.
   - When the confirmation has expired before the submit, or wallet-api refuses it, the send asks for it once more. A
     second confirmation that is declined or fails releases nothing: the page shows its sentence with "Confirm again" and
-    "Cancel", and Cancel releases the payment. A lock or a lost connection in that state drops the signed payment and
+    "Cancel", and Cancel releases the payment. A payment that has expired by then ends with the sentence for that,
+    because no confirmation can send it any more. A lock or a lost connection in that state drops the signed payment and
     leaves the prepared one to the next prepare of the account.
-  - A reload loses the send; the next prepare of the account releases the earlier payment.
+  - A reload loses the send; the next prepare of the account releases an earlier payment that was not submitted.
 - **HW-5 The device of the account.** A connected BitBox02 whose account key is not the account's reads "This BitBox02
   does not belong to this account."; it signs nothing and shows no address. Checking an address, or sending, without a
   connected BitBox02 connects it by that click.
