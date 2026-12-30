@@ -52,8 +52,8 @@ async function openGlassReceive(page: Page, desk: NewWalletDesk): Promise<Locato
 /**
  * The glass design: the page of Send opens with the desk's actions, or, where the welcome view stands in their place, by
  * its address inside the running app (a page load would open the wallet anew); Enter address opens the form. The form
- * recognises the address; whatever the amount, it says that there is no balance, or beside a Spark wallet that it is not
- * enough, and leads on nowhere. Back leads over the camera to the desk; nothing was prepared.
+ * recognises the address; whatever the amount, it says that there is no balance, or, beside a Spark wallet or without a
+ * synced chain, that it is not enough, and leads on nowhere. Back leads over the camera to the desk; nothing was prepared.
  */
 async function expectNothingToSend(page: Page, desk: NewWalletDesk, destination: string): Promise<void> {
   if (desk === 'actions') await openFromActions(page, 'Send');
@@ -79,12 +79,14 @@ async function expectNothingToSend(page: Page, desk: NewWalletDesk, destination:
   await expect(proceed).toBeDisabled();
   // Whatever unit it starts in (BTC, sats or the display currency), 1000 is more than nothing.
   await form.getByRole('textbox', { name: /^Amount \(/ }).fill('1000');
-  // The empty Bitcoin account says nothing of the Spark wallet beside it.
+  // "No balance yet" only where the whole wallet is known to be empty: the empty Bitcoin account says nothing of a Spark
+  // wallet beside it, and without a synced chain it is not known to be empty itself.
+  const knownEmpty = desk === 'welcome' && !lightning;
   await expect(form.getByTestId('passkey-send-amount-note')).toHaveText(
-    lightning ? "You don't have that much available" : 'You have no balance yet',
+    knownEmpty ? 'You have no balance yet' : "You don't have that much available",
   );
-  await expect(form.getByRole('button', { name: 'Receive or buy', exact: true })).toHaveCount(lightning ? 0 : 1);
-  await expect(form.getByRole('button', { name: 'Send everything', exact: true })).toHaveCount(lightning ? 1 : 0);
+  await expect(form.getByRole('button', { name: 'Receive or buy', exact: true })).toHaveCount(knownEmpty ? 1 : 0);
+  await expect(form.getByRole('button', { name: 'Send everything', exact: true })).toHaveCount(knownEmpty ? 0 : 1);
   await expect(proceed).toBeDisabled();
 
   await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Back' }).first().click();

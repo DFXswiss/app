@@ -77,11 +77,12 @@ async function expectWelcome(page: Page): Promise<void> {
   page.on('response', onResponse);
   try {
     await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: DESK_MS });
-  } catch {
+  } catch (error) {
+    const none = 'none during the wait';
     throw new Error(
       `The new wallet was not greeted within ${DESK_MS} ms, although wallet-api syncs its Bitcoin chain. ` +
-        `wallet-api's last answers in that time: Bitcoin account ${last.account ?? 'not asked'}; ` +
-        `portfolio ${last.portfolio ?? 'not asked'}.`,
+        `wallet-api's last answers during the wait: Bitcoin account ${last.account ?? none}; ` +
+        `portfolio ${last.portfolio ?? none}. ${error instanceof Error ? error.message : String(error)}`,
     );
   } finally {
     page.off('response', onResponse);
@@ -125,12 +126,15 @@ export async function openSelection(page: Page, action: 'Receive' | 'Send'): Pro
 
 /**
  * Opens Receive, or the camera of Send, from the Actions as a customer does: directly, or through the row of the
- * selection where the action also buys or sells.
+ * selection where the action also buys or sells. Only the glass design has such an action, named "Receive or buy" or
+ * "Send or sell" by its aria-label; the buttons of the other design have none.
  */
 export async function openFromActions(page: Page, action: 'Receive' | 'Send'): Promise<void> {
   const button = deskAction(page, action);
   await expect(button).toBeEnabled({ timeout: DESK_MS });
-  if ((await button.getAttribute('aria-label')) === action) return button.click();
+  if (!/ or (buy|sell)$/.test((await button.getAttribute('aria-label')) ?? '')) {
+    return button.click({ timeout: DESK_MS });
+  }
   const selection = await openSelection(page, action);
   await selection.getByRole('button', { name: action === 'Receive' ? /^Receive / : /^Scan QR code / }).click();
 }
