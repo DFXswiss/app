@@ -1150,6 +1150,7 @@ export default function PasskeyTxDetail({
           row={shown.row}
           status={shown.status}
           waiting={shown.waiting}
+          over={shown.over}
           network={network}
           locale={locale}
           t={t}
@@ -1288,6 +1289,7 @@ function TxFacts({
   row,
   status,
   waiting,
+  over,
   network,
   locale,
   t,
@@ -1307,6 +1309,8 @@ function TxFacts({
   // The status line and whether the entry waits for a block, from entryStatus (null: txStatus of the row).
   status: string | null;
   waiting: boolean;
+  // The entry changes no more: a refused payment comes into no block, so nothing says «Not yet in a block».
+  over: boolean;
   network: Parameters<typeof bitcoinLabel>[0];
   locale: string;
   t: Translate;
@@ -1365,7 +1369,7 @@ function TxFacts({
   if (typeof confirmations === 'number') facts.push({ label: t('Confirmations'), value: String(confirmations) });
   if (typeof row.height === 'number') {
     facts.push({ label: t('Block height'), value: glass ? row.height.toLocaleString(locale) : String(row.height) });
-  } else if (glass && waiting) facts.push({ label: t('Block height'), value: t('Not yet in a block') });
+  } else if (glass && waiting && !over) facts.push({ label: t('Block height'), value: t('Not yet in a block') });
 
   if (glass) {
     const rows = (shown: Fact[]) =>

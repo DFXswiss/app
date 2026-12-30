@@ -540,6 +540,16 @@ describe('PasskeyTxDetail', () => {
       await renderGlass('q1');
       expect(screen.getByRole('heading', { level: 1 })).not.toHaveTextContent('Sent Bitcoin');
       expect(screen.queryByTestId('passkey-tx-unconfirmed')).not.toBeInTheDocument();
+      expect(fact('Block height')).toHaveTextContent('Not yet in a block');
+    });
+
+    it.each(['rejected', 'failed'] as const)('names no block a %s payment waits for', async (state) => {
+      mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [payment('r1', state)] }));
+      open();
+      await renderGlass('r1');
+      expect(fact('Status')).toBeInTheDocument();
+      expect(screen.queryByText('Block height')).not.toBeInTheDocument();
+      expect(screen.queryByText('Not yet in a block')).not.toBeInTheDocument();
     });
 
     it('says of an incoming payment in no block that nothing has to be done', async () => {
