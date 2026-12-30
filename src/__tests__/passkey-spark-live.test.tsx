@@ -172,6 +172,8 @@ describe('linkSparkSession', () => {
     const expired = { outcome: 'expired', receive };
     const followReceive = jest.fn().mockResolvedValueOnce({ outcome: 'stopped', receive }).mockResolvedValue(expired);
     const end = linked({ followReceive }).session.followReceive('i1');
+    // The first read ends before the clock moves: only then does the wait begin.
+    await flush();
     await advance(120_000);
     expect(followReceive).toHaveBeenCalledTimes(1);
     await advance(1_000);
@@ -183,6 +185,7 @@ describe('linkSparkSession', () => {
     const followReceive = jest.fn().mockResolvedValue(open);
     const link = linked({ followReceive }, () => false);
     const end = link.session.followReceive('i1', { stopped: () => stopped });
+    await flush();
     await advance(SPARK_FALLBACK_RECEIVE_MS);
     expect(followReceive).toHaveBeenCalledTimes(2);
     stopped = true;
@@ -195,6 +198,7 @@ describe('linkSparkSession', () => {
     const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     const followReceive = jest.fn().mockResolvedValue(open);
     const end = linked({ followReceive }, () => false).session.followReceive('i1');
+    await flush();
     await advance(SPARK_FALLBACK_RECEIVE_MS);
     expect(followReceive).toHaveBeenCalledTimes(1);
     visibility.mockRestore();
@@ -299,6 +303,9 @@ describe('useSparkLive', () => {
     await report(view);
     expect(view.result.current.incoming).toEqual({ count: 2, amountSats: 800 });
     const { incoming } = view.result.current;
+    // A read under way changes nothing yet.
+    await report(view, true, { loading: true });
+    expect(view.result.current.incoming).toBe(incoming);
     act(event);
     await report(view);
     expect(view.result.current.incoming).toBe(incoming);
@@ -348,6 +355,23 @@ describe('useSparkLive', () => {
     expect(refresh).toHaveBeenCalledTimes(5);
   });
 
+  it('follows an invoice by the events while the stream is open, and by the clock once it is down', async () => {
+    const receive = { id: 'i1', invoiceExpiresAt: null };
+    const followReceive = jest.fn().mockResolvedValue({ outcome: 'stopped', receive });
+    session = { state, followReceive } as unknown as SparkWalletSession;
+    show(true);
+    void link?.session.followReceive('i1');
+    await act(flush);
+    await advance(10 * SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    // The end of the stream itself is a reason to read, then the clock takes over.
+    act(() => setStream(false));
+    await act(flush);
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(3);
+  });
+
   it('starts the comparison with the running session, shows it and ends it with the state', async () => {
     request.mockResolvedValue({ refresh: RUNNING, joined: false });
     const view = show(true);
@@ -394,7 +418,10 @@ describe('useSparkLive', () => {
 
     const view = show(true);
     await act(flush);
-    const asked = view.result.current.compare?.();
+    let asked: Promise<unknown> | undefined;
+    act(() => {
+      asked = view.result.current.compare?.();
+    });
     view.rerender({ offered: true, session: undefined });
     await expect(asked).resolves.toEqual({ kind: 'none' });
     expect(view.result.current).toEqual({ comparing: false });
