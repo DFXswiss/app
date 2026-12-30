@@ -174,11 +174,14 @@ async function openHome(
     held = {},
     account,
     answer = 'done',
+    merged,
   }: {
     features?: Record<string, boolean>;
     held?: Partial<Held>;
     account?: DeskAccountOptions;
     answer?: Comparison['answer'];
+    // The entries of wallet-api's merged history; absent, it is off and the Lightning payments are a list of their own.
+    merged?: object[];
   } = {},
 ): Promise<Comparison> {
   await installWalletApi(page, { balanceSats: 21000, incoming: null, payments: [], refresh: null, ...held });
@@ -218,6 +221,12 @@ async function openHome(
     };
     return fulfillJson(route, { refresh: comparison.last, joined: false }, 202);
   });
+  if (merged) {
+    await page.route(
+      (url) => url.pathname.endsWith('/v1/wallet/history'),
+      (route) => fulfillJson(route, { entries: merged, nextCursor: null }),
+    );
+  }
   await registerThroughGuidance(page);
   // Once by the sign-in of the package, once by the desk's own address sync: no late answer reaches a picture.
   await expect.poll(() => addresses, { timeout: 30000 }).toBeGreaterThanOrEqual(2);
@@ -239,7 +248,7 @@ async function expectAtRest(page: Page, sats = 21000): Promise<void> {
 }
 
 /**
- * Changes what wallet-api holds, tells it (`by`: one event of the kind `spark`, or the end of the stream, whose next one
+ * Changes what wallet-api holds, tells it (`by`: one event of the kinds `kinds`, or the end of the stream, whose next one
  * begins with `ready`) and measures until the screen shows it.
  */
 async function measure(
@@ -248,9 +257,10 @@ async function measure(
   change: Partial<Held>,
   expected: Shown,
   by: 'event' | 'reconnect' = 'event',
+  kinds: string[] = ['spark'],
 ): Promise<{ total: number; afterReady: number }> {
   const taken = await page.evaluate(
-    ({ change, expected, by }) =>
+    ({ change, expected, by, kinds }) =>
       new Promise<{ total: number; afterReady: number }>((resolve, reject) => {
         const { __sparkLive: spark } = window as unknown as LiveWindow;
         const shown = (): boolean => {
@@ -279,10 +289,10 @@ async function measure(
         observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
         Object.assign(spark.held, change);
         const started = performance.now();
-        if (by === 'event') spark.send('changed', { kinds: ['spark'] });
+        if (by === 'event') spark.send('changed', { kinds });
         else spark.close();
       }),
-    { change, expected, by },
+    { change, expected, by, kinds },
   );
   const text =
     by === 'event'
@@ -359,6 +369,33 @@ test.describe('Spark wallet on live events', () => {
       { testId: 'passkey-spark-payment', text: '2000 sats' },
     );
     await expect(balance(page).getByTestId('passkey-spark-sats')).toHaveText('18990 sats');
+  });
+
+  test('shows a Lightning payment in the merged history on its event', async ({ page }) => {
+    const merged: object[] = [];
+    await openHome(page, { features: { ...NEW_API, dfxHistory: true }, merged });
+    await expectAtRest(page);
+    // wallet-api writes the entry of the merged history itself and names it with the kind `history`.
+    merged.push({
+      id: 's-0b7c2d1e',
+      kind: 'receive',
+      state: 'completed',
+      time: T0,
+      legs: [{ assetId: 'Spark:BTC', amount: '0.00001', direction: 'in' }],
+      fiatLegs: [],
+      fees: [],
+      paymentMethod: null,
+    });
+    const taken = await measure(
+      page,
+      'Lightning payment in the merged history (kind history)',
+      {},
+      { text: '+0.00001 BTC' },
+      'event',
+      ['history'],
+    );
+    expect(taken.total).toBeLessThan(LIMIT_MS);
+    await expect(page.getByTestId('passkey-spark-payment')).toHaveCount(0);
   });
 
   test('reads nothing by a timer while the stream works', async ({ page }) => {
@@ -511,7 +548,13 @@ test.describe('Incoming payments on the other views', () => {
   const INCOMING = { incoming: { count: 1, amountSats: 700 } };
 
   test('shows them on the welcome view of an empty wallet', async ({ page }) => {
-    await openHome(page, { held: { balanceSats: 0 }, account: { empty: true } });
+    // With Lightning on, only the merged history tells that the wallet has no payment yet.
+    await openHome(page, {
+      features: { ...NEW_API, dfxHistory: true },
+      held: { balanceSats: 0 },
+      account: { empty: true },
+      merged: [],
+    });
     await expect(page.getByTestId('passkey-welcome')).toBeVisible();
     await expect.poll(async () => (await live(page)).streams).toBe(1);
     await measureEvent(page, 'first payment on the welcome view', INCOMING, {
