@@ -116,6 +116,11 @@
     color: var(--glass-secondary);
   }
 
+  /* A step's heading takes the focus for screen readers; it is no control and shows no ring, as on the pages. */
+  .dfx-wallet-glass [data-testid='passkey-flow'] h2[tabindex='-1']:focus-visible {
+    outline: none;
+  }
+
   /* No single word stands alone on the last line of a text. */
   .dfx-wallet-glass {
     text-wrap: pretty;
@@ -294,6 +299,11 @@
 
   .dfx-wallet-glass textarea {
     border-radius: var(--glass-field-radius);
+  }
+
+  /* A field of the e-mail and password steps never makes a narrow screen wider. */
+  .dfx-wallet-glass .grid.gap-2.text-left > input {
+    inline-size: 100%;
   }
 
   /* A secondary button has the weight of the main button beside it. */
@@ -1980,6 +1990,7 @@
     appearance: none;
     inline-size: 24px;
     block-size: 24px;
+    min-block-size: 24px;
     border: 1px solid #848d9b;
     border-radius: 6px;
     background: var(--glass-surface);
