@@ -80,6 +80,7 @@ import { markPasswordConfirmation, passkeyErrorCode, passkeyPasswordWrong } from
 import { forgetWalletLabels } from './passkey-wallet-labels';
 import { lnurlDirectGet } from './passkey-lnurl-direct';
 import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
+import { notingTakenUpSends } from './passkey-spark-taken-up';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
 // What WalletApiAuth.login() and register() hand back (WalletApiAuthResult). Taking the session fields
@@ -1075,7 +1076,8 @@ export function createWalletClient() {
       return new SparkDeviceSession({
         enabled: config.families.spark === true,
         // No call of the session's wallet api leaves the device while the browser is offline (offlineGuardedApi).
-        api: offlineGuardedApi(api),
+        // Which payment goes on with an older send of its invoice is noted for the send page (passkey-spark-taken-up.ts).
+        api: notingTakenUpSends(offlineGuardedApi(api)),
         token: session.token,
         accountId: session.accountId,
         network: sparkNetworkOf(config, { env }),

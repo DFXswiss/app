@@ -14,7 +14,8 @@
  * Lightning address, and the simulator pays neither from outside: its faucet pays only an invoice the wallet asked for
  * itself, and nothing outside its process reaches its LNURL server. So the counterparts of a glass wallet, the one that
  * pays it (`receiveFromFaucet`) and the one whose invoices it pays, show the same build in the look without glass
- * (`sparkPage`), which has the form.
+ * (`sparkPage`), which has the form. While wallet-api offers Lightning but not Spark, no counterpart can pay a glass
+ * wallet; the test then asks for the faucet's invoice with the wallet's own session (`requestFaucetInvoice`).
  */
 
 import { writeFileSync } from 'node:fs';
@@ -421,9 +422,29 @@ function sparkPayer(browser: Browser): Promise<SparkWalletPage> {
 }
 
 /**
+ * Asks wallet-api for an invoice over `sats` described `faucet` with the wallet session of `page`, taken from the next
+ * request the page sends by itself. Only the request is the test's: the wallet's own device on `page` claims the money.
+ */
+async function requestFaucetInvoice(page: Page, sats: number): Promise<void> {
+  const request = await page.waitForRequest(
+    (sent) => new URL(sent.url()).hostname === HOSTED[SPARK_ENV].apiHost && !!sent.headers().authorization,
+    { timeout: 60_000 },
+  );
+  const answer = await walletApiPost(
+    '/v1/wallet/spark/receive',
+    { method: 'bolt11', amountSats: sats, description: FAUCET },
+    SPARK_ENV,
+    request.headers().authorization,
+  );
+  if (answer.status >= 300) throw new Error(`POST /v1/wallet/spark/receive of wallet-api: HTTP ${answer.status}`);
+}
+
+/**
  * Play money for `wallet`, then back to its desk. With the invoice form: an invoice over `sats` described `faucet`, which
  * the simulator's faucet pays at the wallet's next sync, until the receive page shows it paid. In the glass design: the
  * payer (`sparkPayer`) scans the wallet's Spark address and pays `sats` to it, until wallet-api stored them as received.
+ * Where wallet-api does not offer the network Spark, a glass wallet has no address the payer can pay: then the faucet
+ * pays an invoice of the wallet that only the test asks for (`requestFaucetInvoice`), which needs Lightning alone.
  */
 export async function receiveFromFaucet(
   wallet: Pick<SparkWalletPage, 'page' | 'accountId'>,
@@ -436,13 +457,18 @@ export async function receiveFromFaucet(
     await leaveReceive(page);
     return;
   }
-  const address = await openSparkAddress(page);
-  await leaveReceive(page);
   const received = async (): Promise<number> =>
     (await sparkPayments(accountId)).filter(
       (row) => row.direction === 'receive' && row.status === 'completed' && row.amount_sats === String(sats),
     ).length;
   const before = await received();
+  if ((await sparkConfig()).networks?.Spark !== true) {
+    await requestFaucetInvoice(page, sats);
+    await expect.poll(received, { timeout: 180_000, intervals: [1_000] }).toBe(before + 1);
+    return;
+  }
+  const address = await openSparkAddress(page);
+  await leaveReceive(page);
   const payer = await sparkPayer(page.context().browser() as Browser);
   await showOnCamera(address);
   await scan(payer.page);

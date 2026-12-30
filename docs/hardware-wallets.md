@@ -121,7 +121,8 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   harness whose wallet-api has `walletManagement` on, and its case for paying from it until then and until wallet-api
   prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); a Ledger also needs a device emulator
   in the harness. Its BitBox02 case connects a firmware simulator of the maker and checks the account key the page sends
-  (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators").
+  (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators"); another connects one
+  with a firmware below 9.29.0 and checks that the page asks for the update and sends no account key.
 
 ## Required API work
 

@@ -109,6 +109,15 @@ describe('hardware device transport', () => {
     expect(mockLedger).toHaveBeenCalledTimes(1);
   });
 
+  it.each([null, undefined, 'bare text', walletError('hardware-device-error')])(
+    'starts no Suite Web for a Trezor failure that names no cause (%p)',
+    async (thrown) => {
+      mockSigner.connect.mockRejectedValueOnce(thrown);
+      expect((await failure(openDeviceTransport('trezor', 'webusb', MAINNET))).code).toBe('failed');
+      expect(mockTrezor).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('pairs a BitBox02 and hands its pairing code to the screen', async () => {
     const onPairingCode = jest.fn();
     await expect(openDeviceTransport('bitbox02', 'webhid', { ...MAINNET, onPairingCode })).resolves.toBe(mockSigner);

@@ -1104,13 +1104,15 @@ Können beide Familien bezahlt werden, nennt die Kameraseite kein Netz mehr: **P
 code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
 auf das Bitcoin-Präfix, und bei leerer Zwischenablage steht **Nothing to paste**.
 
-Die Lightning-Zahlung zeigt zuerst **Payment** (Lightning invoice oder Spark address), **To**, bei einer Rechnung
-mit Betrag den Betrag in Sats und **Expires** mit dem Ablauf aus der Antwort von wallet-api. Eine Rechnung ohne
-Betrag und eine Spark-Adresse fragen nach dem Betrag: in Sats oder, solange wallet-api einen Preis der
+Steht der Betrag fest (Rechnung mit Betrag, Betrag aus dem Code), beginnt die Lightning-Zahlung gleich auf der ruhigen
+Seite des Vorbereitens: Ihre Zeilen beginnen mit **To** und **Amount** in Sats, und sie fragt nach nichts.
+
+Fehlt der Betrag (Rechnung ohne Betrag, Spark-Adresse), zeigt die Zahlung zuerst **Payment** (Lightning invoice oder
+Spark address), **To** und **Expires** mit dem Ablauf aus der Antwort von wallet-api, wenn sie einen nennt, und fragt
+nach dem Betrag: in Sats oder, solange wallet-api einen Preis der
 Anzeigewährung nennt (`GET /v1/wallet/prices`), in CHF, EUR oder USD. Einen Betrag in der Anzeigewährung schickt die
-App so, wie du ihn eingibst (`amountFiat`); wallet-api rechnet um, die App rundet und rechnet nichts. Eine Rechnung
-mit Betrag fragt nach nichts. Eine Obergrenze gibst du nicht ein: Gebühr und Gesamtbetrag stehen in der
-vorbereiteten Zahlung, bevor du bestätigst.
+App so, wie du ihn eingibst (`amountFiat`); wallet-api rechnet um, die App rundet und rechnet nichts. Eine Obergrenze
+gibst du nicht ein: Gebühr und Gesamtbetrag stehen in der vorbereiteten Zahlung, bevor du bestätigst.
 
 Steht eine Rechnung ohne Betrag oder eine Spark-Adresse in einem Code, der einen Betrag nennt (BIP-21), meldet
 wallet-api diesen Betrag mit der Herkunft `uri` (Entscheid vom 11.12.2026). Die Seite zeigt ihn dann als **Amount**
@@ -1144,7 +1146,16 @@ Bestätigung bricht das Verlassen nie ab. Eine, die du aus **Unfinished Lightnin
 that is on its way** fortsetzt, bleibt bestehen, auch nach **Show the new offer**,
 wenn du die Seite während des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab, und sie wird unsigniert
 geschlossen. Sie zeigt beim Vorbereiten und in ihrem Angebot nur die eigenen Angaben, nie Betrag, Hinweise oder
-Ablauf des gerade gescannten Codes. Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, nach dem Verlassen
+Ablauf des gerade gescannten Codes.
+
+Hat die gescannte Rechnung schon eine offene, unsignierte Zahlung (etwa von vor einem Neuladen), legt wallet-api keine
+zweite an, und das Wallet-Paket führt die ältere fort. Sie bestand vor dem Scan: Verlässt du die Seite, beim
+Vorbereiten oder am Angebot, auch mit **Back**, bleibt sie offen. Scannst du dieselbe Rechnung noch einmal, steht ihr
+Angebot wieder da. Scannst du einen anderen Code, während ihr Angebot noch wartet, wird sie unsigniert geschlossen,
+denn die Wallet bereitet nur eine Zahlung aufs Mal vor, und das Paket kann eine Zahlung nicht loslassen, ohne sie zu
+schliessen; dasselbe gilt, wenn die Lightning-Sitzung endet.
+
+Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, nach dem Verlassen
 nur, wenn wallet-api sie nicht innert fünf Minuten vorbereitet oder schliesst.
 Sperrt oder schliesst sich die Wallet vor deiner Bestätigung oder schaltet wallet-api Lightning aus, wird die Zahlung nie
 signiert; sie kann aber in dieser Liste stehen bleiben, bis sie abläuft, weil die Sitzung endet, bevor wallet-api sie

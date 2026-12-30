@@ -33,7 +33,9 @@
  * BitBox02: the maker's real library of the page's signer talks to a firmware simulator of the maker (compose.yml,
  * bitbox02-a) through a `navigator.hid` whose reports the test process relays (fixtures/bitbox02-hid.ts). The page
  * pairs, reads the account key and sends it to wallet-api as for the Trezor. This is proof 1 of
- * docs/own-key-wallets.md, section 8.2; the others are in bitbox02-simulator.spec.ts.
+ * docs/own-key-wallets.md, section 8.2; the others are in bitbox02-simulator.spec.ts. With a simulator whose firmware is
+ * below the lowest one the wallet package supports (bitbox02-old) the page asks for the update and sends wallet-api no
+ * account key.
  *
  * Pending (test.fixme below) - see docs/hardware-wallets.md:
  * - a registered device account (its receive address and the address check on the device) needs `walletManagement`
@@ -327,6 +329,31 @@ test.describe('Hardware wallets with wallet-api', () => {
       scriptType: 'wpkh',
     });
     expect(sent.filter((request) => request !== 'GET /v1/wallet/wallets')).toEqual(['POST /v1/wallet/wallets/xpub']);
+  });
+
+  test('a BitBox02 with a firmware below the lowest supported one shows that it needs the update and registers nothing', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const relay = await installBitBox02Hid(page);
+    relay.plugIn(simulator('old'));
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E BitBox02 old firmware');
+    if (!(await hardwareWalletsOn(page))) return;
+
+    await openHardwareWallets(page);
+    const { sent } = recordWalletRequests(page);
+
+    const bitbox = await chooseDevice(page, 'BitBox02');
+    await bitbox.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
+    await expect(bitbox.getByRole('alert')).toHaveText('Update the firmware of your BitBox02 in the BitBoxApp.', {
+      timeout: 60_000,
+    });
+    // The page connects again after the update: the button is back, and no account key went to wallet-api.
+    await expect(bitbox.getByRole('button', { name: connectWithUsb('BitBox02') })).toBeEnabled();
+    await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toHaveCount(0);
+    expect(sent.filter((request) => request.startsWith('POST '))).toEqual([]);
   });
 
   test.fixme('a device account is registered with wallet-api as an xpub wallet and its receive address checked on the device', async () => {

@@ -11,9 +11,9 @@
  * page otherwise takes Bitcoin recipients only; the case of a Lightning address and an LNURL-pay needs its LNURL lookup
  * (`walletLookups.lnurl`), without which its destination check refuses such a code; the passkey confirmation needs
  * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, cases 1,
- * 3 to 6, 8 to 10 and 17 are skipped with that reason, while cases 7 and 8 run in both positions of the lookup
- * (case 7 refuses its codes while it is off and pays them while it is on). Cases 2, 7 and 11 to 16 never skip for a
- * switch: while the spark family, the destination check or the network Lightning is off, cases 11 to 15 prove that a
+ * 3 to 6 and 8 to 10 are skipped with that reason, while cases 7 and 8 run in both positions of the lookup
+ * (case 7 refuses its codes while it is off and pays them while it is on). Cases 2, 7 and 11 to 17 never skip for a
+ * switch: while the spark family, the destination check or the network Lightning is off, cases 11 to 15 and 17 prove that a
  * scanned invoice is refused, case 16 a pasted and an entered one, case 7, also while the LNURL lookup is off, a Lightning address and an LNURL-pay, and all
  * that no Lightning payment starts. While only the network Spark is off, cases 2 and 14 prove the same for a Spark
  * address in place of paying it. While only the network Lightning is off, cases 2 and 14 also prove that wallet-api
@@ -59,7 +59,8 @@
  * 11. an invoice with an amount is prepared by itself after the answer of its destination check, not before; left while
  *    it is prepared, its send is closed unsigned; so is one that failed and was started again with Try again, and left in
  *    the same moment that one is never created; left at the offer and scanned again while that close is still on its way,
- *    the same invoice is paid; skipped while the app's pinned wallet package cannot cancel (`CANCEL_SEND` below);
+ *    the same invoice is paid; a stored unsigned payment of an earlier page load that the scan of its invoice goes on
+ *    with stays open when it is left, and is paid by the next scan; skipped while the app's pinned wallet package cannot cancel (`CANCEL_SEND` below);
  * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
  *    once the pinned package can cancel;
  * 13. case 11 for a password session: an e-mail account leaves while the payment is prepared, scans the same invoice
@@ -165,7 +166,7 @@ const CANCEL_SEND: boolean = true;
 
 // The cases that prove what a scan does while the spark family, the destination check or a network is off (scanPaysOn);
 // the others are skipped without the spark family.
-const PROVES_OFF = /^(2|7|1[1-6])\. /;
+const PROVES_OFF = /^(2|7|1[1-7])\. /;
 
 /** A Spark address of mainnet (src/__tests__/passkey-scanned-destination.test.ts), which nothing here pays. */
 const SPARK_ADDRESS = 'spark1pgss9wdyrkavuyyv32hv5zyqqjp8d5zsrj4z2s8c5uzf6x9lg6t6qn8gdpffdh';
@@ -1150,6 +1151,38 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       [null, null],
       [null, null],
     ]);
+
+    // A payment that was there before the scan: prepared, then the page is loaded again, which leaves it stored and
+    // unsigned (as in case 5). Scanning its invoice goes on with it, and leaving the offer closes nothing.
+    const stored = await invoiceOfR(1_750, 'stored before the scan');
+    await showOnCamera(stored.invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_750);
+    clearCamera();
+    await page.reload();
+    const login = page.getByRole('button', { name: /^Log in/ });
+    if (await login.isVisible({ timeout: 10_000 }).catch(() => false)) await loginWallet(page);
+    await expect(page.getByTestId('passkey-spark-open-hint')).toBeVisible({ timeout: 120_000 });
+    const older = async (): Promise<(string | null)[][]> =>
+      (await sparkSendsSince(a.accountId, sendsBefore + 4)).map((send) => [send.id, send.status, send.signed_at]);
+    const [[olderId]] = await older();
+    await showOnCamera(stored.invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_750);
+    clearCamera();
+    await offer.getByRole('button', { name: 'Back', exact: true }).click();
+    await backToDesk(page);
+    await page.waitForTimeout(10_000);
+    expect(await older()).toEqual([[olderId, 'prepared', null]]);
+    // The next scan of the invoice shows its offer again, and the older payment itself is paid.
+    await showOnCamera(stored.invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_750);
+    expect((await confirmOffer(page)).outcome).toBe('published');
+    await expectReceivePaid(stored.receive);
+    await leaveReceive(r.page);
+    await backToDesk(page);
+    expect((await older()).map(([id, status]) => [id, status])).toEqual([[olderId, 'published']]);
   });
 
   test('12. without cancelSend in the pinned package an invoice with an amount waits for Continue, and nothing is created before it', async () => {
@@ -1371,7 +1404,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('17. the steady payment screen: the facts known in each stage up to Payment sent, the progress and no confirm button while it waits', async () => {
     test.setTimeout(600_000);
-    await followDestinationCheck();
+    if (!(await scanPaysOn())) return;
     const page = a.page;
     if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
     const invoice = await invoiceOfR(1_200, 'steady screen');

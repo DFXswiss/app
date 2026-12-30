@@ -2628,7 +2628,7 @@
       "id": "hardware-connect-error",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "unreachable": "Needs a device chooser answered by a person or a device emulator, which the visual run has none of.",
-      "description": "The guide after a device did not connect, or its account could not be added"
+      "description": "The guide after a device did not connect (also a BitBox02 whose firmware must be updated), or its account could not be added"
     },
     {
       "id": "hardware-connected",

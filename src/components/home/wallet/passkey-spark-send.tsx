@@ -58,6 +58,12 @@ import {
   type SparkSendNetworks,
 } from './passkey-spark-open';
 import { FIELD, LABEL, PILL_OFF, PILL_ON, PRIMARY, QUIET } from './passkey-spark-receive';
+import {
+  forgetSparkSendsTakenUp,
+  forgetSparkSendTakenUp,
+  noteSparkSendCancelled,
+  sparkSendTakenUp,
+} from './passkey-spark-taken-up';
 import { useLightningBack } from './passkey-send-back';
 import { AMOUNT_FROM_CODE, DangerNotice, DESTINATION_UNSUPPORTED } from './passkey-transfer';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
@@ -122,6 +128,7 @@ export function forgetSparkSendConfirmations(): void {
   confirmedRequests = new WeakSet<object>();
   confirmedSteps = new WeakSet<object>();
   confirmedIds.clear();
+  forgetSparkSendsTakenUp();
 }
 
 interface SendIdentity {
@@ -369,7 +376,8 @@ function scannedTextOf(wallet: SparkWalletInterface, destination: WalletDestinat
 
 // Cancels the send a view with a destination started itself (`ownSend`), once, when the view is left before the user's
 // yes; answers whether it did. Never any other send, also not one that names the same code (one taken up from the
-// unfinished payments, a send of an earlier view), and never one the user confirmed.
+// unfinished payments, a send of an earlier view, or an unfinished one of the scanned invoice the package went on with),
+// and never one the user confirmed.
 function cancelSendOfView(
   wallet: SparkWalletInterface,
   destination: WalletDestination | undefined,
@@ -385,7 +393,10 @@ function cancelSendOfView(
   if (!cancelSend || !destination || !ownSend.current || followsOpen.current) return false;
   if (!CANCELLABLE_STAGES.includes(sending.stage) && sending !== startedFrom.current) return false;
   if (sending.stage === 'confirming' && !sparkSendUnconfirmed(sending)) return false;
+  const { clientRequestId } = sendIdentity(sending);
+  if (sparkSendTakenUp(clientRequestId)) return false;
   ownSend.current = false;
+  noteSparkSendCancelled(clientRequestId);
   cancelSend();
   return true;
 }
@@ -749,13 +760,18 @@ function SparkSendFlow({
   const startSend = (run: () => Promise<void>): void => {
     ownSend.current = true;
     startedFrom.current = sending;
+    // A new payment intent: the end it starts from says nothing about whether it goes on with an older send.
+    forgetSparkSendTakenUp(sendIdentity(sending).clientRequestId);
     void run();
   };
   // The same payment again after it failed; whose payment it is stays as it was. Its figures stand again only from its
-  // next confirmation.
+  // next confirmation. After `transaction-confirmation-restart` the package starts a new intent (a new request id).
   const retrySend = (): void => {
     confirmedRef.current = undefined;
     startedFrom.current = sending;
+    if ((sending as { code?: unknown }).code === TRANSACTION_CONFIRMATION_RESTART) {
+      forgetSparkSendTakenUp(sendIdentity(sending).clientRequestId);
+    }
     void wallet.retrySend();
   };
   const startSendOfScan = (run: () => Promise<void>): void => {
@@ -957,9 +973,13 @@ function SparkSendFlow({
     next();
   };
   // Left at the confirm step: cancelled, which frees the page for a new scan of the same code at once; a payment this
-  // view did not start (one taken up from the unfinished ones) is declined. The package closes both unsigned.
+  // view did not start (one taken up from the unfinished ones) is declined. The package closes both unsigned. An
+  // unfinished payment of the scanned invoice that the package went on with existed before the scan: it stays as it is,
+  // and the wallet stays on its offer (the package has no call that lets go of a send without closing it), which the
+  // next scan of the invoice shows again.
   const decline = (): void => {
-    if (!cancelSendOfView(wallet, destination, ownSend, followsOpen, startedFrom)) wallet.declineSend();
+    const older = sparkSendTakenUp(sendIdentity(sending).clientRequestId);
+    if (!older && !cancelSendOfView(wallet, destination, ownSend, followsOpen, startedFrom)) wallet.declineSend();
     onBack();
   };
   // The Back of the page header: a payment that waits for its confirmation is declined, as by the Back of the confirm

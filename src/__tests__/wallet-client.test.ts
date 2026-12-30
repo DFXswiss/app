@@ -154,6 +154,7 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { sparkSendTakenUp } from '../components/home/wallet/passkey-spark-taken-up';
 import {
   forgetTransactionConfirmationState,
   PASSKEY_CONFIRMATION_FAILED,
@@ -1538,6 +1539,21 @@ describe('createWalletClient', () => {
       } finally {
         onLine.mockRestore();
       }
+    });
+
+    // wallet-api stores one unsigned send per invoice and answers a second one 409 `SparkInvoiceSendOpen`: the session
+    // then goes on with the older one, and the app must know that (passkey-spark-taken-up.ts).
+    it('notes a payment for which wallet-api names an older open send of the same invoice', async () => {
+      const client = createWalletClient();
+      client.sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' });
+      const { api } = mockSparkCreated.mock.calls[0][0] as { api: { sparkCreateSend: (body: unknown) => unknown } };
+      const instance = mockWalletApiCreated.mock.calls[0][1] as unknown as { sparkCreateSend: jest.Mock };
+      const open = Object.assign(new Error('open'), { code: 'SparkInvoiceSendOpen' });
+      instance.sparkCreateSend = jest.fn().mockRejectedValue(open);
+
+      await expect(api.sparkCreateSend({ clientRequestId: 'request-taken-up' })).rejects.toBe(open);
+      expect(sparkSendTakenUp('request-taken-up')).toBe(true);
+      expect(sparkSendTakenUp('request-own')).toBe(false);
     });
 
     // wallet-api's transactionPasskeyConfirmation of a Lightning send: the session gets the package's confirmer of the

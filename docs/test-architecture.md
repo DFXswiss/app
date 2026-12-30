@@ -2103,16 +2103,19 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   switch off: a route of their page changes its value in the served scripts and nothing else (`serveWithoutGlass` of
   `fixtures/spark.ts`). That rewriting is a stand-in for a build with the switch off: a green run does not prove that such
   a build, for example the one of Production, shows the same, nor how the app shell's service worker serves it (it is
-  blocked for these pages), and what the two counterparts show says nothing about the glass design. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
+  blocked for these pages), and what the two counterparts show says nothing about the glass design. While wallet-api offers
+  Lightning but not Spark, a glass wallet has no address to be paid at: the test then asks wallet-api for the faucet's
+  invoice with the wallet's own session (`requestFaucetInvoice`), and the wallet's device claims the money as always. A
+  green run says nothing about how a visitor would ask for that invoice. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
   `https://merchant.e2e.test/lnurlp/plain` are answered by a route of the browser (`fixtures/third-party.ts`), which
   issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
-  sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6, 8 to 10 and 17 are skipped with the
+  sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6 and 8 to 10 are skipped with the
   reason while one they need is off (the spark family for each of them, `destinationCheck` for every one that starts a
   payment from a scan, `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). Cases 7 and 8 run in
   both positions of the LNURL lookup `walletLookups.lnurl`, which `GET /v1/wallet/config` does not name and the case
   reads from the refusal of the lookup route: case 7 refuses its codes while it is off, asking neither their server nor
-  the lookup, and pays them while it is on. Cases 2, 7 and 11 to 16 skip for none of them: while
-  the spark family, `destinationCheck` or the network Lightning is off, cases 11 to 15 prove that a scanned invoice is
+  the lookup, and pays them while it is on. Cases 2, 7 and 11 to 17 skip for none of them: while
+  the spark family, `destinationCheck` or the network Lightning is off, cases 11 to 15 and 17 prove that a scanned invoice is
   refused, case 16 a pasted and an entered one, case 7 (also while the LNURL lookup is off) a Lightning address and an LNURL-pay, and all that no Lightning
   payment starts; while only the network Spark is off, cases 2 and 14 prove it for a Spark address. While only the network
   Lightning is off, cases 2 and 14 also prove that wallet-api takes the payment to a Spark address (in case 14 started by
@@ -2147,7 +2150,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   and that nothing is created or shown before; that wallet-api closes it unsigned when it is left while preparing or at
   the offer; that a payment which failed and was started again with **Try again** is closed the same way when it is left,
   or never created when it is left while the page still shows the failed one; and that the same invoice, scanned again
-  while that close is still on its way, is paid by a send of its own. It holds the device's own requests in the browser
+  while that close is still on its way, is paid by a send of its own; and that a stored unsigned payment of an earlier
+  page load, which the scan of its invoice goes on with, stays open and unsigned when it is left and is itself paid by the
+  next scan. It holds the device's own requests in the browser
   for that (the check, the reads of the send, then its refusal) and lets them go on unchanged; for the failed payment the
   browser drops the requests that create it. Case 13 leaves and pays again with an e-mail account, whose wallet password
   confirms while `transactionPasskeyConfirmation` is on (while `passwordWallet` of the app or `emailPasswordLogin` is off
@@ -2717,8 +2722,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `src/__tests__/hardware-device-transport.test.ts` checks the retry against a replaced signer only.
   The cases still pending are `test.fixme`.
 - **The BitBox02 full-stack cases run the maker's firmware simulators, and replace the USB cable, the browser's WebHID
-  and the user of the device.** The BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts` connects the app's own
-  `/wallet/hardware`; `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
+  and the user of the device.** The BitBox02 cases of `e2e-stack/specs/hardware-wallet.spec.ts` connect the app's own
+  `/wallet/hardware`, one to `bitbox02-a` and one to `bitbox02-old`, whose firmware the wallet refuses: the page asks for
+  the update and sends wallet-api no account key; `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
   (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do where the app has no code
   yet, as `docs/own-key-wallets.md`, section 8.2, asks.
   - _Library._ `/wallet/hardware` uses `@bitboxswiss/bitbox-api` 0.4.0, and the page of the harness runs the proofs on
