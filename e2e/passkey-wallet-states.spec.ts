@@ -13,6 +13,7 @@ import {
   installDeskRoutes,
   installLoginRoutes,
   openDesk,
+  openHistory,
   openSettingsGroup,
   registerThroughGuidance,
   waitForPlatform,
@@ -489,8 +490,8 @@ test.describe('Passkey wallet home states', () => {
     await openWallet(page, {
       account: { history: [DESK_UNCONFIRMED, DESK_SENT, ...historyRows(5)], historyComplete: false },
     });
+    await openHistory(page);
     await expect(page.getByText('Unconfirmed').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Show all' }).click();
     await expect(page.getByText('Only your most recent transactions are shown.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-history-capped.png');
   });
@@ -1286,6 +1287,7 @@ test.describe('Passkey transaction page', () => {
   test('shows a received transaction and the copied transaction id', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openLoadedWallet(page);
+    await openHistory(page);
     await page.getByRole('button', { name: /Received Bitcoin/ }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible();
     await shot(page, 'passkey-tx-received.png');
@@ -1299,6 +1301,7 @@ test.describe('Passkey transaction page', () => {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
     });
     await openLoadedWallet(page);
+    await openHistory(page);
     await page.getByRole('button', { name: /Received Bitcoin/ }).click();
     await page.getByRole('button', { name: 'Copy transaction ID' }).click();
     await expect(page.getByText('Clipboard is not available.', { exact: true })).toBeVisible();
@@ -1307,6 +1310,7 @@ test.describe('Passkey transaction page', () => {
 
   test('shows a sent transaction with its fee', async ({ page }) => {
     await openWallet(page, { account: { history: [DESK_SENT, DESK_RECEIVED] } });
+    await openHistory(page);
     await page.getByRole('button', { name: /Sent Bitcoin/ }).click();
     await expect(page.getByText('Network fee', { exact: true })).toBeVisible();
     await shot(page, 'passkey-tx-sent.png');
@@ -1314,6 +1318,7 @@ test.describe('Passkey transaction page', () => {
 
   test('shows an unconfirmed transaction', async ({ page }) => {
     await openWallet(page, { account: { history: [DESK_UNCONFIRMED, DESK_RECEIVED] } });
+    await openHistory(page);
     await page
       .getByRole('button', { name: /Unconfirmed/ })
       .first()
@@ -1348,6 +1353,7 @@ test.describe('Passkey transaction page', () => {
   ] as const) {
     test(`shows the status, the note and the card of ${name} transaction while it loads`, async ({ page }) => {
       await openWallet(page, { account: { history: [row] } });
+      await openHistory(page);
       const entry = page.getByRole('button', { name: /Received Bitcoin/ }).first();
       await expect(entry).toBeVisible();
       let release: () => void = () => undefined;
@@ -1393,6 +1399,7 @@ test.describe('Passkey transaction page', () => {
       await held;
       await route.fallback();
     });
+    await openHistory(page);
     await page
       .getByRole('button', { name: /Received Bitcoin/ })
       .first()
@@ -1452,18 +1459,15 @@ test.describe('Passkey payments in the history', () => {
     // There is no list of its own: each payment is a row of the history with wallet-api's status.
     await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     const history = page.getByRole('region', { name: 'History' });
-    const preview = history.getByRole('button').and(history.getByTestId('passkey-history-row'));
-    await expect(preview).toHaveCount(2);
-    await expect(preview.nth(0)).toHaveAccessibleName(/Being sent/);
-    await expect(preview.nth(1)).toHaveAccessibleName(/Refused by the Bitcoin network/);
-    await expect(preview.nth(0)).toBeVisible();
-    await expect(preview.nth(1)).toBeVisible();
-    await expect(history.getByText('Received Bitcoin', { exact: true })).toHaveCount(0);
+    const rows = history.getByRole('button').and(history.getByTestId('passkey-history-row'));
+    await openHistory(page);
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toHaveAccessibleName(/Being sent/);
+    await expect(rows.nth(1)).toHaveAccessibleName(/Refused by the Bitcoin network/);
+    await expect(rows.nth(2)).toHaveAccessibleName(/Received Bitcoin/);
+    await expect(rows.nth(0)).toBeVisible();
+    await expect(rows.nth(1)).toBeVisible();
     await shot(page, 'passkey-home-outgoing.png');
-    await history.getByRole('button', { name: 'Show all', exact: true }).click();
-    await expect(preview).toHaveCount(3);
-    await expect(history.getByText('Received Bitcoin', { exact: true })).toHaveClass('sr-only');
-    await expect(preview.nth(2)).toHaveAccessibleName(/Received Bitcoin/);
     // A tap on the row opens the payment's transaction page.
     await history.getByRole('button', { name: /Being sent/ }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
@@ -2083,13 +2087,13 @@ async function openWithBusinessHistory(
   state.mode = mode;
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  await openHistory(page);
   return state;
 }
 
 async function openBusinessWallet(page: Page): Promise<BusinessState> {
   const state = await openWithBusinessHistory(page);
   await expect(page.getByRole('button', { name: /^Swapped/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Show all' }).click();
   return state;
 }
 
@@ -2192,6 +2196,7 @@ test.describe('Passkey business history', () => {
     // Leave the home page and come back: the list loads anew and fails.
     await navigateInApp(page, '/wallet/receive?feature=Passkey');
     await navigateInApp(page, '/wallet?feature=Passkey');
+    await openHistory(page);
     await expect(page.getByText('Could not load transactions.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-history-error.png');
   });
@@ -2399,6 +2404,7 @@ test.describe('Passkey cancel payment', () => {
     await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] }, cancel: 'ok' });
     await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     const history = page.getByRole('region', { name: 'History' });
+    await openHistory(page);
     const row = history.getByRole('button', { name: /Sent, waiting for confirmation/ });
     await expect(row).toHaveCount(1);
     await expect(row).toBeVisible();
@@ -2425,7 +2431,7 @@ test.describe('Passkey cancel payment', () => {
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
-    // Back home, the row opens the same page again.
+    // Back home the history is still unfolded, and the row opens the same page again.
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
     await history.getByRole('button', { name: /Sent, waiting for confirmation/ }).click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${TXID}`));
@@ -2481,6 +2487,7 @@ test.describe('Passkey cancel payment', () => {
     });
     // The payment and its history row carry the txid of the signed payment (installDeskRoutes): the row opens its
     // transaction page.
+    await openHistory(page);
     await page
       .getByRole('region', { name: 'History' })
       .getByRole('button', { name: /Sent, waiting for confirmation/ })
@@ -2513,6 +2520,7 @@ test.describe('Passkey cancel payment', () => {
       account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] },
       cancel: 'unproven',
     });
+    await openHistory(page);
     await page
       .getByRole('region', { name: 'History' })
       .getByRole('button', { name: /Sent, waiting for confirmation/ })
@@ -2631,6 +2639,7 @@ test.describe('Passkey cancel payment', () => {
     await openLoadedWallet(page, { account: { outgoing: [cancelling, cancelled] } });
     await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     const history = page.getByRole('region', { name: 'History' });
+    await openHistory(page);
     const cancellingRow = history.getByRole('button', { name: /Cancelling…/ });
     await expect(cancellingRow).toBeVisible();
     // A cancelled payment never reaches the chain: the history shows no row of it.
@@ -2776,6 +2785,7 @@ test.describe('Passkey speed up', () => {
   // The wallet with a second incoming payment in its history (two «Received Bitcoin» rows).
   async function openWalletWithIncoming(page: Page, options: DeskRouteOptions): Promise<void> {
     await openWallet(page, { config: DESK_CONFIG, ...options });
+    await openHistory(page);
     await expect(page.getByRole('button', { name: /Received Bitcoin/ })).toHaveCount(2);
   }
 
@@ -3235,10 +3245,11 @@ test.describe('Passkey speed up', () => {
       account: { outgoing: [sent({ currentTxid: FASTER }), faster('broadcast')] },
     });
     const history = page.getByRole('region', { name: 'History' });
+    await openHistory(page);
     const row = history.getByRole('button', { name: /Speeding up…/ });
     await expect(row).toHaveCount(1);
     // The faster version is no second row: the history holds the fixture's received payment and this payment.
-    await expect(history.getByRole('button')).toHaveCount(2);
+    await expect(history.getByTestId('passkey-history-row')).toHaveCount(2);
     await row.scrollIntoViewIfNeeded();
     await expectWholeInViewport(row);
     await shot(page, 'passkey-home-outgoing-speeding-up.png');
@@ -3286,6 +3297,7 @@ test.describe('Passkey sale', () => {
       submit: 'refused',
     });
     const history = page.getByRole('region', { name: 'History' });
+    await openHistory(page);
     const sold = history.getByRole('button', { name: /Sold/ });
     await expect(sold).toHaveCount(1);
     await expect(sold).toContainText('≈ +10.53 EUR');
@@ -3423,12 +3435,14 @@ test.describe('Hardware wallets', () => {
     await hardwareShot(page, 'passkey-hardware-open-desktop.png');
     await page.setViewportSize(MOBILE);
 
-    // Its own page shows the address wallet-api derived; without a connected device it cannot be checked here.
-    await page
-      .locator('[data-hardware-account]')
-      .getByRole('button', { name: /^Show address/ })
-      .click();
-    await expect(page.getByTestId('hardware-receive-address')).toHaveText(
+    // The row of the account unfolds to the address wallet-api derived, whole and in groups of four; without a connected
+    // device it cannot be checked here.
+    const account = page.locator('[data-hardware-account]').getByRole('button', { name: /^Bitcoin account/ });
+    await expect(account).toHaveAttribute('aria-expanded', 'false');
+    await account.click();
+    await expect(account).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('hardware-receive-address')).toHaveAttribute(
+      'aria-label',
       'bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk',
     );
     await hardwareShot(page, 'passkey-hardware-receive.png');
@@ -6988,7 +7002,7 @@ test.describe('Passkey KYC page states', () => {
     await kyc.getByRole('button', { name: 'Start' }).click();
     const tfa = kyc.getByTestId('wallet-kyc-tfa');
     await expect(tfa.getByText('We have emailed you a 6-digit code. Please enter it here.')).toBeVisible();
-    await expect(tfa.getByPlaceholder('Email code')).toBeVisible();
+    await expect(tfa.getByLabel('Email code')).toBeVisible();
     await shot(page, 'passkey-kyc-tfa.png');
     await page.setViewportSize({ width: 320, height: 568 });
     await expect(kyc.getByRole('button', { name: 'Back' })).toBeInViewport();

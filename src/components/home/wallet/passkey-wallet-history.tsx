@@ -53,7 +53,6 @@ export interface PasskeyHistory {
 }
 
 const HISTORY_PREVIEW = 5;
-const HISTORY_OPEN = 10;
 export const HISTORY_TRUNCATED = 'Only your most recent transactions are shown.';
 
 const icons: Record<PasskeyTx['type'] | 'clock' | 'failed', string> = {
@@ -323,8 +322,8 @@ export default function PasskeyWalletHistory({
     </>
   );
   if (glass) {
-    // More than ten entries scroll inside the card, so the line that closes it stays in sight.
-    const long = Boolean(history && (history.items.length > HISTORY_OPEN || history.hasMore));
+    // What does not fit above the dock scrolls inside the card, so the line that closes the list stays in sight.
+    const long = Boolean(history && (history.items.length > HISTORY_PREVIEW || history.hasMore));
     return (
       <PasskeyHistoryFold open={expanded} onToggle={fold ? fold.onToggle : () => setAll(!all)}>
         <div className="passkey-history-card">

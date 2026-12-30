@@ -1,5 +1,5 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { chooseDeskAction, backToDesk, expectDesk, glassOn } from './passkey-wallet';
+import { chooseDeskAction, backToDesk, expectDesk, glassOn, openHistory } from './passkey-wallet';
 import { walletApiConfig } from './wallet-api';
 
 export type TestnetNetwork = 'mutinynet' | 'waystone';
@@ -108,15 +108,17 @@ export function testnetRow(page: Page, network: TestnetNetwork): Locator {
   return page.locator(`[data-testid="passkey-asset-row"][data-network="${network}"]`);
 }
 
-export async function expandHistory(history: Locator): Promise<void> {
-  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
+/** Shows every loaded entry of the desk's history: unfolds it (glass design) or asks for more than its preview. */
+export async function expandHistory(page: Page): Promise<void> {
+  await openHistory(page);
+  const more = page.getByRole('region', { name: 'History' }).getByRole('button', { name: 'Show more', exact: true });
   if (await more.isVisible()) await more.click();
 }
 
 /**
  * The rows of a network in the common history, with or without a link to its explorer: `kind` (Waystone: welcomeGrant,
  * received, change, payment) and `status` (queued, confirmed, rejected, a grant's pending, queued, failed or retired)
- * narrow them. The history shows a preview until Show more or Show all lists all of them; this opens it first.
+ * narrow them. The history is folded (glass design) or shows a preview until Show more; this shows all of it first.
  */
 export async function historyRows(
   page: Page,
@@ -124,7 +126,7 @@ export async function historyRows(
   filter: { kind?: string; status?: string } = {},
 ): Promise<Locator> {
   const history = page.getByRole('region', { name: 'History' });
-  await expandHistory(history);
+  await expandHistory(page);
   let marks = `[data-network="${network}"]`;
   if (filter.kind) marks += `[data-kind="${filter.kind}"]`;
   if (filter.status) marks += `[data-status="${filter.status}"]`;

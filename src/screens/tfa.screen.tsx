@@ -19,7 +19,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import QRCode from 'react-qr-code';
 import { useLocation } from 'react-router-dom';
@@ -28,6 +28,7 @@ import { useMergedAccount } from 'src/hooks/merged-account.hook';
 import { AccountErrorCode } from 'src/util/account-error-code';
 import { AppStoreBadge } from '../components/app-store-badge';
 import { ErrorHint } from '../components/error-hint';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useClipboard } from '../hooks/clipboard.hook';
 import { useUserGuard } from '../hooks/guard.hook';
@@ -158,6 +159,20 @@ export default function TfaScreen({ wallet }: { wallet?: TfaWalletMode } = {}): 
   // In the wallet only the mail code is offered; an authenticator app (new or already set up) is a factor of staff.
   const walletAppFactor = wallet !== undefined && !isLoading && !error && setupInfo?.type !== TfaType.MAIL;
 
+  // In the glass design of the wallet the name of the code stands above the field, and the field shows its form.
+  const glassCode = useContext(GlassDesignContext) !== null && wallet !== undefined;
+  const codeName = translate('screens/2fa', setupInfo?.type === TfaType.MAIL ? 'Email code' : 'Authenticator code');
+  const codeInput = (placeholder: string): JSX.Element => (
+    <StyledInput
+      name="token"
+      type="number"
+      placeholder={placeholder}
+      forceError={tokenInvalid}
+      forceErrorMessage={tokenInvalid ? translate('screens/2fa', 'Invalid or expired code') : undefined}
+      full
+    />
+  );
+
   return (
     <>
       {isLoading ? (
@@ -249,17 +264,15 @@ export default function TfaScreen({ wallet }: { wallet?: TfaWalletMode } = {}): 
                       )}
                     </span>
                   </h2>
-                  <StyledInput
-                    name="token"
-                    type="number"
-                    placeholder={translate(
-                      'screens/2fa',
-                      setupInfo?.type === TfaType.MAIL ? 'Email code' : 'Authenticator code',
-                    )}
-                    forceError={tokenInvalid}
-                    forceErrorMessage={tokenInvalid ? translate('screens/2fa', 'Invalid or expired code') : undefined}
-                    full
-                  />
+                  {glassCode ? (
+                    // The label holds the input, so it names it; StyledInput ties its own label to nothing.
+                    <label className="passkey-kyc-code">
+                      <span>{codeName}</span>
+                      {codeInput('000-000')}
+                    </label>
+                  ) : (
+                    codeInput(codeName)
+                  )}
 
                   <StyledVerticalStack gap={2} full center>
                     <StyledButton

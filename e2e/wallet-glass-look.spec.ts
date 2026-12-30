@@ -1,7 +1,7 @@
 import jsQR from 'jsqr';
 import { expect, test, type Locator, type Page } from './visual/fixtures';
 import { darkEdges, outlines } from './helpers/glass-look';
-import { openDesk, registerThroughGuidance, SEND_DESTINATION } from './helpers/passkey-wallet';
+import { openDesk, openHistory, registerThroughGuidance, SEND_DESTINATION } from './helpers/passkey-wallet';
 import { TO_REVIEW, enterSendAddress, openCameraFixture, openSelection, openSendForm } from './helpers/passkey-spec';
 import { openWalletBuy } from './helpers/wallet-buy-fixtures';
 import { openWalletSell, SELL_PAYABLE } from './helpers/wallet-sell-fixtures';
@@ -17,9 +17,10 @@ import { WALLET_WALKS, walkBackButtons } from './helpers/wallet-walk';
 test.describe.configure({ mode: 'parallel', timeout: 120_000 });
 test.use({ viewport: { width: 390, height: 844 } });
 
-const INK = 'rgb(7, 36, 64)';
-const LABEL = 'rgb(18, 67, 112)';
+const INK = 'rgb(0, 0, 0)';
+// Labels and every other secondary text have one gray.
 const SECONDARY = 'rgb(86, 98, 120)';
+const LABEL = SECONDARY;
 const WHITE = 'rgb(255, 255, 255)';
 const GROUND = 'rgb(242, 242, 247)';
 const CLEAR = 'rgba(0, 0, 0, 0)';
@@ -176,6 +177,7 @@ test.describe('where more contrast is asked for', () => {
       await expect(page).toHaveURL(/\/wallet\/receive\/choice$/);
       await page.getByRole('button', { name: 'Back' }).click();
       const home = ['.passkey-history-card', 'header [role="group"].auto-cols-fr'];
+      await openHistory(page);
       await expect(page.locator(home[0])).toBeVisible();
       expect(await outlines(page, home)).toEqual(home.map((selector) => `${selector} 1px solid`));
       await page.getByRole('button', { name: 'Settings' }).click();
@@ -201,7 +203,7 @@ test.describe('where more contrast is asked for', () => {
       },
       'the wallets': { wallets: ['ul[aria-label="Wallets"]', back] },
       'the hardware wallets': {
-        'address of a device account': ['dl:has([data-testid="hardware-receive-address"])', back],
+        'address of a device account': ['.passkey-row-card:has([data-hardware-account])', back],
       },
     })) {
       test(`the surfaces are outlined with ${name}: ${walk}`, async ({ page }) => {

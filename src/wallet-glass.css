@@ -1246,7 +1246,7 @@
   .dfx-wallet-glass .passkey-history-card {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    margin-block-start: var(--glass-title-gap);
+    margin-block-start: 8px;
     background: var(--glass-surface);
     border-radius: var(--glass-group-radius);
 
@@ -1264,11 +1264,9 @@
       min-inline-size: 0;
     }
 
-    /* Ten rows, or what fits above the dock: from there on the rows scroll under Show less. */
+    /* Ten rows, or what fits between the line that closes the list and the dock: from there on only the rows scroll. */
     &:has(> [data-long]) {
-      --history-top: max(12px, env(safe-area-inset-top));
-      scroll-margin-block-start: var(--history-top);
-      max-block-size: calc(100dvh - var(--glass-home-dock-reserve) - var(--history-top));
+      max-block-size: calc(100dvh - var(--glass-home-dock-reserve) - max(12px, env(safe-area-inset-top)) - 84px);
       grid-template-rows: minmax(0, 1fr) auto;
     }
 
@@ -2246,13 +2244,188 @@
       padding-inline: var(--glass-gutter);
     }
 
-    & [data-testid='wallet-support-frame'] > .bg-white textarea {
-      border-radius: 24px;
-      box-shadow: var(--glass-edge), var(--glass-shadow);
+    & h2,
+    & #wallet-support-type {
+      margin: 0 0 8px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.43;
     }
 
-    & [data-glass='back'] ~ span > .bg-dfxGray-300 {
+    & h2 {
+      margin-block-start: 28px;
+    }
+
+    & .passkey-support-lead {
+      color: var(--glass-ink);
+      font-size: 16px;
+      line-height: 1.5;
+    }
+
+    & .passkey-support-badge {
+      border-radius: var(--glass-pill);
+
+      &:is(.bg-white, .bg-dfxGray-300) {
+        background: var(--glass-button-fill);
+        color: var(--glass-secondary);
+      }
+    }
+
+    & .passkey-support-field {
+      margin-block-start: 12px;
+      padding: 16px;
+
+      & > label {
+        color: var(--glass-secondary);
+      }
+    }
+
+    /* The chat: a day in small gray type, each time at the end of its message. */
+    & [data-testid='wallet-support-messages'] {
+      & .passkey-support-day {
+        color: var(--glass-secondary);
+        font-size: 12px;
+      }
+
+      & .self-start {
+        border-radius: var(--glass-group-radius);
+      }
+
+      & .self-end[class~='bg-[#1e6ef7]'] {
+        border-radius: var(--glass-group-radius) var(--glass-group-radius) 6px var(--glass-group-radius);
+      }
+
+      & :is(.self-start, .self-end[class~='bg-[#1e6ef7]']) {
+        padding: 8px 12px;
+        font-size: 16px;
+        line-height: 1.5;
+      }
+
+      & time {
+        font-weight: 600;
+        text-align: end;
+      }
+    }
+
+    /* The line to write in: a round button for a file, and the field as a pill with Send inside it. */
+    & .passkey-support-line {
+      gap: 8px;
+
+      & > button {
+        inline-size: var(--glass-circle);
+        block-size: var(--glass-circle);
+        border-radius: 50%;
+      }
+
+      & > button:first-child {
+        background: var(--glass-clear);
+        box-shadow: var(--glass-pill-edge);
+      }
+
+      & > textarea {
+        min-block-size: var(--glass-circle);
+        margin: 0;
+        padding: 9px 52px 9px var(--glass-gutter);
+        border-radius: 22px;
+        box-shadow: var(--glass-pill-edge);
+      }
+
+      & > button:last-child {
+        margin-inline-start: calc(-1 * (var(--glass-circle) + 8px));
+
+        &::after {
+          inset: 6px;
+        }
+
+        & > svg {
+          inline-size: 20px;
+          block-size: 20px;
+        }
+      }
+    }
+  }
+
+  /* The KYC flow on the wallet's own page (wallet-kyc.tsx): the values of the status in one card, the code of the e-mail
+     in another, and the button of a step at the lower edge. */
+  .dfx-wallet-glass main .passkey-kyc {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+
+    & > div:only-child,
+    & [data-testid='wallet-kyc-tfa'] :is(form, form > .text-left, form > .text-left > div),
+    & [data-testid='wallet-kyc-tfa'] form > .text-left > div > div:has(> h2) {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+    }
+
+    & > div:only-child > button,
+    & [data-testid='wallet-kyc-tfa'] form div:has(> [type='submit']) {
+      margin: auto 0 0;
+    }
+
+    & button.mx-4 {
+      min-block-size: 52px;
+      inline-size: 100%;
+      margin-inline: 0;
+      font-size: 17px;
+      text-transform: none;
+    }
+
+    & div:has(> .border-x.text-sm) {
+      overflow: hidden;
+      border-radius: var(--glass-group-radius);
       background: var(--glass-surface);
+    }
+
+    & .border-x.text-sm {
+      position: relative;
+      justify-content: center;
+      min-block-size: 52px;
+      padding: 8px 16px;
+      border: 0;
+      font-weight: 600;
+
+      &:not(:first-child)::before {
+        position: absolute;
+        inset: 0 16px auto;
+        border-block-start: var(--glass-hairline) solid var(--glass-divider);
+        content: '';
+      }
+    }
+
+    & h2 {
+      color: var(--glass-ink);
+      font-size: 16px;
+      line-height: 1.5;
+
+      & > .font-medium {
+        font-weight: 400;
+      }
+    }
+
+    & .passkey-kyc-code {
+      display: grid;
+      gap: 8px;
+      padding: 16px;
+      border-radius: var(--glass-group-radius);
+      background: var(--glass-surface);
+
+      & > span {
+        color: var(--glass-secondary);
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.43;
+      }
+
+      & input {
+        block-size: 52px;
+        padding-inline: 16px !important;
+        border-radius: var(--glass-field-radius);
+        background: var(--glass-ground);
+        font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
     }
   }
 

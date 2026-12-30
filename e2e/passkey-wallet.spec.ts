@@ -56,7 +56,7 @@ import {
   waitForGlassRest,
   walletPage,
 } from './helpers/passkey-spec';
-import { openSettingsGroup } from './helpers/passkey-wallet';
+import { openHistory, openSettingsGroup } from './helpers/passkey-wallet';
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
 // CI shards instead of running one after another in one worker (a render shard timed out on them).
@@ -1725,33 +1725,29 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await expect(page.getByText('Bitcoin purchase')).toHaveClass('sr-only');
     await expect(page.getByText('Payout pending')).toHaveCount(0);
-    const showAll = page.getByRole('button', { name: 'Show all' });
+    // The whole history lies behind one line: nothing of it shows, and the keyboard passes it by.
+    const line = page.getByRole('region', { name: 'History' }).getByRole('button', { name: 'History', exact: true });
     const historyCard = page.locator('.passkey-history-card');
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await expect(historyCard).toBeHidden();
+    await line.scrollIntoViewIfNeeded();
+    await expect(line).toBeInViewport();
+    await expect(page).toHaveScreenshot('passkey-wallet-history-populated.png', { fullPage: true });
+    await line.click();
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
     await expect(historyCard).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(historyCard).toHaveCSS('border-radius', '26px');
-    await expect(historyCard.getByTestId('passkey-history-row')).toHaveCount(2);
-    await expect(historyCard.getByRole('button', { name: 'Show all' })).toHaveCSS('border-top-style', 'solid');
-    await expect(page.getByTestId('passkey-history-row')).toHaveCount(2);
-    await showAll.scrollIntoViewIfNeeded();
-    await expect(showAll).toBeInViewport();
-    await expect(page).toHaveScreenshot('passkey-wallet-history-populated.png', { fullPage: true });
-    await showAll.click();
     await expect(page.getByText('Payout pending')).toBeVisible();
-    await expect(page.getByText('Payment', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('passkey-history-row')).toHaveCount(6);
-    const showLess = page.getByRole('button', { name: 'Show less' });
-    await expect(showLess).toHaveAttribute('aria-expanded', 'true');
-    const historyId = await historyCard
-      .getByTestId('passkey-history-row')
-      .first()
-      .evaluate((node) => node.closest('[id]')?.id);
-    await expect(showLess).toHaveAttribute('aria-controls', String(historyId));
+    await expect(page.getByText('Payment', { exact: true })).toBeAttached();
+    await expect(historyCard.getByTestId('passkey-history-row')).toHaveCount(6);
+    const historyId = await historyCard.evaluate((node) => node.closest('[id]')?.id);
+    await expect(line).toHaveAttribute('aria-controls', String(historyId));
     await expect(page.getByText('Payment', { exact: true })).toHaveClass(/text-dfxGray-800/);
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-history-expanded.png', { fullPage: true });
     await page.setViewportSize({ width: 1280, height: 720 });
-    await expect(historyCard.getByTestId('passkey-history-row')).toHaveCount(6);
-    await expect(historyCard.getByRole('button', { name: 'Show less' })).toBeVisible();
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
+    await expect(historyCard).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-history-expanded-desk.png', { fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     const scrollport = page.locator('#app-root > div.overflow-auto');
@@ -1764,10 +1760,10 @@ test.describe('Passkey wallet design', () => {
     ]);
     if (!scan || !historyEnd) throw new Error('Scan button or end of history is missing');
     expect(historyEnd.y + historyEnd.height).toBeLessThan(scan.y);
-    await showLess.scrollIntoViewIfNeeded();
-    await showLess.click();
-    await expect(page.getByTestId('passkey-history-row')).toHaveCount(2);
-    await expect(showAll).toHaveAttribute('aria-expanded', 'false');
+    await line.scrollIntoViewIfNeeded();
+    await line.click();
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await expect(historyCard).toBeHidden();
   });
 
   test('shows the balance from test props', async ({ page }) => {
@@ -1831,7 +1827,7 @@ test.describe('Passkey wallet design', () => {
       };
     });
     await openWallet(page);
-    await page.getByRole('button', { name: 'Show all' }).click();
+    await openHistory(page);
     await expect(page.getByText('Could not load transactions.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await waitForGlassRest(page);
@@ -1865,7 +1861,7 @@ test.describe('Passkey wallet design', () => {
       };
     });
     await openWallet(page);
-    await page.getByRole('button', { name: 'Show all' }).click();
+    await openHistory(page);
     await expect(page.getByLabel('Loading more transactions')).toBeVisible();
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-history-loading.png', { fullPage: true });

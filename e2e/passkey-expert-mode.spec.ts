@@ -13,6 +13,7 @@ import {
   answerSparkChallenge,
   BITCOIN_ONLY,
   openDesk,
+  openHistory,
   registerThroughGuidance,
   walletNetworks,
   type WalletConfigFixture,
@@ -290,7 +291,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       page,
     }) => {
       await openExpert(page, size, MAINNET);
-      await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+      await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
       await openSettingsAtRest(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const row = sheet.getByRole('button', { name: 'Expert mode' });
@@ -341,7 +342,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await page.keyboard.press('Escape');
       await expect(sheet).toHaveCount(0);
       await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(0);
-      await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+      await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
     });
 
     test('Receive on Mainnet: the three networks, then the same deposit view for each', async ({ page }) => {
@@ -469,6 +470,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-testnet-waystone-expanded.png`);
       // The common history: Waystone's rows with their transactions on the explorer of waystone.info.
       const history = page.getByRole('region', { name: 'History' });
+      await openHistory(page);
       const link = history.locator('[data-testid="passkey-history-link"][data-network="waystone"]').first();
       await expect(link).toHaveAttribute('href', /^https:\/\/waystone\.info\/tx\/[0-9a-f]{64}$/);
       await history.scrollIntoViewIfNeeded();
@@ -592,6 +594,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
         await openDevTestnet(page, size, { grant });
         await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
         const history = page.getByRole('region', { name: 'History' });
+        await openHistory(page);
         const row = history.locator('[data-network="waystone"][data-kind="welcomeGrant"]');
         await expect(row).toHaveCount(1);
         await expect(row).toHaveAttribute('data-status', grant);

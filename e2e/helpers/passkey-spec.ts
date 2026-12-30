@@ -593,7 +593,8 @@ export async function registerUnlockedDesk(
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   await account;
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  // The entry is there; the glass design keeps it behind the line of the history (openHistory).
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
 }
 
 export async function openSettings(page: Page): Promise<void> {

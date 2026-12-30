@@ -1245,6 +1245,19 @@ export async function openSettingsGroup(page: Page, group: SettingsGroup): Promi
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
+/**
+ * Unfolds the history of the home page, as a visitor does before reading or opening an entry. The glass design folds it
+ * behind one line; without that line (the look with walletGlassDesign off), or when it is open already, nothing happens.
+ */
+export async function openHistory(page: Page): Promise<void> {
+  const history = page.getByRole('region', { name: 'History' });
+  await expect(history).toBeVisible();
+  const line = history.getByRole('button', { name: 'History', exact: true });
+  if ((await line.count()) === 0) return;
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+  await expect(line).toHaveAttribute('aria-expanded', 'true');
+}
+
 export async function openDesk(
   page: Page,
   mode: 'unlocked' | 'locked',

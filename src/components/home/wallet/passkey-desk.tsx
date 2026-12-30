@@ -2279,8 +2279,8 @@ export default function PasskeyDesk({
     if (ownDfx && open && canUseKeys(open) && isSupportPage(current)) return supportContent(current, open);
     // A support page reaches the screen edges (wallet-transfer.css) and keeps its content 20px from them, as the design;
     // buy and sell stay inside the page padding with 16px.
-    // In the glass design the column of the referral page has the gutter itself.
-    const inset = glass ? (current === 'referral' ? '' : 'px-4') : isSupportPage(current) ? 'px-5' : 'px-4';
+    // In the glass design the column of the referral page and of the KYC page has the gutter itself.
+    const inset = glass ? (current === 'referral' || current === 'kyc' ? '' : 'px-4') : isSupportPage(current) ? 'px-5' : 'px-4';
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
     if (ownDfx && open && isTradePage(current) && FeatureFlags.walletTradePages) {
       return trade ? (
@@ -2898,7 +2898,7 @@ export default function PasskeyDesk({
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const choice = current === 'receive-choice' || current === 'send-choice';
-    const step = isSettingsPage(current) || (glass !== null && current === 'referral');
+    const step = isSettingsPage(current) || (glass !== null && (current === 'referral' || current === 'kyc'));
     const pageFont = `${current === 'referral' && !glass ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
       step ? ' passkey-step-main' : ''
     }${current === 'referral' || choice || step ? ' [font-family:var(--passkey-font)]' : ''}`;

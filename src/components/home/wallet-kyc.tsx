@@ -44,8 +44,11 @@ export function WalletKyc({ returnTo, onDone }: { returnTo: WalletPage; onDone: 
   const setBack = useSendPageStep()?.setBack ?? noBack;
   const wallet: WalletKycMode = { redirectUri: `${appOrigin()}${walletKycPath(returnTo)}`, onDone, setBack };
   return (
-    <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
-      <KycScreen wallet={wallet} />
-    </Suspense>
+    // The glass design finds the flow by this class (wallet-glass.css); without it the class changes nothing.
+    <div className="passkey-kyc">
+      <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
+        <KycScreen wallet={wallet} />
+      </Suspense>
+    </div>
   );
 }

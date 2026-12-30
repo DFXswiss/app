@@ -83,7 +83,7 @@ export function SupportBadge({
     : 'bg-dfxGreen-50 text-dfxGreen-300';
   return (
     <span
-      className={`inline-flex shrink-0 whitespace-nowrap rounded-[6px] px-2 py-1 text-xs font-semibold leading-[1.33] ${look}`}
+      className={`passkey-support-badge inline-flex shrink-0 whitespace-nowrap rounded-[6px] px-2 py-1 text-xs font-semibold leading-[1.33] ${look}`}
     >
       {label}
     </span>
@@ -98,7 +98,10 @@ export const SUPPORT_ROW =
 export const SUPPORT_ROW_TEXT = 'min-w-0 flex-1 text-base font-medium leading-[1.5]';
 export const SUPPORT_ROW_SUB = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
 export const SUPPORT_SECTION = 'mb-[10px] mt-7 text-[20px] font-bold leading-[1.3]';
-export const SUPPORT_LABEL = 'mb-2 mt-5 block text-sm font-semibold leading-[1.43] text-dfxBlue-800 first:mt-0';
+// A field with its label and hint: one white card in the glass design (passkey-step-card, wallet-glass.css); without it
+// the block only keeps the distance its label had.
+export const SUPPORT_FIELD = 'passkey-support-field passkey-step-card mt-5';
+export const SUPPORT_LABEL ='mb-2 mt-5 block text-sm font-semibold leading-[1.43] text-dfxBlue-800 first:mt-0';
 // The red border of a refused field must win over the wallet shell's rule that gives every border-dfxGray-500 the
 // wallet's line colour (wallet-design.css, same specificity, later in the cascade).
 export const SUPPORT_INPUT =

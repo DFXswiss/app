@@ -116,6 +116,7 @@ import {
   loginWallet,
   mnemonicOf,
   openBankPurchase,
+  openHistory,
   openManualRecipient,
   openReceiveAddress,
   openSellFromDesk,
@@ -935,7 +936,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expectBuyOpen(page, ownPages);
     });
 
-    it(`three Bitcoin payments follow the history preview switch (${session})`, async ({ page }) => {
+    it(`three Bitcoin payments show in the history, which the glass design folds behind one line (${session})`, async ({ page }) => {
       if (!(await createDeskWallet(page, 'History wallet'))) return;
       test.setTimeout(360_000);
       const address = await openReceiveAddress(page);
@@ -951,22 +952,32 @@ test.describe('Passkey wallet with wallet-api', () => {
         await reloadUntilShown(page, confirmed);
       }
 
-      const all = history.getByRole('button', { name: 'Show all' });
-      const less = history.getByRole('button', { name: 'Show less' });
+      const line = history.getByRole('button', { name: 'History', exact: true });
       const newestFirst = [...payments].reverse();
+      await expect(amounts).toHaveText(newestFirst);
+      await expect(history.getByRole('button', { name: /^Show (all|less|more)$/ })).toHaveCount(0);
       if (!switchOn('walletGlassDesign')) {
-        await expect(amounts).toHaveText(newestFirst);
-        await expect(history.getByRole('button', { name: /^Show (all|less|more)$/ })).toHaveCount(0);
+        await expect(line).toHaveCount(0);
         return;
       }
-      for (let round = 0; round < 2; round++) {
-        await expect(amounts).toHaveText(newestFirst.slice(0, 2));
-        await expect(all).toHaveAttribute('aria-expanded', 'false');
-        await all.click();
-        await expect(amounts).toHaveText(newestFirst);
-        await expect(less).toHaveAttribute('aria-expanded', 'true');
-        if (round === 0) await less.click();
-      }
+      // The one line folds the whole list away and shows all of it again.
+      await expect(line).toHaveAttribute('aria-expanded', 'true');
+      await line.click();
+      await expect(line).toHaveAttribute('aria-expanded', 'false');
+      await expect(amounts).toHaveCount(0);
+      await line.click();
+      await expect(amounts).toHaveText(newestFirst);
+
+      // The way back from a transaction finds the history open, the way back from another page finds it closed.
+      await history.getByRole('button').filter({ hasText: payments[0] }).click();
+      await expect(page).toHaveURL(/\/wallet\/tx\//);
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await expectDesk(page);
+      await expect(line).toHaveAttribute('aria-expanded', 'true');
+      await openReceiveAddress(page);
+      await backToDesk(page, 'Receive');
+      await expect(line).toHaveAttribute('aria-expanded', 'false');
+      await expect(amounts).toHaveCount(0);
     });
   }
 
@@ -1157,6 +1168,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     const send = walletPage(page, 'Send').or(sendPage(page)).first();
     await expect(send).toBeVisible();
     await send.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+    await openHistory(page);
     await expect(received).toBeVisible();
     await actions.getByRole('button', { name: /^Receive( or buy)?$/ }).click();
     await expect(walletPage(page, 'Receive')).toBeVisible();
@@ -1278,7 +1291,11 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const streams = streamRequests.length;
     await payTo(address, 50_000);
-    await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
+    // The first payment brings the history of a wallet that was empty; the visitor unfolds it, which asks for nothing.
+    await expect(async () => {
+      await openHistory(page);
+      await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 120_000 });
     await mineBlocks(1);
     await expect(received.filter({ hasNotText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
 
@@ -4072,7 +4089,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const history = page.getByRole('region', { name: 'History' });
     const sold = history.getByRole('button').filter({ hasText: 'Sold' });
     await reloadUntilShown(page, sold.filter({ hasText: 'Sale waits for confirmation' }));
-    await expandHistory(history);
+    await expandHistory(page);
     await expect(sold).toHaveCount(1);
     await expect(sold).toContainText(/≈ \+\d+(\.\d{1,2})? [A-Z]{3}/);
     await expect(history.getByRole('button').filter({ hasText: /Sent|Bitcoin gesendet/ })).toHaveCount(0);
@@ -4092,7 +4109,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await mineBlocks(1);
     await expect.poll(() => receivedSats(deposit, 1), { timeout: 60_000 }).toBeGreaterThan(0);
     await reloadUntilShown(page, sold.filter({ hasNotText: 'Sale waits for confirmation' }));
-    await expandHistory(history);
+    await expandHistory(page);
     await expect(sold).toHaveCount(1);
     await expect(history.getByRole('button').filter({ hasText: /Sent|Bitcoin gesendet/ })).toHaveCount(0);
   }

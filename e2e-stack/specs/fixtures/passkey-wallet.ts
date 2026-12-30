@@ -401,12 +401,25 @@ export function countPasskeySignIns(page: Page): () => number {
 }
 
 /**
+ * Unfolds the history of the desk, as a visitor does before reading it: in the glass design it is one closed line at each
+ * arrival (it stays open only on the way back from a transaction). Without the glass design, on a desk without a history
+ * (an empty wallet) and with an open one it does nothing.
+ */
+export async function openHistory(page: Page): Promise<void> {
+  if (!glassOn(page)) return;
+  const line = page.getByRole('region', { name: 'History' }).getByRole('button', { name: 'History', exact: true });
+  if ((await line.count()) === 0 || (await line.getAttribute('aria-expanded')) === 'true') return;
+  await line.click();
+  await expect(line).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
  * The desk loads the wallet when it opens, when the visitor asks for it (Settings › Reload data) and through its
  * live updates: on every wallet-api event, on each `ready` of the stream, every 60 s while the stream is down, when
  * the window gets the focus and when the tab becomes visible again. A state that no event announces shows, while the
  * stream is up, only after such a load (Reload data, or a focus or a tab that becomes visible again). Reloads, as a
  * visitor would, until `shown` is visible, so a case does not depend on which of these brings it first; each round
- * waits for «Data reloaded.» and closes the sheet again.
+ * waits for «Data reloaded.», closes the sheet again and unfolds the history, where most of these states show.
  */
 export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 90_000): Promise<void> {
   const started = Date.now();
@@ -417,6 +430,7 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+    await openHistory(page);
     if (await shown.isVisible()) return;
     if (Date.now() - started > timeoutMs) {
       await expect(shown, `still not shown after reloading for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });

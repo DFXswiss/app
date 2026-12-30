@@ -54,6 +54,7 @@ import {
   expectDesk,
   glassOn,
   installPrfAuthenticator,
+  openHistory,
   openReceiveAddress,
   openSendAmount,
   openSettingsGroup,
@@ -202,6 +203,7 @@ function paymentRow(
 async function reopenPayment(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
+  await openHistory(page);
   const row = paymentRow(page).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();

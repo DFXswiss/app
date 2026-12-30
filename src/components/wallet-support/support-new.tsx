@@ -21,6 +21,7 @@ import {
   SUPPORT_CARD,
   SUPPORT_DANGER,
   SUPPORT_ERROR,
+  SUPPORT_FIELD,
   SUPPORT_HELP,
   SUPPORT_ICON_BUTTON,
   SUPPORT_ICONS,
@@ -288,22 +289,24 @@ function SupportForm({
           );
         })}
       </div>
-      <label htmlFor="wallet-support-message" className={SUPPORT_LABEL}>
-        {t('Your message')}
-      </label>
-      <textarea
-        id="wallet-support-message"
-        className={`${SUPPORT_INPUT} min-h-[132px] resize-none [@media(max-height:700px)]:min-h-24`}
-        maxLength={SUPPORT_MESSAGE_MAX_LENGTH}
-        placeholder={t('Describe your request')}
-        aria-describedby="wallet-support-message-hint"
-        value={text}
-        disabled={sending}
-        onChange={(event) => setText(event.target.value)}
-      />
-      <p id="wallet-support-message-hint" className={SUPPORT_HELP}>
-        {t('Never write your 12 words in a message. DFX never asks for them.')}
-      </p>
+      <div className={SUPPORT_FIELD}>
+        <label htmlFor="wallet-support-message" className={SUPPORT_LABEL}>
+          {t('Your message')}
+        </label>
+        <textarea
+          id="wallet-support-message"
+          className={`${SUPPORT_INPUT} min-h-[132px] resize-none [@media(max-height:700px)]:min-h-24`}
+          maxLength={SUPPORT_MESSAGE_MAX_LENGTH}
+          placeholder={t('Describe your request')}
+          aria-describedby="wallet-support-message-hint"
+          value={text}
+          disabled={sending}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <p id="wallet-support-message-hint" className={SUPPORT_HELP}>
+          {t('Never write your 12 words in a message. DFX never asks for them.')}
+        </p>
+      </div>
       <input
         ref={fileInput}
         type="file"

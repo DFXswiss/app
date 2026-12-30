@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expandHistory } from './fixtures/expert-mode';
 import {
   chooseDeskAction,
   expectDesk,
@@ -128,9 +129,7 @@ function waystoneRow(page: Page): Locator {
  */
 async function historyRows(page: Page, kind?: string, status?: string): Promise<Locator> {
   const history = page.getByRole('region', { name: 'History' });
-  // The history shows a preview until Show more or Show all lists all of them.
-  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
-  if (await more.isVisible()) await more.click();
+  await expandHistory(page);
   let selector = '[data-testid="passkey-history-link"][data-network="waystone"]';
   if (kind) selector += `[data-kind="${kind}"]`;
   if (status) selector += `[data-status="${status}"]`;
