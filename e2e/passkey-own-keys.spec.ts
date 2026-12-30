@@ -11,8 +11,10 @@ import {
 import { enterSendAddress, TO_REVIEW, waitForGlassRest } from './helpers/passkey-spec';
 import {
   BITCOIN_ONLY,
+  DESK_SESSION,
   SEND_AMOUNT,
   SEND_DESTINATION,
+  deskConfirmationChallenge,
   fulfillJson,
   openDesk,
   openSettingsGroup,
@@ -89,7 +91,13 @@ async function installOwnKeysRoutes(page: Page, answers: OwnKeysAnswers): Promis
     return fulfillJson(route, { id: stored.id, descriptor, firstAddress: stored.addresses[0].address }, 201);
   });
   await on('descriptor/delete', answers.remove ?? ((route) => route.fulfill({ status: 204 })));
-  await on('prepare', (route) => fulfillJson(route, preparedKeySetPayment(WITH_WALLET), 201));
+  const prepared = preparedKeySetPayment(WITH_WALLET);
+  await on('prepare', (route) => fulfillJson(route, prepared, 201));
+  // The passkey confirmation is bound to this payment, not to the one the routes of the desk prepare.
+  await page.route(
+    (url) => url.pathname.endsWith(`/bitcoin/BitcoinRegtest/prepare/${PREPARED_ID}/confirm/begin`),
+    (route) => fulfillJson(route, deskConfirmationChallenge(PREPARED_ID, String(prepared.txid), DESK_SESSION)),
+  );
   await on('combine', (route) => fulfillJson(route, combinedKeySetPayment(route.request().postData()), 200));
 }
 
