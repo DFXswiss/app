@@ -1,4 +1,4 @@
-import type { ApiException, WalletApiRefusal, WalletSubmitConfirmation } from '@dfx.swiss/core';
+import type { ApiException, WalletApiRefusal, WalletBitcoinOutgoing, WalletSubmitConfirmation } from '@dfx.swiss/core';
 import { PASSKEY_ERROR_NOT_SENT, passkeyErrorText } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import type { BitcoinSubmitFailure } from './wallet-client';
@@ -161,6 +161,47 @@ export function refusedAfterSubmit(status: RefusedPaymentStatus): Error & {
     code: 'submit-refused' as const,
     refusal: { code, userMessage, retryable: false as const },
   });
+}
+
+// A payment the network had taken once (`broadcastAt` of its row, which wallet-api keeps) and refused when wallet-api
+// sent it again: other nodes may still hold the transaction, so it can still be confirmed. It is neither done nor
+// unsent, and no page offers a new payment for it: a new one may spend other coins, and both would be confirmed.
+export const PAYMENT_NOT_FINAL = 'Payment sent, outcome open';
+export const PAYMENT_NOT_FINAL_HINT =
+  'The Bitcoin network accepted this payment and refused it when it was sent again. It can still be confirmed, so please do not pay again. The history of your wallet shows its state.';
+
+// Whether wallet-api names the payment as ended although it may still be confirmed. Only `broadcastAt: null` says that the
+// payment never reached the network.
+export function sentNotFinal(payment: WalletBitcoinOutgoing | undefined): boolean {
+  return payment !== undefined && isRefusedStatus(payment.status) && payment.broadcastAt !== null;
+}
+
+const REFUSED_CODES = new Set(Object.values(AFTER_SUBMIT_REFUSALS).map(({ code }) => code));
+
+// The outcome of a submit, checked against the payment's row. wallet-api answers a repeated submit with the same refusal
+// ("Nothing left your wallet") whether or not the network had taken the payment before, so the row decides: never
+// broadcast, the refusal holds; broadcast, the payment was sent and the page follows it (passkey-payment-status.ts);
+// without a row nothing is known, and the signed payment stays kept (`submit-unknown`). `load` never rejects.
+export async function checkedSubmit(
+  attempt: Promise<{ txid: string; alreadySubmitted?: boolean }>,
+  load: (txid: string) => Promise<WalletBitcoinOutgoing | undefined>,
+): Promise<{ txid: string; alreadySubmitted?: boolean }> {
+  try {
+    return await attempt;
+  } catch (error) {
+    if (submitFailureCode(error) !== 'submit-refused' || !REFUSED_CODES.has(refusalCode(error) ?? '')) throw error;
+    const { prepared, signed, confirmation } = error as BitcoinSubmitFailure;
+    const payment = await load(prepared.prepare.txid);
+    if (payment?.broadcastAt === null) throw error;
+    if (payment) return { txid: payment.txid, alreadySubmitted: true };
+    throw Object.assign(new Error(PAYMENT_MAY_HAVE_BEEN_SENT), {
+      code: 'submit-unknown' as const,
+      prepared,
+      signed,
+      ...(confirmation ? { confirmation } : {}),
+      cause: error,
+    });
+  }
 }
 
 // Try again of a kept signed payment, as the package asks (BitcoinSend.submit, DFXswiss/packages#358): after a lost

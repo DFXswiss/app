@@ -11,11 +11,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 }));
 
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import {
-  loadPasskeyPaymentStatus,
-  loadPasskeySpendable,
-  spendableSats,
-} from '../components/home/wallet/passkey-spendable';
+import { loadPasskeyPayment, loadPasskeySpendable, spendableSats } from '../components/home/wallet/passkey-spendable';
 
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
 const prfWallet: OpenPasskey = { token: 'wallet-token', credentialId: 'cred', keys, bitcoinNetwork: 'testnet4' };
@@ -54,29 +50,28 @@ describe.each<[string, OpenPasskey]>([
     await expect(loadPasskeySpendable()).resolves.toBeUndefined();
   });
 
-  it("reads a submitted payment's status from the account answer: its outgoing row or the unresolved payment", async () => {
+  it("reads a submitted payment's row from the account answer: its outgoing row or the unresolved payment", async () => {
     setOpenPasskey(wallet);
-    mockReceiveAccount.mockResolvedValue({
-      outgoing: [{ txid: 'a', status: 'broadcast' }],
-      unresolvedPayment: { txid: 'b', status: 'queued' },
-    });
-    await expect(loadPasskeyPaymentStatus('a')).resolves.toBe('broadcast');
-    await expect(loadPasskeyPaymentStatus('b')).resolves.toBe('queued');
-    await expect(loadPasskeyPaymentStatus('c')).resolves.toBeUndefined();
+    const sent = { txid: 'a', status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    const queued = { txid: 'b', status: 'queued', broadcastAt: null };
+    mockReceiveAccount.mockResolvedValue({ outgoing: [sent], unresolvedPayment: queued });
+    await expect(loadPasskeyPayment('a')).resolves.toEqual(sent);
+    await expect(loadPasskeyPayment('b')).resolves.toEqual(queued);
+    await expect(loadPasskeyPayment('c')).resolves.toBeUndefined();
     expect(mockBitcoinSend).toHaveBeenCalledWith(wallet, keys);
 
     // An older wallet-api names neither.
     mockReceiveAccount.mockResolvedValue({ unresolvedPayment: null });
-    await expect(loadPasskeyPaymentStatus('a')).resolves.toBeUndefined();
+    await expect(loadPasskeyPayment('a')).resolves.toBeUndefined();
   });
 
-  it('names no status while no wallet is open, without keys, or without an account answer', async () => {
-    await expect(loadPasskeyPaymentStatus('a')).resolves.toBeUndefined();
+  it('names no payment while no wallet is open, without keys, or without an account answer', async () => {
+    await expect(loadPasskeyPayment('a')).resolves.toBeUndefined();
     setOpenPasskey({ ...wallet, keys: undefined });
-    await expect(loadPasskeyPaymentStatus('a')).resolves.toBeUndefined();
+    await expect(loadPasskeyPayment('a')).resolves.toBeUndefined();
     expect(mockBitcoinSend).not.toHaveBeenCalled();
     setOpenPasskey(wallet);
     mockReceiveAccount.mockRejectedValue(new Error('down'));
-    await expect(loadPasskeyPaymentStatus('a')).resolves.toBeUndefined();
+    await expect(loadPasskeyPayment('a')).resolves.toBeUndefined();
   });
 });

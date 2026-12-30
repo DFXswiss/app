@@ -14,8 +14,15 @@ import { Modal } from '../../modal';
 import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
-import { maskedPayoutAccount, SALE_OUTGOING_TITLES, SALE_PAYOUT_ACCOUNT, SALE_TITLE } from '../wallet/passkey-sale';
+import { saleOutgoingTitle } from '../wallet/passkey-outgoing';
+import {
+  PAYMENT_NOT_FINAL_HINT,
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  sentNotFinal,
+  submitFailureCode,
+} from '../wallet/passkey-submit';
+import { maskedPayoutAccount, SALE_NOT_FINAL, SALE_PAYOUT_ACCOUNT, SALE_TITLE } from '../wallet/passkey-sale';
 import { getOpenPasskey } from '../wallet/passkey-session';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
@@ -918,30 +925,38 @@ function SellDone({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const order = payment.confirmedPaymentInfo as Sell;
-  const status = payment.sentStatus;
+  const sent = payment.sentPayment;
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
 
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
-  // wallet-api's state of a payment that did not go to DFX because it was cancelled. A refused one never stays here:
-  // the step before comes back with the reason (useSellPayment).
-  const notSent = status === 'replaced';
+  // A payment that is being or was cancelled pays out nothing. A `replaced` one without a cancellation was sped up: its
+  // faster version is in a block and reached DFX (saleOutgoingTitle). A refused one that never reached the network does
+  // not stay here: the step before comes back with the reason (useSellPayment). One the network had taken before stays
+  // with its open outcome: no payout is promised and no new sale is offered.
+  const cancelled = sent?.cancellation?.state === 'cancelled';
+  const notFinal = !cancelled && sentNotFinal(sent);
+  const noPayout = cancelled || notFinal || sent?.cancellation?.state === 'pending';
+  const title = notFinal ? SALE_NOT_FINAL : sent ? saleOutgoingTitle(sent) : SALE_TITLE;
 
   return (
     <FitScreen
       testId="wallet-sell-done"
       main={
         <div className="wtk-done" role="status">
-          {notSent ? null : (
+          {noPayout ? null : (
             <div className="wtk-done-check">
               <CheckIcon size={24} strokeWidth={2.4} />
             </div>
           )}
           <h2 className="wtk-done-title" data-testid="wallet-sell-done-title">
-            {translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE)}
+            {translate('screens/home', title)}
           </h2>
-          {/* A payment wallet-api names as not gone out pays out nothing: only its state, no check and no promise. */}
-          {notSent ? null : (
+          {notFinal ? (
+            <p className="wtk-done-text wsf-done-text">{translate('screens/home', PAYMENT_NOT_FINAL_HINT)}</p>
+          ) : null}
+          {/* Without a certain payout only the payment's state: no check and no promise. */}
+          {noPayout ? null : (
             <>
               <div className="wtk-done-amount" data-fit-text>
                 ≈ {fiatAmount(order.estimatedAmount)} {order.currency.name}

@@ -14,6 +14,7 @@ import {
   outgoingTitle,
   paymentRow,
   pendingBitcoinRow,
+  saleOutgoingTitle,
   shownOutgoing,
 } from '../components/home/wallet/passkey-outgoing';
 import { SALE_SPEEDING_UP } from '../components/home/wallet/passkey-sale';
@@ -300,6 +301,27 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
         cancellation: { txid: 'r'.repeat(64), state: 'pending', fee: 392, refund: 1, reason: null },
       }),
     ).toBe(CANCELLING_TITLE);
+  });
+
+  it('names a replaced payment of a sale cancelled only when wallet-api names its cancellation', () => {
+    const cancellation = (state: 'pending' | 'cancelled' | 'failed') => ({
+      txid: 'r'.repeat(64),
+      state,
+      fee: 392,
+      refund: 1,
+      reason: null,
+    });
+    const replaced = { ...payment('b', 'replaced' as never), replacesTxid: null };
+    const confirmed = 'Sale confirmed, DFX is processing it';
+    expect(saleOutgoingTitle({ ...replaced, cancellation: cancellation('cancelled') })).toBe('Sale cancelled');
+    expect(saleOutgoingTitle({ ...replaced, currentTxid: 's' })).toBe(confirmed);
+    // wallet-api's bitcoinSpeedUp off: the row names no live version.
+    expect(saleOutgoingTitle(replaced)).toBe(confirmed);
+    expect(saleOutgoingTitle({ ...replaced, cancellation: cancellation('failed') })).toBe(confirmed);
+    // Every other state as the history names it, also while the row names no sale.
+    expect(saleOutgoingTitle(original)).toBe(SALE_SPEEDING_UP);
+    expect(saleOutgoingTitle({ ...original, cancellation: cancellation('pending') })).toBe('Sale is being cancelled…');
+    expect(saleOutgoingTitle(payment('b', 'broadcast'))).toBe('Sale waits for confirmation');
   });
 
   // A row wallet-api answers while its switch is off (or an older wallet-api): no `currentTxid`, `replacementKind`,

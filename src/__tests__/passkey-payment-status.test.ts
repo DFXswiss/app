@@ -4,7 +4,7 @@ const mockLoad = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({ useWalletApi: jest.fn() }));
 jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 jest.mock('../components/home/wallet/passkey-spendable', () => ({
-  loadPasskeyPaymentStatus: (...args: unknown[]) => mockLoad(...args),
+  loadPasskeyPayment: (...args: unknown[]) => mockLoad(...args),
 }));
 const mockBitcoinSend = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
@@ -15,14 +15,23 @@ import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import {
   PAYMENT_STATUS_MAX_MS,
   PAYMENT_STATUS_MIN_MS,
-  useSubmittedPaymentStatus,
+  useSubmittedPayment,
 } from '../components/home/wallet/passkey-payment-status';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import { isRefusedStatus, paymentFailure, refusedAfterSubmit } from '../components/home/wallet/passkey-submit';
+import {
+  isRefusedStatus,
+  paymentFailure,
+  refusedAfterSubmit,
+  sentNotFinal,
+} from '../components/home/wallet/passkey-submit';
 
 const REFUSED = 'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.';
 const NOT_SENT =
   'This payment could not be sent within 24 hours. Nothing left your wallet. Please start a new payment.';
+const SENT_AT = '2026-12-30T10:00:00.000Z';
+
+// wallet-api's row of the payment; `broadcastAt` stays null until the network took it.
+const row = (status: string, broadcastAt: string | null = null, txid = 'txid') => ({ txid, status, broadcastAt });
 
 const onRefused = jest.fn();
 let online = true;
@@ -38,7 +47,7 @@ const advance = (ms: number) =>
     await settle();
   });
 const follow = (txid?: string) =>
-  renderHook(({ id }: { id?: string }) => useSubmittedPaymentStatus(id, onRefused), { initialProps: { id: txid } });
+  renderHook(({ id }: { id?: string }) => useSubmittedPayment(id, onRefused), { initialProps: { id: txid } });
 const setOnline = (next: boolean) =>
   act(async () => {
     online = next;
@@ -76,7 +85,7 @@ describe('a refusal after the submit', () => {
   });
 });
 
-describe('useSubmittedPaymentStatus', () => {
+describe('useSubmittedPayment', () => {
   it('reads nothing without a payment', async () => {
     const { result } = follow();
     await advance(PAYMENT_STATUS_MAX_MS);
@@ -85,11 +94,11 @@ describe('useSubmittedPaymentStatus', () => {
   });
 
   it('reads at once and, while the outcome is open, again with a growing distance up to its bound', async () => {
-    mockLoad.mockResolvedValue('queued');
+    mockLoad.mockResolvedValue(row('queued'));
     const { result } = follow('txid');
     await advance(0);
     expect(mockLoad).toHaveBeenCalledWith('txid');
-    expect(result.current).toBe('queued');
+    expect(result.current).toEqual(row('queued'));
     let reads = 1;
     for (const delay of [PAYMENT_STATUS_MIN_MS, 4_000, 8_000, 16_000, PAYMENT_STATUS_MAX_MS, PAYMENT_STATUS_MAX_MS]) {
       await advance(delay - 1);
@@ -102,19 +111,19 @@ describe('useSubmittedPaymentStatus', () => {
   });
 
   it('stops reading once the network took the payment, and reads again with a live update', async () => {
-    mockLoad.mockResolvedValue('broadcast');
+    mockLoad.mockResolvedValue(row('broadcast', SENT_AT));
     const { result } = follow('txid');
     await advance(10 * PAYMENT_STATUS_MAX_MS);
-    expect(result.current).toBe('broadcast');
+    expect(result.current).toEqual(row('broadcast', SENT_AT));
     expect(mockLoad).toHaveBeenCalledTimes(1);
-    mockLoad.mockResolvedValue('confirmed');
+    mockLoad.mockResolvedValue(row('confirmed', SENT_AT));
     await act(async () => publishLiveVersion());
-    expect(result.current).toBe('confirmed');
+    expect(result.current).toEqual(row('confirmed', SENT_AT));
     expect(mockLoad).toHaveBeenCalledTimes(2);
   });
 
   it('reports a refusal that comes later, and reads no more', async () => {
-    mockLoad.mockResolvedValueOnce('queued').mockResolvedValueOnce('rejected');
+    mockLoad.mockResolvedValueOnce(row('queued')).mockResolvedValueOnce(row('rejected'));
     follow('txid');
     await advance(PAYMENT_STATUS_MIN_MS);
     expect(onRefused).toHaveBeenCalledTimes(1);
@@ -123,19 +132,35 @@ describe('useSubmittedPaymentStatus', () => {
     expect(mockLoad).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the last known status while an answer does not name the payment', async () => {
-    mockLoad.mockResolvedValueOnce('queued').mockResolvedValue(undefined);
+  it('reports no refusal of a payment the network had taken, and follows it on when it is confirmed after all', async () => {
+    mockLoad.mockResolvedValue(row('broadcast', SENT_AT));
+    const { result } = follow('txid');
+    await advance(0);
+    mockLoad.mockResolvedValue(row('rejected', SENT_AT));
+    await act(async () => publishLiveVersion());
+    expect(result.current).toEqual(row('rejected', SENT_AT));
+    await advance(10 * PAYMENT_STATUS_MAX_MS);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    mockLoad.mockResolvedValue(row('confirmed', SENT_AT));
+    await setOnline(false);
+    await setOnline(true);
+    expect(result.current).toEqual(row('confirmed', SENT_AT));
+    expect(onRefused).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last known row while an answer does not name the payment', async () => {
+    mockLoad.mockResolvedValueOnce(row('queued')).mockResolvedValue(undefined);
     const { result } = follow('txid');
     await advance(PAYMENT_STATUS_MIN_MS);
     expect(mockLoad).toHaveBeenCalledTimes(2);
-    expect(result.current).toBe('queued');
+    expect(result.current).toEqual(row('queued'));
   });
 
-  it('forgets the status with the payment, also when the same transaction is paid again', async () => {
-    mockLoad.mockResolvedValueOnce('broadcast').mockReturnValue(new Promise(() => undefined));
+  it('forgets the row with the payment, also when the same transaction is paid again', async () => {
+    mockLoad.mockResolvedValueOnce(row('broadcast', SENT_AT)).mockReturnValue(new Promise(() => undefined));
     const { result, rerender } = follow('txid');
     await advance(0);
-    expect(result.current).toBe('broadcast');
+    expect(result.current).toEqual(row('broadcast', SENT_AT));
     rerender({ id: undefined });
     expect(result.current).toBeUndefined();
     rerender({ id: 'txid' });
@@ -144,18 +169,18 @@ describe('useSubmittedPaymentStatus', () => {
   });
 
   it('drops an answer that arrives after the page was left', async () => {
-    let answer: (status: string) => void = () => undefined;
+    let answer: (payment: unknown) => void = () => undefined;
     mockLoad.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const { unmount } = follow('txid');
     unmount();
-    await act(async () => answer('rejected'));
+    await act(async () => answer(row('rejected')));
     await advance(PAYMENT_STATUS_MAX_MS);
     expect(onRefused).not.toHaveBeenCalled();
     expect(mockLoad).toHaveBeenCalledTimes(1);
   });
 
   it('reads nothing offline and at once again online', async () => {
-    mockLoad.mockResolvedValue('queued');
+    mockLoad.mockResolvedValue(row('queued'));
     follow('txid');
     await advance(0);
     await setOnline(false);
@@ -166,8 +191,8 @@ describe('useSubmittedPaymentStatus', () => {
   });
 
   it('asks the loader of the page where it has its own', async () => {
-    const own = jest.fn().mockResolvedValue('failed');
-    renderHook(() => useSubmittedPaymentStatus('import-txid', onRefused, own));
+    const own = jest.fn().mockResolvedValue(row('failed', null, 'import-txid'));
+    renderHook(() => useSubmittedPayment('import-txid', onRefused, own));
     await advance(0);
     expect(own).toHaveBeenCalledWith('import-txid');
     expect(mockLoad).not.toHaveBeenCalled();
@@ -184,10 +209,10 @@ describe.each<[string, OpenPasskey]>([
   ['a PRF session', prfSession],
   ['a password session', { ...prfSession, password }],
   ['an e-mail session', { ...prfSession, credentialId: undefined, password, email: {} }],
-])('useSubmittedPaymentStatus in %s', (_name, session) => {
+])('useSubmittedPayment in %s', (_name, session) => {
   beforeEach(() => {
-    const { loadPasskeyPaymentStatus } = jest.requireActual('../components/home/wallet/passkey-spendable');
-    mockLoad.mockImplementation(loadPasskeyPaymentStatus);
+    const { loadPasskeyPayment } = jest.requireActual('../components/home/wallet/passkey-spendable');
+    mockLoad.mockImplementation(loadPasskeyPayment);
     setOpenPasskey(session);
   });
 
@@ -201,12 +226,12 @@ describe.each<[string, OpenPasskey]>([
   ])('reads the account answer and reports the later refusal %s', async (status, message) => {
     const receiveAccount = jest
       .fn()
-      .mockResolvedValueOnce({ outgoing: [{ txid: 'txid', status: 'queued' }] })
-      .mockResolvedValueOnce({ outgoing: [{ txid: 'txid', status }] });
+      .mockResolvedValueOnce({ outgoing: [row('queued')] })
+      .mockResolvedValueOnce({ outgoing: [row(status)] });
     mockBitcoinSend.mockReturnValue({ receiveAccount });
     const { result } = follow('txid');
     await advance(0);
-    expect(result.current).toBe('queued');
+    expect(result.current).toEqual(row('queued'));
     expect(onRefused).not.toHaveBeenCalled();
     await advance(PAYMENT_STATUS_MIN_MS);
     expect(mockBitcoinSend).toHaveBeenLastCalledWith(session, keys);
@@ -214,5 +239,14 @@ describe.each<[string, OpenPasskey]>([
     expect(onRefused.mock.calls[0][0]).toMatchObject({ code: 'submit-refused', message });
     await advance(10 * PAYMENT_STATUS_MAX_MS);
     expect(receiveAccount).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports no refusal of a payment the network had taken: its row says that the outcome is open', async () => {
+    const receiveAccount = jest.fn().mockResolvedValue({ outgoing: [row('rejected', SENT_AT)] });
+    mockBitcoinSend.mockReturnValue({ receiveAccount });
+    const { result } = follow('txid');
+    await advance(0);
+    expect(sentNotFinal(result.current)).toBe(true);
+    expect(onRefused).not.toHaveBeenCalled();
   });
 });

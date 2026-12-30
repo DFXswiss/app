@@ -6,6 +6,7 @@ import {
   DESK_SESSION,
   SEND_DESTINATION,
   deskConfirmationChallenge,
+  deskOutgoing,
   fulfillJson,
   openDesk,
   openSettingsGroup,
@@ -17,7 +18,7 @@ import {
 // confirmation, a passkey without slot key, a refused import), the add form (first address, a word that is no recovery
 // word, suggestions, the Electrum note, the BIP39 passphrase, an invalid name), the opened import (opening, balance per
 // address type with the read-only note, history, receive address, recovery words, remove confirmation), a payment
-// (review, sending, sent, kept with an unknown outcome or refused) and the block sheet while it checks the imports,
+// (review, sending, sent, sent with an open outcome, kept with an unknown one or refused) and the block sheet while it checks the imports,
 // when the check failed and when it names the imports only this passkey opens. Every state is listed in
 // e2e/visual/passkey-catalog.json. The SDK encrypts the words on the page with the in-page authenticator's second PRF
 // output; the wallet-api answers below store and return that ciphertext as wallet-api does, and answer the account,
@@ -92,6 +93,8 @@ interface ImportRouteState {
   // (`prepare-expired` of @dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405).
   prepare: 'ok' | 'insufficient' | 'expired';
   submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused';
+  // The row of the prepared payment in the import's account answer, once wallet-api has taken it.
+  sentRow?: Record<string, unknown>;
   // The begin of the passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation, on in the desk's
   // config): the challenge bound to the import's prepared payment, or wallet-api's refusal of the begin.
   confirm: 'ok' | 'fail';
@@ -259,7 +262,12 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
       });
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account') && posted.importId) {
-      return fulfillJson(route, importAccount(posted.scriptType, state.account));
+      // A payment the network refused stays in the account answer as rejected: never broadcast, or as `sentRow` says.
+      const outgoing =
+        state.submit === 'refused' || state.sentRow
+          ? [{ ...deskOutgoing(preparedTxid, 'rejected'), ...state.sentRow }]
+          : [];
+      return fulfillJson(route, { ...importAccount(posted.scriptType, state.account), outgoing });
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare')) {
       if (state.prepare === 'insufficient') return fulfillJson(route, refusal(400, 'InsufficientFunds'), 400);
@@ -526,6 +534,19 @@ test.describe('imported wallets (M-03 part B)', () => {
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText(/^Sent\. Transaction: /)).toBeVisible();
     await shot(page, 'passkey-imports-sent.png');
+  });
+
+  // The network had taken the payment and refused it when wallet-api sent it again: it can still be confirmed, so the
+  // sheet offers no new payment and points to the history.
+  test('shows a sent payment whose outcome is open', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    await reviewPayment(page);
+    state.sentRow = { status: 'rejected', broadcastAt: NOW };
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByTestId('passkey-import-not-final')).toContainText('Payment sent, outcome open');
+    await expect(page.getByRole('button', { name: 'Review payment' })).toHaveCount(0);
+    await shot(page, 'passkey-imports-not-final.png');
   });
 
   // The passkey confirmation of the payment could not start: nothing was signed or sent, and the sheet says so.

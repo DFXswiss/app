@@ -53,14 +53,18 @@ import {
   useLightningAddress,
   type LightningAddressState,
 } from './passkey-lightning-address';
-import { useSubmittedPaymentStatus } from './passkey-payment-status';
+import { OUTGOING_TITLES } from './passkey-outgoing';
+import { useSubmittedPayment } from './passkey-payment-status';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
+  PAYMENT_NOT_FINAL,
+  PAYMENT_NOT_FINAL_HINT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
   paymentRefusal,
   refusalDetail,
+  sentNotFinal,
   submitFailureCode,
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
@@ -1441,6 +1445,7 @@ export function SendDoneFrame({
   headingRef,
   headingId,
   title,
+  notFinal,
   amount,
   extra,
   notice,
@@ -1453,6 +1458,8 @@ export function SendDoneFrame({
   headingRef?: RefObject<HTMLHeadingElement | null>;
   headingId?: string;
   title: string;
+  // The payment was sent and its outcome is open: no check mark.
+  notFinal?: boolean;
   amount: ReactNode;
   extra?: ReactNode;
   notice?: ReactNode;
@@ -1468,17 +1475,19 @@ export function SendDoneFrame({
       testId="passkey-send-done"
     >
       <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
-        <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
-          <svg
-            viewBox="0 0 24 24"
-            className="passkey-send-done-check h-9 w-9"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.25"
-          >
-            <path d="M5 12l5 5 9-10" />
-          </svg>
-        </span>
+        {notFinal ? null : (
+          <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
+            <svg
+              viewBox="0 0 24 24"
+              className="passkey-send-done-check h-9 w-9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+            >
+              <path d="M5 12l5 5 9-10" />
+            </svg>
+          </span>
+        )}
         <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
           <h2
             ref={headingRef}
@@ -2736,8 +2745,9 @@ export function PasskeySendPanel({
   const actions =
     'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none';
 
-  // The network can refuse a payment after its submit: the page then ends it as a refusal of the submit itself.
-  useSubmittedPaymentStatus(stage === 'done' ? result?.txid : undefined, (error) => {
+  // The network can refuse a payment after its submit: the page then ends it as a refusal of the submit itself. One the
+  // network had taken before stays here with its open outcome, and no new payment is offered (sentNotFinal).
+  const followed = useSubmittedPayment(stage === 'done' ? result?.txid : undefined, (error) => {
     setSendError(paymentErrorText(error));
     setSubmitFailure(error);
     setResult(undefined);
@@ -2749,12 +2759,14 @@ export function PasskeySendPanel({
     const result = done.result;
     const review = done.review;
     const doneFiat = fiatOf(review);
+    const notFinal = sentNotFinal(followed);
     return (
       <SendDoneFrame
         scrollRef={scrollRef}
         headingRef={doneHeadingRef}
         headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
-        title={t('Payment sent')}
+        title={t(notFinal ? PAYMENT_NOT_FINAL : 'Payment sent')}
+        notFinal={notFinal}
         amount={shownAmount(review.amount)}
         extra={
           doneFiat
@@ -2762,7 +2774,11 @@ export function PasskeySendPanel({
             : null
         }
         notice={
-          result.alreadySubmitted ? (
+          notFinal ? (
+            <p role="alert" className="text-sm leading-[1.43] text-dfxBlue-800">
+              {t(PAYMENT_NOT_FINAL_HINT)}
+            </p>
+          ) : result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
           ) : null
         }
@@ -2771,7 +2787,11 @@ export function PasskeySendPanel({
             label: t('To'),
             value: <SendDoneAddress address={review.destination} />,
           },
-          { label: t('Status'), value: <span>{t('Waiting for confirmation')}</span> },
+          {
+            label: t('Status'),
+            // The words of the history, where the person looks the payment up.
+            value: <span>{t(notFinal ? OUTGOING_TITLES.rejected : 'Waiting for confirmation')}</span>,
+          },
           {
             label: t('Transaction'),
             value: (

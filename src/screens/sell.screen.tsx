@@ -78,7 +78,12 @@ import {
   useSellPayment,
   WALLET_SELL_UNAVAILABLE,
 } from '../hooks/sell-shared.hook';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import {
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  sentNotFinal,
+  submitFailureCode,
+} from '../components/home/wallet/passkey-submit';
 import { displayWalletAddress } from '../util/lnurl';
 
 // The texts of the wallet's sell page and of a form that could not load, shared with the wallet's own sale.
@@ -200,9 +205,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     isTxDone,
     confirmedPaymentInfo,
     sellTxId,
+    sentPayment,
     pay,
     resubmitKept,
   } = useSellPayment({ wallet: wallet !== undefined, onBusy: wallet?.onBusy, setErrorMessage });
+  const notFinal = sentNotFinal(sentPayment);
 
   // form
   const { control, handleSubmit, setValue, resetField } = useForm<FormData>({ mode: 'onTouched' });
@@ -705,7 +712,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     {
       title: bankAccountSelection
         ? translate('screens/sell', 'Select payment account')
-        : isTxDone
+        : isTxDone && !notFinal
           ? translate('screens/buy', 'Done!')
           : showsSwitchScreen
             ? translate('screens/buy', 'Switch address')
@@ -750,6 +757,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
           navigateOnClose={wallet === undefined}
           txId={sellTxId}
           onClose={wallet?.onDone}
+          notFinal={notFinal}
         />
       ) : keptPayment ? (
         // Only the kept order and its Try again: what the page shows is what Try again submits.

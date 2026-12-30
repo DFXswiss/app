@@ -17,6 +17,8 @@ import { CloseType, useAppHandlingContext } from '../../contexts/app-handling.co
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
 import { blankedAddress } from '../../util/utils';
+import { SALE_NOT_FINAL } from '../home/wallet/passkey-sale';
+import { PAYMENT_NOT_FINAL_HINT } from '../home/wallet/passkey-submit';
 import { SimulatePayout } from './test-simulation';
 
 interface SellCompletionProps {
@@ -25,9 +27,17 @@ interface SellCompletionProps {
   txId?: string;
   // Close on the passkey wallet's own sell page: back into the wallet, never to the app's account screen.
   onClose?: () => void;
+  // The payment was sent and refused later, and may still be confirmed (sentNotFinal): no check mark and no promise.
+  notFinal?: boolean;
 }
 
-export function SellCompletion({ paymentInfo, navigateOnClose, txId, onClose }: SellCompletionProps): JSX.Element {
+export function SellCompletion({
+  paymentInfo,
+  navigateOnClose,
+  txId,
+  onClose,
+  notFinal,
+}: SellCompletionProps): JSX.Element {
   const { copy } = useClipboard();
   const { translate } = useSettingsContext();
   const { closeServices } = useAppHandlingContext();
@@ -45,13 +55,22 @@ export function SellCompletion({ paymentInfo, navigateOnClose, txId, onClose }: 
     <></>
   ) : (
     <StyledVerticalStack gap={4}>
-      <div className="mx-auto">
-        <DfxIcon size={IconSize.XXL} icon={IconVariant.PROCESS_DONE} color={IconColor.BLUE} />
-      </div>
+      {notFinal ? (
+        <div role="alert" className="text-center text-dfxBlue-800" data-testid="sell-not-final">
+          <p className="text-base font-bold">{translate('screens/home', SALE_NOT_FINAL)}</p>
+          <p>{translate('screens/home', PAYMENT_NOT_FINAL_HINT)}</p>
+        </div>
+      ) : (
+        <>
+          <div className="mx-auto">
+            <DfxIcon size={IconSize.XXL} icon={IconVariant.PROCESS_DONE} color={IconColor.BLUE} />
+          </div>
 
-      <p className="text-base font-bold text-center text-dfxBlue-800">
-        {translate('screens/payment', 'Nice! You are all set! Give us a minute to handle your transaction.')}
-      </p>
+          <p className="text-base font-bold text-center text-dfxBlue-800">
+            {translate('screens/payment', 'Nice! You are all set! Give us a minute to handle your transaction.')}
+          </p>
+        </>
+      )}
 
       {txId && (
         <StyledHorizontalStack gap={2} center>
@@ -61,16 +80,20 @@ export function SellCompletion({ paymentInfo, navigateOnClose, txId, onClose }: 
         </StyledHorizontalStack>
       )}
 
-      <p className="text-center text-dfxBlue-800">
-        {!txId &&
-          translate(
-            'screens/sell',
-            'As soon as the transaction arrives in our wallet, we will transfer your money to your bank account.',
-          )}{' '}
-        {translate('screens/payment', 'We will inform you by email about the progress of your transactions.')}
-      </p>
+      {!notFinal && (
+        <>
+          <p className="text-center text-dfxBlue-800">
+            {!txId &&
+              translate(
+                'screens/sell',
+                'As soon as the transaction arrives in our wallet, we will transfer your money to your bank account.',
+              )}{' '}
+            {translate('screens/payment', 'We will inform you by email about the progress of your transactions.')}
+          </p>
 
-      <SimulatePayout sell={paymentInfo} />
+          <SimulatePayout sell={paymentInfo} />
+        </>
+      )}
 
       <StyledButton
         label={translate('general/actions', 'Close')}

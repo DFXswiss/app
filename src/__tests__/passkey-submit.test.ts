@@ -4,11 +4,13 @@ jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
+  checkedSubmit,
   paymentCause,
   paymentFailure,
   paymentRefusal,
   refusalDetail,
   retryKeptPayment,
+  sentNotFinal,
   submitFailureCode,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
@@ -199,6 +201,77 @@ describe('passkey submit failure', () => {
         expect(send.submit).toHaveBeenCalledWith(prepared, signed, options);
         expect(send.outcome).not.toHaveBeenCalled();
       }
+    });
+  });
+
+  it('reads a refused payment as open once the network had taken it, and no other payment', () => {
+    const row = (status: string, broadcastAt: string | null) => ({ txid: 't', status, broadcastAt }) as never;
+    const sentAt = '2026-12-30T10:00:00.000Z';
+    expect(sentNotFinal(row('rejected', sentAt))).toBe(true);
+    expect(sentNotFinal(row('failed', sentAt))).toBe(true);
+    expect(sentNotFinal(row('rejected', null))).toBe(false);
+    expect(sentNotFinal(row('failed', null))).toBe(false);
+    expect(sentNotFinal(row('broadcast', sentAt))).toBe(false);
+    expect(sentNotFinal(undefined)).toBe(false);
+  });
+
+  describe('checkedSubmit', () => {
+    const prepared = { prepare: { prepareId: 'p-1', txid: 't' } };
+    const signed = { hex: '00' };
+    const refused = (code: string, fields: Record<string, unknown> = {}) =>
+      Object.assign(new Error(code), {
+        code: 'submit-refused',
+        prepared,
+        signed,
+        refusal: { code, userMessage: 'Nothing left your wallet.', retryable: false },
+        ...fields,
+      });
+
+    it('passes on a sent payment and every failure that is no refusal of the network, without a read', async () => {
+      const load = jest.fn();
+      await expect(checkedSubmit(Promise.resolve({ txid: 't' }), load)).resolves.toEqual({ txid: 't' });
+      for (const error of [
+        new Error('offline'),
+        refused('PrepareExpired'),
+        refused('x', { refusal: undefined }),
+        refused('BroadcastRejected', { code: 'submit-unknown' }),
+      ]) {
+        await expect(checkedSubmit(Promise.reject(error), load)).rejects.toBe(error);
+      }
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it.each(['BroadcastRejected', 'BroadcastFailed'])(
+      'keeps %s only for a payment that never reached the network',
+      async (code) => {
+        const error = refused(code);
+        const load = jest.fn(async () => ({ txid: 't', status: 'rejected', broadcastAt: null }) as never);
+        await expect(checkedSubmit(Promise.reject(error), load)).rejects.toBe(error);
+        expect(load).toHaveBeenCalledWith('t');
+
+        // The network had taken it: it was sent, and the page follows its row.
+        const sent = async () => ({ txid: 't', status: 'rejected', broadcastAt: '2026-12-30T10:00:00.000Z' }) as never;
+        await expect(checkedSubmit(Promise.reject(error), sent)).resolves.toEqual({
+          txid: 't',
+          alreadySubmitted: true,
+        });
+      },
+    );
+
+    it('keeps the signed payment with an open outcome when its row cannot be read', async () => {
+      const none = async () => undefined;
+      const error = refused('BroadcastRejected');
+      const thrown = await checkedSubmit(Promise.reject(error), none).catch((failure: unknown) => failure);
+      expect(thrown).toMatchObject({ code: 'submit-unknown', prepared, signed, cause: error });
+      expect(thrown).not.toHaveProperty('confirmation');
+      expect(paymentFailure(thrown)).toEqual({ text: PAYMENT_MAY_HAVE_BEEN_SENT, retry: true });
+
+      const confirmation = { challengeId: 'c' };
+      const confirmed = refused('BroadcastRejected', { confirmation });
+      await expect(checkedSubmit(Promise.reject(confirmed), none)).rejects.toMatchObject({
+        code: 'submit-unknown',
+        confirmation,
+      });
     });
   });
 

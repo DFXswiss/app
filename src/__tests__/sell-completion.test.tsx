@@ -2,6 +2,8 @@ const mockCloseServices = jest.fn();
 const mockCopy = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({}));
+// passkey-submit reads its texts from passkey-host, which names the package's relying parties.
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
   CopyButton: ({ onCopy }: { onCopy: () => void }) => (
@@ -64,6 +66,21 @@ describe('SellCompletion', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mockCloseServices).not.toHaveBeenCalled();
+  });
+
+  it('promises nothing for a payment with an open outcome and keeps its transaction and Close', () => {
+    render(
+      <SellCompletion paymentInfo={{ id: 1, routeId: 88 } as never} navigateOnClose={false} txId="t-1" notFinal />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Sale sent, outcome open');
+    expect(screen.getByRole('alert')).toHaveTextContent('please do not pay again');
+    expect(screen.getByText('t-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('completion-icon')).not.toBeInTheDocument();
+    expect(screen.queryByText(/You are all set/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/We will inform you by email/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('simulate-payout')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockCloseServices).toHaveBeenCalledTimes(1);
   });
 
   it('explains the payout while no transaction hash exists', () => {

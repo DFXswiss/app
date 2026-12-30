@@ -19,15 +19,22 @@ import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
 import { passkeyErrorText } from '../components/home/wallet/passkey-error-text';
 import { resubmitSellPayment } from '../components/home/wallet/passkey-payment';
-import { useSubmittedPaymentStatus } from '../components/home/wallet/passkey-payment-status';
+import { useSubmittedPayment } from '../components/home/wallet/passkey-payment-status';
 import { formatMoney } from '../components/home/wallet/passkey-price';
+import { SALE_NOT_FINAL } from '../components/home/wallet/passkey-sale';
 import {
   dropKeptSellPayment,
   getOpenPasskey,
   keepSellPayment,
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import {
+  PAYMENT_NOT_FINAL_HINT,
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  sentNotFinal,
+  submitFailureCode,
+} from '../components/home/wallet/passkey-submit';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext, WalletType } from '../contexts/wallet.context';
 import {
@@ -688,8 +695,8 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   }
 
   // The network can refuse a payment after its submit: nothing was sent, so the sale comes back with the reason, as after
-  // a refusal of the submit itself.
-  useSubmittedPaymentStatus(activeWallet === WalletType.PASSKEY ? paid : undefined, (error) => {
+  // a refusal of the submit itself. One the network had taken before stays paid with its open outcome (sentNotFinal).
+  const sentPayment = useSubmittedPayment(activeWallet === WalletType.PASSKEY ? paid : undefined, (error) => {
     setPaid(undefined);
     setPaymentError(error);
   });
@@ -702,6 +709,18 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         <p className="text-dfxGray-800" data-testid="fiat-wallet-sell-kept">
           {translate(SCREEN, WALLET_SELL_PAYMENT_KEPT)}
         </p>
+        <BackToWallet />
+      </StyledVerticalStack>
+    );
+  }
+
+  if (paid && sentNotFinal(sentPayment)) {
+    return (
+      <StyledVerticalStack gap={4} full>
+        <div role="alert" className="text-dfxBlue-800" data-testid="fiat-sell-not-final">
+          <p className="font-semibold">{translate('screens/home', SALE_NOT_FINAL)}</p>
+          <p>{translate('screens/home', PAYMENT_NOT_FINAL_HINT)}</p>
+        </div>
         <BackToWallet />
       </StyledVerticalStack>
     );

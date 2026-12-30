@@ -33,7 +33,18 @@ export const CANCELLING_TITLE = 'Cancelling…';
 // up…»), and a payment replaced by its faster version that is in a block (wallet-api's live version `currentTxid` is
 // another transaction) reads «Confirmed» (of a sale: its confirmed title).
 export function outgoingTitle(row: WalletBitcoinOutgoing): string {
-  const sale = saleOf(row) !== undefined;
+  return titleOf(row, saleOf(row) !== undefined);
+}
+
+// The title of a sale's payment on the confirmation of the sale (wallet-sell-flow.tsx), also when wallet-api names no
+// sale on the row. A `replaced` payment was cancelled only when wallet-api names its cancellation; otherwise its faster
+// version is in a block and reached DFX, also while wallet-api's bitcoinSpeedUp is off and the row has no `currentTxid`.
+export function saleOutgoingTitle(row: WalletBitcoinOutgoing): string {
+  if (row.status === 'replaced' && row.cancellation?.state !== 'cancelled') return SALE_OUTGOING_TITLES.confirmed;
+  return titleOf(row, true);
+}
+
+function titleOf(row: WalletBitcoinOutgoing, sale: boolean): string {
   if (row.cancellation?.state === 'cancelled') return sale ? SALE_OUTGOING_TITLES.replaced : OUTGOING_TITLES.replaced;
   if (row.cancellation?.state === 'pending') return sale ? SALE_CANCELLING : CANCELLING_TITLE;
   if (speedingUp(row)) return sale ? SALE_SPEEDING_UP : SPEEDING_UP_TITLE;

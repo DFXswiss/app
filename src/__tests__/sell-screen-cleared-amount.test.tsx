@@ -460,7 +460,8 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
   PASSKEY_GENERIC_ERROR: 'Something went wrong. Please try again.',
   passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
-jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPaymentStatus: () => undefined }));
+let mockSentRow: Record<string, unknown> | undefined;
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => mockSentRow }));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     getBalances: (...args: unknown[]) => mockGetBalances(...args),
@@ -2568,6 +2569,26 @@ describe('SellScreen', () => {
       });
       expect(onDone).toHaveBeenCalledTimes(1);
       expect(mockCloseServices).not.toHaveBeenCalled();
+    });
+
+    it('names the open outcome of a payment the network had taken and refused later, without a new sale', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      mockSentRow = { txid: 'wallet-txid', status: 'rejected', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      try {
+        renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('sell-not-final')).toHaveTextContent('Sale sent, outcome open');
+        expect(mockLayoutOptions).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Sell' }));
+        expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
+      } finally {
+        mockSentRow = undefined;
+      }
     });
 
     it('never ends in a manual transfer when the wallet cannot pay', async () => {

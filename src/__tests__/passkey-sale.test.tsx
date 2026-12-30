@@ -57,6 +57,7 @@ import {
   SALE_CANCELLING,
   SALE_CONFIRMED,
   SALE_CONFIRMED_WITHOUT_SPEED_UP,
+  SALE_NOT_FINAL,
   SALE_OUTGOING_TITLES,
   SALE_PAYOUT_ACCOUNT,
   SALE_PROCEEDS,
@@ -76,6 +77,7 @@ import {
   saleRequest,
 } from '../components/home/wallet/passkey-sale';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { PAYMENT_NOT_FINAL, PAYMENT_NOT_FINAL_HINT } from '../components/home/wallet/passkey-submit';
 import PasskeyTxDetail, { pageSale } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
 import de from '../translations/languages/de.json';
@@ -608,6 +610,9 @@ describe('the texts of a sale', () => {
     SALE_PAYOUT_ACCOUNT,
     ...Object.values(SALE_OUTGOING_TITLES),
     SALE_CANCELLING,
+    SALE_NOT_FINAL,
+    PAYMENT_NOT_FINAL,
+    PAYMENT_NOT_FINAL_HINT,
     SALE_UNCONFIRMED,
     SALE_CONFIRMED,
     ...Object.values(SALE_STATES),

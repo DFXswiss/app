@@ -1502,6 +1502,13 @@ deshalb den Stand der Zahlung bei wallet-api. Lehnt das Netz sie ab, endet die A
 einer Ablehnung gleich beim Senden, ohne **Try again**. Genauso verhalten sich der Verkauf, der Verkauf auf das
 Guthaben und die Zahlung aus einer importierten Wallet.
 
+Hat das Netz die Zahlung schon einmal angenommen (`broadcastAt` ist gesetzt) und lehnt es sie erst beim erneuten Senden
+ab, kann sie noch bestätigt werden. Dann sagt keine dieser Seiten, dass nichts die Wallet verlassen hat, und keine
+bietet eine neue Zahlung an: Sie zeigen **Payment sent, outcome open** (beim Verkauf **Sale sent, outcome open**) und
+verweisen auf den Verlauf.
+
+![Zahlung gesendet, Ausgang offen](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-not-final-chromium-linux.png)
+
 ![Zahlung gesendet: die Transaktions-ID ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-copied-chromium-linux.png)
 
 ![Zahlung gesendet: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-no-clipboard-chromium-linux.png)

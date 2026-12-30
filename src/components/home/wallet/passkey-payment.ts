@@ -10,7 +10,8 @@ import { holdWalletLock } from './passkey-guard';
 import type { PasskeySale } from './passkey-sale';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
-import { retryKeptPayment, submitFailureCode } from './passkey-submit';
+import { loadPasskeyPayment } from './passkey-spendable';
+import { checkedSubmit, retryKeptPayment, submitFailureCode } from './passkey-submit';
 import type { SendFees, SendInput } from './passkey-transfer';
 import {
   createWalletClient,
@@ -40,9 +41,10 @@ export async function passkeyResubmit(failure: unknown): Promise<{ txid: string;
   try {
     // After a refused confirmation that followed a lost answer, wallet-api is asked for the outcome first
     // (retryKeptPayment): the lost attempt may have been queued.
-    return await retryKeptPayment(
-      createWalletClient().bitcoinSend(session, session.keys),
-      failure as BitcoinSubmitFailure,
+    // A final refusal is checked against the payment's row (checkedSubmit): the network may have taken it before.
+    return await checkedSubmit(
+      retryKeptPayment(createWalletClient().bitcoinSend(session, session.keys), failure as BitcoinSubmitFailure),
+      loadPasskeyPayment,
     );
   } finally {
     release();
@@ -170,11 +172,12 @@ export async function passkeySend(
   // From the confirmed review to the end of the payment no lock wipes the key ring (passkey-guard.ts).
   let release: (() => void) | undefined;
   try {
-    return await sender.send(params, async (prepared) => {
+    const sending = sender.send(params, async (prepared) => {
       const confirmed = await confirm(prepared, own.changeAddress);
       if (confirmed) release = holdWalletLock();
       return confirmed;
     });
+    return await checkedSubmit(sending, loadPasskeyPayment);
   } finally {
     release?.();
   }

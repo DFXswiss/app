@@ -25,9 +25,11 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 // The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
 let mockFollowed: { txid?: string; onRefused: (error: Error) => void };
+let mockRow: Record<string, unknown> | undefined;
 jest.mock('../components/home/wallet/passkey-payment-status', () => ({
-  useSubmittedPaymentStatus: (txid: string | undefined, onRefused: (error: Error) => void) => {
+  useSubmittedPayment: (txid: string | undefined, onRefused: (error: Error) => void) => {
     mockFollowed = { txid, onRefused };
+    return txid && mockRow;
   },
 }));
 jest.mock('react-qr-code', () => ({
@@ -2048,6 +2050,46 @@ describe('PasskeySendPanel', () => {
     expect(mockFollowed.txid).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByLabelText('Amount (sats)')).toHaveValue(INPUT.amount);
+  });
+
+  it('shows a payment the network had taken and refused later as sent with an open outcome, and offers no new one', () => {
+    const onDone = jest.fn();
+    const panel = () => (
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={onDone}
+        progress={{
+          status: 'done',
+          input: INPUT,
+          review: REVIEW,
+          result: { txid: 'taken-tx', alreadySubmitted: true },
+        }}
+      />
+    );
+    mockRow = { txid: 'taken-tx', status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    const { rerender, unmount } = render(panel());
+    try {
+      expect(screen.getByRole('heading', { level: 2, name: 'Payment sent' })).toBeInTheDocument();
+      expect(screen.getByText('This payment was already submitted.')).toBeInTheDocument();
+
+      mockRow = { ...mockRow, status: 'rejected' };
+      rerender(panel());
+      expect(screen.getByRole('heading', { level: 2, name: 'Payment sent, outcome open' })).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(/It can still be confirmed, so please do not pay again/);
+      expect(screen.getByText('Refused by the Bitcoin network')).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('taken-tx');
+      expect(document.querySelector('.passkey-send-done-check')).toBeNull();
+      expect(screen.queryByText('This payment was already submitted.')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Nothing left your wallet/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(onDone).toHaveBeenCalledTimes(1);
+    } finally {
+      mockRow = undefined;
+      unmount();
+    }
   });
 
   it('shows a restored send-everything failure after confirm without another payment', () => {

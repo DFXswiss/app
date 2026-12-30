@@ -61,9 +61,11 @@ jest.mock('../contexts/wallet.context', () => ({
 
 // The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
 let mockFollowed: { txid?: string; onRefused: (error: Error) => void };
+let mockRow: Record<string, unknown> | undefined;
 jest.mock('../components/home/wallet/passkey-payment-status', () => ({
-  useSubmittedPaymentStatus: (txid: string | undefined, onRefused: (error: Error) => void) => {
+  useSubmittedPayment: (txid: string | undefined, onRefused: (error: Error) => void) => {
     mockFollowed = { txid, onRefused };
+    return txid && mockRow;
   },
 }));
 
@@ -757,6 +759,28 @@ describe('FiatBalanceScreen', () => {
       await press('Pay from wallet');
       expect(mockSendTransaction).toHaveBeenCalledTimes(2);
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    });
+
+    it('brings no sale back when the network had taken the payment before it refused it: the outcome is open', async () => {
+      mockSell.mockResolvedValue(SELL);
+      mockSendTransaction.mockResolvedValue('txid');
+      mockRow = { txid: 'txid', status: 'rejected', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      try {
+        renderAt('?action=sell&currency=CHF');
+        fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+        type('Amount of the asset', '0.001');
+        await press('Continue');
+        await press('Pay from wallet');
+        const open = screen.getByTestId('fiat-sell-not-final');
+        expect(open).toHaveTextContent('[home] Sale sent, outcome open');
+        expect(open).toHaveTextContent('please do not pay again');
+        expect(screen.queryByText(/Your payment was sent/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Nothing left your wallet/)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('fiat-sell-details')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+      } finally {
+        mockRow = undefined;
+      }
     });
 
     it('follows no payment of another wallet', async () => {

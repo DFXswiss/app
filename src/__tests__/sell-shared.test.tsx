@@ -61,9 +61,9 @@ jest.mock('../contexts/wallet.context', () => ({
   useWalletContext: () => ({ activeWallet: mockActiveWallet }),
 }));
 jest.mock('../components/home/wallet/passkey-payment-status', () => ({
-  useSubmittedPaymentStatus: (txid: string | undefined, onRefused: (error: Error) => void) => {
+  useSubmittedPayment: (txid: string | undefined, onRefused: (error: Error) => void) => {
     mockFollowed = { txid, onRefused };
-    return txid && 'broadcast';
+    return txid && { txid, status: 'broadcast' };
   },
 }));
 jest.mock('../hooks/tx-helper.hook', () => ({
@@ -515,7 +515,7 @@ describe('useSellPayment', () => {
     expect(mockFollowed.txid).toBeUndefined();
     await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
     expect(mockFollowed.txid).toBe('txid');
-    expect(result.current.sentStatus).toBe('broadcast');
+    expect(result.current.sentPayment).toEqual({ txid: 'txid', status: 'broadcast' });
     act(() => mockFollowed.onRefused(refusal));
     expect(result.current.isTxDone).toBe(false);
     expect(result.current.confirmedPaymentInfo).toBeUndefined();

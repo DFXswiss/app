@@ -190,11 +190,16 @@ function payment(overrides: Record<string, unknown> = {}) {
     isTxDone: false,
     confirmedPaymentInfo: undefined,
     sellTxId: undefined,
-    sentStatus: undefined,
+    sentPayment: undefined,
     pay: jest.fn().mockResolvedValue('done'),
     resubmitKept: jest.fn().mockResolvedValue('done'),
     ...overrides,
   };
+}
+
+// wallet-api's row of the sale's payment, as the payment hook hands it on.
+function sentRow(overrides: Record<string, unknown> = {}) {
+  return { txid: 'txid-3', status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z', ...overrides };
 }
 
 function show(value: Record<string, unknown>, pay: Record<string, unknown> = payment()) {
@@ -773,7 +778,7 @@ describe('WalletSellFlow', () => {
     const done = { isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-1' };
     const { onDone, onBusy, rerender } = show(quote(), payment(done));
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of Bitcoin');
-    mockPayment.mockReturnValue(payment({ ...done, sentStatus: 'broadcast' }));
+    mockPayment.mockReturnValue(payment({ ...done, sentPayment: sentRow() }));
     rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />);
     expect(screen.getByText('Sale waits for confirmation')).toBeInTheDocument();
     expect(screen.getByText('≈ 84.95 CHF')).toBeInTheDocument();
@@ -795,16 +800,49 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of Bitcoin');
   });
 
-  it('promises no payout for a payment wallet-api names as replaced', () => {
+  it.each([
+    ['cancelled', { status: 'replaced', cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
+    ['cancelled, its row not marked yet', { cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
+    ['cancelled after a refusal', { status: 'rejected', cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
+    ['being cancelled', { cancellation: { state: 'pending' } }, 'Sale is being cancelled…'],
+    ['refused after the network had taken it', { status: 'rejected' }, 'Sale sent, outcome open'],
+  ])('promises no payout for a sale %s', (_name, row, title) => {
     show(
       quote(),
-      payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-3', sentStatus: 'replaced' }),
+      payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-3', sentPayment: sentRow(row) }),
     );
-    expect(screen.getByText('Sale cancelled')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent(title);
     expect(screen.queryByText('Payout in preparation')).not.toBeInTheDocument();
     expect(screen.queryByText('≈ 84.95 CHF')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).not.toHaveTextContent('on its way to DFX');
-    expect(screen.getByRole('button', { name: 'To the wallet' })).toBeEnabled();
+    expect(screen.queryByText(/Nothing left your wallet/)).not.toBeInTheDocument();
+    if (title === 'Sale sent, outcome open') {
+      expect(screen.getByRole('status')).toHaveTextContent('please do not pay again');
+    } else {
+      expect(screen.getByRole('status')).not.toHaveTextContent('please do not pay again');
+    }
+    // No new sale from here: the only way on is the wallet.
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['To the wallet']);
+  });
+
+  it.each([
+    ['with the live version', { currentTxid: 'faster' }],
+    ["without it (wallet-api's bitcoinSpeedUp off)", {}],
+    ['after a cancellation that failed', { currentTxid: 'faster', cancellation: { state: 'failed' } }],
+  ])('confirms a sale whose faster version is in a block, %s', (_name, row) => {
+    show(
+      quote(),
+      payment({
+        isTxDone: true,
+        confirmedPaymentInfo: sale(),
+        sellTxId: 'txid-3',
+        sentPayment: sentRow({ status: 'replaced', ...row }),
+      }),
+    );
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale confirmed, DFX is processing it');
+    expect(screen.getByText('≈ 84.95 CHF')).toBeInTheDocument();
+    expect(screen.getByText('Payout in preparation')).toBeInTheDocument();
+    expect(screen.queryByText('Sale cancelled')).not.toBeInTheDocument();
   });
 
   it('gives the title bar back when the confirmation is left', () => {

@@ -92,7 +92,8 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 - A 2xx of `submit`, of the Bitcoin and of the Ultra routes, says that wallet-api took the payment, not that the network
   did: the sync service broadcasts it, and a refusal can come later. The payment's row in `outgoing` of the account answer
   names it (`rejected`, `failed`), so a page that shows a payment as sent follows that row
-  (`src/components/home/wallet/passkey-payment-status.ts`).
+  (`src/components/home/wallet/passkey-payment-status.ts`). Only a refused row with `broadcastAt` null never reached the
+  network; one with a `broadcastAt` can still be confirmed, and no page offers a new payment for it.
 - wallet-api's `docs/100-ms-rule.md` lists a route these flows use as a known violation of its response time rule:
   `POST account` of the Bitcoin routes writes on every request.
 
@@ -545,8 +546,8 @@ a device account releases it (API-6), and a multisig payment is offered with "Di
 
 ### 5.1 wallet-api
 
-Every route answers from the database of wallet-api only and within 100 ms (section 6.6), except the two known
-violations that 6.6 names, which stay open defects of wallet-api. A new field and a new route change nothing for an app
+Every route answers from the database of wallet-api only and within 100 ms (section 6.6), except the one known
+violation that 6.6 names, which stays an open defect of wallet-api. A new field and a new route change nothing for an app
 that does not know them. These items change what an existing route does: API-1 (the account view of an account without a
 key set), API-3 (a key set without a proof no longer prepares, and the refusal of KEY-6), API-4 (the fields `watchOnly`,
 `readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet), API-7 (which change address a payment takes),
@@ -941,11 +942,11 @@ exactly.
   steps 4 and 7 measure each one at a volume like production's and enter it in `docs/100-ms-inventory.md`, with its
   figures or, where only a held heavy run delivers them, under "Not measured while the heavy runs are held"
   (CONTRIBUTING.md, "Every page and every API call within 100 ms").
-- Two requests of these flows are known violations of wallet-api's rule (section 2): `submit`, which waits for the
-  broadcaster, and the account view of the Bitcoin routes. The pull requests of steps 4 and 7 enter them in
-  `docs/100-ms-inventory.md` under "Known violations and calls at the bound", with the figures wallet-api publishes,
-  their source and their cause, as the existing rows of `POST submit` and `POST account` do, and under "Not measured
-  while the heavy runs are held" where none is published.
+- One request of these flows is a known violation of wallet-api's rule (section 2): the account view of the Bitcoin
+  routes (`POST account`), which writes on every request. `submit` answers without waiting for the broadcast. The pull
+  requests of steps 4 and 7 enter the account view in `docs/100-ms-inventory.md` under "Known violations and calls at
+  the bound", with the figures wallet-api publishes, their source and their cause, as the existing row of
+  `POST account` does, and under "Not measured while the heavy runs are held" where none is published.
 - A prompt on a device is no request and has no bound.
 
 ### 6.7 What the tests do not prove

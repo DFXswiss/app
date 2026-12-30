@@ -17,6 +17,7 @@ let mockBankAccounts: { id: number; iban: string }[] | undefined;
 let mockAppParams: Record<string, unknown>;
 let mockActiveWallet: string | undefined;
 let mockFollowed: { txid?: string; onRefused: (error: Error) => void };
+let mockRow: Record<string, unknown> | undefined;
 
 const mockGetAssets = () => mockAssets;
 const mockFindByName = (list: { name: string }[], name?: string) => list.find((i) => i.name === name);
@@ -134,8 +135,9 @@ jest.mock('src/components/home/wallet/passkey-host', () => ({
   passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
 jest.mock('src/components/home/wallet/passkey-payment-status', () => ({
-  useSubmittedPaymentStatus: (txid: string | undefined, onRefused: (error: Error) => void) => {
+  useSubmittedPayment: (txid: string | undefined, onRefused: (error: Error) => void) => {
     mockFollowed = { txid, onRefused };
+    return txid && mockRow;
   },
 }));
 jest.mock('src/contexts/window.context', () => ({
@@ -425,6 +427,24 @@ describe('SellInfoScreen', () => {
       expect(mockSendTransaction).toHaveBeenCalledTimes(2);
       expect(screen.getByText(completionText)).toBeInTheDocument();
       expect(mockFollowed.txid).toBe('txid-2');
+    });
+
+    it('brings no order back when the network had taken the payment before it refused it: the outcome is open', async () => {
+      mockSendTransaction.mockResolvedValueOnce('txid-1');
+      mockRow = { txid: 'txid-1', status: 'rejected', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      try {
+        await renderRunningQuote();
+        await clickButton(confirmLabel);
+        expect(screen.getByTestId('sell-not-final')).toHaveTextContent('Sale sent, outcome open');
+        expect(screen.getByTestId('sell-not-final')).toHaveTextContent('please do not pay again');
+        expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Nothing left your wallet/)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      } finally {
+        mockRow = undefined;
+      }
     });
 
     it('loads a new order when the refusal comes after the order expired', async () => {

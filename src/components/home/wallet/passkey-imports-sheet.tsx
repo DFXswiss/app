@@ -26,7 +26,7 @@ import {
   PASSKEY_ERROR_SWAP_CHANGED,
 } from './passkey-error-text';
 import { holdWalletLock } from './passkey-guard';
-import { useSubmittedPaymentStatus } from './passkey-payment-status';
+import { useSubmittedPayment, type LoadPayment } from './passkey-payment-status';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
 import {
@@ -37,13 +37,17 @@ import {
   wipeImports,
   type OpenPasskey,
 } from './passkey-session';
-import { paymentStatusOf } from './passkey-spendable';
+import { outgoingPaymentOf } from './passkey-spendable';
 import {
+  checkedSubmit,
   PAYMENT_MAY_HAVE_BEEN_SENT,
+  PAYMENT_NOT_FINAL,
+  PAYMENT_NOT_FINAL_HINT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
   retryKeptPayment,
+  sentNotFinal,
   submitFailureCode,
 } from './passkey-submit';
 import {
@@ -907,6 +911,15 @@ function ImportDetail(props: {
     throw outcome.error;
   };
 
+  // wallet-api names an import's payment in the account answer of that import.
+  const loadPayment: LoadPayment = async (txid) => {
+    try {
+      return outgoingPaymentOf(await imports.account(props.id), txid);
+    } catch {
+      return undefined;
+    }
+  };
+
   const send = () =>
     act(async () => {
       const wallet = opened as OpenedImportedWallet;
@@ -919,7 +932,7 @@ function ImportDetail(props: {
         const addresses = await imports.spendableAddresses(wallet);
         // No BIP-84 coins: nothing this app can send from (wallet-api takes 1 to 50 spending addresses).
         if (addresses.length === 0) throw Object.assign(new Error('No spendable coins'), { code: 'InsufficientFunds' });
-        const result = await sender.send(
+        const attempt = sender.send(
           {
             addresses,
             changeAddress: await imports.nextAddress(wallet, 1),
@@ -948,6 +961,7 @@ function ImportDetail(props: {
               setReview({ ...shown, resolve: answer });
             }),
         );
+        const result = await checkedSubmit(attempt, loadPayment);
         finish({ txid: result.txid }, sender, shown as Review);
       } catch (caught) {
         if (!confirmed.settle) throw caught;
@@ -968,7 +982,7 @@ function ImportDetail(props: {
       try {
         // The passkey confirmation the payment was signed after goes with it: no second ceremony for the same payment.
         // A refused confirmation after a lost answer asks wallet-api for the outcome first (retryKeptPayment).
-        const result = await retryKeptPayment(kept.sender, kept.failure);
+        const result = await checkedSubmit(retryKeptPayment(kept.sender, kept.failure), loadPayment);
         finish({ txid: result.txid }, kept.sender, kept.review);
       } catch (caught) {
         // A submit failure, also the final refusal of an outcome that says nothing was sent (retryKeptPayment): its
@@ -983,19 +997,15 @@ function ImportDetail(props: {
       }
     });
 
-  // The network can refuse a payment after its submit: it is then shown as a payment wallet-api refused at submit.
-  // wallet-api names an import's payment in the account answer of that import.
+  // The network can refuse a payment after its submit: it is then shown as a payment wallet-api refused at submit, or,
+  // when the network had taken it before, as sent with an open outcome and without a new payment (sentNotFinal).
   const sentPayment = payment?.kind === 'sent' ? payment : undefined;
-  useSubmittedPaymentStatus(
-    sentPayment?.txid,
-    (error) => finish({ error }, (sentPayment as SentPayment).sender, (sentPayment as SentPayment).review),
-    async (txid) => {
-      try {
-        return paymentStatusOf(await imports.account(props.id), txid);
-      } catch {
-        return undefined;
-      }
-    },
+  const notFinal = sentNotFinal(
+    useSubmittedPayment(
+      sentPayment?.txid,
+      (error) => finish({ error }, (sentPayment as SentPayment).sender, (sentPayment as SentPayment).review),
+      loadPayment,
+    ),
   );
 
   const button = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';
@@ -1066,7 +1076,15 @@ function ImportDetail(props: {
       {receive && <p className="mt-2 break-all text-sm font-semibold">{receive}</p>}
 
       <h4 className="mt-5 text-sm font-semibold">{t('Send')}</h4>
-      {sent ? (
+      {sent && notFinal ? (
+        <div role="alert" className="mt-2 text-sm text-dfxBlue-800" data-testid="passkey-import-not-final">
+          <p className="font-semibold">{t(PAYMENT_NOT_FINAL)}</p>
+          <p>{t(PAYMENT_NOT_FINAL_HINT)}</p>
+          <p className="break-all">
+            {t('Transaction')}: {sent}
+          </p>
+        </div>
+      ) : sent ? (
         <p role="status" className="mt-2 break-all text-sm text-dfxGreen-300">
           {t('Sent. Transaction: {{txid}}', { txid: sent })}
         </p>

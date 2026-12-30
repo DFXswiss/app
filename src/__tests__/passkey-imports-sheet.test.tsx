@@ -43,15 +43,17 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 let mockFollowed: {
   txid?: string;
   onRefused: (error: Error) => void;
-  load: (txid: string) => Promise<string | undefined>;
+  load: (txid: string) => Promise<unknown>;
 };
+let mockRow: Record<string, unknown> | undefined;
 jest.mock('../components/home/wallet/passkey-payment-status', () => ({
-  useSubmittedPaymentStatus: (
+  useSubmittedPayment: (
     txid: string | undefined,
     onRefused: (error: Error) => void,
-    load: (txid: string) => Promise<string | undefined>,
+    load: (txid: string) => Promise<unknown>,
   ) => {
     mockFollowed = { txid, onRefused, load };
+    return txid && mockRow;
   },
 }));
 // The package's checks of recovery words and names are tested in DFXswiss/packages; here stand-ins with the same codes.
@@ -616,10 +618,10 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
     expect(mockFollowed.txid).toBe('c'.repeat(64));
 
-    // The payment's row comes from the account answer of this import; no answer names no status.
-    const row = { txid: 'c'.repeat(64), status: 'queued' };
+    // The payment's row comes from the account answer of this import; no answer names no payment.
+    const row = { txid: 'c'.repeat(64), status: 'queued', broadcastAt: null };
     (imports.account as jest.Mock).mockResolvedValueOnce({ outgoing: [row] });
-    await expect(mockFollowed.load(row.txid)).resolves.toBe('queued');
+    await expect(mockFollowed.load(row.txid)).resolves.toEqual(row);
     expect(imports.account).toHaveBeenLastCalledWith('one');
     (imports.account as jest.Mock).mockRejectedValueOnce(new Error('offline'));
     await expect(mockFollowed.load(row.txid)).resolves.toBeUndefined();
@@ -633,6 +635,50 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(mockFollowed.txid).toBeUndefined();
     fireEvent.click(screen.getByText('Cancel'));
     expect(screen.getByText('Review payment')).toBeTruthy();
+  });
+
+  it('decides a refusal of Try again by the row of the payment: refused only when it never reached the network', async () => {
+    const txid = 'c'.repeat(64);
+    const payable = { ...PREPARED, prepare: { ...PREPARED.prepare, txid } };
+    const refused = Object.assign(submitFailure('submit-refused'), {
+      prepared: payable,
+      refusal: { code: 'BroadcastRejected', userMessage: 'Nothing left your wallet.', retryable: false },
+    });
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(payable);
+      throw submitFailure('submit-unknown');
+    });
+    mockSubmit.mockRejectedValue(refused);
+    try {
+      for (const broadcastAt of [null, '2026-12-30T10:00:00.000Z']) {
+        const imports = fakeImports();
+        const view = await openSavings(imports);
+        await reviewPayment();
+        await act(async () => {
+          fireEvent.click(screen.getByText('Confirm and send'));
+        });
+        mockRow = { txid, status: 'rejected', broadcastAt };
+        (imports.account as jest.Mock).mockResolvedValueOnce({ outgoing: [mockRow] });
+        await act(async () => {
+          fireEvent.click(screen.getByText('Try again'));
+        });
+        expect(screen.queryByText('Try again')).toBeNull();
+        expect(screen.queryByText(/^Sent\. Transaction/)).toBeNull();
+        if (broadcastAt === null) {
+          expect(screen.getByRole('alert').textContent).toBe('The payment was refused.Nothing left your wallet.');
+        } else {
+          const open = screen.getByTestId('passkey-import-not-final');
+          expect(open.textContent).toContain('Payment sent, outcome open');
+          expect(open.textContent).toContain('please do not pay again');
+          expect(open.textContent).toContain(txid);
+          expect(screen.queryByText(/Nothing left your wallet/)).toBeNull();
+          expect(screen.queryByText('Review payment')).toBeNull();
+        }
+        view.unmount();
+      }
+    } finally {
+      mockRow = undefined;
+    }
   });
 
   it('cancels at the review without sending, and closes the review after a failure', async () => {

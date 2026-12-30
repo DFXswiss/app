@@ -6,8 +6,13 @@ import {
   settle,
   type TradeFitOptions,
 } from './helpers/trade-fit';
-import { openWalletSell, SELL_PAYABLE, type SellScenario } from './helpers/wallet-sell-fixtures';
-import type { DeskRouteOptions } from './helpers/passkey-wallet';
+import {
+  BTC_REGTEST,
+  openWalletSell,
+  SELL_PAYABLE,
+  type SellScenario,
+  type WalletSellOptions,
+} from './helpers/wallet-sell-fixtures';
 
 /**
  * The DFX Web Wallet's own sale on /wallet/sell (switch walletSellFlow): the amount, the review and the confirmation.
@@ -69,11 +74,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await expect(page).toHaveScreenshot(name);
 }
 
-async function openForm(
-  page: Page,
-  scenario: SellScenario,
-  options: { kycLevel?: number; desk?: DeskRouteOptions } = {},
-): Promise<void> {
+async function openForm(page: Page, scenario: SellScenario, options: WalletSellOptions = {}): Promise<void> {
   await counterChecks(page, FIT);
   await page.setViewportSize({ width: 390, height: 844 });
   await openWalletSell(page, scenario, options);
@@ -379,6 +380,46 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
     await shot(page, 'wallet-sell-done-320.png');
+  });
+
+  // The network had taken the payment and refused it when wallet-api sent it again: it can still be confirmed, so no
+  // page promises a payout or offers a new sale. The wallet's own sale, the app's sell form in the wallet page (the
+  // confirmation /sell and /sell/info show as well) and a sale into the fiat balance.
+  const OPEN = { status: 'rejected', broadcastAt: '2026-12-17T09:00:01.000Z' };
+
+  test('the confirmation of a sale whose outcome is open', async ({ page }) => {
+    await openForm(page, 'ok', { sentRow: OPEN });
+    await openReview(page);
+    await page.getByTestId('wallet-sell-confirm').click();
+    await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Sale sent, outcome open', { timeout: 60_000 });
+    await expect(page.getByText('Payout in preparation')).toHaveCount(0);
+    await shot(page, 'wallet-sell-not-final-390.png');
+    await fits(page, 'done with an open outcome');
+  });
+
+  test("the app's sell form after a sale whose outcome is open", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletSell(page, 'ok', { sentRow: OPEN, appForm: true });
+    const sell = page.getByRole('region', { name: 'Sell' });
+    await sell.getByRole('spinbutton').first().fill(SELL_PAYABLE);
+    await sell.getByRole('button', { name: 'Complete transaction in your wallet' }).click({ timeout: 30_000 });
+    await expect(sell.getByTestId('sell-not-final')).toContainText('Sale sent, outcome open', { timeout: 60_000 });
+    await shot(page, 'wallet-sell-app-form-not-final-390.png');
+  });
+
+  test('a sale into the fiat balance whose outcome is open', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletSell(page, 'ok', { sentRow: OPEN });
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/wallet/fiat-balance?action=sell&currency=CHF');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await page.getByLabel('Asset', { exact: true }).selectOption(String(BTC_REGTEST.id));
+    await page.getByLabel('Amount of the asset').fill(SELL_PAYABLE);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('button', { name: 'Pay from wallet' }).click();
+    await expect(page.getByTestId('fiat-sell-not-final')).toContainText('Sale sent, outcome open', { timeout: 60_000 });
+    await shot(page, 'wallet-sell-fiat-balance-not-final-390.png');
   });
 
   // The notice of the name screening follows the capability the DFX API names for the account of this session.

@@ -1215,6 +1215,12 @@
       "description": "Payment was already submitted"
     },
     {
+      "id": "send-not-final",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-not-final",
+      "description": "The network had taken the payment and refused it when it was sent again: sent, outcome open, no new payment"
+    },
+    {
       "id": "send-not-confirmed",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-not-confirmed",
@@ -4411,6 +4417,12 @@
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-sent",
       "description": "A payment from an import that was sent"
+    },
+    {
+      "id": "imports-not-final",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-not-final",
+      "description": "A payment from an import the network had taken and refused when it was sent again: sent, outcome open, no new payment"
     },
     {
       "id": "imports-confirmation-failed",
