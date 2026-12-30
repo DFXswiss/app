@@ -447,7 +447,7 @@
   }
 
   /* The name of a field is gray, what is typed into it black. */
-  .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) label.text-sm.font-semibold {
+  .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) label.text-sm.font-semibold:not([role='alert'] *) {
     color: var(--glass-secondary);
 
     & :is(input, textarea, select):enabled {
@@ -2534,7 +2534,7 @@
 
     & label.text-start {
       padding: 0;
-      color: var(--glass-secondary);
+      color: var(--glass-secondary) !important;
       font-size: 14px;
       line-height: 1.43;
     }

@@ -805,7 +805,9 @@ test.describe('Passkey receive and send states', () => {
     const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
     account.history = [DESK_UNCONFIRMED, DESK_RECEIVED];
     await refresh();
-    await expect(page.getByRole('heading', { name: 'Payment on its way' })).toBeFocused();
+    const done = page.getByTestId('passkey-send-done');
+    await expect(done.getByRole('status')).toHaveText('Payment on its way');
+    await expect(done.getByRole('heading')).toBeFocused();
     await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.00025 BTC');
     await expect(page.getByText('Waiting for confirmation', { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-receive-qr')).toHaveCount(0);
@@ -813,7 +815,7 @@ test.describe('Passkey receive and send states', () => {
 
     account.history = [{ ...DESK_UNCONFIRMED, confirmed: true, height: 210, confirmations: 1 }, DESK_RECEIVED];
     await refresh();
-    await expect(page.getByRole('heading', { name: 'Payment received' })).toBeVisible();
+    await expect(done.getByRole('status')).toHaveText('Payment received');
     await shot(page, 'passkey-receive-incoming-confirmed.png');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page).toHaveURL(/\/wallet(?:\?|$)/);

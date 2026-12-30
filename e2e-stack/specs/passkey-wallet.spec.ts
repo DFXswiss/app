@@ -1594,7 +1594,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       const showsAfterFocus = (title: string) =>
         expect(async () => {
           await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-          await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 5_000 });
+          await expect(page.getByTestId('passkey-send-done').getByRole('status')).toHaveText(title, { timeout: 5_000 });
         }).toPass({ timeout: 90_000 });
       await payTo(address, 200_000);
       await showsAfterFocus('Payment on its way');
