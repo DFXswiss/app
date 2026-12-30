@@ -4,6 +4,44 @@ This repository works by the [A38 method](https://github.com/DFXswiss/agent/blob
 only there and is binding here. This file holds the facts of this repository: its commands, checks, workflows, lists,
 product rules and its deviations from the method.
 
+## Hard rule: every event reaches the user in under one second, event-based
+
+This rule binds every change in this repository. Nothing is exempt from it without the decision that point 7 describes.
+
+1. **Instant experience.** The user never waits for news. A new transaction, a changed status, a balance, a message,
+   an approval: anything that alters what the user sees appears in the open app within one second of the moment our
+   systems are able to know of it.
+2. **Events from end to end.** Every link of the chain pushes. The source announces the event (a subscription, a
+   stream, a webhook, a database notification), the service forwards it immediately, and the app takes it from a
+   connection it keeps open (server-sent events or a WebSocket, for example) and displays it.
+3. **No timer as the path.** Real events, such as a new transaction or a status change, must not arrive in the system
+   or at the user through a cron job, a timer or a polling loop. Checking once a minute does not meet the rule, and
+   checking more often does not either where the source can send an event.
+4. **Reload compares for real.** The user may request the current state whenever they want. A reload starts a fresh
+   comparison with the source immediately instead of merely returning the last stored state, and the app shows that
+   the comparison is in progress until its result has arrived.
+5. **Reconnect and catch up.** When the open connection breaks, it is re-established without any action of the user,
+   and everything missed in between is delivered immediately.
+6. **Periodic comparison only as a safety net.** A periodic comparison is allowed solely as an extra that detects lost
+   events. It is no substitute for the event path, no user may depend on it, and each event it detects is logged as a
+   defect of the event path.
+7. **No silent exception for a source without events.** If a source provably provides no events, the pull request
+   states the source, the evidence and the fastest way that remains, and the owner decides before the merge.
+8. **Violations are defects, old and new.** Code that already breaks this rule is a defect awaiting repair and
+   justifies nothing. A path that is added or changed and breaks the rule is a blocking defect in every review.
+
+**What this means in this repository.** The app may hold an event stream only to an API it is allowed to call. It has
+to display what arrives without delay, restore a broken stream and fetch what it missed. Today it opens one such stream,
+wallet-api's `GET /v1/wallet/events` for the DFX Web Wallet, the third named exception of the
+[Wallet client rule](#wallet-client-rule). On a reload the app has to order a fresh comparison from the API and show
+that it is running; the API has to accept the order and answer immediately, compare with the source outside the
+request, and deliver the result over the stream. No such call exists yet: today a reload reads only what the API stored
+last, which is a defect. This section loosens no other rule: the response times, the
+[authority of the app](#the-app-holds-no-authority) and the list of allowed connections keep applying. That the stream
+stays open is required here; its response time is bound as the response-time rule of this repository defines it. Where
+another text of this repository describes an event that reaches the user through a timer or a poll, this section comes
+first and that path is a known defect.
+
 ## Deviating from these guidelines
 
 These guidelines are binding. How a deviation is declared and granted says rule 1 of the
@@ -863,6 +901,10 @@ build with the switch off has it.
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+  Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
+  that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
+  defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
+  it finds is logged.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
@@ -3249,7 +3291,9 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
   DFXswiss/backend; agent, wallet-api and front-api keep the rule fully strict. The decision record is section 4 of
   `docs/100-ms-rule.md`.
 - **No exemption without the owner.** A call that cannot answer within 100 ms by its nature (a held wait, a live
-  channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it.
+  channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it. The
+  [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) requires the open event
+  stream of wallet-api; its response time is bound as the response-time rule of this repository defines it.
 
 ## Testing
 
