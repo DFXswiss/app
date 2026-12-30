@@ -125,11 +125,7 @@ async function recover(payment: WalletOpenCryptoPayPayment, confirm: ConfirmRevi
 const send: OpenCryptoPayClient['send'] = (payment, step, confirm) =>
   step === 'recover' ? recover(payment, confirm) : pay(payment, confirm);
 
-async function resubmit(
-  payment: WalletOpenCryptoPayPayment,
-  step: OpenCryptoPayStep,
-  failure: unknown,
-): Promise<void> {
+async function resubmit(payment: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, failure: unknown): Promise<void> {
   const session = openSession();
   const client = createWalletClient();
   // The kept recovery names the own address it pays.

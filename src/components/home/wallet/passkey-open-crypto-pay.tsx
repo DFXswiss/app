@@ -2,10 +2,7 @@ import type { WalletOpenCryptoPayMethod, WalletOpenCryptoPayPayment } from '@dfx
 import BigNumber from 'bignumber.js';
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import {
-  PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED,
-  PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD,
-} from './passkey-error-text';
+import { PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED, PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD } from './passkey-error-text';
 import {
   forgetOpenCryptoPay,
   keepOpenCryptoPay,
@@ -322,7 +319,9 @@ export default function PasskeyOpenCryptoPay({
   // What wallet-api says of the merchant and the amount, on every step once it is known.
   const merchant = payment?.merchant?.displayName ?? payment?.merchant?.recipientName ?? payment?.description ?? null;
   const requested = payment?.requested;
-  const fiat = requested ? sparkFiatText({ asset: requested.currency, amount: Number(requested.amount) }, locale) : null;
+  const fiat = requested
+    ? sparkFiatText({ asset: requested.currency, amount: Number(requested.amount) }, locale)
+    : null;
   // A fact wallet-api has not named yet keeps its place; one the read link does not have is left out.
   const pending = payment === undefined || payment.status === 'resolving';
   const head = (
@@ -479,11 +478,7 @@ export default function PasskeyOpenCryptoPay({
           {methods.map((method) => {
             const off = method.family === 'spark' && !lightning;
             const reason =
-              off || method.reason === 'networkOff'
-                ? OCP_NETWORK_OFF
-                : method.available
-                  ? undefined
-                  : OCP_PROVIDER_OFF;
+              off || method.reason === 'networkOff' ? OCP_NETWORK_OFF : method.available ? undefined : OCP_PROVIDER_OFF;
             return (
               <li key={method.id}>
                 <button
@@ -570,8 +565,7 @@ export default function PasskeyOpenCryptoPay({
   }
 
   // It ended before anything was signed, or it is ready on a method this wallet cannot pay (any more).
-  const code =
-    payment.status === 'expired' ? 'expired' : payment.status === 'offered' ? 'noMethod' : payment.errorCode;
+  const code = payment.status === 'expired' ? 'expired' : payment.status === 'offered' ? 'noMethod' : payment.errorCode;
   const unpayable = payment.status === 'ready';
   return (
     <Step testId="passkey-ocp-failed" onBack={leave}>

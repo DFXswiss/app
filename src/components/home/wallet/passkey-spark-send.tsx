@@ -1518,11 +1518,7 @@ function SparkSendFlow({
           notice
         )}
         {renewLookup !== undefined ? (
-          <button
-            type="button"
-            className={PRIMARY}
-            onClick={() => renewInvoice(renewLookup)}
-          >
+          <button type="button" className={PRIMARY} onClick={() => renewInvoice(renewLookup)}>
             {t(SPARK_LOOKUP_RENEW)}
           </button>
         ) : (feeChanged || swapChanged) && again ? (

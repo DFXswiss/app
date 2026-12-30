@@ -64,7 +64,11 @@ import {
   PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD,
 } from '../components/home/wallet/passkey-error-text';
 import { LightningBackContext } from '../components/home/wallet/passkey-send-back';
-import { SPARK_LOOKUP_OTHER, SPARK_LOOKUP_SLOW, SPARK_LOOKUP_WAIT_MORE } from '../components/home/wallet/passkey-spark-lookup';
+import {
+  SPARK_LOOKUP_OTHER,
+  SPARK_LOOKUP_SLOW,
+  SPARK_LOOKUP_WAIT_MORE,
+} from '../components/home/wallet/passkey-spark-lookup';
 
 const NOW = Date.parse('2026-12-01T10:00:00.000Z');
 const INPUT = 'https://app.dfx.swiss/pl?lightning=LNURL1TEST';
