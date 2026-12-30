@@ -4,6 +4,41 @@ This repository works by the [A38 method](https://github.com/DFXswiss/agent/blob
 only there and is binding here. This file holds the facts of this repository: its commands, checks, workflows, lists,
 product rules and its deviations from the method.
 
+## Hard rule: every event reaches the user in under one second, event-based
+
+This rule is binding for every change in this repository. It has no silent exceptions.
+
+1. **Instant experience.** Whatever happens that concerns what the user sees (a transaction, a new status of a
+   transaction, a balance, a message, an approval) is visible in the open app in less than 1 second after our systems
+   can know of it.
+2. **Event-based from end to end.** The source reports the event (subscription, stream, webhook, database
+   notification), the service passes it on at once, and the app receives it over an open connection (for example
+   server-sent events or a WebSocket) and shows it.
+3. **Forbidden.** A cron job, a timer or a polling loop is never the way a real event, such as a new transaction or a
+   status change, reaches the system or the user. A comparison once a minute is never good enough, and neither is a
+   shorter interval chosen in place of an available event.
+4. **Reload is a real comparison.** The user can ask for the current state at any time. Reload triggers a real
+   comparison with the source at once, not only a read of what was stored last, and shows that it is running until the
+   result is there.
+5. **Reconnect and catch up.** A lost connection reconnects by itself and catches up on what was missed at once.
+6. **A periodic comparison is only a safety net.** It may exist only in addition, to find events that were lost. It
+   never replaces the event path, a user never depends on it, and every event it finds is logged as a defect of the
+   event path.
+7. **A source without events is no silent exception.** When a source demonstrably offers no events, the pull request
+   names the source, the evidence and the fastest possible way, and the owner decides before the merge.
+8. **Existing violations are defects.** Existing code that breaks this rule is a defect to be repaired, not a
+   precedent. A new or changed path that breaks it is a blocking defect in every review.
+
+**What this means in this repository.** The app opens the event stream only through the API it may use, shows each
+event at once, reconnects by itself and catches up. For the DFX Web Wallet that is wallet-api's
+`GET /v1/wallet/events`, the third named exception of the [Wallet client rule](#wallet-client-rule). Reload asks the
+API for a real comparison and shows progress until the result is there: the API accepts the request and answers at
+once, compares with the source outside the request, and the result arrives over the stream. The rules on response
+times, on the [authority of the app](#the-app-holds-no-authority) and on the allowed connections stay in force: this
+rule opens no connection to anyone else, and that the stream stays open is required here, not an open question. Where
+another text of this repository describes a path that waits for a timer or a poll, this section comes first and that
+path is a known defect.
+
 ## Deviating from these guidelines
 
 These guidelines are binding. How a deviation is declared and granted says rule 1 of the
@@ -863,6 +898,9 @@ build with the switch off has it.
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+  Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) the stream is
+  the way an event reaches the wallet and the load every 60 seconds only the safety net; an open wallet that runs
+  without the stream is a defect against that rule.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and

@@ -353,6 +353,9 @@ What the checks of the client do not find, and what does:
   when the view is opened and on "Reload data", the control both pages have (APP-1, APP-2). While `receiveMissing` is
   `scanning` the view loads the wallet again every five seconds by itself, also without live updates: an `xpub` wallet
   that was used before advances by one window of addresses with each read.
+  Under the [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+  the load every 60 seconds is only the safety net, and the load every five seconds is a defect to be repaired: the end
+  of a scan has to reach the view as an event of wallet-api, and no read of the view may be what drives the scan.
 - **RCV-5** "Check on BitBox02" shows the same address on the device: for A the address of the account, for B and C the
   address of the registered multisig account. The page compares the address the device returns with the address of its
   request, the one at the index it asked for, and not with the address the view shows by then; a difference reads "The

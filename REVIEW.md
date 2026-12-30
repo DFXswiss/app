@@ -4,6 +4,21 @@ Reviews of pull requests in this repository follow A38, the central quality rule
 [docs/a38.md in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md). This file adds only the
 review rules below.
 
+## Every event reaches the user in under one second, event-based
+
+See [CONTRIBUTING.md](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). Ask of
+every diff: does it add or change a path by which an event the user sees reaches the system or the user, and is that
+path a cron job, a timer or a polling loop instead of an event?
+
+- If yes, it is a blocking defect, also when the interval is short, when existing code does the same or when the pull
+  request calls it temporary.
+- A periodic comparison beside the event path is no defect only while no user depends on it and every event it finds is
+  logged as a defect of the event path.
+- A stream that does not reconnect by itself or does not catch up on what was missed, and a reload that only reads what
+  was stored last or does not show that it is running, are blocking defects.
+- A source said to offer no events without the source, the evidence, the fastest possible way and the owner's decision
+  in the pull request is a blocking defect.
+
 ## The app holds no authority
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#the-app-holds-no-authority).
