@@ -511,6 +511,10 @@ gesendet oder wartet auf Bestätigung (**Cancelling…**), die Zahlung ist storn
 Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Seite den Stand von wallet-api alle
 30 Sekunden neu.
 
+Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+Ohne den Ereignisstrom von wallet-api hängt die Seite daran, und was es findet, wird nicht als Mangel protokolliert.
+
 ![Stornierung wartet auf Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-pending-chromium-linux.png)
 
 ![Stornierte Zahlung mit Rückzahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancelled-chromium-linux.png)
@@ -841,6 +845,10 @@ die genannte Adresse mit der eigenen übereinstimmt. Hat wallet-api noch keinen 
 Adresse, sondern **The receive address is not known yet. Please try again in a few seconds.** Solange wallet-api die
 Wallet noch synchronisiert, fragt die App bis zu zwölfmal im Abstand von fünf Sekunden nach.
 
+Bekannter Mangel: Dieses Nachfragen nach Zeitplan verletzt die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+Das Ende der Synchronisierung muss als Ereignis in unter einer Sekunde ankommen.
+
 ![Empfangsseite, bevor wallet-api einen Empfangsindex genannt hat](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-pending-chromium-linux.png)
 
 **Buy** öffnet mit `walletTradePages` die Seite /wallet/buy; **Back** führt von dort zur Auswahl zurück. Ohne diesen
@@ -925,6 +933,9 @@ unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schl�
   received** mit Betrag, Beschreibung und **Received** mit dem Zeitpunkt der Zahlung; ist sie unbezahlt abgelaufen
   (`expired`), steht **This invoice has expired.** In beiden Fällen bietet die Seite die Rechnung nicht mehr an,
   weder als QR-Code noch zum Kopieren oder Teilen, nur **New invoice**.
+  Bekannter Mangel: Das Paket liest die offene Rechnung alle fünf Sekunden nach. Das verletzt die
+  [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
+  die Zahlung muss als Ereignis in unter einer Sekunde ankommen.
 - **Spark address**: Die Wahl fragt wallet-api nach der Spark-Adresse (**Loading the Spark address…**) und zeigt sie
   als QR-Code mit **Copy** und **Share**. Das Gerät leitet keine Spark-Adresse mehr selbst ab; unter **Addresses**
   der aufgeklappten Wallet steht deshalb keine Lightning-Zeile.

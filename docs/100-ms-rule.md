@@ -63,7 +63,10 @@ it started (the confirm routes of sell and swap), a live channel that stays open
 downloads). Only the owner decides an exemption for such a call. Until then each one is open and listed in
 [docs/100-ms-inventory.md](100-ms-inventory.md), section "Open calls", with a proposal: the opening and the answer
 within 100 ms and the wait itself not counted for a held request or a channel, accept and return for a call that
-waits for work it started, and a bound in bytes for a file.
+waits for work it started, and a bound in bytes for a file. For the event stream of wallet-api only the measure and the
+bound of its response time are open: the
+[hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+requires the stream.
 
 ### 4. A violation is a product defect
 
