@@ -2150,11 +2150,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   and that nothing is created or shown before; that wallet-api closes it unsigned when it is left while preparing or at
   the offer; that a payment which failed and was started again with **Try again** is closed the same way when it is left,
   or never created when it is left while the page still shows the failed one; and that the same invoice, scanned again
-  while that close is still on its way, is paid by a send of its own; and that a stored unsigned payment of an earlier
-  page load, which the scan of its invoice goes on with, stays open and unsigned when it is left and is itself paid by the
-  next scan. It holds the device's own requests in the browser
+  while that close is still on its way, is paid by a send of its own; and that an unsigned payment whose close
+  never arrived, which the next scan of its invoice goes on with, stays open and unsigned when it is left, in the same page
+  and after a reload, and is itself paid by the scan after that. It holds the device's own requests in the browser
   for that (the check, the reads of the send, then its refusal) and lets them go on unchanged; for the failed payment the
-  browser drops the requests that create it. Case 13 leaves and pays again with an e-mail account, whose wallet password
+  browser drops the requests that create it, for the open one those that close it. Case 13 leaves and pays again with an e-mail account, whose wallet password
   confirms while `transactionPasskeyConfirmation` is on (while `passwordWallet` of the app or `emailPasswordLogin` is off
   it proves that the sign-in offers no e-mail account), and case 15 with a password wallet, whose passkey without PRF
   confirms while `transactionPasskeyConfirmation` is on (while `passwordWallet` is off it proves that such a passkey holds

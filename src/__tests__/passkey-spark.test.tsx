@@ -30,6 +30,7 @@ jest.mock('../contexts/settings.context', () => ({
 import { act, render, screen } from '@testing-library/react';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+import { notingTakenUpSends, sparkSendTakenUp } from '../components/home/wallet/passkey-spark-taken-up';
 import {
   PasskeySparkBalance,
   sparkClaimBlocked,
@@ -328,6 +329,28 @@ describe('PasskeySparkScope', () => {
       await settle();
       expect(off.current).toBeUndefined();
     });
+  });
+
+  // What was noted of an older send holds for the session that met it (passkey-spark-taken-up.ts).
+  it.each([
+    ['the sign-out', undefined],
+    ['the idle lock', passkey({ keys: undefined })],
+    ['another account', passkey({ token: 'other-token', accountId: 'account-2' })],
+  ])('forgets with %s which older send the last payment of the session went on with', async (_name, next) => {
+    mockSparkSession.mockImplementation(() => device());
+    const view = render(scope(passkey(), SPARK_ON));
+    await settle();
+    const open = Object.assign(new Error('open'), { code: 'SparkInvoiceSendOpen', sendId: 'send-older' });
+    const api = notingTakenUpSends({ sparkCreateSend: () => Promise.reject(open) } as never);
+    await expect(api.sparkCreateSend({} as never)).rejects.toBe(open);
+    view.rerender(scope(passkey(), SPARK_ON));
+    await settle();
+    expect(sparkSendTakenUp('send-older')).toBe(true);
+
+    if (next) view.rerender(scope(next, SPARK_ON));
+    else view.unmount();
+    await settle();
+    expect(sparkSendTakenUp('send-older')).toBe(false);
   });
 
   it('closes the session when the desk unmounts', async () => {

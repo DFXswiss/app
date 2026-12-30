@@ -59,8 +59,8 @@
  * 11. an invoice with an amount is prepared by itself after the answer of its destination check, not before; left while
  *    it is prepared, its send is closed unsigned; so is one that failed and was started again with Try again, and left in
  *    the same moment that one is never created; left at the offer and scanned again while that close is still on its way,
- *    the same invoice is paid; a stored unsigned payment of an earlier page load that the scan of its invoice goes on
- *    with stays open when it is left, and is paid by the next scan; skipped while the app's pinned wallet package cannot cancel (`CANCEL_SEND` below);
+ *    the same invoice is paid; a payment whose close never arrived stays open when the next scan of its invoice goes on
+ *    with it and is left, in the same page and after a reload, and is paid by the scan after that; skipped while the app's pinned wallet package cannot cancel (`CANCEL_SEND` below);
  * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
  *    once the pinned package can cancel;
  * 13. case 11 for a password session: an e-mail account leaves while the payment is prepared, scans the same invoice
@@ -1152,20 +1152,42 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       [null, null],
     ]);
 
-    // A payment that was there before the scan: prepared, then the page is loaded again, which leaves it stored and
-    // unsigned (as in case 5). Scanning its invoice goes on with it, and leaving the offer closes nothing.
+    // A cancelled payment whose close never arrives (the device asks three times) stays open. It is an older payment for
+    // the next scan of its invoice in the same page, which goes on with it, and leaving the offer closes nothing.
     const stored = await invoiceOfR(1_750, 'stored before the scan');
+    const older = async (): Promise<(string | null)[][]> =>
+      (await sparkSendsSince(a.accountId, sendsBefore + 4)).map((send) => [send.id, send.status, send.signed_at]);
+    const isRefusal = (url: URL): boolean => url.hostname === HOSTED[SPARK_ENV].apiHost && REFUSAL.test(url.pathname);
+    let dropped = 0;
+    const drop = (route: Route): Promise<void> => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      dropped += 1;
+      return route.abort('connectionfailed');
+    };
+    await page.route(isRefusal, drop);
+    await showOnCamera(stored.invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_750);
+    const [[olderId]] = await older();
+    clearCamera();
+    await offer.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect.poll(() => dropped, { timeout: 60_000 }).toBe(3);
+    await backToDesk(page);
+    await page.unroute(isRefusal, drop);
     await showOnCamera(stored.invoice);
     await scan(page);
     expect((await readSparkOffer(page)).amount).toBe(1_750);
     clearCamera();
+    await offer.getByRole('button', { name: 'Back', exact: true }).click();
+    await backToDesk(page);
+    await page.waitForTimeout(10_000);
+    expect(await older()).toEqual([[olderId, 'prepared', null]]);
+
+    // The same after the page is loaded again, which leaves the payment stored and unsigned (as in case 5).
     await page.reload();
     const login = page.getByRole('button', { name: /^Log in/ });
     if (await login.isVisible({ timeout: 10_000 }).catch(() => false)) await loginWallet(page);
     await expect(page.getByTestId('passkey-spark-open-hint')).toBeVisible({ timeout: 120_000 });
-    const older = async (): Promise<(string | null)[][]> =>
-      (await sparkSendsSince(a.accountId, sendsBefore + 4)).map((send) => [send.id, send.status, send.signed_at]);
-    const [[olderId]] = await older();
     await showOnCamera(stored.invoice);
     await scan(page);
     expect((await readSparkOffer(page)).amount).toBe(1_750);

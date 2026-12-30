@@ -1148,7 +1148,11 @@ wenn du die Seite während des Vorbereitens verlässt; **Back** an ihrem Angebot
 geschlossen. Sie zeigt beim Vorbereiten und in ihrem Angebot nur die eigenen Angaben, nie Betrag, Hinweise oder
 Ablauf des gerade gescannten Codes.
 
-Hat die gescannte Rechnung schon eine offene, unsignierte Zahlung (etwa von vor einem Neuladen), legt wallet-api keine
+Scannst du dieselbe Rechnung wieder, während deine abgebrochene Zahlung noch geschlossen wird, wartet das Wallet-Paket
+darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine.
+
+Hat die gescannte Rechnung schon eine andere offene, unsignierte Zahlung (etwa von vor einem Neuladen, aus einer früheren
+Sitzung der Wallet oder weil das Schliessen einer abgebrochenen Zahlung scheiterte), legt wallet-api keine
 zweite an, und das Wallet-Paket führt die ältere fort. Sie bestand vor dem Scan: Verlässt du die Seite, beim
 Vorbereiten oder am Angebot, auch mit **Back**, bleibt sie offen. Scannst du dieselbe Rechnung noch einmal, steht ihr
 Angebot wieder da. Scannst du einen anderen Code, während ihr Angebot noch wartet, wird sie unsigniert geschlossen,
@@ -1156,7 +1160,7 @@ denn die Wallet bereitet nur eine Zahlung aufs Mal vor, und das Paket kann eine 
 schliessen; dasselbe gilt, wenn die Lightning-Sitzung endet.
 
 Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, nach dem Verlassen
-nur, wenn wallet-api sie nicht innert fünf Minuten vorbereitet oder schliesst.
+nur, wenn wallet-api sie nicht innert fünf Minuten vorbereitet oder das Schliessen scheitert.
 Sperrt oder schliesst sich die Wallet vor deiner Bestätigung oder schaltet wallet-api Lightning aus, wird die Zahlung nie
 signiert; sie kann aber in dieser Liste stehen bleiben, bis sie abläuft, weil die Sitzung endet, bevor wallet-api sie
 schliesst.

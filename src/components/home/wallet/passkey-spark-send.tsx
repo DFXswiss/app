@@ -58,12 +58,7 @@ import {
   type SparkSendNetworks,
 } from './passkey-spark-open';
 import { FIELD, LABEL, PILL_OFF, PILL_ON, PRIMARY, QUIET } from './passkey-spark-receive';
-import {
-  forgetSparkSendsTakenUp,
-  forgetSparkSendTakenUp,
-  noteSparkSendCancelled,
-  sparkSendTakenUp,
-} from './passkey-spark-taken-up';
+import { forgetSparkSendTakenUp, sparkSendTakenUp } from './passkey-spark-taken-up';
 import { useLightningBack } from './passkey-send-back';
 import { AMOUNT_FROM_CODE, DangerNotice, DESTINATION_UNSUPPORTED } from './passkey-transfer';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
@@ -128,7 +123,7 @@ export function forgetSparkSendConfirmations(): void {
   confirmedRequests = new WeakSet<object>();
   confirmedSteps = new WeakSet<object>();
   confirmedIds.clear();
-  forgetSparkSendsTakenUp();
+  forgetSparkSendTakenUp();
 }
 
 interface SendIdentity {
@@ -393,10 +388,8 @@ function cancelSendOfView(
   if (!cancelSend || !destination || !ownSend.current || followsOpen.current) return false;
   if (!CANCELLABLE_STAGES.includes(sending.stage) && sending !== startedFrom.current) return false;
   if (sending.stage === 'confirming' && !sparkSendUnconfirmed(sending)) return false;
-  const { clientRequestId } = sendIdentity(sending);
-  if (sparkSendTakenUp(clientRequestId)) return false;
+  if (sparkSendTakenUp(sendIdentity(sending).sendId)) return false;
   ownSend.current = false;
-  noteSparkSendCancelled(clientRequestId);
   cancelSend();
   return true;
 }
@@ -760,8 +753,8 @@ function SparkSendFlow({
   const startSend = (run: () => Promise<void>): void => {
     ownSend.current = true;
     startedFrom.current = sending;
-    // A new payment intent: the end it starts from says nothing about whether it goes on with an older send.
-    forgetSparkSendTakenUp(sendIdentity(sending).clientRequestId);
+    // Whether it goes on with an older send is known only once wallet-api answered its own create.
+    forgetSparkSendTakenUp();
     void run();
   };
   // The same payment again after it failed; whose payment it is stays as it was. Its figures stand again only from its
@@ -769,9 +762,7 @@ function SparkSendFlow({
   const retrySend = (): void => {
     confirmedRef.current = undefined;
     startedFrom.current = sending;
-    if ((sending as { code?: unknown }).code === TRANSACTION_CONFIRMATION_RESTART) {
-      forgetSparkSendTakenUp(sendIdentity(sending).clientRequestId);
-    }
+    forgetSparkSendTakenUp();
     void wallet.retrySend();
   };
   const startSendOfScan = (run: () => Promise<void>): void => {
@@ -978,7 +969,7 @@ function SparkSendFlow({
   // and the wallet stays on its offer (the package has no call that lets go of a send without closing it), which the
   // next scan of the invoice shows again.
   const decline = (): void => {
-    const older = sparkSendTakenUp(sendIdentity(sending).clientRequestId);
+    const older = sparkSendTakenUp(sendIdentity(sending).sendId);
     if (!older && !cancelSendOfView(wallet, destination, ownSend, followsOpen, startedFrom)) wallet.declineSend();
     onBack();
   };

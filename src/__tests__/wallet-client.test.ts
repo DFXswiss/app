@@ -1548,12 +1548,12 @@ describe('createWalletClient', () => {
       client.sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' });
       const { api } = mockSparkCreated.mock.calls[0][0] as { api: { sparkCreateSend: (body: unknown) => unknown } };
       const instance = mockWalletApiCreated.mock.calls[0][1] as unknown as { sparkCreateSend: jest.Mock };
-      const open = Object.assign(new Error('open'), { code: 'SparkInvoiceSendOpen' });
+      const open = Object.assign(new Error('open'), { code: 'SparkInvoiceSendOpen', sendId: 'send-older' });
       instance.sparkCreateSend = jest.fn().mockRejectedValue(open);
 
       await expect(api.sparkCreateSend({ clientRequestId: 'request-taken-up' })).rejects.toBe(open);
-      expect(sparkSendTakenUp('request-taken-up')).toBe(true);
-      expect(sparkSendTakenUp('request-own')).toBe(false);
+      expect(sparkSendTakenUp('send-older')).toBe(true);
+      expect(sparkSendTakenUp('send-own')).toBe(false);
     });
 
     // wallet-api's transactionPasskeyConfirmation of a Lightning send: the session gets the package's confirmer of the

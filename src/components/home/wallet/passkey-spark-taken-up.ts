@@ -1,62 +1,62 @@
 import type { WalletApi } from '@dfx.swiss/core';
 
-// Which payments of this page go on with a send that existed before them. wallet-api keeps one open send per invoice:
-// a payment of an invoice another unsigned send holds is answered 409 `SparkInvoiceSendOpen`, and the Spark session of
-// @dfx.swiss/wallet then takes that send up. Its state names only the request id of the new payment, never that the send
-// is an older one, and the list of open sends can be older than the send. The answer itself is the one certain sign, so
-// it is read where the session asks for it: on the wallet api it is given (sparkSession of wallet-client.ts).
+// Whether the Spark session works on a send that existed before the payment it was asked for. wallet-api keeps one open
+// send per invoice: a payment of an invoice another unsigned send holds is answered 409 `SparkInvoiceSendOpen` with the
+// id of that send. The session of @dfx.swiss/wallet then does one of two things, and its state never names which: it
+// takes the older send up, or, while that send is one the user just cancelled, waits until its close has ended and posts
+// again. Only its next request tells them apart: it renews the send it takes up (a send still being prepared is not
+// renewed, but its id is then the one the session reports). So the answer and that request are read where the session
+// makes them, on the wallet api it is given (sparkSession of wallet-client.ts), and nothing is concluded from an earlier
+// cancel, which can still fail.
 
-// By the request id of the payment that took one up; the package names it in the state of the send.
-const takenUp = new Set<unknown>();
-// The request id each send of this page was created with, by send id, and the request ids the user cancelled. While such
-// a cancelled send is still being closed, wallet-api names it in its 409 for the next scan of the invoice; the session
-// waits for that close and creates a new send, so it is no older payment.
-const created = new Map<unknown, unknown>();
-const cancelled = new Set<unknown>();
+// What the latest create of the open session led to; every create starts a new one, so a late answer to an earlier
+// create changes nothing.
+interface Create {
+  // The open send wallet-api named instead of creating one.
+  open?: string;
+  // The session renews that send: it takes it up.
+  renewed?: boolean;
+}
+
+let latest: Create | undefined;
 
 const INVOICE_SEND_OPEN = 'SparkInvoiceSendOpen';
 
-// The wallet api of the Spark session, unchanged but for the note on what `POST /v1/wallet/spark/send` answered: every
-// answer and every error passes through as it is. A create that succeeds after such an answer (the older send was closed
-// meanwhile) made a send of its own.
+// The wallet api of the Spark session, unchanged but for the notes: every request, answer and error passes as it is.
 export function notingTakenUpSends(api: WalletApi): WalletApi {
-  const create: WalletApi['sparkCreateSend'] = async (request, token) => {
-    try {
-      const send = await api.sparkCreateSend(request, token);
-      takenUp.delete(request.clientRequestId);
-      created.set(send.id, request.clientRequestId);
-      return send;
-    } catch (error) {
-      const { code, sendId } = error as { code?: unknown; sendId?: unknown };
-      if (code === INVOICE_SEND_OPEN && !cancelled.has(created.get(sendId))) takenUp.add(request.clientRequestId);
-      throw error;
-    }
+  const noting: Pick<WalletApi, 'sparkCreateSend' | 'sparkRenewSend'> = {
+    sparkCreateSend: async (request, token) => {
+      const create: Create = {};
+      latest = create;
+      try {
+        return await api.sparkCreateSend(request, token);
+      } catch (error) {
+        const { code, sendId } = error as { code?: unknown; sendId?: unknown };
+        if (code === INVOICE_SEND_OPEN && typeof sendId === 'string') create.open = sendId;
+        throw error;
+      }
+    },
+    sparkRenewSend: (id, token) => {
+      if (latest?.open === id) latest.renewed = true;
+      return api.sparkRenewSend(id, token);
+    },
   };
   return new Proxy(api, {
     get: (target, property, receiver) =>
-      property === 'sparkCreateSend' ? create : Reflect.get(target, property, receiver),
+      property === 'sparkCreateSend' || property === 'sparkRenewSend'
+        ? noting[property]
+        : Reflect.get(target, property, receiver),
   });
 }
 
-// Whether the payment of this request id goes on with an older send.
-export function sparkSendTakenUp(clientRequestId: string | undefined): boolean {
-  return takenUp.has(clientRequestId);
+// Whether the payment the session was asked for last goes on with an older send. `sendId` is the send its state names,
+// if any. False while nothing was created or taken up yet: a cancel then ends the payment and touches no older send.
+export function sparkSendTakenUp(sendId: string | undefined): boolean {
+  return latest?.open !== undefined && (latest.renewed === true || latest.open === sendId);
 }
 
-// The user cancelled the payment of this request id, which this page created.
-export function noteSparkSendCancelled(clientRequestId: string | undefined): void {
-  if (clientRequestId !== undefined) cancelled.add(clientRequestId);
-}
-
-// The payment of this request id is over: what is started from it is a payment of its own until wallet-api says
-// otherwise.
-export function forgetSparkSendTakenUp(clientRequestId: string | undefined): void {
-  takenUp.delete(clientRequestId);
-}
-
-// Forgets every note (each test starts without the sends of another).
-export function forgetSparkSendsTakenUp(): void {
-  takenUp.clear();
-  created.clear();
-  cancelled.clear();
+// A payment is started anew, or the Spark session ended (sign-out, lock, another account): what was noted before says
+// nothing about what follows.
+export function forgetSparkSendTakenUp(): void {
+  latest = undefined;
 }

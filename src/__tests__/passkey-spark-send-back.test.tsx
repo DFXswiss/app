@@ -58,12 +58,11 @@ const answerOf = (invoice: string, sats: number): WalletDestination => ({
   expiresAt: '2098-12-31T23:00:00.000Z',
 });
 
-function preparedOf(request: SparkWalletSendRequest, id: string): SparkWalletPreparedSend {
+function preparedOf(request: SparkWalletSendRequest, id: string, clientRequestId: string): SparkWalletPreparedSend {
   const sats = request.destination === INVOICE_A ? 1000 : 2000;
   return {
     id,
-    // A repeated payment intent keeps its request id, as the package's retrySend does.
-    clientRequestId: request.clientRequestId ?? `request-${id}`,
+    clientRequestId,
     destination: { kind: 'bolt11', invoice: request.destination as string, amountSats: sats },
     amountSat: sats,
     feeSat: 1,
@@ -77,33 +76,115 @@ function preparedOf(request: SparkWalletSendRequest, id: string): SparkWalletPre
   } as unknown as SparkWalletPreparedSend;
 }
 
-// A session as the package's: it prepares the send, asks the confirm step and ends the send by the user's decision.
+// wallet-api as the session sees it: one open send per invoice (`open`, by invoice). A create for an invoice another
+// send holds is answered 409 `SparkInvoiceSendOpen` with its id; one with the request id of that send answers it again.
+// `gates` hold a request until the case lets it go on, or refuse it. `stored`: the invoice of code A has an unsigned
+// send from before the scan, `requested` one that is still being prepared.
+let ids = 0;
+interface OpenSend {
+  id: string;
+  clientRequestId: string;
+  requested?: boolean;
+}
+function fakeWalletApi(stored?: 'prepared' | 'requested') {
+  const open = new Map<unknown, OpenSend>();
+  if (stored) {
+    open.set(INVOICE_A, { id: 'send-older', clientRequestId: 'request-older', requested: stored === 'requested' });
+  }
+  const pass = (): Promise<void> => Promise.resolve();
+  const gates = { create: pass, renew: pass, refuse: pass };
+  const created: string[] = [];
+  const api = {
+    sparkCreateSend: async ({ destination, clientRequestId }: { destination?: string; clientRequestId: string }) => {
+      await gates.create();
+      const holder = open.get(destination);
+      if (holder?.clientRequestId === clientRequestId) return holder;
+      if (holder) throw Object.assign(new Error('open'), { code: 'SparkInvoiceSendOpen', sendId: holder.id });
+      ids += 1;
+      const send = { id: `send-${ids}`, clientRequestId };
+      open.set(destination, send);
+      created.push(send.id);
+      return send;
+    },
+    sparkRenewSend: async (id: string) => {
+      await gates.renew();
+      return { id };
+    },
+  };
+  // Without its row wallet-api holds the invoice no longer.
+  const close = (id: string | undefined): void => {
+    for (const [invoice, send] of open) if (send.id === id) open.delete(invoice);
+  };
+  return { api: api as unknown as WalletApi, open, gates, created, close };
+}
+
+// A request that waits until the case lets it go on (`pass`) or fails it (`fail`).
+function gate() {
+  let pass: () => void = () => undefined;
+  let fail: (error: unknown) => void = () => undefined;
+  const waiting = new Promise<void>((resolve, reject) => {
+    pass = resolve;
+    fail = reject;
+  });
+  return {
+    wait: () => waiting,
+    pass: () => pass(),
+    fail: (code: string) => fail(Object.assign(new Error(code), { code })),
+  };
+}
+
+// A session as the package's: it creates the send, asks the confirm step and ends the send by the user's decision.
 // With `onItsWay`, a confirmed send reports `signing` and ends only when the case settles it (`end`).
-// An ending that is not paid throws `code` (default spark-signer-timeout).
+// An ending that is not paid throws `code` (default spark-signer-timeout, which leaves the send open).
 type Ending = { paid: boolean; code?: string };
-let sendIds = 0;
+const cancelledError = (): Error => Object.assign(new Error('cancelled'), { code: 'spark-send-cancelled' });
 
 // With `promptCancelled`, the passkey prompt of the first confirmed send gives nothing (`passkey-declined`), as the
 // package ends it; Try again repeats the same payment intent with its request id.
 // With `held`, a send stays at `preparing` until the case lets it go on (`goOn`, by its number).
-// With `stored`, the invoice has an older unsigned send: while it is open, wallet-api answers a new one 409
-// `SparkInvoiceSendOpen`, through the api the app gives the session, and the session goes on with the older send, which
-// every end but a failure closes.
-function fakeSession(onItsWay = false, promptCancelled = false, held = false, stored = false) {
-  const older = { open: stored, sendId: 'send-older' };
-  const api = notingTakenUpSends({
-    sparkCreateSend: () =>
-      older.open
-        ? Promise.reject(Object.assign(new Error('open'), { code: 'SparkInvoiceSendOpen', sendId: older.sendId }))
-        : Promise.resolve({ id: 'send-new' }),
-  } as unknown as WalletApi);
+function fakeSession(
+  onItsWay = false,
+  promptCancelled = false,
+  held = false,
+  wallet: ReturnType<typeof fakeWalletApi> = fakeWalletApi(),
+) {
+  // Through the api the app gives the session.
+  const api = notingTakenUpSends(wallet.api);
   const decisions: { request: SparkWalletSendRequest; decision: unknown }[] = [];
   const goOn: (() => void)[] = [];
   let next = 0;
   let settleSend: ((ending: Ending) => void) | undefined;
   // How the call of a cancelled send ends: as the package ends it (`spark-send-cancelled`), or as the case sets it.
-  const cancelledEnd: { run: () => Promise<unknown> } = {
-    run: () => Promise.reject(Object.assign(new Error('cancelled'), { code: 'spark-send-cancelled' })),
+  const cancelledEnd: { run: () => Promise<unknown> } = { run: () => Promise.reject(cancelledError()) };
+  interface Call {
+    sendId?: string;
+    cancelled: () => boolean;
+    done: Promise<void>;
+  }
+  const calls = new Set<Call>();
+  // As `createSend` of the package: an open send another call of this session is closing is not taken over, its close is
+  // waited for and the request posted again; any other open send is renewed, unless it is still being prepared, and the
+  // call goes on with it. A call cancelled meanwhile does neither.
+  const createSend = async (call: Call, request: SparkWalletSendRequest, clientRequestId: string): Promise<string> => {
+    for (;;) {
+      if (call.cancelled()) throw cancelledError();
+      try {
+        return (await api.sparkCreateSend({ destination: request.destination, clientRequestId } as never)).id;
+      } catch (error) {
+        if (call.cancelled()) throw cancelledError();
+        const { sendId } = error as { sendId: string };
+        const closing = [...calls].find((other) => other !== call && other.sendId === sendId && other.cancelled());
+        if (!closing) {
+          call.sendId = sendId;
+          const { requested } = wallet.open.get(request.destination) as OpenSend;
+          if (!requested) await api.sparkRenewSend(sendId);
+          return sendId;
+        }
+        while (calls.has(closing) && !call.cancelled()) {
+          await Promise.race([closing.done, new Promise((resolve) => setTimeout(resolve, 0))]);
+        }
+      }
+    }
   };
   const session = {
     sessionState: { status: 'running', attempt: 0 },
@@ -117,55 +198,83 @@ function fakeSession(onItsWay = false, promptCancelled = false, held = false, st
       options: { onProgress: (progress: unknown) => void; cancelled: () => boolean },
     ) => {
       next += 1;
-      // Request ids are unique in the file, as the package's are: the marks of confirmed sends outlive a case.
-      sendIds += 1;
-      const prepared = preparedOf(request, `send-${sendIds}`);
-      // As the package's session: the request id is reported before the confirm step, so a failed send keeps it.
-      options.onProgress({ stage: 'preparing', clientRequestId: prepared.clientRequestId, sendId: prepared.id });
-      const takenUp = await api.sparkCreateSend({ clientRequestId: prepared.clientRequestId } as never).then(
-        () => false,
-        () => true,
-      );
-      if (held) await new Promise<void>((resolve) => goOn.push(resolve));
-      // As the package's session: a cancelled send is never offered, and only its call goes on, until it is closed.
-      const decision = options.cancelled()
-        ? false
-        : await confirm(prepared, { passkeyRequired: false, approve: () => undefined });
-      decisions.push({ request, decision });
-      if (takenUp && decision !== true) older.open = false;
-      if (decision !== true && options.cancelled()) return cancelledEnd.run();
-      if (decision !== true) throw Object.assign(new Error('declined'), { code: 'user-declined' });
-      if (promptCancelled && next === 1) {
-        throw Object.assign(new Error('The passkey did not confirm'), { code: 'passkey-declined' });
+      const first = next === 1;
+      // Ids are unique in the file, as the package's are: the marks of confirmed sends outlive a case. A repeated payment
+      // intent keeps its request id.
+      ids += 1;
+      const clientRequestId = request.clientRequestId ?? `request-${ids}`;
+      let end: () => void = () => undefined;
+      const call: Call = { cancelled: options.cancelled, done: new Promise((resolve) => (end = resolve)) };
+      calls.add(call);
+      try {
+        // As the package's session: the request id is reported before the send is created, its id once there is one.
+        options.onProgress({ stage: 'creating', clientRequestId });
+        const sendId = await createSend(call, request, clientRequestId);
+        call.sendId = sendId;
+        const prepared = preparedOf(request, sendId, clientRequestId);
+        options.onProgress({ stage: 'preparing', clientRequestId, sendId });
+        if (held) await new Promise<void>((resolve) => goOn.push(resolve));
+        // As the package's session: a cancelled send is never offered, and only its call goes on, until it is closed.
+        const decision = options.cancelled()
+          ? false
+          : await confirm(prepared, { passkeyRequired: false, approve: () => undefined });
+        decisions.push({ request, decision });
+        if (decision !== true && options.cancelled()) {
+          await wallet.gates.refuse().then(
+            () => wallet.close(sendId),
+            // The refusal did not arrive: the send stays open, and the call ends all the same.
+            () => undefined,
+          );
+          return await cancelledEnd.run();
+        }
+        if (decision !== true) {
+          wallet.close(sendId);
+          throw Object.assign(new Error('declined'), { code: 'user-declined' });
+        }
+        if (promptCancelled && first) {
+          wallet.close(sendId);
+          throw Object.assign(new Error('The passkey did not confirm'), { code: 'passkey-declined' });
+        }
+        if (onItsWay) {
+          options.onProgress({ stage: 'signing', clientRequestId, sendId });
+          const ending = await new Promise<Ending>((resolve) => {
+            settleSend = resolve;
+          });
+          const code = ending.code ?? 'spark-signer-timeout';
+          if (ending.paid || code !== 'spark-signer-timeout') wallet.close(sendId);
+          if (!ending.paid) throw Object.assign(new Error('failed'), { code });
+        }
+        wallet.close(sendId);
+        return {
+          send: { id: sendId, amountSat: prepared.amountSat, feeSat: prepared.feeSat },
+          outcome: 'published',
+          final: true,
+          mayPayAgain: false,
+        };
+      } finally {
+        calls.delete(call);
+        end();
       }
-      if (onItsWay) {
-        options.onProgress({ stage: 'signing', clientRequestId: prepared.clientRequestId, sendId: prepared.id });
-        const ending = await new Promise<Ending>((resolve) => {
-          settleSend = resolve;
-        });
-        if (!ending.paid) throw Object.assign(new Error('failed'), { code: ending.code ?? 'spark-signer-timeout' });
-      }
-      return {
-        send: { id: prepared.id, amountSat: prepared.amountSat, feeSat: prepared.feeSat },
-        outcome: 'published',
-        final: true,
-        mayPayAgain: false,
-      };
     },
   };
   const end = (ending: Ending): void => settleSend?.(ending);
-  return { session, decisions, end, sends: () => next, goOn, cancelledEnd, older };
+  return { session, decisions, end, sends: () => next, goOn, cancelledEnd, wallet };
 }
 
-// While `on`, the page keeps the first failed state it gets: what the store starts from it is not published yet.
-const hold: { on: boolean; state?: ReturnType<SparkWalletStore['getSnapshot']> } = { on: false };
-afterEach(() => {
+// While `on`, the page keeps the first state of `stage` it gets: what the store starts from it is not published yet.
+const hold: { on: boolean; stage: string; state?: ReturnType<SparkWalletStore['getSnapshot']> } = {
+  on: false,
+  stage: 'failed',
+};
+const release = (): void => {
   hold.on = false;
+  hold.stage = 'failed';
   hold.state = undefined;
-});
+};
+afterEach(release);
 function publishedState(store: SparkWalletStore): ReturnType<SparkWalletStore['getSnapshot']> {
   const state = store.getSnapshot();
-  if (hold.on && !hold.state && state.sending.stage === 'failed') hold.state = state;
+  if (hold.on && !hold.state && state.sending.stage === hold.stage) hold.state = state;
   return hold.state ?? state;
 }
 
@@ -256,14 +365,26 @@ async function settle(): Promise<void> {
 }
 
 // `held`: a send stays at `preparing` until the case lets it go on. `cancels` false: a package without `cancelSend`.
-// `stored`: the invoice has an older unsigned send (fakeSession).
+// `stored`: the invoice has an older unsigned send. `wallet`: the wallet-api of an earlier session (fakeWalletApi).
 function setup(
   onItsWay = false,
   promptCancelled = false,
-  { held = false, cancels = true, strict = false, stored = false } = {},
+  {
+    held = false,
+    cancels = true,
+    strict = false,
+    stored,
+    wallet = fakeWalletApi(stored),
+  }: {
+    held?: boolean;
+    cancels?: boolean;
+    strict?: boolean;
+    stored?: 'prepared' | 'requested';
+    wallet?: ReturnType<typeof fakeWalletApi>;
+  } = {},
 ) {
-  const fake = fakeSession(onItsWay, promptCancelled, held, stored);
-  const { session, decisions, end, sends, goOn, cancelledEnd, older } = fake;
+  const fake = fakeSession(onItsWay, promptCancelled, held, wallet);
+  const { session, decisions, end, sends, goOn, cancelledEnd } = fake;
   const answers: Record<string, WalletDestination> = {
     'code A': answerOf(INVOICE_A, 1000),
     'code B': answerOf(INVOICE_B, 2000),
@@ -278,8 +399,8 @@ function setup(
   store.start();
   const onCamera = jest.fn();
   const page = <Page store={store} onCamera={onCamera} cancelSend={cancels ? store.cancelSend : undefined} />;
-  render(strict ? <StrictMode>{page}</StrictMode> : page);
-  return { store, decisions, onCamera, end, sends, goOn, cancelledEnd, older };
+  const { unmount } = render(strict ? <StrictMode>{page}</StrictMode> : page);
+  return { store, decisions, onCamera, end, sends, goOn, cancelledEnd, wallet, unmount };
 }
 
 async function scan(store: SparkWalletStore, input: string): Promise<void> {
@@ -288,6 +409,12 @@ async function scan(store: SparkWalletStore, input: string): Promise<void> {
   });
   fireEvent.click(screen.getByRole('button', { name: 'Show the scan' }));
   await settle();
+}
+
+// Leaves the view by the header, by another page, or by the Back of the offer.
+function leaveBy(way: string): void {
+  const view = way === 'Back' ? within(screen.getByTestId('passkey-spark-send-confirm')) : screen;
+  fireEvent.click(view.getByRole('button', { name: way }));
 }
 
 // The view of code B prepared its own payment by itself and waits for the user's yes.
@@ -533,22 +660,20 @@ describe('leaving a payment that is still being prepared', () => {
 // The scanned invoice has an unsigned send from before the scan (an earlier page load, for example). wallet-api stores no
 // second one, and the session goes on with the older one: leaving the view must not close what the scan did not start.
 describe('a scanned invoice whose unsigned payment is older than the scan', () => {
-  const leaveBy = (way: string): void => {
-    const view = way === 'Back' ? within(screen.getByTestId('passkey-spark-send-confirm')) : screen;
-    fireEvent.click(view.getByRole('button', { name: way }));
-  };
+  const olderOpen = (wallet: ReturnType<typeof fakeWalletApi>): boolean =>
+    wallet.open.get(INVOICE_A)?.id === 'send-older';
 
   it.each(['Header back', 'Go home', 'Back'])(
     'keeps that payment open when its offer is left by %s, also by the view of the next scan, which can pay it',
     async (way) => {
-      const { store, decisions, sends, older } = setup(false, false, { stored: true });
+      const { store, decisions, sends, wallet } = setup(false, false, { stored: 'prepared' });
       for (let round = 0; round < 2; round += 1) {
         await scan(store, 'code A');
         expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_A);
         leaveBy(way);
         await settle();
         expect(screen.queryByTestId('passkey-spark-send-confirm')).not.toBeInTheDocument();
-        expect(older.open).toBe(true);
+        expect(olderOpen(wallet)).toBe(true);
         expect(decisions).toEqual([]);
       }
       await scan(store, 'code A');
@@ -561,51 +686,64 @@ describe('a scanned invoice whose unsigned payment is older than the scan', () =
   );
 
   it.each(['Header back', 'Go home'])('keeps it open when the view is left by %s while it is prepared', async (way) => {
-    const { store, decisions, goOn, older } = setup(false, false, { stored: true, held: true });
+    const { store, decisions, goOn, wallet } = setup(false, false, { stored: 'prepared', held: true });
     await scan(store, 'code A');
     expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
     leaveBy(way);
     await settle();
     await act(async () => goOn[0]());
     await settle();
-    expect(older.open).toBe(true);
+    expect(olderOpen(wallet)).toBe(true);
     expect(decisions).toEqual([]);
     await scan(store, 'code A');
     expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_A);
   });
 
-  it('still cancels the next payment when the open one is the cancelled one of the scan before', async () => {
-    const { store, decisions, goOn, older } = setup(false, false, { held: true });
+  it.each(['Header back', 'Go home'])(
+    'keeps it open when the view is left by %s while the session renews it, before its id is known',
+    async (way) => {
+      const { store, decisions, wallet } = setup(false, false, { stored: 'prepared' });
+      const renewal = gate();
+      wallet.gates.renew = renewal.wait;
+      await scan(store, 'code A');
+      expect(store.getSnapshot().sending).toMatchObject({ stage: 'checking', request: { destination: INVOICE_A } });
+      leaveBy(way);
+      await settle();
+      await act(async () => renewal.pass());
+      await settle();
+      expect(olderOpen(wallet)).toBe(true);
+      expect(decisions).toEqual([]);
+      await scan(store, 'code A');
+      expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_A);
+    },
+  );
+
+  it('keeps one open that wallet-api was still preparing, which the session does not renew', async () => {
+    const { store, decisions, goOn, wallet } = setup(false, false, { stored: 'requested', held: true });
     await scan(store, 'code A');
     leaveBy('Header back');
     await settle();
-    // Its close takes a while: wallet-api names it for the next scan of the invoice.
-    older.open = true;
-    older.sendId = 'send-new';
-    await scan(store, 'code A');
-    leaveBy('Header back');
+    await act(async () => goOn[0]());
     await settle();
-    expect(store.getSnapshot().sending.stage).toBe('idle');
-    await act(async () => goOn.forEach((run) => run()));
-    await settle();
-    expect(decisions.map((entry) => entry.decision)).toEqual([false, false]);
+    expect(olderOpen(wallet)).toBe(true);
+    expect(decisions).toEqual([]);
   });
 
   it('closes it unsigned once another code is scanned: the wallet is on one payment at a time', async () => {
-    const { store, decisions, older } = setup(false, false, { stored: true });
+    const { store, decisions, wallet } = setup(false, false, { stored: 'prepared' });
     await scan(store, 'code A');
     leaveBy('Header back');
     await settle();
-    expect(older.open).toBe(true);
+    expect(olderOpen(wallet)).toBe(true);
     await scan(store, 'code B');
     await settle();
-    expect(older.open).toBe(false);
+    expect(olderOpen(wallet)).toBe(false);
     expect(decisions.map((entry) => entry.decision)).toEqual([false]);
     expectOfferOfB(store);
   });
 
   it('keeps it open when it failed, Try again went on with it, and the view is left', async () => {
-    const { store, decisions, end, goOn, older } = setup(true, false, { stored: true, held: true });
+    const { store, decisions, end, goOn, wallet } = setup(true, false, { stored: 'prepared', held: true });
     await scan(store, 'code A');
     await act(async () => goOn[0]());
     await settle();
@@ -618,8 +756,28 @@ describe('a scanned invoice whose unsigned payment is older than the scan', () =
     await settle();
     await act(async () => goOn[1]());
     await settle();
-    expect(older.open).toBe(true);
+    expect(olderOpen(wallet)).toBe(true);
     expect(decisions.map((entry) => entry.decision)).toEqual([true]);
+  });
+
+  // Nothing of the new attempt is known yet when it is left: it ends there, and the older payment is left alone.
+  it('cancels what Try again started when it is left before wallet-api answered, and keeps the older payment open', async () => {
+    const { store, end, wallet } = setup(true, false, { stored: 'prepared' });
+    await scan(store, 'code A');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    await settle();
+    await act(async () => end({ paid: false }));
+    const create = gate();
+    wallet.gates.create = create.wait;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    leaveBy('Header back');
+    await settle();
+    expect(store.getSnapshot().sending.stage).toBe('idle');
+    await act(async () => create.pass());
+    await settle();
+    expect(olderOpen(wallet)).toBe(true);
+    expect(wallet.created).toEqual([]);
   });
 
   // The older send ended meanwhile, so what the view starts again is a send of its own, also while the page still shows
@@ -629,13 +787,13 @@ describe('a scanned invoice whose unsigned payment is older than the scan', () =
     ['Show the new offer', 'spark-fee-increased'],
     ['the view itself', 'transaction-confirmation-restart'],
   ])('cancels the new payment %s starts after it ended with %s', async (again, code) => {
-    const { store, decisions, end, sends, goOn, older } = setup(true, false, { stored: true, held: true });
+    const { store, decisions, end, sends, goOn, wallet } = setup(true, false, { stored: 'prepared', held: true });
     await scan(store, 'code A');
     await act(async () => goOn[0]());
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     await settle();
-    older.open = false;
+    wallet.open.clear();
     hold.on = true;
     await act(async () => end({ paid: false, code }));
     if (again !== 'the view itself') fireEvent.click(screen.getByRole('button', { name: again }));
@@ -648,6 +806,130 @@ describe('a scanned invoice whose unsigned payment is older than the scan', () =
     await act(async () => goOn[1]());
     await settle();
     expect(decisions.map((entry) => entry.decision)).toEqual([true, false]);
+  });
+});
+
+// A cancelled payment holds its invoice until wallet-api has closed it. The session waits for that close before the next
+// payment of the invoice, and then goes on with what wallet-api answers: a send of its own, or, when the close did not
+// arrive, the send that is still open, which is then an older payment like any other.
+describe('the same invoice scanned again after its payment was cancelled', () => {
+  type Setup = ReturnType<typeof setup>;
+
+  // Code A was scanned and left at its offer, and the close of its payment waits for the case.
+  async function leftWithItsCloseHeld(): Promise<Setup & { close: ReturnType<typeof gate>; first: string }> {
+    const page = setup();
+    const close = gate();
+    page.wallet.gates.refuse = close.wait;
+    await scan(page.store, 'code A');
+    leaveBy('Header back');
+    await settle();
+    expect(page.store.getSnapshot().sending.stage).toBe('idle');
+    const [first] = page.wallet.created;
+    expect(page.wallet.open.get(INVOICE_A)?.id).toBe(first);
+    return { ...page, close, first };
+  }
+  async function closes(run: () => void): Promise<void> {
+    await act(async () => run());
+    await settle();
+    await settle();
+  }
+
+  it.each(['Header back', 'Go home'])(
+    'creates nothing for the second scan when it is left by %s while the close is on its way',
+    async (way) => {
+      const { store, close, wallet } = await leftWithItsCloseHeld();
+      await scan(store, 'code A');
+      expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
+      leaveBy(way);
+      await settle();
+      expect(store.getSnapshot().sending.stage).toBe('idle');
+      await closes(close.pass);
+      expect(wallet.created).toHaveLength(1);
+      expect(wallet.open.size).toBe(0);
+    },
+  );
+
+  it('creates nothing for the second scan either when the first was left before the page knew its request id', async () => {
+    const { store, wallet } = setup();
+    const close = gate();
+    wallet.gates.refuse = close.wait;
+    await act(async () => {
+      await store.checkDestination('code A');
+    });
+    hold.stage = 'idle';
+    hold.on = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Show the scan' }));
+    await settle();
+    expect(wallet.created).toHaveLength(1);
+    expect(hold.state?.sending).toEqual({ stage: 'idle' });
+    leaveBy('Header back');
+    await settle();
+    release();
+    expect(store.getSnapshot().sending.stage).toBe('idle');
+
+    await scan(store, 'code A');
+    leaveBy('Header back');
+    await settle();
+    expect(store.getSnapshot().sending.stage).toBe('idle');
+    await closes(close.pass);
+    expect(wallet.created).toHaveLength(1);
+    expect(wallet.open.size).toBe(0);
+  });
+
+  it.each(['before', 'after'])(
+    'pays it by a send of its own when the close arrived %s the second scan, and cancels that one when it is left',
+    async (when) => {
+      const { store, close, wallet, decisions } = await leftWithItsCloseHeld();
+      if (when === 'before') await closes(close.pass);
+      await scan(store, 'code A');
+      if (when === 'after') await closes(close.pass);
+      expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_A);
+      expect(wallet.created).toHaveLength(2);
+      leaveBy('Back');
+      await settle();
+      expect(wallet.open.size).toBe(0);
+      expect(decisions.map((entry) => entry.decision)).toEqual([false, false]);
+    },
+  );
+
+  // Refused by wallet-api, failed on the way, or not prepared within the time the package waits (its call then ends
+  // with `spark-timeout`): the app sees the same, a call that ended and a send that is still open.
+  it.each(
+    ['SparkSendNotOpen', 'NetworkError', 'spark-timeout'].flatMap((code) => [
+      [code, 'before'],
+      [code, 'after'],
+    ]),
+  )(
+    'keeps the payment open whose close ended with %s %s the second scan, which goes on with it as an older one',
+    async (code, when) => {
+      const { store, close, first, wallet, decisions, cancelledEnd } = await leftWithItsCloseHeld();
+      cancelledEnd.run = () => Promise.reject(Object.assign(new Error(code), { code }));
+      if (when === 'before') await closes(() => close.fail(code));
+      await scan(store, 'code A');
+      if (when === 'after') await closes(() => close.fail(code));
+      expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_A);
+      leaveBy('Header back');
+      await settle();
+      expect(wallet.open.get(INVOICE_A)?.id).toBe(first);
+      expect(wallet.created).toEqual([first]);
+      expect(decisions.map((entry) => entry.decision)).toEqual([false]);
+    },
+  );
+
+  // A session that ends closes nothing any more: what it left open is an older payment for the session after it.
+  it('keeps the payment open whose close the end of its session cut off, when the next session goes on with it', async () => {
+    const { store, unmount, first, wallet } = await leftWithItsCloseHeld();
+    unmount();
+    store.dispose();
+
+    const next = setup(false, false, { wallet });
+    await scan(next.store, 'code A');
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_A);
+    leaveBy('Header back');
+    await settle();
+    expect(wallet.open.get(INVOICE_A)?.id).toBe(first);
+    expect(wallet.created).toEqual([first]);
+    expect(next.decisions).toEqual([]);
   });
 });
 
