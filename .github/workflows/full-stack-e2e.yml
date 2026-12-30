@@ -53,9 +53,8 @@
 # - no shard runs, and the summary job "Full-stack E2E (…)" with the route gate over the whole suite is skipped and
 #   renamed `Full-stack E2E (partial run, not run; …)`, so no job of it carries the name other gates read;
 # - its report is the artifact `full-stack-e2e-partial-report`, and its job summary says that it is partial;
-# - scripts/test-runs/start.js passes over every run whose name marks it partial, so none is entered into
-#   docs/test-results.csv as a run of the suite; only the `test-run` lines of the runs whose files all ran are, by hand
-#   with --record.
+# - scripts/test-runs/start.js reads no run on GitHub, so none is entered into docs/test-results.csv as a run of the
+#   suite; only the `test-run` lines of the runs whose files all ran are, by hand with --record.
 
 name: Full-stack E2E
 run-name: "Full-stack E2E (${{ inputs.specs != '' && format('partial: {0}; ', inputs.specs) || '' }}branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})${{ inputs.switch_set == 'prd' && ' switch set prd' || '' }}"
