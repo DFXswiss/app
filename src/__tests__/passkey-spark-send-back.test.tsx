@@ -79,7 +79,8 @@ function preparedOf(request: SparkWalletSendRequest, id: string, clientRequestId
 // wallet-api as the session sees it: one open send per invoice (`open`, by invoice). A create for an invoice another
 // send holds is answered 409 `SparkInvoiceSendOpen` with its id; one with the request id of that send answers it again.
 // `gates` hold a request until the case lets it go on, or refuse it. `stored`: the invoice of code A has an unsigned
-// send from before the scan, `requested` one that is still being prepared.
+// send from before the scan, `requested` one that is still being prepared. With `answers.sendId` off the 409 names no send,
+// as a wallet-api without the fix of DFXswiss/wallet-api#246 answers.
 let ids = 0;
 interface OpenSend {
   id: string;
@@ -93,13 +94,17 @@ function fakeWalletApi(stored?: 'prepared' | 'requested') {
   }
   const pass = (): Promise<void> => Promise.resolve();
   const gates = { create: pass, renew: pass, refuse: pass };
+  const answers = { sendId: true };
   const created: string[] = [];
   const api = {
     sparkCreateSend: async ({ destination, clientRequestId }: { destination?: string; clientRequestId: string }) => {
       await gates.create();
       const holder = open.get(destination);
       if (holder?.clientRequestId === clientRequestId) return holder;
-      if (holder) throw Object.assign(new Error('open'), { code: 'SparkInvoiceSendOpen', sendId: holder.id });
+      if (holder) {
+        const named = answers.sendId ? { sendId: holder.id } : {};
+        throw Object.assign(new Error('open'), { statusCode: 409, code: 'SparkInvoiceSendOpen', ...named });
+      }
       ids += 1;
       const send = { id: `send-${ids}`, clientRequestId };
       open.set(destination, send);
@@ -115,7 +120,7 @@ function fakeWalletApi(stored?: 'prepared' | 'requested') {
   const close = (id: string | undefined): void => {
     for (const [invoice, send] of open) if (send.id === id) open.delete(invoice);
   };
-  return { api: api as unknown as WalletApi, open, gates, created, close };
+  return { api: api as unknown as WalletApi, open, gates, answers, created, close };
 }
 
 // A request that waits until the case lets it go on (`pass`) or fails it (`fail`).
@@ -164,7 +169,7 @@ function fakeSession(
   const calls = new Set<Call>();
   // As `createSend` of the package: an open send another call of this session is closing is not taken over, its close is
   // waited for and the request posted again; any other open send is renewed, unless it is still being prepared, and the
-  // call goes on with it. A call cancelled meanwhile does neither.
+  // call goes on with it. A call cancelled meanwhile does neither, and an answer that names no send ends the call.
   const createSend = async (call: Call, request: SparkWalletSendRequest, clientRequestId: string): Promise<string> => {
     for (;;) {
       if (call.cancelled()) throw cancelledError();
@@ -172,7 +177,8 @@ function fakeSession(
         return (await api.sparkCreateSend({ destination: request.destination, clientRequestId } as never)).id;
       } catch (error) {
         if (call.cancelled()) throw cancelledError();
-        const { sendId } = error as { sendId: string };
+        const { sendId } = error as { sendId?: string };
+        if (sendId === undefined) throw error;
         const closing = [...calls].find((other) => other !== call && other.sendId === sendId && other.cancelled());
         if (!closing) {
           call.sendId = sendId;
@@ -930,6 +936,63 @@ describe('the same invoice scanned again after its payment was cancelled', () =>
     expect(wallet.open.get(INVOICE_A)?.id).toBe(first);
     expect(wallet.created).toEqual([first]);
     expect(next.decisions).toEqual([]);
+  });
+});
+
+// A wallet-api that names no send in its 409 (DFXswiss/wallet-api#246): the session can neither wait for the close nor go on
+// with the open payment. The page says so, and nothing is offered, signed or closed.
+describe('a scanned invoice whose open payment wallet-api does not name', () => {
+  const refused = (): void => {
+    const failed = screen.getByTestId('passkey-spark-send-failed');
+    expect(failed).toHaveAttribute('data-code', 'SparkInvoiceSendOpen');
+    expect(within(failed).getByRole('alert')).toHaveTextContent('This invoice is already being paid.');
+    expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show the payment that is on its way' })).not.toBeInTheDocument();
+  };
+
+  it.each(['Header back', 'Go home'])(
+    'says that the invoice is being paid, also after Try again, and leaves the older payment open by %s',
+    async (way) => {
+      const { store, decisions, wallet, sends } = setup(false, false, { stored: 'prepared' });
+      wallet.answers.sendId = false;
+      const close = jest.spyOn(wallet.gates, 'refuse');
+      await scan(store, 'code A');
+      refused();
+      expect(sends()).toBe(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await settle();
+      refused();
+      leaveBy(way);
+      await settle();
+      expect(wallet.open.get(INVOICE_A)?.id).toBe('send-older');
+      expect(wallet.created).toEqual([]);
+      expect(close).not.toHaveBeenCalled();
+      expect(decisions).toEqual([]);
+    },
+  );
+
+  it('says so while the cancelled payment of the scan before is closing, and prepares a new one by Try again after that', async () => {
+    const { store, decisions, wallet } = setup();
+    wallet.answers.sendId = false;
+    const close = gate();
+    wallet.gates.refuse = close.wait;
+    await scan(store, 'code A');
+    leaveBy('Header back');
+    await settle();
+    await scan(store, 'code A');
+    refused();
+    expect(wallet.created).toHaveLength(1);
+
+    await act(async () => close.pass());
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_A);
+    expect(wallet.created).toHaveLength(2);
+    leaveBy('Back');
+    await settle();
+    expect(wallet.open.size).toBe(0);
+    expect(decisions.map((entry) => entry.decision)).toEqual([false, false]);
   });
 });
 
