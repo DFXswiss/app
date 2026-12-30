@@ -800,7 +800,7 @@ describe('PasskeyHardwarePage', () => {
       expect(screen.queryByRole('button', { name: 'Confirm with your BitBox02' })).not.toBeInTheDocument();
     });
 
-    // The published simulator confirms every screen, so this refusal is a stand-in (docs/hardware-wallets.md, proof 6).
+    // The published simulator confirms every screen, so this refusal is a stand-in (docs/own-key-wallets.md, proof 6).
     it('leaves the account watch-only when the visitor declines on the device, and offers the proof again', async () => {
       opened.signKeyProof?.mockRejectedValueOnce(
         Object.assign(new Error('declined'), { code: 'hardware-cancelled', device: 'bitbox02' }),

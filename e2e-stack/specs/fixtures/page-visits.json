@@ -579,7 +579,7 @@
   },
   "/wallet/hardware": {
     "as": "wallet",
-    "text": "Choose your hardware wallet"
+    "text": "Hardware wallets are not available for this wallet right now."
   },
   "/wallet/kyc": {
     "as": "wallet",

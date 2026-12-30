@@ -1,7 +1,7 @@
 // One payment of a device account on the send of the wallet client: the package's BitcoinSend is replaced by a stand-in
 // that answers and refuses as the package does, so these cases are the page's own steps around it. The refusal typed on
 // a BitBox02 is such a stand-in too: the published simulator confirms every screen, so it cannot decline one
-// (docs/hardware-wallets.md, proof 6).
+// (docs/own-key-wallets.md, proof 6).
 const mockReview = jest.fn();
 jest.mock('../components/home/wallet/passkey-send-review', () => ({
   sendReview: (...args: unknown[]) => mockReview(...args),

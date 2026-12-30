@@ -359,7 +359,9 @@ build with the switch off has it.
 - `hardwareWallets`: while it is off, `/wallet/hardware` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so neither the screen nor a device SDK loads and no wallet-api request is made, and the wallet
   settings show no entry; `src/__tests__/app-routes.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test
-  both positions.
+  both positions. While it is on, wallet-api decides what the page offers: its features `walletManagement` (the page
+  itself) and `hardwareWallets` (the proof and the send of a device account) and the fields of
+  [the list of signals](#no-app-pull-request-waits-for-the-backend); `docs/hardware-wallets.md` describes each state.
 - `rootLoginRedirect`: when it is off, the root shows the home screen for every visitor; it has no route, menu entry or
   request of its own. For a visitor who is not signed in, Back on the first page of `/login`, `/login/wallet` or
   `/connect` opens the home screen at `/`; a signed-in visitor on `/connect` goes back to the redirect target or
@@ -1096,8 +1098,9 @@ cover API data with and without the feature.
   or from an imported wallet, a sale to DFX, the replacement that cancels a payment, and the speed-up of wallet-api's
   `bitcoinSpeedUp` (the faster version of a payment and the child that pays for an incoming payment,
   `passkey-speed-up.tsx`, through the same `BitcoinSend` as Cancel payment). These are all the transactions the DFX Web
-  Wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
-  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
+  Wallet signs, together with the payment of a device account on `/wallet/hardware`, which a BitBox02 signs
+  (`deviceSend` of `wallet-client.ts`, a `BitcoinSend` with the same gate and the same session check, for a passkey
+  session and for an e-mail session): the DFX Ultra page sends nothing, Spark and EVM only receive, and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
   experimental Waystone regtest live wallet of `/wallet/waystone` (wallet-api's switch `waystoneRegtest`,
   `WaystoneLiveWallet` of `@dfx.swiss/wallet`) signs only with disposable regtest keys the package makes and keeps in
   the tab's memory, never with a key of the wallet; it moves no value (regtest coins of wallet-api's faucet) and never
@@ -1329,6 +1332,12 @@ when the API hands it out; DFXswiss/backend#1234 adds it (companion, for informa
 
 How the API signals availability today:
 
+- wallet-api, fields of an `xpub` wallet of `GET /v1/wallet/wallets`, which `/wallet/hardware` reads
+  (`docs/hardware-wallets.md`): `receive` (with `receiveMissing` beside it) and `used` of each address row for the
+  receive address that follows the payments, and `device` (`{ bound }`) for the proof with the BitBox02 and the send. A
+  missing field means that this wallet-api does not offer the function: without `receive` the page shows the address of
+  index 0 as it did before, without `device` it offers no proof and no send, in both cases without an error and without a
+  request to a route of that function.
 - wallet-api: `features` of `GET /v1/wallet/config`, read only with `isWalletFeatureEnabled`
   (`src/components/home/wallet/passkey-wallet-feature-switch.ts`, passed on by `passkey-wallet-features.ts`). Only a
   switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet
@@ -2309,6 +2318,14 @@ a function strictly requires, each place with its reason.** This is binding:
      is final, declined or refused, at the sign-out, at "Use another passkey" and when the passkey is blocked
      (`forgetSparkPayments`), an unsigned record of a send wallet-api no longer lists after a day, and every record at
      the latest 7 days after the last activity; not at the idle lock (the same wallet takes it up after the unlock).
+   - The pairing of this browser with the BitBox02 devices (`localStorage` key `bitbox02Config`, written by the maker's
+     library, for `/wallet/hardware` `@bitboxswiss/bitbox-api` and for the BitBox02 sign-in of the main app
+     `bitbox-api`, in the same form): `{"app_static_privkey": number[32] | null, "device_static_pubkeys": number[32][]}`,
+     that is the private key of this browser for the encrypted channel to a device, and the public channel key of each
+     BitBox02 it has paired with. It holds no wallet datum: neither key belongs to a wallet or signs a payment, and the
+     entry names no account, address or fingerprint. Required, because without it every connection asks the user to
+     compare the pairing code again, and only this browser can prove to the device that it is the one it paired with (the
+     owner's decision of 2026-12-29). Nothing removes it, because both functions share it.
    - The display cache of the wallet offline (item 5).
    - The browser history of the wallet: the wallet paths (for example `/wallet/receive`), the history state
      `walletParent`, and `/wallet/tx/<id>` with the opaque id wallet-api gives the history entry, which does not reveal
@@ -2534,9 +2551,12 @@ service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, fo
 in `passkey-support-switch.ts`, for the hosted test chain of
 `passkey-network-mode.ts`, and for the Bitcoin Onchain label of a local chain in `passkey-desk.tsx`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
-`WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
+`WalletType`, `useWalletContext`, `useApi`), and `passkey-hardware-api.ts` the two checks of a receive address
+(`walletReceiveAddress`, which derives the address again and compares it, and `hardwareCanShowAddress`: both compute
+only and send nothing). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
-`DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey` and the platform check of `platform-support.ts`), and the
+`DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey`, `holdsAccount` and the platform check of
+`platform-support.ts`), and the
 wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
 browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data; the same test checks that it loads only
 the hardware signers of `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`,

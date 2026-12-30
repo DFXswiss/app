@@ -128,7 +128,7 @@ async function installHardwareRoutes(page: Page, answers: HardwareAnswers): Prom
     },
   );
   await page.route(
-    (url) => url.pathname.endsWith(`/v1/wallet/wallets/${DEVICE_ACCOUNT.id}`),
+    (url) => url.pathname.endsWith(`/v1/wallet/wallets/${DEVICE_ACCOUNT.id}/delete`),
     (route) => (answers.remove ? answers.remove(route) : fulfillJson(route, {})),
   );
 }

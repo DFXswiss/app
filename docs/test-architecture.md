@@ -2648,41 +2648,37 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
   not proven by them.
 - **The Trezor cases of the hardware wallet page replace Trezor Suite and have no device.**
-  `e2e-stack/specs/hardware-wallet.spec.ts` opens `/wallet/hardware` from the settings of a real DFX Web Wallet in the
-  same harness. It follows the app's `hardwareWallets` and wallet-api's `walletManagement`; while `hardwareWallets` is
-  off it proves that Settings has no entry and the route shows what the app shows for an unknown path, and ends. It
-  plants nothing and answers no request to the API or wallet-api. Its Trezor cases replace Trezor
-  Suite with the stand-in of `e2e-stack/specs/fixtures/trezor-suite.ts` (see "The Trezor full-stack cases replace
-  Trezor Suite"), which also answers `getPublicKey` with the public node of the test seed (`m/84'/1'/0'` as a `tpub`
-  for the coin `regtest`, `m/0'` for the master fingerprint, no `rootFingerprint`). A green run proves the page of an
-  open wallet with the pinned wallet management client: the connect buttons this Chromium offers, only
-  `GET wallet/wallets` asked on opening, and the load error, because the harness runs wallet-api in its local
-  environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub wallets of wallet-api#93
-  are merged); that "Connect with USB" of the Trezor runs the real Trezor Connect 10 of the page's signer (coreMode
-  `auto`) through Suite desktop, asks it for exactly these two public keys, sends wallet-api exactly one
-  `POST wallet/wallets/xpub` with the account key and its origin, and shows wallet-api's refusal of it; and that
-  without Suite desktop Connect falls back to Suite Web by itself and the page shows the refused handshake of its
-  bootstrap frame as the device's error and sends wallet-api nothing. It does not prove a registered device account
-  (the answered wallet, its receive address, the address check on the device), which waits for a run on a stack of the
-  harness whose wallet-api has `walletManagement` on, or a payment from it, which waits for that and for wallet-api to
-  prepare the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); nor a Ledger, which needs a device
-  emulator; nor a real Trezor Suite or device. Its BitBox02 case is declared below ("The BitBox02 full-stack cases run
-  the maker's firmware simulators"). It does not prove the retry with coreMode `suite-web` after Connect
-  rejected `auto`
+  `e2e-stack/specs/hardware-wallet.spec.ts` opens `/wallet/hardware` from the settings of a real DFX Web Wallet. It
+  follows the app's `hardwareWallets` and wallet-api's `walletManagement`: on the loc pair, whose wallet-api has
+  `walletManagement` off, it proves the sentence of that position, that no device is offered and that no request goes
+  to the wallet routes; on the isolated development build (`wallet-api-locdev`, both features on) it proves the device
+  selection, the guides and the Trezor account. It plants nothing in a database and answers no request to the API or
+  wallet-api. Its Trezor cases replace Trezor Suite with the stand-in of `e2e-stack/specs/fixtures/trezor-suite.ts` (see
+  "The Trezor full-stack cases replace Trezor Suite"), which also answers `getPublicKey` with the public node of the test
+  seed (`m/84'/1'/0'` as a `tpub` for the coin `regtest`, `m/0'` for the master fingerprint, no `rootFingerprint`) and
+  `getAddress` with the regtest address of every chain and index of that account. A green run proves that "Connect with
+  USB" of the Trezor runs the real Trezor Connect 10 of the page's signer (coreMode `auto`) through Suite desktop, that
+  wallet-api registers the account key with its origin, that a payment of the node to the shown address brings the next
+  one, that Suite is asked for exactly that index and the page takes its answer, that the account offers no proof and no
+  send, and that without Suite desktop Connect falls back to Suite Web by itself and the page shows the refused handshake
+  of its bootstrap frame as the device's error and sends wallet-api nothing. It does not prove a Ledger, which needs a
+  device emulator, nor a real Trezor Suite or device: the stand-in derives the address from the test seed as a Trezor
+  would. It does not prove the retry with coreMode `suite-web` after Connect rejected `auto`
   with `Browser_LocalNetworkPermissionMissing`: Connect reports that only when the browser answers the permission
   `local-network-access` as `denied`, and the Chromium of the harness cannot be made to answer it so: the headless
   shell of Playwright 1.56 (Chromium 141) answers `prompt` on every page, the DevTools command `Browser.setPermission`
   with `denied` leaves that answer unchanged, and Playwright's `grantPermissions` does not know the permission.
   Without Suite desktop the harness's Connect therefore always takes its own fallback to Suite Web; the Jest suite
   `src/__tests__/hardware-device-transport.test.ts` checks the retry against a replaced signer only.
-  The cases still pending are `test.fixme`.
 - **The BitBox02 full-stack cases run the maker's firmware simulators, and replace the USB cable, the browser's WebHID
-  and the user of the device.** The BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts` connects the app's own
-  `/wallet/hardware`; `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
-  (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do where the app has no code
-  yet, as `docs/own-key-wallets.md`, section 8.2, asks.
-  - _Library._ The app's page uses `bitbox-api` 0.13.0. The page of the harness runs the proofs on
-    `@bitboxswiss/bitbox-api` 0.4.0, the maker's successor, bundled in the test process. One case, "limit of bitbox-api
+  and the user of the device.** `e2e-stack/specs/hardware-account.spec.ts`, `hardware-account-send.spec.ts` and the
+  BitBox02 case of `hardware-wallet.spec.ts` run the app's own `/wallet/hardware` on the isolated development build:
+  the proof, the receive address, the payments and the removal of a device account
+  (`docs/passkey-wallet-scenarios.md`, section HW). `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the
+  harness (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do by themselves, as
+  `docs/own-key-wallets.md`, section 8.2, asks.
+  - _Library._ `/wallet/hardware` uses `@bitboxswiss/bitbox-api` 0.4.0, and the page of the harness runs the proofs on
+    the same version, bundled in the test process. The BitBox02 sign-in of the main app uses `bitbox-api` 0.13.0. One case, "limit of bitbox-api
     0.13.0", loads the older library there: it shows that a page cannot close the connection while a request waits, and
     turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has passed; the results,
     apart for the two libraries, are in `docs/own-key-wallets.md`, section 8.2.
@@ -2698,15 +2694,24 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   - _Connection._ `e2e-stack/specs/fixtures/bitbox02-hid.ts` replaces `navigator.hid`, and
     `e2e-stack/specs/fixtures/bitbox02-relay.ts` passes its 64-byte reports between the page and one instance. The test
     plugs an instance in and out, and the relay holds a request back on its order, which stands for a device that waits
-    for its user. On the app's page, `bitbox-api`, the signer and the page above them are the product.
+    for its user. On the app's page, the maker's library, the signer and the page above them are the product.
   - _Display._ The simulator writes each screen to its output, and the tests read it there
     (`e2e-stack/specs/fixtures/bitbox02-screens.ts`, `bitbox02-simulators.ts`); a screen the reader does not know fails
     the case.
   - _Machine._ On another architecture, such as the arm64 test VM and the arm64 runner of the full-stack workflow, the
     simulators run under emulation, which `e2e-stack/scripts/up.sh` registers where it is missing.
+  - _Time._ `wallet-api-locdev` runs with a payment confirmation of one minute and a proof challenge of two
+    (`e2e-stack/compose.yml`), so a case can wait them out; a deployment has five minutes for both.
+  - _Planted._ Two cases of the device account write to the database of wallet-api. For the refused removal
+    (PW-HW-009) a trigger keeps the payment of the case queued, because the sync service else broadcasts it within a
+    second; the case drops it again. For the address cap (PW-HW-024) the case inserts requested addresses of its own
+    wallet account up to just below the cap of 1,000, which a visitor cannot reach within a test. For PW-HW-021 the
+    browser cuts the event stream.
+  - _Signals._ Where the wallet-api of a run answers no `receive` or no `device`, a case proves that the page then shows
+    the address of index 0 and offers no proof and no send, without an error (PW-OFF-014), and ends there: such a run
+    proves none of the case's own scenarios, and the case records what it found.
 
-  A green run does not prove that the app's signer can give up a waiting request, because it uses the older library; a
-  USB cable, the WebHID of a browser or a hardware BitBox02; a firmware other than the two pinned ones; the unlock of a
+  A green run does not prove a USB cable, the WebHID of a browser or a hardware BitBox02; a firmware other than the two pinned ones; the unlock of a
   locked device with its password, because a simulator is unlocked from its seeding on; the time a person takes at the
   device, because the simulator answers at once; a refusal on the device, because the simulator confirms every prompt
   (the case is `test.fixme`); that a hardware BitBox02 leaves the prompt of a request the page gave up; or two BitBox02
