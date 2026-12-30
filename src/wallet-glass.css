@@ -2495,6 +2495,8 @@
     flex-direction: column;
 
     & > div:only-child,
+    & > div:only-child > form,
+    & > div:only-child > form > div,
     & [data-testid='wallet-kyc-tfa'] :is(form, form > .text-left, form > .text-left > div),
     & [data-testid='wallet-kyc-tfa'] form > .text-left > div > div:has(> h2) {
       display: flex;
@@ -2503,16 +2505,51 @@
     }
 
     & > div:only-child > button,
+    & > div:only-child > form > div > [type='submit'],
     & [data-testid='wallet-kyc-tfa'] form div:has(> [type='submit']) {
       margin: auto 0 0;
     }
 
-    & button.mx-4 {
+    /* The buttons of the app's KYC flow are those of the wallet. */
+    & button.uppercase {
+      align-items: center;
       min-block-size: 52px;
       inline-size: 100%;
       margin-inline: 0;
+      border-radius: var(--glass-pill);
       font-size: 17px;
+      font-weight: 600;
       text-transform: none;
+
+      &:disabled {
+        background: #e3e3e9;
+        box-shadow: none;
+        color: var(--glass-secondary);
+      }
+    }
+
+    & .justify-between:has(> .uppercase) {
+      inline-size: 100%;
+    }
+
+    & label.text-start {
+      padding: 0;
+      color: var(--glass-secondary);
+      font-size: 14px;
+      line-height: 1.43;
+    }
+
+    & input:not(:focus) {
+      box-shadow: none;
+    }
+
+    & p.text-dfxGray-700,
+    & h2.text-dfxGray-700 {
+      color: var(--glass-ink);
+    }
+
+    & .border-x.text-sm svg {
+      color: var(--glass-secondary) !important;
     }
 
     & div:has(> .border-x.text-sm) {
