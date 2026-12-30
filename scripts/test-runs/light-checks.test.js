@@ -28,7 +28,11 @@ test('the light checks are the steps of the job lint that every run has', () => 
   for (const name of ['Check translation catalogs', 'Check route ownership', 'Check the CI start rule']) {
     assert.ok(names.includes(name), name);
   }
-  for (const name of ['Install packages', 'Decide the mode', 'Check the release gate', 'Test the PRD deploy by hand']) {
+  for (const name of [
+    'Install packages',
+    'Stop unless this run may start',
+    'Judge the rows of the touched test runs',
+  ]) {
     assert.ok(!names.includes(name), name);
   }
 });
