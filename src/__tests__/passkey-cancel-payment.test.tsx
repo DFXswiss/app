@@ -919,8 +919,16 @@ describe('Cancel payment on the transaction page', () => {
       expect(screen.getByTestId('passkey-cancel-prepared-again').textContent).toBe(CANCEL_PREPARED_AGAIN);
     });
 
-    it('is not prepared a third time: a second end shows the message', async () => {
-      mockSend.mockRejectedValue(ended('PrepareExpired'));
+    it.each<[string, unknown]>([
+      ['410', ended('PrepareExpired')],
+      ['404', ended('PrepareNotFound')],
+      ['the package', ended('prepare-expired')],
+      [
+        'the confirmation',
+        Object.assign(new Error('x'), { code: 'confirmation-failed', cause: ended('PrepareExpired') }),
+      ],
+    ])('is not prepared a third time: a second end shows the message (%s)', async (_source, failure) => {
+      mockSend.mockRejectedValue(failure);
       await renderPage();
       await openReview();
       await confirmCancellation();

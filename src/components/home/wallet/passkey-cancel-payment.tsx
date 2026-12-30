@@ -114,13 +114,14 @@ function refusedText(error: unknown, sale: boolean): string {
   return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
 }
 
-// The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the prepared
-// cancellation can no longer be sent (the second time in a row, prepareEnded) or changed after its review, or the app's
-// check after the passkey ceremony refused it (the wallet was locked or another session opened). Nothing was signed and
-// the package released the prepared cancellation. Their general texts speak of a payment and ask to start it again, which
-// would be wrong here: the payment is sent and still waits, and Cancel payment prepares a new cancellation.
-function deviceRefusalText(code: string | undefined, sale: boolean): string | undefined {
-  if (code === 'prepare-expired') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+// The refusals before the signature: the prepared cancellation can no longer be sent (the second time in a row,
+// prepareEnded: wallet-api's answer or the device's), and the device's own (@dfx.swiss/wallet 2.0.0-beta.10,
+// DFXswiss/packages#405) that it changed after its review, or that the app's check after the passkey ceremony refused it
+// (the wallet was locked or another session opened). Nothing was signed. Their general texts speak of a payment and ask
+// to start it again, which would be wrong here: the payment is sent and still waits, and Cancel payment prepares a new
+// cancellation.
+function refusalBeforeSignature(error: unknown, code: string | undefined, sale: boolean): string | undefined {
+  if (prepareEnded(error)) return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
   if (code === 'prepare-changed') return sale ? SALE_CANCEL_CHANGED : CANCEL_CHANGED;
   if (code === 'sign-check-refused') return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
   return undefined;
@@ -210,11 +211,9 @@ export default function PasskeyCancelPayment({
     // request the live version (above), so the sentence says that the payment cannot be cancelled here now, not only
     // what takes its place. After a failed read the switch may be on: the reload names the live version then.
     const deadEnd = code === 'PaymentSpedUp' && live === undefined && speedUpReadAsOff();
-    // Else the device's refusals before the signature (deviceRefusalText), else the general text.
-    setStep({
-      status: 'error',
-      message: deadEnd ? CANCEL_SPED_UP_HERE : (deviceRefusalText(code, sale) ?? passkeyErrorMessage(error)),
-    });
+    // Else the refusals before the signature (refusalBeforeSignature), else the general text.
+    const refusal = refusalBeforeSignature(error, code, sale);
+    setStep({ status: 'error', message: deadEnd ? CANCEL_SPED_UP_HERE : (refusal ?? passkeyErrorMessage(error)) });
   }
 
   useEffect(() => {
