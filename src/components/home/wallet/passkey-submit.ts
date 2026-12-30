@@ -1,5 +1,5 @@
 import type { ApiException, WalletApiRefusal, WalletSubmitConfirmation } from '@dfx.swiss/core';
-import { PASSKEY_ERROR_NOT_SENT, passkeyErrorText } from './passkey-error-text';
+import { PASSKEY_ERROR_NOT_SENT, PASSKEY_ERROR_PREPARE_ENDED, passkeyErrorText } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import type { BitcoinSubmitFailure } from './wallet-client';
 
@@ -236,4 +236,11 @@ export function paymentFailure(error: unknown): PaymentFailure {
   if (refusal) return { text: refusal.userMessage, retry: code === 'submit-refused' && refusal.retryable };
   if (code === 'submit-refused') return { text: PAYMENT_REFUSED, retry: false };
   return { text: passkeyMessage(error), retry: false };
+}
+
+// The text of a send that failed. A prepared payment that can no longer be sent (prepareEnded) has the app's one sentence
+// wherever the answer came, before the signature or at the submit: wallet-api's own sentence beside it may still speak of
+// an expiry. Any other failure has the text of paymentFailure.
+export function sendFailureText(error: unknown): string {
+  return prepareEnded(error) ? PASSKEY_ERROR_PREPARE_ENDED : paymentFailure(error).text;
 }

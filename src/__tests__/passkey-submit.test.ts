@@ -15,6 +15,7 @@ import {
   refusalDetail,
   retryKeptPayment,
   sendEnded,
+  sendFailureText,
   submitFailureCode,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
@@ -178,6 +179,18 @@ describe('passkey submit failure', () => {
     expect(paymentRefusal(submitError('submit-refused', 'refused'))).toBeUndefined();
     expect(paymentRefusal(null)).toBeUndefined();
     expect(paymentRefusal('refused')).toBeUndefined();
+  });
+
+  it("says in the app's words that a payment can no longer be sent, and any other failure as before", () => {
+    const expired = { code: 'PrepareExpired', userMessage: 'This payment has expired.', retryable: false };
+    for (const error of [apiAnswer(expired), submitError('submit-refused', expired)]) {
+      expect(sendFailureText(error)).toBe(PASSKEY_ERROR_PREPARE_ENDED);
+    }
+    const node = { code: 'BroadcastRejected', userMessage: 'The network refused it.', retryable: false };
+    expect(sendFailureText(submitError('submit-refused', node))).toBe('The network refused it.');
+    expect(sendFailureText(submitError('submit-unknown', expired))).toBe(
+      paymentFailure(submitError('submit-unknown', expired)).text,
+    );
   });
 
   it('offers the kept signed payment again when the outcome is not known', () => {

@@ -3207,8 +3207,11 @@ describe('PasskeySendPanel after a failed submit', () => {
       expect(await screen.findByTestId('passkey-send-prepared-again')).not.toHaveTextContent('changed');
     });
 
-    it('is not prepared a third time by itself: a second end shows the message and Try again', async () => {
-      const end = coded('PrepareExpired', 410);
+    const expired = { code: 'PrepareExpired', userMessage: 'This payment has expired.', retryable: false };
+    it.each<[string, unknown]>([
+      ['before the signature', coded('PrepareExpired', 410)],
+      ["at the submit, with wallet-api's own sentence", submitError('submit-refused', expired)],
+    ])('is not prepared a third time by itself: a second end %s shows the message and Try again', async (_when, end) => {
       const { send } = await startRuns([{ review: REVIEW, end }, { review: REVIEW, end }, { review: REVIEW }]);
       confirmReview();
       await screen.findByTestId('passkey-send-prepared-again');

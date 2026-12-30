@@ -822,18 +822,25 @@ describe('imported wallets sheet (M-03 part B)', () => {
     view.unmount();
 
     // The second end in a row shows the message; nothing is prepared a third time.
-    mockSend.mockClear();
-    run(PREPARED, ended);
-    run(PREPARED, ended);
-    await openSavings(fakeImports());
-    await reviewPayment();
-    await confirm();
-    await screen.findByText(/This payment had to be prepared again/);
-    await confirm();
-    expect(screen.getByRole('alert').textContent).toBe(
-      'This payment can no longer be sent. Nothing was sent. Please start it again.',
-    );
-    expect(mockSend).toHaveBeenCalledTimes(2);
+    // Also as the refusal of the submit, whatever sentence wallet-api sends with it.
+    const expired = { code: 'PrepareExpired', userMessage: 'This payment has expired.', retryable: false };
+    const refused = submitFailure('submit-refused', expired);
+    for (const end of [ended, refused]) {
+      mockSend.mockClear();
+      run(PREPARED, end);
+      run(PREPARED, end);
+      const again = await openSavings(fakeImports());
+      await reviewPayment();
+      await confirm();
+      await screen.findByText(/This payment had to be prepared again/);
+      await confirm();
+      expect(screen.getByRole('alert').textContent).toBe(
+        'This payment can no longer be sent. Nothing was sent. Please start it again.',
+      );
+      expect(screen.queryByText('Try again')).toBeNull();
+      expect(mockSend).toHaveBeenCalledTimes(2);
+      again.unmount();
+    }
   });
 
   it.each([

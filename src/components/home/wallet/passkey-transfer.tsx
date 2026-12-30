@@ -70,6 +70,7 @@ import {
   prepareEnded,
   refusalDetail,
   sendEnded,
+  sendFailureText,
   submitFailureCode,
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
@@ -2620,7 +2621,7 @@ export function PasskeySendPanel({
         void prepareSend(choice, requested, true, undefined, fallbackFrom, again);
         return;
       }
-      setSendError(paymentErrorText(caught));
+      setSendError(sendFailureText(caught));
       if (confirmedRef.current && !confirmedEnded) {
         if (submitFailureCode(caught)) setSubmitFailure(caught);
         setStage('send-failed');

@@ -44,6 +44,7 @@ import {
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
   PREPARED_AGAIN,
+  prepareEnded,
   retryKeptPayment,
   sendEnded,
   submitFailureCode,
@@ -972,6 +973,12 @@ function ImportDetail(props: {
       if (!ended && !closed.current && sendEnded(caught)) {
         record(undefined);
         return { ...(shown as Review), note: endedNote(caught) };
+      }
+      // The payment prepared again ended as well: one sentence, wherever the answer came. No payment is kept, as nothing
+      // of it can be submitted again.
+      if (ended && prepareEnded(caught)) {
+        record(undefined);
+        throw Object.assign(new Error('The prepared payment ended'), { code: 'prepare-expired' });
       }
       finish({ error: caught }, sender, shown as Review);
     } finally {
