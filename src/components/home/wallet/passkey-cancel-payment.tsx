@@ -1,8 +1,9 @@
 import type { WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import { GlassDesignContext } from './passkey-glass/context';
 import { checkCancelFee } from './passkey-send-review';
 import {
   SALE_CANCEL,
@@ -15,10 +16,14 @@ import {
 } from './passkey-sale';
 import { speedUpReadAsOff } from './passkey-speed-up-state';
 import { retryKeptPayment } from './passkey-submit';
+import TxReviewPage, { REVIEW_ACTIONS, type ReviewedTx } from './passkey-tx-review';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
 export const CANCEL_REVIEW_BODY =
   'The wallet sends a new transaction with a higher network fee that pays the amount back to your own wallet. Once it is confirmed, the payment cannot arrive any more. If the payment is confirmed first, it is not cancelled.';
+// The same on the page of the glass design.
+export const CANCEL_PAGE_BODY =
+  'The wallet takes the amount back, less the fee. This only works as long as the Bitcoin network has not confirmed the payment.';
 export const CANCEL_PREPARING = 'Preparing the cancellation…';
 export const CANCEL_SENDING = 'Sending the cancellation…';
 export const CANCEL_SENT = 'The cancellation was sent. Its status is shown on this page.';
@@ -145,7 +150,9 @@ export default function PasskeyCancelPayment({
   send,
   sale,
   t,
+  tx,
   onClose,
+  onLeave,
   onSent,
   onRefused,
 }: {
@@ -155,6 +162,10 @@ export default function PasskeyCancelPayment({
   // The payment pays a DFX sale (passkey-sale.ts): the review speaks of the sale, not of a payment.
   sale: boolean;
   t: Translate;
+  // Glass design, where the review is a page of its own: what it shows of the payment, and Back while the cancellation
+  // is being sent, which leaves the transaction.
+  tx: ReviewedTx;
+  onLeave: () => void;
   onClose: () => void;
   onSent: () => void;
   // wallet-api refused the cancellation for the payment's state (one of CANCEL_CODES, for example PaymentConfirmed):
@@ -162,6 +173,7 @@ export default function PasskeyCancelPayment({
   // refusal names, which the next Cancel payment requests unless the answer read again names a newer one.
   onRefused: (replacedBy?: string) => void;
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const [step, setStep] = useState<Step>({ status: 'preparing' });
   const heading = useRef<HTMLHeadingElement>(null);
   const sendRef = useRef(send);
@@ -265,15 +277,8 @@ export default function PasskeyCancelPayment({
   const prepared = step.status === 'review' || step.status === 'sending' ? step.prepared : undefined;
   const paidFee = step.status === 'review' || step.status === 'sending' ? step.paidFee : undefined;
 
-  return (
-    <section
-      className="mt-6 rounded-[16px] border border-dfxGray-500 p-4"
-      aria-labelledby="passkey-cancel-title"
-      data-testid="passkey-cancel-payment"
-    >
-      <h2 id="passkey-cancel-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
-        {t(sale ? SALE_CANCEL_REVIEW_TITLE : CANCEL_REVIEW_TITLE)}
-      </h2>
+  const content = (
+    <>
       {step.status === 'preparing' && (
         <p role="status" className="py-3 text-dfxGray-700">
           {t(CANCEL_PREPARING)}
@@ -284,7 +289,7 @@ export default function PasskeyCancelPayment({
           <p role="alert" className="py-3 text-dfxRed-150">
             {t(step.message)}
           </p>
-          <div className="grid gap-2">
+          <div className={glass ? REVIEW_ACTIONS : 'grid gap-2'}>
             {step.status === 'submit-failed' && step.retry && (
               <button
                 type="button"
@@ -302,7 +307,9 @@ export default function PasskeyCancelPayment({
       )}
       {prepared && (
         <>
-          <p className="py-3 text-dfxGray-800">{t(sale ? SALE_CANCEL_REVIEW_BODY : CANCEL_REVIEW_BODY)}</p>
+          <p className="py-3 text-dfxGray-800">
+            {t(sale ? SALE_CANCEL_REVIEW_BODY : glass ? CANCEL_PAGE_BODY : CANCEL_REVIEW_BODY)}
+          </p>
           <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
             {[
               [CANCEL_REFUND_LABEL, formatBtc(prepared.prepare.refund)],
@@ -323,7 +330,7 @@ export default function PasskeyCancelPayment({
               {t(CANCEL_SENDING)}
             </p>
           ) : (
-            <div className="mt-4 grid gap-2">
+            <div className={glass ? REVIEW_ACTIONS : 'mt-4 grid gap-2'}>
               <button
                 type="button"
                 className={`${button} bg-dfxBlue-800 text-white`}
@@ -338,6 +345,33 @@ export default function PasskeyCancelPayment({
           )}
         </>
       )}
+    </>
+  );
+
+  if (glass) {
+    return (
+      <TxReviewPage
+        id="passkey-cancel-title"
+        testId="passkey-cancel-payment"
+        title={t(sale ? SALE_CANCEL : CANCEL_CONFIRM)}
+        heading={heading}
+        tx={tx}
+        onBack={step.status === 'sending' ? onLeave : keep}
+      >
+        {content}
+      </TxReviewPage>
+    );
+  }
+  return (
+    <section
+      className="mt-6 rounded-[16px] border border-dfxGray-500 p-4"
+      aria-labelledby="passkey-cancel-title"
+      data-testid="passkey-cancel-payment"
+    >
+      <h2 id="passkey-cancel-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
+        {t(sale ? SALE_CANCEL_REVIEW_TITLE : CANCEL_REVIEW_TITLE)}
+      </h2>
+      {content}
     </section>
   );
 }

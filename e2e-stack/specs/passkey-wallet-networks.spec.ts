@@ -36,6 +36,8 @@ import {
   loginWallet,
   openWallet,
   registerWallet,
+  sendPage,
+  walletPage,
 } from './fixtures/passkey-wallet';
 import { switchOn } from './fixtures/password-wallet';
 import {
@@ -50,6 +52,7 @@ import {
   scan,
   scannedOffer,
   showOnCamera,
+  sparkBalanceShown,
   sparkBrowserArgs,
   sparkConfig,
   sparkPage,
@@ -79,7 +82,7 @@ const NETWORK_IDS = [
 
 type Networks = Record<(typeof NETWORK_IDS)[number], boolean>;
 
-/** What Receive and Send say where the build refuses the chain of the session. */
+/** What Receive says where the build refuses the chain of the session, and Send without the glass design. */
 const BITCOIN_UNAVAILABLE = 'Bitcoin Onchain is not available for this wallet right now.';
 
 /**
@@ -143,7 +146,7 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings).toBeVisible();
-    await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(expertMode ? 1 : 0);
+    await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(expertMode ? 1 : 0);
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
 
@@ -164,6 +167,12 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
       await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
     }
 
+    // The camera page of Send: the glass design has no tile Paste there, but Enter address.
+    const sendPanel = page.getByRole('button', {
+      name: switchOn('walletGlassDesign') ? 'Enter address' : 'Paste',
+      exact: true,
+    });
+
     // Links to the networks wallet-api does not offer: each says so, and no other network opens in its place.
     for (const [network, label] of [
       ['spark', 'Spark'],
@@ -181,7 +190,7 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
         `${label} is not available for this wallet right now.`,
         { timeout: 30_000 },
       );
-      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
+      await expect(sendPanel).toHaveCount(0);
     }
 
     // Send: the one network's send panel at once, no choice.
@@ -189,10 +198,13 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
     await expect(page.getByTestId('passkey-link-unavailable')).toHaveCount(0);
     if (chainServed) {
-      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(sendPanel).toBeVisible({ timeout: 30_000 });
     } else {
-      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(BITCOIN_UNAVAILABLE, { timeout: 30_000 });
-      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
+      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+        switchOn('walletGlassDesign') ? 'Bitcoin is not available for this wallet right now.' : BITCOIN_UNAVAILABLE,
+        { timeout: 30_000 },
+      );
+      await expect(sendPanel).toHaveCount(0);
     }
 
     // Nothing was asked of a network wallet-api does not offer.
@@ -237,7 +249,7 @@ if (profile === 'none' || profile === 'waystone') {
             for (const title of ['Receive', 'Send'] as const) {
               await expect(actions.getByRole('button', { name: title, exact: true })).toBeVisible();
               await chooseDeskAction(page, title);
-              await expect(page.getByRole('region', { name: title, exact: true })).toBeVisible();
+              await expect(title === 'Send' ? sendPage(page) : walletPage(page, title)).toBeVisible();
               await expect(empty).toHaveText('No network is available for this wallet right now.');
               await noPicker();
               await expect(page.getByTestId('passkey-receive-card')).toHaveCount(0);
@@ -314,7 +326,7 @@ if (profile === 'lightning' || profile === 'spark') {
       expect(answer.networks, 'wallet-api answers `networks` (DFXswiss/wallet-api#233)').toBeTruthy();
       expect(Object.keys(answer.networks!).sort()).toEqual([...NETWORK_IDS].sort());
       // The Lightning row of the desk: the one Spark session is open.
-      await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+      await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
       const [passkey] = await device.passkeys();
       const account = await walletAccountOfCredential(passkey.credentialId, SPARK_ENV);
       if (!account) throw new Error(`wallet-api ${SPARK_ENV} keeps no account for the passkey of the wallet ${name}`);
@@ -342,7 +354,7 @@ if (profile === 'lightning' || profile === 'spark') {
       const opened: SparkWalletPage[] = [];
       try {
         // R on the regular wallet-api in DEV (Spark and Lightning both offered): one invoice and its Spark address.
-        const r = await newSparkWallet(browser, `E2E profile ${profile} R`);
+        const r = await newSparkWallet(browser, `E2E profile ${profile} R`, true);
         opened.push(r);
         const { invoice } = await createSparkInvoice(r.page, '1000', 'sats', `profile ${profile}`);
         expect(invoice).toMatch(/^lnbc/);
@@ -370,11 +382,27 @@ if (profile === 'lightning' || profile === 'spark') {
           }
           await page.getByRole('button', { name: on, exact: true }).click();
           const receive = page.getByTestId('passkey-spark-receive');
-          await expect(receive).toBeVisible({ timeout: 60_000 });
-          for (const method of ['Lightning invoice', 'Spark address']) {
-            await expect(receive.getByRole('button', { name: method, exact: true })).toHaveCount(0);
+          if (!bitcoin) {
+            await expect(receive).toBeVisible({ timeout: 60_000 });
+            for (const method of ['Lightning invoice', 'Spark address']) {
+              await expect(receive.getByRole('button', { name: method, exact: true })).toHaveCount(0);
+            }
           }
-          if (profile === 'lightning') {
+          if (bitcoin) {
+            // The glass design has no invoice form: Lightning is the wallet's Lightning address, Spark its Spark address.
+            await expect(page.getByRole('button', { name: on, exact: true })).toHaveAttribute('aria-pressed', 'true');
+            if (profile === 'spark')
+              await expect(address).toHaveAttribute('aria-label', /^spark1/, { timeout: 120_000 });
+            else {
+              // The address with its code, or the notice of why there is none: never an empty page.
+              const shown = page
+                .getByTestId('passkey-receive-card')
+                .or(page.getByTestId('passkey-deposit-unavailable'));
+              await expect(shown).toBeVisible({ timeout: 60_000 });
+              await expect(receive).toHaveCount(0);
+            }
+            await expect(page.getByTestId('passkey-spark-invoice-form')).toHaveCount(0);
+          } else if (profile === 'lightning') {
             // The invoice form at once, no Spark address; the invoice is made on Lightning.
             const form = receive.getByTestId('passkey-spark-invoice-form');
             await expect(form).toBeVisible();
@@ -460,7 +488,7 @@ if (profile === 'lightning' || profile === 'spark') {
       const opened: SparkWalletPage[] = [];
       try {
         // R and A on the regular wallet-api in DEV (both networks offered); A's play money from the simulator's faucet.
-        const r = await newSparkWallet(browser, `E2E profile ${profile} R2`);
+        const r = await newSparkWallet(browser, `E2E profile ${profile} R2`, true);
         opened.push(r);
         let destination: string;
         if (off === 'Lightning') {
@@ -473,7 +501,7 @@ if (profile === 'lightning' || profile === 'spark') {
         const a = await newSparkWallet(browser, `E2E profile ${profile} A2`);
         opened.push(a);
         const page = a.page;
-        await receiveFromFaucet(page, 5_000);
+        await receiveFromFaucet(a, 5_000);
 
         // Started up to the offer, never confirmed; the reload shows it as a payment this device may take up.
         const sendsBefore = (await sparkSends(a.accountId)).length;
@@ -506,7 +534,7 @@ if (profile === 'lightning' || profile === 'spark') {
           await logInAgain(page);
           const networks = ((await (await answer).json()) as { networks: Networks }).networks;
           expect(NETWORK_IDS.filter((key) => networks[key])).toEqual(['Bitcoin', on]);
-          await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+          await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
           // The list of unfinished sends was read after the change: the send of the network that is off is not offered.
           await expect
             .poll(

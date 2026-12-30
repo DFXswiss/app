@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './visual/fixtures';
+import { layoutOf } from './helpers/trade-fit';
 import { CHF_WITHOUT_PERSONAL_IBAN, openWalletBuy, type BuyScenario } from './helpers/wallet-buy-fixtures';
 
 /**
@@ -35,6 +36,9 @@ const DEADLINE_MARGIN_MS = 1_000;
 // 10 s (the personal IBAN rows, the session's user) start at the earliest with their requests: the open state shows
 // within the 5 s of the check before the pause, so this jump stays well below the rest of either limit.
 const PAUSE_LEAD_MS = 500;
+
+// What the transfer says beside its QR code.
+const SCAN_INSTRUCTION = 'Scan the code with your banking app. Check the remittance info, it is important!';
 
 // The sizes that never scroll (one state excepted on three of them: PAUSED_UNKNOWN_MAY_SCROLL_SIZES, 2026-12-23).
 const SIZES: { width: number; height: number }[] = [
@@ -136,14 +140,14 @@ async function measure(page: Page): Promise<Fit> {
     });
     const root = document.querySelector('.wtk-fit') as HTMLElement | null;
     const density = root?.dataset.density ?? '-';
-    // The title bar keeps its distance from the top (no notch in the test): clamp(8px, 2.6dvh, 28px), 4px on the
-    // two densest steps, and its height clamp(44px, 6.5dvh, 60px).
+    // The title bar keeps its distance from the top (no notch in the test): 2.6dvh between 8px and 12px, 4px on the
+    // two densest steps, and the 44px of its back button (the glass design, wallet-glass.css).
     const bar = document.querySelector('main.passkey-fit-main > section > div:first-child');
     if (bar) {
       const box = bar.getBoundingClientRect();
-      const margin = density === '3' || density === '4' ? 4 : Math.min(28, Math.max(8, 0.026 * height));
+      const margin = density === '3' || density === '4' ? 4 : Math.min(12, Math.max(8, 0.026 * height));
       if (box.top < margin - 1) problems.push(`title bar at ${Math.round(box.top)}px, below its margin ${margin}px`);
-      if (box.height < Math.min(60, Math.max(44, 0.065 * height)) - 1) problems.push(`title bar ${box.height}px high`);
+      if (box.height < 43) problems.push(`title bar ${box.height}px high`);
     }
     return { fits: problems.length === 0, problems: problems.slice(0, 5), density };
   });
@@ -436,9 +440,12 @@ async function openForm(page: Page, scenario: BuyScenario, kycLevel?: number): P
 }
 
 async function quoted(page: Page): Promise<void> {
-  await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0', { timeout: 30_000 });
+  await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED, { timeout: 30_000 });
   await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled();
 }
+
+// An amount of the offer: neither the "0" of no amount nor the empty placeholder of one that loads.
+const RECEIVED = /[1-9]/;
 
 async function openTransfer(page: Page, remittance = true): Promise<void> {
   await quoted(page);
@@ -461,10 +468,10 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   test('step 1 with an offer while the choice of the provider is open', async ({ page }) => {
     await page.clock.install();
     await openForm(page, 'provider-pending');
-    await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0', { timeout: 5_000 });
+    await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED, { timeout: 5_000 });
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + PAUSE_LEAD_MS);
     const open = async (): Promise<void> => {
-      await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
+      await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED);
       await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
       await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
       await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
@@ -535,8 +542,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     // 5 CHF, below the minimum of 10 CHF.
     await openForm(page, 'min');
     await page.getByRole('textbox', { name: 'You spend' }).fill('5');
-    await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Minimum amount: 10.00 CHF', { timeout: 30_000 });
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await expect(page.locator('#wallet-buy-amount-note')).toHaveText('At least 10.00 CHF', { timeout: 30_000 });
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(page.getByRole('textbox', { name: 'You spend' })).toBeFocused();
     await shot(page, 'wallet-buy-min-390.png');
     await fitsEverywhere(page, 'minimum');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
@@ -562,9 +570,37 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await holdLoosest(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await openWalletBuy(page, 'signin-wait', { form: false });
-    await expect(page.getByTestId('passkey-trade-pending')).toBeVisible({ timeout: 30_000 });
+    // The form with placeholders, what it waits for as its status, the main button busy.
+    const pending = page.getByTestId('passkey-trade-pending-fit');
+    await expect(pending).toBeVisible({ timeout: 30_000 });
+    await expect(pending.getByRole('status')).toHaveText('Connecting to your DFX account…');
+    await expect(pending.getByRole('button', { name: 'Continue to transfer' })).toBeDisabled();
     await shot(page, 'wallet-buy-signin-pending-390.png');
     await fitsEverywhere(page, 'DFX sign-in waiting');
+  });
+
+  // The form stands in its final place from the first moment: nothing moves when the DFX session, the catalogue and
+  // the offer arrive, on any size.
+  test('step 1 keeps its place from the DFX sign-in to the offer', async ({ page }) => {
+    let signIn: () => void = () => undefined;
+    let quote: () => void = () => undefined;
+    const hold = {
+      signIn: new Promise<void>((resolve) => (signIn = resolve)),
+      quote: new Promise<void>((resolve) => (quote = resolve)),
+    };
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'ok', { form: false, hold });
+    await expect(page.getByTestId('passkey-trade-pending-fit')).toBeVisible({ timeout: 30_000 });
+    const waiting = await layoutOf(page, SIZES);
+    expect(waiting['390x844'].length).toBeGreaterThan(8);
+    signIn();
+    await expect(page.getByTestId('wallet-buy-form')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
+    expect(await layoutOf(page, SIZES)).toEqual(waiting);
+    quote();
+    await quoted(page);
+    expect(await layoutOf(page, SIZES)).toEqual(waiting);
   });
 
   test('the DFX sign-in of the page when it fails', async ({ page }) => {
@@ -607,7 +643,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
     await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
     // The standard estimate with its rate and fees.
-    await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
+    await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED);
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
     await shot(page, 'wallet-buy-kyc-390.png');
     await fitsEverywhere(page, 'kyc');
@@ -617,10 +653,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     // 60 000 CHF, above the maximum of 50 000 CHF.
     await openForm(page, 'max');
     await page.getByRole('textbox', { name: 'You spend' }).fill('60000');
-    await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Maximum amount: 50 000.00 CHF', {
-      timeout: 30_000,
-    });
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await expect(page.locator('#wallet-buy-amount-note')).toHaveText('At most 50 000.00 CHF', { timeout: 30_000 });
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(page.getByRole('textbox', { name: 'You spend' })).toBeFocused();
     await shot(page, 'wallet-buy-max-390.png');
     await fitsEverywhere(page, 'maximum');
   });
@@ -629,10 +664,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await openForm(page, 'ok');
     await quoted(page);
     await page.getByRole('textbox', { name: 'You spend' }).fill('1,000.50');
-    await expect(page.getByTestId('wallet-buy-limit')).toHaveText(
-      'Enter the amount without sign and thousands separator, with at most two decimals.',
-    );
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await expect(page.locator('#wallet-buy-amount-note')).toHaveText('Digits only, for example 1000.50');
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(page.getByRole('textbox', { name: 'You spend' })).toBeFocused();
     await shot(page, 'wallet-buy-invalid-390.png');
     await fitsEverywhere(page, 'invalid amount');
   });
@@ -674,6 +708,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByTestId('wallet-buy-qr')).toBeVisible();
     // CHF: the Swiss QR bill's code is the API's SVG, shown as the image it is.
     await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-instruction')).toContainText(SCAN_INSTRUCTION);
     await shot(page, 'wallet-buy-transfer-qr-390.png');
     await fitsEverywhere(page, 'transfer as QR code');
 
@@ -682,7 +717,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     );
     await page.getByTestId('wallet-buy-transferred').click();
     await confirmed;
-    await expect(page.getByText('Purchase confirmed')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Transfer on its way', exact: true })).toBeVisible();
     await shot(page, 'wallet-buy-done-390.png');
     await fitsEverywhere(page, 'done');
     await page.setViewportSize({ width: 320, height: 568 });
@@ -712,6 +747,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     // EUR: the GiroCode text, drawn by the app as a QR code (no image of the API).
     await expect(page.getByTestId('wallet-buy-qr').locator('svg')).toBeVisible();
     await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toHaveCount(0);
+    await expect(page.getByTestId('wallet-buy-instruction')).toContainText(SCAN_INSTRUCTION);
     await shot(page, 'wallet-buy-transfer-qr-eur-390.png');
     await fitsEverywhere(page, 'transfer in EUR as QR code');
   });
@@ -869,9 +905,23 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await openTransfer(page, false);
     // Right after it shows, without a change of size, the screen comes to rest.
     await expectRest(page, 'transfer with personal IBAN on first show', 'Show legacy Yapeal IBAN');
+    const before = await layoutOf(page, SIZES);
+    const iban = (await page.getByTestId('wallet-buy-iban').locator('dd').innerText()).trim();
+    const bic = (await page.getByTestId('wallet-buy-bic').locator('dd').innerText()).trim();
+    const recipient = (await page.getByTestId('wallet-buy-recipient').locator('dd').innerText()).trim();
     await page.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
     await expect(page.getByTestId('wallet-buy-updating')).toBeVisible();
     await expect(page.getByTestId('wallet-buy-transferred')).toBeDisabled();
+    // The amount and every label stay in their places; no old bank detail is in the document, nothing can be copied.
+    await expect(page.getByTestId('wallet-buy-amount')).toContainText('100.00');
+    expect(await page.evaluate(() => document.body.textContent)).toMatch(/IBAN/);
+    const text = (await page.evaluate(() => document.documentElement.outerHTML)).replace(/<[^>]*>|\s/g, '');
+    for (const gone of [iban, bic, recipient]) {
+      expect(gone.length).toBeGreaterThan(3);
+      expect(text).not.toContain(gone.replace(/\s/g, ''));
+    }
+    for (const copy of await page.locator('button.wtk-copy').all()) await expect(copy).toBeDisabled();
+    expect(await layoutOf(page, SIZES)).toEqual(before);
     await shot(page, 'wallet-buy-updating-390.png');
     await fitsEverywhere(page, 'updating the bank details');
     // The checks ran on the waiting state, before the quote deadline ended it (the next case drives the deadline).
@@ -931,14 +981,16 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await expect(page.getByTestId('wallet-buy-transferred')).toHaveText('Check again');
   });
 
-  // No amount: the rate area says to enter one, the main button stays off.
+  // No amount: the rate area says to enter one, and the main button names the missing amount beside the label.
   test('step 1 without an amount', async ({ page }) => {
     await openForm(page, 'ok');
     await quoted(page);
     await page.getByRole('textbox', { name: 'You spend' }).fill('');
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Enter an amount');
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
     await shot(page, 'wallet-buy-idle-390.png');
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(page.locator('#wallet-buy-amount-note')).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-form')).toBeVisible();
     await fitsEverywhere(page, 'no amount');
   });
 
@@ -1061,26 +1113,30 @@ test.describe('wallet buy flow: the transfer held across', () => {
       .toEqual([]);
   });
 
-  // Details: the five lines of the recipient stand as a list of their own in the right column, above the notice;
+  // Details: the lines of the recipient stand as a list of their own in the right column; the notice and below it
   // amount, remittance info, IBAN and BIC stay on the left. QR view: the amount stands on the right above the notice;
   // the recipient list never shows there.
-  test('the recipient lines and the amount stand on the right, above the notice', async ({ page }) => {
+  test('the recipient lines and the amount stand on the right', async ({ page }) => {
     await openForm(page, 'ok');
     await openTransfer(page);
     const box = async (testId: string) => page.getByTestId(testId).boundingBox();
-    for (const size of TWO_COLUMNS) {
+    // 480x360 is exactly 4:3, where the rules of a screen held upright end.
+    for (const size of [...TWO_COLUMNS, { width: 480, height: 360 }]) {
       await page.setViewportSize(size);
       await settle(page);
       const details = await box('wallet-buy-details');
       const recipient = await box('wallet-buy-recipient-list');
       const notice = await box('wallet-buy-instruction');
+      // Two cards of their own: each round at all its corners.
+      for (const card of ['wallet-buy-details', 'wallet-buy-recipient-list'])
+        await expect.soft(page.getByTestId(card), `${size.width}: ${card}`).toHaveCSS('border-radius', '26px');
       expect
         .soft(details && recipient && recipient.x > details.x + details.width, `${size.width}: recipient on the right`)
         .toBe(true);
       expect
         .soft(
-          recipient && notice && recipient.y + recipient.height <= notice.y + 1,
-          `${size.width}: recipient above the notice`,
+          details && notice && notice.y + notice.height <= details.y + 1 && notice.x < details.x + details.width,
+          `${size.width}: notice above the payment`,
         )
         .toBe(true);
     }
@@ -1195,6 +1251,10 @@ test.describe('wallet buy page with walletBuyFlow off', () => {
     await expect(buy.getByRole('button', { name: 'Click here once you have issued the transfer' })).toBeEnabled({
       timeout: 30_000,
     });
+    // The asset's name inside its field is as high as its text: a higher one pushes the text over the field's edge.
+    const asset = buy.locator('.h-\\[58px\\] input').last();
+    await expect(asset).toHaveValue('BTC');
+    expect((await asset.boundingBox())?.height).toBeLessThan(30);
     await shot(page, 'wallet-buy-app-form-390.png');
 
     // Not the wallet's two steps, and not their fitted page.
@@ -1202,17 +1262,120 @@ test.describe('wallet buy page with walletBuyFlow off', () => {
     await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
     await expect(page.locator('.wtk-fit')).toHaveCount(0);
     await expect(page.locator('main.passkey-fit-main')).toHaveCount(0);
-    // The style sheet of wallet-trade-kit is not in the document: `--wtk-gap` is a property only it declares.
-    const kitStyles = await page.evaluate(() =>
-      Array.from(document.styleSheets).some((sheet) => {
-        try {
-          return Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('--wtk-gap'));
-        } catch {
-          return false;
-        }
-      }),
-    );
-    expect(kitStyles, 'the style sheet of wallet-trade-kit is loaded with walletBuyFlow off').toBe(false);
+    // Nothing of the app's form carries a class of wallet-trade-kit.
+    await expect(buy.locator('[class*="wtk-"]')).toHaveCount(0);
     expect(unexpected).toEqual([]);
   });
+
+  // The kit is also the kit of the wallet's own sale and of the send pages of the glass design, so the three switches are
+  // off. walletGlassDesign has no runtime switch-off: the scripts arrive as built but for its value.
+  test.describe('and walletSellFlow and walletGlassDesign off', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('the page loads nothing of wallet-trade-kit', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.assign(window, { __dfxWalletBuyFlowOff: true, __dfxWalletSellFlowOff: true });
+      });
+      let switched = 0;
+      await page.route(/\/static\/js\/.*\.js$/, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+          /(\\?"?walletGlassDesign\\?"?:\s*)(?:true|!0)/g,
+          (_match, name) => {
+            switched += 1;
+            return `${name}false`;
+          },
+        );
+        await route.fulfill({ response, body });
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      const unexpected = await openWalletBuy(page, 'ok', { form: false, kycLevel: 30 });
+      const buy = page.getByRole('region', { name: 'Buy' });
+      await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 30_000 });
+      expect(switched, 'walletGlassDesign was found in the scripts').toBeGreaterThan(0);
+      await expect(page.locator('.dfx-wallet-glass')).toHaveCount(0);
+      // The style sheet of wallet-trade-kit is not in the document: `--wtk-gap` is a property only it declares.
+      const kitStyles = await page.evaluate(() =>
+        Array.from(document.styleSheets).some((sheet) => {
+          try {
+            return Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('--wtk-gap'));
+          } catch {
+            return false;
+          }
+        }),
+      );
+      expect(kitStyles, 'the style sheet of wallet-trade-kit is loaded with walletBuyFlow off').toBe(false);
+      expect(unexpected).toEqual([]);
+    });
+  });
 });
+
+// The steps of a purchase on the desktop, and on both sizes with the glass effect off (Settings, "Glass effect"). The
+// phone pictures with the effect on are those of the cases above.
+for (const effect of ['on', 'off'] as const) {
+  test.describe(`wallet buy flow: every step with the glass effect ${effect}`, () => {
+    test.use({ contextOptions: { reducedMotion: 'reduce' } });
+    test.describe.configure({ timeout: 120_000 });
+
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem('dfx.wallet.glass', value), effect);
+    });
+
+    async function shots(page: Page, step: string): Promise<void> {
+      if (effect === 'off') {
+        await expect(page.locator('#app-root')).toHaveClass(/dfx-wallet-opaque/);
+        await shot(page, `wallet-buy-${step}-off-390.png`);
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await settle(page);
+      await shot(page, `wallet-buy-${step}${effect === 'off' ? '-off' : ''}-1280.png`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settle(page);
+    }
+
+    test('the amount, the transfer, its QR code and the confirmation', async ({ page }) => {
+      await openForm(page, 'ok');
+      await quoted(page);
+      await shots(page, 'form');
+      await page.getByRole('button', { name: /Exchange rate/ }).click();
+      await expect(page.getByTestId('wallet-trade-fees')).toBeVisible();
+      await shots(page, 'form-fees');
+      await openTransfer(page);
+      await shots(page, 'transfer');
+      await page.getByRole('button', { name: 'QR Code' }).click();
+      await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toBeVisible();
+      await shots(page, 'transfer-qr');
+      await page.getByTestId('wallet-buy-transferred').click();
+      await expect(page.getByRole('heading', { level: 2, name: 'Transfer on its way', exact: true })).toBeVisible();
+      await shots(page, 'done');
+    });
+
+    test('while the offer loads', async ({ page }) => {
+      await openForm(page, 'loading');
+      await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
+      await shots(page, 'loading');
+    });
+
+    test('below the minimum', async ({ page }) => {
+      await openForm(page, 'min');
+      await page.getByRole('textbox', { name: 'You spend' }).fill('5');
+      await expect(page.locator('#wallet-buy-amount-note')).toHaveText('At least 10.00 CHF', { timeout: 30_000 });
+      await shots(page, 'min');
+    });
+
+    test('when the identity must be verified first', async ({ page }) => {
+      await openForm(page, 'kyc', 10);
+      await expect(page.getByTestId('wallet-buy-kyc')).toContainText('Verify identity', { timeout: 30_000 });
+      await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED);
+      await shots(page, 'kyc');
+    });
+
+    test('when the confirmation fails', async ({ page }) => {
+      await openForm(page, 'confirm-error');
+      await openTransfer(page);
+      await page.getByTestId('wallet-buy-transferred').click();
+      await expect(page.getByTestId('wallet-buy-confirm-error')).toHaveText('Internal server error');
+      await shots(page, 'confirm-error');
+    });
+  });
+}

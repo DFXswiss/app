@@ -1761,10 +1761,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   throttles, that the real wallet-api ends the session, or two windows of a real browser profile;
   `e2e-stack/specs/passkey-wallet-lock.spec.ts` checks the session end against the real wallet-api.
 - **`e2e/passkey-wallet.spec.ts`: DFX account sign-in is not exercised.**
-  The glass dock's choice sheets offer Receive Bitcoin and Buy, Send Bitcoin and Sell, with Send to a contact disabled.
-  On the networks in these fixtures, Scan opens the camera directly. The Bitcoin entries open `/wallet/receive` and
-  `/wallet/send`. The shots of the bank tiles press Bank purchase and To bank on those pages. While the DFX requests wait,
-  the tile stays disabled.
+  The glass dock's choice pages offer Receive and Buy, and Send, Sell and Scan QR code, with Send to a contact disabled.
+  On the networks in these fixtures, Scan opens the camera directly. Receive opens `/wallet/receive` and Send
+  `/wallet/send/address`. The bank shots press Buy and Sell on the choice pages. While the DFX requests wait,
+  the entry stays disabled.
   A 400 `PasskeyInvalid` shows `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` on the same
   page. These fixtures prove neither a real DFX sign-in nor the opening of a trade form. The full-stack cases of
   `e2e-stack/specs/passkey-wallet.spec.ts` exercise the dock against the harness services with one connection failure
@@ -2097,7 +2097,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   play-money ledger of its own with the shapes of mainnet (`spark1…`, `lnbc…`), signs as three simulated operators,
   pays a Spark address or a BOLT11 invoice of another of its wallets inside that ledger, any other BOLT11 invoice at
   once to a simulated external sink, and an invoice the visitor describes `faucet` from a simulated external payer at
-  the wallet's next sync. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
+  the wallet's next sync. The glass design (switch `walletGlassDesign`) has no invoice form, and the simulator pays
+  neither a Spark address nor a Lightning address from outside. There the wallet whose invoices are paid and a wallet
+  that the faucet pays and that pays the wallets under test at their Spark address show the same build with that one
+  switch off: a route of their page changes its value in the served scripts and nothing else (`serveWithoutGlass` of
+  `fixtures/spark.ts`). That rewriting is a stand-in for a build with the switch off: a green run does not prove that such
+  a build, for example the one of Production, shows the same, nor how the app shell's service worker serves it (it is
+  blocked for these pages), and what the two counterparts show says nothing about the glass design. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
   `https://merchant.e2e.test/lnurlp/plain` are answered by a route of the browser (`fixtures/third-party.ts`), which
   issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
   sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV and is skipped with the
@@ -2105,13 +2111,19 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   payment from a scan, the LNURL lookup `walletLookups.lnurl` for the Lightning address and the LNURL-pay, which
   `GET /v1/wallet/config` does not name and the case reads from the refusal of the lookup route,
   `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
-  sats and in CHF, paid by the faucet, shown paid by itself, with balance and history; payments started from a QR image
+  sats and in CHF, paid by the faucet, shown paid by itself, with balance and history (in the glass design instead: two
+  payments to the wallet's Spark address, with balance and history, and no invoice form on Receive); payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
   itself; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
-  of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; and the refusal
+  of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; the steady
+  payment screen of a send: while it is prepared the receiver and the amount as values and fee and total as grey bars, after
+  the yes the confirmed total and fee without a grey bar, both waits with the progress and its long-wait line and
+  no confirm button, and at the end **Payment sent** with the amount (the real answers of the prepared send and of the
+  signature reach the page only after the visitor waited); and the refusal
   of an expired invoice and of an LNURL over plain http. It does not prove: real Spark leaves, leaf swaps and FROST
-  signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), a
+  signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), an
+  invoice of a wallet's own Lightning address, a
   real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's
   CORS refuses the device's request (Chromium applies no CORS check to the answer of a route, so that case is not
   here; `src/__tests__/passkey-spark-device-lnurl.test.tsx` covers the sentence). A DFX payment link (OpenCryptoPay)
@@ -2209,7 +2221,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   with the wallet address, and Buy reuses that session while it still belongs to the wallet.
   It runs with PRF and, when the app and the local wallet-api both enable `passwordWallet`, with a
   password. On the first Sell attempt, Playwright's `page.route` aborts `**/v1/auth/signMessage*` with
-  `connectionfailed`. The case checks "DFX could not be reached" on the wallet home, removes the route and retries.
+  `connectionfailed`. The case checks "DFX could not be reached" on the choice page, removes the route and retries.
   Sell and Buy then open on the wallet's pages with `walletTradePages` on or the app's pages with it off.
   The case proves recovery from a lost connection. It does not prove a refusal by the DFX API or a completed trade.
   The case with a failing price source
@@ -2619,7 +2631,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   builds.** Owner decision of 2026-12-20: the STG and DEV builds run Bitcoin mainnet as deployed (DFXswiss/packages#393)
   and no hosted wallet-api answers BitcoinRegtest (DFXswiss/wallet-api#232). No chain of the sandbox serves mainnet, so
   the hosted builds keep their non-onchain cases and assert the network honestly (a mainnet receive and registered
-  address, no Regtest on the page, Send's "Fee estimates are not available." without mainnet fee estimates), and the
+  address, no Regtest on the page, a Send that opens and works without mainnet fee estimates), and the
   cases that ran on the DEV build only for wallet-api's switches in DEV run with the same assertions on
   `frontend-locdev` (the app built for a local API, BitcoinRegtest, `http://localhost:3005`) against `wallet-api-locdev`
   (`ENVIRONMENT=loc`, profile `dev`, DEV's database and sync service); the one onchain case with STG's switches runs on
@@ -2658,7 +2670,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   open wallet with the pinned wallet management client: the connect buttons this Chromium offers, only
   `GET wallet/wallets` asked on opening, and the load error, because the harness runs wallet-api in its local
   environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub wallets of wallet-api#93
-  are merged); that "Connect with USB" of the Trezor runs the real Trezor Connect 10 of the page's signer (coreMode
+  are merged); that "Connect with USB" of the Trezor (named "Connect Trezor with USB" in the glass design) runs the real Trezor Connect 10 of the page's signer (coreMode
   `auto`) through Suite desktop, asks it for exactly these two public keys, sends wallet-api exactly one
   `POST wallet/wallets/xpub` with the account key and its origin, and shows wallet-api's refusal of it; and that
   without Suite desktop Connect falls back to Suite Web by itself and the page shows the refused handshake of its
@@ -3460,10 +3472,22 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/wallet-sell-flow.test.tsx` covers its notice. The real tests are the sell cases of
   `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-transaction-confirmation.spec.ts`, which quote
   against the real API and pay the quoted deposit address from a real regtest wallet; no real bank payout is part of
-  either. The cases of the app's sell form in the wallet page (`e2e/wallet-sell-bank-account-dialog.spec.ts`, the sell
+  either. The sell cases of `passkey-wallet.spec.ts` start the sale only once wallet-api has read every address the
+  wallet asked about after its reload, so they do not prove a sale pressed before that, which wallet-api refuses with
+  `409 AccountSyncPending` and the page answers with its sentence. The cases of the app's sell form in the wallet page (`e2e/wallet-sell-bank-account-dialog.spec.ts`, the sell
   case of `e2e/wallet-trade-unavailable.spec.ts` and the failed sign-in of `e2e/passkey-wallet-states.spec.ts`) set
   `window.__dfxWalletSellFlowOff` before the page loads (`switchSellFlowOff`), so they show `/wallet/sell` as a build
   with the switch `walletSellFlow` off has it.
+- **The checks of the wallet's glass look answer every API themselves.** `e2e/wallet-glass-look.spec.ts` walks through
+  the pages of `/wallet` (`e2e/helpers/wallet-walk.ts`) with the fixture wallet of `e2e/helpers/passkey-wallet.ts` and
+  the fixtures of the buy, the sell, the support, the recommendations and the hardware wallets named in this list. It
+  reads computed styles, places and sizes in Chromium and takes two pictures, Buy with more contrast and with forced
+  colours. A green run proves that with the glass
+  effect off no surface of these pages has a dark edge and every element keeps the place, size and text it has with the
+  effect on, that surfaces are outlined where more contrast or forced colours are asked for, the measures of Buy, Sell
+  and the fields, that `jsqr` reads the drawn payment QR codes, and the order and times of the sliding selection on
+  Playwright's clock. It does not prove that a bank's app reads a code of the real API, how smooth the selection is on
+  a device, or how Safari on an iPhone draws the glass.
 - **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
@@ -3517,7 +3541,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   check, because the app locks the wallet and shows its login card instead of the buy; the two deadline cases (the quote
   without an answer, the switched provider without an answer) check their notice and button only, without a screenshot;
   the deadline of the estimate has no visual case at all: after it the verification notice stays without a price and
-  never says DFX could not be reached, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks. A green run proves
+  never says DFX could not be reached, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks. One case holds the
+  DFX sign-in and the quote back in turn and compares where every part of step 1 stands on the ten sizes: the form with
+  placeholders, the form while the offer loads and the form with the offer stand in the same places (`layoutOf` of
+  `e2e/helpers/trade-fit.ts`; the same case for the sale in `e2e/wallet-sell-flow.spec.ts`). While the switched provider
+  answers, the transfer keeps its places too, and no IBAN, BIC or recipient of the old quote is in the document; that no
+  other old detail and no QR code is, `src/__tests__/wallet-buy-flow.test.tsx` checks. A green run proves
   that each of these states fits the ten sizes of `SIZES`
   without scrolling (320×568 to 1440×900), with one exception: step 2 with the unknown
   result of an earlier attempt next to the message of a paused buy may scroll its content area on 320×568, 667×375 and

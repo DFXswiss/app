@@ -56,6 +56,8 @@ import {
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
+  reviewFeeSats,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { mempoolTxids, mineBlocks, receivedSats, receiverAddress } from './fixtures/regtest';
 import {
@@ -135,7 +137,7 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       const amount = await openSendAmount(page, destination, ENV);
       // test.json has walletBtcAmount on: the amount step opens in BTC.
       await amount.getByLabel('Amount (BTC)').fill('0.0015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await sendContinue(amount).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
       const review = page.getByTestId('passkey-send-review');
       const confirm = review.getByRole('button', { name: 'Confirm and send' });
@@ -165,15 +167,9 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
       await expect(confirm).toBeEnabled();
-      const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
       // With walletFiatValues (test.json; wallet-api of DEV's profile has fiatValues on) the row adds wallet-api's value of the fee
-      // after the sats, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
-      const shownFee = Number(
-        /^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(
-          ((await feeRow.locator('dd').textContent()) ?? '').trim(),
-        )?.[1],
-      );
-      expect(Number.isInteger(shownFee) && shownFee > 0, `network fee ${shownFee}`).toBe(true);
+      // after it, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
+      const paidFee = await reviewFeeSats(review, { exact: true });
       await confirm.click();
       const done = page.getByTestId('passkey-send-done');
       await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
@@ -184,13 +180,13 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
         () => outgoingTransactions(accountId, ENV),
         (rows) => rows[0]?.status === 'broadcast',
       );
-      expect(sent).toMatchObject({ amount: String(FORWARD_SATS), destination, fee: String(shownFee) });
+      expect(sent).toMatchObject({ amount: String(FORWARD_SATS), destination, fee: String(paidFee) });
 
       // The node holds parent and child: the child spends the unconfirmed output, and the two together pay at least the
       // chosen rate (wallet-api prices on the largest signatures, so a little above it), which the child alone pays more
       // than: it carries what the parent lacks.
       const pkg = await childOfUnconfirmedParent(sent.txid, parent);
-      expect(pkg.child.fee).toBe(shownFee);
+      expect(pkg.child.fee).toBe(paidFee);
       expect(pkg.packageRate, `package rate ${pkg.packageRate}`).toBeGreaterThanOrEqual(rate);
       expect(pkg.packageRate, `package rate ${pkg.packageRate}`).toBeLessThan(rate + 1);
       expect(pkg.chunkRate, `chunk rate ${pkg.chunkRate}`).toBeGreaterThanOrEqual(rate);
@@ -227,7 +223,7 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
           .getByRole('button')
           .filter({ hasText: /Being sent|Sent, waiting for confirmation|Speeding up…|Cancelling…/ }),
       ).toHaveCount(0);
-      await reloadUntilShown(page, fundedCoinRow(page, INCOMING_SATS - FORWARD_SATS - shownFee), 120_000);
+      await reloadUntilShown(page, fundedCoinRow(page, INCOMING_SATS - FORWARD_SATS - paidFee), 120_000);
     });
   }
 });

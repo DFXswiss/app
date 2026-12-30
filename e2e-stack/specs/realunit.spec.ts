@@ -1120,13 +1120,11 @@ test.describe('RealUnit area', () => {
 
     const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
     await expect(row).toBeVisible({ timeout: 15000 });
-    // The header row is there with the columns this screen shows, so the thead lookup can match a header at all; among
-    // them there is no App.
-    for (const label of ['Type', 'Name', 'Clerk', 'State']) {
-      await expect(tableHeader(page, label)).toBeVisible();
-    }
-    await expect(tableHeader(page, 'App')).toHaveCount(0);
-    await expect(row.getByRole('cell', { name: 'RealUnit', exact: true })).toHaveCount(0);
+    // The header row holds exactly the columns this screen shows, without App, and the ticket's row has one cell for
+    // each. The text of a cell cannot tell an App cell here: the API also names the clerk of such a ticket `RealUnit`.
+    const columns = ['Type', 'Name', 'Clerk', 'State', 'Msgs', 'Last Msg'];
+    await expect(page.locator('thead th')).toHaveText(columns);
+    await expect(row.getByRole('cell')).toHaveCount(columns.length);
 
     assertNoErrors(pageErrors, consoleErrors);
   });

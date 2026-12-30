@@ -38,6 +38,7 @@ import {
   transactionConfirmationOn,
 } from '../components/home/wallet/passkey-transaction-gate';
 import PasskeyTxDetail, {
+  knownBitcoinTx,
   outgoingRow,
   TX_LOAD_ERROR,
   TX_NOT_FOUND,
@@ -190,6 +191,148 @@ describe('PasskeyTxDetail', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
     expect(mockGetConfig).not.toHaveBeenCalled();
+    // Without the glass design the page has that sentence alone.
+    expect(screen.queryByTestId('passkey-tx-pending')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).not.toHaveClass('sr-only');
+  });
+
+  it('shows placeholders for every value in the glass design when a link opened it', () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />
+      </GlassDesignContext.Provider>,
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
+    expect(screen.getByTestId('passkey-tx-pending-amount')).toHaveTextContent(/^$/);
+    for (const label of ['Status', 'Date']) expect(fact(label)).toHaveTextContent(/^$/);
+    expect(screen.getAllByTestId('passkey-tx-placeholder').length).toBeGreaterThan(4);
+  });
+
+  // What the history row hands to this page (knownBitcoinTx), as this page shows it once loaded.
+  describe('opened from its history row', () => {
+    const known = (id: string, history: unknown[], payments: Record<string, unknown> = {}, opaque = false) =>
+      knownBitcoinTx(
+        { balance: {}, addresses: [], history, historyComplete: true, ...payments } as never,
+        id,
+        opaque,
+        (key, values) => key.replace(/{{(\w+)}}/g, (_match, name: string) => String(values?.[name])),
+        'en-US',
+      );
+
+    // Glass design: nothing moves or changes its words when the answer is in.
+    it.each([
+      ['a payment in a block', 'in1', [incoming], {}],
+      ['a payment that comes in', 'in1', [{ ...incoming, confirmed: false, confirmations: 0, time: null }], {}],
+      ['a payment this wallet sent', 'p1', [], { outgoing: [payment('p1', 'broadcast')] }],
+      ['a payment wallet-api still sends', 'q1', [], { outgoing: [payment('q1', 'queued')] }],
+    ])('shows %s in the glass design as its loaded page does', async (_name, id, history, payments) => {
+      const loaded = deferred<unknown>();
+      mockGetAccount.mockImplementation(() => loaded.promise);
+      open();
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyTxDetail id={id} known={known(id, history, payments)} onBack={onBack} onUnknown={onUnknown} />
+        </GlassDesignContext.Provider>,
+      );
+      await act(async () => undefined);
+      const main = screen.getByRole('main');
+      const page = () => ({
+        title: screen.getByRole('heading', { level: 1 }).textContent,
+        amount: main.querySelector('p.text-3xl')?.textContent,
+        note: main.querySelector('.passkey-tx-note')?.textContent,
+        card: main.querySelector('dl')?.className,
+        facts: Array.from(main.querySelectorAll('dl > div'))
+          .slice(0, 2)
+          .map((line) => `${line.className}|${line.textContent}`),
+      });
+      const before = page();
+      expect(screen.getByTestId('passkey-tx-pending')).toBeInTheDocument();
+      await act(async () =>
+        loaded.resolve({ ...(await answer(history as never)('Bitcoin', { receiveAddresses: [] })), ...payments }),
+      );
+      expect(screen.queryByTestId('passkey-tx-pending')).not.toBeInTheDocument();
+      expect(page()).toEqual(before);
+    });
+
+    it('shows title, amount, status and date at once, and lets the loaded answer replace them', async () => {
+      const account = deferred<unknown>();
+      mockGetAccount.mockImplementation(() => account.promise);
+      open();
+      // The row was read while the payment waited for its block.
+      const row = known('in1', [{ ...incoming, confirmed: false, confirmations: 0, time: null }]);
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyTxDetail id="in1" known={row} onBack={onBack} onUnknown={onUnknown} />
+        </GlassDesignContext.Provider>,
+      );
+      await act(async () => undefined);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+      expect(screen.getByTestId('passkey-tx-pending-amount')).toHaveTextContent('+0.0001 BTC');
+      expect(fact('Status')).toHaveTextContent('Unconfirmed');
+      expect(fact('Date')).toHaveTextContent('Not yet in a block');
+
+      await act(async () => account.resolve(await answer([incoming])('Bitcoin', { receiveAddresses: [] })));
+      expect(fact('Status')).toHaveTextContent(/^Confirmed$/);
+      expect(screen.queryByText('Unconfirmed')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-tx-placeholder')).not.toBeInTheDocument();
+    });
+
+    it('shows no value of the row next to a failed load, and Try again', async () => {
+      mockGetAccount.mockRejectedValue(new Error('down'));
+      open();
+      render(<PasskeyTxDetail id="in1" known={known('in1', [incoming])} onBack={onBack} onUnknown={onUnknown} />);
+      await act(async () => undefined);
+      expect(screen.getByRole('alert')).toHaveTextContent(TX_LOAD_ERROR);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
+      expect(screen.queryByTestId('passkey-tx-pending-amount')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    });
+
+    it('names a row in the words and colours of its loaded page', () => {
+      const date = new Date(TIME * 1000).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+      expect(known('in1', [incoming])).toEqual({
+        title: 'Received Bitcoin',
+        amount: '+0.0001 BTC',
+        proceeds: undefined,
+        tone: 'in',
+        status: 'Confirmed',
+        statusTone: undefined,
+        date,
+      });
+      expect(known('h-self', [{ ...toSelf, historyId: 'h-self' }], {}, true)).toMatchObject({ tone: undefined, date });
+      // A payment wallet-api still sends: its outbox row, with wallet-api's status.
+      expect(known('q1', [], { outgoing: [payment('q1', 'queued')] })).toMatchObject({
+        title: 'Being sent',
+        status: 'Being sent',
+        tone: 'pending',
+        statusTone: 'pending',
+      });
+    });
+
+    it('keeps the line of the proceeds of a sale', async () => {
+      const sale = { amount: '100.00', currency: 'CHF' };
+      const row = known('s1', [{ ...outgoing, txid: 's1', sale }]);
+      expect(row).toMatchObject({ title: 'Sale of Bitcoin', proceeds: '≈ +100.00 CHF' });
+      mockGetAccount.mockImplementation(() => new Promise(() => undefined));
+      open();
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyTxDetail id="s1" known={row} onBack={onBack} onUnknown={onUnknown} />
+        </GlassDesignContext.Provider>,
+      );
+      await act(async () => undefined);
+      expect(screen.getByText('≈ +100.00 CHF')).toBeInTheDocument();
+    });
+
+    // The loaded page may show the figures of another transaction there: nothing is shown before it is known.
+    it('knows nothing of an id its answer does not hold, a payment with a faster version, or a cancellation', () => {
+      expect(known('other', [incoming])).toBeUndefined();
+      const faster = { ...payment('v2', 'broadcast'), replacesTxid: 'p1', replacementKind: 'speedUp' };
+      expect(known('p1', [], { outgoing: [faster, payment('p1', 'broadcast')] })).toBeUndefined();
+      const cancelling = { ...payment('x1', 'broadcast'), replacesTxid: 'p1' };
+      expect(known('x1', [], { outgoing: [cancelling, payment('p1', 'broadcast')] })).toBeUndefined();
+    });
   });
 
   // A cancellation from this page passes the passkey gate, which follows wallet-api's transactionPasskeyConfirmation of
@@ -346,8 +489,132 @@ describe('PasskeyTxDetail', () => {
     expect(back).toHaveClass('h-11', 'w-11');
     expect(back.textContent).toBe('');
     expect(back.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+    // The title stands beside the circle, the copy sign is drawn.
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(back.parentElement).toContainElement(title);
+    expect(screen.getByRole('main')).toHaveClass('passkey-tx-main');
+    const copy = screen.getByRole('button', { name: 'Copy transaction ID' });
+    expect(copy.textContent).toBe('');
+    expect(copy.querySelector('svg.passkey-copy-icon')).toHaveAttribute('viewBox', '0 0 24 24');
     fireEvent.click(back);
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the facts in the glass design', () => {
+    async function renderGlass(id: string) {
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyTxDetail id={id} onBack={onBack} onUnknown={onUnknown} />
+        </GlassDesignContext.Provider>,
+      );
+      await act(async () => undefined);
+    }
+
+    it('gives the confirmations a line and an incoming payment no fee', async () => {
+      mockGetAccount.mockImplementation(answer([{ ...incoming, fee: 141, confirmations: 6, height: 900000 }]));
+      open();
+      await renderGlass('in1');
+      expect(fact('Status')).toHaveTextContent(/^Confirmed$/);
+      expect(fact('Confirmations')).toHaveTextContent(/^6$/);
+      expect(fact('Block height')).toHaveTextContent('900,000');
+      expect(screen.queryByText('Network fee')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-tx-unconfirmed')).not.toBeInTheDocument();
+    });
+
+    it('says of a payment in no block that nothing has to be done', async () => {
+      mockGetAccount.mockImplementation(
+        answer([{ ...outgoing, confirmed: false, confirmations: 0, height: null, time: null }]),
+      );
+      open();
+      await renderGlass('out1');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+      expect(fact('Status')).toHaveTextContent(/^Unconfirmed$/);
+      expect(screen.getByTestId('passkey-tx-unconfirmed')).toHaveTextContent('You do not have to do anything.');
+    });
+
+    it('keeps what it says of a payment wallet-api did not send yet', async () => {
+      mockGetAccount.mockImplementation(
+        answer([], undefined, { unresolvedPayment: payment('q1', 'queued'), outgoing: [payment('q1', 'queued')] }),
+      );
+      open();
+      await renderGlass('q1');
+      expect(screen.getByRole('heading', { level: 1 })).not.toHaveTextContent('Sent Bitcoin');
+      expect(screen.queryByTestId('passkey-tx-unconfirmed')).not.toBeInTheDocument();
+      expect(fact('Block height')).toHaveTextContent('Not yet in a block');
+    });
+
+    it.each(['rejected', 'failed'] as const)('names no block a %s payment waits for', async (state) => {
+      mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [payment('r1', state)] }));
+      open();
+      await renderGlass('r1');
+      expect(fact('Status')).toBeInTheDocument();
+      expect(screen.queryByText('Block height')).not.toBeInTheDocument();
+      expect(screen.queryByText('Not yet in a block')).not.toBeInTheDocument();
+    });
+
+    it('says of an incoming payment in no block that nothing has to be done', async () => {
+      mockGetAccount.mockImplementation(
+        answer([{ ...incoming, confirmed: false, confirmations: 0, height: null, time: null }]),
+      );
+      open();
+      await renderGlass('in1');
+      expect(screen.getByTestId('passkey-tx-unconfirmed')).toBeInTheDocument();
+      expect(screen.queryByText('Confirmations')).not.toBeInTheDocument();
+    });
+
+    it('colours only what comes in or waits: a confirmed payment sent has the plain amount', async () => {
+      mockGetAccount.mockImplementation(
+        answer([{ ...outgoing, confirmed: true, confirmations: 3, height: 205, time: TIME }]),
+      );
+      open();
+      await renderGlass('out1');
+      const amount = screen.getByText('-0.00005 BTC', { selector: 'p' });
+      expect(amount).not.toHaveClass('text-dfxGreen-300');
+      expect(amount).not.toHaveClass('text-[#8A5A00]');
+    });
+
+    it('shows the recipient in groups of four and copies it as it is', async () => {
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+      try {
+        mockGetAccount.mockImplementation(
+          answer([outgoing], undefined, {
+            outgoing: [payment('out1', 'broadcast')],
+          }),
+        );
+        open();
+        await renderGlass('out1');
+        expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent('bc1q dest inat ion');
+        await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Copy address' })));
+        expect(writeText).toHaveBeenCalledWith('bc1qdestination');
+        expect(screen.getByText('Address copied')).toBeInTheDocument();
+      } finally {
+        if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+      }
+    });
+
+    it('takes the line that says what was copied away after four seconds', async () => {
+      jest.useFakeTimers();
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+      try {
+        open();
+        await renderGlass('in1');
+        await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Copy transaction ID' })));
+        expect(writeText).toHaveBeenCalledWith('in1');
+        act(() => void jest.advanceTimersByTime(3_900));
+        expect(screen.getByText('Transaction ID copied')).toBeInTheDocument();
+        act(() => void jest.advanceTimersByTime(200));
+        expect(screen.queryByText('Transaction ID copied')).not.toBeInTheDocument();
+      } finally {
+        if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+        jest.useRealTimers();
+      }
+    });
   });
 
   it('says clearly when the txid is not in the history and leads back to the wallet', async () => {

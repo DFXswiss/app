@@ -20,7 +20,14 @@ import {
   SPARK_SWAP_LABEL,
   SPARK_SWAP_LIMIT,
   SPARK_SWAPPING,
+  SPARK_SEND_EARLIER_HINT,
+  SPARK_SEND_EARLIER_ON_WAY_HINT,
 } from '../components/home/wallet/passkey-spark-send';
+import {
+  SPARK_NOT_KNOWN,
+  SPARK_WAIT_LONG,
+  SPARK_WAIT_NOTHING_SENT,
+} from '../components/home/wallet/passkey-spark-payment';
 
 it('keeps the home translation keys aligned across German, French and Italian', () => {
   const keys = (translation: { 'screens/home': Record<string, string> }) =>
@@ -42,6 +49,19 @@ it('keeps the glass labels separate from Expert mode', () => {
 });
 
 const addedHomeKeys = [
+  // The choice of how to add a wallet in the glass design.
+  'Add a wallet you already have.',
+  'With the camera',
+  'From the clipboard',
+  'Words, key or address',
+  'By kind',
+  'Full access',
+  // The hardware wallets in the glass design.
+  'Connect {{device}} with {{transport}}',
+  'Show address',
+  'Hardware wallet address',
+  // The recipient of a transfer in the glass design.
+  'Postal code',
   // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
   'Not copied',
   'EVM',
@@ -129,16 +149,42 @@ const addedHomeKeys = [
   'Glass effect',
   'Receive or buy',
   'Send or sell',
-  'Receive Bitcoin',
-  'Send Bitcoin',
   'Show address and QR code',
-  'To an address, by scan or paste',
   'By bank transfer',
   'To your bank account',
   'Send to a contact',
   'Available soon',
-  'Show all',
   'Show less',
+  'Welcome',
+  'Your wallet is ready',
+  'Only you have access to your Bitcoin',
+  'How would you like to start?',
+  'Buy Bitcoin',
+  'With CHF or EUR by bank',
+  'Transfer to your wallet',
+  'From another wallet or an exchange',
+  'Enter amount and address',
+  'Scan QR code',
+  'On-Chain',
+  'You send',
+  'Enter the amount in',
+  'Address recognised',
+  'Continue to review',
+  'Clipboard is empty',
+  'Press and hold the field and choose Paste',
+  'Enter an amount',
+  "You don't have that much available",
+  'You have no balance yet',
+  'Add addresses and keys',
+  'Switch between Mainnet and Testnet',
+  'You are on the normal network',
+  'Testnet: these coins have no value',
+  'Wallet and support',
+  'Security and help',
+  'Recovery words and exit',
+  'With your 12 words, also without DFX',
+  'Reload, check the passkey, diagnostic',
+  'This passkey then no longer opens your wallet',
   'Show more',
   'That is all your transactions.',
   'Loading more transactions',
@@ -553,6 +599,12 @@ const sendDestinationKeys = [
   'The earlier payment is being closed.',
   'The earlier payment is on its way.',
   'The earlier payment was sent.',
+  // The steady screen of a payment: what follows the earlier payment, a fact not known yet, and a long wait.
+  SPARK_SEND_EARLIER_HINT,
+  SPARK_SEND_EARLIER_ON_WAY_HINT,
+  SPARK_NOT_KNOWN,
+  SPARK_WAIT_LONG,
+  SPARK_WAIT_NOTHING_SENT,
 ];
 
 it('translates the texts of the destination check and of Lightning payments in German, French and Italian', () => {
@@ -625,7 +677,7 @@ it('translates the texts of the passkey confirmation of a Lightning payment in G
 });
 
 // Network names, the fee unit and the name of the Ultra fee read the same in every language.
-const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra'];
+const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra', 'On-Chain'];
 
 const unchangedTranslations: Record<string, string[]> = {
   de: [

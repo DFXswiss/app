@@ -1,6 +1,16 @@
 import { BankAccount, Blockchain, Sell, TransactionError, TransactionType, Utils } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import {
+  Fragment,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
 import {
@@ -14,24 +24,44 @@ import { Modal } from '../../modal';
 import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
+import { GlassDesignContext } from '../wallet/passkey-glass/context';
 import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
 import { maskedPayoutAccount, SALE_OUTGOING_TITLES, SALE_PAYOUT_ACCOUNT, SALE_TITLE } from '../wallet/passkey-sale';
 import { getOpenPasskey } from '../wallet/passkey-session';
 import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
+import type { WalletTradeFrame } from '../wallet/passkey-desk';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
+import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
+import { TradeSignInFrame as SignInFrame } from '../wallet-trade-kit/sign-in-frame';
 import { CheckIcon } from '../wallet-trade-kit/trade-icons';
-import { AmountCard, CardArrow, Segment, TradeNotice, TradeUnit } from '../wallet-trade-kit/trade-parts';
+import {
+  AmountCard,
+  CardArrow,
+  CardNote,
+  Placeholder,
+  Segment,
+  TradeNotice,
+  TradeUnit,
+} from '../wallet-trade-kit/trade-parts';
 import { useMenuDismiss, useMenuPlacement } from './wallet-sell-menu.hook';
 import { useWalletSellQuote, type WalletSellQuote } from './wallet-sell-quote.hook';
 import { quotableAmount, sellRate, sellRateQuote, shortIban } from './wallet-sell-texts';
 import './wallet-sell.css';
 
 // The frame of the page's sign-in states comes with the flow's code, as the purchase's: one request for both
-// (walletTradeFrame and walletSellFlowCode of wallet-trade.tsx), and none while the flow is off.
-export { TradeSignInFrame } from '../wallet-trade-kit/sign-in-frame';
+// (walletTradeFrame and walletSellFlowCode of wallet-trade.tsx), and none while the flow is off. In the glass design a
+// state that only waits (`waiting`) shows the form with placeholders.
+export function TradeSignInFrame(frame: WalletTradeFrame): JSX.Element {
+  const glass = useContext(GlassDesignContext);
+  return !glass || frame.waiting === undefined ? (
+    <SignInFrame {...frame} />
+  ) : (
+    <SellFormFrame status={frame.waiting} testId={frame.testId} />
+  );
+}
 
 // Up to this many currencies the sale offers them as a segment under the proceeds; more open as a menu at the unit.
 const SEGMENT_CURRENCIES = 3;
@@ -194,10 +224,51 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
 }
 
 function Loading(): JSX.Element {
-  return (
+  const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
+  return glass ? (
+    <SellFormFrame status={translate('screens/buy', 'Loading offer')} testId="wallet-sell-loading" />
+  ) : (
     <div className="wtk-loading" data-testid="wallet-sell-loading">
       <StyledLoadingSpinner size={SpinnerSize.LG} />
     </div>
+  );
+}
+
+// Step 1 before its values are there: the lines of the balance and the payout account are kept free as well.
+function SellFormFrame({ status, testId }: { status: string; testId?: string }): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <TradeFormFrame
+      status={status}
+      testId={testId}
+      spend={{
+        label: translate('screens/sell', 'You sell'),
+        labelId: 'wallet-sell-spend',
+        below: (
+          <p className="wsf-hint-line wsf-amount-line">
+            <Placeholder width="16ch" />
+          </p>
+        ),
+      }}
+      receive={{
+        label: translate('screens/buy', 'You get about'),
+        labelId: 'wallet-sell-receive',
+        below: <SegmentFrame />,
+      }}
+      after={
+        <div className="wsf-account wsf-account-frame">
+          <BankIcon />
+          <span className="wsf-account-text">
+            <span className="wsf-account-key">{translate('screens/sell', 'Payout to')}</span>
+            <span className="wsf-account-iban">
+              <Placeholder width="20ch" />
+            </span>
+          </span>
+        </div>
+      }
+      primary={translate('screens/sell', 'Continue to review')}
+    />
   );
 }
 
@@ -249,6 +320,10 @@ function SellForm({
   const likelyReturn = useSellAddressCheck(quote.asset?.blockchain);
   const restrictionText = useQuoteErrorText(TransactionType.SELL);
   const [adding, setAdding] = useState(false);
+  const glass = useContext(GlassDesignContext) !== null;
+  const amountField = useRef<HTMLInputElement>(null);
+  // Glass design: the main button was pressed without an amount; from then on an empty field says what is missing.
+  const [checked, setChecked] = useState(false);
   const { state, asset, currency, account } = quote;
   // The flow shows the form only with its asset and its lists.
   const assetName = (asset as NonNullable<typeof asset>).name;
@@ -257,6 +332,8 @@ function SellForm({
 
   const order = state.kind === 'quote' || state.kind === 'amount' ? state.sell : undefined;
   const received = state.kind === 'quote' ? state.sell.estimatedAmount : undefined;
+  // Glass design: placeholders stand for the values on their way.
+  const loading = glass && state.kind === 'loading';
   // Only the final offer of exactly the amount the field shows now, in the currency chosen now, is reviewed: an offer
   // of an amount typed or a currency chosen before never opens the review. Neither does one without a chosen currency,
   // nor one whose payout account (the offer's beneficiary IBAN, where the API names it) is not the account chosen now:
@@ -346,6 +423,7 @@ function SellForm({
       <RateDisclosure
         texts={{ key: translate('screens/payment', 'Exchange rate'), details: translate('screens/payment', 'Details') }}
         quote={order ? sellRateQuote(order, translate) : undefined}
+        loading={loading}
         pending={{
           title: pendingTitle,
           details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
@@ -355,33 +433,62 @@ function SellForm({
     );
   }
 
-  const amountLine = quote.overBalance
-    ? {
-        tone: 'danger',
-        text: s('More than your balance of {{amount}} {{asset}}', {
-          amount: Utils.formatAmountCrypto(quote.balance as number),
-          asset: assetName,
-        }),
-      }
-    : state.kind === 'amount'
+  // Glass design: why the amount cannot be taken, in short beside the label, over the line of the balance that stays.
+  // Where nothing but the amount is at fault, the main button names it and leads to the field.
+  const missing = quotableAmount(quote.amount) === undefined;
+  const amountFault = !glass
+    ? undefined
+    : quote.overBalance
+      ? translate('screens/home', "You don't have that much available")
+      : state.kind === 'amount'
+        ? b(
+            state.error === TransactionError.AMOUNT_TOO_LOW
+              ? 'At least {{amount}} {{currency}}'
+              : 'At most {{amount}} {{currency}}',
+            { amount: Utils.formatAmountCrypto(state.limit), currency: assetName },
+          )
+        : missing
+          ? translate('screens/home', 'Enter an amount')
+          : undefined;
+  const amountNote = quote.amount === '' && !checked ? undefined : amountFault;
+  if (amountFault !== undefined && account !== undefined && currency !== undefined) {
+    primary = {
+      label: primary.label,
+      onClick: () => {
+        setChecked(true);
+        amountField.current?.focus();
+      },
+    };
+  }
+
+  const amountLine =
+    !glass && quote.overBalance
       ? {
           tone: 'danger',
-          text: b(
-            state.error === TransactionError.AMOUNT_TOO_LOW
-              ? 'Minimum amount: {{amount}} {{currency}}'
-              : 'Maximum amount: {{amount}} {{currency}}',
-            { amount: Utils.formatAmountCrypto(state.limit), currency: assetName },
-          ),
+          text: s('More than your balance of {{amount}} {{asset}}', {
+            amount: Utils.formatAmountCrypto(quote.balance as number),
+            asset: assetName,
+          }),
         }
-      : quote.balance !== undefined
+      : !glass && state.kind === 'amount'
         ? {
-            tone: 'hint',
-            text: s('Available {{amount}} {{asset}}', {
-              amount: Utils.formatAmountCrypto(quote.balance),
-              asset: assetName,
-            }),
+            tone: 'danger',
+            text: b(
+              state.error === TransactionError.AMOUNT_TOO_LOW
+                ? 'Minimum amount: {{amount}} {{currency}}'
+                : 'Maximum amount: {{amount}} {{currency}}',
+              { amount: Utils.formatAmountCrypto(state.limit), currency: assetName },
+            ),
           }
-        : undefined;
+        : quote.balance !== undefined
+          ? {
+              tone: 'hint',
+              text: s('Available {{amount}} {{asset}}', {
+                amount: Utils.formatAmountCrypto(quote.balance),
+                asset: assetName,
+              }),
+            }
+          : undefined;
 
   // The asset's name for a screen reader: its description where it has one.
   const assetLabel = (asset as NonNullable<typeof asset>).description || assetName;
@@ -394,14 +501,22 @@ function SellForm({
         testId="wallet-sell-form"
         main={
           <>
-            <AmountCard label={s('You sell')} labelId="wallet-sell-spend" testId="wallet-sell-spend">
+            <AmountCard
+              label={s('You sell')}
+              labelId="wallet-sell-spend"
+              note={glass ? <CardNote id="wallet-sell-amount-note" text={amountNote} /> : undefined}
+              testId="wallet-sell-spend"
+            >
               <div className="wtk-amount-row">
                 <input
+                  ref={amountField}
                   className="wtk-amount"
                   data-fit-text
                   inputMode="decimal"
                   autoComplete="off"
                   aria-label={s('You sell')}
+                  aria-describedby={glass ? 'wallet-sell-amount-note' : undefined}
+                  aria-invalid={amountNote !== undefined || undefined}
                   placeholder="0"
                   value={quote.amount}
                   onChange={(event) => {
@@ -424,6 +539,10 @@ function SellForm({
                 >
                   {amountLine.text}
                 </p>
+              ) : glass && quote.balanceLoading ? (
+                <p className="wsf-hint-line wsf-amount-line" data-testid="wallet-sell-balance-loading">
+                  <Placeholder width="16ch" />
+                </p>
               ) : null}
             </AmountCard>
             <CardArrow />
@@ -435,7 +554,7 @@ function SellForm({
                   aria-live="polite"
                   data-testid="wallet-sell-received"
                 >
-                  {received === undefined ? '0' : fiatAmount(received)}
+                  {received !== undefined ? fiatAmount(received) : loading ? <Placeholder width="6ch" /> : '0'}
                 </output>
                 {/* No unit while DFX names no payout currency (no sellable one): the proceeds stay empty. */}
                 {currency ? (
@@ -490,6 +609,7 @@ function SellForm({
             type="button"
             className="wtk-primary"
             disabled={primary.disabled}
+            aria-busy={loading || undefined}
             onClick={primary.onClick}
             data-testid="wallet-sell-primary"
           >
@@ -719,6 +839,7 @@ function SellReview({
   onSell: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
   const asset = order.asset.description || order.asset.name;
   const fees = walletFeeRows(order.feesTarget, order.currency, TransactionType.SELL);
@@ -794,7 +915,7 @@ function SellReview({
             {/* The fee of the wallet's own payment to DFX is not among them: the wallet pays it on top. */}
             {row('network', s('Network fee of your wallet'), s('Set when sending'), s('paid by your wallet'))}
           </dl>
-          <p className="wtk-micro wtk-optional wsf-left">
+          <p className={`wtk-micro ${glass ? '' : 'wtk-optional '}wsf-left`}>
             {s('The effective rate is set when DFX has received the {{asset}}.', { asset })}
           </p>
         </>
@@ -909,6 +1030,7 @@ function SellDone({
   onDone: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const order = payment.confirmedPaymentInfo as Sell;
   const [status, setStatus] = useState<keyof typeof SALE_OUTGOING_TITLES>();
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
@@ -926,6 +1048,8 @@ function SellDone({
 
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
+  // Glass design: a sale just sent says where its Bitcoin are.
+  const justSent = glass && status === 'broadcast';
   // wallet-api's states of a payment that did not go to DFX: refused by the network, not sent, or cancelled.
   const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
 
@@ -940,7 +1064,9 @@ function SellDone({
             </div>
           )}
           <h2 className="wtk-done-title" data-testid="wallet-sell-done-title">
-            {translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE)}
+            {justSent
+              ? s('Bitcoin sent to DFX')
+              : translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE)}
           </h2>
           {/* A payment wallet-api names as not gone out pays out nothing: only its state, no check and no promise. */}
           {notSent ? null : (
@@ -950,7 +1076,7 @@ function SellDone({
               </div>
               <span className="wtk-status">
                 <i className="wtk-status-dot" aria-hidden="true" />
-                {s('Payout in preparation')}
+                {s(justSent ? 'Waiting for the Bitcoin network' : 'Payout in preparation')}
               </span>
               <p className="wtk-done-text wsf-done-text">
                 {s(
@@ -969,7 +1095,7 @@ function SellDone({
       }
       actions={
         <button type="button" className="wtk-primary" onClick={onDone} data-testid="wallet-sell-to-wallet">
-          {translate('screens/buy', 'To the wallet')}
+          {glass ? translate('screens/home', 'Done') : translate('screens/buy', 'To the wallet')}
         </button>
       }
     />

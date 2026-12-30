@@ -39,6 +39,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { historyItems } from '../components/home/wallet/passkey-bitcoin';
 import { businessRow, businessStateText, fiatLegsText } from '../components/home/wallet/passkey-business';
 import { displayHistoryRows } from '../components/home/wallet/passkey-offline';
@@ -377,6 +378,25 @@ describe('the transaction page of a sale', () => {
     await renderPage();
     expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(SALE_CANCELLATION_TEXTS.failed);
     expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent(SALE_OUTGOING_TITLES.broadcast);
+  });
+
+  it('names the page of the review Cancel sale in the glass design', async () => {
+    open(false);
+    mockPrepare.mockResolvedValue({
+      blockchain: 'Bitcoin',
+      prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
+      summary: CANCEL_SUMMARY,
+    });
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTxDetail id={TXID} onBack={jest.fn()} onUnknown={jest.fn()} />
+      </GlassDesignContext.Provider>,
+    );
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(SALE_CANCEL);
+    expect(screen.getByTestId('passkey-review-sum')).not.toHaveTextContent('Recipient');
   });
 
   it.each([

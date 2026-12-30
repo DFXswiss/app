@@ -56,7 +56,13 @@
     "passkey several wallets": ["passkey-wallets"],
     "passkey sign-in": ["passkey-confirm-request", "passkey-frame-note", "passkey-host", "passkey-new-entry"],
     "passkey speed-up": ["passkey-speed-up", "src/__fixtures__/wallet-api-planners"],
-    "passkey wallet": ["passkey-glyph", "passkey-pull", "passkey-revoke-sheet", "passkey-words-sheet"],
+    "passkey wallet": [
+      "passkey-glyph",
+      "passkey-pull",
+      "passkey-revoke-sheet",
+      "passkey-words-page",
+      "passkey-words-sheet"
+    ],
     "payment links": ["payment-status-tile", "stickers."],
     "prd deploy by hand": ["scripts/deploy-prd-by-hand"],
     "quotes and orders": ["order."],
@@ -380,13 +386,16 @@
       "name": "jest/passkey wallet",
       "topics": ["passkey offline", "passkey several wallets"],
       "tests": [
+        "passkey-action-choice",
         "passkey-bytes",
         "passkey-cache",
         "passkey-copy",
+        "passkey-empty-wallet",
         "passkey-glass-",
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
+        "passkey-receive-code",
         "passkey-tx-detail",
         "passkey-wallet",
         "wallet-buy",
@@ -904,6 +913,7 @@
         "passkey-wallet.spec.ts",
         "wallet-buy-flow.spec.ts",
         "wallet-cancel.spec.ts",
+        "wallet-glass-look.spec.ts",
         "wallet-sell-flow.spec.ts"
       ]
     },

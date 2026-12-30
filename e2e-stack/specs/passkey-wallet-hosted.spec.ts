@@ -38,6 +38,7 @@ import {
 } from './fixtures/hosted-wallet';
 import {
   backToDesk,
+  glassOn,
   installPrfAuthenticator,
   loginWallet,
   openReceiveAddress,
@@ -149,19 +150,32 @@ test.describe('Passkey wallet on the hosted relying parties', () => {
       await registerAndLogInAgain(page, env, origin, 'localhost');
     });
 
-    test(`${env.toUpperCase()}: the build is Bitcoin mainnet, and with no mainnet chain in the sandbox Send says fee estimates are not available`, async ({
+    test(`${env.toUpperCase()}: the build is Bitcoin mainnet, and with no mainnet chain in the sandbox Send opens without fee estimates`, async ({
       page,
     }) => {
       test.setTimeout(180_000);
       // Owner decision of 2026-12-20, no hosted Regtest: the STG and DEV builds run Bitcoin mainnet (DFXswiss/packages#393).
       // No chain of this sandbox serves mainnet, so wallet-api has no mainnet fee estimates (503 FeeEstimatesUnavailable)
-      // and the amount step of Send says so; the onchain cases run on the isolated loc builds (compose.yml frontend-locdev,
-      // frontend-locstg) instead.
+      // and the amount step of Send says so. In the glass design the review says it, which needs a balance
+      // (src/__tests__/passkey-send-glass.test.tsx); here its form opens and works without the estimates. The onchain
+      // cases run on the isolated loc builds (compose.yml frontend-locdev, frontend-locstg) instead.
       const origin = await ensureLocalBuildPage(env);
       await registerAndLogInAgain(page, env, origin, 'localhost');
       await backToDesk(page, 'Receive');
+      const fees = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/fees'));
       const amount = await openSendAmount(page, MAINNET_DESTINATION, env);
-      await expect(amount.getByText('Fee estimates are not available.')).toBeVisible({ timeout: 30_000 });
+      if (glassOn()) {
+        expect((await fees).status()).toBe(503);
+        // The form took the address over (openSendAmount) and judges the amount against the empty wallet.
+        const typed = amount.getByRole('textbox', { name: /^Amount \(/ });
+        await typed.fill('1');
+        await expect(typed).toHaveValue('1');
+        await expect(amount.getByTestId('passkey-send-amount-note')).toHaveText(
+          /^(You have no balance yet|You don't have that much available)$/,
+        );
+      } else {
+        await expect(amount.getByText('Fee estimates are not available.')).toBeVisible({ timeout: 30_000 });
+      }
       await expect(page.getByText(/regtest/i)).toHaveCount(0);
     });
 
