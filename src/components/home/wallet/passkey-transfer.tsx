@@ -14,7 +14,14 @@ import {
   type JSX,
 } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
+import {
+  ADDRESS_COPIED,
+  COPY_REFUSED_TILE,
+  PAYMENT_REQUEST_COPIED,
+  TXID_COPIED,
+  useCopyFeedback,
+  type CopyFeedback,
+} from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { Lnurl } from '../../../util/lnurl';
@@ -49,7 +56,9 @@ import {
 } from './passkey-send-recipient';
 import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
+import type { QrSign } from './passkey-qr-mark';
 import PasskeyReceiveCode from './passkey-receive-code';
+import type { ReceiveRequest } from './passkey-receive-request';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
 import {
   LightningAddressNote,
@@ -1036,10 +1045,18 @@ export function ReceiveDeposit({
   notice,
   buy,
   lead,
+  sign,
+  request,
+  amount,
 }: {
   shown: string | undefined;
   whole: boolean;
   notice?: ReactNode;
+  // Glass design only: the sign of the network in the code, the asked amount, whose payment link or invoice Copy and
+  // Share then hand over, and the row that asks for one.
+  sign?: QrSign;
+  request?: ReceiveRequest;
+  amount?: ReactNode;
   buy?: { onClick: () => void; disabled: boolean };
   lead?: ReactNode;
 }): JSX.Element {
@@ -1049,7 +1066,7 @@ export function ReceiveDeposit({
   resetCopiedRef.current = resetCopied;
   useLayoutEffect(() => {
     resetCopiedRef.current();
-  }, [shown]);
+  }, [shown, request?.payload]);
   const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
   const glass = useContext(GlassDesignContext);
   // The whole sentence for screen readers, without taking room from the fitted page (the button shows it).
@@ -1070,13 +1087,19 @@ export function ReceiveDeposit({
           <PasskeyReceiveCode
             address={shown}
             whole={whole}
+            sign={sign}
+            request={request}
             copied={copied}
-            onCopy={() => void copy(shown, ADDRESS_COPIED)}
+            onCopy={() =>
+              void (request ? copy(request.payload, PAYMENT_REQUEST_COPIED) : copy(shown, ADDRESS_COPIED))
+            }
             notice={notice}
           />
         ) : (
           notice
         )}
+        {/* One place with and without the code: what was typed stays while an invoice is created. */}
+        {amount}
         {status}
       </div>
     );

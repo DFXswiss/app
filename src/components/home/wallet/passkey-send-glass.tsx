@@ -421,6 +421,7 @@ export function SendFacts({ facts }: { facts: SendFact[] }): JSX.Element {
 export function SendDoneScreen({
   headingRef,
   headingId,
+  title,
   amount,
   counter,
   notice,
@@ -430,6 +431,8 @@ export function SendDoneScreen({
 }: {
   headingRef: RefObject<HTMLHeadingElement | null>;
   headingId?: string;
+  // The translated heading of an incoming payment; absent: Payment sent.
+  title?: string;
   amount: string;
   counter?: ReactNode;
   notice?: ReactNode;
@@ -448,7 +451,7 @@ export function SendDoneScreen({
             <CheckIcon size={24} strokeWidth={2.4} />
           </span>
           <h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-base font-semibold focus:outline-none">
-            <span role="status">{translate('screens/home', 'Payment sent')}</span>
+            <span role="status">{title ?? translate('screens/home', 'Payment sent')}</span>
           </h2>
           <div>
             <p className="wtk-done-amount" data-fit-text data-testid="passkey-send-done-amount">

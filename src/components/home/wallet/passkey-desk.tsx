@@ -173,6 +173,7 @@ import {
   subscribeFiatAfterLink,
   takeFiatAfterLink,
 } from './passkey-login-link';
+import type { HistoryFold } from './passkey-history-fold';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
@@ -579,6 +580,10 @@ function failureRecord(errorCode: string): DiagnosticPayload {
 // remounts the desk.
 let supportFromSettings: string | undefined;
 
+// The wallet session whose history row opened a transaction page, in page memory only: the desk leaves the page for it,
+// and the next one, on the way back, finds the history unfolded. Every other arrival at the home page finds it closed.
+let historyLeftOpen: string | undefined;
+
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
 export default function PasskeyDesk({
   onCancel,
@@ -708,6 +713,13 @@ export default function PasskeyDesk({
   // page, so it is not a state of this component); it ends when the wallet is back on its home.
   useEffect(() => {
     if (page === 'home') askSparkOpenSends(false);
+  }, [page]);
+  // Glass design: the history folds behind one line (historyLeftOpen).
+  const [historyOpen, setHistoryOpen] = useState(() => open !== undefined && historyLeftOpen === open.token);
+  const historyFold: HistoryFold = { open: historyOpen, onToggle: () => setHistoryOpen(!historyOpen) };
+  useEffect(() => {
+    historyLeftOpen = undefined;
+    if (page !== 'home') setHistoryOpen(false);
   }, [page]);
   // The destination check of the Spark wallet, set by the Spark scope while Lightning is on.
   const sparkCheckRef = useRef<SparkDestinationCheck | undefined>(undefined);
@@ -2344,11 +2356,22 @@ export default function PasskeyDesk({
   const sparkMethods = sparkReceiveMethods(!glass && networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
   // The glass design names the kinds On-Chain, Spark and Lightning only on Receive.
   const bitcoinName = glass && page !== 'receive' && page !== 'receive-address' ? 'Bitcoin' : 'Bitcoin Onchain';
+  // Values in the display currency for the send flows and an asked amount (switch walletFiatValues), from wallet-api's
+  // value route.
+  const sendFiat = FeatureFlags.walletFiatValues
+    ? {
+        currency: currentSymbol,
+        load: walletApi.getBtcValue,
+        // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
+        blockchain: bitcoinBlockchain(network),
+      }
+    : undefined;
   const networkSources: NetworkSources = {
+    fiat: sendFiat,
     bitcoinLabel: network === 'mainnet' || !localChain ? bitcoinName : bitcoinLabel(network),
     bitcoin:
       bitcoinEnabled && (network === 'mainnet' || localChain)
-        ? { read: () => readReceive('bitcoin'), receiveIndex, reading: accountReading }
+        ? { read: () => readReceive('bitcoin'), receiveIndex, reading: accountReading, history: account?.history }
         : undefined,
     // The device derives no Spark address (DerivedReceiveFamily): the page of the network Spark shows wallet-api's
     // receive of the Spark session, its Spark address and, where the network Lightning is offered too, its invoice.
@@ -2518,6 +2541,7 @@ export default function PasskeyDesk({
         buyDisabled={busy || submissionPending}
         dfxUnreachable={noteKind === 'dfx'}
         bitcoinNote={reuseHint('passkey-receive-reuse')}
+        onDone={() => navigate(WALLET_PATHS.home)}
       />
     ) : (
       <PasskeyNetworkSend
@@ -2748,15 +2772,6 @@ export default function PasskeyDesk({
   }
 
   function bitcoinSendPanel(): JSX.Element {
-    // Values in the display currency for the send flows (switch walletFiatValues), from wallet-api's value route.
-    const sendFiat = FeatureFlags.walletFiatValues
-      ? {
-          currency: currentSymbol,
-          load: walletApi.getBtcValue,
-          // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
-          blockchain: bitcoinBlockchain(network),
-        }
-      : undefined;
     return (
       <PasskeySendPanel
         form={page === 'send-address'}
@@ -2996,6 +3011,7 @@ export default function PasskeyDesk({
       entry && !page
         ? knownEntry(entry, translateHome, locale)
         : account && knownBitcoinTx(account, target, opaqueIds, translateHome, locale);
+    historyLeftOpen = token;
     onOpenTransaction?.(target, glass ? known() : undefined);
     if (page) openPayment(page);
     else navigate(walletTxPath(id));
@@ -3209,8 +3225,10 @@ export default function PasskeyDesk({
               onShown={setHistoryShown}
               payments={paymentsShown}
               hidden={welcome}
+              fold={historyFold}
               fallback={
                 <PasskeyWalletHistory
+                  fold={historyFold}
                   history={
                     shownHistory && {
                       ...shownHistory,

@@ -1,6 +1,6 @@
 import { CopyButton } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useContext, type JSX } from 'react';
+import { useContext, type JSX, type ReactNode } from 'react';
 import QRCode from 'react-qr-code';
 import { GlassDesignContext } from '../home/wallet/passkey-glass/context';
 
@@ -11,6 +11,8 @@ interface QrCopyProps {
 
 interface QrBasicProps extends QrCopyProps {
   frame?: boolean;
+  // A small sign in the middle of a code without frame, placed by its own styles; at most a fifth of the code's width.
+  mark?: ReactNode;
 }
 
 export function QrCopy({ data }: QrCopyProps): JSX.Element {
@@ -34,7 +36,14 @@ function stringIsSVG(value: string): boolean {
   return svgElement !== undefined && svgElement.nodeName === 'svg';
 }
 
-export function QrBasic({ data, isLoading, frame = true }: QrBasicProps): JSX.Element {
+// A mark covers modules in the middle, so the code repairs more than the usual 7 %: 30 %, and 15 % for a long text
+// such as an invoice, whose code would otherwise get too fine for a phone camera.
+const LONG_CODE = 150;
+export function markLevel(data: string): 'H' | 'M' {
+  return data.length > LONG_CODE ? 'M' : 'H';
+}
+
+export function QrBasic({ data, isLoading, frame = true, mark }: QrBasicProps): JSX.Element {
   const isSVG = stringIsSVG(data);
   // The wallet's glass design draws its codes in pure black.
   const ink = useContext(GlassDesignContext) ? '#000000' : '#072440';
@@ -44,7 +53,16 @@ export function QrBasic({ data, isLoading, frame = true }: QrBasicProps): JSX.El
     return isSVG ? (
       <img className="h-full w-full" src={`data:image/svg+xml;utf8,${encodeURIComponent(data)}`} alt="Swiss QR Bill" />
     ) : (
-      <QRCode value={data} fgColor={ink} bgColor="#ffffff" style={{ width: '100%', height: '100%' }} />
+      <div className="relative h-full w-full">
+        <QRCode
+          value={data}
+          level={mark ? markLevel(data) : undefined}
+          fgColor={ink}
+          bgColor="#ffffff"
+          style={{ width: '100%', height: '100%' }}
+        />
+        {mark}
+      </div>
     );
   }
 

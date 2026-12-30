@@ -313,7 +313,7 @@ export default function PasskeySparkReceive({
       </div>
     );
   } else if (glass && method === 'sparkAddress') {
-    return <ReceiveDeposit shown={receiving.paymentRequest} whole={false} />;
+    return <ReceiveDeposit shown={receiving.paymentRequest} whole={false} sign="spark" />;
   } else {
     const { paymentRequest, receive, invoiceExpiresAt } = receiving;
     body = (

@@ -1,8 +1,8 @@
 import type { JSX, ReactNode } from 'react';
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { GlassDesignContext } from './passkey-glass/context';
-import { GlassFold } from './passkey-glass/fold';
+import PasskeyHistoryFold, { type HistoryFold } from './passkey-history-fold';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { GLASS_BUY_ICON, GLASS_RECEIVE_ICON, GLASS_SEND_ICON, RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
 
@@ -52,6 +52,7 @@ export interface PasskeyHistory {
   truncated?: boolean;
 }
 
+const HISTORY_PREVIEW = 5;
 const HISTORY_OPEN = 10;
 export const HISTORY_TRUNCATED = 'Only your most recent transactions are shown.';
 
@@ -92,9 +93,12 @@ export default function PasskeyWalletHistory({
   history,
   onOpen,
   pageId = txidPage,
+  fold,
   children,
 }: {
   history?: PasskeyHistory;
+  // Glass design: whether the one line of the history is unfolded; without it the list keeps that itself.
+  fold?: HistoryFold;
   onOpen?: (id: string) => void;
   pageId?: (tx: PasskeyTx) => string | undefined;
   // Shown under the rows, for example the state of a list that still loads or could not load.
@@ -102,14 +106,12 @@ export default function PasskeyWalletHistory({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const glass = useContext(GlassDesignContext);
-  const historyId = useId();
-  const preview = glass ? 2 : 5;
   const rowIcons = glass ? glassIcons : icons;
-  const [expanded, setExpanded] = useState(false);
+  const [all, setAll] = useState(false);
+  // The glass history shows its whole list as soon as it is unfolded; the others start with five rows and Show more.
+  const expanded = glass && fold ? fold.open : all;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
-  const card = useRef<HTMLDivElement>(null);
-  const toTop = useRef(false);
   const marker = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   useEffect(() => {
@@ -151,7 +153,7 @@ export default function PasskeyWalletHistory({
           {history.items.length === 0 && !history.hasMore && (
             <p className="py-5 text-dfxGray-800">{translate('screens/home', 'No transactions yet.')}</p>
           )}
-          {(expanded ? history.items : history.items.slice(0, preview)).map((tx, i) => {
+          {(expanded || glass ? history.items : history.items.slice(0, HISTORY_PREVIEW)).map((tx, i) => {
             const key = `${tx.type}:${tx.txid ?? tx.date}:${i}`;
             // The state of a row that ended without success (red status line), never of a pending row.
             const endedLabel = tx.pending ? undefined : tx.statusLabel || undefined;
@@ -287,10 +289,10 @@ export default function PasskeyWalletHistory({
               </div>
             );
           })}
-          {!glass && !expanded && (history.items.length > preview || history.hasMore) && (
+          {!glass && !expanded && (history.items.length > HISTORY_PREVIEW || history.hasMore) && (
             <button
               className="mt-2 min-h-[48px] w-full rounded-[12px] border border-dfxGray-500 px-3 text-[15px] font-semibold focus-visible:outline focus-visible:outline-2"
-              onClick={() => setExpanded(true)}
+              onClick={() => setAll(true)}
             >
               {translate('screens/home', 'Show more')}
             </button>
@@ -320,43 +322,31 @@ export default function PasskeyWalletHistory({
       )}
     </>
   );
-  // More than ten entries scroll inside the glass card, so Show less stays in sight.
-  const long = Boolean(history && (history.items.length > HISTORY_OPEN || history.hasMore));
-  function toggle(): void {
-    toTop.current = long;
-    setExpanded(!expanded);
-  }
-  // The card changes its height by up to a screen: it starts at the top of the window again.
-  useLayoutEffect(() => {
-    if (toTop.current) card.current?.scrollIntoView?.({ block: 'start' });
-    toTop.current = false;
-  }, [expanded]);
-  return (
-    <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={translate('screens/home', 'History')}>
-      <h2 className="text-[20px] font-bold leading-[1.3]">{translate('screens/home', 'History')}</h2>
-      {glass ? (
-        <div ref={card} className="passkey-history-card">
+  if (glass) {
+    // More than ten entries scroll inside the card, so the line that closes it stays in sight.
+    const long = Boolean(history && (history.items.length > HISTORY_OPEN || history.hasMore));
+    return (
+      <PasskeyHistoryFold open={expanded} onToggle={fold ? fold.onToggle : () => setAll(!all)}>
+        <div className="passkey-history-card">
           <div
-            id={historyId}
             className="passkey-history-rows"
-            data-long={(expanded && long) || undefined}
-            tabIndex={expanded && long ? 0 : undefined}
-            role={expanded && long ? 'group' : undefined}
-            aria-label={expanded && long ? translate('screens/home', 'History') : undefined}
+            data-long={long || undefined}
+            tabIndex={long ? 0 : undefined}
+            role={long ? 'group' : undefined}
+            aria-label={long ? translate('screens/home', 'History') : undefined}
           >
             {rows}
           </div>
-          {history && (history.items.length > preview || history.hasMore) && (
-            <GlassFold expanded={expanded} controls={historyId} onToggle={toggle} />
-          )}
           {children}
         </div>
-      ) : (
-        <>
-          {rows}
-          {children}
-        </>
-      )}
+      </PasskeyHistoryFold>
+    );
+  }
+  return (
+    <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={translate('screens/home', 'History')}>
+      <h2 className="text-[20px] font-bold leading-[1.3]">{translate('screens/home', 'History')}</h2>
+      {rows}
+      {children}
     </section>
   );
 }
