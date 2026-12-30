@@ -2,12 +2,13 @@ import {
   sparkSendSizeError,
   sparkSendSwapError,
   type SparkWalletLnurlShown,
+  type SparkWalletPreparedSend,
   type WalletDestination,
 } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import type { SparkBoundDestination } from '@dfx.swiss/wallet';
 import type { SparkWalletInterface } from '@dfx.swiss/react';
-import { useEffect, useMemo, useRef, useState, type JSX, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { parseSats } from './passkey-bitcoin';
 import {
@@ -21,7 +22,7 @@ import {
   SPARK_SEND_REFUSAL_TEXTS,
   SPARK_SEND_SWAP_ERROR_TEXTS,
 } from './passkey-error-text';
-import { formatFiatValue, useFiatValue, type SendFiat } from './passkey-fiat-value';
+import { formatFiatValue, useFiatValue, type SendFiat, type ShownFiatValue } from './passkey-fiat-value';
 import { fiatKey, type WalletCurrency } from './passkey-price';
 import { NETWORK_UNAVAILABLE } from './passkey-network-receive';
 import { sparkNetworkFor, sparkStatusText, usePasskeySpark } from './passkey-spark';
@@ -33,7 +34,19 @@ import {
 } from './passkey-scanned-destination';
 import PasskeySparkDeviceLnurl, { type SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import PasskeySparkLookup, { SPARK_LOOKUP_LOOKING, sparkLookupKind, type SparkLookups } from './passkey-spark-lookup';
-import { PasskeySparkMerchantConfirm, SparkMerchantStatus } from './passkey-spark-merchant';
+import {
+  PasskeySparkMerchantConfirm,
+  SPARK_MERCHANT_PAYING,
+  SparkMerchantPending,
+  SparkMerchantStatus,
+} from './passkey-spark-merchant';
+import {
+  SparkPaymentHeadline,
+  SparkPaymentRows as Rows,
+  SparkProgress,
+  type SparkFact,
+  type SparkProgressProps,
+} from './passkey-spark-payment';
 import {
   PasskeySparkOpenSends,
   sparkSendCanBeTakenUp,
@@ -114,21 +127,25 @@ export function forgetSparkSendConfirmations(): void {
 interface SendIdentity {
   request?: object;
   clientRequestId?: string;
+  sendId?: string;
 }
 
-// What names a send across its stages: its request object and the request id of the package (of the stage, of the
-// prepared send or of the request).
+const textOf = (values: unknown[]): string | undefined =>
+  values.find((value): value is string => typeof value === 'string' && value !== '');
+
+// What names a send across its stages: its request object, the request id of the package (of the stage, of the
+// prepared send or of the request) and wallet-api's id of the send (of the stage or of the prepared send), which a
+// follow of the same send (Check again) names without the request.
 function sendIdentity(sending: unknown): SendIdentity {
   const stage = sending as {
     request?: { clientRequestId?: unknown };
     clientRequestId?: unknown;
-    prepared?: { clientRequestId?: unknown };
+    sendId?: unknown;
+    prepared?: { clientRequestId?: unknown; id?: unknown };
   };
   const request = typeof stage.request === 'object' && stage.request !== null ? stage.request : undefined;
-  const id = [stage.clientRequestId, stage.prepared?.clientRequestId, request?.clientRequestId].find(
-    (value): value is string => typeof value === 'string' && value !== '',
-  );
-  return { request, clientRequestId: id };
+  const id = textOf([stage.clientRequestId, stage.prepared?.clientRequestId, request?.clientRequestId]);
+  return { request, clientRequestId: id, sendId: textOf([stage.sendId, stage.prepared?.id]) };
 }
 
 export function markSparkSendConfirmed(sending: unknown): void {
@@ -186,10 +203,6 @@ export const SPARK_SEND_FAILED = 'The payment could not be completed';
 export const SPARK_SEND_UNKNOWN = 'The result of this payment is not known yet. Do not pay it again.';
 export const SPARK_SEND_INCOMPLETE = 'This payment cannot be confirmed: its amount, fee or total is missing.';
 export const SPARK_SEND_RENEWED = 'The amount or the fee has changed. Please check the payment again.';
-
-// While a payment is prepared, and in place of its fee and total until wallet-api named them.
-export const SPARK_PREPARING = 'Preparing the payment…';
-export const SPARK_NOT_KNOWN_YET = 'Not known yet';
 
 // What the destination is, in the words of the wallet; a kind wallet-api adds later shows without a name.
 const KIND_LABELS: Record<string, string> = { bolt11: 'Lightning invoice', sparkAddress: 'Spark address' };
@@ -300,16 +313,28 @@ interface SparkSendProps {
 
 // The leaf swap of a prepared payment: its value in sats and, while wallet-api names one, in the display currency (the
 // value route computes it; this page converts nothing), what the swap means and the limit of one confirmation.
-function SparkSwap({ sats, fiat }: { sats: number; fiat?: SendFiat }): JSX.Element {
+// The value comes from the flow (`swapValue`, kept at the click with its currency), so the estimate shown at the
+// confirmation stays after the yes, also when the display currency changes meanwhile.
+function SparkSwap({
+  sats,
+  fiat,
+  value,
+  currency,
+}: {
+  sats: number;
+  fiat?: SendFiat;
+  value?: ShownFiatValue;
+  currency?: SendFiat['currency'];
+}): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
-  const value = useFiatValue(fiat, String(sats));
+  const shownCurrency = currency ?? fiat?.currency;
   return (
     <div className="grid gap-2" data-testid="passkey-spark-send-swap">
       <Rows rows={[[t(SPARK_SWAP_LABEL), `${sats} ${t('sats')}`]]} />
-      {value && fiat ? (
+      {value && shownCurrency ? (
         <p className="text-right text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-spark-send-swap-fiat">
-          {formatFiatValue(value.value, fiat.currency, locale)}
+          {formatFiatValue(value.value, shownCurrency, locale)}
           {value.testValue ? (
             // A test value of wallet-api carries the hint of the wallet card, as on the Bitcoin send.
             <span className="block" data-testid="passkey-spark-send-swap-fiat-test">
@@ -348,12 +373,12 @@ function scannedTextOf(wallet: SparkWalletInterface, destination: WalletDestinat
 function cancelSendOfView(
   wallet: SparkWalletInterface,
   destination: WalletDestination | undefined,
-  ownSend: MutableRefObject<boolean>,
+  ownSend: RefObject<boolean>,
   // Set while the view is on a payment started before this scan ("Show the payment that is on its way", or one that was
   // under way when the view opened), also once that payment got a new offer here.
-  followsOpen: MutableRefObject<boolean>,
+  followsOpen: RefObject<boolean>,
   // The state the view started its latest attempt from: while the wallet still shows it, that attempt is under way.
-  startedFrom: MutableRefObject<SparkSending | undefined>,
+  startedFrom: RefObject<SparkSending | undefined>,
 ): boolean {
   const { sending } = wallet;
   const { cancelSend } = wallet as CancellingWallet;
@@ -363,6 +388,23 @@ function cancelSendOfView(
   ownSend.current = false;
   cancelSend();
   return true;
+}
+
+// The prepared send the user confirmed in this view, with the name of its send (see SparkSendFlow).
+interface ConfirmedSend {
+  prepared: SparkWalletPreparedSend;
+  identity: SendIdentity;
+  swapValue?: ShownFiatValue;
+  swapCurrency?: SendFiat['currency'];
+  hint?: string;
+  // The receiver the confirm step named (the destination of the request, or the checked description of scan to pay),
+  // for a follow of the same send that names no request.
+  receiver?: string;
+  // Scan to pay: what the device checked of the invoice and the confirm step showed, for the same follow.
+  merchant?: SparkWalletLnurlShown;
+  // The amount and fee wallet-api stored with the send at its last result, while they differ from the confirmed ones:
+  // a follow of it (Check again) shows them, without a total.
+  stored?: { amountSat: number | null; feeSat: number | null };
 }
 
 export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
@@ -395,6 +437,10 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
       });
     };
   }, []);
+  // Held by the view, not by the flow: a Spark session that pauses meanwhile shows the notice below in place of the
+  // flow, and the same send keeps its confirmed figures once the session runs again. A page that leaves this view (the
+  // desk's offline view replaces the whole send page) drops them, as every exit does.
+  const confirmedRef = useRef<ConfirmedSend | undefined>(undefined);
   const status = spark ? sparkStatusText(spark) : DESTINATION_UNSUPPORTED;
   // Without a running Spark session nothing can be paid over Lightning: the page says so and tries nothing.
   if (!spark || spark.status !== 'open' || status !== undefined) {
@@ -421,6 +467,7 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
       lookups={spark.lookups}
       deviceLnurl={spark.deviceLnurl}
       byPassword={spark.confirmation === 'password'}
+      confirmedRef={confirmedRef}
     />
   );
 }
@@ -469,19 +516,83 @@ export function namesAnotherCode(
   return (request.lookupId !== undefined || request.lnurlInvoice !== undefined) && !sparkLookupKind(destination.kind);
 }
 
-function Rows({ rows }: { rows: [string, string][] }): JSX.Element {
+// Whether two names of a send name the same send: the same request object or the same request id.
+function sameSend(a: SendIdentity, b: SendIdentity): boolean {
   return (
-    <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-      {rows.map(([label, value]) => (
-        <div
-          key={label}
-          className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0"
-        >
-          <dt className="text-base text-dfxBlue-400">{label}</dt>
-          <dd className="min-w-0 break-words text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    (a.request !== undefined && a.request === b.request) ||
+    (a.clientRequestId !== undefined && a.clientRequestId === b.clientRequestId) ||
+    (a.sendId !== undefined && a.sendId === b.sendId)
+  );
+}
+
+// The texts of the waiting stages after the user's yes, by stage (the passkey prompt and the swap), and their test ids.
+const ON_ITS_WAY_TEST_IDS: Record<string, string> = {
+  verifying: 'passkey-spark-send-verifying',
+  swapping: 'passkey-spark-send-swapping',
+  signing: 'passkey-spark-send-sending',
+  following: 'passkey-spark-send-sending',
+};
+
+// Shown while the view of the next code waits for an earlier payment: what happens after that.
+export const SPARK_SEND_EARLIER_HINT = 'Then you can go on with this payment.';
+export const SPARK_SEND_EARLIER_ON_WAY_HINT = 'Its result is shown here first. Then you can go on with this payment.';
+
+// The view of the next code while an earlier payment is closed or followed: the message with its progress and what
+// follows, never a bare line. `nothingSent` only for an earlier payment the user did not confirm.
+function SparkEarlierWait({
+  text,
+  testId,
+  hint,
+  nothingSent,
+}: {
+  text: string;
+  testId: string;
+  hint: string;
+  nothingSent: boolean;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <div className="grid gap-3 rounded-[16px] bg-dfxGray-300 p-4" data-testid="passkey-spark-send-earlier-wait">
+      <SparkProgress text={text} testId={testId} nothingSent={nothingSent} />
+      <p className="text-center text-sm leading-[1.43] text-dfxGray-800">{translate('screens/home', hint)}</p>
+    </div>
+  );
+}
+
+// The steady screen of a payment that is not a scan to pay: the notices above, the total as the headline, the rows of
+// the payment (a fact not known yet is the grey bar), what the payment means, and in the place of the confirm button
+// its progress, the button itself or the final status, then the other actions.
+function SparkSendPayment({
+  testId,
+  outcome,
+  refused,
+  notices,
+  headline,
+  rows,
+  details,
+  action,
+  children,
+}: {
+  testId: string;
+  outcome?: string;
+  // The network wallet-api no longer offers for an open send (`data-refused`).
+  refused?: string;
+  notices?: ReactNode;
+  headline: SparkFact | undefined;
+  rows: [string, SparkFact][];
+  details?: ReactNode;
+  action: ReactNode;
+  children?: ReactNode;
+}): JSX.Element {
+  return (
+    <div className="grid gap-3" data-testid={testId} data-outcome={outcome} data-refused={refused}>
+      {notices}
+      <SparkPaymentHeadline text={headline} />
+      {rows.length > 0 ? <Rows rows={rows} /> : null}
+      {details}
+      {action}
+      {children}
+    </div>
   );
 }
 
@@ -564,20 +675,22 @@ function SparkSendFlow({
   lookups,
   deviceLnurl,
   byPassword,
+  confirmedRef,
 }: SparkSendProps & {
   wallet: SparkWalletInterface;
   // Whether this view started the send the wallet is on (PasskeySparkSend keeps it).
-  ownSend: MutableRefObject<boolean>;
+  ownSend: RefObject<boolean>;
   // Whether it is on a payment started before this scan, which leaving never cancels (cancelSendOfView).
-  followsOpen: MutableRefObject<boolean>;
+  followsOpen: RefObject<boolean>;
   // Whether it is on the payment of this scan, for which alone the scan's amount, notes and expiry are shown.
-  ofScan: MutableRefObject<boolean>;
+  ofScan: RefObject<boolean>;
   // The state the latest attempt of this view was started from (cancelSendOfView).
-  startedFrom: MutableRefObject<SparkSending | undefined>;
+  startedFrom: RefObject<SparkSending | undefined>;
   lookups?: SparkLookups;
   deviceLnurl?: SparkLnurlDevice;
   // An e-mail session: its sends are confirmed with the wallet password, and no text names a passkey.
   byPassword: boolean;
+  confirmedRef: RefObject<ConfirmedSend | undefined>;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { getPrices } = useWalletApi();
@@ -638,8 +751,10 @@ function SparkSendFlow({
     startedFrom.current = sending;
     void run();
   };
-  // The same payment again after it failed; whose payment it is stays as it was.
+  // The same payment again after it failed; whose payment it is stays as it was. Its figures stand again only from its
+  // next confirmation.
   const retrySend = (): void => {
+    confirmedRef.current = undefined;
     startedFrom.current = sending;
     void wallet.retrySend();
   };
@@ -697,6 +812,14 @@ function SparkSendFlow({
     };
   }, [destination, fixed, currency]);
 
+  // The prepared send the user confirmed in this view, with the name of its send: its figures (amount, fee, total and
+  // what belongs to them) keep their place while the payment is verified, swapped, signed and followed, since the
+  // device signs exactly them. The final status shows its total while wallet-api stored the same amount and fee.
+  // Nothing is kept beyond the view (it holds `confirmedRef` across a pause of the session), and nothing past a retry of
+  // the same send (it is confirmed again).
+  // `swapValue` and `swapCurrency`: the estimate of the leaf swap as the confirm step showed it; `hint`: the sentence
+  // about the passkey or the password the confirm step showed above the button, whose place the progress keeps.
+
   // wallet-api closed the send because it asks for the passkey and the send carried none (transactionPasskeyConfirmation
   // was switched on meanwhile; the hook's code `transaction-confirmation-restart`): nothing was sent. The payment is started again
   // once, as the package asks (`retrySend()`), and it then asks the passkey first; the page says so as a step of the
@@ -737,7 +860,7 @@ function SparkSendFlow({
     const { invoice } = sending.prepared.destination as { invoice?: unknown };
     shownRef.current = { shown: sending.prepared.lnurl, invoice: String(invoice) };
   }
-  const merchant =
+  const checkedMerchant =
     shownRef.current !== undefined && sending.stage !== 'idle' && sparkSendOfShown(sending.request, shownRef.current)
       ? shownRef.current.shown
       : undefined;
@@ -745,6 +868,8 @@ function SparkSendFlow({
   // The invoice of the merchant confirmation ran out: the send is declined unsigned, and once the package has closed
   // it, a new invoice of the same target is looked up (wallet-api compares its amount with the one shown).
   const [renewing, setRenewing] = useState<string>();
+  // The sats the visitor entered for the lookup whose invoice is paid now, shown only for the send of that lookup.
+  const [lookupSats, setLookupSats] = useState<{ lookupId: string; sats: number }>();
   const resetSend = wallet.resetSend;
   useEffect(() => {
     if (renewing === undefined || (sending.stage !== 'done' && sending.stage !== 'failed')) return;
@@ -765,10 +890,58 @@ function SparkSendFlow({
     return failed.userMessage ?? passkeyErrorMessage({ code: failed.code });
   };
 
+  // A new confirm step of the same send (a renewed offer): the figures confirmed before no longer hold.
+  if (
+    sending.stage === 'confirming' &&
+    confirmedRef.current !== undefined &&
+    confirmedRef.current.prepared !== sending.prepared
+  ) {
+    confirmedRef.current = undefined;
+  }
+  const confirmed =
+    confirmedRef.current !== undefined && sameSend(confirmedRef.current.identity, sendIdentity(sending))
+      ? confirmedRef.current
+      : undefined;
+  const confirmedNow = confirmed?.prepared;
+  // Scan to pay: the checked receiver of the request, or for a follow of the confirmed send that names no request
+  // (Check again) the one its confirm step showed.
+  const merchant = checkedMerchant ?? confirmed?.merchant;
+  if (sending.stage === 'done' && confirmed !== undefined) {
+    const { amountSat, feeSat } = sending.result.send;
+    confirmed.stored =
+      amountSat === confirmed.prepared.amountSat && feeSat === confirmed.prepared.feeSat
+        ? undefined
+        : { amountSat, feeSat };
+  }
+  const stored = confirmed?.stored;
+  // The value of the leaf swap in the display currency, asked only on the confirm step. After the yes the stages show
+  // exactly the estimate the confirm step showed at the click, or none when it showed none: nothing is asked again.
+  // Not while the view shows an earlier send or gets a new invoice instead of the confirm step.
+  const swapSats =
+    sending.stage === 'confirming' && !earlier && renewing === undefined ? sending.prepared.swapSats : undefined;
+  const swapValue = useFiatValue(fiat, typeof swapSats === 'number' ? String(swapSats) : undefined);
+
   // The user's yes: the send is marked as confirmed before the hook's confirmSend runs in the same click (it opens the
-  // passkey prompt itself), so every later view follows it to its end.
+  // passkey prompt itself), so every later view follows it to its end. Both confirm buttons are enabled only while the
+  // prepared send of the confirm step names amount, fee and total (`preparedShown`), so the figures kept are those.
+  // What the confirm step says above its button about the passkey or the password, if anything.
+  const confirmHint = (passkeyRequired?: boolean): string | undefined => {
+    if (passkeyRestart) return byPassword ? PASSWORD_RESTART : PASSKEY_RESTART;
+    if (passkeyRequired) return byPassword ? PASSWORD_REQUIRED_HINT : PASSKEY_REQUIRED_HINT;
+    return undefined;
+  };
   const confirm = (): void => {
     markSparkSendConfirmed(sending);
+    const { prepared, passkeyRequired } = sending as { prepared: SparkWalletPreparedSend; passkeyRequired?: boolean };
+    confirmedRef.current = {
+      prepared,
+      identity: sendIdentity(sending),
+      swapValue,
+      swapCurrency: fiat?.currency,
+      hint: confirmHint(passkeyRequired),
+      receiver: sentRequest?.destination ?? merchant?.description,
+      merchant,
+    };
     void wallet.confirmSend();
   };
   // Left before the yes, the view's own payment is cancelled under the conditions of cancelSendOfView, so it leaves no
@@ -799,21 +972,51 @@ function SparkSendFlow({
   );
   // What the confirmation is called: the passkey of a passkey session, the wallet password of an e-mail session.
   const restartText = byPassword ? PASSWORD_RESTART : PASSKEY_RESTART;
-  const requiredHint = byPassword ? PASSWORD_REQUIRED_HINT : PASSKEY_REQUIRED_HINT;
-  const status = (text: string, testId: string): JSX.Element => (
-    <p role="status" className="py-6 text-center text-dfxGray-800" data-testid={testId}>
-      {t(text)}
+  // Whether nothing of the payment can have left the wallet: before the user's yes. A send the user confirmed, also one
+  // that is started again after the confirmation (`passkeyRestart`), and every stage after the yes never read so.
+  const beforeYes =
+    ['idle', 'checking', 'preparing', 'confirming'].includes(sending.stage) &&
+    !sparkSendConfirmed(sending) &&
+    !passkeyRestart;
+  // What the request names besides the code: the amount the user entered (in sats, or in fiat as typed) and the amount
+  // of an invoice the device fetched and checked itself.
+  const sentRequest = (
+    sending as {
+      request?: SparkSendNames & {
+        amountSats?: number;
+        amountFiat?: { amount: string; currency: string };
+        lnurlInvoice?: { amountSats?: number };
+      };
+    }
+  ).request;
+  // The receiver the request names (a send of a lookup names none), or for a follow of the confirmed send that names no
+  // request (Check again) the receiver of its confirm step.
+  const requestTo = sentRequest?.destination ?? confirmed?.receiver ?? null;
+  // The code of this view while the payment shown is the one of its scan, also right before it starts by itself.
+  const scan = ofScan.current || prepares ? destination : undefined;
+  // A send of a scan to pay: it pays the invoice of a lookup or one the device fetched itself.
+  const scanToPay =
+    sentRequest?.lookupId !== undefined ||
+    sentRequest?.lnurlInvoice !== undefined ||
+    (scan !== undefined && sparkLookupKind(scan.kind));
+  // The receiver of this view's code as the device read it from the scanned text, while no prepared send names one.
+  const viewReceiver = read.paid ? scannedReceiver(read.paid) : undefined;
+  const sats = (value: number): string => `${value} ${t('sats')}`;
+  const feeBinding = (
+    <p className="text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-spark-send-fee-binding">
+      {t(SPARK_FEE_BINDING)}
     </p>
   );
-  // What the scanned code says of the payment, from the first screen to the confirmation: what it is, its receiver as
-  // the device read it from the scanned text, in full, the amount and when the invoice runs out.
-  const factsOf = (shown: WalletDestination, amounts: [string, string][]): [string, string][] => {
-    const facts: [string, string][] = [[t('To'), read.paid ? scannedReceiver(read.paid) : (sent?.destination ?? '')]];
+  // What the scanned code says of the payment on the entry step: what it is, its receiver as the device read it from
+  // the scanned text, in full, the amount and when the invoice runs out.
+  const factsOf = (shown: WalletDestination): [string, string][] => {
+    const facts: [string, string][] = [[t('To'), viewReceiver ?? '']];
     if (KIND_LABELS[shown.kind]) facts.unshift([t('Payment'), t(KIND_LABELS[shown.kind])]);
-    facts.push(...amounts);
+    if (shown.amountSats !== undefined) facts.push([t('Amount'), sats(shown.amountSats)]);
     if (shown.expiresAt !== undefined) facts.push([t('Expires'), time(shown.expiresAt)]);
     return facts;
   };
+  // What to know about the amount of the code, from the entry step until the payment is sent.
   const notes = destination ? (
     <>
       {fixed && destination.amountSource === AMOUNT_OF_CODE ? (
@@ -834,27 +1037,160 @@ function SparkSendFlow({
       ) : null}
     </>
   ) : null;
-  const fixedAmount: [string, string][] = fixed ? [[t('Amount'), `${destination.amountSats} ${t('sats')}`]] : [];
-  // The payment while it is prepared: receiver and amount at once, the fee and the total once wallet-api named them.
-  // The Back of the page header leaves it. With a package that has `cancelSend` that cancels the view's own payment, but
-  // none started before this scan (cancelSendOfView); a payment that is not cancelled stays unfinished.
-  const preparing = (shown: WalletDestination, amounts: [string, string][]): JSX.Element => (
-    <div className="grid gap-3" data-testid="passkey-spark-send-payment">
-      <Rows
-        rows={factsOf(shown, [
-          ...amounts,
-          [t('Network fee'), t(SPARK_NOT_KNOWN_YET)],
-          [t('Total'), t(SPARK_NOT_KNOWN_YET)],
-        ])}
+  // The rows of a prepared send: amount, fee and total only while all three are numbers of sats (`preparedShown`), what
+  // the user entered in fiat with wallet-api's price, and the expiries. With `held` (the stored figures of a followed
+  // send that differ from the confirmed ones) amount and fee are the stored ones, a figure not stored and the total
+  // as not known yet.
+  const preparedRows = (
+    prepared: SparkWalletPreparedSend,
+    to: SparkFact,
+    held?: { amountSat: number | null; feeSat: number | null },
+  ): [string, SparkFact][] => {
+    const rows: [string, SparkFact][] = [[t('To'), to]];
+    if (held !== undefined) {
+      rows.push(
+        [t('Amount'), held.amountSat === null ? null : sats(held.amountSat)],
+        [t('Network fee'), held.feeSat === null ? null : sats(held.feeSat)],
+        [t('Total'), null],
+      );
+    } else if (preparedShown(prepared)) {
+      rows.push(
+        [t('Amount'), sats(prepared.amountSat)],
+        [t('Network fee'), sats(prepared.feeSat)],
+        [t('Total'), sats(prepared.totalSat)],
+      );
+    }
+    if (prepared.amountFiat) {
+      rows.push([
+        t('Amount you entered'),
+        `${prepared.amountFiat.amount} ${prepared.amountFiat.currency.toUpperCase()}`,
+      ]);
+    }
+    if (prepared.rate) {
+      rows.push([
+        t('Price of 1 BTC'),
+        `${prepared.rate.price} ${prepared.rate.currency.toUpperCase()} (${time(prepared.rate.time)})`,
+      ]);
+    }
+    // The expiry stored with the prepared send, else the one the device read in the scanned invoice.
+    const invoiceExpiresAt =
+      prepared.invoiceExpiresAt ?? (ofScan.current ? scannedInvoiceExpiresAt(read.paid) : undefined);
+    if (invoiceExpiresAt !== undefined) rows.push([t('Expires'), time(invoiceExpiresAt)]);
+    rows.push([t('Offer valid until'), time(prepared.expiresAt)]);
+    return rows;
+  };
+  // While the payment is prepared or started again, before a prepared send names its figures: the receiver, what the
+  // view's code names and the amount the request names (the one entered in sats, or the fiat amount as typed), every
+  // other fact of the confirm step (the converted sats, the price, fee and total) as not known yet, and the progress
+  // where the button will be. What the code names shows only for the payment of this scan (`scan`): one started before
+  // it shows what its own request names. A scan to pay has the screen of its merchant confirmation, whose receiver the checked
+  // invoice names, with the amount of an invoice the device fetched and checked itself.
+  const pendingPayment = (progress: SparkProgressProps): JSX.Element => {
+    if (scanToPay) {
+      // The amount of an invoice the device fetched and checked itself, or the sats the lookup of this send asked for
+      // (display only: the send request names the lookup alone). None while a new invoice is got (`renewing`): the
+      // replacement may name another amount.
+      const checkedSats =
+        renewing !== undefined
+          ? undefined
+          : (sentRequest?.lnurlInvoice?.amountSats ??
+            (lookupSats !== undefined && sentRequest?.lookupId === lookupSats.lookupId ? lookupSats.sats : undefined));
+      return (
+        <SparkMerchantPending
+          progress={progress}
+          receiver={scan ? viewReceiver : undefined}
+          amountSat={typeof checkedSats === 'number' ? checkedSats : undefined}
+          testId="passkey-spark-send-payment"
+        />
+      );
+    }
+    const amountSats = scan?.amountSats ?? sentRequest?.amountSats;
+    const rows: [string, SparkFact][] = [
+      [t('To'), sentRequest?.destination ?? (scan ? viewReceiver : undefined) ?? null],
+      [t('Amount'), typeof amountSats === 'number' ? sats(amountSats) : null],
+      [t('Network fee'), null],
+      [t('Total'), null],
+    ];
+    const entered = sentRequest?.amountFiat;
+    if (entered !== undefined) {
+      rows.push(
+        [t('Amount you entered'), `${entered.amount} ${entered.currency.toUpperCase()}`],
+        [t('Price of 1 BTC'), null],
+      );
+    }
+    if (scan?.expiresAt !== undefined) rows.push([t('Expires'), time(scan.expiresAt)]);
+    rows.push([t('Offer valid until'), null]);
+    return (
+      <SparkSendPayment
+        testId="passkey-spark-send-payment"
+        headline={null}
+        rows={rows}
+        details={
+          <>
+            {scan ? notes : null}
+            <p className="text-sm leading-[1.43] text-dfxGray-800">{t(SPARK_FEE_BINDING)}</p>
+          </>
+        }
+        action={<SparkProgress {...progress} />}
       />
-      {notes}
-      {status(SPARK_PREPARING, 'passkey-spark-send-preparing')}
-    </div>
-  );
+    );
+  };
+  const preparing = (): JSX.Element =>
+    pendingPayment({
+      text: 'Preparing the payment…',
+      testId: 'passkey-spark-send-preparing',
+      nothingSent: beforeYes,
+    });
+
+  // What the confirm step said of the confirmed payment besides its figures, kept in place after the yes.
+  const confirmedDetails =
+    confirmed !== undefined ? (
+      <>
+        {typeof confirmed.prepared.swapSats === 'number' ? (
+          <SparkSwap
+            sats={confirmed.prepared.swapSats}
+            fiat={fiat}
+            value={confirmed.swapValue}
+            currency={confirmed.swapCurrency}
+          />
+        ) : null}
+        {feeBinding}
+        {confirmed.hint !== undefined ? (
+          // The place of the confirm step's sentence about the passkey or the password, so the progress stands where
+          // the button was; it says nothing and is hidden from screen readers (the progress says what holds).
+          <p
+            aria-hidden="true"
+            className="invisible text-sm leading-[1.43]"
+            data-testid="passkey-spark-send-hint-place"
+          >
+            {t(confirmed.hint)}
+          </p>
+        ) : null}
+      </>
+    ) : null;
+  // The place of the confirm step's notice of a renewed offer above the figures, kept after the yes so figures and
+  // progress stand where they were; it says nothing and is hidden from screen readers.
+  const renewedPlace =
+    confirmed !== undefined && confirmed.prepared.renewals > 0 ? (
+      <p
+        aria-hidden="true"
+        className="invisible rounded-[16px] p-3 text-sm"
+        data-testid="passkey-spark-send-renewed-place"
+      >
+        {t(SPARK_SEND_RENEWED)}
+      </p>
+    ) : null;
 
   if (followedEarlier) {
     if (sending.stage !== 'done' && sending.stage !== 'failed') {
-      return status(SPARK_SEND_EARLIER_ON_WAY, 'passkey-spark-send-earlier-on-way');
+      return (
+        <SparkEarlierWait
+          text={SPARK_SEND_EARLIER_ON_WAY}
+          testId="passkey-spark-send-earlier-on-way"
+          hint={SPARK_SEND_EARLIER_ON_WAY_HINT}
+          nothingSent={false}
+        />
+      );
     }
     return (
       <SparkEarlierEnd
@@ -865,8 +1201,25 @@ function SparkSendFlow({
       />
     );
   }
-  if (earlier) return status(SPARK_SEND_EARLIER, 'passkey-spark-send-earlier');
-  if (renewing !== undefined) return status(SPARK_LOOKUP_LOOKING, 'passkey-spark-send-renewing');
+  if (earlier) {
+    // Not confirmed by the user: before its confirm step was left nothing of it was sent; once it has ended the
+    // view says nothing about it.
+    return (
+      <SparkEarlierWait
+        text={SPARK_SEND_EARLIER}
+        testId="passkey-spark-send-earlier"
+        hint={SPARK_SEND_EARLIER_HINT}
+        nothingSent={beforeYes}
+      />
+    );
+  }
+  if (renewing !== undefined) {
+    return pendingPayment({
+      text: SPARK_LOOKUP_LOOKING,
+      testId: 'passkey-spark-send-renewing',
+      nothingSent: beforeYes,
+    });
+  }
 
   if (sending.stage === 'idle') {
     // No destination to pay: the unfinished payments of the account, as wallet-api lists them.
@@ -880,7 +1233,7 @@ function SparkSendFlow({
       );
     }
     // The effect above starts it right after this render.
-    if (prepares) return preparing(destination, fixedAmount);
+    if (prepares) return preparing();
     const scanned = scannedNow;
     const { paid } = read;
     if (sparkLookupKind(destination.kind)) {
@@ -902,6 +1255,7 @@ function SparkSendFlow({
           <PasskeySparkDeviceLnurl
             key={`${scanned}#${deviceRound}`}
             input={scanned}
+            receiver={viewReceiver as string}
             lnurl={deviceLnurl as SparkLnurlDevice}
             onInvoice={(lnurlInvoice) => startSendOfScan(() => wallet.send({ lnurlInvoice }))}
             onBack={leave}
@@ -912,9 +1266,13 @@ function SparkSendFlow({
         <PasskeySparkLookup
           key={renewOf ?? scanned}
           input={scanned}
+          receiver={viewReceiver as string}
           renew={renewOf}
           lookups={lookups as SparkLookups}
-          onInvoice={(lookup) => startSendOfScan(() => wallet.send({ lookupId: lookup.id, scanned }))}
+          onInvoice={(lookup, requestedSats) => {
+            setLookupSats(requestedSats === undefined ? undefined : { lookupId: lookup.id, sats: requestedSats });
+            startSendOfScan(() => wallet.send({ lookupId: lookup.id, scanned }));
+          }}
           onBack={leave}
         />
       );
@@ -926,7 +1284,7 @@ function SparkSendFlow({
     // that cannot cancel.
     return (
       <div className="grid gap-3" data-testid="passkey-spark-send-entry">
-        <Rows rows={factsOf(destination, fixedAmount)} />
+        <Rows rows={factsOf(destination)} />
         {notes}
         {fixed ? null : (
           <>
@@ -981,35 +1339,11 @@ function SparkSendFlow({
     // The payment can be confirmed only while its amount, fee and total are on the screen: the user confirms exactly
     // these sats, and the request names no other bound.
     const shown = preparedShown(prepared);
+    const hint = confirmHint(sending.passkeyRequired);
     // A send of a lookup names no destination; with what the device checked it is shown as the merchant confirmation
     // below, and without it (a package that names none) no receiver is shown.
     // In full: the device signs it only when it is what it read in the scanned text (`scanned` of the request).
-    const to = sending.request.destination ?? '';
-    const rows: [string, string][] = [[t('To'), to]];
-    if (shown) {
-      rows.push(
-        [t('Amount'), `${prepared.amountSat} ${t('sats')}`],
-        [t('Network fee'), `${prepared.feeSat} ${t('sats')}`],
-        [t('Total'), `${prepared.totalSat} ${t('sats')}`],
-      );
-    }
-    if (prepared.amountFiat) {
-      rows.push([
-        t('Amount you entered'),
-        `${prepared.amountFiat.amount} ${prepared.amountFiat.currency.toUpperCase()}`,
-      ]);
-    }
-    if (prepared.rate) {
-      rows.push([
-        t('Price of 1 BTC'),
-        `${prepared.rate.price} ${prepared.rate.currency.toUpperCase()} (${time(prepared.rate.time)})`,
-      ]);
-    }
-    // The expiry stored with the prepared send, else the one the device read in the scanned invoice.
-    const invoiceExpiresAt =
-      prepared.invoiceExpiresAt ?? (ofScan.current ? scannedInvoiceExpiresAt(read.paid) : undefined);
-    if (invoiceExpiresAt !== undefined) rows.push([t('Expires'), time(invoiceExpiresAt)]);
-    rows.push([t('Offer valid until'), time(prepared.expiresAt)]);
+    const rows = preparedRows(prepared, sending.request.destination ?? '');
     const renewed =
       prepared.renewals > 0 ? (
         <p role="status" className="rounded-[16px] bg-[#fcf6e1] p-3 text-sm text-dfxBlue-800">
@@ -1018,19 +1352,17 @@ function SparkSendFlow({
       ) : null;
     const details = (
       <>
-        {typeof prepared.swapSats === 'number' ? <SparkSwap sats={prepared.swapSats} fiat={fiat} /> : null}
-        {shown ? (
-          <p className="text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-spark-send-fee-binding">
-            {t(SPARK_FEE_BINDING)}
-          </p>
+        {typeof prepared.swapSats === 'number' ? (
+          <SparkSwap sats={prepared.swapSats} fiat={fiat} value={swapValue} />
         ) : null}
-        {passkeyRestart || sending.passkeyRequired ? (
+        {shown ? feeBinding : null}
+        {hint !== undefined ? (
           <p
             role="status"
             className="text-sm leading-[1.43] text-dfxBlue-800"
             data-testid={passkeyRestart ? 'passkey-spark-send-passkey-restart' : 'passkey-spark-send-passkey-asked'}
           >
-            {t(passkeyRestart ? restartText : requiredHint)}
+            {t(hint)}
           </p>
         ) : null}
       </>
@@ -1068,14 +1400,12 @@ function SparkSendFlow({
         {renewed}
         {unchecked ? <DangerNotice title={t(PASSKEY_ERROR_LNURL_MISMATCH)} /> : null}
         {shown ? (
-          <p className="pt-2 text-center text-[32px] font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-            {prepared.totalSat} {t('sats')}
-          </p>
+          <SparkPaymentHeadline text={sats(prepared.totalSat)} />
         ) : (
           <DangerNotice title={t(SPARK_SEND_INCOMPLETE)} />
         )}
         <Rows rows={rows} />
-        {ofScan.current ? notes : null}
+        {scan ? notes : null}
         {details}
         {/* The hook's confirmSend runs in the click itself: it has opened the passkey prompt when it returns. */}
         <button type="button" className={PRIMARY} disabled={!shown || unchecked} onClick={confirm}>
@@ -1097,11 +1427,24 @@ function SparkSendFlow({
     const notPaid = NOT_PAID[result.outcome];
     // Why the send ended without a payment, in a sentence, by wallet-api's code of the send.
     const endText = sparkSendEndText(result.send);
+    // The total of the payment the user confirmed in this view, while wallet-api stored exactly its amount and fee.
+    const totalSat =
+      confirmedNow !== undefined &&
+      result.send.amountSat === confirmedNow.amountSat &&
+      result.send.feeSat === confirmedNow.feeSat
+        ? confirmedNow.totalSat
+        : undefined;
     if (paid && merchant) {
       // Scan to pay: paid to the receiver the user confirmed, with what wallet-api stored with the send.
       return (
         <div className="grid gap-3" data-testid="passkey-spark-send-done" data-outcome={result.outcome}>
-          <SparkMerchantStatus shown={merchant} paid amountSat={result.send.amountSat} feeSat={result.send.feeSat} />
+          <SparkMerchantStatus
+            shown={merchant}
+            paid
+            amountSat={result.send.amountSat}
+            feeSat={result.send.feeSat}
+            totalSat={totalSat}
+          />
           <button
             type="button"
             className={PRIMARY}
@@ -1115,21 +1458,35 @@ function SparkSendFlow({
         </div>
       );
     }
+    // The payment where it stood: the receiver of the request, the amounts as wallet-api stored them with the send (a
+    // send that was never prepared names none) and the confirmed total; a fact that is not known stays away now.
+    const sent: [string, string][] = [];
+    // A scan to pay names no destination: the receiver is the one the device checked and the user confirmed. A follow
+    // of the confirmed send (Check again) names no request: the receiver of its confirm step stays.
+    const to = sentRequest?.destination ?? merchant?.description ?? confirmed?.receiver;
+    if (to !== undefined) sent.push([t('To'), to]);
+    if (result.send.amountSat !== null) sent.push([t('Amount'), sats(result.send.amountSat)]);
+    if (result.send.feeSat !== null) sent.push([t('Network fee'), sats(result.send.feeSat)]);
+    if (totalSat !== undefined) sent.push([t('Total'), sats(totalSat)]);
+    const headline = totalSat !== undefined ? sats(totalSat) : undefined;
     if (paid || notPaid !== undefined) {
-      // The amounts as wallet-api stored them with the send; a send that was never prepared names none.
-      const sent: [string, string][] = [];
-      if (result.send.amountSat !== null) sent.push([t('Amount'), `${result.send.amountSat} ${t('sats')}`]);
-      if (result.send.feeSat !== null) sent.push([t('Network fee'), `${result.send.feeSat} ${t('sats')}`]);
+      // The final status stands where the progress was; "Payment sent" only for `published`.
       return (
-        <div className="grid gap-3" data-testid="passkey-spark-send-done" data-outcome={result.outcome}>
-          {paid ? (
-            <h2 className="pt-4 text-center text-base font-semibold text-dfxBlue-800">
-              <span role="status">{t('Payment sent')}</span>
-            </h2>
-          ) : (
-            <DangerNotice title={t(notPaid)} hint={endText === undefined ? undefined : t(endText)} />
-          )}
-          {sent.length > 0 ? <Rows rows={sent} /> : null}
+        <SparkSendPayment
+          testId="passkey-spark-send-done"
+          outcome={result.outcome}
+          headline={headline}
+          rows={sent}
+          action={
+            paid ? (
+              <h2 className="flex min-h-[52px] items-center justify-center text-center text-base font-semibold text-dfxBlue-800">
+                <span role="status">{t('Payment sent')}</span>
+              </h2>
+            ) : (
+              <DangerNotice title={t(notPaid)} hint={endText === undefined ? undefined : t(endText)} />
+            )
+          }
+        >
           {result.mayPayAgain ? (
             <button type="button" className={PRIMARY} onClick={leave}>
               {t('New payment')}
@@ -1145,7 +1502,7 @@ function SparkSendFlow({
           >
             {t('Done')}
           </button>
-        </div>
+        </SparkSendPayment>
       );
     }
     // `open`: the send is not signed yet. It can be taken up again when wallet-api lists it and the package says so
@@ -1187,18 +1544,22 @@ function SparkSendFlow({
       sparkSendCanBeTakenUp(wallet.sends.open, sending.sendId, { Spark: true, Lightning: true })
         ? sparkNetworkFor(listed)
         : undefined;
+    // The facts wallet-api stored stay, with the state of the payment where the progress was.
     return (
-      <div
-        className="grid gap-3"
-        data-testid="passkey-spark-send-done"
-        data-outcome={result.outcome}
-        data-refused={refused}
+      <SparkSendPayment
+        testId="passkey-spark-send-done"
+        outcome={result.outcome}
+        refused={refused}
+        headline={headline}
+        rows={sent}
+        action={
+          <p role="status" className="rounded-[16px] bg-[#fcf6e1] p-3 text-sm text-dfxBlue-800">
+            {refused !== undefined
+              ? t(NETWORK_UNAVAILABLE, { network: t(refused) })
+              : t(open ? 'This payment was started but not confirmed yet.' : SPARK_SEND_UNKNOWN)}
+          </p>
+        }
       >
-        <p role="status" className="rounded-[16px] bg-[#fcf6e1] p-3 text-sm text-dfxBlue-800">
-          {refused !== undefined
-            ? t(NETWORK_UNAVAILABLE, { network: t(refused) })
-            : t(open ? 'This payment was started but not confirmed yet.' : SPARK_SEND_UNKNOWN)}
-        </p>
         {open ? (
           <button type="button" className={PRIMARY} onClick={() => void wallet.resumeSend(sending.sendId)}>
             {t('Continue this payment')}
@@ -1211,7 +1572,7 @@ function SparkSendFlow({
         <button type="button" className={QUIET} onClick={onDone}>
           {t('Done')}
         </button>
-      </div>
+      </SparkSendPayment>
     );
   }
 
@@ -1222,7 +1583,12 @@ function SparkSendFlow({
     // session reads no passkey in its title either.
     const declined = sending.code === PASSKEY_DECLINED && !byPassword;
     // The first restart is on its way (see above): a step of the payment, not a failure.
-    if (restartPending && passkeyRestart && !restartEnded) return status(restartText, 'passkey-spark-send-restart');
+    // It came after the user's yes, so its progress never says that nothing was sent (its own text says what holds).
+    // A second such end, after the payment started again had left the failed state (`underWay`), is the failure from
+    // its first render on, before the effect records it (`restartEnded`).
+    if (restartPending && passkeyRestart && !restartEnded && !underWay.current) {
+      return pendingPayment({ text: restartText, testId: 'passkey-spark-send-restart', nothingSent: false });
+    }
     // The confirmed fee is binding: a package that costs more was not signed. A new payment shows the fee that holds.
     const feeChanged = FEE_CHANGED_CODES.includes(sending.code);
     // The same for the package after a leaf swap: not the confirmed payment, so not signed; a new payment shows it.
@@ -1239,12 +1605,44 @@ function SparkSendFlow({
     const renewLookup = SPARK_LOOKUP_RENEW_CODES.includes(sending.code)
       ? (again?.lookupId ?? (again?.lnurlInvoice !== undefined ? '' : undefined))
       : undefined;
+    const notice = (
+      <DangerNotice
+        title={t(declined ? PASSKEY_NOT_CONFIRMED_TITLE : SPARK_SEND_FAILED)}
+        hint={t(failureText(sending))}
+      />
+    );
     return (
       <div className="grid gap-3" data-testid="passkey-spark-send-failed" data-code={sending.code}>
-        <DangerNotice
-          title={t(declined ? PASSKEY_NOT_CONFIRMED_TITLE : SPARK_SEND_FAILED)}
-          hint={t(failureText(sending))}
-        />
+        {merchant && confirmedNow !== undefined ? (
+          // A confirmed scan to pay that ended without a payment: the checked receiver and the confirmed figures stay,
+          // with the notice where the progress was.
+          <SparkMerchantStatus
+            shown={merchant}
+            paid={false}
+            amountSat={confirmedNow.amountSat}
+            feeSat={confirmedNow.feeSat}
+            totalSat={confirmedNow.totalSat}
+            details={confirmedDetails}
+            end={notice}
+          />
+        ) : confirmedNow !== undefined ? (
+          // A confirmed payment that ended without a payment: its receiver and confirmed figures stay, with the notice
+          // where the progress was.
+          <SparkSendPayment
+            testId="passkey-spark-send-ended"
+            headline={sats(confirmedNow.totalSat)}
+            rows={preparedRows(confirmedNow, requestTo)}
+            details={
+              <>
+                {scan ? notes : null}
+                {confirmedDetails}
+              </>
+            }
+            action={notice}
+          />
+        ) : (
+          notice
+        )}
         {renewLookup !== undefined ? (
           <button
             type="button"
@@ -1300,33 +1698,61 @@ function SparkSendFlow({
   }
 
   if (sending.stage === 'checking' || sending.stage === 'preparing') {
-    // A payment taken up from the unfinished ones, or started before this scan: this page holds no code of it. The
-    // invoice of a lookup is confirmed with what the device checked of it; until then no receiver is shown.
-    if (!destination || !ofScan.current || sparkLookupKind(destination.kind)) {
-      return status(SPARK_PREPARING, 'passkey-spark-send-preparing');
-    }
-    // An entered amount as the user entered it: wallet-api converts an amount in fiat.
-    const { amountSats, amountFiat } = sending.request ?? {};
-    const entered: [string, string][] = [];
-    if (amountFiat)
-      entered.push([t('Amount you entered'), `${amountFiat.amount} ${amountFiat.currency.toUpperCase()}`]);
-    else if (amountSats !== undefined) entered.push([t('Amount'), `${amountSats} ${t('sats')}`]);
-    return preparing(destination, fixed ? fixedAmount : entered);
+    return preparing();
   }
-  // The passkey confirmation: wallet-api checks the assertion of the click before the package signs. An e-mail session's
-  // password prompt is open meanwhile.
-  if (sending.stage === 'verifying') {
-    return status(byPassword ? PASSWORD_REQUIRED_HINT : PASSKEY_PROMPT, 'passkey-spark-send-verifying');
-  }
-  // The confirmed leaf swap runs; the package that follows is signed without a second question.
-  if (sending.stage === 'swapping') return status(SPARK_SWAPPING, 'passkey-spark-send-swapping');
+  // After the user's yes: the passkey confirmation (wallet-api checks the assertion of the click before the package
+  // signs; an e-mail session's password prompt is open meanwhile), the confirmed leaf swap (the package that follows is
+  // signed without a second question), the signature and the following of the payment. The payment the user confirmed
+  // keeps its place, and the progress never says that nothing was sent.
+  const { stage } = sending;
+  const testId = ON_ITS_WAY_TEST_IDS[stage];
+  let waiting: string | undefined;
+  if (stage === 'verifying') waiting = byPassword ? PASSWORD_REQUIRED_HINT : PASSKEY_PROMPT;
+  else if (stage === 'swapping') waiting = SPARK_SWAPPING;
+  // The figures on the way: the confirmed ones, or after a result whose stored amount or fee differs from them (a follow
+  // by Check again) those stored, without a total.
+  const onWay = stored !== undefined ? { ...stored, totalSat: null } : confirmedNow;
   // The send of a lookup on its way: the receiver the user confirmed, until the package follows it to its end.
   if (merchant) {
     return (
-      <div className="grid gap-3" data-testid="passkey-spark-send-sending">
-        <SparkMerchantStatus shown={merchant} paid={false} />
-      </div>
+      <SparkMerchantStatus
+        shown={merchant}
+        paid={false}
+        amountSat={onWay?.amountSat}
+        feeSat={onWay?.feeSat}
+        totalSat={onWay?.totalSat}
+        notices={renewedPlace}
+        details={confirmedDetails}
+        progress={{
+          text: waiting ?? SPARK_MERCHANT_PAYING,
+          values: { merchant: merchant.description },
+          testId,
+        }}
+      />
     );
   }
-  return status('Sending…', 'passkey-spark-send-sending');
+  return (
+    <SparkSendPayment
+      testId="passkey-spark-send-payment"
+      notices={renewedPlace}
+      headline={confirmedNow !== undefined && stored === undefined ? sats(confirmedNow.totalSat) : null}
+      rows={
+        confirmedNow !== undefined
+          ? preparedRows(confirmedNow, requestTo, stored)
+          : [
+              [t('To'), requestTo],
+              [t('Amount'), null],
+              [t('Network fee'), null],
+              [t('Total'), null],
+            ]
+      }
+      details={
+        <>
+          {scan ? notes : null}
+          {confirmedDetails}
+        </>
+      }
+      action={<SparkProgress text={waiting ?? 'Sending…'} testId={testId} nothingSent={false} />}
+    />
+  );
 }

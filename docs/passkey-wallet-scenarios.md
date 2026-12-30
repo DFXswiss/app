@@ -481,7 +481,7 @@ which of them ran.
 
 Both sets have wallet-api's family `spark` off, so the rows run with it on, on the DEV pair of today's harness (set
 `none`). Whether a payment starts by itself follows the pinned `@dfx.swiss/react`: a release with `cancelSend`
-(DFXswiss/packages#430) or one without it, as `CANCEL_SEND` of the spec states. The other Lightning cases of
+(DFXswiss/packages#441) or one without it, as `CANCEL_SEND` of the spec states. The other Lightning cases of
 `spark-lightning.spec.ts` have no rows here yet.
 
 | ID        | Function                             | Switches                                                      | Set  | Pre                               | Steps                                                                     | Expected                                                                                                                                       | E2E test                                                                                                                                                                                                                                                                | Run | Result |

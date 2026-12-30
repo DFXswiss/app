@@ -144,7 +144,7 @@ function fakeSession(onItsWay = false, promptCancelled = false, held = false) {
   return { session, decisions, end, sends: () => next, goOn, cancelCurrent };
 }
 
-// `cancelSend` of the store (DFXswiss/packages#430). While the installed release has none, a stand-in with the same
+// `cancelSend` of the store (DFXswiss/packages#441). While the installed release has none, a stand-in with the same
 // effect: before the yes, the send is answered no, `sending` is idle at once and its end does not reach the state.
 function cancelSendOf(store: SparkWalletStore, cancelCurrent: () => void): () => void {
   const own = (store as unknown as { cancelSend?: () => void }).cancelSend;

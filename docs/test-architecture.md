@@ -2100,7 +2100,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   the wallet's next sync. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
   `https://merchant.e2e.test/lnurlp/plain` are answered by a route of the browser (`fixtures/third-party.ts`), which
   issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
-  sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6 and 8 to 10 are skipped with the
+  sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6, 8 to 10 and 17 are skipped with the
   reason while one they need is off (the spark family for each of them, `destinationCheck` for every one that starts a
   payment from a scan, `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). Cases 7 and 8 run in
   both positions of the LNURL lookup `walletLookups.lnurl`, which `GET /v1/wallet/config` does not name and the case
@@ -2120,7 +2120,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   in front of the camera to a BOLT11 invoice, BIP-21 with an address and `lightning=` (nothing is prepared before the answer of its held check) and a Spark address of a second wallet, each
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
   itself, one of them left at its offer (with `cancelSend` by the browser's back, else by the Back of the offer) and closed unsigned; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
-  of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; and the refusal
+  of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; the steady
+  payment screen of a send: while it is prepared the receiver and the amount as values and fee and total as grey bars, after
+  the yes the confirmed total and fee without a grey bar, both waits with the progress and its long-wait line and
+  no confirm button, and at the end **Payment sent** with the amount (the real answers of the prepared send and of the
+  signature reach the page only after the visitor waited); and the refusal
   of an expired invoice and of an LNURL over plain http. It does not prove: real Spark leaves, leaf swaps and FROST
   signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), a
   real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's
@@ -2148,7 +2152,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   each is prepared once its held check has answered, not before, and closed unsigned when it is left. A new scan while the left payment is still being prepared is not here
   (`src/__tests__/passkey-spark-send-back.test.tsx`), nor a check that answers with another destination than the scanned
   one, after which nothing is prepared (`src/__tests__/passkey-spark-send.test.tsx`). Cases 11 and 13 to 16 are skipped
-  while the pinned wallet package has no `cancelSend` (DFXswiss/packages#430, the constant `CANCEL_SEND` of the spec);
+  while the pinned wallet package has no `cancelSend` (DFXswiss/packages#441, the constant `CANCEL_SEND` of the spec);
   case 12 then proves that such a scan creates nothing before Continue. With the wrong value of the constant case 12 or
   the others fail.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the

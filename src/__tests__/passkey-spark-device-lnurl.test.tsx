@@ -23,7 +23,12 @@ jest.mock('../contexts/settings.context', () => ({
 
 import type { SparkWalletLnurlInvoice } from '@dfx.swiss/core';
 import type { SparkLnurlPayRequest } from '@dfx.swiss/wallet';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  SPARK_WAIT_LONG,
+  SPARK_WAIT_LONG_MS,
+  SPARK_WAIT_NOTHING_SENT,
+} from '../components/home/wallet/passkey-spark-payment';
 import PasskeySparkDeviceLnurl, {
   SPARK_DEVICE_ADDRESS,
   SPARK_DEVICE_FETCHING_HINT,
@@ -135,6 +140,36 @@ describe('PasskeySparkDeviceLnurl', () => {
     expect(screen.getByText(SPARK_DEVICE_FETCHING_HINT)).toBeTruthy();
   });
 
+  it('fetches on the screen of the merchant confirmation: the address as read, the rest not known yet', () => {
+    jest.useFakeTimers();
+    try {
+      render(
+        <PasskeySparkDeviceLnurl
+          input={SCANNED}
+          receiver={SCANNED}
+          lnurl={device({ payRequest: jest.fn(() => new Promise<SparkLnurlPayRequest>(() => undefined)) })}
+          onInvoice={jest.fn()}
+          onBack={jest.fn()}
+        />,
+      );
+      const fetching = screen.getByTestId('passkey-spark-device-fetching');
+      expect(within(fetching).getByTestId('passkey-spark-merchant-unknown')).toBeTruthy();
+      expect(Array.from(fetching.querySelectorAll('dt')).map((term) => term.textContent)).toEqual([
+        'Amount (sats)',
+        'Network fee',
+        'Total',
+        'To',
+      ]);
+      expect(within(fetching).getByText(SCANNED, { selector: 'dd' })).toBeTruthy();
+      act(() => {
+        jest.advanceTimersByTime(SPARK_WAIT_LONG_MS);
+      });
+      expect(screen.getByRole('status')).toHaveTextContent(`${SPARK_WAIT_LONG} ${SPARK_WAIT_NOTHING_SENT}`);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('asks the invoice only for whole sats within the range, and hands exactly it on', async () => {
     const lnurl = device();
     const { onInvoice } = await open(lnurl);
@@ -155,6 +190,16 @@ describe('PasskeySparkDeviceLnurl', () => {
     });
     expect(lnurl.invoice.mock.calls).toEqual([[PAY_REQUEST, 1200]]);
     expect(onInvoice.mock.calls).toEqual([[INVOICE]]);
+  });
+
+  it('shows the entered sats while the device fetches the invoice of that amount', async () => {
+    await open(device({ invoice: jest.fn(() => new Promise<never>(() => undefined)) }));
+    fireEvent.change(amountField(), { target: { value: '1200' } });
+    fireEvent.click(continueButton());
+    const fetching = screen.getByTestId('passkey-spark-device-fetching');
+    const amount = within(fetching).getByText('Amount (sats)', { selector: 'dt' }).parentElement as HTMLElement;
+    expect(amount).toHaveTextContent('1200 sats');
+    expect(fetching.querySelectorAll('dd [data-testid="passkey-spark-unknown"]')).toHaveLength(2);
   });
 
   it('fetches the invoice at once for a pay request of exactly one amount', async () => {

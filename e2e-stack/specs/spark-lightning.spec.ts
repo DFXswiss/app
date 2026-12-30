@@ -11,7 +11,7 @@
  * page otherwise takes Bitcoin recipients only; the case of a Lightning address and an LNURL-pay needs its LNURL lookup
  * (`walletLookups.lnurl`), without which its destination check refuses such a code; the passkey confirmation needs
  * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, cases 1,
- * 3 to 6 and 8 to 10 are skipped with that reason, while cases 7 and 8 run in both positions of the lookup
+ * 3 to 6, 8 to 10 and 17 are skipped with that reason, while cases 7 and 8 run in both positions of the lookup
  * (case 7 refuses its codes while it is off and pays them while it is on). Cases 2, 7 and 11 to 16 never skip for a
  * switch: while the spark family, the destination check or the network Lightning is off, cases 11 to 15 prove that a
  * scanned invoice is refused, case 16 a pasted and an entered one, case 7, also while the LNURL lookup is off, a Lightning address and an LNURL-pay, and all
@@ -70,7 +70,13 @@
  *    confirmed with that passkey where `transactionPasskeyConfirmation` is on; skipped as 11. While `passwordWallet` is
  *    off in the app or in wallet-api it proves instead that a passkey without PRF holds no wallet on this build;
  * 16. case 11's start for an invoice pasted from the clipboard and one entered by hand: prepared after the answer of the
- *    held check, not before, and closed unsigned when it is left; skipped as 11.
+ *    held check, not before, and closed unsigned when it is left; skipped as 11;
+ * 17. the steady payment screen of a scanned invoice of R: while it is prepared the receiver and the amount of the
+ *    invoice stand as values with fee and total as grey bars, the progress and no confirm button and, after about
+ *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed total and fee stay without a
+ *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
+ *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
+ *    prepared send and of the signature reach the page only after the visitor waited.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -85,7 +91,7 @@ import type { Browser, Locator, Page, Request, Route } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
-import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
+import { allowHostedNames, HOSTED, pageApiFetch } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import {
   chooseDeskAction,
@@ -146,7 +152,7 @@ const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 /** wallet-api in DEV itself, past front-api (compose.tests.yml), as fixtures/wallet-api.ts names it. */
 const WALLET_API_DEV_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
 
-// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#430); 2.0.0-beta.15 has not. The
+// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441); 2.0.0-beta.15 has not. The
 // version bump that brings it sets this to true. It is never read from the screen: with the wrong value case 12 fails,
 // or cases 11 and 13 to 16.
 const CANCEL_SEND = false;
@@ -476,14 +482,18 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     return { page, accountId, password, requests };
   }
 
-  /** The confirming click asks the wallet password; the device checks it and signs the challenge bound to the send. */
-  async function confirmWithPassword(page: Page, password: string): Promise<void> {
+  /**
+   * The confirming click asks the wallet password; the device checks it and signs the challenge bound to the send.
+   * `prompted` runs while the prompt is open.
+   */
+  async function confirmWithPassword(page: Page, password: string, prompted?: () => Promise<void>): Promise<void> {
     await page
       .getByTestId(/^passkey-spark-(send|merchant)-confirm$/)
       .getByRole('button', { name: 'Confirm and send', exact: true })
       .click();
     const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
     await expect(prompt).toBeVisible({ timeout: 30_000 });
+    await prompted?.();
     await prompt.getByLabel('Password', { exact: true }).fill(password);
     await prompt.getByRole('button', { name: 'Confirm', exact: true }).click();
   }
@@ -714,10 +724,23 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const since = requests.length;
     await showOnCamera(invoice.invoice);
     await scan(page);
-    await scannedOffer(page);
-    await confirmWithPassword(page, password);
+    const offer = await scannedOffer(page);
+    await confirmWithPassword(page, password, async () => {
+      // Behind the prompt the confirmed total stays without a grey bar, the progress names the password step in the words
+      // of the password, and no confirm button is shown.
+      const payment = page.getByTestId('passkey-spark-send-payment');
+      await expect(payment.getByTestId('passkey-spark-payment-total')).toHaveText(`${offer.total} sats`);
+      await expect(payment.getByTestId('passkey-spark-unknown')).toHaveCount(0);
+      await expect(page.getByTestId('passkey-spark-send-verifying')).toContainText(
+        'Enter the password of your wallet to confirm this payment.',
+      );
+      await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    });
     const end = await sparkSendEnd(page);
     expect(end.outcome).toBe('published');
+    const done = page.getByTestId('passkey-spark-send-done');
+    await expect(done.getByText('Payment sent', { exact: true })).toBeVisible();
+    await expect(done.getByTestId('passkey-spark-unknown')).toHaveCount(0);
     // The confirmation of the send is the account's password proof, checked by wallet-api before the device signs.
     expect(statuses(requests, since, CONFIRM).filter((status) => status < 300)).toHaveLength(1);
     expect(statuses(requests, since, SIGNATURE).filter((status) => status < 300)).toHaveLength(1);
@@ -1297,7 +1320,120 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     }
     await leaveReceive(r.page);
   });
+
+  test('17. the steady payment screen: the facts known in each stage up to Payment sent, the progress and no confirm button while it waits', async () => {
+    test.setTimeout(600_000);
+    await followDestinationCheck();
+    const page = a.page;
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
+    const invoice = await invoiceOfR(1_200, 'steady screen');
+    const sendsBefore = (await sparkSends(a.accountId)).length;
+    const since = a.requests.length;
+    const payment = page.getByTestId('passkey-spark-send-payment');
+
+    // Preparing: wallet-api's real answer to the prepared send reaches the page only once the visitor has waited.
+    const prepare = await holdAnswer(page, 'POST', /^\/v1\/wallet\/spark\/send$/);
+    await showOnCamera(invoice.invoice);
+    await scan(page);
+    // With cancelSend the scanned invoice is prepared by itself; without it the invoice opens its entry step and
+    // Continue starts the prepared send, as in scannedOffer.
+    if (!CANCEL_SEND) {
+      const entry = page.getByTestId('passkey-spark-send-entry');
+      await expect(entry).toBeVisible({ timeout: 90_000 });
+      await entry.getByRole('button', { name: 'Continue', exact: true }).click();
+    }
+    await expect.poll(prepare.reached, { timeout: 90_000 }).toBe(true);
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toContainText('Preparing the payment…');
+    await expect(payment.locator('dt').first()).toHaveText('To');
+    await expect(payment.getByText(invoice.invoice, { exact: true })).toBeVisible();
+    await expect(payment.getByText('1200 sats', { exact: true })).toBeVisible();
+    // The fee and the total are not known yet: grey bars, never a figure, and nothing to confirm.
+    for (const label of ['Network fee', 'Total']) {
+      const fact = payment.locator('div', { has: page.locator(`dt:text-is("${label}")`) }).last();
+      await expect(fact.getByTestId('passkey-spark-unknown')).toBeVisible();
+    }
+    await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText(
+      'This is taking longer than usual. Nothing has been sent.',
+      { timeout: 30_000 },
+    );
+    await prepare.release();
+
+    // The confirm step: the amount of the invoice, now with fee and total.
+    const offer = await readSparkOffer(page);
+    expect(offer.amount).toBe(1_200);
+    expect(offer.total).toBe(offer.amount + offer.fee);
+
+    // After the yes: the confirmed figures stay while the signature's real answer is on its way, and the progress never
+    // says that nothing was sent.
+    const signature = await holdAnswer(page, 'POST', SIGNATURE);
+    await page
+      .getByTestId(/^passkey-spark-(send|merchant)-confirm$/)
+      .getByRole('button', { name: 'Confirm and send', exact: true })
+      .click();
+    await expect.poll(signature.reached, { timeout: 120_000 }).toBe(true);
+    await expect(page.getByTestId('passkey-spark-send-sending')).toContainText('Sending…');
+    await expect(payment.getByTestId('passkey-spark-payment-total')).toHaveText(`${offer.total} sats`);
+    await expect(payment.getByText(`${offer.fee} sats`, { exact: true })).toBeVisible();
+    await expect(payment.getByTestId('passkey-spark-unknown')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.', {
+      timeout: 30_000,
+    });
+    await signature.release();
+
+    // The end: Payment sent for the published send, with its amount and no grey bar.
+    const end = await sparkSendEnd(page);
+    expect(end.outcome).toBe('published');
+    const done = page.getByTestId('passkey-spark-send-done');
+    await expect(done.getByText('Payment sent', { exact: true })).toBeVisible();
+    await expect(done.getByText(`${offer.amount} sats`, { exact: true }).first()).toBeVisible();
+    await expect(done.getByTestId('passkey-spark-unknown')).toHaveCount(0);
+    expect(statuses(a.requests, since, SIGNATURE).filter((status) => status < 300)).toHaveLength(1);
+    await expectReceivePaid(invoice.receive);
+    await leaveReceive(r.page);
+    await backToDesk(page);
+    const sends = await sparkSendsSince(a.accountId, sendsBefore);
+    expect(sends.map((send) => [send.status, send.amount_sat])).toEqual([['published', '1200']]);
+  });
 });
+
+/**
+ * Holds the real answer of the first `method` request to the API path `path`: the request reaches the real API
+ * unchanged (route.fetch with pageApiFetch), only its answer reaches the page once the case releases it, so the case sees the stage that
+ * waits for it (the same intervention as fixtures/wallet-buy.ts). `reached` says whether the request was sent.
+ */
+async function holdAnswer(
+  page: Page,
+  method: string,
+  path: RegExp,
+): Promise<{ reached: () => boolean; release: () => Promise<void> }> {
+  let open!: () => void;
+  const released = new Promise<void>((resolve) => (open = resolve));
+  let taken = false;
+  let fulfilled: Promise<void> = Promise.resolve();
+  const matcher = (url: URL) => path.test(url.pathname);
+  const handler = async (route: Route) => {
+    if (taken || route.request().method() !== method) return route.fallback();
+    taken = true;
+    fulfilled = (async () => {
+      // This process does not resolve the hosted API names: pageApiFetch sends the request where tls-edge would.
+      const response = await route.fetch(pageApiFetch(route.request()));
+      await released;
+      await route.fulfill({ response });
+    })();
+    await fulfilled;
+  };
+  await page.route(matcher, handler);
+  return {
+    reached: () => taken,
+    release: async () => {
+      open();
+      await fulfilled;
+      await page.unroute(matcher, handler);
+    },
+  };
+}
 
 /**
  * Receive -> Lightning of the wallet on `page`: its own Lightning address shows, its QR code decodes to the DEV build's
