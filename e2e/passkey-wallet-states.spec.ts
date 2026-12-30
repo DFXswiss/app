@@ -42,6 +42,7 @@ import {
   openSettingsAtRest,
   waitForGlassRest,
 } from './helpers/passkey-spec';
+import { installAssetRoutes, type AssetFixture } from './helpers/passkey-asset';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import { switchSellFlowOff } from './helpers/wallet-sell-fixtures';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
@@ -1438,6 +1439,83 @@ test.describe('Passkey transaction page', () => {
     await navigateInApp(page, `/wallet/tx/${'9'.repeat(64)}?feature=Passkey`);
     await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
     await shot(page, 'passkey-tx-sending.png');
+  });
+});
+
+// The details page of an asset (/wallet/asset/:asset), with the answers of helpers/passkey-asset.ts.
+test.describe('Passkey asset page', () => {
+  async function openAsset(page: Page, fixture: AssetFixture, asset = 'BTC'): Promise<void> {
+    await openLoadedWallet(page);
+    await installAssetRoutes(page, fixture);
+    await navigateInApp(page, `/wallet/asset/${asset}?feature=Passkey`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  }
+
+  test('shows the price, the chart with its change and the position over two networks', async ({ page }) => {
+    await openAsset(page, 'known');
+    await expect(page.getByRole('heading', { level: 1, name: 'Bitcoin' })).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-price')).toHaveText('CHF 80,000.00');
+    await expect(page.getByTestId('passkey-asset-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-change')).toContainText('+CHF 4,800.00 (+6.38 %)');
+    await expect(txFact(page, 'Balance')).toHaveText('0.02 BTC');
+    await expect(txFact(page, 'Value')).toHaveText('CHF 1,600.00');
+    await expect(page.getByTestId('passkey-asset-network')).toHaveCount(2);
+    await shot(page, 'passkey-asset.png');
+    // The change of a period the history does not reach back over names the day it starts on.
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await expect(page.getByTestId('passkey-asset-change')).toContainText('The price history starts on');
+    await shot(page, 'passkey-asset-all.png');
+  });
+
+  test('marks a price and a balance that are not current, simulated prices and a test coin', async ({ page }) => {
+    await openAsset(page, 'stale', 'test:BTC');
+    await expect(page.getByTestId('passkey-asset-price')).toHaveAttribute('data-state', 'stale');
+    await expect(page.getByTestId('passkey-test-value')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-chart-note')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-position-note')).toBeVisible();
+    await shot(page, 'passkey-asset-stale.png');
+  });
+
+  test('says that the price of an asset is not known and shows no zero', async ({ page }) => {
+    await openAsset(page, 'unknown');
+    await expect(page.getByTestId('passkey-asset-price')).toHaveText('Price not known');
+    await expect(txFact(page, 'Value')).toHaveText('Value not known');
+    await expect(page.getByTestId('passkey-asset-chart-empty')).toBeVisible();
+    await shot(page, 'passkey-asset-unknown.png');
+  });
+
+  test('says that prices and balances are not synchronized yet', async ({ page }) => {
+    await openAsset(page, 'syncing');
+    await expect(txFact(page, 'Balance')).toHaveText('Syncing…');
+    await shot(page, 'passkey-asset-syncing.png');
+  });
+
+  test('shows price and chart of a wallet-api that does not serve the position', async ({ page }) => {
+    await openAsset(page, 'unserved');
+    await expect(page.getByTestId('passkey-asset-price')).toHaveText('CHF 80,000.00');
+    await expect(page.getByText('Your position is not available at the moment.', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-asset-no-position.png');
+  });
+
+  test('shows the loading and the failed page', async ({ page }) => {
+    await openAsset(page, 'hold');
+    await expect(page.getByTestId('passkey-asset-price-skeleton')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-position-skeleton')).toBeVisible();
+    await shot(page, 'passkey-asset-loading.png');
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet(?:\?|$)/);
+    await installAssetRoutes(page, 'fail');
+    await navigateInApp(page, '/wallet/asset/BTC?feature=Passkey');
+    await expect(page.getByText('Could not load the price.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Could not load your position.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(3);
+    await shot(page, 'passkey-asset-error.png');
+  });
+
+  test('says that the wallet does not know an asset', async ({ page }) => {
+    await openAsset(page, 'missing', 'XYZ');
+    await expect(page.getByText('The wallet does not know this asset.', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-asset-missing.png');
   });
 });
 

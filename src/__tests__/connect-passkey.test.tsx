@@ -17,7 +17,7 @@ jest.mock('../contexts/settings.context', () => ({
 
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
-let mockParams: { txid?: string } = {};
+let mockParams: { txid?: string; asset?: string } = {};
 // The page the form shows on: /login by default; the wallet-page cases set a /wallet path.
 let mockPathname = '/login';
 // The history state of the page: a tap on the history row of a payment wallet-api still sends or could not send hands
@@ -56,6 +56,18 @@ jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
       </div>
     );
   },
+}));
+
+jest.mock('../components/home/wallet/passkey-asset-details', () => ({
+  __esModule: true,
+  default: ({ asset, token, onBack }: { asset: string; token: string; onBack: () => void }) => (
+    <div data-testid="asset-details" data-token={token}>
+      {asset}
+      <button type="button" onClick={onBack}>
+        asset-back
+      </button>
+    </div>
+  ),
 }));
 
 // The merged-history page shows its fallback (the Bitcoin transaction page) until wallet-api answers it. The cases of
@@ -596,6 +608,50 @@ describe('ConnectPasskey', () => {
       renderPasskey();
       await act(async () => undefined);
       expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true });
+    });
+  });
+
+  describe('the details page of an asset', () => {
+    beforeEach(() => {
+      resetModeState();
+      mockWalletSettings.mockReset();
+      mockParams = { asset: 'test:BTC' };
+      mockPathname = '/wallet/asset/test%3ABTC';
+    });
+
+    afterEach(() => {
+      mockPathname = '/login';
+      mockNavigate.mockReset();
+    });
+
+    it('asks for the passkey first and stays on the page it was opened with', async () => {
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      expect(screen.queryByTestId('asset-details')).not.toBeInTheDocument();
+      await click('Log in');
+      expect(await screen.findByTestId('asset-details')).toHaveTextContent('test:BTC');
+      expect(screen.getByTestId('asset-details')).toHaveAttribute('data-token', 'wallet-token');
+      expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'asset-back' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+    });
+
+    it('shows on Mainnet and leaves for the wallet home on Testnet', async () => {
+      FeatureFlags.walletExpertMode = true;
+      setOpenPasskey(session());
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
+      const mainnet = renderPasskey();
+      await act(async () => undefined);
+      expect(await screen.findByTestId('asset-details')).toHaveTextContent('test:BTC');
+      mainnet.unmount();
+
+      resetModeState();
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF', expertMode: true, networkMode: 'testnet' });
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.queryByTestId('asset-details')).not.toBeInTheDocument();
       expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true });
     });
   });
@@ -2236,6 +2292,20 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     expect(mockUnlockFromDevice).toHaveBeenCalledWith(locked());
     expect(getOpenPasskey()).toBe(opened);
     expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('opens the details page of an asset for an unlocked password account', async () => {
+    mockParams = { asset: 'BTC' };
+    mockPathname = '/wallet/asset/BTC';
+    await loginLocked({ id: 'seed' });
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    expect(screen.queryByTestId('asset-details')).not.toBeInTheDocument();
+
+    mockUnlockWithPassword.mockResolvedValueOnce(unlocked());
+    type('Password', GOOD);
+    await click('Unlock');
+    expect(screen.getByTestId('asset-details')).toHaveTextContent('BTC');
+    expect(screen.getByTestId('asset-details')).toHaveAttribute('data-token', 'wallet-token');
   });
 
   it('keeps nothing on this device when the customer unticks it', async () => {

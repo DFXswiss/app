@@ -31,6 +31,7 @@
     "/wallet/block-passkey": "revoke",
     "/wallet/new": "new-entry-welcome",
     "/wallet/tx/:txid": "tx-received",
+    "/wallet/asset/:asset": "asset",
     "/wallet/referral": "referral-page",
     "/wallet/support": "support-list",
     "/wallet/support/new": "support-new",
@@ -1681,6 +1682,60 @@
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "description": "Block page with the last-passkey warning but without the words button: the session has no keys",
       "unreachable": "The block sheet of an open passkey session without keys: no visitor can open the wallet desk without its keys (the unlock always yields the key ring); passkey-desk.test.tsx ('keeps the warning without the words button for a session that cannot show them') covers the warning without the button."
+    },
+    {
+      "id": "asset",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset",
+      "description": "Details page of an asset: the price with its source and time, the change over the period, the chart, the position with its share per network"
+    },
+    {
+      "id": "asset-all",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-all",
+      "description": "Details page of an asset over the whole history, which names the day the history starts on"
+    },
+    {
+      "id": "asset-stale",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-stale",
+      "description": "Details page of a test coin whose price, chart and balance are not current, at simulated prices"
+    },
+    {
+      "id": "asset-unknown",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-unknown",
+      "description": "Details page of an asset without a price source: the reason instead of a price, no chart, the amount without a value"
+    },
+    {
+      "id": "asset-syncing",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-syncing",
+      "description": "Details page of an asset whose price and balances are not synchronized yet"
+    },
+    {
+      "id": "asset-no-position",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-no-position",
+      "description": "Details page of an asset while wallet-api does not serve the position: price and chart, and the position as not available"
+    },
+    {
+      "id": "asset-loading",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-loading",
+      "description": "Details page of an asset while price, chart and position load"
+    },
+    {
+      "id": "asset-error",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-error",
+      "description": "Details page of an asset whose price, chart and position could not load, each with Try again"
+    },
+    {
+      "id": "asset-missing",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-missing",
+      "description": "An asset key the wallet does not know"
     },
     {
       "id": "tx-loading",

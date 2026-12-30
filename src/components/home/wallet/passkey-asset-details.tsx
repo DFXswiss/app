@@ -44,11 +44,12 @@ export const POSITION_UNAVAILABLE = 'Your position is not available at the momen
 
 // One read of wallet-api. `key` names what is asked for: with another key the answer before is gone and the read loads
 // again, as after `retry`. `refresh` reads the same again in the background: the shown answer stays until the new one is
-// in, and a failed read keeps it. Without `read` (its input is not known yet) it loads.
+// in, and a failed read keeps it. Without `read` (offline, or its input is not known yet) nothing is asked: it shows what
+// it has, else it loads, and it reads once `read` is there.
 function useAssetRead<T>(
   read: (() => Promise<T>) | undefined,
   key: string,
-  refresh: string,
+  refresh: number,
 ): AssetRead<T> & { retry: () => void } {
   const [attempt, setAttempt] = useState(0);
   const asked = `${key}#${attempt}`;
@@ -99,9 +100,10 @@ export default function PasskeyAssetDetails({
   const { translate, locale } = useSettingsContext();
   const t: Translate = (key, values) => translate('screens/home', key, values);
   const api: AssetApi = useWalletApi(token);
+  // Offline the page asks nothing and keeps what it shows; a connection that is back reads everything again, as do a live
+  // event of wallet-api and the focus (passkey-live.ts).
   const online = useOnline();
-  // A live event of wallet-api, the focus (passkey-live.ts) and a connection that is back read everything again.
-  const refresh = `${useLiveVersion()}:${online}`;
+  const refresh = useLiveVersion();
   const [currency, setCurrency] = useState<WalletCurrency>();
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [registry, setRegistry] = useState<WalletAssetRegistry>();
@@ -109,20 +111,21 @@ export default function PasskeyAssetDetails({
   const apiRef = useRef(api);
   apiRef.current = api;
 
-  const price = useAssetRead(() => api.getAssetPrice(asset), asset, refresh);
+  const price = useAssetRead(online ? () => api.getAssetPrice(asset) : undefined, asset, refresh);
   const history = useAssetRead(
-    currency && (() => api.getAssetPriceHistory(asset, fiatKey(currency), period)),
+    online && currency ? () => api.getAssetPriceHistory(asset, fiatKey(currency), period) : undefined,
     `${asset}:${currency}:${period}`,
     refresh,
   );
   // The period of the position changes only its price change, which the chart already names: one period is enough.
   const position = useAssetRead(
-    currency && (() => api.getAssetPosition(asset, fiatKey(currency), DEFAULT_PERIOD)),
+    online && currency ? () => api.getAssetPosition(asset, fiatKey(currency), DEFAULT_PERIOD) : undefined,
     `${token}:${asset}:${currency}`,
     refresh,
   );
 
   useEffect(() => {
+    if (!online) return;
     let cancelled = false;
     void speedUpCurrency().then((value) => {
       if (!cancelled) setCurrency(value);
@@ -137,7 +140,7 @@ export default function PasskeyAssetDetails({
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, online]);
 
   // Moves focus to the page heading, so a screen reader starts on the new page.
   useEffect(() => {

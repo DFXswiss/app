@@ -902,6 +902,7 @@ it.each([
   '/wallet/receive',
   '/wallet/send/address',
   '/wallet/tx/abc',
+  '/wallet/asset/BTC',
   '/wallet/unknown',
   '/Wallet',
 ])('shows no navigation of the main app on the wallet page %s', (path) => {

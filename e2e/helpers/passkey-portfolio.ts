@@ -29,6 +29,7 @@ const DESK_FIAT: Record<string, number> = { chf: 120, eur: 105, usd: 135 };
 
 const BTC = {
   id: 'BitcoinRegtest:BTC',
+  asset: 'test:BTC',
   network: 'BitcoinRegtest',
   family: 'bitcoin',
   symbol: 'BTC',
@@ -48,6 +49,7 @@ const TESTNET4_BTC = { ...BTC, id: 'BitcoinTestnet4:BTC', network: 'BitcoinTestn
 const ETH = {
   ...BTC,
   id: 'Ethereum:ETH',
+  asset: 'ETH',
   network: 'Ethereum',
   family: 'evm',
   symbol: 'ETH',
@@ -67,7 +69,7 @@ export const PORTFOLIO_REGISTRY = {
 };
 
 // BTC on Spark: the asset of the account's Lightning wallet, listed by wallet-api while the spark family is on.
-const SPARK_BTC = { ...BTC, id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 4 };
+const SPARK_BTC = { ...BTC, id: 'Spark:BTC', asset: 'BTC', network: 'Spark', family: 'spark', sortOrder: 4 };
 
 const LIGHTNING_REGISTRY = {
   ...PORTFOLIO_REGISTRY,
