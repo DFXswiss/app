@@ -1,5 +1,6 @@
 import type { WalletUltraAccount } from '@dfx.swiss/core';
 import { KeyRing, MultisigWallet } from '@dfx.swiss/wallet';
+import { jest } from '@jest/globals';
 import type { KeySet } from '../components/home/wallet/passkey-hardware-multisig-api';
 import type { MultisigDeviceSigner } from '../hardware/multisig-transport';
 

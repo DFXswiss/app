@@ -2619,7 +2619,10 @@ export default function PasskeyDesk({
         </SheetPageContext.Provider>
       );
     }
-    if (current === 'ultra') return <PasskeyUltra key={open.token} session={open} onHeld={setUltraHeld} />;
+    if (current === 'ultra') {
+      const session = open as OpenPasskey;
+      return <PasskeyUltra key={session.token} session={session} onHeld={setUltraHeld} />;
+    }
     if (current === 'receive-choice' || current === 'send-choice') return choicePage(current);
     // The referral, support and KYC pages hold DFX account data, not the wallet's chain: they show in every mode.
     if (current === 'referral' || current === 'kyc') return dfxPage(current);

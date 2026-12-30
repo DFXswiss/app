@@ -1,5 +1,6 @@
 import type { ComponentProps, JSX } from 'react';
 import type { KeyRing } from '@dfx.swiss/wallet';
+import { jest } from '@jest/globals';
 import { act, fireEvent, screen } from '@testing-library/react';
 import PasskeyHardwareMultisig from '../components/home/wallet/passkey-hardware-multisig';
 import type { OwnKeys } from '../components/home/wallet/passkey-hardware-multisig-account';
