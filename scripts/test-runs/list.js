@@ -15,9 +15,8 @@
  *
  * runs.json beside this file is the one definition: the name of a run, and either its spec files, which its group (the
  * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it; its
- * command starts the same work here, or the workflow when only GitHub can do it. A run of `jest` names the beginnings of
- * its test files' names (`tests`); a file belongs to the longest one that fits. `topics` says which code a run belongs
- * to (touched.js).
+ * command starts the same work here. A run of `jest` names the beginnings of its test files' names (`tests`); a file
+ * belongs to the longest one that fits. `topics` says which code a run belongs to (touched.js).
  *
  * Heavy is what the heavy workflows and the full run of PR CI run. What is started by hand against live services or real
  * wallets is no part of the list: the project `local` of e2e/, e2e/synpress, e2e/wallet-login, a run of the harness on
@@ -32,8 +31,9 @@
  *   e2e run holds the time of its tests alone;
  * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
  * - `jest`: every Jest test file, so no run is the whole suite;
- * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but those of these groups and
- *   visual-update.yml, which renders new baselines and tests nothing;
+ * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but those of these groups and those whose
+ *   result judges nothing (NO_VERDICT): visual-update.yml renders new baselines, and codeql.yml and pr-review-bot.yml end
+ *   green whatever they find, since they only report it (alerts, a comment on a pull request);
  * - what PR CI runs in the full run alone (.github/workflows/pr.yml), each command a run;
  * - the light checks of PR CI together (light-checks.js): a pull request runs them before its merge, a release has only
  *   this run of them.
@@ -70,7 +70,7 @@ const GROUPS = {
 };
 const LIGHT_CHECKS = 'node scripts/test-runs/light-checks.js';
 const STACK_SETUP = 'node scripts/test-runs/start.js "e2e/stack setup"';
-const NO_TEST = '.github/workflows/visual-update.yml';
+const NO_VERDICT = ['visual-update.yml', 'codeql.yml', 'pr-review-bot.yml'].map((file) => `.github/workflows/${file}`);
 const NO_HEAVY_SPEC = /(^|\/)(route-coverage|response-times)\.spec\.ts$|\.unit\.spec\.ts$/;
 
 const IGNORE_DAYS = 30;
@@ -140,7 +140,7 @@ function heavyParts(root) {
     liveBackendSpecs(path.join(root, 'e2e/visual/live-backend-specs.json')),
   );
 
-  const leftOut = [...Object.values(GROUPS).map(({ workflow }) => workflow), NO_TEST];
+  const leftOut = [...Object.values(GROUPS).map(({ workflow }) => workflow), ...NO_VERDICT];
   const workflows = fs
     .readdirSync(path.join(root, '.github/workflows'))
     .filter((file) => !file.startsWith('heavy-cancel-'))
