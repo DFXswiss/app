@@ -11992,7 +11992,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.queryByTestId('passkey-network-choice') !== null).toBe(!panel);
       if (panel && glass) {
         const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { spark: unknown };
-        expect(props.spark).toBeNull();
+        // Lightning alone: the address of the account, or the sentence that it cannot be shown.
+        expect(props.spark).toMatchObject({ props: { read: expect.any(Function) } });
       }
     });
 
