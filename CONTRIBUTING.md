@@ -975,7 +975,9 @@ build with the switch off has it.
   the Lightning send of the page on the lookup wallet-api made, with the device's own check of the invoice (D1)
   unchanged. Bitcoin on-chain is signed as every Bitcoin payment (`gatedSend`), and the provider of the link broadcasts
   it, never this device; the device cannot compare its address and amount with the DFX API, since the wallet client rule
-  names no exception for it. While the feature is off, nothing of it shows, no request goes to its routes and a payment
+  names no exception for it. The app stores no payment: after a reload the transaction page of an on-chain payment that
+  is still on its way opens the view again by the `openCryptoPayId` of wallet-api's account answer
+  (`src/__tests__/passkey-tx-detail.test.tsx`). While the feature is off, nothing of it shows, no request goes to its routes and a payment
   link is paid over Lightning as before. A PRF, a password and an e-mail account pay alike; only the confirmation of the
   gate differs. `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-send-destination.test.tsx` test both
   positions, `src/__tests__/passkey-open-crypto-pay-send.test.ts` and `src/__tests__/wallet-client-before-sign.test.ts`

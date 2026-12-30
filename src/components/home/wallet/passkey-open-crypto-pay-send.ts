@@ -64,7 +64,7 @@ async function holdPayment(session: OpenPasskey, run: (reserve: () => boolean) =
 }
 
 // The fee the desk preselects; for a payment it is never below the provider's minimum (openCryptoPaySendApi of the
-// package), and for a recovery never below what replacing the payment asks for (wallet-api).
+// package), and for a recovery wallet-api prices it as a cancellation.
 const feeRate = () => defaultFeeChoice(FeatureFlags.walletUltraFee);
 
 // The addresses of this wallet the payment spends from and the one its change, or the recovered coins, go to.
@@ -95,8 +95,8 @@ async function pay(payment: WalletOpenCryptoPayPayment, confirm: ConfirmReview):
   );
 }
 
-// A recovery replaces the payment, so it is a cancellation to this device: the package checks that every coin goes back
-// to `changeAddress` of this wallet, and checkCancelFee limits its fee as the one of Cancel payment. The review shows
+// A recovery spends the coins of the payment, so only one of the two can ever be in a block; to this device it is a
+// cancellation: the package checks that every coin goes back to `changeAddress` of this wallet, and checkCancelFee limits its fee as the one of Cancel payment. The review shows
 // what the checked transaction pays.
 async function recover(payment: WalletOpenCryptoPayPayment, confirm: ConfirmReview): Promise<void> {
   const session = openSession();

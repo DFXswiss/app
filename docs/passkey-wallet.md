@@ -1108,8 +1108,9 @@ Anfrage an diese Route.
   Gerät, und der Zahlungsanbieter des Händlers sendet die Transaktion ins Netzwerk. Ist das Angebot abgelaufen, holt
   **Get a new offer** ein neues; hat sich der Betrag geändert, steht das da, und du bestätigst neu. Nach dem Bestätigen
   steht **Your payment is being sent…**, bis wallet-api den Ausgang kennt. Ist er unklar, bietet die Seite keine zweite
-  Zahlung an, sondern ab dem genannten Zeitpunkt **Take the bitcoin back**. Ist die Funktion aus, zeigt die App nichts
-  davon.
+  Zahlung an, sondern ab dem genannten Zeitpunkt **Take the bitcoin back**. Eine On-chain-Zahlung, die noch unterwegs
+  ist, findest du auch nach einem Neuladen im Verlauf: Auf ihrer Transaktionsseite öffnet **Show the state of this
+  payment** dieselbe Ansicht wieder. Ist die Funktion aus, zeigt die App nichts davon.
 
 Können beide Familien bezahlt werden, nennt die Kameraseite kein Netz mehr: **Point the camera at a QR
 code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis

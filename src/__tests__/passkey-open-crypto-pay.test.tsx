@@ -295,6 +295,7 @@ describe('from the link to the offer', () => {
   it.each([
     ['failed', 'alreadyPaid', false],
     ['failed', 'unreachable', true],
+    ['failed', 'amountChanged', true],
     ['expired', null, true],
   ] as const)('ends a %s payment (%s)', async (status, errorCode, again) => {
     client.create.mockResolvedValue(payment({ status, errorCode, methods: [] }));
@@ -302,6 +303,23 @@ describe('from the link to the offer', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(OCP_FAILURE_TEXTS[errorCode ?? 'expired']);
     expect(screen.queryAllByRole('button', { name: OCP_NEW_OFFER })).toHaveLength(again ? 1 : 0);
     expect(OCP_FINAL_CODES).toContain('alreadyPaid');
+  });
+
+  it('shows the new amount for a new confirmation after the merchant changed it', async () => {
+    client.create.mockResolvedValue(payment({ status: 'failed', errorCode: 'amountChanged', methods: [] }));
+    client.renew.mockResolvedValue({
+      ...ready,
+      id: 'p-2',
+      amountChanged: true,
+      requested: { currency: 'CHF', amount: '13' },
+    });
+    sends();
+    await show();
+    await press(OCP_NEW_OFFER);
+    expect(screen.getByTestId('passkey-ocp-changed')).toHaveTextContent(OCP_AMOUNT_CHANGED);
+    expect(screen.getByTestId('passkey-spark-payment-total')).toHaveTextContent('CHF 13.00');
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeInTheDocument();
+    expect(mockKept.size).toBe(0);
   });
 
   it('says that no method of the link is known, and leaves out what the link does not name', async () => {
@@ -566,10 +584,66 @@ describe('over Bitcoin on-chain', () => {
   });
 });
 
-describe('a payment whose outcome is unknown', () => {
-  const unknown = (recoverableAt: string | null) =>
-    payment({ status: 'submitted', bitcoin: { ...ONCHAIN, outcomeUnknown: true, recoverableAt } });
+const unknown = (recoverableAt: string | null) =>
+  payment({ status: 'submitted', bitcoin: { ...ONCHAIN, outcomeUnknown: true, recoverableAt } });
 
+describe('a payment opened again from its transaction', () => {
+  const reopen = async (recovering = false) => {
+    render(
+      <PasskeyOpenCryptoPay
+        reopened={{ id: 'p-1', recovering }}
+        client={client}
+        onSent={onSent}
+        onBack={onBack}
+        onDone={onDone}
+      />,
+    );
+    await act(async () => undefined);
+  };
+
+  it('is read by its id and takes its coins back, without the text of its link', async () => {
+    client.read.mockResolvedValueOnce(unknown('2026-12-01T09:00:00.000Z'));
+    sends();
+    await reopen();
+    expect(client.create).not.toHaveBeenCalled();
+    expect(client.read).toHaveBeenNthCalledWith(1, 'p-1', 0);
+    expect(screen.getByTestId('passkey-ocp-unknown')).toBeInTheDocument();
+    await press(OCP_RECOVER);
+    await press('Confirm and send');
+    expect(client.send).toHaveBeenCalledWith(expect.objectContaining({ id: 'p-1' }), 'recover', expect.any(Function));
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(mockKept.size).toBe(0);
+  });
+
+  it('names no receiver before it is read, and reads it again after a failure', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    client.read.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
+    await reopen();
+    expect(screen.queryByText('To')).not.toBeInTheDocument();
+    await act(async () => fail(new Error('offline')));
+    client.read.mockResolvedValueOnce(payment({ status: 'accepted' }));
+    await press('Try again');
+    expect(client.read).toHaveBeenLastCalledWith('p-1', 0);
+    expect(screen.getByTestId('passkey-ocp-paid')).toBeInTheDocument();
+  });
+
+  it('offers no second recovery while the coins are on their way back', async () => {
+    client.read.mockResolvedValueOnce(unknown('2026-12-01T09:00:00.000Z'));
+    await reopen(true);
+    expect(screen.getByTestId('passkey-ocp-progress')).toHaveTextContent(OCP_RECOVERING);
+    expect(screen.queryByRole('button', { name: OCP_RECOVER })).not.toBeInTheDocument();
+  });
+
+  it.each(['rejected', 'ready'] as const)('starts no new payment from a %s one', async (status) => {
+    client.read.mockResolvedValueOnce({ ...ready, status });
+    await reopen();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(client.send).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: OCP_NEW_OFFER })).not.toBeInTheDocument();
+  });
+});
+
+describe('a payment whose outcome is unknown', () => {
   it('warns, offers no new payment, and the recovery only from its time on', async () => {
     client.create.mockResolvedValue(unknown('2026-12-01T10:00:05.000Z'));
     await show();

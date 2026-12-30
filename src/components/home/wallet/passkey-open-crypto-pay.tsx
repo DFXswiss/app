@@ -58,6 +58,8 @@ export const OCP_RECOVER = 'Take the bitcoin back';
 export const OCP_RECOVER_REVIEW = 'Your bitcoin goes back to an address of your own wallet.';
 export const OCP_RECOVERING = 'Your bitcoin is on its way back to your wallet…';
 export const OCP_RECOVERED = 'Your bitcoin is back in your wallet. The merchant was not paid.';
+// The button of the transaction page (passkey-tx-detail.tsx) that opens the payment of a transaction again.
+export const OCP_REOPEN = 'Show the state of this payment';
 export const OCP_REJECTED = 'The merchant did not accept this payment';
 export const OCP_REJECTED_HINT = 'Nothing left your wallet, so you can pay again.';
 
@@ -72,6 +74,8 @@ export const OCP_FAILURE_TEXTS: Readonly<Record<string, string>> = {
   alreadyPaid: 'This payment link has already been paid. Nothing was paid now.',
   noMethod: 'This payment link offers no way to pay that this wallet supports. Nothing was paid.',
   amountMismatch: 'The payment details do not match the offer you saw. Nothing was paid.',
+  // A new offer of the link then names the new amount, which is confirmed again (OCP_AMOUNT_CHANGED).
+  amountChanged: SPARK_LOOKUP_FAILURE_TEXTS.amountChanged,
 };
 // The codes after which a new offer of the same link cannot help.
 export const OCP_FINAL_CODES: readonly string[] = ['alreadyPaid', 'nothingToPay', 'noMethod'];
@@ -122,11 +126,25 @@ const PAID: readonly string[] = ['accepted', 'confirmed'];
 // The ends after which the same code may be paid anew.
 const PAYABLE_AGAIN: readonly string[] = ['failed', 'expired', 'rejected', 'recovered'];
 
-interface OpenCryptoPayProps {
-  // The text that was scanned, pasted or typed, as wallet-api's destination check took it.
-  input: string;
-  // The link as the device read it from that text.
-  receiver: string;
+// A payment opened from its transaction (after a reload the text of its link is gone): its id at wallet-api, and whether
+// a transaction that takes its coins back is on its way.
+export interface OpenCryptoPayReopened {
+  id: string;
+  recovering: boolean;
+}
+
+// What the view shows: the payment of a link, or one that was sent before.
+type OpenCryptoPayTarget =
+  | {
+      // The text that was scanned, pasted or typed, as wallet-api's destination check took it.
+      input: string;
+      // The link as the device read it from that text.
+      receiver: string;
+      reopened?: undefined;
+    }
+  | { input?: undefined; receiver?: undefined; reopened: OpenCryptoPayReopened };
+
+type OpenCryptoPayProps = OpenCryptoPayTarget & {
   client: OpenCryptoPayClient;
   // The Lightning send of the wallet; absent while Lightning is off, whose method is then not offered.
   lightning?: (lookup: OpenCryptoPayLookup, back: () => void) => ReactNode;
@@ -134,7 +152,7 @@ interface OpenCryptoPayProps {
   onSent: () => void;
   onBack: () => void;
   onDone: () => void;
-}
+};
 
 // The frame of every step but the Lightning send, which has its own Back.
 function Step({ testId, onBack, children }: { testId: string; onBack: () => void; children: ReactNode }): JSX.Element {
@@ -157,6 +175,7 @@ function Note({ text, testId }: { text: string; testId?: string }): JSX.Element 
 export default function PasskeyOpenCryptoPay({
   input,
   receiver,
+  reopened,
   client,
   lightning,
   onSent,
@@ -168,7 +187,7 @@ export default function PasskeyOpenCryptoPay({
   const [payment, setPayment] = useState<WalletOpenCryptoPayPayment>();
   const [view, setView] = useState<View>({ step: 'working', text: SPARK_LOOKUP_LOOKING, nothingSent: true });
   // The coins are being taken back: a second recovery is not offered while the payment has not ended.
-  const [recovering, setRecovering] = useState(false);
+  const [recovering, setRecovering] = useState(reopened?.recovering === true);
   // Only the newest step changes the view; a view that is gone changes nothing.
   const generation = useRef(0);
   const decideRef = useRef<((yes: boolean) => void) | undefined>(undefined);
@@ -200,8 +219,9 @@ export default function PasskeyOpenCryptoPay({
       }
       if (own !== generation.current) return;
       setPayment(next);
-      if (PAYABLE_AGAIN.includes(next.status)) forgetOpenCryptoPay(input);
-      if (next.status === 'ready' && next.bitcoin) await pay(next, 'pay');
+      if (input !== undefined && PAYABLE_AGAIN.includes(next.status)) forgetOpenCryptoPay(input);
+      // A payment opened again is only shown: a new one starts from its link.
+      if (input !== undefined && next.status === 'ready' && next.bitcoin) await pay(next, 'pay');
       else setView({ step: 'payment' });
     } catch (caught) {
       if (own === generation.current) setView({ step: 'error', text: paymentErrorText(caught), other: false });
@@ -259,7 +279,7 @@ export default function PasskeyOpenCryptoPay({
             }
             decideRef.current = (yes) => {
               if (yes) {
-                keepOpenCryptoPay(input, of.id);
+                if (input !== undefined) keepOpenCryptoPay(input, of.id);
                 sending(step);
               }
               resolve(yes);
@@ -271,8 +291,8 @@ export default function PasskeyOpenCryptoPay({
   }
 
   function reload(): void {
-    const id = payment?.id ?? keptOpenCryptoPay(input);
-    void run(SPARK_LOOKUP_LOOKING, () => (id === undefined ? client.create(input) : client.read(id, 0)));
+    const id = payment?.id ?? (input === undefined ? reopened?.id : keptOpenCryptoPay(input));
+    void run(SPARK_LOOKUP_LOOKING, () => (id === undefined ? client.create(input as string) : client.read(id, 0)));
   }
 
   useEffect(() => {
@@ -332,11 +352,13 @@ export default function PasskeyOpenCryptoPay({
   );
   const sats = (value: number | string): string => `${value} ${t('sats')}`;
   const renew = (id: string): void => void run(SPARK_LOOKUP_LOOKING, () => client.renew(id));
-  const newOffer = (of: WalletOpenCryptoPayPayment, text = OCP_NEW_OFFER, style = PRIMARY): JSX.Element => (
-    <button type="button" className={style} onClick={() => renew(of.id)}>
-      {t(text)}
-    </button>
-  );
+  // Only for the payment of a link: one opened from its transaction is paid anew by reading its code again.
+  const newOffer = (of: WalletOpenCryptoPayPayment, text = OCP_NEW_OFFER, style = PRIMARY): JSX.Element | null =>
+    reopened ? null : (
+      <button type="button" className={style} onClick={() => renew(of.id)}>
+        {t(text)}
+      </button>
+    );
 
   if (view.step === 'working' || payment === undefined) {
     if (view.step === 'error') {
@@ -355,7 +377,7 @@ export default function PasskeyOpenCryptoPay({
     return (
       <Step testId="passkey-ocp-working" onBack={leave}>
         {head}
-        <SparkPaymentRows rows={[[t('To'), receiver]]} />
+        {receiver === undefined ? null : <SparkPaymentRows rows={[[t('To'), receiver]]} />}
         <SparkProgress text={work.text} testId="passkey-ocp-progress" nothingSent={work.nothingSent} />
         {back}
       </Step>

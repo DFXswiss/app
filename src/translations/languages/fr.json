@@ -1994,6 +1994,7 @@
     "If this does not clear up, you can take your bitcoin back from {{time}}.": "Si la situation ne se clarifie pas, vous pourrez récupérer vos bitcoins à partir du {{time}}.",
     "You can take your bitcoin back to your own wallet. If the payment reaches the network first, it stays paid.": "Vous pouvez récupérer vos bitcoins dans votre propre wallet. Si le paiement atteint le réseau en premier, il reste payé.",
     "Take the bitcoin back": "Récupérer les bitcoins",
+    "Show the state of this payment": "Afficher l'état de ce paiement",
     "Your bitcoin goes back to an address of your own wallet.": "Vos bitcoins retournent à une adresse de votre propre wallet.",
     "Your bitcoin is on its way back to your wallet…": "Vos bitcoins reviennent dans votre wallet…",
     "Your bitcoin is back in your wallet. The merchant was not paid.": "Vos bitcoins sont de retour dans votre wallet. Le commerçant n’a pas été payé.",

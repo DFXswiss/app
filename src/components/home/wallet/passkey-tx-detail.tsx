@@ -36,6 +36,12 @@ import { CopyGlyph } from './passkey-glass/copy-glyph';
 import { CopyIconButton } from './passkey-glass/page-parts';
 import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
+import PasskeyOpenCryptoPay, {
+  OCP_REOPEN,
+  OPEN_CRYPTO_PAY_FEATURE,
+  type OpenCryptoPayReopened,
+} from './passkey-open-crypto-pay';
+import { openCryptoPayClient } from './passkey-open-crypto-pay-send';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { CANCEL_PAYMENT, cancelTxid, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
 import {
@@ -112,6 +118,7 @@ import {
 } from './passkey-tx-breakdown';
 import type { ReviewedTx } from './passkey-tx-review';
 import PasskeyTxPending, { TX_CARD, type KnownTransaction } from './passkey-tx-pending';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { createWalletClient } from './wallet-client';
 
 // The outbox states of a version that is still on its way.
@@ -498,7 +505,11 @@ export default function PasskeyTxDetail({
   // wallet-api's bitcoinSpeedUp: the transaction whose review of Speed up is open. Only the click on Speed up sets it;
   // no route, query parameter, history state or stored value does, and nothing of it is kept beyond this page.
   const [speedUpTarget, setSpeedUpTarget] = useState<BitcoinSpeedUpTarget>();
-  const reviewing = reviewTxid !== undefined || speedUpTarget !== undefined;
+  // wallet-api's openCryptoPay as the last read config says, and the OpenCryptoPay payment of the shown transaction while
+  // its view is open in the place of this page: how a payment is found again after a reload.
+  const [openCryptoPayOn, setOpenCryptoPayOn] = useState(false);
+  const [reopened, setReopened] = useState<OpenCryptoPayReopened>();
+  const reviewing = reviewTxid !== undefined || speedUpTarget !== undefined || reopened !== undefined;
   const [cancelNote, setCancelNote] = useState<string>();
   // The sentence that ended the review of Speed up (its onEnded or onWithdrawn), shown on the page in the review's place.
   // One rule keeps every end sentence true: a sentence that reports what happened (wallet-api's refusal of the click,
@@ -589,6 +600,7 @@ export default function PasskeyTxDetail({
       rememberWalletConfig(session.token, config);
       if (cancelled) return;
       followWalletConfig(config);
+      setOpenCryptoPayOn(isWalletFeatureEnabled(config, OPEN_CRYPTO_PAY_FEATURE));
       const opaque = opaqueTxLinks(config);
       if (opaque && !isHistoryId(id)) {
         onUnknownRef.current();
@@ -1038,8 +1050,28 @@ export default function PasskeyTxDetail({
       )}
     </>
   );
+  // The OpenCryptoPay payment of a transaction that is still on its way: its view says how it stands and, once its
+  // outcome stays unknown, takes the coins back. A transaction that takes them back belongs to the page of its payment.
+  const ocpId =
+    openCryptoPayOn && payment && !isCancellationRow(payment) && !settled && OPEN_STATUSES.includes(payment.status)
+      ? payment.openCryptoPayId
+      : undefined;
+  const closeReopened = () => {
+    setReopened(undefined);
+    setRefocus(true);
+    setAttempt((n) => n + 1);
+  };
   const actions = (
     <>
+      {ocpId !== undefined && (
+        <button
+          type="button"
+          className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+          onClick={() => setReopened({ id: ocpId, recovering: shownCancel === 'pending' })}
+        >
+          {t(OCP_REOPEN)}
+        </button>
+      )}
       {cancelNote && (
         <p role="status" className="mt-4 text-dfxGray-800">
           {t(cancelNote)}
@@ -1076,6 +1108,20 @@ export default function PasskeyTxDetail({
   );
   // On the page of a payment that waits (glass design) they stand between its first facts and the rest.
   const middle = glass && shown?.waiting === true;
+
+  if (reopened) {
+    return (
+      <main className="mx-auto w-full max-w-[560px] px-4 pb-10 pt-4 text-left text-dfxBlue-800">
+        <PasskeyOpenCryptoPay
+          reopened={reopened}
+          client={openCryptoPayClient}
+          onSent={refreshView}
+          onBack={closeReopened}
+          onDone={closeReopened}
+        />
+      </main>
+    );
+  }
 
   // In the glass design the review of a speed-up or a cancellation is a page of its own.
   if (glass && reviewing && cancelSend) {
