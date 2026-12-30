@@ -3,7 +3,8 @@
  * CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the real frontend, wallet-api with its own Postgres
  * and sync service, and the regtest chain. The device is the Chromium virtual authenticator WITHOUT the PRF extension
  * (fixtures/password-wallet.ts), so the app registers a password account and the personal password opens its seed on
- * the device. Nothing of wallet management or imported seeds is needed or used: the cases follow the switches of the
+ * the device. Nothing of wallet management or imported seeds is needed; of their routes only a password change reads
+ * (expectNoRequestOfExcludedFeatures of fixtures/password-wallet.ts). The cases follow the switches of the
  * switch set of the run (fixtures/password-wallet.ts, switchOn) and check that a password account gets exactly the
  * settings and requests those switches allow, so they pass with walletManagement, walletSeedImport, hardwareWallets and
  * ultra in either position.
@@ -48,12 +49,27 @@ import { regtestReceiveAddress } from './fixtures/bip84';
 import { allowHostedNames, ceremonyAnswers, HOSTED_RESOLVER_ARGS, recordCeremonies } from './fixtures/hosted-wallet';
 import {
   backToDesk,
+  blockButton,
+  blockStep,
+  chooseDeskAction,
+  confirmWordsPoints,
   countPasskeySignIns,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
+  leaveSettingsStep,
+  mnemonicOf,
+  openBankPurchase,
   openReceiveAddress,
   openWallet,
+  showChoice,
+  shownWords,
+  showWordsButton,
+  SIGN_IN,
+  walletPage,
+  wordsStep,
   type StoredPasskey,
+  wordsEntry,
 } from './fixtures/passkey-wallet';
 import {
   accountOfDevice,
@@ -94,6 +110,7 @@ import {
   walletApiFeatureOn,
   WRONG_PASSWORD,
 } from './fixtures/password-wallet';
+import { deskAfterReload, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -101,21 +118,23 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** The words of the open wallet through Settings › Export › Export recovery phrase, with the password it asks for. */
 async function wordsWithPassword(page: Page, password: string): Promise<string | undefined> {
-  await openSettingsEntry(page, 'Export', 'Export recovery phrase');
-  const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
-  await expect(warnings).toHaveCount(6);
-  for (const box of await warnings.all()) await box.check();
+  await openSettingsEntry(page, 'Export', wordsEntry());
+  const step = wordsStep(page);
+  await confirmWordsPoints(step);
   await expect(
-    page.getByText('Next, enter the password of this wallet. The words then appear on this screen.'),
+    step.getByText('Next, enter the password of this wallet. The words then appear on this screen.'),
   ).toBeVisible();
+  // The points alone do not show the words: the password is missing.
+  await expect(showWordsButton(step)).toBeDisabled();
   await page.locator('#passkey-words-password').fill(password);
-  await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-  const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
-  const wrong = page.getByText(WRONG_PASSWORD);
-  await expect(words.first().or(wrong)).toBeVisible({ timeout: 60_000 });
+  await showWordsButton(step).click();
+  const shown = glassOn()
+    ? step.getByRole('button', { name: 'Tap to show' })
+    : step.getByTestId('passkey-recovery-words').getByRole('listitem').first();
+  const wrong = step.getByText(WRONG_PASSWORD);
+  await expect(shown.or(wrong)).toBeVisible({ timeout: 60_000 });
   if (await wrong.isVisible()) return undefined;
-  await expect(words).toHaveCount(12);
-  return (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+  return mnemonicOf(await shownWords(step));
 }
 
 /** A virtual-authenticator passkey in the form `WebAuthn.addCredential` takes (credential id in base64). */
@@ -124,7 +143,7 @@ function asAddable(passkey: StoredPasskey): StoredPasskey {
   return { ...passkey, credentialId: base64 + '='.repeat((4 - (base64.length % 4)) % 4) };
 }
 
-/** A second browser profile (another device) on the DEV build, with a copy of the passkey (a synced passkey). */
+/** A second browser profile (another device) on the isolated loc build, with a copy of the passkey (a synced passkey). */
 async function otherDevice(browser: Browser, passkey: StoredPasskey): Promise<Page> {
   const context = await browser.newContext();
   const other = await context.newPage();
@@ -133,6 +152,23 @@ async function otherDevice(browser: Browser, passkey: StoredPasskey): Promise<Pa
   const device = await installPrfAuthenticator(other, { prf: false });
   await device.addPasskey(asAddable(passkey));
   return other;
+}
+
+/**
+ * The bank purchase from the open Receive page (openBankPurchase) while the wallet's own two steps are off: with walletTradePages the wallet's
+ * page holds the app's buy form, without it the button hands off to the app's own page. Neither shows a step of its own.
+ */
+async function expectBuyWithoutOwnSteps(page: Page): Promise<void> {
+  await openBankPurchase(page);
+  if (switchOn('walletTradePages')) {
+    await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+    await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+  } else {
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/buy');
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 60_000 });
+  }
+  await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
+  await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
 }
 
 test.describe('Password wallet on its own (passkey without PRF)', () => {
@@ -161,13 +197,14 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     const { device } = await openPasswordDevice(page);
 
     // The visitor cancels the browser's passkey dialog: no passkey, no account, back to the welcome step.
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password wallet');
     await device.setUserVerified(false);
     await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect(page.getByLabel('Wallet name')).toHaveValue('E2E password wallet');
     expect(await device.passkeys()).toEqual([]);
     expect(requests.filter((request) => request.endsWith('/register/finish'))).toEqual([]);
@@ -191,7 +228,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
     // Back leaves the step: nothing opens, and the locked session ends on wallet-api.
     await leavePasswordStep(page);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     await waitForLiveSessions(accountId, 0);
     expect((await storedSeed(accountId)).seeds).toEqual([]);
@@ -258,7 +295,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
     // Back: nothing opens, the session of the sign-in ends on wallet-api.
     await leavePasswordStep(page);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await waitForLiveSessions(accountId, 0);
 
     await loginWithPassword(page, PASSWORD);
@@ -307,6 +344,42 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await submitPassword(page, PASSWORD);
     await expect(step.getByText(RATE_LIMITED)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  });
+
+  // A password account buys like a PRF account (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the
+  // wallet's bank purchase with the same cases (walletBuyCases of fixtures/wallet-buy.ts, the PRF session in
+  // passkey-wallet.spec.ts); the reload after the account was made ready opens it with the password. While the wallet's
+  // own two steps are off (walletBuyFlowOn), Bank purchase opens the app's buy form for this account instead.
+  test("the wallet buy with a password session: verification, currencies, fees, QR codes and the confirmation, or the app's form while walletBuyFlow is off", async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    const ownSteps = walletBuyFlowOn();
+    if (!(await passwordWalletOn(page))) return;
+    await registerPasswordWallet(page, 'E2E password buy', { keepUnlocked: false });
+    const address = await openReceiveAddress(page);
+    if (!ownSteps) {
+      await expectBuyWithoutOwnSteps(page);
+      return;
+    }
+    await backToDesk(page, 'Receive');
+    await walletBuyCases(page, {
+      address,
+      openReceive: () => chooseDeskAction(page, 'Receive'),
+      // After the reload the page shows the passkey login, or at once the password step (switch walletReload on and
+      // the wallet not kept unlocked); both lead through the password (as passkey-wallet.spec.ts does).
+      reopen: async () => {
+        await page.reload();
+        const login = page.getByText('Log in with your passkey');
+        const unlock = page.getByRole('heading', { name: UNLOCK_HEADING });
+        await expect(login.or(unlock)).toBeVisible({ timeout: 30_000 });
+        if (await login.isVisible()) await page.getByRole('button', { name: 'Log in' }).click();
+        await expect(unlock).toBeVisible({ timeout: 30_000 });
+        await submitPassword(page, PASSWORD);
+        // The wallet opens again on the page it stood on (Receive after the buy page's Back), then the desk.
+        await deskAfterReload(page);
+      },
+    });
   });
 
   test('Keep the wallet unlocked on this device: no password at the next sign-in, the settings say until when, Ask for the password ends it, and it ends after its 7 days', async ({
@@ -364,7 +437,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     const { device, accountId } = await registerPasswordWallet(page, 'E2E password change', { keepUnlocked: false });
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    const before = await storedSeed(accountId);
+    const seedBefore = await storedSeed(accountId);
 
     await openSettingsEntry(page, 'Security', 'Change password');
     const sheet = page.getByRole('dialog', { name: 'Change password' });
@@ -376,6 +449,9 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await sheet.getByLabel('Confirm password').fill('too short');
     await sheet.getByRole('button', { name: 'Change password' }).click();
     await expect(sheet.getByText(TOO_SHORT)).toBeVisible();
+    // Up to here nothing of an excluded feature was asked for; from here on the change itself reads the account's slots.
+    expectNoRequestOfExcludedFeatures(requests);
+    const before = requests.length;
 
     // A wrong current password is refused by the device's own check of the seed; the passkey is not asked.
     const signCount = (await device.passkeys())[0].signCount;
@@ -397,13 +473,15 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect((await device.passkeys())[0].signCount).toBeGreaterThan(signCount);
     const after = await storedSeed(accountId);
     expect(after.seeds).toHaveLength(1);
-    expect(after.seeds[0].id).toBe(before.seeds[0].id);
+    expect(after.seeds[0].id).toBe(seedBefore.seeds[0].id);
     expect(after.seeds[0].slots).toEqual([{ kind: 'passphrase', credential_id: null }]);
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await expect(sheet).toBeHidden();
-    // A password change reads the imported seeds whatever walletSeedImport says (declared in CONTRIBUTING.md); with
-    // walletManagement off it must send nothing to the wallet list, which is red until DFXswiss/app#2115 is fixed.
-    expectNoRequestOfExcludedFeatures(requests, true);
+    // A password change reads the imported seeds whatever walletSeedImport says, and the wallet list while wallet-api's
+    // own walletManagement is on (CONTRIBUTING.md; DFXswiss/app#2115); it sends nothing else of either feature.
+    expectNoRequestOfExcludedFeatures(requests.slice(before), {
+      walletManagement: await walletApiFeatureOn('walletManagement'),
+    });
 
     // The old password opens it no more, the new one opens the same wallet.
     await signOut(page);
@@ -430,8 +508,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await expectDesk(page);
 
     expect(await wordsWithPassword(page, 'not the password 0')).toBeUndefined();
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    await leaveSettingsStep(page, wordsStep(page));
     const words = await wordsWithPassword(page, PASSWORD);
     expect(words).toBeDefined();
     expect(regtestReceiveAddress(words!, 0)).toBe(address);
@@ -507,7 +584,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     const other = await otherDevice(browser, passkey);
     try {
       await other.goto(`${new URL(page.url()).origin}/wallet?lang=en`);
-      await expect(other.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(other.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await loginWithPassword(other, PASSWORD);
       expect(await openReceiveAddress(other)).toBe(address);
     } finally {
@@ -526,14 +603,14 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await openSettingsEntry(page, 'Help', 'Check passkey status');
     await expect(page.getByText('Passkeys on this account: 2.')).toBeVisible({ timeout: 30_000 });
     await openSettingsSection(page, 'Danger zone');
-    await page.getByRole('button', { name: 'Block passkey' }).click();
+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Block passkey' }).click();
     await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.getByTestId('passkey-revoke-last')).toHaveCount(0);
     await page.getByLabel('I understand that this cannot be undone.').check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await blockButton(blockStep(page)).click();
+    await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     const active = await walletDb<{ credential_id: string }>(
       `SELECT credential_id FROM passkey_credential WHERE wallet_account_id = $1 AND revoked_at IS NULL`,
       [accountId],
@@ -596,7 +673,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       if (!createOnError) {
         // Off: the card shows only Try again, and nothing on it opens the welcome step.
         await expect(create).toHaveCount(0);
-        await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
         expect(await device.passkeys()).toEqual([]);
         return;
       }
@@ -605,7 +682,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       await setWalletApiReachable(true, PASSWORD_ENV);
     }
     await create.click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
     await page.getByLabel('Wallet name').fill('E2E password error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });

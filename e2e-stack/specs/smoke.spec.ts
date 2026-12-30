@@ -9,9 +9,7 @@ import {
   testWallet,
   waitForRow,
 } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
-
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
+import { followSwitch } from './fixtures/follow-switch';
 
 function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
@@ -40,7 +38,7 @@ test.describe('e2e-stack smoke', () => {
 
     await page.goto('/');
     await page.waitForLoadState('domcontentloaded');
-    if (ROOT_LOGIN_REDIRECT) {
+    if (followSwitch('rootLoginRedirect')) {
       await expect.poll(() => new URL(page.url()).pathname, { timeout: 15000 }).toBe('/login');
       await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     } else {

@@ -9,6 +9,7 @@ import type {
 } from '@dfx.swiss/core';
 import { bitcoinExplorerTxUrl, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { SALE_STATES } from './passkey-sale';
+import type { KnownTransaction } from './passkey-tx-pending';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The merged business history of wallet-api (DFXswiss/wallet-api#96: GET wallet/history and
@@ -111,7 +112,22 @@ export interface BusinessDetail extends BusinessEntry {
   dfx?: { uid?: string; state: string; reason?: string | null } | null;
   // A sale the wallet paid: the payout account, masked (`CH…2957`), or null; absent on every other entry.
   payoutAccount?: string | null;
+  // An entry of a payment of the Spark wallet (wallet-api, "DFX history"): how it was paid and what it names; absent on
+  // every other entry.
+  spark?: {
+    paymentId: string;
+    method: 'lightning' | 'spark';
+    invoice: string | null;
+    address: string | null;
+    description: string | null;
+  };
 }
+
+// The words of the wallet for how a Spark payment was paid (`spark.method` of wallet-api's entry).
+export const SPARK_PAYMENT_METHODS: Record<NonNullable<BusinessDetail['spark']>['method'], string> = {
+  lightning: 'Lightning',
+  spark: 'Spark',
+};
 
 // The app reads the answers more loosely than the client types them (a list may be left out); this fails the type check
 // when a release of @dfx.swiss/core types an answer these screens cannot read.
@@ -171,6 +187,7 @@ export const DFX_REASON_TEXTS: Record<string, string> = {
   PhoneVerificationNeeded: 'Verification by phone required',
   BankReleasePending: 'Bank release pending',
   InputNotConfirmed: 'Input not yet confirmed',
+  TaxResidenceNeeded: 'Tax self-certification required',
 };
 
 // The DFX state and reason texts of an entry (untranslated), when the DFX API reported a known state.
@@ -187,11 +204,12 @@ function listedText(texts: Record<string, string>, key: string | null | undefine
 
 // wallet-api names the chain of a chain transaction by its DFX blockchain (`blockchain` of src/bitcoin/bitcoin-network.ts
 // there, or the input or output blockchain the DFX API reports). Only the Bitcoin chains have an explorer the wallet
-// knows (bitcoinExplorerTxUrl); any other chain, and a regtest one, gets no link.
+// knows (bitcoinExplorerTxUrl, Mutinynet's included); any other chain, and a regtest one, gets no link.
 const EXPLORER_NETWORKS: Record<string, PasskeyBitcoinNetwork> = {
   Bitcoin: 'mainnet',
   BitcoinTestnet4: 'testnet4',
   BitcoinRegtest: 'regtest',
+  BitcoinMutinynet: 'mutinynet',
 };
 
 // The block-explorer address of a chain transaction of an entry, or undefined when its chain has no public explorer.
@@ -525,6 +543,7 @@ export function businessRow(entry: BusinessEntry, t: Translate, locale: string):
     txid: entry.id,
     type: ICONS[entry.kind],
     title: t(entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[entry.kind]),
+    ...(['deposit', 'self', 'referral', 'payout'].includes(entry.kind) && { ownTitle: true as const }),
     date: formatTime(entry.time, locale) ?? '',
     amount: crypto || fiat,
     direction: incoming ? 'in' : 'out',
@@ -533,6 +552,23 @@ export function businessRow(entry: BusinessEntry, t: Translate, locale: string):
     pendingLabel: businessStateText(entry),
     statusLabel: businessFailed(entry.state) ? BUSINESS_STATES[entry.state] : undefined,
     ...(ONCHAIN_KINDS.has(entry.kind) && { onchain: true }),
+  };
+}
+
+// What the page of an entry shows at once when its history row opened it, exactly as that page shows it once loaded
+// (passkey-business-detail.tsx): title, amount, status and date of the entry itself.
+export function knownEntry(entry: BusinessEntry, t: Translate, locale: string): KnownTransaction {
+  const { title, amount, date } = businessRow(entry, t, locale);
+  const pending = businessPending(entry.state);
+  return {
+    title,
+    amount,
+    tone: pending ? 'pending' : undefined,
+    status: t(businessStateText(entry)),
+    statusTone: pending ? 'pending' : businessFailed(entry.state) ? 'failed' : undefined,
+    date: date || undefined,
+    // An entry with a DFX reference is a transaction of DFX, whose state the page names below its status.
+    dfxStatus: Boolean(entry.dfxReference),
   };
 }
 

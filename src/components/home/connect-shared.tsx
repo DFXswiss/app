@@ -34,10 +34,10 @@ export interface ConnectProps {
   onLogin: () => void;
   onCancel: () => void;
   onSwitch: (wallet: WalletType) => void;
-  // The page of LOGIN_RETURN_PATHS that asked for this sign-in, while its target is fresh: the passkey sign-in starts
-  // its prompt at once and the open wallet returns there (ConnectPasskey, PasskeyDesk). The screen reads the target and
-  // hands it down, so the wallet imports nothing of it.
-  loginReturn?: string;
+  // Only on /login/passkey: where the passkey sign-in to the DFX account leads. The prompt opens at once, and the open
+  // passkey signs in to DFX and goes on there (ConnectPasskey, PasskeyLoginAccount). The screen hands
+  // down how to read the target, so the wallet imports nothing of it and still gets the one of that moment.
+  loginReturn?: () => string;
 }
 
 export interface ConnectContentProps {

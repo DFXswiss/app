@@ -2,21 +2,22 @@
  * RealUnit area screens.
  *
  * Every RealUnit route opens through RealunitAccessGate on the capabilities the API returns in GET /v2/user
- * (realUnitStaffDashboard, realUnitQuotes for the quotes screens); the payment confirmation of a quote and the manual
- * prize of a relation follow canConfirmRealUnitPayment and canGrantRealUnitManualPrize. The app holds no role list or
- * switch for them. Every case here runs against the real answers of the e2e API; its service switch
- * realUnitStaffRoleAccess is a deploy-time setting and stays on, so the RealUnit role with that switch off is covered
- * by the API's own tests, and the denial in this app by the plain User, Support and Marketing cases below.
+ * (realUnitStaffDashboard, realUnitQuotes for the quotes screens); the payment confirmation of a quote, the manual
+ * prize of a relation and the transfer cost limits of the treasury follow canConfirmRealUnitPayment,
+ * canGrantRealUnitManualPrize and canManageRealUnitTransferCostLimits. The app holds no role list or switch for them.
+ * Every case here runs against the real answers of the e2e API; its service switch realUnitStaffRoleAccess is a
+ * deploy-time setting and stays on, so the RealUnit role with that switch off is covered by the API's own tests, and the
+ * denial in this app by the plain User, Support and Marketing cases below.
  *
  * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off and the service switches
  * `realUnitStaffDashboard` and `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979): DFXswiss/backend mounts
  * the RealUnit account view, bank buy (with legal and client policy), receipt and customer referral controllers and
  * the staff controllers of the dashboard (admin quotes, transactions and holders, stats, support, compliance, the staff
  * referral controller, insiders, prize-wallet alerts, buy limit), but not RealUnitController (transfer, swap, pay, the
- * public holders and tokenInfo), which answers 404. The staff routes, reads and changes, serve DFX internal staff and
- * the RealUnit role; confirm-payment, manual-prize and payout retry refuse the RealUnit role with 403, and every staff
- * route refuses a plain User with 403. See the RealUnit entries of
- * docs/test-architecture.md for what a green run does not prove.
+ * public holders and tokenInfo) or RealUnitTransferCostLimitController (the transfer cost limits), which answer 404.
+ * The staff routes, reads and changes, serve DFX internal staff and the RealUnit role; confirm-payment, manual-prize and
+ * payout retry refuse the RealUnit role with 403, and every staff route refuses a plain User with 403. See the RealUnit
+ * entries of docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (admin holders / holder count / account history) answer 503 here, because the e2e API has
  * no RealUnit graph URL; Aktionariat price is mocked.
@@ -42,7 +43,8 @@ import {
   withDb,
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
+import { recordRequests } from './fixtures/switch-off';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
 const REALUNIT_ROUTES = [
@@ -176,6 +178,25 @@ async function clearedRealUnitJwt(): Promise<string> {
   return jwt;
 }
 
+const TRANSFER_COST_LIMIT = 'realunit/admin/transfer-cost-limit';
+
+/**
+ * Whether the API offers the session the transfer cost limits: canManageRealUnitTransferCostLimits of GET /v2/user, true
+ * only with its switch realUnit on; an API without the field offers none. Records the answer on the case.
+ */
+async function followTransferCostLimits(jwt: string): Promise<boolean> {
+  const user = await apiGet<{ capabilities?: { canManageRealUnitTransferCostLimits?: boolean } }>('user', {
+    jwt,
+    version: 'v2',
+  });
+  const isOffered = user.capabilities?.canManageRealUnitTransferCostLimits === true;
+  test.info().annotations.push({
+    type: 'switch',
+    description: `api:canManageRealUnitTransferCostLimits=${isOffered ? 'on' : 'off'}`,
+  });
+  return isOffered;
+}
+
 /** Opens the navigation menu of the current page and returns it once an entry shows. */
 async function openNavigationMenu(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Open menu' }).click();
@@ -218,7 +239,7 @@ test.describe('RealUnit area', () => {
           message: `User must be sent through the root from ${target}`,
           timeout: 15000,
         })
-        .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
+        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
     }
   });
 
@@ -506,8 +527,9 @@ test.describe('RealUnit area', () => {
       manualRewardedAt: null,
     });
 
-    // The position on of the app switch, as test.json holds it: the RealUnit role opens the relation without the manual
-    // prize and approves a pending one through the screen.
+    // The RealUnit role, which the e2e API admits (its service switch realUnitStaffRoleAccess; the app has no switch of
+    // its own here and renders the API's capabilities): it opens the relation without the manual prize and approves a
+    // pending one through the screen.
     await openScreen(page, `/realunit/promo/${approvedId}`, realUnit);
     await expect(page.getByRole('row').filter({ hasText: 'Credited' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Award manual prize' })).toHaveCount(0);
@@ -628,6 +650,84 @@ test.describe('RealUnit area', () => {
     await expect(payouts.getByText('No prize payouts found').or(payouts.getByRole('table'))).toBeVisible();
     await expect(payouts.getByText(ERROR_HINT)).toHaveCount(0);
     expect(payouts200, 'GET admin/payouts answered 200').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The transfer cost limits come from RealUnitTransferCostLimitController, which the API mounts only with realUnit on.
+  // The panel follows what the real API offers in GET /v2/user: not offered, both limits are not available, without a
+  // form and without a request for them; offered, the form shows with the limits the API answers. Neither shows an error
+  // hint. It does not prove saving the limits (the next case).
+  test('/realunit/treasury: the panel of the transfer cost limits follows whether the API offers them', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Compliance');
+    const isServed = await followTransferCostLimits(jwt);
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    // Requests as they go out, so one that is still pending or was aborted counts as well.
+    const requests: string[] = [];
+    const answers: number[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`) requests.push(request.method());
+    });
+    page.on('response', (response) => {
+      if (new URL(response.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`) answers.push(response.status());
+    });
+
+    await openScreen(page, '/realunit/treasury', jwt);
+
+    const panel = page.getByTestId('transfer-cost-limit-panel');
+    await expect(panel.getByRole('heading', { name: 'Max ETH per transfer' })).toBeVisible();
+    await expect(panel.getByRole('heading', { name: 'Max CHF per customer per month' })).toBeVisible();
+    await expect(panel.getByText('Not available')).toHaveCount(isServed ? 0 : 2);
+    await expect(panel.getByRole('textbox')).toHaveCount(isServed ? 2 : 0);
+    await expect(panel.getByRole('button', { name: 'Save' })).toHaveCount(isServed ? 1 : 0);
+    // An offered form opens its fields once the limits are answered; the distinct values count, a read may repeat.
+    if (isServed) await expect(panel.getByRole('textbox').first()).toBeEnabled();
+    await expect(panel.getByText(ERROR_HINT)).toHaveCount(0);
+    expect([...new Set(requests)], 'the page asks for the limits only when they are offered').toEqual(
+      isServed ? ['GET'] : [],
+    );
+    expect([...new Set(answers)], 'every read of the offered limits answered 200').toEqual(isServed ? [200] : []);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // Staff save both limits, typed with thousands separators, and read them back after a reload; the API holds the same
+  // values. While the API does not offer the limits, followTransferCostLimits records that on the case, which ends there
+  // (the case above shows the panel without them). Every save adds a row and the newest one counts
+  // (realunit-transfer-cost-limit.service.ts of DFXswiss/backend), so removing the new rows restores the limits.
+  test('/realunit/treasury: saved transfer cost limits are still there after a reload', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    if (!(await followTransferCostLimits(jwt))) return;
+    const newest = await queryOne<{ id: number }>('SELECT max(id) AS id FROM real_unit_transfer_cost_limit');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    try {
+      await openScreen(page, '/realunit/treasury', jwt);
+      const panel = page.getByTestId('transfer-cost-limit-panel');
+      const eth = panel.getByRole('textbox', { name: 'Max ETH per transfer' });
+      const chf = panel.getByRole('textbox', { name: 'Max CHF per customer per month' });
+      await expect(eth).toBeEnabled();
+      await eth.fill('0.0375');
+      await chf.fill("1'234.50");
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`,
+      );
+      await panel.getByRole('button', { name: 'Save' }).click();
+      expect((await saved).status(), 'PUT admin/transfer-cost-limit answered 200').toBe(200);
+
+      await openScreen(page, '/realunit/treasury', jwt);
+      await expect(eth).toHaveValue('0.0375');
+      await expect(chf).toHaveValue('1234.50');
+      expect(await apiGet(TRANSFER_COST_LIMIT, { jwt })).toMatchObject({
+        maxEthPerTransfer: '0.037500000000000000',
+        maxChfPerCustomerMonth: '1234.50',
+      });
+    } finally {
+      await queryRows('DELETE FROM real_unit_transfer_cost_limit WHERE id > $1', [newest?.id ?? 0]);
+    }
 
     assertNoErrors(pageErrors, consoleErrors);
   });
@@ -917,7 +1017,7 @@ test.describe('RealUnit area', () => {
           message: `Marketing must be sent through the root from ${target}`,
           timeout: 15000,
         })
-        .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
+        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
     }
   });
 
@@ -1003,6 +1103,32 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
+  // A RealUnit customer (the `RealUnit` service provider on the account, the API's scope of the RealUnit support list)
+  // opens a ticket as the RealUnit app does (X-Client `realunit-app`). The non-empty list shows it without the App
+  // column of the DFX dashboard: the RealUnit support screen does not show that column, whatever source a ticket has.
+  test('/realunit/support lists a RealUnit ticket without the App column', async ({ page }) => {
+    const customer = await createUser({ tag: 'ru-support-source' });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    const name = `E2E RealUnit list ticket ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'GenericIssue', name, client: 'realunit-app' });
+
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/support', jwt);
+    await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
+
+    const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+    await expect(row).toBeVisible({ timeout: 15000 });
+    // The header row holds exactly the columns this screen shows, without App, and the ticket's row has one cell for
+    // each. The text of a cell cannot tell an App cell here: the API also names the clerk of such a ticket `RealUnit`.
+    const columns = ['Type', 'Name', 'Clerk', 'State', 'Msgs', 'Last Msg'];
+    await expect(page.locator('thead th')).toHaveText(columns);
+    await expect(row.getByRole('cell')).toHaveCount(columns.length);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
   test('/realunit/support/issue/:id with implausible id shows clean ErrorHint', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
@@ -1070,6 +1196,23 @@ test.describe('RealUnit area', () => {
     return { mail: required(customer.mail, 'createUser sets a mail') };
   }
 
+  /**
+   * The switch realunitCustomerExport in the set of the run (fixtures/follow-switch.ts). While it is off the open
+   * /realunit/compliance shows no customer export panel and sends no request to the export route. Returns whether the
+   * case goes on with the function.
+   */
+  async function customerExportOn(page: Page, exportRequests: string[]): Promise<boolean> {
+    if (followSwitch('realunitCustomerExport')) return true;
+    // The compliance page itself is open: its customer search shows.
+    await expect(page.getByPlaceholder('Search by ID, email, phone or name...')).toBeVisible({ timeout: 30_000 });
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
+    await expect(page.getByLabel('From')).toHaveCount(0);
+    await expect(page.getByLabel('Until')).toHaveCount(0);
+    expect(exportRequests, 'requests to the customer export').toEqual([]);
+    return false;
+  }
+
   // The customer export against the real API: Compliance downloads the CSV of a period. A RealUnit customer whose
   // first REALU purchase falls in the period is in the file with that day, one whose purchase is after it is not, a
   // customer without the RealUnit service provider is not although the purchase falls in the period, and the API
@@ -1080,8 +1223,10 @@ test.describe('RealUnit area', () => {
     const notRealUnit = await seedRealUnitBuyer('ru-export-other', '2001-02-04T10:00:00Z', false);
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const exportRequests = recordRequests(page, ['/v1/realunit/compliance/customers/export']);
 
     await openScreen(page, '/realunit/compliance', jwt);
+    if (!(await customerExportOn(page, exportRequests))) return;
     await page.getByLabel('From').fill('2001-02-01');
     await page.getByLabel('Until').fill('2001-02-28');
 
@@ -1130,8 +1275,10 @@ test.describe('RealUnit area', () => {
   test('/realunit/compliance shows the refusal of the customer export', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const exportRequests = recordRequests(page, ['/v1/realunit/compliance/customers/export']);
 
     await openScreen(page, '/realunit/compliance', jwt);
+    if (!(await customerExportOn(page, exportRequests))) return;
     await page.getByLabel('From').fill('2000-01-31');
     await page.getByLabel('Until').fill('2000-01-01');
 
@@ -1152,6 +1299,13 @@ test.describe('RealUnit area', () => {
     test.setTimeout(300_000); // two waits of up to 120 s for the process map below
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    if (!followSwitch('realunitCustomerExport')) {
+      // The panel is not there to show the paused answer: the proof of the off position is the case above.
+      const exportRequests = recordRequests(page, ['/v1/realunit/compliance/customers/export']);
+      await openScreen(page, '/realunit/compliance', jwt);
+      expect(await customerExportOn(page, exportRequests)).toBe(false);
+      return;
+    }
     const exportStatus = async (): Promise<number> => {
       let status = 0;
       await apiGet('realunit/compliance/customers/export?from=2000-01-01&to=2000-01-01', {
@@ -1163,11 +1317,12 @@ test.describe('RealUnit area', () => {
     };
     const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
 
+    // the processes the setting lists already (scripts/up.sh) stay off
     await withDb((client) =>
       client.query(
         `INSERT INTO setting (key, value) VALUES ('disabledProcess', $1)
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-        [JSON.stringify(['RealUnitCustomerExport'])],
+        [JSON.stringify([...((before ? JSON.parse(before.value) : []) as string[]), 'RealUnitCustomerExport'])],
       ),
     );
     try {

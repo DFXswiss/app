@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { useSafeContext } from 'src/contexts/safe.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { TransactionMode, TransactionType } from 'src/dto/safe.dto';
+import { accountKey } from 'src/util/safe-account';
 import { ButtonGroup, ButtonGroupSize } from './button-group';
 import { DepositInterface } from './deposit-interface';
 import { ReceiveInterface } from './receive-interface';
@@ -10,6 +12,7 @@ import { WithdrawInterface } from './withdraw-interface';
 
 export const SafeTransactionInterface = () => {
   const { translate } = useSettingsContext();
+  const { selectedAccount } = useSafeContext();
   const [mode, setMode] = useState<TransactionMode | undefined>(undefined);
   const [transactionType, setTransactionType] = useState<TransactionType>(TransactionType.FIAT);
 
@@ -41,19 +44,20 @@ export const SafeTransactionInterface = () => {
             selected={transactionType}
             onClick={setTransactionType}
             buttonLabel={(type) =>
-              type === TransactionType.FIAT
-                ? translate('screens/safe', 'Fiat')
-                : translate('screens/safe', 'Crypto')
+              type === TransactionType.FIAT ? translate('screens/safe', 'Fiat') : translate('screens/safe', 'Crypto')
             }
             size={ButtonGroupSize.SM}
           />
         </div>
       )}
-      {mode === TransactionMode.DEPOSIT &&
-        (transactionType === TransactionType.FIAT ? <DepositInterface /> : <ReceiveInterface />)}
-      {mode === TransactionMode.WITHDRAW &&
-        (transactionType === TransactionType.FIAT ? <WithdrawInterface /> : <SendInterface />)}
-      {mode === TransactionMode.SWAP && <SwapInterface />}
+      {/* A new form for each account: no amount, quote or order of the Safe selected before stays on the screen */}
+      <Fragment key={selectedAccount && accountKey(selectedAccount)}>
+        {mode === TransactionMode.DEPOSIT &&
+          (transactionType === TransactionType.FIAT ? <DepositInterface /> : <ReceiveInterface />)}
+        {mode === TransactionMode.WITHDRAW &&
+          (transactionType === TransactionType.FIAT ? <WithdrawInterface /> : <SendInterface />)}
+        {mode === TransactionMode.SWAP && <SwapInterface />}
+      </Fragment>
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from './visual/fixtures';
+import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
 
 // The signed-out burger menu on the home page. Local routes answer the bootstrap so the menu is photographed
 // without a live API; the shared visual fixture supplies external pictures. A green run does not prove real API
@@ -57,6 +57,8 @@ test('shows the signed-out menu with blue icons and the Login action', async ({ 
     .evaluate((element) => getComputedStyle(element).fill);
   expect(firstIconFill).toBe('rgb(30, 110, 247)');
 
+  // The header logo and the tile pictures behind the open menu paint after the menu is shown.
+  await imagesLoaded(page);
   await expect(page).toHaveScreenshot('navigation-menu-signed-out.png', {
     fullPage: true,
     animations: 'disabled',

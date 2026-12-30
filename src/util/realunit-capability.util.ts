@@ -1,10 +1,10 @@
 // The API decides what the session may do on the RealUnit staff dashboard and returns it in the capabilities of every
 // UserV2 answer (GET /v2/user; DFXswiss/backend, src/shared/auth/realunit-staff-capabilities.ts). The app renders the
-// dashboard, its menu entry, its tabs, the landing after the staff sign-in and the payment confirmation and manual
-// prize from these values alone and keeps no role list, switch or prerequisite of its own. The SDK's User type does not
-// declare the fields yet, and an older API leaves them out: the reader below treats a missing or malformed value as
-// "not available, nothing to show" (fail closed). The API's routes stay the authority: a value the app renders too
-// generously still meets the route's 403.
+// dashboard, its menu entry, its tabs, the landing after the staff sign-in, the payment confirmation, the manual prize
+// and the transfer cost limits from these values alone and keeps no role list, switch or prerequisite of its own. The
+// SDK's User type does not declare the fields yet, and an older API leaves them out: the reader below treats a missing
+// or malformed value as "not available, nothing to show" (fail closed). The API's routes stay the authority: a value
+// the app renders too generously still meets the route's 403.
 
 // The prerequisite the API names for a staff area whose role is admitted: the staff KYC clearance of the own account,
 // which /staff-kyc-required explains and starts. A value the app does not know is treated like no prerequisite.
@@ -27,6 +27,8 @@ export interface RealunitCapabilities {
   canConfirmPayment: boolean;
   // the manual prize of a referral relation
   canGrantManualPrize: boolean;
+  // reading and setting the transfer cost limits of the treasury
+  canManageTransferCostLimits: boolean;
 }
 
 export type RealunitArea = 'dashboard' | 'quotes';
@@ -49,6 +51,7 @@ export function realunitCapabilities(user: object | undefined): RealunitCapabili
     quotes: readArea(capabilities?.realUnitQuotes),
     canConfirmPayment: capabilities?.canConfirmRealUnitPayment === true,
     canGrantManualPrize: capabilities?.canGrantRealUnitManualPrize === true,
+    canManageTransferCostLimits: capabilities?.canManageRealUnitTransferCostLimits === true,
   };
 }
 

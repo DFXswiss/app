@@ -1,5 +1,6 @@
 import * as bitcoin from 'bitcoinjs-lib';
 import { expect, test, type Page, type Route } from './visual/fixtures';
+import { waitForGlassRest } from './helpers/passkey-spec';
 import {
   DESK_RECEIVED,
   DESK_SESSION,
@@ -87,7 +88,9 @@ interface ImportRouteState {
   descriptor: 'ok' | 'hold' | 'elsewhere' | 'in-account';
   // The import's account: with coins, without any coins or history, or its addresses still being read.
   account: 'ok' | 'empty' | 'syncing';
-  prepare: 'ok' | 'insufficient';
+  // `expired`: the prepared payment's `expiresAt` has passed, so the device refuses to sign it after the review
+  // (`prepare-expired` of @dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405).
+  prepare: 'ok' | 'insufficient' | 'expired';
   submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused';
   // The begin of the passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation, on in the desk's
   // config): the challenge bound to the import's prepared payment, or wallet-api's refusal of the begin.
@@ -260,7 +263,10 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare')) {
       if (state.prepare === 'insufficient') return fulfillJson(route, refusal(400, 'InsufficientFunds'), 400);
-      const prepared = importPrepared(request.postData());
+      const prepared: Record<string, unknown> = {
+        ...importPrepared(request.postData()),
+        ...(state.prepare === 'expired' ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
+      };
       preparedTxid = String(prepared.txid);
       return fulfillJson(route, prepared);
     }
@@ -303,7 +309,15 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
 }
 
 async function shot(page: Page, name: string): Promise<void> {
+  await waitForGlassRest(page);
   await expect(page).toHaveScreenshot(name, { fullPage: true });
+}
+
+// The refusal of a payment stands at the top of the sheet: the picture shows the sheet from there.
+async function shotOfRefusal(page: Page, name: string): Promise<void> {
+  await page.getByRole('dialog', { name: 'Imported wallets' }).evaluate((sheet) => sheet.scrollTo(0, 0));
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await shot(page, name);
 }
 
 async function openWallet(page: Page, options: ImportRouteOptions = {}): Promise<ImportRouteState> {
@@ -383,7 +397,7 @@ test.describe('imported wallets (M-03 part B)', () => {
 
   test('asks a restored session for a new passkey sign-in instead of refusing', async ({ page }) => {
     await openWallet(page);
-    // A reload keeps no slot key (CONTRIBUTING.md, "Reload of the passkey wallet"): the restored session is the open one
+    // A reload keeps no slot key (CONTRIBUTING.md, "Reload of the DFX Web Wallet"): the restored session is the open one
     // without its imported seeds. The non-production hook sets exactly that, without driving a whole reload.
     await page.evaluate(() => {
       type Session = { imports?: { wipe(): void }; slotCredentialId?: string };
@@ -435,7 +449,9 @@ test.describe('imported wallets (M-03 part B)', () => {
   test('suggests recovery words for the word being typed', async ({ page }) => {
     await openImports(page);
     await fillWords(page, 'abandon abandon ab');
-    await expect(page.getByRole('group', { name: 'Suggestions' })).toBeVisible();
+    const suggestions = page.getByRole('group', { name: 'Suggestions' });
+    await expect(suggestions).toBeVisible();
+    await expect(suggestions.getByRole('button').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await shot(page, 'passkey-imports-add-suggestions.png');
   });
 
@@ -472,7 +488,7 @@ test.describe('imported wallets (M-03 part B)', () => {
     await page.getByLabel('Name').fill('Savings');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText(
-      'This wallet belongs to another DFX wallet. It cannot be added here.',
+      'This wallet belongs to another DFX Web Wallet. It cannot be added here.',
     );
     await shot(page, 'passkey-imports-add-refused.png');
   });
@@ -503,6 +519,15 @@ test.describe('imported wallets (M-03 part B)', () => {
     const state = await openImports(page);
     await openSavings(page);
     await reviewPayment(page);
+    // Both buttons of the review keep their text on one line.
+    const confirm = page.getByRole('button', { name: 'Confirm and send' });
+    expect((await confirm.boundingBox())?.height).toBeLessThanOrEqual(44);
+    const lines = await confirm.evaluate((button) => {
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      return new Set(Array.from(text.getClientRects(), (rect) => Math.round(rect.top))).size;
+    });
+    expect(lines).toBe(1);
     await shot(page, 'passkey-imports-review.png');
     state.submit = 'hold';
     await page.getByRole('button', { name: 'Confirm and send' }).click();
@@ -529,7 +554,25 @@ test.describe('imported wallets (M-03 part B)', () => {
     await expect(
       page.getByText('Your passkey could not confirm this. Nothing was sent. Please try again.'),
     ).toBeVisible();
-    await shot(page, 'passkey-imports-confirmation-failed.png');
+    // The message comes in above the payment, and the sheet does not scroll on to hold the payment in place.
+    const sheet = page.getByRole('dialog', { name: 'Imported wallets' });
+    await expect(sheet).toHaveCSS('overflow-anchor', 'none');
+    await shotOfRefusal(page, 'passkey-imports-confirmation-failed.png');
+  });
+
+  // The device's re-check right before the signature: the prepared payment expired after the review, so nothing was
+  // signed or sent, and the sheet says so without Try again.
+  test('shows a payment the device refused to sign because it expired', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    state.prepare = 'expired';
+    await reviewPayment(page);
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByRole('alert')).toHaveText(
+      'This payment has expired. Nothing was sent. Please start it again.',
+    );
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await shotOfRefusal(page, 'passkey-imports-prepare-expired.png');
   });
 
   test('keeps a payment whose outcome is unknown, or that was refused, for submitting it again', async ({ page }) => {
@@ -673,13 +716,13 @@ test.describe('imported wallets (M-03 part B)', () => {
     await reviewPayment(page);
     await page.getByRole('button', { name: 'Cancel' }).first().click();
     await expect(page.getByRole('alert')).toHaveText('The payment was not sent.');
-    await shot(page, 'passkey-imports-send-cancelled.png');
+    await shotOfRefusal(page, 'passkey-imports-send-cancelled.png');
     state.prepare = 'insufficient';
     await page.getByRole('button', { name: 'Review payment' }).click();
     await expect(page.getByRole('alert')).toHaveText(
       'The amount and the network fee are more than the balance of this wallet.',
     );
-    await shot(page, 'passkey-imports-send-insufficient.png');
+    await shotOfRefusal(page, 'passkey-imports-send-insufficient.png');
   });
 
   test('shows the recovery words of an import with their BIP39 passphrase', async ({ page }) => {

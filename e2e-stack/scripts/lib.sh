@@ -70,6 +70,77 @@ build_tests_image() {
   compose build tests
 }
 
+# The app builds of the hosted relying parties and the isolated loc profiles (compose.yml; images/frontend/Dockerfile).
+# Each runs a whole `react-app-rewired build`, and one `compose build` call builds all the services it names at once. The
+# memory of a build grows with the cores, because its minifier works on as many files at once, so as many builds run at
+# once as fit into the memory of the Docker host, never more than two: four at once ran the CI runner out of memory (run
+# 50645985752 of full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143). Each call is the same `compose build`
+# as for a single image (same Dockerfile, build args, layer cache and dependency layer shared with `frontend`), always
+# from this checkout. No two of them can share an image: each bakes its own API and public URL into the bundle.
+APP_BUILD_SERVICES=(frontend-stg frontend-dev frontend-locdev frontend-locstg)
+APP_BUILDS_AT_ONCE_MAX=2
+# What to count for one build, in MiB. Measured as the peak of one build (test run tr-ec9a92533b5d, a VM of 4 cores and
+# 8 GiB with swap, where Node.js was only told the number of cores): 8978 for 4 cores, 11744 for 8, 12781 for 16, so from
+# 9 cores on it is counted as constant. For 4 cores the count is lower than the measured peak, because the CI runner
+# (4 cores, 16 GB) already built two at once before this count existed: a machine of that size builds two from 14600 MiB
+# on.
+APP_BUILD_MEMORY_BASE=2900
+APP_BUILD_MEMORY_PER_CORE=1100
+APP_BUILD_CORES_MAX=9
+
+# Prints how many app builds run at once: one where two do not fit, or where Docker does not name its cores and memory.
+# On GitHub Actions (GITHUB_ACTIONS is always true there) Docker is not asked: that two fit on the runner of
+# full-stack-e2e.yml is known from its runs, and what its Docker reports is not.
+app_builds_at_once() {
+  local cores bytes needed count
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    echo "$APP_BUILDS_AT_ONCE_MAX"
+    return
+  fi
+  read -r cores bytes <<< "$(docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null || true)"
+  if ! [[ "$cores" =~ ^[1-9][0-9]*$ && "$bytes" =~ ^[1-9][0-9]*$ ]]; then
+    echo 1
+    return
+  fi
+  cores=$((cores > APP_BUILD_CORES_MAX ? APP_BUILD_CORES_MAX : cores))
+  needed=$((APP_BUILD_MEMORY_BASE + cores * APP_BUILD_MEMORY_PER_CORE))
+  count=$((bytes / 1048576 / needed))
+  echo $((count < 1 ? 1 : count > APP_BUILDS_AT_ONCE_MAX ? APP_BUILDS_AT_ONCE_MAX : count))
+}
+
+# Builds APP_BUILD_SERVICES in order, as many at once as fit; the first call that fails ends it with status 1, and no
+# later image is built.
+build_app_images() {
+  local at_once first services
+  at_once="$(app_builds_at_once)"
+  for ((first = 0; first < ${#APP_BUILD_SERVICES[@]}; first += at_once)); do
+    services=("${APP_BUILD_SERVICES[@]:first:at_once}")
+    log_info "Building the app images ${services[*]} (${at_once} at once)..."
+    if ! compose build "${services[@]}"; then
+      log_error "Building the app images ${services[*]} failed."
+      return 1
+    fi
+  done
+}
+
+# The BitBox02 simulators are linux/amd64 programs (compose.yml). A machine of another architecture runs them under
+# emulation: Docker Desktop brings it, a Linux host such as the arm64 runner of full-stack-e2e.yml needs QEMU registered
+# in its kernel, which the pinned image below does until the next boot. Nothing is registered where such a container
+# already runs.
+AMD64_PROBE_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+BINFMT_IMAGE=tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+ensure_amd64_containers() {
+  if docker run --rm --platform linux/amd64 "$AMD64_PROBE_IMAGE" true > /dev/null 2>&1; then
+    return 0
+  fi
+  log_info "Registering the emulation of linux/amd64 (for the BitBox02 simulators)..."
+  docker run --rm --privileged "$BINFMT_IMAGE" --install amd64 > /dev/null || true
+  if ! docker run --rm --platform linux/amd64 "$AMD64_PROBE_IMAGE" true; then
+    log_error "This Docker host runs no linux/amd64 container, which the BitBox02 simulators need."
+    return 1
+  fi
+}
+
 # ANSI colors (disabled when stdout is not a TTY)
 if [[ -t 1 ]]; then
   _C_INFO=$'\033[0;32m'

@@ -1,8 +1,9 @@
 /**
  * Payment Links / payment-routes / invoice E2E.
  *
- * Owns the seven App.tsx routes:
- *   /routes, /pl, /pl/assign, /pl/pos, /pl/result, /payment-link, /invoice
+ * Owns six App.tsx routes:
+ *   /routes, /pl, /pl/assign, /pl/pos, /pl/result, /invoice
+ * (/payment-link belongs to shared/payment-link-pages.spec.ts, which holds its only case.)
  *
  * Browser drives the real frontend; Postgres proves writes where the UI mutates data.
  * Payment-link creation via the UI is intentionally blocked for EVM wallets (no Lightning
@@ -12,11 +13,12 @@
 
 import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
   apiDelete,
   apiGet,
+  autofill,
   cleanupCreatedData,
   createBuy,
   createPaymentLink,
@@ -34,8 +36,6 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -144,10 +144,10 @@ async function recordForeignRequests(page: Page): Promise<string[]> {
 }
 
 /**
- * The long polls of a pending payment: the API holds each up to 60 s until the payment changes
- * (`/lnurlp/wait/` of src/contexts/payment-link.context.tsx, `paymentLink/payment/wait` of
- * src/contexts/payment-link-pos.context.tsx), and the app asks again at once. While a payment is
- * pending one of them is always open, so `networkidle` never comes before the API ends it.
+ * The long polls of a pending payment: the API holds each for one to two minutes until the payment
+ * changes (`/lnurlp/wait/` of src/contexts/payment-link.context.tsx, `paymentLink/payment/wait` of
+ * src/contexts/payment-link-pos.context.tsx), and the app asks again after a short pause. So
+ * `networkidle` does not come before the API ends the first of them.
  */
 const LONG_POLLS = ['/lnurlp/wait/', '/paymentLink/payment/wait'];
 
@@ -349,19 +349,29 @@ async function addressOfQuote(quoteUniqueId: string): Promise<string | undefined
 }
 
 /**
- * Asserts that a pay request answer carries a quote for the pending payment of `amount`, with the Lightning BTC amount
- * PaymentLinkService.createPayRequest requires of every quote.
+ * Asserts that a pay request answer carries a quote for the pending payment of `amount`: a priced Ethereum method and
+ * the BTC amount of the LNURL fields, which PaymentLinkService.createPayRequest requires of every quote. The factory's
+ * link is on a sell route, for which the API offers only the chains a sale may start on (`sellBlockchains` of the
+ * backend); its `loc` configuration leaves Lightning out there, so the quote need not list a Lightning method.
  */
 async function expectPayRequestWithQuote(response: { json: () => Promise<unknown> }, amount: number): Promise<void> {
   const body = (await response.json()) as {
     quote?: { id?: string };
     requestedAmount?: { amount?: number };
-    transferAmounts?: { method: string; assets: { asset: string }[] }[];
+    minSendable?: number;
+    maxSendable?: number;
+    transferAmounts?: { method: string; available?: boolean; assets: { asset: string; amount?: number | string }[] }[];
   };
   expect(body.quote?.id, 'the pay request carries a quote').toBeTruthy();
   expect(Number(body.requestedAmount?.amount)).toBe(amount);
-  const lightning = body.transferAmounts?.find((transfer) => transfer.method === 'Lightning');
-  expect(lightning?.assets.map((asset) => asset.asset)).toContain('BTC');
+  expect(body.minSendable, 'the BTC amount of the LNURL fields').toBeGreaterThan(0);
+  expect(body.maxSendable).toBe(body.minSendable);
+  const ethereum = body.transferAmounts?.find((transfer) => transfer.method === 'Ethereum');
+  expect(ethereum?.available, 'the quote offers Ethereum').toBe(true);
+  expect(ethereum?.assets.length).toBeGreaterThan(0);
+  for (const { asset, amount: assetAmount } of ethereum?.assets ?? []) {
+    expect(Number(assetAmount), `the quote prices ${asset}`).toBeGreaterThan(0);
+  }
 }
 
 const IN_APP_USER_AGENT =
@@ -479,6 +489,50 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
       [payTo],
     );
     expect(holders).toHaveLength(1);
+  });
+
+  // The payment expires after a day, so the API ends the first wait after about 110 s with `Pending`
+  // (PAYMENT_WAIT_MAX_SECONDS of the backend). Both pages wait at the same time, so the case takes that long once.
+  test('the pay page and the point of sale wait on for a payment the API still answers as pending, and show its end', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    const link = await payableLink('pl-wait-on');
+    const key = `e2e-key-${link.uniqueId}`;
+    await queryRows(`UPDATE payment_link SET config = $1 WHERE id = $2`, [
+      JSON.stringify({ accessKeys: [key] }),
+      link.paymentLinkId,
+    ]);
+
+    const terminal = await context.newPage();
+    trackRequests(terminal);
+    const lightning = encodeURIComponent(link.lightning);
+    const pages = [
+      { shown: page, wait: '/v1/lnurlp/wait/', path: `/pl?lightning=${lightning}` },
+      { shown: terminal, wait: '/v1/paymentLink/payment/wait', path: `/pl/pos?lightning=${lightning}&key=${key}` },
+    ];
+
+    await Promise.all(
+      pages.map(async ({ shown, wait, path }) => {
+        const firstWait = shown.waitForResponse((response) => response.url().includes(wait), { timeout: 180_000 });
+        await shown.goto(path);
+        const first = await firstWait;
+        expect(first.status()).toBe(200);
+        const answer = (await first.json()) as { status?: string; payment?: { status: string } };
+        expect(answer.payment?.status ?? answer.status).toBe('Pending');
+
+        const next = await shown.waitForRequest((request) => request.url().includes(wait), { timeout: 30_000 });
+        expect(next.url()).toBe(first.url());
+      }),
+    );
+    await expect(terminal.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+
+    await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+    await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(terminal.getByRole('button', { name: 'Create Payment', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
   });
 
   // The API decides how the in-app wallet pays (the chain check, the asset and balance, the sent state); the page only
@@ -1080,16 +1134,7 @@ test.describe('Payment links / routes / invoice', () => {
   // /routes
   // =========================================================================
 
-  test('/routes: unauthenticated visit redirects to /login', async ({ page }) => {
-    await page.goto('/routes');
-    await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /routes must redirect to /login (useAddressGuard)',
-        timeout: 15000,
-      })
-      .toBe('/login');
-  });
+  // /routes without a session: shared/payment-link-pages.spec.ts.
 
   test('/routes: empty user sees empty-state copy', async ({ page }) => {
     // GET /v1/route leaves out `swap` while swap is off (loc); the payment routes context of @dfx.swiss/react
@@ -1195,6 +1240,58 @@ test.describe('Payment links / routes / invoice', () => {
     expect(filename.replace(/\.png$/, '')).toBe(`${accountId}_e2e_shop_till_${suffix}`);
   });
 
+  // The API keeps what the merchant enters for a link in payment_link.config as JSON, the recipient's country as its
+  // symbol under recipient.address.country (backend payment-link.service.ts update -> updatePaymentLinkInternal ->
+  // getMergedConfig / configToString: `JSON.stringify(config)`).
+  test('/routes: Edit recipient shows the hint for an unknown country and stores one autofilled in French', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      tag: 'pl-routes-recipient',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    const pl = await createPaymentLink(user.jwt, { tag: 'pl-routes-recipient', label: 'e2e-routes-recipient-label' });
+    await waitForRow(`SELECT id FROM payment_link WHERE id = $1`, [pl.paymentLinkId]);
+
+    await openScreen(page, '/routes', user.jwt);
+    await page.getByText('e2e-routes-recipient-label', { exact: true }).click();
+    // the owner's view shows the account's own data as the recipient; the row opens with its chevron
+    await page.getByText('Recipient', { exact: true }).first().locator('xpath=..').getByRole('img').click();
+    await page.getByRole('button', { name: 'Edit recipient', exact: true }).click();
+
+    const country = page.locator('input[name="country"]');
+    await expect(country).toBeVisible({ timeout: 15000 });
+    await autofill(country, 'Allemagn');
+    await expect(page.getByText('Please select a country from the list', { exact: true })).toBeVisible();
+
+    await autofill(country, 'Allemagne');
+    await expect(page.getByText('Please select a country from the list', { exact: true })).toHaveCount(0);
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeEnabled({ timeout: 15000 });
+    const stored = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && new URL(r.url()).pathname.startsWith('/v1/paymentLink'),
+    );
+    await save.click();
+    expect((await stored).ok()).toBe(true);
+    await expect(country).toBeHidden({ timeout: 15000 });
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ config: string | null }>(`SELECT config FROM payment_link WHERE id = $1`, [
+            pl.paymentLinkId,
+          ]);
+          return row?.config
+            ? (JSON.parse(row.config) as { recipient?: { address?: { country?: string } } }).recipient?.address?.country
+            : null;
+        },
+        { timeout: 15000, message: 'payment_link.config must carry the recipient country after Save' },
+      )
+      .toBe('DE');
+  });
+
   test('/routes: a refused default configuration save stays in its form with the error, the next save is stored', async ({
     page,
   }) => {
@@ -1266,25 +1363,7 @@ test.describe('Payment links / routes / invoice', () => {
   // /pl
   // =========================================================================
 
-  test('/pl: missing params follow rootLoginRedirect for a signed-out visitor', async ({ page }) => {
-    await page.goto('/pl');
-    await page.waitForLoadState('networkidle');
-    if (ROOT_LOGIN_REDIRECT) {
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: 'PaymentLinkProvider without lightning/invoice/session should lead to /login',
-          timeout: 15000,
-        })
-        .toBe('/login');
-    } else {
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: 'PaymentLinkProvider without lightning/invoice/session should replace-navigate to /',
-          timeout: 15000,
-        })
-        .toBe('/');
-    }
-  });
+  // /pl without a link and without a session: shared/payment-link-pages.spec.ts.
 
   test('/pl: valid lightning param renders merchant display from a real payment link', async ({ page }) => {
     const user = await createUser({ tag: 'pl-pay-view', language: 'EN', kycLevel: 30, completePersonalData: true });
@@ -1328,8 +1407,8 @@ test.describe('Payment links / routes / invoice', () => {
     await waitForPublicPath(page, '/pl');
 
     // The answer this case is about, not any refusal: PaymentLinkService.createPayRequest finds the
-    // link and its pending payment and builds a quote with the Lightning BTC amount it requires
-    // (the Lightning process is on in compose.yml).
+    // link and its pending payment and builds a quote with a method the API can settle and the BTC
+    // amount it requires (the processes BuyFiatOutput and Lightning are on in compose.yml).
     const payResponse = await payRequest;
     expect(payResponse.status(), 'GET /paymentLink/payment must answer with a quote').toBe(200);
     await expectPayRequestWithQuote(payResponse, 22);
@@ -1395,6 +1474,8 @@ test.describe('Payment links / routes / invoice', () => {
 
   // SEC-080: whoever sends a ?lightning= link chooses the address it decodes to. The page loads a
   // pay request only from the origin of the API it is built against, never from another one.
+  // Ci only: the page shows "Invalid payment link" with ErrorHint, which reports every error it shows to the API
+  // (POST /v1/log/clientError), a write.
   test('/pl: a lightning= link to a foreign host is refused without a request to that host', async ({ page }) => {
     const foreignRequests = await recordForeignRequests(page);
 
@@ -1424,32 +1505,52 @@ test.describe('Payment links / routes / invoice', () => {
     expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.paymentLinkApiUrl'))).toBeNull();
   });
 
-  // The place API and the merchant info are stubbed. A green run does not prove that the place API
-  // returns this shop, or that the API answers the merchant info for SPAR.
+  // The place API is stubbed: a green run does not prove that it returns this shop. The API answers the merchant info
+  // for a route the case labels SPAR. The case follows the switch sparPlaceDetails in the switch set of the run,
+  // recorded on the case (src/components/payment/spar-place-map.tsx): on, the map asks for shopType=SPAR and shows the
+  // address and the description of a shop; off, it asks for shopName=SPAR and shows neither.
   test('/pl: merchant SPAR shows the location list from the place API', async ({ page }) => {
-    // The harness seeds no SPAR route, so the merchant info answers here; the page shows its
-    // error state instead of the locations when that call fails.
-    await page.route(
-      (url) => url.pathname.endsWith('/v1/paymentLink/merchant') && url.searchParams.get('route') === 'SPAR',
-      (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ displayName: 'SPAR', mode: 'Multiple', transferAmounts: [] }),
-        }),
-    );
+    const details = followSwitch('sparPlaceDetails');
+    const placesQuery = details ? '/map/places?shopType=SPAR&country=CH' : '/map/places?shopName=SPAR&country=CH';
+    const otherQuery = details ? '/map/places?shopName=SPAR&country=CH' : '/map/places?shopType=SPAR&country=CH';
+
+    // The API answers the merchant info only for an active Lightning route whose owner has publicMerchantInfo, which
+    // DFX staff set and no customer endpoint writes. Without that answer the page shows its error, not the locations.
+    const user = await createUser({ tag: 'pl-spar', language: 'EN', kycLevel: 30, completePersonalData: true });
+    const { routeId } = await createPaymentLink(user.jwt, { tag: 'pl-spar', label: 'e2e-pl-spar' });
+    await queryRows(`UPDATE route SET label = 'SPAR' WHERE id = (SELECT "routeId" FROM deposit_route WHERE id = $1)`, [
+      routeId,
+    ]);
+    await queryRows(`UPDATE user_data SET "paymentLinksConfig" = $1 WHERE id = $2`, [
+      JSON.stringify({ publicMerchantInfo: true }),
+      user.userDataId,
+    ]);
+    const merchantInfo = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname.endsWith('/v1/paymentLink/merchant') &&
+        url.searchParams.get('route') === 'SPAR' &&
+        response.request().method() === 'GET'
+      );
+    });
 
     const seen: string[] = [];
     await page.route('https://api.opencryptopay.io/map/**', (route) => {
       const url = route.request().url();
       seen.push(url);
-      const swissSpar = url.includes('/map/places?shopName=SPAR&country=CH');
+      const swissSpar = url.includes(placesQuery);
       const body = swissSpar
         ? {
             places: [
               {
                 name: 'SPAR Zürich',
+                description: 'Pay with Bitcoin at the checkout.',
+                shopType: 'SPAR',
                 shopName: 'SPAR',
+                street: 'Bahnhofstrasse',
+                houseNumber: '1',
+                postalCode: '8001',
+                city: 'Zürich',
                 country: 'CH',
                 category: 'grocery',
                 lat: 47.37,
@@ -1476,9 +1577,7 @@ test.describe('Payment links / routes / invoice', () => {
       }),
     );
 
-    const places = page.waitForResponse(
-      (response) => response.url().includes('/map/places?shopName=SPAR&country=CH') && response.ok(),
-    );
+    const places = page.waitForResponse((response) => response.url().includes(placesQuery) && response.ok());
     await page.goto('/pl?merchant=SPAR&lang=en');
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
@@ -1486,6 +1585,7 @@ test.describe('Payment links / routes / invoice', () => {
         timeout: 20000,
       })
       .toBe('/pl');
+    expect((await merchantInfo).status()).toBe(200);
     await places;
 
     await expect(page.getByText('LOCATIONS', { exact: true })).toBeVisible();
@@ -1494,36 +1594,30 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('The location list could not be loaded.', { exact: true })).toHaveCount(0);
     await expect(page.getByText('No locations published yet.', { exact: true })).toHaveCount(0);
     expect(seen.some((url) => url.includes('/map/filters'))).toBe(false);
-    expect(seen.some((url) => url.includes('/map/places?shopName=SPAR&country=CH'))).toBe(true);
+    expect(seen.some((url) => url.includes(placesQuery))).toBe(true);
+    expect(seen.some((url) => url.includes(otherQuery))).toBe(false);
+
+    if (!details) {
+      // Off: the pin and its popup name the shop only, without its address and description.
+      await page.getByRole('button', { name: 'SPAR Zürich', exact: true }).click();
+      const popup = page.locator('.maplibregl-popup');
+      await expect(popup.getByText('SPAR Zürich', { exact: true })).toBeVisible();
+      await expect(popup.getByText('Bahnhofstrasse 1, 8001 Zürich', { exact: true })).toHaveCount(0);
+      await expect(popup.getByText('Pay with Bitcoin at the checkout.', { exact: true })).toHaveCount(0);
+      return;
+    }
+    await page.getByRole('button', { name: 'SPAR Zürich, Bahnhofstrasse 1, 8001 Zürich', exact: true }).click();
+    const popup = page.locator('.maplibregl-popup');
+    await expect(popup.getByText('SPAR Zürich', { exact: true })).toBeVisible();
+    await expect(popup.getByText('Bahnhofstrasse 1, 8001 Zürich', { exact: true })).toBeVisible();
+    await expect(popup.getByText('Pay with Bitcoin at the checkout.', { exact: true })).toBeVisible();
   });
 
   // =========================================================================
   // /pl/assign
   // =========================================================================
 
-  test('/pl/assign: direct visit without a pending payRequest follows rootLoginRedirect', async ({ page }) => {
-    // PaymentLinkAssignScreen's own guard: `useEffect(() => { if (!payRequest) navigate('/'); ... })`
-    // (src/screens/payment-link-assign.screen.tsx). Visiting the route directly, with no prior
-    // fetchPayRequest call having populated PaymentLinkContext, is a real, reachable case (e.g. a
-    // bookmarked or hand-typed /pl/assign URL) and exercises that guard without any backend state.
-    await page.goto('/pl/assign');
-    await page.waitForLoadState('networkidle');
-    if (ROOT_LOGIN_REDIRECT) {
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: '/pl/assign with no payRequest in context should lead to /login',
-          timeout: 15000,
-        })
-        .toBe('/login');
-    } else {
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: '/pl/assign with no payRequest in context should redirect to /',
-          timeout: 15000,
-        })
-        .toBe('/');
-    }
-  });
+  // /pl/assign without a pending pay request: shared/payment-link-pages.spec.ts.
 
   // SEC-068 (DFXswiss/backend#6701): the anonymous PUT /v1/paymentLink/assign identifies the blank by the
   // random uniqueId of its QR code in the body ({ uniqueId, publicName }); the query's externalLinkId only
@@ -1700,19 +1794,7 @@ test.describe('Payment links / routes / invoice', () => {
   // /pl/pos
   // =========================================================================
 
-  test('/pl/pos: without lightning never renders POS content', async ({ page }) => {
-    await page.goto('/pl/pos');
-    await page.waitForLoadState('networkidle');
-    // Real "no link" behaviour: PaymentLinkPosContext's init effect returns immediately when
-    // `!lightning`, so isLoading never clears and no POS content ever mounts -- stays stuck on
-    // whatever the screen renders for `!payRequest || isLoading` (a loading placeholder with no
-    // stable, implementation-independent selector). Assert the negative space instead: the
-    // screen never reaches any authenticated/unauthenticated POS content, and never navigates
-    // away.
-    await expect(page.getByRole('button', { name: 'Authenticate', exact: true })).toHaveCount(0);
-    await expect(page.getByText('Latest transactions', { exact: true })).toHaveCount(0);
-    expect(normPath(new URL(page.url()).pathname)).toBe('/pl/pos');
-  });
+  // /pl/pos without a link: shared/point-of-sale.spec.ts.
 
   test('/pl/pos: unauthenticated (lightning only) shows Authenticate', async ({ page }) => {
     // Reachable now via the tests-container forwarder (commit "Forward localhost:3000 to the
@@ -1730,6 +1812,8 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByRole('button', { name: 'Authenticate', exact: true })).toBeVisible({ timeout: 20000 });
   });
 
+  // Ci only: the page shows "Invalid payment link" with ErrorHint, which reports every error it shows to the API
+  // (POST /v1/log/clientError), a write.
   test('/pl/pos: a lightning= link to a foreign host is refused without a request to that host', async ({ page }) => {
     const foreignRequests = await recordForeignRequests(page);
 
@@ -1741,46 +1825,71 @@ test.describe('Payment links / routes / invoice', () => {
     expect(foreignRequests).toEqual([]);
   });
 
-  test.fixme('/pl/pos: with a real access key shows Create Payment and proves a UI-driven payment', async () => {
-    // Not written yet. Since the stack switches the Lightning process on, `GET /paymentLink/payment`
-    // answers a route with a real Pending payment with its quote (see the /pl cases above), so the
-    // success DTO with `externalId` that PaymentPosContext.checkAuthentication sends to
-    // GET paymentLink/history is reachable; the case with the access key, Create Payment and the
-    // payment it drives has not been written and run yet. Declared in docs/test-architecture.md.
-    // The unauthenticated state is covered by the passing test above.
+  // The terminal asks for a pending payment when it opens. The API's answer to that first question ("none") is held back
+  // until the cashier has created a payment, so it arrives after the wait for the new payment has begun.
+  test('/pl/pos: with an access key creates a payment and cancels it, and a late answer of the check before it ends nothing', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const link = await payableLink('pl-pos-key');
+    const key = `e2e-key-${link.uniqueId}`;
+    await queryRows(`UPDATE payment_link SET config = $1 WHERE id = $2`, [
+      JSON.stringify({ accessKeys: [key] }),
+      link.paymentLinkId,
+    ]);
+    await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let firstCheck: Request | undefined;
+    let firstAnswer: { payments: unknown[] }[] | undefined;
+    await page.route(
+      (url) => url.pathname === '/v1/paymentLink/history' && url.searchParams.get('status') === 'Pending',
+      async (route) => {
+        if (route.request().method() !== 'GET' || firstCheck) return route.fallback();
+        firstCheck = route.request();
+        const response = await route.fetch();
+        firstAnswer = await response.json();
+        await released;
+        await route.fulfill({ response });
+      },
+    );
+    let waits = 0;
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && request.url().includes('/v1/paymentLink/payment/wait')) waits += 1;
+    });
+
+    await page.goto(`/pl/pos?lightning=${encodeURIComponent(link.lightning)}&key=${key}`);
+    const create = page.getByRole('button', { name: 'Create Payment', exact: true });
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(create).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => firstAnswer?.flatMap(({ payments }) => payments), 'the first check').toEqual([]);
+
+    await page.getByPlaceholder('0.00').fill('12');
+    await create.click();
+    await expect(cancel).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => waits, 'the terminal waits for the new payment').toBeGreaterThan(0);
+    const newest = `SELECT id, status, amount FROM payment_link_payment WHERE "linkId" = $1 ORDER BY id DESC LIMIT 1`;
+    const payment = await queryOne<{ id: number; status: string; amount: number }>(newest, [link.paymentLinkId]);
+    expect(payment).toMatchObject({ status: 'Pending', amount: 12 });
+
+    const lateAnswer = page.waitForEvent('requestfinished', (request) => request === firstCheck);
+    release();
+    await lateAnswer;
+    await page.waitForTimeout(3000);
+    await expect(cancel).toBeVisible();
+    await expect(create).toHaveCount(0);
+
+    await cancel.click();
+    await expect(create).toBeVisible({ timeout: 30_000 });
+    expect(await queryOne(newest, [link.paymentLinkId])).toEqual({ ...payment, status: 'Cancelled' });
   });
 
   // =========================================================================
   // /pl/result
   // =========================================================================
 
-  test('/pl/result: Completed status shows COMPLETED tile; garbage/missing status shows no tile', async ({ page }) => {
-    // Success path.
-    await page.goto('/pl/result?status=Completed&lightning=dummy');
-    await waitForPublicPath(page, '/pl/result');
-
-    await expect(page.getByText('COMPLETED', { exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole('button', { name: 'Go back to the payment page', exact: true })).toBeVisible();
-    // Screen-specific legal footer always present on this route.
-    await expect(page.getByText(/By using this service, the outstanding claim/i)).toBeVisible();
-
-    // No status: PaymentStatusTile renders nothing for undefined / PENDING.
-    await page.goto('/pl/result');
-    await waitForPublicPath(page, '/pl/result');
-    await expect(page.getByText('COMPLETED', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('CANCELLED', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('EXPIRED', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Go back to the payment page', exact: true })).toHaveCount(0);
-    await expect(page.getByText(/By using this service, the outstanding claim/i)).toBeVisible();
-
-    // Garbage status: no dedicated error UI — tile has no matching label entry.
-    await page.goto('/pl/result?status=NotARealStatus');
-    await waitForPublicPath(page, '/pl/result');
-    await expect(page.getByText('COMPLETED', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('CANCELLED', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('EXPIRED', { exact: true })).toHaveCount(0);
-    await expect(page.getByText(/By using this service, the outstanding claim/i)).toBeVisible();
-  });
+  // /pl/result with a status, without one and with an unknown one: shared/payment-link-pages.spec.ts.
 
   test('/pl/result: redirects to the redirect-uri once; opened again without it, it neither announces nor redirects', async ({
     page,
@@ -1810,36 +1919,8 @@ test.describe('Payment links / routes / invoice', () => {
   // /payment-link
   // =========================================================================
 
-  test('/payment-link: loader redirects to /pl preserving query string', async ({ page }) => {
-    // The App.tsx loader does redirect(`/pl${url.search}`). PaymentLinkProvider may then
-    // immediately replace-navigate to `/` when the query is not a usable lightning/invoice
-    // payload — so assert the loader hop itself rather than a long-lived final URL.
-    const seen: string[] = [];
-    page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame()) {
-        const u = new URL(frame.url());
-        seen.push(`${normPath(u.pathname)}${u.search}`);
-      }
-    });
-
-    await page.goto('/payment-link?foo=bar');
-    await page.waitForLoadState('domcontentloaded');
-
-    await expect
-      .poll(() => seen.some((s) => s === '/pl?foo=bar' || (s.startsWith('/pl') && s.includes('foo=bar'))), {
-        message: 'loader must visit /pl with the original query preserved',
-        timeout: 15000,
-      })
-      .toBe(true);
-
-    // Never remain on the legacy path.
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'must leave /payment-link after the loader redirect',
-        timeout: 10000,
-      })
-      .not.toBe('/payment-link');
-  });
+  // /payment-link and its loader redirect to /pl: shared/payment-link-pages.spec.ts, which now owns the route
+  // (registry/payment-links.ts).
 
   // =========================================================================
   // /invoice
@@ -1909,42 +1990,8 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
   });
 
-  // A shared /invoice?recipient=… link puts the name into the hint. Tags in it must stay text: no
-  // link, no bold text of the attacker's choosing.
-  test('/invoice: an unknown recipient with markup from the link is shown as text', async ({ page }) => {
-    const recipient = '<link>Pay here</link> <strong>now</strong>';
-    await page.goto(`/invoice?recipient=${encodeURIComponent(recipient)}`);
-
-    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
-    const name = page.getByText(recipient, { exact: true });
-    await expect(name).toBeVisible();
-    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
-    await expect(page.getByRole('link', { name: 'Pay here' })).toHaveCount(0);
-  });
-
-  // i18next placeholders and nesting in the recipient must not be resolved by the hint's translation.
-  test('/invoice: an unknown recipient with i18next placeholders from the link is shown verbatim', async ({ page }) => {
-    const recipient = '{{supportLink}} $t(general/errors.invoice)';
-    await page.goto(`/invoice?recipient=${encodeURIComponent(recipient)}`);
-
-    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
-    const name = page.getByText(recipient, { exact: true });
-    await expect(name).toBeVisible();
-    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
-  });
-
-  // The way back at the top left (CONTRIBUTING.md, "Navigation: the way back"): /invoice clears its URL parameters when
-  // it opens and must replace its history entry, so the first click on Back leaves the page. With no page before it,
-  // Back leads to the root, which follows rootLoginRedirect: signed out, it goes on to /login, or stays at `/` when the
-  // switch is off (as the /stickers case of sepa-misc.spec.ts).
-  test('/invoice: opened directly, with or without a recipient, the first Back leads to the root', async ({ page }) => {
-    for (const path of ['/invoice', `/invoice?recipient=${encodeURIComponent('unknown-recipient')}`]) {
-      await page.goto(path);
-      await waitForPublicPath(page, '/invoice');
-      await page.getByRole('button', { name: 'Back' }).click();
-      await waitForPublicPath(page, ROOT_LOGIN_REDIRECT ? '/login' : '/');
-    }
-  });
+  // /invoice with an unknown recipient from the link (markup, i18next placeholders) and opened directly with Back:
+  // shared/invoices.spec.ts.
 
   // Reached from /routes by "Create Invoice", the first Back returns to /routes (with the push it stayed on /invoice).
   test('/invoice: opened from /routes by Create Invoice, the first Back returns to /routes', async ({ page }) => {

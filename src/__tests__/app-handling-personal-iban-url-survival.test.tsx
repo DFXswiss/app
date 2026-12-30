@@ -15,6 +15,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: undefined }),
   useSessionContext: () => ({ isInitialized: true, isLoggedIn: false, availableBlockchains: [] }),
   useApi: () => ({ call: () => new Promise(() => undefined) }),
+  useAuth: () => ({ getInviteConfig: () => new Promise(() => undefined) }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({

@@ -5,8 +5,8 @@
  * inside them. The device is a Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of
  * the harness.
  *
- * The case runs on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
+ * The case runs on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the one wallet-api of the harness with
  * `customFeeRate` on (DFXswiss/wallet-api#136); its loc environment, which the loc app of this stack uses, keeps it off
  * and has no switch to turn it on. test.json has walletBtcAmount on too, so the amount is typed in BTC.
  *
@@ -17,7 +17,7 @@
  * (`btc_outgoing_transaction`) and the chain.
  *
  * Not covered here (docs/test-architecture.md): the bounds from real fee estimates (regtest has none, so wallet-api's
- * rates and bounds come from its fallback rates), the refusal of a rate below 1 sat/vB, and the loc app.
+ * rates and bounds come from its fallback rates), the refusal of a rate below 0.1 sat/vB, and the loc app.
  */
 
 import { expect, test } from './fixtures';
@@ -29,7 +29,10 @@ import {
   openSendAmount,
   registerWallet,
   reloadUntilShown,
+  reviewFeeSats,
+  sendContinue,
 } from './fixtures/passkey-wallet';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import {
   bitcoinRpc,
   blockCount,
@@ -46,13 +49,14 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeature,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `customFeeRate` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `customFeeRate` on. */
+const ENV = 'locdev';
 
 test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
   test.beforeEach(async () => {
@@ -79,16 +83,17 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await payTo(address, 200_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
-    // 200 000 sats at 72 514.31 CHF/BTC.
-    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
+    // 200 000 sats at 72 514.31 CHF/BTC, on the coin's row (fundedCoinRow: the total of DEV's profile counts the
+    // account's Spark wallet, not the regtest coin).
+    await reloadUntilShown(page, fundedCoinRow(page, 200_000), 180_000);
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(accountId, 90_000, ENV);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     // test.json has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
     // Until the sync service has read the addresses Send asked about, prepare answers 409 AccountSyncPending ("still
@@ -136,10 +141,11 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     ).toBeVisible({ timeout: 10_000 });
     const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
     // wallet-api's rule: the relay minimum of 0.1, and five times the fast rate in steps of 0.1, at least 10 and at
-    // most 1000 sat/vB; with its feature nextBlockFee on (the Ultra option shows its rate) 1000 whatever Fast is.
+    // most 1000 sat/vB; with its feature nextBlockFee on 1000 whatever Fast is. The feature is read from wallet-api's
+    // GET /v1/wallet/config, not from the Ultra option, which shows only while wallet-api has a next-block rate.
     expect(min).toBe(0.1);
-    const ultraShown = (await options.getByRole('button', { name: /^Ultra/ }).count()) > 0;
-    expect(max).toBe(ultraShown ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * rates[0])) * 10) / 10);
+    const nextBlockFee = await walletApiFeature('nextBlockFee', ENV);
+    expect(max).toBe(nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * rates[0])) * 10) / 10);
 
     // Above the shown bounds: refused at the field with those bounds, before wallet-api is asked; the payment at
     // Fast stays on the review and cannot be confirmed until a rate is applied. The rate typed is whole: the next
@@ -165,12 +171,9 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await expect(notice).toHaveCount(0);
     await expect(confirm).toBeEnabled();
     // The network fee wallet-api prepared for that rate.
-    const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
     // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
-    // after the sats, "≈ CHF 0.41".
-    const feeText = ((await feeRow.locator('dd').textContent()) ?? '').trim();
-    const shownFee = Number(/^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(feeText)?.[1]);
-    expect(Number.isInteger(shownFee) && shownFee > 0, `network fee ${shownFee}`).toBe(true);
+    // after it, "≈ CHF 0.41".
+    const paidFee = await reviewFeeSats(review, { exact: true });
     await confirm.click();
 
     const done = page.getByTestId('passkey-send-done');
@@ -183,12 +186,12 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
       () => outgoingTransactions(accountId, ENV),
       (rows) => rows[0]?.status === 'broadcast',
     );
-    expect(sent).toMatchObject({ amount: '15000', destination, fee: String(shownFee) });
+    expect(sent).toMatchObject({ amount: '15000', destination, fee: String(paidFee) });
     expect(await mempoolTxids()).toContain(sent.txid);
     const entry = await bitcoinRpc<{ vsize: number; fees: { base: number } }>('getmempoolentry', [sent.txid]);
-    expect(Math.round(entry.fees.base * 100_000_000)).toBe(shownFee);
-    expect(shownFee / entry.vsize).toBeGreaterThanOrEqual(rate);
-    expect(shownFee / entry.vsize).toBeLessThan(rate + 1);
+    expect(Math.round(entry.fees.base * 100_000_000)).toBe(paidFee);
+    expect(paidFee / entry.vsize).toBeGreaterThanOrEqual(rate);
+    expect(paidFee / entry.vsize).toBeLessThan(rate + 1);
 
     await mineBlocks(1);
     await waitFor(

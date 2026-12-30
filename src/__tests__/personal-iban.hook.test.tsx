@@ -11,11 +11,13 @@
 const mockUseAuthContext = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('../test-utils/personal-iban-sdk-mock').personalIbanSdkMock,
   Blockchain: {},
   PersonalIbanProvider: { FRICK: 'Frick' },
   useAuthContext: () => mockUseAuthContext(),
   useSessionContext: () => ({ isInitialized: true, isLoggedIn: false, availableBlockchains: [] }),
   useApi: () => ({ call: () => new Promise(() => undefined) }),
+  useAuth: () => ({ getInviteConfig: () => new Promise(() => undefined) }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({

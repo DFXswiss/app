@@ -1,4 +1,4 @@
-import { useApi } from '@dfx.swiss/react';
+import { useApi, useAuth } from '@dfx.swiss/react';
 import { useCallback, useMemo } from 'react';
 import { InviteSwitches, isInviteSwitches } from '../util/invite-switches';
 import { PendingInvite, PendingInviteStatus } from '../util/pending-invite';
@@ -15,6 +15,7 @@ export interface PendingInviteApi {
 // The routes are public (an invitation link is opened before any sign-in), so none sends the session.
 export function usePendingInviteApi(): PendingInviteApi {
   const { call } = useApi();
+  const { getInviteConfig } = useAuth();
 
   const createPendingInvite = useCallback(
     (invite: string): Promise<PendingInvite> =>
@@ -35,11 +36,11 @@ export function usePendingInviteApi(): PendingInviteApi {
   // an answer that does not hold both switches counts as a failed request
   const getInviteSwitches = useCallback(
     (): Promise<InviteSwitches> =>
-      call<unknown>({ url: 'auth/invite/config', method: 'GET', token: false }).then((answer) => {
+      getInviteConfig().then((answer: unknown) => {
         if (!isInviteSwitches(answer)) throw new Error('Invalid invite configuration');
         return answer;
       }),
-    [call],
+    [getInviteConfig],
   );
 
   return useMemo(

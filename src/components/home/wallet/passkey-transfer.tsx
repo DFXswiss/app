@@ -1,11 +1,25 @@
+import type { WalletDestination } from '@dfx.swiss/core';
 import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type JSX } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+  type JSX,
+} from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
+import { Lnurl } from '../../../util/lnurl';
 import {
+  addressGroups,
   amountSats,
   amountText,
   bitcoinAddressHint,
@@ -33,7 +47,10 @@ import {
   recipientDustLimit,
   recipientOf,
 } from './passkey-send-recipient';
+import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
+import PasskeyReceiveCode from './passkey-receive-code';
+import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
 import {
   LightningAddressNote,
   LightningAddressSwitch,
@@ -50,8 +67,24 @@ import {
   submitFailureCode,
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
+import { LightningBackContext } from './passkey-send-back';
+import {
+  OVER_BALANCE,
+  PasskeySendForm,
+  SendDoneScreen,
+  SendFacts,
+  SendReviewCards,
+  SendReviewScreen,
+} from './passkey-send-views';
 import { useSendPageStep } from './passkey-wallet-page';
-import { formatFiatValue, reviewFiat, useFiatValue, type PrepareFiat, type SendFiat } from './passkey-fiat-value';
+import {
+  formatFiatValue,
+  PRICES_NOT_CURRENT,
+  reviewFiat,
+  useFiatValue,
+  type PrepareFiat,
+  type SendFiat,
+} from './passkey-fiat-value';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
 import {
   entrySats,
@@ -70,11 +103,14 @@ import type { WalletCurrency } from './passkey-price';
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
 
+// The families whose receive address this device derives. Spark is not one of them: its address and its Lightning
+// invoices come from wallet-api's receive answer (passkey-spark-receive.tsx), on the network wallet-api runs on.
+export type DerivedReceiveFamily = Exclude<ReceiveFamily, 'spark'>;
+
 // Bitcoin uses the receive index wallet-api answered (checked on this device, see answeredReceiveIndex); before it
-// named one, no address is guessed. EVM and Spark have one address each.
-export function receiveAddress(keys: KeyRing, family: ReceiveFamily, bitcoinIndex?: number): string {
+// named one, no address is guessed. EVM has one address.
+export function receiveAddress(keys: KeyRing, family: DerivedReceiveFamily, bitcoinIndex?: number): string {
   if (family === 'evm') return keys.evm(0).address;
-  if (family === 'spark') return keys.sparkIdentity().address;
   if (bitcoinIndex === undefined) throw new Error(RECEIVE_PENDING);
   return bitcoinReceiveAddress(keys, bitcoinIndex);
 }
@@ -380,12 +416,53 @@ export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
 // It names no number format (customFeeRate decides what a rate is). One short line, so the review with its payment
 // summary still fits a 1280×720 desktop.
 export const CUSTOM_FEE_RANGE_ERROR = 'Enter a fee rate from {{min}} to {{max}} sat/vB.';
+// The destination check of wallet-api (POST /v1/wallet/destination), where its config has it on: wallet-api says what
+// a scanned, pasted or typed text is and which family pays it. The app reads no prefix and parses no invoice or URI.
+export const DESTINATION_CHECKING = 'Checking the destination…';
+export const DESTINATION_REFUSED = 'This destination cannot be used';
+// wallet-api named a family this wallet cannot pay with (Lightning without its switch, its family or its session).
+export const DESTINATION_UNSUPPORTED = 'This destination cannot be paid from this wallet.';
+export const AMOUNT_FROM_CODE = 'The amount comes from the scanned or pasted code.';
+// The one send field takes Lightning as well while the wallet has its view: a Bitcoin address then goes on-chain, and
+// the amount step says so, so nobody mistakes it for a Lightning payment.
+export const SEND_ON_CHAIN = 'Bitcoin (on-chain)';
+export const SEND_ON_CHAIN_HINT = 'This payment goes to the Bitcoin network, not over Lightning.';
+
+// A code with a Bitcoin address and a Lightning part (BIP-21 `lightning=`) whose Lightning part cannot be paid:
+// wallet-api answers the address as the on-chain fallback with the reason (`fallback` of POST /v1/wallet/destination).
+// The wallet never pays it silently: the amount step and "Check the payment" say that it goes on-chain, not over
+// Lightning, and the review shows the on-chain fee the user confirms.
+export type SendFallbackReason = 'expired' | 'otherNetwork' | 'hostNotAllowed' | 'unsupported' | 'unrecognized';
+export const SEND_FALLBACK_TITLE = 'On-chain, not Lightning';
+export const SEND_FALLBACK_HINT =
+  'This payment goes to the Bitcoin address of the code, on-chain. Check the on-chain network fee before you confirm.';
+export const SEND_FALLBACK_REASONS: Readonly<Record<SendFallbackReason, string>> = {
+  expired: 'The Lightning invoice of this code has expired.',
+  otherNetwork: 'The Lightning invoice of this code is for another network.',
+  hostNotAllowed: 'The Lightning part of this code leads to a server the wallet does not pay.',
+  unsupported: 'The wallet cannot pay the Lightning part of this code.',
+  unrecognized: 'The Lightning part of this code cannot be read.',
+};
+
+// wallet-api's `fallback` of a destination answer, as far as it names the Lightning part; a reason this app does not
+// know shows as `unsupported`. Undefined for an answer without a fallback.
+export function sendFallbackOf(answer: WalletDestination): SendFallbackReason | undefined {
+  const fallback = (answer as { fallback?: { from?: unknown; reason?: unknown } }).fallback;
+  if (!fallback || fallback.from !== 'lightning') return undefined;
+  const reason = fallback.reason;
+  return typeof reason === 'string' && Object.prototype.hasOwnProperty.call(SEND_FALLBACK_REASONS, reason)
+    ? (reason as SendFallbackReason)
+    : 'unsupported';
+}
+// The stages of the send page: those of the Bitcoin send, and `lightning` while the page's own view pays a
+// destination of another family that wallet-api named.
+type PanelStage = SendStage | 'lightning';
 
 const ACTION_TILE =
   'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 // Shared by the blocked and live camera footers. The fill is the same blue as dfxBlue-800 at 72%.
-const RECEIVE_TILE = `${ACTION_TILE} border border-dfxGray-500 bg-white text-dfxBlue-800 focus-visible:outline-dfxBlue-800`;
+export const RECEIVE_TILE = `${ACTION_TILE} border border-dfxGray-500 bg-white text-dfxBlue-800 focus-visible:outline-dfxBlue-800`;
 
 // The columns of the fee choice by its number of options (whole class names, so the CSS build keeps them).
 const FEE_GRID: Record<number, string> = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' };
@@ -398,7 +475,7 @@ const SEND_TILES = 'passkey-camera-tools passkey-send-tiles grid shrink-0 grid-c
 // The same row with three tiles (Add wallet: Paste, Enter, Choose type).
 const SEND_TILES_3 = 'passkey-camera-tools passkey-send-tiles grid shrink-0 grid-cols-3 gap-2 px-4 pb-4 pt-2';
 
-const TILE_ICON = 'block h-6 w-6 shrink-0';
+export const TILE_ICON = 'block h-6 w-6 shrink-0';
 
 function BankMark(): JSX.Element {
   return (
@@ -434,7 +511,7 @@ const CAMERA_CONTAINED = 'h-[min(560px,70dvh)] rounded-[20px]';
 // so the panel lines up with them. A phone stays full-bleed.
 const CAMERA_STAGE =
   'passkey-camera-stage relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#04121f] text-white [container-type:size] sm:mx-4 sm:w-auto sm:rounded-[20px]';
-const CAMERA_FINDER_LAYER = 'pointer-events-none absolute inset-0 z-[1] overflow-hidden';
+const CAMERA_FINDER_LAYER = 'passkey-camera-finder pointer-events-none absolute inset-0 z-[1] overflow-hidden';
 const CAMERA_FINDER =
   'absolute left-1/2 top-1/2 aspect-square w-[min(236px,64cqh,64cqw)] -translate-x-1/2 -translate-y-1/2 rounded-[22px] sm:w-[min(220px,40cqh)]';
 const CAMERA_HINT =
@@ -774,13 +851,10 @@ function CameraSurface({
   );
 }
 
-function addressGroups(address: string): string[] {
-  return address.match(/.{1,4}/g) ?? [];
-}
-
 export function PasskeyReceivePanel({
   scrollRef,
   families,
+  preferredFamily,
   bitcoinLabel,
   receiveIndex,
   readReceive,
@@ -789,24 +863,30 @@ export function PasskeyReceivePanel({
   onBuy,
   buyDisabled = false,
   dfxUnreachable = false,
+  spark,
+  sparkLabel = 'Lightning',
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   // Only the families GET /v1/wallet/config enables.
   families: ReceiveFamily[];
+  preferredFamily?: ReceiveFamily;
   bitcoinLabel: string;
   receiveIndex?: number;
-  readReceive: (family: ReceiveFamily) => string;
+  readReceive: (family: DerivedReceiveFamily) => string;
   // The wallet's Lightning address, read while the Spark family is open (passkey-lightning-address.tsx).
   readLightningAddress?: () => Promise<LightningAddressState>;
   onReceiveError: (message?: string) => void;
   onBuy?: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
+  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address; null: nothing but
+  // the Lightning address.
+  spark?: ReactNode;
+  // The name of the Spark family's choice: Lightning where wallet-api offers the network Lightning, Spark where it
+  // offers only Spark.
+  sparkLabel?: 'Lightning' | 'Spark';
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { copy, feedback: copied, reset: resetCopied } = useCopyFeedback();
-  const resetCopiedRef = useRef(resetCopied);
-  resetCopiedRef.current = resetCopied;
   const [family, setFamily] = useState<ReceiveFamily>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
@@ -822,6 +902,12 @@ export function PasskeyReceivePanel({
   useEffect(() => {
     if (family === undefined) {
       setReceived(undefined);
+      return;
+    }
+    if (family === 'spark') {
+      // Nothing is derived for Spark; an error of the family shown before does not stay.
+      setReceived(undefined);
+      onReceiveErrorRef.current(undefined);
       return;
     }
     try {
@@ -847,36 +933,22 @@ export function PasskeyReceivePanel({
     setLightningChosen(false);
   }, [family]);
   const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
-  const shownLightning = lightningChosen && lightningAddress !== undefined;
+  const shownLightning = (lightningChosen || spark === null) && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
-
-  // Another address (family, receive index) is not on the clipboard: its tile and line start without the feedback of
-  // the address copied before, before the new address paints.
-  useLayoutEffect(() => {
-    resetCopiedRef.current();
-  }, [shown]);
 
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',
     bitcoin: bitcoinLabel,
-    spark: 'Spark',
+    spark: sparkLabel,
   };
   useEffect(() => {
     if (family !== undefined && families.includes(family)) return;
-    setFamily(families.length === 1 ? families[0] : undefined);
-  }, [families, family]);
+    // Choose after the desk clears the previous page's notice, so it cannot clear a new receive error.
+    if (preferredFamily && families.includes(preferredFamily)) setFamily(preferredFamily);
+    else setFamily(families.length === 1 ? families[0] : undefined);
+  }, [families, family, preferredFamily]);
 
-  const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
-
-  useLayoutEffect(() => {
-    const main = stageRef.current?.closest('main');
-    if (!(main instanceof HTMLElement)) return undefined;
-    const stop = bindReceiveMain(scrollRef?.current, main);
-    return () => {
-      stop();
-      clearReceiveMainFrame(main);
-    };
-  }, [scrollRef]);
+  useReceiveMain(stageRef, scrollRef);
 
   return (
     <div ref={stageRef} className="passkey-receive-stage" data-testid="passkey-receive-stage">
@@ -892,116 +964,209 @@ export function PasskeyReceivePanel({
                 setFamily(item);
                 setReceived(undefined);
               }}
-              className={
-                family === item
-                  ? 'min-h-[44px] rounded-full bg-dfxBlue-800 px-4 py-2 text-sm text-white'
-                  : 'min-h-[44px] rounded-full border border-dfxGray-500 bg-white px-4 py-2 text-sm text-dfxBlue-800'
-              }
+              className={item === family ? CHOICE_ON : CHOICE_OFF}
             >
               {translate('screens/home', familyLabel[item])}
             </button>
           ))}
         </div>
       ) : null}
-      {lightningAddress !== undefined ? (
+      {lightningAddress !== undefined && family === 'spark' && spark !== null ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
+      <ReceiveDeposit
+        shown={shown}
+        whole={shownLightning}
+        notice={
+          <>
+            <LightningAddressNote state={lightning} />
+            {dfxUnreachable ? <ReceiveDfxNotice /> : null}
+          </>
+        }
+        buy={onBuy ? { onClick: onBuy, disabled: buyDisabled || address === undefined } : undefined}
+        lead={family === 'spark' && !shownLightning ? spark : undefined}
+      />
+    </div>
+  );
+}
+
+// The chips of a choice on the Receive page: the chosen one filled, the others outlined.
+export const CHOICE_ON = 'min-h-[44px] rounded-full bg-dfxBlue-800 px-4 py-2 text-sm text-white';
+export const CHOICE_OFF =
+  'min-h-[44px] rounded-full border border-dfxGray-500 bg-white px-4 py-2 text-sm text-dfxBlue-800';
+
+// DFX could not be reached for a bank purchase: the wallet itself is fine.
+export function ReceiveDfxNotice(): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <DangerNotice
+      testId="passkey-receive-dfx"
+      title={translate('screens/home', 'DFX could not be reached')}
+      hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
+    />
+  );
+}
+
+// The Receive page fits its stage to the viewport (receiveMainStyle); the stage's <main> is framed while it shows.
+export function useReceiveMain(
+  stageRef: RefObject<HTMLDivElement | null>,
+  scrollRef: RefObject<HTMLDivElement | null> | undefined,
+): void {
+  useLayoutEffect(() => {
+    const main = stageRef.current?.closest('main');
+    if (!(main instanceof HTMLElement)) return undefined;
+    const stop = bindReceiveMain(scrollRef?.current, main);
+    return () => {
+      stop();
+      clearReceiveMainFrame(main);
+    };
+  }, [scrollRef, stageRef]);
+}
+
+// The deposit card of the Receive page, the same for every network: the QR code of exactly the text that Copy and Share
+// hand over (for a Lightning address `name@domain` the https payment link of its LNURL instead,
+// `https://<app host>/pl?lightning=LNURL1…`, as Lnurl.addressToPaymentLink builds it: a phone camera opens the page,
+// a Lightning wallet reads the parameter), that text below it (an address in groups of four, a Lightning address whole), and the tiles
+// Copy, Share (where the browser shares) and, where the network has one, Bank purchase. `notice` stands between the card
+// and the tiles. Another text is not on the clipboard: the feedback of the text copied before goes before it paints.
+// `lead` stands first, above the card (the Spark family's invoice or Spark address).
+export function ReceiveDeposit({
+  shown,
+  whole,
+  notice,
+  buy,
+  lead,
+}: {
+  shown: string | undefined;
+  whole: boolean;
+  notice?: ReactNode;
+  buy?: { onClick: () => void; disabled: boolean };
+  lead?: ReactNode;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { copy, feedback: copied, reset: resetCopied } = useCopyFeedback();
+  const resetCopiedRef = useRef(resetCopied);
+  resetCopiedRef.current = resetCopied;
+  useLayoutEffect(() => {
+    resetCopiedRef.current();
+  }, [shown]);
+  const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
+  const glass = useContext(GlassDesignContext);
+  // The whole sentence for screen readers, without taking room from the fitted page (the button shows it).
+  const status = (
+    <CopyStatus
+      feedback={copied}
+      text={(key) => translate('screens/home', key)}
+      testId="passkey-receive-copy-status"
+      className="sr-only"
+    />
+  );
+  // The glass design buys from the selection behind Receive, so it has no Bank purchase here.
+  if (glass) {
+    return (
       <div className="passkey-receive-fit">
+        {lead}
         {shown !== undefined ? (
-          <div className="passkey-receive-card" data-testid="passkey-receive-card">
-            <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-              {shown !== '' ? <QrBasic data={shown} frame={false} /> : null}
-            </div>
-            {shownLightning ? (
-              <p
-                className="passkey-receive-address passkey-receive-lightning"
-                data-testid="passkey-receive-address"
-                aria-label={shown}
-              >
-                <span>{shown}</span>
-              </p>
-            ) : (
-              <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={shown}>
-                {addressGroups(shown).map((group, index) => (
-                  <span key={`${index}:${group}`}>{group}</span>
-                ))}
-              </p>
-            )}
-          </div>
-        ) : null}
-        <LightningAddressNote state={lightning} />
-        {dfxUnreachable ? (
-          <DangerNotice
-            testId="passkey-receive-dfx"
-            title={translate('screens/home', 'DFX could not be reached')}
-            hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
+          <PasskeyReceiveCode
+            address={shown}
+            whole={whole}
+            copied={copied}
+            onCopy={() => void copy(shown, ADDRESS_COPIED)}
+            notice={notice}
           />
-        ) : null}
-        <div
-          className="passkey-receive-tiles justify-center"
-          data-columns={shown !== undefined && typeof share === 'function' ? 3 : 2}
-        >
-          {shown !== undefined ? (
-            <button
-              type="button"
-              onClick={() => void copy(shown, ADDRESS_COPIED)}
-              className={`passkey-receive-tile ${RECEIVE_TILE}`}
+        ) : (
+          notice
+        )}
+        {status}
+      </div>
+    );
+  }
+  return (
+    <div className="passkey-receive-fit">
+      {lead}
+      {shown !== undefined ? (
+        <div className="passkey-receive-card" data-testid="passkey-receive-card">
+          <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
+            {shown !== '' ? <QrBasic data={whole ? Lnurl.addressToPaymentLink(shown) : shown} frame={false} /> : null}
+          </div>
+          {whole ? (
+            <p
+              className="passkey-receive-address passkey-receive-lightning"
+              data-testid="passkey-receive-address"
+              aria-label={shown}
             >
-              <svg
-                viewBox="0 0 24 24"
-                className={TILE_ICON}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M9 9h10v10H9zM5 15V5h10" />
-              </svg>
-              {/* The tile says the result: the receive page is fitted to the viewport, no room for a line. */}
-              {translate('screens/home', copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
-            </button>
-          ) : null}
-          {shown !== undefined && typeof share === 'function' ? (
-            <button
-              type="button"
-              onClick={() => void share.call(navigator, { text: shown }).catch(() => undefined)}
-              className={`passkey-receive-tile ${RECEIVE_TILE}`}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className={TILE_ICON}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
-              </svg>
-              {translate('screens/home', 'Share')}
-            </button>
-          ) : null}
+              <span>{shown}</span>
+            </p>
+          ) : (
+            <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={shown}>
+              {addressGroups(shown).map((group, index) => (
+                <span key={`${index}:${group}`}>{group}</span>
+              ))}
+            </p>
+          )}
+        </div>
+      ) : null}
+      {notice}
+      <div
+        className="passkey-receive-tiles justify-center"
+        data-columns={(buy ? 1 : 0) + (shown !== undefined && typeof share === 'function' ? 2 : 1)}
+      >
+        {shown !== undefined ? (
           <button
             type="button"
-            onClick={() => onBuy?.()}
-            disabled={buyDisabled || address === undefined}
+            onClick={() => void copy(shown, ADDRESS_COPIED)}
+            className={`passkey-receive-tile ${RECEIVE_TILE}`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 9h10v10H9zM5 15V5h10" />
+            </svg>
+            {/* The tile says the result: the receive page is fitted to the viewport, no room for a line. */}
+            {translate('screens/home', copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
+          </button>
+        ) : null}
+        {shown !== undefined && typeof share === 'function' ? (
+          <button
+            type="button"
+            onClick={() => void share.call(navigator, { text: shown }).catch(() => undefined)}
+            className={`passkey-receive-tile ${RECEIVE_TILE}`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
+            </svg>
+            {translate('screens/home', 'Share')}
+          </button>
+        ) : null}
+        {buy ? (
+          <button
+            type="button"
+            onClick={buy.onClick}
+            disabled={buy.disabled}
             className={`passkey-receive-tile ${RECEIVE_TILE}`}
           >
             <BankMark />
             {translate('screens/home', 'Bank purchase')}
           </button>
-        </div>
-        {/* The whole sentence for screen readers, without taking room from the fitted page (the tile shows it). */}
-        <CopyStatus
-          feedback={copied}
-          text={(key) => translate('screens/home', key)}
-          testId="passkey-receive-copy-status"
-          className="sr-only"
-        />
+        ) : null}
       </div>
+      {status}
     </div>
   );
 }
@@ -1079,7 +1244,7 @@ function enteredDestination(value: string): string | undefined {
 
 // Done renders only with both the submission result and the review it belongs to.
 export function readySendDone(
-  stage: SendStage,
+  stage: PanelStage,
   result: SendResult | undefined,
   review: SendReview | undefined,
 ): { result: SendResult; review: SendReview } | undefined {
@@ -1089,7 +1254,7 @@ export function readySendDone(
   return { result, review };
 }
 
-function sendStepHeading(stage: SendStage): { heading: 'Send' | 'Check the payment' | null; inset: boolean } {
+function sendStepHeading(stage: PanelStage): { heading: 'Send' | 'Check the payment' | null; inset: boolean } {
   if (stage === 'done') return { heading: null, inset: true };
   if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
     return { heading: 'Check the payment', inset: true };
@@ -1138,12 +1303,254 @@ export function DangerNotice({
   );
 }
 
-function GroupedAddress({ address }: { address: string }): JSX.Element {
+export function GroupedAddress({ address }: { address: string }): JSX.Element {
   return (
     <span className="passkey-review-to font-mono text-sm leading-[1.43] text-dfxBlue-800" aria-label={address}>
       <span className="addr-long">{addressGroups(address).join(' ')}</span>
       <span className="addr-short">{shortMiddle(address)}</span>
     </span>
+  );
+}
+
+// The page structure every network's Send shares after its amount step (Bitcoin Onchain's PasskeySendPanel, Waystone of
+// Testnet): the review of the payment (the amount, its lines, Confirm and send and Back at the foot) and the result
+// (the check mark, the heading, the amount, its lines, Done). A network fills in only its own lines.
+export const SEND_PRIMARY =
+  'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+export const SEND_QUIET =
+  'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
+export const SEND_FLOW = 'mx-auto flex w-full max-w-[520px] flex-col';
+export const SEND_ACTIONS =
+  'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none';
+
+// One line of a review or a result: its label and its value; `testId` names the value.
+export type SendLine = { label: string; value: ReactNode; testId?: string };
+
+// `columns`: the grid of a line; a network whose labels are long and whose values are short (amounts) lets both share
+// the line, so neither is cut.
+export function SendLines({
+  lines,
+  className = '',
+  columns = 'grid-cols-[auto_minmax(0,1fr)]',
+}: {
+  lines: SendLine[];
+  className?: string;
+  columns?: string;
+}): JSX.Element {
+  return (
+    <dl className={`overflow-hidden rounded-[16px] bg-dfxGray-300 ${className}`}>
+      {lines.map(({ label, value, testId }) => (
+        <div
+          key={label}
+          className={`grid min-h-[44px] ${columns} items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0`}
+        >
+          <dt className="text-base text-dfxBlue-400">{label}</dt>
+          <dd data-testid={testId} className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// The amount of a review, large and centred; `extra` under it (its value in the display currency).
+export function SendAmount({
+  value,
+  extra,
+  tight = false,
+}: {
+  value: ReactNode;
+  extra?: ReactNode;
+  tight?: boolean;
+}): JSX.Element {
+  return (
+    <div
+      className={`passkey-review-amount grid justify-items-center gap-1 text-center ${tight ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}
+    >
+      <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">{value}</p>
+      {extra}
+    </div>
+  );
+}
+
+// The review step of a Send: its frame, the heading where the page bar shows none, the network's content and the
+// actions at the foot.
+export function SendReviewFrame({
+  scrollRef,
+  heading,
+  children,
+  actions,
+  back,
+}: {
+  scrollRef?: RefObject<HTMLDivElement | null>;
+  heading: ReactNode;
+  children: ReactNode;
+  // The primary action (Confirm and send, or Try again) and the way back under it.
+  actions: ReactNode;
+  back: ReactNode;
+}): JSX.Element {
+  return (
+    <SendStageFrame
+      scrollRef={scrollRef}
+      className={`${SEND_FLOW} passkey-send-review gap-4 [container-type:inline-size] data-[send-desk]:min-h-0`}
+      testId="passkey-send-review"
+    >
+      {heading}
+      {children}
+      <div className={`passkey-review-actions ${SEND_ACTIONS}`}>
+        {actions}
+        {back}
+      </div>
+    </SendStageFrame>
+  );
+}
+
+// The review of Bitcoin's send: the frame above, or the screen of the glass design with its cards on top, where the page
+// bar holds the one way back.
+function ReviewFrame({
+  glass,
+  cards,
+  ...frame
+}: Parameters<typeof SendReviewFrame>[0] & { glass: boolean; cards: ReactNode }): JSX.Element {
+  return glass ? (
+    <SendReviewScreen heading={frame.heading} cards={cards} actions={frame.actions}>
+      {frame.children}
+    </SendReviewScreen>
+  ) : (
+    <SendReviewFrame {...frame} />
+  );
+}
+
+// A value of a result line (recipient, transaction) shown in full on every screen: it wraps inside its column and is
+// never cut or shortened, as the review shows it.
+export const SEND_FULL_VALUE = 'block min-w-0 font-mono text-sm font-normal leading-[1.43]';
+
+// The recipient of a result, as every network's result line shows it: the whole address in groups of four, wrapped
+// between the groups (and inside one only where a group alone does not fit).
+export function SendDoneAddress({
+  address,
+  testId = 'passkey-send-done-to',
+}: {
+  address: string;
+  testId?: string;
+}): JSX.Element {
+  return (
+    <span data-testid={testId} className={`${SEND_FULL_VALUE} break-words`} aria-label={address}>
+      {addressGroups(address).join(' ')}
+    </span>
+  );
+}
+
+// The transaction of a result with its Copy button, as every network's result line shows it: the whole ID.
+export function SendTxid({
+  txid,
+  copied,
+  onCopy,
+  testId = 'passkey-send-txid',
+}: {
+  txid: string;
+  copied: boolean;
+  onCopy: () => void;
+  testId?: string;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <span className="flex min-w-0 items-center justify-end gap-2">
+      <span data-testid={testId} className={`${SEND_FULL_VALUE} break-all`} title={txid}>
+        {txid}
+      </span>
+      <button
+        type="button"
+        aria-label={translate('screens/home', 'Copy transaction ID')}
+        onClick={onCopy}
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className={TILE_ICON}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          data-testid={copied ? 'passkey-send-copied-icon' : undefined}
+        >
+          {/* A check while the copy is confirmed, the copy mark otherwise. */}
+          <path d={copied ? 'M5 12l5 5 9-10' : 'M9 9h10v10H9zM5 15V5h10'} />
+        </svg>
+      </button>
+    </span>
+  );
+}
+
+// The result of a Send: the check mark, the heading (it takes the focus), the amount, the network's lines and Done.
+export function SendDoneFrame({
+  scrollRef,
+  headingRef,
+  headingId,
+  title,
+  amount,
+  extra,
+  notice,
+  lines,
+  after,
+  doneLabel,
+  onDone,
+}: {
+  scrollRef?: RefObject<HTMLDivElement | null>;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  headingId?: string;
+  title: string;
+  amount: ReactNode;
+  extra?: ReactNode;
+  notice?: ReactNode;
+  lines: SendLine[];
+  after?: ReactNode;
+  doneLabel: string;
+  onDone: () => void;
+}): JSX.Element {
+  return (
+    <SendStageFrame
+      scrollRef={scrollRef}
+      className={`${SEND_FLOW} passkey-send-done data-[send-desk]:justify-center`}
+      testId="passkey-send-done"
+    >
+      <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
+        <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
+          <svg
+            viewBox="0 0 24 24"
+            className="passkey-send-done-check h-9 w-9"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.25"
+          >
+            <path d="M5 12l5 5 9-10" />
+          </svg>
+        </span>
+        <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
+          <h2
+            ref={headingRef}
+            id={headingId}
+            tabIndex={-1}
+            className="text-base font-semibold leading-[1.5] text-dfxBlue-800 focus:outline-none"
+          >
+            <span role="status">{title}</span>
+          </h2>
+          <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">{amount}</p>
+          {extra}
+        </div>
+        {notice}
+        <SendLines lines={lines} className="w-full text-left" />
+        {after}
+      </div>
+      <div className={`passkey-send-done-actions ${SEND_ACTIONS}`}>
+        <button type="button" className={SEND_PRIMARY} onClick={onDone}>
+          {doneLabel}
+        </button>
+      </div>
+    </SendStageFrame>
   );
 }
 
@@ -1169,6 +1576,15 @@ export const SEND_RECIPIENT_TEXTS: RecipientCaptureTexts = {
   cameraState: CAMERA_STATE_TEXT,
 };
 
+// The texts of Send while the wallet also pays over Lightning: the field takes an address or an invoice.
+export const SEND_RECIPIENT_TEXTS_ANY: RecipientCaptureTexts = {
+  ...SEND_RECIPIENT_TEXTS,
+  hint: 'Point the camera at a QR code',
+  pasteInvalid: 'Nothing to paste',
+  pasteInvalidHint: 'Copy an address or an invoice first, or enter it by hand.',
+  manualLabel: 'Address or invoice',
+};
+
 // The recipient field of Send, shared with Add wallet: the camera stage that reads the first QR code, Paste, Enter (a
 // field typed by hand) and the tiles of the host. The camera starts when the field mounts and stops when it hands a
 // value on, when the manual entry opens, and when it unmounts, so a host leaves the camera by leaving the field. What it
@@ -1191,6 +1607,7 @@ export function PasskeyRecipientCapture({
   manualHint,
   multiline = false,
   check,
+  onManual,
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   onSelect: (value: string) => void;
@@ -1204,6 +1621,9 @@ export function PasskeyRecipientCapture({
   multiline?: boolean;
   // The host's reason why a value cannot be taken (a text of the catalog), or undefined to take it.
   check?: (value: string) => string | undefined;
+  // A host with a form of its own for pasting and typing: the camera shows no tiles, and one that cannot scan leads to
+  // that form.
+  onManual?: () => void;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
@@ -1503,7 +1923,7 @@ export function PasskeyRecipientCapture({
             autoPlay
             muted
             playsInline
-            className="absolute inset-0 z-0 h-full w-full object-cover"
+            className="passkey-camera-video absolute inset-0 z-0 h-full w-full object-cover"
           />
         ) : null}
         {cameraOff ? (
@@ -1528,6 +1948,15 @@ export function PasskeyRecipientCapture({
                 </button>
               </>
             )}
+            {onManual ? (
+              <button
+                type="button"
+                className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800"
+                onClick={onManual}
+              >
+                {t(texts.manualTitle)}
+              </button>
+            ) : null}
           </div>
         ) : (
           <p className={CAMERA_HINT}>{t(texts.hint)}</p>
@@ -1562,50 +1991,52 @@ export function PasskeyRecipientCapture({
         ) : null}
         {rejected !== undefined ? <DangerNotice testId="passkey-send-recipient-invalid" title={t(rejected)} /> : null}
       </div>
-      <div className={tileColumns === 3 ? SEND_TILES_3 : SEND_TILES} lang={locale}>
-        <button
-          type="button"
-          onClick={() => void onPaste()}
-          disabled={busy}
-          className={`${RECEIVE_TILE} passkey-send-tile`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className={TILE_ICON}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+      {onManual ? null : (
+        <div className={tileColumns === 3 ? SEND_TILES_3 : SEND_TILES} lang={locale}>
+          <button
+            type="button"
+            onClick={() => void onPaste()}
+            disabled={busy}
+            className={`${RECEIVE_TILE} passkey-send-tile`}
           >
-            <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
-          </svg>
-          {t('Paste')}
-        </button>
-        <button
-          ref={enterButtonRef}
-          type="button"
-          onClick={openManual}
-          disabled={busy}
-          className={`${RECEIVE_TILE} passkey-send-tile`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className={TILE_ICON}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
+            </svg>
+            {t('Paste')}
+          </button>
+          <button
+            ref={enterButtonRef}
+            type="button"
+            onClick={openManual}
+            disabled={busy}
+            className={`${RECEIVE_TILE} passkey-send-tile`}
           >
-            <path d="M3 7a1 1 0 011-1h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1zM7 10h.01M11 10h.01M15 10h.01M7 14h10" />
-          </svg>
-          {t('Enter')}
-        </button>
-        {tiles}
-      </div>
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 7a1 1 0 011-1h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1zM7 10h.01M11 10h.01M15 10h.01M7 14h10" />
+            </svg>
+            {t('Enter')}
+          </button>
+          {tiles}
+        </div>
+      )}
       {manualOpen ? (
         <div className="passkey-camera-sheet">
           <PasskeySheet title={t(texts.manualTitle)} onClose={closeManual} returnFocus={enterButtonRef.current}>
@@ -1631,7 +2062,31 @@ export function PasskeySendPanel({
   availableSats,
   dfxUnreachable = false,
   fiat,
+  checkDestination,
+  lightning,
+  lightningResume = false,
+  lightningOpen,
+  form = false,
+  onFit,
+  onReceive,
 }: {
+  // Glass design: the page opens on the form with the amount and the address, not on the camera.
+  form?: boolean;
+  // Glass design: told whether the shown step fills the screen (the frame of Buy and Sell).
+  onFit?: (fit: boolean) => void;
+  // Glass design, only while the wallet holds nothing: leads to Receive.
+  onReceive?: () => void;
+  // With wallet-api's destination check on: asks wallet-api what the text is. Absent, the text is taken as the
+  // Bitcoin destination unchanged and no request is made, as before.
+  checkDestination?: (input: string) => Promise<WalletDestination>;
+  // The view that pays a destination of the Spark family (Lightning invoice, Spark address), or shows the unfinished
+  // Lightning payments wallet-api lists (no destination). Absent, a Spark answer is shown as unsupported.
+  lightning?: (destination: WalletDestination | undefined, back: () => void) => ReactNode;
+  // The page opens on the unfinished Lightning payments, not on the camera (the hint of the wallet home led here).
+  lightningResume?: boolean;
+  // The hint on the camera page that a Lightning payment is unfinished; `show` opens the view above without a
+  // destination. Whether there is one is the hint's own reading of wallet-api's list.
+  lightningOpen?: (show: () => void) => ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   loadFees: () => Promise<SendFees>;
   send: SendPayment;
@@ -1647,6 +2102,8 @@ export function PasskeySendPanel({
   // Switch walletFiatValues: the display currency and wallet-api's value route. Without it no fiat value shows.
   fiat?: SendFiat;
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext) !== null;
+  const formFirst = glass && form;
   const { translate, locale } = useSettingsContext();
   const { copy, feedback: copied } = useCopyFeedback();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -1715,12 +2172,24 @@ export function PasskeySendPanel({
   const customFieldId = useId();
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
-  const [stage, setStage] = useState<SendStage>(() => {
+  const [stage, setStage] = useState<PanelStage>(() => {
     if (progress?.status === 'submitting') return 'submitting';
     if (progress?.status === 'done') return 'done';
     if (progress?.status === 'failed') return 'send-failed';
-    return 'camera';
+    return lightningResume && lightning ? 'lightning' : formFirst ? 'amount' : 'camera';
   });
+  // What wallet-api answered for the text that is paid over Lightning; undefined for a payment of before.
+  const [handover, setHandover] = useState<WalletDestination>();
+  const [checking, setChecking] = useState(false);
+  const [destinationError, setDestinationError] = useState<string>();
+  // The amount field holds the amount wallet-api read from the code (a BIP-21 amount), until the user changes it.
+  const [amountFromCode, setAmountFromCode] = useState(false);
+  // The address of a code whose Lightning part is not paid: wallet-api's reason (owner decision of 2026-12-17: never
+  // silently; the amount step and "Check the payment" say that it goes on-chain, not over Lightning).
+  const [onChainFallback, setOnChainFallback] = useState<SendFallbackReason>();
+  const destinationGenRef = useRef(0);
+  // A refused destination mounts a new recipient field, which starts its camera again.
+  const [captureKey, setCaptureKey] = useState(0);
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
   const [result, setResult] = useState<SendResult | undefined>(
     progress?.status === 'done' ? progress.result : undefined,
@@ -1746,6 +2215,10 @@ export function PasskeySendPanel({
   const confirmedRef = useRef(false);
   const sendGenerationRef = useRef(0);
   const amountInputRef = useRef<HTMLInputElement>(null);
+  // The same field of the glass form, which fits its text by itself.
+  const glassAmountRef = useRef<HTMLInputElement>(null);
+  // Another step than the form with the amount was shown.
+  const formLeft = useRef(false);
   const feeHelpId = useId();
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -1837,15 +2310,18 @@ export function PasskeySendPanel({
     return btc === undefined ? `${sats} ${t('sats')}` : `${btc} BTC`;
   }
 
+  function enterIn(to: EntryUnit): void {
+    const kept = keptSats !== undefined && keptSats.text === amount ? keptSats.sats : undefined;
+    const switched = switchEntryUnit(amount, entryUnit, to, priceOf, separator, typed, kept);
+    setAmount(switched.text);
+    setKeptSats(switched.sats === undefined ? undefined : { text: switched.text, sats: switched.sats });
+    setFiatUnit(isFiatUnit(to) ? to : undefined);
+    setUnit(isFiatUnit(to) ? 'btc' : to);
+  }
+
   function switchUnit(): void {
     if (fiatAmount) {
-      const to = nextEntryUnit(entryUnit, units);
-      const kept = keptSats !== undefined && keptSats.text === amount ? keptSats.sats : undefined;
-      const switched = switchEntryUnit(amount, entryUnit, to, priceOf, separator, typed, kept);
-      setAmount(switched.text);
-      setKeptSats(switched.sats === undefined ? undefined : { text: switched.text, sats: switched.sats });
-      setFiatUnit(isFiatUnit(to) ? to : undefined);
-      setUnit(isFiatUnit(to) ? 'btc' : to);
+      enterIn(nextEntryUnit(entryUnit, units));
       return;
     }
     const next: AmountUnit = unit === 'btc' ? 'sats' : 'btc';
@@ -1854,19 +2330,37 @@ export function PasskeySendPanel({
   }
 
   const goToScanRef = useRef(goToScan);
+  const leaveLightningRef = useRef(leaveLightning);
   const backToAmountRef = useRef(backToAmount);
+  // The Back of the Lightning view while it shows (passkey-send-back.ts): it ends a payment the view holds open before
+  // it goes back to the camera. Without it the header goes back to the camera.
+  const lightningBackRef = useRef<(() => void) | undefined>(undefined);
+  const registerLightningBack = useCallback((back: (() => void) | undefined) => {
+    lightningBackRef.current = back;
+  }, []);
 
   useEffect(() => {
-    if (stage === 'amount' || stage === 'preparing') amountInputRef.current?.focus();
-    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed')
-      reviewHeadingRef.current?.focus();
+    if (stage === 'amount' || stage === 'preparing') {
+      // The glass form opens without the keyboard; a return to it leads to the amount.
+      if (!glass) amountInputRef.current?.focus();
+      else if (formLeft.current) glassAmountRef.current?.focus();
+      return;
+    }
+    formLeft.current = true;
+    if (stage === 'review' || stage === 'review-error' || stage === 'send-failed') reviewHeadingRef.current?.focus();
     else if (stage === 'done') doneHeadingRef.current?.focus();
-  }, [stage]);
+  }, [stage, glass]);
 
   useLayoutEffect(() => {
     const next = sendStepHeading(stage);
-    reportSendStep?.(next.heading, { inset: next.inset });
-  }, [stage, reportSendStep]);
+    reportSendStep?.(glass && stage === 'camera' ? 'Scan' : next.heading, { inset: next.inset });
+  }, [stage, reportSendStep, glass]);
+
+  // The pages of the glass design fill the screen like Buy and Sell; the camera and Lightning keep their own frame.
+  useLayoutEffect(() => {
+    onFit?.(glass && stage !== 'camera' && stage !== 'lightning');
+  }, [stage, glass]);
+  useLayoutEffect(() => () => onFit?.(false), []);
 
   useLayoutEffect(() => {
     if (!reportSendStep) return undefined;
@@ -1874,22 +2368,51 @@ export function PasskeySendPanel({
   }, [reportSendStep]);
 
   // The value of the typed amount in the display currency (switch walletFiatValues), asked only on the amount step:
-  // none while the amount is empty or no whole number, or Send everything is on (`max` is no amount of sats). Which
-  // amounts wallet-api values is its decision; a refusal shows nothing.
+  // none while the amount is empty or no whole number, or Send everything is on (`max` is no amount of sats; the glass
+  // design asks for the value of the balance then). Which amounts wallet-api values is its decision; a refusal shows
+  // nothing.
   const amountFiat = useFiatValue(
     fiat,
-    (stage === 'amount' || stage === 'preparing') && satsAmount !== 'max' && fiatUnit === undefined
-      ? satsAmount
+    (stage === 'amount' || stage === 'preparing') && fiatUnit === undefined
+      ? satsAmount !== 'max'
+        ? satsAmount
+        : glass
+          ? availableSats
+          : undefined
       : undefined,
   );
+  // Glass design: Send everything shows the balance in the field, in the unit the amount is typed in.
+  const maxText =
+    (availableSats === undefined || !/^\d+$/.test(availableSats)
+      ? undefined
+      : fiatUnit
+        ? satsToFiat(availableSats, priceOf(fiatUnit), separator, 'down')
+        : amountText(availableSats, unit, separator)) ?? '';
+  // wallet-api's value of the fee below it (glass design), marked like every value whose price is not current.
+  const feeFiat = (shown: { fee: string; stale: boolean }) => (
+    <small className="passkey-send-fee-fiat" data-testid="passkey-send-fee-fiat">
+      {formatFiatValue(shown.fee, (fiat as SendFiat).currency, locale)}
+      {shown.stale ? (
+        <span className="block" data-testid="passkey-review-fee-fiat-stale">
+          {t(PRICES_NOT_CURRENT)}
+        </span>
+      ) : null}
+    </small>
+  );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
-  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it.
-  const fiatLine = (value: string, testValue: boolean, className: string, testId: string) => (
+  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
+  // not current (wallet-api's `stale`) the mark the portfolio chart shows for such prices (DFXswiss/app#2106).
+  const fiatLine = (value: string, testValue: boolean, className: string, testId: string, stale: boolean) => (
     <p className={`${className} text-sm leading-[1.43] tabular-nums text-dfxGray-800`} data-testid={testId}>
       {formatFiatValue(value, (fiat as SendFiat).currency, locale)}
       {testValue ? (
         <span className="block" data-testid={`${testId}-test`}>
           {t(TEST_VALUE_HINT)}
+        </span>
+      ) : null}
+      {stale ? (
+        <span className="block" data-testid={`${testId}-stale`}>
+          {t(PRICES_NOT_CURRENT)}
         </span>
       ) : null}
     </p>
@@ -1898,14 +2421,18 @@ export function PasskeySendPanel({
   useLayoutEffect(() => {
     if (!setSendBack) return undefined;
     const handler =
-      stage === 'amount' || stage === 'preparing'
-        ? () => goToScanRef.current()
-        : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
-          ? () => backToAmountRef.current()
-          : undefined;
+      stage === 'lightning'
+        ? () => (lightningBackRef.current ?? leaveLightningRef.current)()
+        : formFirst && stage === 'camera'
+          ? leaveScan
+          : (stage === 'amount' || stage === 'preparing') && !formFirst
+            ? () => goToScanRef.current()
+            : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
+              ? () => backToAmountRef.current()
+              : undefined;
     setSendBack(handler);
     return () => setSendBack(undefined);
-  }, [stage, setSendBack]);
+  }, [stage, setSendBack, formFirst]);
 
   useEffect(() => {
     if (!reportSendStep || (stage !== 'review' && stage !== 'review-error' && stage !== 'send-failed')) return;
@@ -2079,6 +2606,11 @@ export function PasskeySendPanel({
     return preset;
   }
 
+  function continueToReview(): void {
+    if (fiatAmount) setFrozenSats(satsAmount as string);
+    void prepareSend(startFeeRate(), satsAmount as string);
+  }
+
   function decide(accepted: boolean): void {
     const resolve = decideRef.current;
     decideRef.current = undefined;
@@ -2194,21 +2726,129 @@ export function PasskeySendPanel({
   // unmounts it, which stops whatever it still runs. Only the bare address is kept; a BIP21 URI's amount fills the
   // amount field in the chosen unit of Bitcoin (BTC or sats; a fiat entry goes back to it, since the URI names BTC).
   // The field hands on only what recipientReason took.
-  function selectDestination(value: string): void {
+  function acceptRecipient(value: string): void {
     const recipient = recipientOf(value, network);
     setDestination(recipient.address);
+    setOnChainFallback(undefined);
+    setAmountFromCode(false);
     if (recipient.amount !== undefined) {
       setSendMax(false);
       setFiatUnit(undefined);
       setKeptSats(undefined);
       setAmount(amountText(recipient.amount, unit, separator));
     }
-    setSendError(undefined);
+  }
+
+  // With wallet-api's destination check: the Bitcoin destination the device read from the code, the amount it read
+  // when the code named one, and, for the address of a code whose Lightning part is not paid, why it is the on-chain
+  // fallback (wallet-api's `fallback`).
+  function acceptDestination(value: string, amountSats?: number, fallback?: SendFallbackReason): void {
+    setDestination(value);
+    setOnChainFallback(fallback);
+    if (amountSats !== undefined) {
+      setSendMax(false);
+      setFiatUnit(undefined);
+      setKeptSats(undefined);
+      // wallet-api names whole sats; the field shows them in the unit it is in (switch walletBtcAmount).
+      setAmount(amountText(String(amountSats), unit, separator));
+    }
+    setAmountFromCode(amountSats !== undefined);
     setStage('amount');
   }
 
+  // A value the recipient field handed on: with wallet-api's destination check its answer decides the path, without it
+  // the value is the Bitcoin recipient.
+  function selectDestination(value: string): void {
+    setSendError(undefined);
+    if (checkDestination) {
+      void resolveDestination(checkDestination, value);
+      return;
+    }
+    acceptRecipient(value);
+    setStage('amount');
+  }
+
+  // Asks wallet-api what the text is; its answer decides the path. Only the newest text counts. A refused text brings
+  // the recipient field back (a new mount, which starts the camera again) with the reason as a notice.
+  async function resolveDestination(
+    check: (input: string) => Promise<WalletDestination>,
+    value: string,
+  ): Promise<void> {
+    const generation = ++destinationGenRef.current;
+    setDestinationError(undefined);
+    setChecking(true);
+    let answer: WalletDestination;
+    try {
+      answer = await check(value);
+    } catch (caught) {
+      if (generation !== destinationGenRef.current) return;
+      // wallet-api's sentence for the user, as for a refused payment; the app reads no code.
+      setChecking(false);
+      setDestinationError(paymentErrorText(caught));
+      setCaptureKey((key) => key + 1);
+      return;
+    }
+    if (generation !== destinationGenRef.current) return;
+    setChecking(false);
+    // The device reads the scanned text itself and takes only what it read (passkey-scanned-destination.ts): an answer
+    // that names another address, invoice or amount than the code is refused, and the on-chain address and amount of
+    // a BIP-21 code are the device's own.
+    let bound: ReturnType<typeof bindScannedDestination>;
+    try {
+      bound = bindScannedDestination(value, answer, network);
+    } catch {
+      setDestinationError(DESTINATION_NOT_SCANNED);
+      setCaptureKey((key) => key + 1);
+      return;
+    }
+    if (bound.paid.kind === 'bitcoinAddress') {
+      acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
+    } else if (answer.family === 'spark' && lightning) {
+      setHandover(answer);
+      setStage('lightning');
+    } else {
+      setDestinationError(DESTINATION_UNSUPPORTED);
+      setCaptureKey((key) => key + 1);
+    }
+  }
+
+  // From the camera to the form without a scanned code: a check that is still on its way no longer changes the page.
+  function leaveScan(): void {
+    destinationGenRef.current += 1;
+    setChecking(false);
+    setDestinationError(undefined);
+    setStage('amount');
+  }
+
+  // From the hint of the camera page: the Lightning view without a destination. A check that is still on its way
+  // no longer changes the page.
+  function showLightning(): void {
+    destinationGenRef.current += 1;
+    setChecking(false);
+    setDestinationError(undefined);
+    setHandover(undefined);
+    setStage('lightning');
+  }
+
+  // The page was opened for the unfinished Lightning payments, but the Lightning view was not there yet when it
+  // mounted (the wallet's configuration arrived later): it opens once, from the camera page only.
+  const lightningOn = lightning !== undefined;
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (!lightningResume || !lightningOn || resumedRef.current) return;
+    resumedRef.current = true;
+    if (stage === 'camera' || (formFirst && stage === 'amount')) showLightning();
+  }, [lightningResume, lightningOn]);
+
+  useEffect(() => {
+    return () => {
+      destinationGenRef.current += 1;
+    };
+  }, []);
+
   // The camera stage mounts the recipient field, which starts the camera.
   function goToScan(): void {
+    setHandover(undefined);
     sendGenerationRef.current += 1;
     const resolve = decideRef.current;
     decideRef.current = undefined;
@@ -2218,11 +2858,19 @@ export function PasskeySendPanel({
     setStage('camera');
   }
 
+  // The way back of the Lightning view: to the camera, or to the form the page opened on.
+  function leaveLightning(): void {
+    goToScan();
+    if (formFirst) setStage('amount');
+  }
+
   goToScanRef.current = goToScan;
+  leaveLightningRef.current = leaveLightning;
   backToAmountRef.current = backToAmount;
 
-  const primary =
-    'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+  const primary = glass
+    ? 'wtk-primary'
+    : 'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
   const quiet =
     'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
   const flow = 'mx-auto flex w-full max-w-[520px] flex-col';
@@ -2234,105 +2882,90 @@ export function PasskeySendPanel({
     const result = done.result;
     const review = done.review;
     const doneFiat = fiatOf(review);
+    const headingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
+    if (glass) {
+      const copyOf = (value: string, label: string, done: string) => ({
+        label: t(label),
+        copied: copied?.ok === true && copied.text === done,
+        onCopy: () => void copy(value, done),
+      });
+      return (
+        <SendDoneScreen
+          headingRef={doneHeadingRef}
+          headingId={headingId}
+          amount={shownAmount(review.amount)}
+          counter={
+            doneFiat
+              ? fiatLine(doneFiat.amount, doneFiat.testValue, '', 'passkey-send-done-fiat', doneFiat.stale)
+              : null
+          }
+          notice={result.alreadySubmitted ? <p>{t('This payment was already submitted.')}</p> : null}
+          facts={[
+            {
+              label: t('To'),
+              value: review.destination,
+              copy: {
+                ...copyOf(review.destination, 'Copy address', ADDRESS_COPIED),
+                shown: addressGroups(review.destination).join(' '),
+              },
+              testId: 'passkey-send-done-to',
+            },
+            {
+              label: t('Network fee'),
+              value: shownAmount(review.fee),
+              sub: doneFiat && feeFiat(doneFiat),
+            },
+            { label: t('Status'), value: t('Waiting for confirmation') },
+            {
+              label: t('Transaction ID'),
+              value: result.txid,
+              copy: copyOf(result.txid, 'Copy transaction ID', TXID_COPIED),
+              testId: 'passkey-send-txid',
+            },
+          ]}
+          status={<CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />}
+          onDone={onDone}
+        />
+      );
+    }
     return (
-      <SendStageFrame
+      <SendDoneFrame
         scrollRef={scrollRef}
-        className={`${flow} passkey-send-done data-[send-desk]:justify-center`}
-        testId="passkey-send-done"
-      >
-        <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
-          <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
-            <svg
-              viewBox="0 0 24 24"
-              className="passkey-send-done-check h-9 w-9"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.25"
-            >
-              <path d="M5 12l5 5 9-10" />
-            </svg>
-          </span>
-          <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
-            <h2
-              ref={doneHeadingRef}
-              id={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
-              tabIndex={-1}
-              className="text-base font-semibold leading-[1.5] text-dfxBlue-800 focus:outline-none"
-            >
-              <span role="status">{t('Payment sent')}</span>
-            </h2>
-            <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-              {shownAmount(review.amount)}
-            </p>
-            {doneFiat ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat') : null}
-          </div>
-          {result.alreadySubmitted ? (
+        headingRef={doneHeadingRef}
+        headingId={headingId}
+        title={t('Payment sent')}
+        amount={shownAmount(review.amount)}
+        extra={
+          doneFiat
+            ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat', doneFiat.stale)
+            : null
+        }
+        notice={
+          result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
-          ) : null}
-          <dl className="w-full overflow-hidden rounded-[16px] bg-dfxGray-300 text-left">
-            {(
-              [
-                [
-                  t('To'),
-                  <span
-                    key="to"
-                    className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
-                  >
-                    {shortMiddle(review.destination)}
-                  </span>,
-                ],
-                [t('Status'), <span key="status">{t('Waiting for confirmation')}</span>],
-                [
-                  t('Transaction'),
-                  <span key="tx" className="flex min-w-0 items-center justify-end gap-2">
-                    <span
-                      data-testid="passkey-send-txid"
-                      className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
-                    >
-                      {shortMiddle(result.txid)}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={t('Copy transaction ID')}
-                      onClick={() => void copy(result.txid, TXID_COPIED)}
-                      className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        className={TILE_ICON}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.75"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                        data-testid={copied?.ok ? 'passkey-send-copied-icon' : undefined}
-                      >
-                        {/* A check while the copy is confirmed, the copy mark otherwise. */}
-                        <path d={copied?.ok ? 'M5 12l5 5 9-10' : 'M9 9h10v10H9zM5 15V5h10'} />
-                      </svg>
-                    </button>
-                  </span>,
-                ],
-              ] as [string, JSX.Element][]
-            ).map(([label, value]) => (
-              <div
-                key={label}
-                className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0"
-              >
-                <dt className="text-base text-dfxBlue-400">{label}</dt>
-                <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />
-        </div>
-        <div className={`passkey-send-done-actions ${actions}`}>
-          <button type="button" className={primary} onClick={onDone}>
-            {t('Done')}
-          </button>
-        </div>
-      </SendStageFrame>
+          ) : null
+        }
+        lines={[
+          {
+            label: t('To'),
+            value: <SendDoneAddress address={review.destination} />,
+          },
+          { label: t('Status'), value: <span>{t('Waiting for confirmation')}</span> },
+          {
+            label: t('Transaction'),
+            value: (
+              <SendTxid
+                txid={result.txid}
+                copied={copied?.ok === true}
+                onCopy={() => void copy(result.txid, TXID_COPIED)}
+              />
+            ),
+          },
+        ]}
+        after={<CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />}
+        doneLabel={t('Done')}
+        onDone={onDone}
+      />
     );
   }
 
@@ -2388,6 +3021,14 @@ export function PasskeySendPanel({
                 >
                   {formatFiatValue(shownFiat.fee, (fiat as SendFiat).currency, locale)}
                 </span>
+                {shownFiat.stale ? (
+                  <span
+                    className="text-sm font-normal leading-[1.43] text-dfxGray-800"
+                    data-testid="passkey-review-fee-fiat-stale"
+                  >
+                    {t(PRICES_NOT_CURRENT)}
+                  </span>
+                ) : null}
               </span>
             ) : (
               <span key="fee">{`${review.fee} ${t('sats')}`}</span>
@@ -2395,21 +3036,98 @@ export function PasskeySendPanel({
           ],
         ]
       : [];
-    return (
-      <SendStageFrame
-        scrollRef={scrollRef}
-        className={`${flow} passkey-send-review gap-4 [container-type:inline-size] data-[send-desk]:min-h-0`}
-        testId="passkey-send-review"
+    // Glass design: the cards stand on top, also those of a payment that could not be prepared.
+    const cards = review ? (
+      <SendReviewCards
+        amount={shownAmount(review.amount)}
+        counter={
+          shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, '', 'passkey-review-fiat', shownFiat.stale) : null
+        }
+        address={review.destination}
+      />
+    ) : (
+      <SendReviewCards
+        amount={satsAmount !== undefined && satsAmount !== 'max' ? shownAmount(satsAmount) : undefined}
+        address={destination.trim()}
+      />
+    );
+    const changeAmount = (
+      // The amount step with the amount kept, as Back does; named for what it is for on this screen.
+      <button
+        type="button"
+        className={quiet}
+        disabled={refreshingReview}
+        data-testid="passkey-send-change-amount"
+        onClick={backToAmount}
       >
-        {sendPageStep ? null : (
-          <h2
-            ref={reviewHeadingRef}
-            tabIndex={-1}
-            className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
-          >
-            {t('Check the payment')}
-          </h2>
-        )}
+        {t(CHANGE_AMOUNT)}
+      </button>
+    );
+    return (
+      <ReviewFrame
+        glass={glass}
+        cards={cards}
+        scrollRef={scrollRef}
+        heading={
+          sendPageStep ? null : (
+            <h2
+              ref={reviewHeadingRef}
+              tabIndex={-1}
+              className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
+            >
+              {t('Check the payment')}
+            </h2>
+          )
+        }
+        actions={
+          stage === 'review-error' ? (
+            prepareFinal ? null : (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void prepareSend(startFeeRate(), satsAmount as string)}
+              >
+                {t('Try again')}
+              </button>
+            )
+          ) : stage === 'send-failed' ? (
+            retryable && resubmit ? (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void retrySubmit(resubmit, review as SendReview)}
+              >
+                {t('Try again')}
+              </button>
+            ) : null
+          ) : (
+            <>
+              <button
+                type="button"
+                className={primary}
+                disabled={busyReview || customPending || reviewStale || highFeeOpen}
+                aria-describedby={
+                  customError !== undefined && customOpen
+                    ? customErrorId
+                    : customPending
+                      ? applyHintId
+                      : highFeeOpen
+                        ? highFeeId
+                        : undefined
+                }
+                onClick={() => decide(true)}
+              >
+                {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
+              </button>
+            </>
+          )
+        }
+        back={
+          <button type="button" className={quiet} disabled={busyReview} onClick={() => decide(false)}>
+            {t('Back')}
+          </button>
+        }
+      >
         {stage === 'review-error' ? (
           <DangerNotice
             testId="passkey-send-review-error"
@@ -2423,6 +3141,16 @@ export function PasskeySendPanel({
             }
             extra={checkMessage}
           />
+        ) : null}
+        {onChainFallback !== undefined ? (
+          // The confirmation of the fallback: what is confirmed here is an on-chain payment with the fee below.
+          <p
+            role="note"
+            className="rounded-[12px] border border-dfxRedBlue-400 bg-white p-3 text-sm leading-[1.43] text-dfxBlue-800"
+            data-testid="passkey-send-review-fallback"
+          >
+            <b className="font-semibold">{t(SEND_FALLBACK_TITLE)}</b> {t(SEND_FALLBACK_REASONS[onChainFallback])}
+          </p>
         ) : null}
         {stage === 'review' && feeFallback ? (
           <p role="status" data-testid="passkey-send-fee-fallback" className="text-sm leading-[1.43] text-dfxBlue-800">
@@ -2442,16 +3170,17 @@ export function PasskeySendPanel({
         ) : null}
         {review || customRetry || feeRetry ? (
           <>
-            {review ? (
+            {review && !glass ? (
               // With the line that asks for Apply the amount takes less room, so the review still fits 1280×720.
-              <div
-                className={`grid justify-items-center gap-1 text-center ${customPending ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}
-              >
-                <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-                  {shownAmount(review.amount)}
-                </p>
-                {shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat') : null}
-              </div>
+              <SendAmount
+                tight={customPending}
+                value={shownAmount(review.amount)}
+                extra={
+                  shownFiat
+                    ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat', shownFiat.stale)
+                    : null
+                }
+              />
             ) : null}
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
               <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">{t('Network fee')}</legend>
@@ -2567,7 +3296,11 @@ export function PasskeySendPanel({
                     disabled={!hasCustomFeeEntry(customEntry)}
                     onClick={applyCustom}
                     className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
-                      hasCustomFeeEntry(customEntry) ? 'bg-dfxBlue-800 text-white' : 'bg-dfxGray-400 text-dfxGray-800'
+                      glass
+                        ? 'border border-dfxGray-500 bg-white'
+                        : hasCustomFeeEntry(customEntry)
+                          ? 'bg-dfxBlue-800 text-white'
+                          : 'bg-dfxGray-400 text-dfxGray-800'
                     }`}
                   >
                     {t('Apply')}
@@ -2594,7 +3327,8 @@ export function PasskeySendPanel({
             ) : null}
           </>
         ) : null}
-        {stage === 'review-error' && !review ? (
+        {glass && amountRetry ? changeAmount : null}
+        {stage === 'review-error' && !review && !glass ? (
           // A refused prepare (for example InsufficientFunds) keeps what the person asked for on the screen, so the
           // page is never empty: the requested amount (not for Send everything) and the recipient.
           <div className="grid gap-4" data-testid="passkey-send-review-request">
@@ -2603,18 +3337,7 @@ export function PasskeySendPanel({
                 {shownAmount(satsAmount)}
               </p>
             ) : null}
-            {amountRetry ? (
-              // The amount step with the amount kept, as Back does; named for what it is for on this screen.
-              <button
-                type="button"
-                className={quiet}
-                disabled={refreshingReview}
-                data-testid="passkey-send-change-amount"
-                onClick={backToAmount}
-              >
-                {t(CHANGE_AMOUNT)}
-              </button>
-            ) : null}
+            {amountRetry ? changeAmount : null}
             <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
               <div className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-2">
                 <dt className="text-base text-dfxBlue-400">{t('To')}</dt>
@@ -2627,17 +3350,20 @@ export function PasskeySendPanel({
         ) : null}
         {review ? (
           <>
-            <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-              {rows.map(([label, value]) => (
-                <div
-                  key={label}
-                  className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0"
-                >
-                  <dt className="text-base text-dfxBlue-400">{label}</dt>
-                  <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
-                </div>
-              ))}
-            </dl>
+            {glass ? (
+              <SendFacts
+                facts={[
+                  {
+                    label: t('Network fee'),
+                    value: shownAmount(review.fee),
+                    sub: shownFiat && feeFiat(shownFiat),
+                    testId: 'passkey-review-fee',
+                  },
+                ]}
+              />
+            ) : (
+              <SendLines lines={rows.map(([label, value]) => ({ label, value }))} />
+            )}
             {highFee.length > 0 ? (
               // A warning, not a refusal: the payment can be sent once the user confirms the fee explicitly.
               <div
@@ -2662,51 +3388,126 @@ export function PasskeySendPanel({
             ) : null}
           </>
         ) : null}
-        <div className={`passkey-review-actions ${actions}`}>
-          {stage === 'review-error' ? (
-            prepareFinal ? null : (
-              <button
-                type="button"
-                className={primary}
-                onClick={() => void prepareSend(startFeeRate(), satsAmount as string)}
-              >
-                {t('Try again')}
-              </button>
-            )
-          ) : stage === 'send-failed' ? (
-            retryable && resubmit ? (
-              <button
-                type="button"
-                className={primary}
-                onClick={() => void retrySubmit(resubmit, review as SendReview)}
-              >
-                {t('Try again')}
-              </button>
-            ) : null
-          ) : (
-            <button
-              type="button"
-              className={primary}
-              disabled={busyReview || customPending || reviewStale || highFeeOpen}
-              aria-describedby={
-                customError !== undefined && customOpen
-                  ? customErrorId
-                  : customPending
-                    ? applyHintId
-                    : highFeeOpen
-                      ? highFeeId
-                      : undefined
-              }
-              onClick={() => decide(true)}
-            >
-              {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
-            </button>
-          )}
-          <button type="button" className={quiet} disabled={busyReview} onClick={() => decide(false)}>
-            {t('Back')}
-          </button>
-        </div>
+      </ReviewFrame>
+    );
+  }
+
+  if (stage === 'lightning') {
+    return (
+      <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-lightning">
+        {/* The stage is only entered with the view (see the initial stage and resolveDestination). */}
+        <LightningBackContext.Provider value={registerLightningBack}>
+          {(lightning as NonNullable<typeof lightning>)(handover, leaveLightning)}
+        </LightningBackContext.Provider>
       </SendStageFrame>
+    );
+  }
+
+  if (glass && (stage === 'amount' || stage === 'preparing')) {
+    const display = fiatAmount ? (fiat as SendFiat).currency : undefined;
+    const enteredFiat = fiatUnit ? prices[fiatUnit] : undefined;
+    const counterSats = liveSats === 'max' ? availableSats : liveSats;
+    // Send everything without a known balance: no figure, and never a zero.
+    const maxUnknown = sendMax && availableSats === undefined;
+    const enteredBtc = btcText(counterSats ?? 0, separator);
+    const availableFiat =
+      fiatUnit && availableSats !== undefined ? satsToFiat(availableSats, priceOf(fiatUnit), '.', 'down') : undefined;
+    return (
+      <PasskeySendForm
+        busy={stage === 'preparing'}
+        amount={{
+          inputRef: glassAmountRef,
+          value: sendMax ? maxText : amount,
+          onChange: (next) => {
+            setSendMax(false);
+            setAmountFromCode(false);
+            setAmount(next);
+          },
+          label: fiatUnit
+            ? t('Amount ({{currency}})', { currency: fiatUnit })
+            : t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)'),
+          unit: fiatUnit ?? (unit === 'btc' ? 'BTC' : t('sats')),
+          units: display
+            ? [
+                { value: 'BTC', label: 'BTC', ready: true },
+                { value: display, label: display, ready: priceOf(display) !== undefined },
+              ]
+            : [],
+          onUnit: (next) => enterIn(next === 'BTC' ? 'btc' : (next as WalletCurrency)),
+          error:
+            dust && satsAmount !== '0'
+              ? t(AMOUNT_BELOW_DUST, { amount: shownAmount(dustLimit as number) })
+              : overBalance
+                ? t(OVER_BALANCE)
+                : undefined,
+          missing: satsAmount === undefined || satsAmount === '0',
+          counter: fiatUnit ? (
+            <p data-testid="passkey-amount-btc">
+              {maxUnknown ? '\u00a0' : `≈ ${enteredBtc} BTC`}
+              {enteredFiat?.testValue ? <span className="block">{t(TEST_VALUE_HINT)}</span> : null}
+              {enteredFiat?.stale ? <span className="block">{t(PRICES_NOT_CURRENT)}</span> : null}
+            </p>
+          ) : fiat === undefined ? null : amountFiat !== undefined ? (
+            fiatLine(amountFiat.value, amountFiat.testValue, '', 'passkey-amount-fiat', amountFiat.stale)
+          ) : (
+            // The line keeps its height while wallet-api answers; the value of no amount is known.
+            <p>{counterSats === undefined && !maxUnknown ? formatFiatValue('0', fiat.currency, locale) : '\u00a0'}</p>
+          ),
+          available:
+            availableSats === undefined || availableSats === ''
+              ? undefined
+              : fiatUnit && availableFiat !== undefined
+                ? t('Available {{amount}}', { amount: formatFiatValue(availableFiat, fiatUnit, locale) })
+                : unit === 'btc'
+                  ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
+                  : t('Available {{amount}} sats', { amount: availableSats }),
+          max: sendMax,
+          onMax: () => setSendMax((on) => !on),
+          onReceive,
+        }}
+        address={{
+          label: t(lightning ? SEND_RECIPIENT_TEXTS_ANY.manualLabel : 'Bitcoin address'),
+          recognised: destination,
+          // Not a BIP21 URI, which may go on after its address.
+          isAddress: (value) => !value.includes(':') && recipientReason(value) === undefined,
+          onEnter: (value) => {
+            const reason = checkDestination ? undefined : recipientReason(value);
+            setDestinationError(reason);
+            if (reason === undefined) selectDestination(value);
+          },
+          error: destinationError === undefined ? undefined : t(destinationError),
+          checking,
+          onChange: () => {
+            setDestination('');
+            setOnChainFallback(undefined);
+            setAmountFromCode(false);
+          },
+          onScan: () => {
+            setDestinationError(undefined);
+            goToScan();
+          },
+        }}
+        notices={
+          <>
+            {onChainFallback !== undefined ? (
+              <p role="note" className="wtk-notice" data-testid="passkey-send-fallback" data-reason={onChainFallback}>
+                <span>
+                  <b className="font-semibold">{t(SEND_FALLBACK_TITLE)}</b> {t(SEND_FALLBACK_REASONS[onChainFallback])}{' '}
+                  {t(SEND_FALLBACK_HINT)}
+                </span>
+              </p>
+            ) : null}
+            {checking ? (
+              <p role="status" className="wtk-micro" data-testid="passkey-send-checking">
+                {t(DESTINATION_CHECKING)}
+              </p>
+            ) : null}
+            {lightning && lightningOpen ? lightningOpen(showLightning) : null}
+          </>
+        }
+        hint={sendMax ? t(SEND_ALL_NOTE) : amountFromCode ? t(AMOUNT_FROM_CODE) : undefined}
+        onContinue={continueToReview}
+      />
     );
   }
 
@@ -2742,6 +3543,22 @@ export function PasskeySendPanel({
             {t('Change')}
           </button>
         </div>
+        {onChainFallback !== undefined ? (
+          <div
+            role="note"
+            className="grid gap-1 rounded-[12px] border border-dfxRedBlue-400 bg-white p-3 text-sm leading-[1.43] text-dfxBlue-800"
+            data-testid="passkey-send-fallback"
+            data-reason={onChainFallback}
+          >
+            <b className="font-semibold">{t(SEND_FALLBACK_TITLE)}</b>
+            <span>{t(SEND_FALLBACK_REASONS[onChainFallback])}</span>
+            <span>{t(SEND_FALLBACK_HINT)}</span>
+          </div>
+        ) : lightning !== undefined ? (
+          <p className="text-sm leading-[1.43] text-dfxBlue-800" data-testid="passkey-send-on-chain">
+            <b className="font-semibold">{t(SEND_ON_CHAIN)}</b> {t(SEND_ON_CHAIN_HINT)}
+          </p>
+        ) : null}
         <div className="grid w-full min-w-0 justify-items-center gap-2">
           {sendMax ? (
             <p className="passkey-amount-field relative block w-full rounded-[16px] border border-dfxGray-500 bg-white text-center">
@@ -2798,6 +3615,7 @@ export function PasskeySendPanel({
                 placeholder="0"
                 onChange={(event) => {
                   setSendMax(false);
+                  setAmountFromCode(false);
                   setAmount(event.target.value);
                 }}
                 className="h-full w-full rounded-[16px] border border-dfxGray-500 bg-white text-center font-bold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-white"
@@ -2818,7 +3636,7 @@ export function PasskeySendPanel({
             </p>
           ) : null}
           {amountFiat !== undefined
-            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat')
+            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat', amountFiat.stale)
             : null}
           {enteredBtc !== undefined ? (
             <p
@@ -2831,6 +3649,18 @@ export function PasskeySendPanel({
                   {t(TEST_VALUE_HINT)}
                 </span>
               ) : null}
+            </p>
+          ) : null}
+          {/* The BTC of a fiat entry and the balance in that currency come from the price of one bitcoin: a price
+              that is not current (wallet-api's `stale`) carries the mark of the other values (DFXswiss/app#2106). */}
+          {fiatPrice?.stale ? (
+            <p className="text-center text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-amount-price-stale">
+              {t(PRICES_NOT_CURRENT)}
+            </p>
+          ) : null}
+          {amountFromCode && !sendMax ? (
+            <p className="text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-send-amount-from-code">
+              {t(AMOUNT_FROM_CODE)}
             </p>
           ) : null}
           {availableSats !== undefined && availableSats !== '' ? (
@@ -2872,10 +3702,7 @@ export function PasskeySendPanel({
             className={`${primary} passkey-amount-continue`}
             disabled={stage === 'preparing' || !canContinue}
             aria-busy={stage === 'preparing' || undefined}
-            onClick={() => {
-              if (fiatAmount) setFrozenSats(satsAmount as string);
-              void prepareSend(startFeeRate(), satsAmount as string);
-            }}
+            onClick={continueToReview}
           >
             {t('Continue')}
           </button>
@@ -2886,19 +3713,38 @@ export function PasskeySendPanel({
 
   return (
     <PasskeyRecipientCapture
+      key={captureKey}
       scrollRef={scrollRef}
-      busy={sellBusy}
+      busy={sellBusy || checking}
       onSelect={selectDestination}
-      check={recipientReason}
-      manualHint={network ? bitcoinAddressHint(network) : undefined}
+      onManual={glass ? leaveScan : undefined}
+      // wallet-api's destination check decides what a text is; without it the field takes Bitcoin recipients only.
+      check={checkDestination ? undefined : recipientReason}
+      texts={lightning ? SEND_RECIPIENT_TEXTS_ANY : undefined}
+      manualHint={network && !lightning ? bitcoinAddressHint(network) : undefined}
       notices={
-        dfxUnreachable ? (
-          <DangerNotice
-            testId="passkey-send-dfx"
-            title={t('DFX could not be reached')}
-            hint={t('Your wallet is fine. Try again in a moment.')}
-          />
-        ) : null
+        <>
+          {lightning && lightningOpen ? lightningOpen(showLightning) : null}
+          {dfxUnreachable ? (
+            <DangerNotice
+              testId="passkey-send-dfx"
+              title={t('DFX could not be reached')}
+              hint={t('Your wallet is fine. Try again in a moment.')}
+            />
+          ) : null}
+          {checking ? (
+            <p role="status" className="text-sm leading-[1.43] text-dfxBlue-800" data-testid="passkey-send-checking">
+              {t(DESTINATION_CHECKING)}
+            </p>
+          ) : null}
+          {destinationError !== undefined ? (
+            <DangerNotice
+              testId="passkey-send-destination-error"
+              title={t(DESTINATION_REFUSED)}
+              hint={t(destinationError)}
+            />
+          ) : null}
+        </>
       }
       tiles={
         <>

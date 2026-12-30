@@ -1,6 +1,6 @@
 import { ApexOptions } from 'apexcharts';
 import { useMemo } from 'react';
-import Chart from 'react-apexcharts';
+import Chart from 'src/components/dashboard/lazy-chart';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RealUnitHolderCountPoint } from 'src/dto/realunit.dto';
 import { Timeframe } from 'src/util/chart';

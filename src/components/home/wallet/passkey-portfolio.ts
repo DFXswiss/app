@@ -170,8 +170,15 @@ function fiatHoldingCurrency(holding: WalletPortfolioAsset): FiatHoldingCurrency
 }
 
 // The registry rows, then the fiat balances in the order of the portfolio.
-export function assetRows(portfolio: WalletPortfolio, registry: WalletAssetRegistry): PortfolioRow[] {
+// `offered`: whether wallet-api offers the registry network of an asset (`networks` of GET /v1/wallet/config); a holding
+// on a network it does not offer has no row. Fiat balances belong to no network.
+export function assetRows(
+  portfolio: WalletPortfolio,
+  registry: WalletAssetRegistry,
+  offered: (network: string) => boolean = () => true,
+): PortfolioRow[] {
   const registryRows: PortfolioRow[] = registry.assets.flatMap((asset) => {
+    if (!offered(asset.network)) return [];
     const network = registry.networks.find((item) => item.id === asset.network);
     return portfolio.assets
       .filter((holding) => holding.assetId === asset.id)

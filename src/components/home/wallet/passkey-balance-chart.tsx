@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   CHART_HEIGHT,
@@ -8,6 +9,7 @@ import {
   type WalletChart,
   type WalletPeriod,
 } from './passkey-chart';
+import { useShownChoice } from './passkey-glass/shown-choice';
 import { formatMoney, type WalletCurrency } from './passkey-price';
 
 interface PasskeyBalanceChartProps {
@@ -30,6 +32,7 @@ export default function PasskeyBalanceChart({
   onPeriodChange,
 }: PasskeyBalanceChartProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
+  const [shownPeriod, choosePeriod] = useShownChoice(period, onPeriodChange);
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const periodLabel = (value: WalletPeriod) => (value === 'all' ? t('All') : PERIOD_LABELS[value]);
   const paths = chart && chartPaths(chart.values);
@@ -104,17 +107,23 @@ export default function PasskeyBalanceChart({
 
   return (
     <div className="grid gap-3 pb-3">
-      <div className="flex h-6 items-center justify-between gap-3 text-sm leading-[1.43]">{header}</div>
+      <div className="passkey-chart-caption flex h-6 items-center justify-between gap-3 text-sm leading-[1.43]">
+        {header}
+      </div>
       {body}
-      <div role="group" aria-label={t('Period')} className="grid auto-cols-fr grid-flow-col rounded-[16px] bg-white/10 p-1">
+      <div
+        role="group"
+        aria-label={t('Period')}
+        className="grid auto-cols-fr grid-flow-col rounded-[16px] bg-white/10 p-1"
+      >
         {WALLET_PERIODS.map((value) => (
           <button
             key={value}
-            aria-pressed={value === period}
+            aria-pressed={value === shownPeriod}
             className={`min-h-11 min-w-0 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${
-              value === period ? 'bg-white text-dfxBlue-800' : 'text-white/80'
+              value === shownPeriod ? 'bg-white text-dfxBlue-800' : 'text-white/80'
             }`}
-            onClick={() => onPeriodChange(value)}
+            onClick={() => choosePeriod(value)}
           >
             {periodLabel(value)}
           </button>

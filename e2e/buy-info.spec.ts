@@ -13,9 +13,8 @@ test.describe('Buy Info - UI Flow', () => {
     return auth.token;
   }
 
-  // GBP is outside FRICK_CURRENCIES (EUR, CHF, USD), so the mismatch hint still names only EUR
-  // and CHF, and the request carries no provider. These tests use GBP rather than the hidden-USD
-  // state (USD is in the Frick set and only hidden when the active fiat list omits it). Fully
+  // The fiat list offers a personal IBAN for EUR and CHF only (personalIbanAvailable), so the
+  // mismatch hint names only EUR and CHF for GBP, and the request carries no provider. Fully
   // static quote, no upstream forwarding: independent of local KYC state, price rules and Bank
   // Frick issuance.
   test('shows the updated mismatch hint for a non-Frick currency', async ({ page, request }) => {
@@ -31,6 +30,7 @@ test.describe('Buy Info - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -41,6 +41,7 @@ test.describe('Buy Info - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -57,6 +58,7 @@ test.describe('Buy Info - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });
@@ -204,8 +206,8 @@ test.describe('Buy Info - UI Flow', () => {
     });
   });
 
-  // USD is in the displayed Frick set, so the mismatch sentence names EUR, CHF and USD.
-  // The live fiat list hides USD until the display flag is on. This fixture injects it.
+  // The fiat list offers a personal IBAN for CHF, EUR and USD (personalIbanAvailable), so the
+  // mismatch sentence names them in the order of the list. This fixture flags USD.
   test('shows the mismatch sentence naming USD when USD is displayed', async ({ page, request }) => {
     const token = await getToken(request);
     let receivedProvider: unknown;
@@ -218,6 +220,7 @@ test.describe('Buy Info - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -228,6 +231,7 @@ test.describe('Buy Info - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -238,6 +242,7 @@ test.describe('Buy Info - UI Flow', () => {
           {
             id: 3,
             name: 'USD',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -254,6 +259,7 @@ test.describe('Buy Info - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });
@@ -312,7 +318,7 @@ test.describe('Buy Info - UI Flow', () => {
 
     await expect(
       page.getByText(
-        'Your requested personal IBAN is only available for EUR, CHF, USD bank transfers, so it was not used for this offer.',
+        'Your requested personal IBAN is only available for CHF, EUR, USD bank transfers, so it was not used for this offer.',
       ),
     ).toBeVisible({ timeout: 15000 });
     await expect.poll(() => receivedProvider).toBeUndefined();
@@ -336,6 +342,7 @@ test.describe('Buy Info - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -346,6 +353,7 @@ test.describe('Buy Info - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -356,6 +364,7 @@ test.describe('Buy Info - UI Flow', () => {
           {
             id: 3,
             name: 'USD',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -384,7 +393,7 @@ test.describe('Buy Info - UI Flow', () => {
     );
 
     await expect(
-      page.getByText('Bank Frick personal IBANs are currently only available for EUR, CHF, USD.'),
+      page.getByText('Bank Frick personal IBANs are currently only available for CHF, EUR, USD.'),
     ).toBeVisible({ timeout: 15000 });
 
     await expect(page).toHaveScreenshot('buy-info-usd-list-currency-error.png', {
@@ -404,7 +413,14 @@ test.describe('Buy Info - UI Flow', () => {
       }
       const response = await route.fetch();
       const user = await response.json();
-      await route.fulfill({ response, json: { ...user, kyc: { ...user.kyc, level: 50 } } });
+      await route.fulfill({
+        response,
+        json: {
+          ...user,
+          kyc: { ...user.kyc, level: 50 },
+          capabilities: { ...user.capabilities, canRequestPersonalIban: true },
+        },
+      });
     });
 
     await page.route('**/v1/buy/personalIban', async (route) => {
@@ -742,7 +758,14 @@ test.describe('Buy Info - UI Flow', () => {
       }
       const response = await route.fetch();
       const user = await response.json();
-      await route.fulfill({ response, json: { ...user, kyc: { ...user.kyc, level: 50 } } });
+      await route.fulfill({
+        response,
+        json: {
+          ...user,
+          kyc: { ...user.kyc, level: 50 },
+          capabilities: { ...user.capabilities, canRequestPersonalIban: true },
+        },
+      });
     });
 
     await page.route('**/v1/buy/personalIban', async (route) => {
@@ -813,7 +836,7 @@ test.describe('Buy Info - UI Flow', () => {
         await route.fulfill({
           status: 400,
           contentType: 'application/json',
-          json: { statusCode: 400, message: 'KycRequired' },
+          json: { statusCode: 400, message: 'KycRequired', code: 'KycRequired' },
         });
         return;
       }

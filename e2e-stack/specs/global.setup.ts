@@ -11,6 +11,9 @@ import type { ClientConfig } from 'pg';
 import { loginAs, signatureLogin, testWallet } from './fixtures/auth';
 import { HARDWARE_KEY_STAFF_WALLETS } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
+import { runSwitchSet } from './fixtures/feature-switches';
+import { checkSwitchSetOfTheBuilds } from './fixtures/switch-set-of-builds';
+import { ensurePasskeyPage } from './passkey-virtual-authenticator';
 
 const EVM_BLOCKCHAINS = 'Ethereum;Sepolia;BinanceSmartChain;Arbitrum;Optimism;Polygon;Base;Gnosis;Haqq';
 
@@ -312,11 +315,43 @@ async function seedFreshPrices(): Promise<void> {
   });
 }
 
+/**
+ * Every app image built with the switch set of the run (E2E_SWITCH_SET, scripts/up.sh): each serves
+ * the name of the set it used as /e2e-switch-set.txt (images/frontend/Dockerfile for frontend, frontend-stg,
+ * frontend-dev, frontend-locdev and frontend-locstg; images/frontend-widget/Dockerfile; images/frontend-pages/build-all.sh
+ * for every build of frontend-pages, so the live one answers). A prebuilt image of another set (E2E_FRONTEND_IMAGE,
+ * E2E_WIDGET_IMAGE) would test other positions than the run names, so the run stops here instead.
+ */
+const APP_BUILDS: Readonly<Record<string, string>> = {
+  frontend: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
+  'frontend-widget': process.env.E2E_WIDGET_URL ?? 'http://frontend-widget',
+  'frontend-stg': 'http://frontend-stg',
+  'frontend-dev': 'http://frontend-dev',
+  'frontend-locdev': 'http://frontend-locdev',
+  'frontend-locstg': 'http://frontend-locstg',
+  'frontend-pages': 'http://frontend-pages',
+};
+
+setup('every app image built with the switch set of the run', async () => {
+  setup.skip(!!process.env.E2E_MEASURE_PAGES, 'scripts/page-stack.sh serves one build, always the set test');
+  await checkSwitchSetOfTheBuilds(APP_BUILDS, runSwitchSet());
+});
+
+/**
+ * The stack's app at http://localhost:3001, the passkey relying party of the stack's wallet-api. The ci-only passkey
+ * specs start this forwarder themselves (openWallet of fixtures/passkey-wallet.ts); a shared spec with a passkey
+ * (shared/wallet-z-sell.spec.ts) may start no process, so it is up before any spec runs. It connects on a request only.
+ */
+setup('the app at the address of the passkey relying party', async () => {
+  await ensurePasskeyPage();
+});
+
 setup('seed deposit addresses for e2e stack', async () => {
   await seedDepositAddresses();
 });
 
 setup('seed staff KYC clearance for e2e roles', async () => {
+  setup.skip(process.env.E2E_NO_STAFF === '1', 'scripts/response-times/measure.js: the page needs no staff account');
   await seedStaffKycClearance();
 });
 

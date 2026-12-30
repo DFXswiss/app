@@ -8,13 +8,14 @@ import { RealunitAccess, useRealunitAccess } from 'src/hooks/realunit-access.hoo
 import { HARDWARE_KEY_ROLES, hardwareKeyTarget } from 'src/util/hardware-key-session';
 import { isRealunitAreaVisible } from 'src/util/realunit-capability.util';
 
-// The first staff screen of each DFX staff role, where the staff sign-in leads after the proof. The RealUnit dashboard
-// is no entry here: it is the landing of a session whose own role has none, decided by the API's capability (below).
+// The first staff screen of each DFX staff role, where the staff sign-in leads after the proof: a landing only, each
+// screen keeps its own capability guard. The RealUnit dashboard is no entry here: it is the landing of a session whose
+// own role has none, decided by the API's capability (below). Marketing has none either: the API opens no staff screen
+// to it (no canOpenSupportDashboard), so a landing there would only bounce.
 export const STAFF_HOME: Record<string, string> = {
   Admin: '/sitemap',
   Compliance: '/compliance',
   Support: '/support/dashboard',
-  Marketing: '/support/dashboard',
 };
 
 // The staff sign-in: the hardware-key gate on its own, for a person who signed in at the root (/), and where the app

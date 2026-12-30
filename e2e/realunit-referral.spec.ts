@@ -1,4 +1,5 @@
 import { expect, Page, Route, test } from './visual/fixtures';
+import { staffCapabilitiesForRole } from './helpers/staff-capabilities';
 import { realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
@@ -209,7 +210,7 @@ async function mockReferralApi(page: Page, promo: unknown[] = [], { german = fal
         language: german
           ? { id: 3, name: 'German', foreignName: 'Deutsch', symbol: 'DE', enable: true }
           : { id: 1, name: 'English', symbol: 'EN' },
-        capabilities: realunitStaffCapabilities('Admin'),
+        capabilities: { ...staffCapabilitiesForRole('Admin'), ...realunitStaffCapabilities('Admin') },
       });
     }
     await route.continue();

@@ -13,7 +13,7 @@
  * Write/decision routes live in compliance-cases.spec.ts.
  */
 
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ethers } from 'ethers';
@@ -255,8 +255,6 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText('Matching Entries', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Customers', { exact: true })).toBeVisible();
     await expect(page.getByText(String(customer.userDataId), { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Details', exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'KYC', exact: true }).first()).toBeVisible();
 
     // The KYC Level column shows the seeded level (30) in the customer's row
     const customersTable = page.getByText('Customers', { exact: true }).locator('xpath=following::table[1]');
@@ -267,6 +265,26 @@ test.describe('Compliance area (overview)', () => {
       .filter({ hasText: String(customer.userDataId) })
       .first();
     await expect(customerRow.getByRole('cell', { name: '30', exact: true })).toBeVisible();
+
+    // The row has one action, the arrow to the customer; the KYC review and the files download are on that page
+    await expect(customerRow.getByRole('button')).toHaveCount(1);
+    await customerRow.getByRole('button').click();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${customer.userDataId}(\\?|$)`));
+
+    const kycButton = page.getByRole('button', { name: 'KYC', exact: true });
+    await expect(kycButton).toBeVisible({ timeout: 20000 });
+    const downloadResponse = page.waitForResponse(
+      (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/v1/userData/download',
+    );
+    const download = page.waitForEvent('download');
+    await kycButton.locator('xpath=following-sibling::*[1]').click();
+    const response = await downloadResponse;
+    expect(response.request().postDataJSON()).toEqual({ userDataIds: [customer.userDataId] });
+    expect(response.ok()).toBe(true);
+    expect((await download).suggestedFilename()).toMatch(/\.zip$/);
+
+    await kycButton.click();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${customer.userDataId}/kyc(\\?|$)`));
   });
 
   test('/compliance search by transaction id lists the transaction and opens its customer', async ({ page }) => {
@@ -437,6 +455,66 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText(issue.uid, { exact: true })).toBeVisible();
     await expect(page.getByText('E2E compliance support issue', { exact: true })).toBeVisible();
     await expect(page.getByText('GenericIssue', { exact: true }).first()).toBeVisible();
+  });
+
+  // The clerk moves from one customer to the next inside the page (the referrer's link), so the page stays the same one:
+  // the API's answer for the first customer is held back until the second one is open, and then it is lost.
+  test('/compliance/user/:id keeps the files download of a customer apart from the next customer', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const newCustomer = (tag: string) => createUser({ tag, kycLevel: 30, completePersonalData: true, language: 'EN' });
+    const customer = await newCustomer('cmp-download');
+    const referrer = await newCustomer('cmp-download-ref');
+    const refCode = `${String(referrer.userId).padStart(6, '9').slice(-6, -3)}-${String(referrer.userId).slice(-3)}`;
+    await queryRows(`UPDATE "user" SET ref = $1 WHERE id = $2`, [refCode, referrer.userId]);
+    await queryRows(`UPDATE "user" SET "usedRef" = $1 WHERE id = $2`, [refCode, customer.userId]);
+
+    let lose: () => void = () => undefined;
+    const lost = new Promise<void>((resolve) => (lose = resolve));
+    await page.route(
+      (url) => url.pathname === '/v1/userData/download',
+      async (route) => {
+        const body = route.request().postDataJSON() as { userDataIds?: number[] } | null;
+        if (body?.userDataIds?.[0] !== customer.userDataId) return route.fallback();
+        await lost;
+        return route.abort();
+      },
+    );
+    const isDownloadOf = (request: Request, userDataId: number): boolean =>
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname === '/v1/userData/download' &&
+      (request.postDataJSON() as { userDataIds: number[] }).userDataIds[0] === userDataId;
+    const downloadButton = page
+      .getByRole('button', { name: 'KYC', exact: true })
+      .locator('xpath=following-sibling::*[1]');
+    const failure = page.getByText(
+      'Something went wrong. Please try again. If the issue persists please reach out to our support.',
+      { exact: true },
+    );
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    const heldRequest = page.waitForRequest((request) => isDownloadOf(request, customer.userDataId));
+    await downloadButton.click();
+    await heldRequest;
+
+    await page.getByRole('button', { name: new RegExp(`#${referrer.userDataId} \\(${refCode}\\)$`) }).click();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${referrer.userDataId}(\\?|$)`));
+    const answer = page.waitForResponse((response) => isDownloadOf(response.request(), referrer.userDataId));
+    const download = page.waitForEvent('download');
+    await downloadButton.click();
+    expect((await answer).ok()).toBe(true);
+    expect((await download).suggestedFilename()).toMatch(/\.zip$/);
+
+    const lostRequest = page.waitForEvent('requestfailed', (request) => isDownloadOf(request, customer.userDataId));
+    lose();
+    await lostRequest;
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${customer.userDataId}(\\?|$)`));
+    await expect(failure).toBeVisible({ timeout: 15000 });
+    await page.goForward();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${referrer.userDataId}(\\?|$)`));
+    await expect(downloadButton).toBeVisible();
+    await expect(failure).toHaveCount(0);
   });
 
   // A route id that is no number (a link built from an undefined id) used to reach the API as GET /v1/support/NaN.
@@ -1625,11 +1703,10 @@ test.describe('Compliance area (overview)', () => {
     // Visitor path: compliance dashboard → quick link → pending merges.
     await page.goto('/compliance');
     await page.waitForLoadState('networkidle');
+    // the gate proves the session by itself (the stand-in helper; a confirmation in the browser would start its prompt by
+    // itself as well): nothing to click
     const quickLinks = page.getByText('Quick links', { exact: true });
-    const confirm = page.getByRole('button', { name: 'Confirm with YubiKey' });
-    await expect(quickLinks.or(confirm)).toBeVisible({ timeout: 20000 });
-    if (await confirm.isVisible()) await confirm.click();
-    await expect(quickLinks).toBeVisible({ timeout: 20000 });
+    await expect(quickLinks).toBeVisible({ timeout: 40000 });
     await page.getByText('Pending Merges', { exact: true }).click();
 
     await expect(page).toHaveURL(/\/compliance\/pending-merges(\?|$)/);

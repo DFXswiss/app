@@ -2,9 +2,11 @@
 // sign-in (DFXswiss/backend#6886); the device keeps only its key, dfx.srv.inviteKey.
 
 const mockCall = jest.fn();
+const mockGetInviteConfig = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   useApi: () => ({ call: mockCall }),
+  useAuth: () => ({ getInviteConfig: mockGetInviteConfig }),
 }));
 
 import { renderHook } from '@testing-library/react';
@@ -26,6 +28,7 @@ const QUERY_PARAMS = 'dfx.srv.queryParams';
 
 beforeEach(() => {
   mockCall.mockReset();
+  mockGetInviteConfig.mockReset();
   localStorage.clear();
 });
 
@@ -152,6 +155,7 @@ describe('usePendingInviteApi', () => {
   it('passes an error of the DFX API on', async () => {
     const notFound = { statusCode: 404 };
     mockCall.mockRejectedValue(notFound);
+    mockGetInviteConfig.mockRejectedValue(notFound);
 
     await expect(api().getPendingInviteStatus(KEY)).rejects.toBe(notFound);
     await expect(api().createPendingInvite('Partner')).rejects.toBe(notFound);
@@ -161,17 +165,18 @@ describe('usePendingInviteApi', () => {
   it.each([
     { invitation: true, pendingInvite: false },
     { invitation: false, pendingInvite: true },
-  ])('reads the switches %p of the invitation flow without the session', async (switches) => {
-    mockCall.mockResolvedValue({ ...switches, other: 1 });
+  ])('reads the switches %p of the invitation flow through the package call', async (switches) => {
+    mockGetInviteConfig.mockResolvedValue({ ...switches, other: 1 });
 
     await expect(api().getInviteSwitches()).resolves.toEqual({ ...switches, other: 1 });
-    expect(mockCall).toHaveBeenCalledWith({ url: 'auth/invite/config', method: 'GET', token: false });
+    expect(mockGetInviteConfig).toHaveBeenCalledTimes(1);
+    expect(mockCall).not.toHaveBeenCalled();
   });
 
   it.each([undefined, null, [], { invitation: true }, { invitation: 'true', pendingInvite: false }])(
     'refuses an answer that does not hold both switches (%p)',
     async (answer) => {
-      mockCall.mockResolvedValue(answer);
+      mockGetInviteConfig.mockResolvedValue(answer);
 
       await expect(api().getInviteSwitches()).rejects.toThrow('Invalid invite configuration');
     },

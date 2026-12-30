@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   EXCEPTIONS_FILE,
   MAX_ROWS,
@@ -80,13 +81,13 @@ function lintStep(name) {
   const start = workflow.indexOf(`      - name: ${name}\n`);
   assert.ok(start >= 0, `pr.yml has the step "${name}"`);
   const lint = workflow.indexOf('\n  lint:\n');
-  const testJob = workflow.indexOf('\n  test:\n');
-  assert.ok(lint < start && start < testJob, 'the step belongs to the lint job, which every pull request runs');
+  const build = workflow.indexOf('\n  build:\n');
+  assert.ok(lint < start && start < build, 'the step belongs to the lint job, which every pull request runs');
   return workflow.slice(start, workflow.indexOf('\n      - name:', start + 1));
 }
 
 test('the PR workflow runs these tests at full coverage in the lint job and checks the exceptions file', () => {
-  const stepText = lintStep('Check the npm audit report of the review bot');
+  const stepText = lintStep('Check the npm audit report');
   assert.doesNotMatch(stepText, /\n {8}if:/, 'the step has no condition');
   for (const flag of ['lines', 'branches', 'functions'])
     assert.match(stepText, new RegExp(`--test-coverage-${flag}=100`));
@@ -98,20 +99,69 @@ test('the PR workflow runs these tests at full coverage in the lint job and chec
   );
 });
 
-test('the review bot runs the report on both audits and puts its section into the summary and the comment', () => {
-  const workflow = fs.readFileSync(new URL('../../.github/workflows/pr-review-bot.yml', import.meta.url), 'utf8');
-  const start = workflow.indexOf('      - name: Security Audit\n');
-  const step = workflow.slice(start, workflow.indexOf('\n      - name:', start + 1));
-  assert.match(step, /npm audit --json > audit-output\.json/);
-  assert.match(step, /npm audit --omit=dev --json > audit-runtime\.json/);
-  assert.match(
-    step,
-    /node scripts\/checks\/npm-audit-report\.mjs --audit audit-output\.json --runtime audit-runtime\.json --exceptions \.github\/npm-audit-exceptions\.json --markdown audit-report\.md --github-output "\$GITHUB_OUTPUT"/,
+// Runs scripts/checks/npm-audit.sh with an npm that answers each call with the next text, and exits with 1 as npm does
+// when it finds something. Gives the exit code, the output and the calls with their cache.
+function runAudit(answers) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'npm-audit-'));
+  try {
+    const calls = path.join(dir, 'calls');
+    fs.writeFileSync(calls, '');
+    answers.forEach((text, index) => fs.writeFileSync(path.join(dir, `answer-${index + 1}`), text));
+    fs.writeFileSync(
+      path.join(dir, 'npm'),
+      `#!/usr/bin/env bash
+echo "$*|$npm_config_cache" >> '${calls}'
+cat "${dir}/answer-$(grep -c '' '${calls}')"
+exit 1
+`,
+      { mode: 0o755 },
+    );
+    const script = fileURLToPath(new URL('npm-audit.sh', import.meta.url));
+    const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, TMPDIR: dir };
+    const { status, stdout, stderr } = spawnSync('bash', [script], { encoding: 'utf8', env });
+    const made = fs.readFileSync(calls, 'utf8').trim().split('\n');
+    const left = fs.readdirSync(dir).filter((name) => !/^(npm|calls|answer-\d)$/.test(name));
+    return { status, stdout, stderr, calls: made.map((line) => line.split('|')), left };
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+}
+
+test('the test run security/npm audit reports the findings of both trees and stays green with them', () => {
+  const text = JSON.stringify(sample());
+  const { status, stdout, calls, left } = runAudit([text, text]);
+  assert.equal(status, 0);
+  assert.match(stdout, /^npm audit: 1 critical, 3 high after 0 accepted exceptions/);
+  assert.match(stdout, /\n## ❌ Security: 1 critical, 3 high npm audit findings\n/);
+  assert.match(stdout, /\| Package \| Severity \| In dependencies \| Advisories \|/);
+  assert.deepEqual(
+    calls.map(([call]) => call),
+    ['audit --json', 'audit --json --omit=dev'],
   );
-  assert.match(step, /cat audit-report\.md >> "\$GITHUB_STEP_SUMMARY"/);
-  const comment = workflow.slice(workflow.indexOf('      - name: Post PR comment\n'));
-  assert.match(comment, /AUDIT_STATUS: \$\{\{ steps\.audit\.outputs\.status \}\}/);
-  assert.match(comment, /auditSection: read\('audit-report\.md'\)/);
+  // Every audit of a run reads one new, empty cache, and nothing of the run stays behind.
+  assert.equal(new Set(calls.map(([, cache]) => cache)).size, 1);
+  assert.match(calls[0][1], /\/npm-audit-[^/]+\/[^/]+\/cache$/);
+  assert.deepEqual(left, []);
+});
+
+test('the test run security/npm audit says so when there is nothing to report', () => {
+  const clean = JSON.stringify(report({}));
+  const { status, stdout } = runAudit([clean, clean]);
+  assert.equal(status, 0);
+  assert.match(stdout, /\nnpm audit: no high or critical finding beyond the accepted exceptions\.\n$/);
+});
+
+test('the test run security/npm audit asks twice and is red without a usable report', () => {
+  const clean = JSON.stringify(report({}));
+  const failed = '{"error": {"code": "ENOAUDIT"}}';
+  assert.equal(runAudit([failed, clean, clean]).status, 0);
+  for (const answer of [failed, 'not json', '']) {
+    const { status, stdout, stderr, calls } = runAudit([answer, answer, answer]);
+    assert.equal(status, 1);
+    assert.equal(calls.length, 3);
+    assert.doesNotMatch(stdout, /no high or critical finding/);
+    assert.match(stderr, /npm audit gave no usable report, so this run analysed no dependency\./);
+  }
 });
 
 test('the committed exceptions file fits the contract', () => {
@@ -530,13 +580,9 @@ test('render lists at most MAX_ROWS accepted, stale, uncovered exceptions and pr
 });
 
 test('parseArgs reads the options and refuses what does not fit', () => {
-  const base = ['--audit', 'a.json', '--exceptions', 'e.json', '--markdown', 'r.md', '--github-output', 'o.txt'];
-  assert.deepEqual(parseArgs(base), {
-    audit: 'a.json',
-    exceptions: 'e.json',
-    markdown: 'r.md',
-    'github-output': 'o.txt',
-  });
+  const base = ['--audit', 'a.json', '--exceptions', 'e.json', '--markdown', 'r.md'];
+  assert.deepEqual(parseArgs(base), { audit: 'a.json', exceptions: 'e.json', markdown: 'r.md' });
+  assert.equal(parseArgs([...base, '--github-output', 'o.txt']), null);
   assert.equal(parseArgs([...base, '--runtime', 'rt.json']).runtime, 'rt.json');
   assert.deepEqual(parseArgs(['--check-exceptions', 'e.json']), { checkExceptions: 'e.json' });
   assert.equal(parseArgs(['audit', 'a.json']), null);
@@ -568,23 +614,19 @@ const args = (at, extra = []) => [
   at('exceptions.json'),
   '--markdown',
   at('report.md'),
-  '--github-output',
-  at('output.txt'),
   ...extra,
 ];
 
-test('main writes the section and the step outputs', () => {
+test('main writes the report', () => {
   withFiles(
     {
       'audit.json': JSON.stringify(sample()),
       'runtime.json': JSON.stringify(report({ crit: entry('crit', 'high', true, [advisory('crit', GHSA_B, 'high')]) })),
       'exceptions.json': JSON.stringify({ exceptions: [exception('crit', GHSA_C)] }),
-      'output.txt': 'earlier=1\n',
     },
     (at) => {
       const io = collect();
       assert.equal(main({ argv: args(at, ['--runtime', at('runtime.json')]), ...io }), 0);
-      assert.equal(fs.readFileSync(at('output.txt'), 'utf8'), 'earlier=1\nstatus=ok\nhigh=4\ncritical=0\n');
       const markdown = fs.readFileSync(at('report.md'), 'utf8');
       assert.match(markdown, /^## ⚠️ Security: 0 critical, 4 high npm audit findings\n/);
       assert.match(markdown, /\| `crit` \| high \| yes \|/);
@@ -597,12 +639,11 @@ test('main writes the section and the step outputs', () => {
   );
 });
 
-test('main writes an empty section when nothing is to report', () => {
+test('main writes an empty report when nothing is to report', () => {
   withFiles({ 'audit.json': JSON.stringify(report({})), 'exceptions.json': '{"exceptions": []}' }, (at) => {
     const io = collect();
     assert.equal(main({ argv: args(at), ...io }), 0);
     assert.equal(fs.readFileSync(at('report.md'), 'utf8'), '');
-    assert.equal(fs.readFileSync(at('output.txt'), 'utf8'), 'status=ok\nhigh=0\ncritical=0\n');
   });
 });
 
@@ -616,7 +657,6 @@ test('main reports a missing exceptions file and applies no exception', () => {
       /^## ❌ Security: `\.github\/npm-audit-exceptions\.json` is invalid, so no exception applies\n\n- not valid JSON: /,
     );
     assert.match(markdown, /## ❌ Security: 1 critical, 3 high npm audit findings/);
-    assert.equal(fs.readFileSync(at('output.txt'), 'utf8'), 'status=ok\nhigh=3\ncritical=1\n');
   });
 });
 
@@ -625,7 +665,6 @@ test('main reports an unusable audit as failed', () => {
     withFiles({ 'audit.json': content, 'exceptions.json': '{"exceptions": []}' }, (at) => {
       const io = collect();
       assert.equal(main({ argv: args(at), ...io }), 1);
-      assert.equal(fs.readFileSync(at('output.txt'), 'utf8'), 'status=failed\nhigh=0\ncritical=0\n');
       assert.deepEqual(io.lines.error, ['npm audit produced no usable report: not an npm audit report']);
       assert.equal(fs.existsSync(at('report.md')), false);
     });

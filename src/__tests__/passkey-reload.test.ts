@@ -96,6 +96,7 @@ import {
   forgetRestoredEntry,
   installReloadPersistence,
   keepOpenPasskey,
+  forgetWalletDisplay,
   keepWalletDisplay,
   reloadRemovals,
   restoreOpenPasskey,
@@ -4350,6 +4351,30 @@ describe('passkey-reload', () => {
       expect(stored()?.password).toBe(true);
       return session;
     }
+
+    it('is removed beside the entry and in memory by forgetWalletDisplay, and only that session touches the device', async () => {
+      const session = await keptSession();
+      await keepWalletDisplay(session, copy());
+      showWalletDisplay({ token: session.token, display: copy() });
+      expect(storedDisplay()).toEqual(copy());
+      // Another session than the kept one removes only the copy in memory.
+      await forgetWalletDisplay({ ...session, token: 'other-token' });
+      expect(getWalletDisplay()).toBeUndefined();
+      expect(storedDisplay()).toEqual(copy());
+      // With the switch walletOfflineView off nothing of the device is touched; the copy in memory still goes.
+      const offline = FeatureFlags.walletOfflineView;
+      FeatureFlags.walletOfflineView = false;
+      try {
+        await forgetWalletDisplay(session);
+        expect(storedDisplay()).toEqual(copy());
+      } finally {
+        FeatureFlags.walletOfflineView = offline;
+      }
+      await forgetWalletDisplay(session);
+      expect(storedDisplay()).toBeUndefined();
+      // The entry of the session stays: only its copy goes.
+      expect(stored()).toBeDefined();
+    });
 
     describe('of a password wallet', () => {
       it('is kept beside its entry like a PRF wallet while its device unlock is kept', async () => {

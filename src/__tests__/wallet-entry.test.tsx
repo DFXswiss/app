@@ -465,6 +465,8 @@ describe('/wallet passkey entry', () => {
     expect(getMode('/wallet/send/xyz')).toBeUndefined();
     expect(getMode('/walletconnect')).toBeUndefined();
     expect(getMode('/login/wallet')).toBe(SpecialMode.LOGIN_WALLET);
+    expect(getMode('/login/passkey')).toBe(SpecialMode.LOGIN_PASSKEY);
+    expect(getMode('/Login/Passkey/')).toBe(SpecialMode.LOGIN_PASSKEY);
   });
 
   it('opens the unlock form on a transaction URL, also with a DFX session and after a sign-in', () => {
@@ -884,7 +886,7 @@ describe('/wallet passkey entry', () => {
           {
             id: 'dfx-passkey-wallet',
             img: '/images/wallet.jpg',
-            title: 'DFX Wallet',
+            title: 'DFX Web Wallet',
             feature: 'passkey',
             openOnTestNetwork: true,
             link: '/wallet',
@@ -899,7 +901,7 @@ describe('/wallet passkey entry', () => {
     it('hides the tile when the allowlist does not contain the passkey wallet', () => {
       mockParamsState.wallets = 'MetaMask';
       renderAt('/');
-      expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+      expect(screen.queryByAltText('DFX Web Wallet')).not.toBeInTheDocument();
       expect(document.querySelector('img[src="/meta.jpg"]')).not.toBeNull();
       expect(document.querySelector('img[src="/plain.jpg"]')).not.toBeNull();
     });
@@ -907,14 +909,14 @@ describe('/wallet passkey entry', () => {
     it('hides the tile for another allowlist without the passkey wallet', () => {
       mockParamsState.wallets = 'BitBoxBtc';
       renderAt('/');
-      expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+      expect(screen.queryByAltText('DFX Web Wallet')).not.toBeInTheDocument();
       expect(document.querySelector('img[src="/meta.jpg"]')).toBeNull();
     });
 
     it('shows the tile when the allowlist contains the passkey wallet', () => {
       mockParamsState.wallets = 'MetaMask,Passkey';
       renderAt('/');
-      const tile = screen.getByAltText('DFX Wallet');
+      const tile = screen.getByAltText('DFX Web Wallet');
       expect(document.querySelector('img[src="/meta.jpg"]')).not.toBeNull();
       fireEvent.click(tile);
       expect(mockNavigate).toHaveBeenCalledWith('/wallet');
@@ -922,7 +924,7 @@ describe('/wallet passkey entry', () => {
 
     it('shows the tile without an allowlist', () => {
       renderAt('/');
-      expect(screen.getByAltText('DFX Wallet')).toBeInTheDocument();
+      expect(screen.getByAltText('DFX Web Wallet')).toBeInTheDocument();
       expect(document.querySelector('img[src="/meta.jpg"]')).not.toBeNull();
       expect(document.querySelector('img[src="/plain.jpg"]')).not.toBeNull();
     });

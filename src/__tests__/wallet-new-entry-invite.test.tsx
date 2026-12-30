@@ -30,6 +30,8 @@ const mockLogout = jest.fn();
 const mockAuthenticate = jest.fn();
 const mockAuthenticateWithChallenge = jest.fn();
 const mockCall = jest.fn();
+// getInviteConfig of the package sends this request
+const mockGetInviteConfig = () => mockCall({ url: 'auth/invite/config', method: 'GET', token: false });
 const mockSign = jest.fn();
 
 jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
@@ -50,6 +52,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useApiSession: () => ({ updateSession: jest.fn() }),
   useUserContext: () => ({ reloadUser: jest.fn(), addSpecialCode: jest.fn() }),
   useApi: () => ({ call: mockCall }),
+  useAuth: () => ({ getInviteConfig: mockGetInviteConfig }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -90,7 +93,7 @@ jest.mock('../components/url-login-gate', () => ({
 jest.mock('../contexts/balance.context', () => ({ useBalanceContext: () => ({ readBalances: jest.fn() }) }));
 jest.mock('../hooks/iframe.hook', () => ({ useIframe: () => ({ isUsedByIframe: false, sendMessage: jest.fn() }) }));
 jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => ({ scrollRef: { current: null } }) }));
-jest.mock('../components/home/wallet-trade', () => ({ WalletTrade: () => null }));
+jest.mock('../components/home/wallet-trade', () => ({ WalletTrade: () => null, WalletBuyPreload: () => null }));
 
 // The passkey screen as ConnectWrapper renders it: what it hands over (invitation, invite) and the new wallet's first
 // DFX sign-in with the real hook, as the desk runs it once the registration opened the wallet.

@@ -21,21 +21,128 @@ import {
 
 describe('isWalletFeatureEnabled', () => {
   it('reads a switch that wallet-api reports on', () => {
-    expect(isWalletFeatureEnabled({ families: {}, features: { fiatBalances: true } }, 'fiatBalances')).toBe(true);
+    expect(
+      isWalletFeatureEnabled(
+        {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: {},
+          features: { fiatBalances: true },
+        },
+        'fiatBalances',
+      ),
+    ).toBe(true);
   });
 
   it('reads a switch that wallet-api reports off', () => {
-    expect(isWalletFeatureEnabled({ families: {}, features: { fiatBalances: false } }, 'fiatBalances')).toBe(false);
+    expect(
+      isWalletFeatureEnabled(
+        {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: {},
+          features: { fiatBalances: false },
+        },
+        'fiatBalances',
+      ),
+    ).toBe(false);
   });
 
   it('counts a switch that wallet-api does not report as off', () => {
-    expect(isWalletFeatureEnabled({ families: {}, features: { liveUpdates: true } }, 'fiatBalances')).toBe(false);
+    expect(
+      isWalletFeatureEnabled(
+        {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: {},
+          features: { liveUpdates: true },
+        },
+        'fiatBalances',
+      ),
+    ).toBe(false);
   });
 
   it('counts every switch as off for a config without features', () => {
-    expect(isWalletFeatureEnabled({ families: {} }, 'fiatBalances')).toBe(false);
-    expect(isWalletFeatureEnabled({ families: {}, features: null }, 'fiatBalances')).toBe(false);
-    expect(isWalletFeatureEnabled({ families: {}, features: 'fiatBalances' }, 'fiatBalances')).toBe(false);
+    expect(
+      isWalletFeatureEnabled(
+        {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: {},
+        },
+        'fiatBalances',
+      ),
+    ).toBe(false);
+    expect(
+      isWalletFeatureEnabled(
+        {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: {},
+          features: null,
+        },
+        'fiatBalances',
+      ),
+    ).toBe(false);
+    expect(
+      isWalletFeatureEnabled(
+        {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: {},
+          features: 'fiatBalances',
+        },
+        'fiatBalances',
+      ),
+    ).toBe(false);
     expect(isWalletFeatureEnabled(undefined, 'fiatBalances')).toBe(false);
     expect(isWalletFeatureEnabled(null, 'fiatBalances')).toBe(false);
   });
@@ -137,14 +244,31 @@ describe('the loaded wallet features', () => {
     expect(mockWalletConfig).toHaveBeenCalledTimes(1);
   });
 
-  it.each([[{ families: {} }], [{ features: null }], [{ features: ['emailPasswordLogin'] }], [null], [undefined]])(
-    'counts every feature off for the answer %j',
-    async (config) => {
-      mockWalletConfig.mockResolvedValue(config);
-      await loadWalletFeatures();
-      expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
-    },
-  );
+  it.each([
+    [
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+      },
+    ],
+    [{ features: null }],
+    [{ features: ['emailPasswordLogin'] }],
+    [null],
+    [undefined],
+  ])('counts every feature off for the answer %j', async (config) => {
+    mockWalletConfig.mockResolvedValue(config);
+    await loadWalletFeatures();
+    expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
+  });
 
   it('stays off after a failure and asks again on the next load', async () => {
     mockWalletConfig.mockRejectedValueOnce(new Error('network'));

@@ -75,6 +75,9 @@ type View = { status: 'loading' } | { status: 'unavailable' } | { status: 'error
 export interface HistoryPayments {
   rows: WalletBitcoinOutgoing[];
   pageId: (row: WalletBitcoinOutgoing) => string | undefined;
+  // Every outbox row of the account answer (the unresolved payment and `outgoing`): the faster versions of a payment
+  // among them name its chain transactions too (historyWithPayments).
+  versions?: WalletBitcoinOutgoing[];
 }
 
 // The merged history of buys, sells, swaps, bank deposits, payouts and chain transactions (wallet-api).
@@ -89,6 +92,7 @@ export default function PasskeyBusinessHistory({
   reload = 0,
   onShown,
   payments,
+  hidden,
 }: {
   // `entry`: the merged history's entry of the row, so the desk can open a pending payment on its Bitcoin page; none for
   // the row of a payment the merged history does not hold.
@@ -97,6 +101,8 @@ export default function PasskeyBusinessHistory({
   reload?: number;
   onShown?: (shown: ShownHistoryList) => void;
   payments?: HistoryPayments;
+  // Loads and reports its list as always, but shows nothing (the welcome view of an empty wallet has no history).
+  hidden?: boolean;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -177,6 +183,7 @@ export default function PasskeyBusinessHistory({
     }));
   }
 
+  if (hidden) return <></>;
   if (!available || view.status === 'unavailable') return fallback;
 
   if (view.status !== 'loaded') {
@@ -198,7 +205,10 @@ export default function PasskeyBusinessHistory({
     if (payments && payments.rows.length > 0) {
       return (
         <PasskeyWalletHistory
-          history={{ items: historyWithPayments([], [], payments.rows, payments.pageId, t), hasMore: false }}
+          history={{
+            items: historyWithPayments([], [], payments.rows, payments.pageId, t, payments.versions),
+            hasMore: false,
+          }}
           onOpen={(id) => onOpen(id)}
         >
           {state}
@@ -228,6 +238,7 @@ export default function PasskeyBusinessHistory({
               payments.rows,
               payments.pageId,
               t,
+              payments.versions,
             )
           : rows,
         hasMore: Boolean(cursor),

@@ -9,7 +9,8 @@ const mockSetValue = jest.fn();
 
 let mockLocationState: unknown = undefined;
 let mockRouteId: string | undefined = '9002';
-let mockIsValid = true;
+let mockIsSubmitted = false;
+let mockErrors: Record<string, unknown> = {};
 let mockAllowedCountries: ReadonlyArray<{ symbol: string; name: string }> = [{ symbol: 'DE', name: 'Germany' }];
 let mockFormData = {
   iban: 'DE89370400440532013000',
@@ -57,7 +58,7 @@ jest.mock('react-hook-form', () => ({
   useForm: () => ({
     control: {},
     handleSubmit: (fn: (data: unknown) => void) => () => fn(mockFormData),
-    formState: { isValid: mockIsValid, errors: {} },
+    formState: { isSubmitted: mockIsSubmitted, errors: mockErrors },
     setValue: mockSetValue,
   }),
 }));
@@ -68,7 +69,11 @@ jest.mock('react-router-dom', () => ({
 }));
 
 jest.mock('src/components/error-hint', () => ({
-  ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
+  ErrorHint: ({ message, code }: { message: string; code?: string }) => (
+    <div data-testid="error-hint" data-code={code}>
+      {message}
+    </div>
+  ),
 }));
 
 jest.mock('src/components/refund/refund-creditor-fields', () => ({
@@ -142,7 +147,8 @@ describe('ComplianceBankTxReturnScreen', () => {
     jest.clearAllMocks();
     mockLocationState = undefined;
     mockRouteId = '9002';
-    mockIsValid = true;
+    mockIsSubmitted = false;
+    mockErrors = {};
     mockAllowedCountries = [{ symbol: 'DE', name: 'Germany' }];
     mockFormData = {
       iban: 'DE89370400440532013000',
@@ -218,9 +224,7 @@ describe('ComplianceBankTxReturnScreen', () => {
     });
     render(<ComplianceBankTxReturnScreen />);
 
-    expect(await screen.findByTestId('pending-refund-banner')).toHaveTextContent(
-      'Creditor name: Countryless Creditor',
-    );
+    expect(await screen.findByTestId('pending-refund-banner')).toHaveTextContent('Creditor name: Countryless Creditor');
     expect(mockSetValue).toHaveBeenCalledWith('creditorName', 'Countryless Creditor');
     expect(mockSetValue).toHaveBeenCalledWith('creditorStreet', 'Side Street');
     expect(mockSetValue).toHaveBeenCalledWith('creditorHouseNumber', '7');
@@ -299,11 +303,20 @@ describe('ComplianceBankTxReturnScreen', () => {
     expect(bannerWithoutAsset).not.toHaveTextContent('95 EUR');
   });
 
-  it('disables Confirm refund while the creditor form is invalid', async () => {
-    mockIsValid = false;
+  it('keeps Confirm refund enabled and shows no hint before a submit attempt', async () => {
     render(<ComplianceBankTxReturnScreen />);
 
-    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('announces the marked fields after a submit attempt left field errors', async () => {
+    mockIsSubmitted = true;
+    mockErrors = { creditorCountry: { type: 'required', message: 'required' } };
+    render(<ComplianceBankTxReturnScreen />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please complete the marked fields.');
+    expect(screen.getByRole('button', { name: 'Confirm refund' })).toBeEnabled();
   });
 
   it('maps already-charged-back API errors to plain language', async () => {
@@ -392,5 +405,38 @@ describe('ComplianceBankTxReturnScreen', () => {
     render(<ComplianceBankTxReturnScreen />);
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm refund' }));
     expect(await screen.findByTestId('error-hint')).toHaveTextContent('Unknown error');
+  });
+
+  // ErrorHint finds the blocked-bank hint by the code (BIC_NOT_ALLOWED); the screen hands it on with the message.
+  it('passes the code of a coded submit refusal on to the error hint', async () => {
+    mockChargebackTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('BIC not allowed'), { statusCode: 400, code: 'BIC_NOT_ALLOWED' }),
+    );
+    render(<ComplianceBankTxReturnScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm refund' }));
+
+    const hint = await screen.findByTestId('error-hint');
+    expect(hint).toHaveTextContent('BIC not allowed');
+    expect(hint).toHaveAttribute('data-code', 'BIC_NOT_ALLOWED');
+  });
+
+  it('passes the code of a coded loading refusal on to the error hint', async () => {
+    mockGetTransactionRefundData.mockRejectedValueOnce(
+      Object.assign(new Error('BIC not allowed'), { statusCode: 400, code: 'BIC_NOT_ALLOWED' }),
+    );
+    render(<ComplianceBankTxReturnScreen />);
+
+    expect(await screen.findByTestId('error-hint')).toHaveAttribute('data-code', 'BIC_NOT_ALLOWED');
+  });
+
+  // A refusal without a code is shown with its message only: the bare 'BIC not allowed' is no known refusal then.
+  it('passes no code for a submit refusal without one, also for the bare blocked-bank message', async () => {
+    mockChargebackTransaction.mockRejectedValueOnce(new Error('BIC not allowed'));
+    render(<ComplianceBankTxReturnScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm refund' }));
+
+    const hint = await screen.findByTestId('error-hint');
+    expect(hint).toHaveTextContent('BIC not allowed');
+    expect(hint).not.toHaveAttribute('data-code');
   });
 });

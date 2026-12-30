@@ -136,6 +136,57 @@ describe('PendingReviewsSection', () => {
     expect(mockNavigate).toHaveBeenCalledWith(`compliance/user/7/kyc?tab=${tab}`);
   });
 
+  // The row shows whenever the API's summary holds a TaxResidence entry, independent of the API's switch for customers.
+  it.each([
+    [[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 3)], 1, 3],
+    [[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 0)], 1, 0],
+    [[entry(PendingReviewType.KYC_STEP, 'Ident', 2)], 0, 2],
+    [[], 0, 0],
+  ])('shows the TaxResidence row only when the API reports it (%#)', (entries, rows, total) => {
+    render(<PendingReviewsSection entries={entries} />);
+
+    const names = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[1].textContent);
+    expect(names.filter((name) => name === 'TaxResidence')).toHaveLength(rows);
+    expect(screen.getByRole('heading')).toHaveTextContent(`Pending Reviews (${total})`);
+    expect(mockGetPendingReviewItems).not.toHaveBeenCalled();
+  });
+
+  it('routes a TaxResidence item to the taxResidence tab of its account, on the step of the item', async () => {
+    mockGetPendingReviewItems.mockResolvedValue([{ id: 31, userDataId: 7, date: '2026-09-12' }]);
+    render(<PendingReviewsSection entries={[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 1)]} />);
+
+    fireEvent.click(rowOf('TaxResidence'));
+    fireEvent.click(await screen.findByText('7'));
+
+    expect(mockGetPendingReviewItems).toHaveBeenCalledWith('KycStep', 'ManualReview', 'TaxResidence');
+    expect(mockNavigate.mock.calls).toEqual([
+      [{ pathname: '/compliance/user/7/kyc', search: '?tab=taxResidence&step=31' }],
+    ]);
+  });
+
+  // The API lists every step in review, and one account can have several self-certifications in review at once.
+  it('opens each of two TaxResidence items of the same account on its own step', async () => {
+    mockGetPendingReviewItems.mockResolvedValue([
+      { id: 22, userDataId: 7, userName: 'Fixture User', date: '2026-09-12' },
+      { id: 21, userDataId: 7, userName: 'Fixture User', date: '2026-09-11' },
+    ]);
+    render(<PendingReviewsSection entries={[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 2)]} />);
+
+    fireEvent.click(rowOf('TaxResidence'));
+    const items = await screen.findAllByText('Fixture User');
+    expect(items).toHaveLength(2);
+    fireEvent.click(items[0]);
+    fireEvent.click(items[1]);
+
+    expect(mockNavigate.mock.calls).toEqual([
+      [{ pathname: '/compliance/user/7/kyc', search: '?tab=taxResidence&step=22' }],
+      [{ pathname: '/compliance/user/7/kyc', search: '?tab=taxResidence&step=21' }],
+    ]);
+  });
+
   it('ignores an entry the ordered row list does not know', () => {
     render(<PendingReviewsSection entries={[entry(PendingReviewType.KYC_STEP, 'Unknown', 1)]} />);
 

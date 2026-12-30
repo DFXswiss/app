@@ -1,12 +1,13 @@
 /**
- * Add wallet with content recognition against the real wallet-api (switch walletManagement, on in test.json): the visitor
- * pastes or types (Enter) what a wallet can be added from, the real `@dfx.swiss/wallet` in the page recognises it on the
- * device, the sheet shows what it recognised, and Add wallet adds it. End to end: the real frontend, wallet-api with its
+ * Add wallet with content recognition against the real wallet-api (switch walletManagement,
+ * src/config/features/): the visitor pastes or types (Enter) what a wallet can be added from, the real
+ * `@dfx.swiss/wallet` in the page recognises it on the device, the sheet shows what it recognised, and Add wallet adds it. End to end: the real frontend, wallet-api with its
  * own Postgres and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator
  * with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the DEV build of the app against wallet-api in its `dev` environment, as passkey-wallets.spec.ts
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev) against wallet-api in its `dev` environment, as passkey-wallets.spec.ts
  * does (fixtures/further-wallets.ts): wallet-api's `loc` environment keeps `walletManagement` off.
+ * While the app switch is off, newWallet proves the further wallets unreachable and the case ends there.
  *
  * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -41,20 +42,27 @@ import {
   accountSeedImports,
   accountWallets,
   carries,
+  enterRefused,
+  enterWallet,
+  expectRecognised,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
+  leaveWallets,
   newWallet,
   openWallets,
   seedImportAddresses,
   submitAdd,
   walletAddresses,
   walletRow,
+  walletsStep,
 } from './fixtures/further-wallets';
-import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
+import { glassOn, loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
+import { passwordWalletOn } from './fixtures/password-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
+// local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** 12 new random recovery words, made here, independently of the app and of `@dfx.swiss/wallet`. */
@@ -64,20 +72,22 @@ function randomMnemonic(): string {
   return mnemonic.phrase;
 }
 
-/** Settings › Manage wallets › Add wallet: the recipient field of Send. */
+/**
+ * Settings › Manage wallets › Add wallet: in the glass design the choice of Scan, Paste and Enter with the kinds below it,
+ * without it the recipient field of Send.
+ */
 async function openAdd(page: Page): Promise<Locator> {
   await openWallets(page);
-  await page.getByRole('button', { name: 'Add wallet' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Add wallet' });
-  await expect(sheet.getByRole('button', { name: 'Choose type' })).toBeVisible();
+  await walletsStep(page, 'Wallets').getByRole('button', { name: 'Add wallet' }).click();
+  const sheet = walletsStep(page, 'Add wallet');
+  await expectAddChoice(sheet);
   return sheet;
 }
 
-/** Enter, the text as the visitor types it, Continue. */
-async function enter(sheet: Locator, text: string): Promise<void> {
-  await sheet.getByRole('button', { name: 'Enter' }).click();
-  await sheet.getByLabel('Address, key, descriptor or recovery words').fill(text);
-  await sheet.getByRole('button', { name: 'Continue' }).click();
+/** The first step of Add wallet, from which each kind can be chosen by hand. */
+async function expectAddChoice(sheet: Locator): Promise<void> {
+  if (glassOn()) await expect(sheet.getByRole('heading', { name: 'By kind' })).toBeVisible();
+  else await expect(sheet.getByRole('button', { name: 'Choose type' })).toBeVisible();
 }
 
 test.describe('Passkey wallet: Add wallet recognises what the visitor brings', () => {
@@ -88,16 +98,15 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
 
   test('an address pasted from the clipboard is recognised as watch-only, confirmed and added', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, origin } = await newWallet(page, 'E2E recognise paste');
+    const { walletAccountId, origin, on } = await newWallet(page, 'E2E recognise paste');
+    if (!on) return;
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const pasted = await receiverAddress();
     await page.evaluate((text) => navigator.clipboard.writeText(text), `  ${pasted}\n`);
     const sheet = await openAdd(page);
 
     await sheet.getByRole('button', { name: 'Paste' }).click();
-    await expect(sheet.getByText('Recognised')).toBeVisible();
-    await expect(sheet.getByText('Addresses', { exact: true })).toBeVisible();
-    await expect(sheet.getByText('Watch-only', { exact: true })).toBeVisible();
+    await expectRecognised(sheet, 'Addresses', 'Watch-only');
     await sheet.getByLabel('Name').fill('Pasted address');
     await submitAdd(page);
     await expect(walletRow(page, 'Pasted address')).toContainText('Watch-only');
@@ -115,14 +124,14 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise key');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise key');
+    if (!on) return;
     const key = randomRegtestWif();
     const name = `Recognised key ${Date.now()}`;
     const sheet = await openAdd(page);
 
-    await enter(sheet, key.wif);
-    await expect(sheet.getByText('Private key', { exact: true })).toBeVisible();
-    await expect(sheet.getByText('Can send')).toBeVisible();
+    await enterWallet(sheet, key.wif);
+    await expectRecognised(sheet, 'Private key', 'Can send');
     // The confirmation never shows the key.
     await expect(sheet.getByText(key.wif)).toHaveCount(0);
     await expect(sheet.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
@@ -151,12 +160,14 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   }) => {
     test.setTimeout(300_000);
     const password = `E2E password ${Date.now()}`;
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise password key', password);
+    if (!(await passwordWalletOn(page))) return;
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise password key', password);
+    if (!on) return;
     const key = randomRegtestWif();
     const sheet = await openAdd(page);
 
-    await enter(sheet, key.wif);
-    await expect(sheet.getByText('Can send')).toBeVisible();
+    await enterWallet(sheet, key.wif);
+    await expectRecognised(sheet, 'Private key', 'Can send');
     await expect(
       sheet.getByText('The key is encrypted on this device with your password. DFX never sees it.'),
     ).toBeVisible();
@@ -187,7 +198,9 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   }) => {
     test.setTimeout(300_000);
     const password = `E2E password ${Date.now()}`;
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise kept key', password, true);
+    if (!(await passwordWalletOn(page))) return;
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise kept key', password, true);
+    if (!on) return;
     // Sign out locks the wallet; the passkey sign-in opens it again with the key this device kept, without the password.
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Help');
@@ -199,8 +212,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     const key = randomRegtestWif();
     const name = `Kept key ${Date.now()}`;
     const sheet = await openAdd(page);
-    await enter(sheet, key.wif);
-    await expect(sheet.getByText('Can send')).toBeVisible();
+    await enterWallet(sheet, key.wif);
+    await expectRecognised(sheet, 'Private key', 'Can send');
     await sheet.getByLabel('Name').fill(name);
     await sheet.getByRole('button', { name: 'Add wallet' }).click();
 
@@ -240,7 +253,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     async function addKey(page: Page, walletAccountId: string, name: string) {
       const key = randomRegtestWif();
       const sheet = await openAdd(page);
-      await enter(sheet, key.wif);
+      await enterWallet(sheet, key.wif);
       await sheet.getByLabel('Name').fill(name);
       await submitAdd(page);
       await expect(walletRow(page, name)).toBeVisible();
@@ -249,8 +262,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
         () => accountWallets(walletAccountId),
         (r) => r.length === 1,
       );
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog', { name: 'Wallets' })).toBeHidden();
+      await leaveWallets(page);
       return key;
     }
 
@@ -261,7 +273,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       await expect(list).toContainText('Enter the password to show its name');
       await expect(list).not.toContainText(name);
       await expect(list).not.toContainText('Not readable');
-      const dialog = page.getByRole('dialog', { name: 'Wallets' });
+      const dialog = walletsStep(page, 'Wallets');
       await dialog.getByRole('button', { name: 'Enter password' }).click();
       await expect(
         dialog.getByText('Enter the password of this wallet to show the names of its keys and recovery words.'),
@@ -288,7 +300,9 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       test.setTimeout(300_000);
       const password = `E2E password ${Date.now()}`;
       const name = `Named key ${Date.now()}`;
-      const { walletAccountId, sent } = await newWallet(page, 'E2E names kept key', password, true);
+      if (!(await passwordWalletOn(page))) return;
+      const { walletAccountId, sent, on } = await newWallet(page, 'E2E names kept key', password, true);
+      if (!on) return;
       const key = await addKey(page, walletAccountId, name);
       await page.getByRole('button', { name: 'Settings' }).click();
       await openSettingsGroup(page, 'Help');
@@ -306,7 +320,9 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       const password = `E2E password ${Date.now()}`;
       const changed = `E2E changed ${Date.now()}`;
       const name = `Named key ${Date.now()}`;
-      const { walletAccountId, sent } = await newWallet(page, 'E2E names changed password', password);
+      if (!(await passwordWalletOn(page))) return;
+      const { walletAccountId, sent, on } = await newWallet(page, 'E2E names changed password', password);
+      if (!on) return;
       const key = await addKey(page, walletAccountId, name);
 
       await page.getByRole('button', { name: 'Settings' }).click();
@@ -327,9 +343,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       await expect(walletRow(page, name)).toBeVisible({ timeout: 60_000 });
       await expect(list).not.toContainText('Enter the password to show its name');
       await expect(list).not.toContainText('Not readable');
-      await expect(
-        page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Enter password' }),
-      ).toHaveCount(0);
+      await expect(walletsStep(page, 'Wallets').getByRole('button', { name: 'Enter password' })).toHaveCount(0);
       expectNotSent(sent, [key.wif, key.privateKeyHex, password, changed, name]);
     });
   });
@@ -338,14 +352,14 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise words');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise words');
+    if (!on) return;
     const mnemonic = randomMnemonic();
     const sheet = await openAdd(page);
 
     // Typed one word per line, as from a paper backup.
-    await enter(sheet, mnemonic.replace(/ /g, '\n'));
-    await expect(sheet.getByText('Recovery words', { exact: true })).toBeVisible();
-    await expect(sheet.getByText('Can send')).toBeVisible();
+    await enterWallet(sheet, mnemonic.replace(/ /g, '\n'));
+    await expectRecognised(sheet, 'Recovery words', 'Can send');
     await expect(sheet.getByLabel('Passphrase (optional)')).toBeVisible();
     await sheet.getByLabel('Name').fill('Paper wallet');
     await submitAdd(page);
@@ -374,14 +388,14 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
 
   test('an output descriptor typed in is recognised and added as watch-only', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId } = await newWallet(page, 'E2E recognise descriptor');
+    const { walletAccountId, on } = await newWallet(page, 'E2E recognise descriptor');
+    if (!on) return;
     const mnemonic = randomMnemonic();
     const descriptor = withDescriptorChecksum(`wpkh([00000000/84'/1'/0']${regtestAccountTpub(mnemonic)}/0/*)`);
     const sheet = await openAdd(page);
 
-    await enter(sheet, descriptor);
-    await expect(sheet.getByText('Descriptor', { exact: true })).toBeVisible();
-    await expect(sheet.getByText('Watch-only', { exact: true })).toBeVisible();
+    await enterWallet(sheet, descriptor);
+    await expectRecognised(sheet, 'Descriptor', 'Watch-only');
     // No name: the name of a watch-only wallet would stay on the device, and a descriptor wallet adds no such datum
     // (CONTRIBUTING.md, the device never stores wallet data); the list shows its kind.
     await expect(sheet.getByLabel('Name')).toHaveCount(0);
@@ -402,16 +416,17 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId } = await newWallet(page, 'E2E recognise tpub list');
+    const { walletAccountId, on } = await newWallet(page, 'E2E recognise tpub list');
+    if (!on) return;
     // A new account: no script type of it has ever been used, so wallet-api cannot pick one and the visitor chooses.
     const mnemonic = randomMnemonic();
     const sheet = await openAdd(page);
 
-    await enter(sheet, regtestAccountTpub(mnemonic));
+    await enterWallet(sheet, regtestAccountTpub(mnemonic));
     const types = sheet.getByRole('list', { name: 'Address types' });
     await expect(types).toBeVisible({ timeout: 60_000 });
     await types.getByRole('button', { name: /Native SegWit/ }).click();
-    await expect(sheet.getByText('Extended public key', { exact: true })).toBeVisible();
+    await expectRecognised(sheet, 'Extended public key', 'Watch-only');
     await submitAdd(page);
 
     const [stored] = await waitFor(
@@ -425,7 +440,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
 
   test('an extended public key whose one script type holds coins is taken without a question', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId } = await newWallet(page, 'E2E recognise tpub used');
+    const { walletAccountId, on } = await newWallet(page, 'E2E recognise tpub used');
+    if (!on) return;
     const mnemonic = randomMnemonic();
     // A payment to the first BIP-84 (Native SegWit) address of the account, confirmed and synced.
     await payTo(regtestReceiveAddress(mnemonic, 0), 25_000);
@@ -433,8 +449,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     await waitForChainTip(await blockCount(), 60_000, ENV);
     const sheet = await openAdd(page);
 
-    await enter(sheet, regtestAccountTpub(mnemonic));
-    await expect(sheet.getByText('Recognised')).toBeVisible({ timeout: 60_000 });
+    await enterWallet(sheet, regtestAccountTpub(mnemonic));
+    await expectRecognised(sheet, 'Extended public key', 'Watch-only', 60_000);
     await expect(sheet.getByRole('list', { name: 'Address types' })).toHaveCount(0);
     await submitAdd(page);
 
@@ -450,20 +466,24 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise refused');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise refused');
+    if (!on) return;
     const vprv = regtestAccountVprv(randomMnemonic());
     const sheet = await openAdd(page);
 
-    await enter(sheet, 'not a wallet');
-    await expect(sheet.getByRole('alert')).toHaveText(
+    await enterRefused(
+      sheet,
+      'not a wallet',
       'This is not an address, key, descriptor or recovery words that can be added. Choose the type instead.',
     );
-    await enter(sheet, vprv);
-    await expect(sheet.getByRole('alert')).toHaveText(
+    await enterRefused(
+      sheet,
+      vprv,
       'This is a private extended key. It was not sent. Enter the extended public key instead.',
     );
-    // The field stays usable: Choose type is still there.
-    await expect(sheet.getByRole('button', { name: 'Choose type' })).toBeVisible();
+    // The step stays usable: the kinds can still be chosen by hand.
+    if (glassOn()) await sheet.getByRole('button', { name: 'Back' }).click();
+    await expectAddChoice(sheet);
     expect(await accountWallets(walletAccountId)).toEqual([]);
     expect(
       sent.filter((request) => carries(request, vprv)),

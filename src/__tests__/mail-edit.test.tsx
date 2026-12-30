@@ -94,6 +94,7 @@ jest.mock('../components/error-hint', () => ({
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MailEdit, MailEditInfoTextPlacement } from '../components/edit/mail.edit';
+import { AccountErrorCode } from '../util/account-error-code';
 
 async function type(value: string) {
   await act(async () => {
@@ -192,21 +193,40 @@ describe('MailEdit', () => {
     expect(screen.getByTestId('email')).toHaveValue('first@example.com');
   });
 
+  // The shared first-mail hook (first-mail.hook.ts) recognises a merged account by the API's own signal (401 with
+  // switchToCode) and leaves it to the merge handling, which leads to the KYC of the master account.
   it('leaves a merged account to the merge handling', async () => {
-    mockUpdateMail.mockRejectedValue({ statusCode: 409 });
+    const merged = { statusCode: 401, switchToCode: 'master-code', message: 'merged' };
+    mockUpdateMail.mockRejectedValue(merged);
     mockHandleMergedError.mockReturnValue(true);
     render(<MailEdit onSubmit={onSubmit} />);
     await type('merged@example.com');
     await click('Save');
     await click('Confirm');
 
-    expect(mockHandleMergedError).toHaveBeenCalled();
+    expect(mockHandleMergedError).toHaveBeenCalledWith(merged);
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('shows a 401 without a merged account as an error, without the merge handling', async () => {
+    mockUpdateMail.mockRejectedValue({ statusCode: 401, message: 'Session expired' });
+    render(<MailEdit onSubmit={onSubmit} />);
+    await type('expired@example.com');
+    await click('Save');
+    await click('Confirm');
+
+    expect(mockHandleMergedError).not.toHaveBeenCalled();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Session expired');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('explains a sent merge mail', async () => {
-    mockUpdateMail.mockRejectedValue({ statusCode: 409, message: 'Mail exists, merge requested' });
+    mockUpdateMail.mockRejectedValue({
+      statusCode: 409,
+      code: AccountErrorCode.ACCOUNT_MERGE_REQUESTED,
+      message: 'Account already exists - account merge request sent',
+    });
     render(<MailEdit onSubmit={onSubmit} />);
     await type('existing@example.com');
     await click('Save');
@@ -215,6 +235,25 @@ describe('MailEdit', () => {
     expect(screen.getByText(/already have an account with DFX/)).toBeInTheDocument();
     await click('OK');
     expect(onSubmit).toHaveBeenCalledWith();
+  });
+
+  // Another account has the address and cannot be merged (code ACCOUNT_EXISTS): this step behaves as it did before the
+  // code was read, showing the DFX API's message on the confirmation, where Change leads to another address.
+  it('shows the message of an address that belongs to another account that cannot be merged', async () => {
+    mockUpdateMail.mockRejectedValue({ statusCode: 409, code: 'ACCOUNT_EXISTS', message: 'Account already exists' });
+    render(<MailEdit onSubmit={onSubmit} />);
+    await type('taken@example.com');
+    await click('Save');
+    await click('Confirm');
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Account already exists');
+    expect(screen.queryByText(/already have an account with DFX/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/already has an email address/)).not.toBeInTheDocument();
+    expect(mockHandleMergedError).not.toHaveBeenCalled();
+    await click('Change');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('email')).toHaveValue('taken@example.com');
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('explains that an existing address is changed in the account settings', async () => {
@@ -230,7 +269,15 @@ describe('MailEdit', () => {
   });
 
   it.each([
-    [{ statusCode: 409, message: 'Mail exists' }, 'Mail exists'],
+    [
+      { statusCode: 409, code: AccountErrorCode.ACCOUNT_EXISTS, message: 'Account already exists' },
+      'Account already exists',
+    ],
+    // the merge message without its code is no merge answer: it is shown like any other error
+    [
+      { statusCode: 409, message: 'Account already exists - account merge request sent' },
+      'Account already exists - account merge request sent',
+    ],
     [{ statusCode: 409 }, undefined],
     [{ statusCode: 400, message: 'Invalid mail' }, 'Invalid mail'],
   ])('shows other errors on the confirmation and clears them on change (%j)', async (apiError, message) => {

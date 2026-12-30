@@ -5,10 +5,18 @@ import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
 import { findKnownRejection, KnownRejectionType } from '../util/known-rejections';
 import { mapWalletErrorMessage, PENDING_WALLET_REQUEST_HINT } from '../util/pending-wallet-request';
 
-export function ErrorHint({ message: rawMessage, onBack }: { message: string; onBack?: () => void }): JSX.Element {
+export function ErrorHint({
+  message: rawMessage,
+  code,
+  onBack,
+}: {
+  message: string;
+  code?: string; // the stable code of the API refusal, when the caller has one
+  onBack?: () => void;
+}): JSX.Element {
   const message = mapWalletErrorMessage(rawMessage);
   const isPendingWalletRequest = message === PENDING_WALLET_REQUEST_HINT;
-  const knownRejection = findKnownRejection(message);
+  const knownRejection = findKnownRejection(message, code);
   useReportDisplayedError(message, knownRejection && KnownRejectionType);
   const { translate } = useSettingsContext();
 

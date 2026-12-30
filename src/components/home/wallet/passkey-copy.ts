@@ -33,13 +33,16 @@ function copyBySelection(text: string): boolean {
 
 // Writes `text` to the clipboard and answers whether it is there. writeText is called at once, inside the tap that
 // called this, which iOS Safari and an installed app need (user activation); without it, or when the browser refused it,
-// the copy by selection is tried. False only when both failed.
-export async function writeClipboard(text: string): Promise<boolean> {
+// the copy by selection is tried. False only when both failed. `isCurrent` (optional) says whether this copy is still
+// the latest one: a refusal that comes after a newer copy tries no copy by selection, which would put the older value
+// back on the clipboard over the newer one; that copy then answers false.
+export async function writeClipboard(text: string, isCurrent?: () => boolean): Promise<boolean> {
   if (!navigator.clipboard?.writeText) return copyBySelection(text);
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
+    if (isCurrent && !isCurrent()) return false;
     return copyBySelection(text);
   }
 }
@@ -78,8 +81,10 @@ export function useCopyFeedback(): {
   }, []);
 
   async function copy(value: string, done: string): Promise<void> {
-    const written = writeClipboard(value);
     const own = ++latest.current;
+    // Written at once, inside the tap; only the latest copy of a screen that is still there may fall back to the copy
+    // by selection, so a late refusal never puts an older value back over a newer one.
+    const written = writeClipboard(value, () => alive.current && own === latest.current);
     stopTimer();
     setFeedback(undefined);
     const ok = await written;

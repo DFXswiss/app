@@ -27,7 +27,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-host', () => ({ walletEnvForHost: jest.fn() }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
-  PASSKEY_LOCKED: 'Open your passkey wallet first.',
+  PASSKEY_LOCKED: 'Open your DFX Web Wallet first.',
   PASSKEY_PAYMENT_IN_FLIGHT: 'Another payment from this wallet is still being sent.',
   sendPasskeyPayment: (...args: unknown[]) => mockSendPasskeyPayment(...args),
   passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
@@ -154,7 +154,7 @@ describe('useTxHelper with the passkey wallet', () => {
       depositAddress: 'bcrt1qdeposit',
       sourceAsset: { blockchain: 'BitcoinRegtest' },
     } as never);
-    await expect(payment).rejects.toThrow('Swap is not available with the passkey wallet.');
+    await expect(payment).rejects.toThrow('Swap is not available with the DFX Web Wallet.');
     await expect(payment).rejects.toBeInstanceOf(TranslatedError);
     expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
     expect(mockGetBitcoinFees).not.toHaveBeenCalled();
@@ -188,10 +188,10 @@ describe('useTxHelper with the passkey wallet', () => {
 
   it('signs nothing while the passkey wallet is locked', async () => {
     const { result } = renderHook(() => useTxHelper());
-    await expect(result.current.sendTransaction(sell)).rejects.toThrow('Open your passkey wallet first.');
+    await expect(result.current.sendTransaction(sell)).rejects.toThrow('Open your DFX Web Wallet first.');
     act(() => setOpenPasskey({ ...wallet, keys: undefined }));
     const { result: withoutKeys } = renderHook(() => useTxHelper());
-    await expect(withoutKeys.current.sendTransaction(sell)).rejects.toThrow('Open your passkey wallet first.');
+    await expect(withoutKeys.current.sendTransaction(sell)).rejects.toThrow('Open your DFX Web Wallet first.');
     expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
   });
 
@@ -217,7 +217,7 @@ describe('useTxHelper with the passkey wallet', () => {
 
   it('frees the slot after a failed resubmit and needs an open wallet', async () => {
     const { result } = renderHook(() => useTxHelper());
-    await expect(result.current.resubmitTransaction({})).rejects.toThrow('Open your passkey wallet first.');
+    await expect(result.current.resubmitTransaction({})).rejects.toThrow('Open your DFX Web Wallet first.');
     act(() => setOpenPasskey(wallet));
     const refused = { code: 'submit-refused' };
     mockPasskeyResubmit.mockRejectedValue(refused);

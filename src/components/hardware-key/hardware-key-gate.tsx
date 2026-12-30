@@ -59,7 +59,8 @@ interface StepContent {
   busy?: boolean;
   plugged?: boolean;
   details?: ReactNode;
-  // one action per screen: the sign-in never offers a second button (owner decision 2026-12-12)
+  // at most one action per screen: the sign-in never offers a second button (owner decision 2026-12-12); the
+  // confirmation has none, its prompt starts by itself
   primary?: { label: string; onClick: () => void };
 }
 
@@ -74,6 +75,12 @@ function useStepContent(gate: Gate): StepContent | undefined {
   // A further YubiKey (a replacement after a lost one, a second key) is added on its own page, never on the sign-in of
   // an account with a registered key (owner decision 2026-12-12): its screens only name that page.
   const furtherKey = <FurtherKeyHint />;
+  // a renewal: the proof runs out while the staff screen stays open behind the gate (its waiting and its touch screen)
+  const renewalHint = gate.renewal ? (
+    <p className="text-sm text-dfxGray-800" data-testid="hardware-key-renewal">
+      {t('Your YubiKey confirmation runs out soon. Your page stays as it is.')}
+    </p>
+  ) : undefined;
 
   switch (gate.step as Exclude<HardwareKeyGateStep, 'open'>) {
     case 'checking':
@@ -94,26 +101,40 @@ function useStepContent(gate: Gate): StepContent | undefined {
       };
 
     case 'confirm':
+      // shown only while the page is not in front (hidden, or its window not focused): the YubiKey prompt of the browser
+      // starts by itself as soon as it is, without a button. A click into the page focuses its window. The key does not
+      // start with 'Plug in your YubiKey.': i18next splits keys at '.' and would stop at that other key, the English text
+      // would show in every language
       return {
         title: t('Confirm with your YubiKey'),
-        text: gate.renewal
-          ? t('Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.')
-          : t('Plug in your YubiKey, press the button and touch the YubiKey when it blinks.'),
-        primary: { label: t('Confirm with YubiKey'), onClick: gate.confirm },
+        text: t(
+          'Plug in your YubiKey: the YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.',
+        ),
+        details: renewalHint,
       };
 
     case 'register':
       // adding a YubiKey is always free: the first one of the account, or one for this browser when the account's
-      // keys are set up for the DFX YubiKey app only
+      // keys are set up for the DFX YubiKey app only. While the API's approval switch (hardwareKeyAdminApproval) is on,
+      // the new YubiKey waits for an admin and signs in only after the approval: the text says so instead of a sign-in
+      // right after
       return {
         title: t('Add your YubiKey'),
-        text: gate.accountHasKey
-          ? t(
-              'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
-            )
-          : t(
-              'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
-            ),
+        text: gate.approvalRequired
+          ? gate.accountHasKey
+            ? t(
+                'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and opens the staff area only after a DFX administrator approved it.',
+              )
+            : t(
+                'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It opens the staff area only after a DFX administrator approved it.',
+              )
+          : gate.accountHasKey
+            ? t(
+                'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
+              )
+            : t(
+                'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
+              ),
         plugged: true,
         primary: { label: t('Add this YubiKey'), onClick: gate.register },
       };
@@ -124,16 +145,37 @@ function useStepContent(gate: Gate): StepContent | undefined {
         text: t('Touch the gold contact of your YubiKey now. Your browser may show its own window for this.'),
         busy: true,
         plugged: true,
+        details: renewalHint,
       };
 
     case 'cancelled':
       return {
         title: t('The confirmation was cancelled'),
-        text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
+        // the sign-in starts its prompt by itself, which a browser may refuse to open without a click: one wording for
+        // every cause. The registration is started by its button and keeps its own wording
+        text: gate.cancelledRegistration
+          ? t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.')
+          : t(
+              'The YubiKey was not touched in time, the window of the browser was closed, or the browser did not open its window. Try again.',
+            ),
         // the browser answers a YubiKey without a credential of the account like a cancelled prompt: after a sign-in
         // touch the screen names the page for a further YubiKey; after a cancelled first registration "Try again" adds
-        // the YubiKey already
-        details: gate.cancelledRegistration ? undefined : furtherKey,
+        // the YubiKey already. While the API's approval switch is on, a touch of a credential of the account that waits
+        // for an admin ends the same way (the login options list only the credentials that count): when the keys of the
+        // account list such a credential (gate.credentialWaits), one more sentence says so conditionally, never that the
+        // YubiKey in use waits
+        details: gate.cancelledRegistration ? undefined : (
+          <>
+            {gate.credentialWaits && (
+              <p className="text-sm text-dfxGray-800" data-testid="hardware-key-credential-waits">
+                {t(
+                  'If you used a YubiKey you added recently, it opens the staff area only after a DFX administrator approved it.',
+                )}
+              </p>
+            )}
+            {furtherKey}
+          </>
+        ),
         primary: { label: t('Try again'), onClick: gate.retryTouch },
       };
 
@@ -154,11 +196,23 @@ function useStepContent(gate: Gate): StepContent | undefined {
               'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
             ),
             // a YubiKey that is no key of the account is not added here (owner decision 2026-12-12); as above, the page
-            // is named for a YubiKey that is no key of this account (gate.addable), not for a revoked, rejected or
-            // registered-already one
+            // is named for a YubiKey that is no key of this account and for the account's own Pending YubiKey, which that
+            // page activates (gate.addable), not for a revoked, rejected or registered-already one
             details: gate.addable ? furtherKey : undefined,
             primary: { label: t('Try again'), onClick: gate.retry },
           };
+
+    case 'approval-pending':
+      // only while the API's approval switch is on: the key is the account's, an admin has not approved it yet. The page
+      // looks again by itself; after the approval the DFX YubiKey app signs in by itself, the browser asks for the touch
+      return {
+        title: t('Your YubiKey waits for approval by an admin'),
+        text: t(
+          'Your YubiKey is registered, but it opens the staff area only after a DFX administrator approved it. Ask an administrator to approve it. This page checks again by itself.',
+        ),
+        plugged: true,
+        primary: { label: t('Check again'), onClick: gate.retry },
+      };
 
     case 'unsupported':
       return {

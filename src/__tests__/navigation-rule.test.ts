@@ -193,5 +193,15 @@ describe('navigation rule', () => {
     const frame = source('components/home/wallet/passkey-login-frame.tsx');
     expect(frame.indexOf('data-testid="passkey-flow-back"')).toBeGreaterThan(-1);
     expect(frame.indexOf('data-testid="passkey-flow-back"')).toBeLessThan(frame.indexOf('{children}</div>'));
+    expect(frame.indexOf('<PasskeyFlowBack back={back}')).toBeGreaterThan(-1);
+    expect(frame.indexOf('<PasskeyFlowBack back={back}')).toBeLessThan(frame.indexOf('{children}</div>'));
+    // the sign-in card (AuthSurface): a step's way back first in the card's header, before the title (#2433)
+    const home = source('screens/home.screen.tsx');
+    const header = home.slice(home.indexOf('<header className="dfx-wallet-auth-header"'));
+    expect(header.indexOf('<PasskeyFlowBack back={shownBack}')).toBeGreaterThan(-1);
+    expect(header.indexOf('<PasskeyFlowBack back={shownBack}')).toBeLessThan(
+      header.indexOf('<h1 id="dfx-wallet-auth-title"'),
+    );
+    expect(home.indexOf('<PasskeyFlowBackSlot.Provider value={bare ? undefined : setBack}>')).toBeGreaterThan(-1);
   });
 });

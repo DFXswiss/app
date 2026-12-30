@@ -50,6 +50,7 @@ const WAITING_FOR_PAYMENT_BUY = {
   networkStartTx: null,
   sourceAccount: null,
   targetAccount: 'bc1q-synthetic-wfp-invoice-target',
+  invoiceAvailable: true,
 };
 
 function jwt(): string {

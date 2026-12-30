@@ -201,7 +201,7 @@ test('a full build: headings, screenshots, groups, tokens, assets, docs, manifes
     const index = read(out, 'index.html');
     assert.match(index, /Stand: <b>sha-2<\/b>/);
     assert.match(index, /<span class="badge project">chromium<\/span><span class="badge platform">darwin<\/span>/);
-    assert.match(index, /Wallet-Adresse hinzufügen oder ablehnen/);
+    assert.match(index, /Anfrage zur Kontozusammenführung prüfen oder ablehnen/);
     assert.match(index, /Screenshot-Gruppe <code>shot<\/code> \(Auto-Discovery\)/);
     assert.match(index, /brand-red/);
     assert.match(index, /font-size:18px/);

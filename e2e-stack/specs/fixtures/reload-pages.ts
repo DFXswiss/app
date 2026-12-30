@@ -1,25 +1,30 @@
 /**
  * The helpers that passkey-reload-pages.spec.ts and passkey-load-reload-pages.spec.ts share: the wallet of a case on the
  * build of the password pair (openWalletOf), the wallet pages a load can land on (PAGES), what an open wallet on a page
- * looks like (expectOpenOn), the kept reload entry (keptEntry), a transaction page (transactionPage), and the position of
- * the switch `walletPasskeyOnOpen` a case runs in (setOnOpen, openedWithPasskey). The header of
+ * looks like (expectOpenOn), the kept reload entry (keptEntry), a transaction page (transactionPage), and a load that
+ * the switch `walletPasskeyOnOpen` makes an opening (openedWithPasskey). The header of
  * passkey-reload-pages.spec.ts describes the switches, the builds and what the cases plant; the cases of a load and a
  * reload of each page run in passkey-load-reload-pages.spec.ts, a file of their own so that the two files can fall into
  * different shards of the full-stack run.
  */
 
 import { expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { runSwitchSet } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
-import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey, switchPasskeyOnOpenOff } from './passkey-open';
+import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './passkey-open';
 import {
   backToDesk,
+  bitcoinReceiveAddress,
+  cameraTitle,
   countPasskeySignIns,
   expectDesk,
+  enterAddress,
+  glassOn,
   installPrfAuthenticator,
-  bitcoinReceiveAddress,
   openReceiveAddress,
   registerWallet,
   reloadUntilShown,
+  SIGN_IN,
   walletPage,
 } from './passkey-wallet';
 import {
@@ -85,9 +90,10 @@ export async function openWalletOf(
   if (!secret) await expectWalletApiRefuses('POST', '/v1/wallet/session/reload-secret');
   const signIns = countPasskeySignIns(page);
   await page.reload();
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-  expect(signIns()).toBe(0);
+  // Only the prompt /wallet opens by itself, which the device refused.
+  expect(signIns()).toBe(1);
   return undefined;
 }
 
@@ -103,13 +109,16 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/receive/address',
     shows: async (page) => {
-      await expect(walletPage(page, 'Receive Bitcoin to my address')).toBeVisible({ timeout: 30_000 });
+      // The glass design calls the page Receive.
+      await expect(walletPage(page, glassOn() ? 'Receive' : 'Receive Bitcoin to my address')).toBeVisible({
+        timeout: 30_000,
+      });
     },
   },
   {
     path: '/wallet/send',
     shows: async (page) => {
-      await expect(walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+      await expect(enterAddress(walletPage(page, cameraTitle()))).toBeVisible({
         timeout: 30_000,
       });
     },
@@ -117,6 +126,21 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/send/address',
     shows: async (page) => {
+      // The page names the network Bitcoin Onchain, in the glass design Bitcoin. Only a build of local development or of the test switch set offers it
+      // on the regtest chain of the harness (networkSources of passkey-desk.tsx); a build with the switch set of
+      // production says to the open wallet that the network is not available.
+      if (runSwitchSet() !== 'test') {
+        await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+          `${glassOn() ? 'Bitcoin' : 'Bitcoin Onchain'} is not available for this wallet right now.`,
+          { timeout: 30_000 },
+        );
+        return;
+      }
+      // The glass design opens the form with the amount and the address.
+      if (glassOn()) {
+        await expect(walletPage(page, 'Send').getByTestId('passkey-send-form')).toBeVisible({ timeout: 30_000 });
+        return;
+      }
       // The address page shows the send panel (named after its heading, Send, or after the page title).
       await expect(
         walletPage(page, 'Send Bitcoin to an address').or(walletPage(page, 'Send')).getByRole('button', {
@@ -132,10 +156,9 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
 
 /**
  * The wallet's own buy or sell page with the open wallet (no "unlock the wallet" notice), as the switch
- * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here. Against an API that
- * hands out the loc login text the DEV build cannot sign in (passkey-password-functions.spec.ts), so the page stays at
- * its sign-in in either position; with api-dev-login on an API image with DFXswiss/backend#6964 (compose.yml) the
- * sign-in can succeed. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
+ * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here: the isolated loc build
+ * signs the `loc` login text of the harness's `api` through front-api-locdev (compose.yml), so the page may wait for
+ * that sign-in or pass it. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
  * /sell only after that sign-in; the case proves that no form and no trade screen of the wallet's own shows. The pages
  * after the sign-in, in either position, are tracked in DFXswiss/app#2108.
  */
@@ -156,28 +179,16 @@ async function tradePageShows(page: Page, title: 'Buy' | 'Sell'): Promise<void> 
 export async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Promise<void>): Promise<void> {
   await expect(page).toHaveURL((url) => isOnPath(url, path), { timeout: 30_000 });
   await shows(page);
-  await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+  await expect(page.getByText(SIGN_IN)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
   // Still on that page once it shows: the open wallet did not move to another page.
   expect(new URL(page.url()).pathname).toBe(path);
 }
 
-/** The position of the switch `walletPasskeyOnOpen` a case runs in (the header of passkey-reload-pages.spec.ts). */
-export type OnOpen = 'on' | 'off';
-
-/**
- * Sets up the position of `walletPasskeyOnOpen` for every page of the case, before the first load. On: the test switch
- * set must have it on. Off: the runtime switch-off, as a build with the switch off.
- */
-export async function setOnOpen(context: BrowserContext, onOpen: OnOpen): Promise<void> {
-  if (onOpen === 'off') await switchPasskeyOnOpenOff(context);
-  else expect(switchOn('walletPasskeyOnOpen'), 'test.json sets walletPasskeyOnOpen on').toBe(true);
-}
-
 /**
  * With `walletPasskeyOnOpen` on, a load of `path` is an opening (CONTRIBUTING.md, "Passkey on every opening"): the
  * passkey sign-in shows and nothing opens before it, the kept entry goes and its session ends (expectAsksForPasskey); the
- * passkey ceremony then opens the wallet on that page without the password (signInWithPasskey, one ceremony counted by
+ * passkey ceremony then opens the wallet on that page without the password (signInWithPasskey, one more ceremony counted by
  * `signIns`, which the caller started before the load).
  */
 export async function openedWithPasskey(

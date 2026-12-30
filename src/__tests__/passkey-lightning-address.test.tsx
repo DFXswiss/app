@@ -28,7 +28,12 @@ import {
   type LightningAddressAnswer,
   type LightningAddressSource,
 } from '../components/home/wallet/passkey-lightning-address';
-import { PasskeyReceivePanel, type ReceiveFamily } from '../components/home/wallet/passkey-transfer';
+import {
+  PasskeyReceivePanel,
+  type DerivedReceiveFamily,
+  type ReceiveFamily,
+} from '../components/home/wallet/passkey-transfer';
+import { Lnurl } from '../util/lnurl';
 
 // The Spark identity of the test ring: a compressed public key, 33 bytes.
 const IDENTITY = Uint8Array.from([0x02, ...Array.from({ length: 32 }, (_, index) => index)]);
@@ -79,6 +84,8 @@ describe('readLightningAddress', () => {
     expect(feature.sparkLightningAddress).toHaveBeenCalledWith('wallet-token');
     const family = source(() => Promise.reject(coded('WalletFamilyDisabled')));
     await expect(readLightningAddress(family, 'wallet-token', keys)).resolves.toEqual({ status: 'off' });
+    const network = source(() => Promise.reject(coded('WalletNetworkDisabled')));
+    await expect(readLightningAddress(network, 'wallet-token', keys)).resolves.toEqual({ status: 'off' });
   });
 
   it('throws every other failure', async () => {
@@ -121,7 +128,10 @@ describe('readLightningAddress', () => {
 
 describe('Receive screen with the Lightning address', () => {
   const previousShare = Object.getOwnPropertyDescriptor(navigator, 'share');
-  const readReceive = (family: ReceiveFamily) => (family === 'spark' ? SPARK_ADDRESS : 'bcrt1qreceive');
+  // Only the Bitcoin and EVM families derive an address on the device; the Spark family shows the receive view of
+  // wallet-api (passkey-spark-receive.tsx), here a stand-in, and derives nothing.
+  const readReceive = (_family: DerivedReceiveFamily) => 'bcrt1qreceive';
+  const SPARK_VIEW = <p data-testid="spark-receive-view">Spark receive</p>;
 
   afterEach(() => {
     mockCopy.mockClear();
@@ -139,6 +149,7 @@ describe('Receive screen with the Lightning address', () => {
         families={families}
         bitcoinLabel="Bitcoin"
         readReceive={readReceive}
+        spark={SPARK_VIEW}
         readLightningAddress={read}
         onReceiveError={jest.fn()}
       />,
@@ -150,12 +161,18 @@ describe('Receive screen with the Lightning address', () => {
     return screen.getByTestId('passkey-receive-address').getAttribute('aria-label');
   }
 
+  // The Spark family's own receive view, and no address card: the device derives no Spark address.
+  function expectSparkView(): void {
+    expect(screen.getByTestId('spark-receive-view')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
+  }
+
   it('says that the Lightning address is being set up while it is pending, and shows no name', async () => {
     const answer = deferred<LightningAddressAnswer>();
     const { read } = renderReceive(() => answer.promise);
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     // Before the answer the Spark address shows alone.
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
+    expectSparkView();
     expect(screen.queryByTestId('passkey-lightning-address-note')).not.toBeInTheDocument();
     await act(async () => answer.resolve({ status: 'pending', id: 'row-1' }));
     const note = screen.getByTestId('passkey-lightning-address-note');
@@ -165,8 +182,8 @@ describe('Receive screen with the Lightning address', () => {
     expect(note).toHaveTextContent(LIGHTNING_ADDRESS_PENDING_HINT);
     expect(screen.queryByTestId('passkey-receive-kind')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Lightning address' })).not.toBeInTheDocument();
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
-    expect(mockShownQr.at(-1)).toBe(SPARK_ADDRESS);
+    expectSparkView();
+    expect(mockShownQr).not.toContain(SPARK_ADDRESS);
     expect(document.body).not.toHaveTextContent('@');
   });
 
@@ -184,7 +201,7 @@ describe('Receive screen with the Lightning address', () => {
     const lightningChoice = screen.getByRole('button', { name: 'Lightning address' });
     expect(sparkChoice).toHaveAttribute('aria-pressed', 'true');
     expect(lightningChoice).toHaveAttribute('aria-pressed', 'false');
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
+    expectSparkView();
     expect(screen.queryByTestId('passkey-lightning-address-note')).not.toBeInTheDocument();
 
     fireEvent.click(lightningChoice);
@@ -196,8 +213,16 @@ describe('Receive screen with the Lightning address', () => {
     // One word, not in groups of four.
     expect(address.children).toHaveLength(1);
     expect(address).toHaveTextContent(OWN);
-    expect(screen.getByTestId('qr')).toHaveTextContent(OWN);
-    expect(mockShownQr.at(-1)).toBe(OWN);
+    // The QR code holds the https payment link of the address's LNURL (like 21.gifts), not the bare address.
+    expect(mockShownQr.at(-1)).toBe(Lnurl.addressToPaymentLink(OWN));
+    const qr = new URL(mockShownQr.at(-1) as string);
+    expect(qr.pathname).toBe('/pl');
+    expect(qr.searchParams.get('lightning')).toBe(Lnurl.addressToLnurl(OWN));
+    expect(Lnurl.decode(qr.searchParams.get('lightning') as string)).toBe(
+      `https://${DOMAIN}/.well-known/lnurlp/0123456789abcdef`,
+    );
+    expect(screen.getByTestId('qr')).toHaveTextContent(qr.href);
+    expect(screen.queryByTestId('spark-receive-view')).not.toBeInTheDocument();
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
     expect(mockCopy).toHaveBeenCalledWith(OWN);
@@ -207,10 +232,8 @@ describe('Receive screen with the Lightning address', () => {
 
     // The Spark address is not on the clipboard: its tile starts without the feedback of the Lightning address.
     fireEvent.click(screen.getByRole('button', { name: 'Spark address' }));
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
-    expect(screen.getByTestId('passkey-receive-address')).not.toHaveClass('passkey-receive-lightning');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
-    expect(mockCopy).toHaveBeenLastCalledWith(SPARK_ADDRESS);
+    expectSparkView();
+    expect(mockCopy).toHaveBeenCalledTimes(1);
   });
 
   it('says that the Lightning address is not available right now when it failed', async () => {
@@ -223,8 +246,7 @@ describe('Receive screen with the Lightning address', () => {
     expect(note).toHaveTextContent(LIGHTNING_ADDRESS_FAILED);
     expect(note).toHaveTextContent(LIGHTNING_ADDRESS_FAILED_HINT);
     // Receiving with the Spark address keeps working.
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expectSparkView();
     expect(screen.queryByRole('button', { name: 'Lightning address' })).not.toBeInTheDocument();
   });
 
@@ -245,7 +267,7 @@ describe('Receive screen with the Lightning address', () => {
     expect(screen.queryByTestId('passkey-lightning-address-note')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-receive-kind')).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('Lightning');
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
+    expectSparkView();
   });
 
   it('shows nothing of the address when it cannot be read', async () => {
@@ -254,13 +276,13 @@ describe('Receive screen with the Lightning address', () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     await act(async () => answer.reject(coded('SessionInvalid', 401)));
     expect(document.body).not.toHaveTextContent('Lightning');
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
+    expectSparkView();
   });
 
   it('reads it only while the Spark family is open, again each time it opens', async () => {
     const { read } = renderReceive(async () => ({ status: 'registered', address: OWN }), ['bitcoin', 'spark']);
     expect(read).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Spark' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lightning' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Lightning address' }));
     expect(shownAddress()).toBe(OWN);
     expect(read).toHaveBeenCalledTimes(1);
@@ -270,9 +292,9 @@ describe('Receive screen with the Lightning address', () => {
     expect(screen.queryByTestId('passkey-receive-kind')).not.toBeInTheDocument();
 
     // Back on Spark the Spark address is the choice again, and the address is read again.
-    fireEvent.click(screen.getByRole('button', { name: 'Spark' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lightning' }));
     expect(await screen.findByRole('button', { name: 'Spark address' })).toHaveAttribute('aria-pressed', 'true');
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
+    expectSparkView();
     expect(read).toHaveBeenCalledTimes(2);
   });
 
@@ -284,6 +306,7 @@ describe('Receive screen with the Lightning address', () => {
         families={families}
         bitcoinLabel="Bitcoin"
         readReceive={readReceive}
+        spark={SPARK_VIEW}
         readLightningAddress={read}
         onReceiveError={jest.fn()}
       />
@@ -297,14 +320,14 @@ describe('Receive screen with the Lightning address', () => {
     await waitFor(() => expect(shownAddress()).toBe('bcrt1qreceive'));
     view.rerender(panel(['spark']));
     expect(await screen.findByRole('button', { name: 'Spark address' })).toHaveAttribute('aria-pressed', 'true');
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
-    expect(mockShownQr.at(-1)).toBe(SPARK_ADDRESS);
+    expectSparkView();
+    expect(mockShownQr).not.toContain(SPARK_ADDRESS);
   });
 
   it('drops an answer that comes after the Spark family was left', async () => {
     const answer = deferred<LightningAddressAnswer>();
     const { read } = renderReceive(() => answer.promise, ['bitcoin', 'spark']);
-    fireEvent.click(screen.getByRole('button', { name: 'Spark' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lightning' }));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
     await act(async () => answer.resolve({ status: 'pending' }));
@@ -318,10 +341,11 @@ describe('Receive screen with the Lightning address', () => {
         families={['spark']}
         bitcoinLabel="Bitcoin"
         readReceive={readReceive}
+        spark={SPARK_VIEW}
         onReceiveError={jest.fn()}
       />,
     );
-    expect(shownAddress()).toBe(SPARK_ADDRESS);
+    expectSparkView();
     expect(document.body).not.toHaveTextContent('Lightning');
   });
 });

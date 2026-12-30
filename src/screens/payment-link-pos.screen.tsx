@@ -1,4 +1,4 @@
-import { ApiError, PaymentLinkPaymentStatus, Utils, Validations } from '@dfx.swiss/react';
+import { ApiError, PaymentLinkHistory, PaymentLinkPaymentStatus, Utils, Validations } from '@dfx.swiss/react';
 import {
   AlignContent,
   Form,
@@ -21,7 +21,6 @@ import { Modal } from 'src/components/modal';
 import { QrBasic } from 'src/components/payment/qr-code';
 import { usePaymentPosContext } from 'src/contexts/payment-link-pos.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { PaymentLinkHistory } from 'src/dto/payment-link.dto';
 import { useClipboard } from 'src/hooks/clipboard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
@@ -90,9 +89,9 @@ export default function PaymentLinkPosScreen(): JSX.Element {
   );
 }
 
-function CreatePaymentForm(): JSX.Element | null {
+function CreatePaymentForm(): JSX.Element {
   const { translate, translateError } = useSettingsContext();
-  const { paymentStatus, isAuthenticated, createPayment } = usePaymentPosContext();
+  const { paymentStatus, createPayment } = usePaymentPosContext();
 
   const [isSuccessAnimation, setIsSuccessAnimation] = useState(paymentStatus === PaymentLinkPaymentStatus.COMPLETED);
   const [isCreatingPayment, setIsCreatingPayment] = useState(false);
@@ -134,7 +133,7 @@ function CreatePaymentForm(): JSX.Element | null {
     );
   }
 
-  return isAuthenticated ? (
+  return (
     <Form
       control={control}
       rules={rules}
@@ -162,12 +161,12 @@ function CreatePaymentForm(): JSX.Element | null {
         {error && <ErrorHint message={error} />}
       </StyledVerticalStack>
     </Form>
-  ) : null;
+  );
 }
 
 const PendingPaymentForm = (): JSX.Element => {
   const { translate } = useSettingsContext();
-  const { isAuthenticated, cancelPayment, payRequest } = usePaymentPosContext();
+  const { cancelPayment, payRequest } = usePaymentPosContext();
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -197,17 +196,13 @@ const PendingPaymentForm = (): JSX.Element => {
           {payRequest?.requestedAmount.asset ?? ''} {formatAmountForDisplay(payRequest?.requestedAmount.amount)}
         </StyledDataTableRow>
       </StyledDataTable>
-      {isAuthenticated && (
-        <>
-          <StyledButton
-            label={translate('general/actions', 'Cancel')}
-            onClick={handleCancelPayment}
-            width={StyledButtonWidth.FULL}
-            isLoading={isLoading}
-          />
-          {error && <ErrorHint message={error} />}
-        </>
-      )}
+      <StyledButton
+        label={translate('general/actions', 'Cancel')}
+        onClick={handleCancelPayment}
+        width={StyledButtonWidth.FULL}
+        isLoading={isLoading}
+      />
+      {error && <ErrorHint message={error} />}
     </>
   );
 };

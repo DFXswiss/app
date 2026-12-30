@@ -1,22 +1,34 @@
 import { expect, imagesLoaded, test, type Locator, type Page } from './visual/fixtures';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 import {
+  ADD_WALLET_PAGE,
+  backToSettings,
+  confirmWordsPoints,
   DESK_CHALLENGE,
   expectButtonsFollowContent,
+  expectRevealedRecoveryWords,
   fulfillJson,
   holdPasskeyPlatform,
   installLoginRoutes,
   installPasskeySpecHooks,
   installRegisterErrorRoutes,
+  loginCardShown,
   openDesk,
-  openLogin,
+  openDeskDirectly,
+  openPasskeyLoginDirectly,
+  openPasskeyLoginFromTile,
+  openWalletPage,
   openRevoke,
+  openWalletLogin,
   openSettings,
+  openSettingsAtRest,
+  passkeyPromptsOfTab,
   repaintVisibleStage,
   registerThroughGuidance,
   registerUnlockedDesk,
   shoot,
   stubPasskeyPlatform,
+  uncoverWords,
   waitForPlatform,
 } from './helpers/passkey-spec';
 import { openSettingsGroup } from './helpers/passkey-wallet';
@@ -29,10 +41,10 @@ installPasskeySpecHooks();
 
 // The sign-in card in each language: its heading, which proves the page is translated, and the name of the passkey tile.
 const LOGIN_CARDS = {
-  en: { heading: 'Log in to DFX', tile: 'Passkey' },
-  de: { heading: 'Bei DFX anmelden', tile: 'Passkey' },
-  fr: { heading: 'Se connecter à DFX', tile: 'Clé d’accès' },
-  it: { heading: 'Accedere a DFX', tile: 'Passkey' },
+  en: { agent: 'Key pair (suitable for AI agents)', heading: 'Log in to DFX', tile: 'Passkey' },
+  de: { agent: 'Schlüsselpaar (für KI-Agenten geeignet)', heading: 'Bei DFX anmelden', tile: 'Passkey' },
+  fr: { agent: 'Paire de clés (adaptée aux agents IA)', heading: 'Se connecter à DFX', tile: 'Clé d’accès' },
+  it: { agent: 'Coppia di chiavi (adatta agli agenti IA)', heading: 'Accedere a DFX', tile: 'Passkey' },
 } as const;
 type LoginLanguage = keyof typeof LOGIN_CARDS;
 
@@ -58,7 +70,11 @@ async function horizontalOverflow(page: Page): Promise<{ document: number; scrol
 // as the signs of Crypto wallet and Email, its name in full and no horizontal scroll bar.
 async function expectPasskeyLoginTile(page: Page, lang: LoginLanguage): Promise<Locator> {
   const tiles = page.locator('.dfx-wallet-auth-choices > button');
-  await expect(tiles).toHaveCount(3);
+  await expect(tiles).toHaveCount(4);
+  const agentTile = tiles.nth(3);
+  await expect(agentTile).toHaveAttribute('data-dfx-tile', 'login-with-agent');
+  await expect(agentTile).toHaveAccessibleName(LOGIN_CARDS[lang].agent);
+  await expect(agentTile.locator('img')).toHaveAttribute('src', '/images/wallets/ai-agent.svg');
   const passkeyTile = tiles.nth(2);
   await expect(passkeyTile).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
   await expect(passkeyTile).toHaveAccessibleName(new RegExp(`^${LOGIN_CARDS[lang].tile}$`));
@@ -116,7 +132,7 @@ test.describe('Passkey login', () => {
     });
   }
 
-  test('shows the whole name of the passkey tile at 320 px in every language', async ({ page }) => {
+  test('shows the whole names of the passkey and key pair tiles at 320 px in every language', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await installLoginRoutes(page);
     for (const lang of ['de', 'en', 'fr', 'it'] as const) {
@@ -126,6 +142,16 @@ test.describe('Passkey login', () => {
       await expect(label, lang).toBeVisible();
       // Never cut with an ellipsis, and no sideways scrolling of the page or of the layout's scroll box.
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth), lang).toBe(true);
+      // The longer name of the key pair tile wraps: every line stands inside its label.
+      const keyPairLabel = page.locator('[data-dfx-tile="login-with-agent"] .dfx-wallet-auth-choice-label strong');
+      await expect(keyPairLabel).toHaveText(LOGIN_CARDS[lang].agent);
+      await expect(keyPairLabel, lang).toBeVisible();
+      expect(
+        await keyPairLabel.evaluate(
+          (node) => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight,
+        ),
+        lang,
+      ).toBe(true);
       expect(await horizontalOverflow(page), lang).toEqual({ document: 0, scrollBox: 0 });
     }
   });
@@ -143,62 +169,46 @@ test.describe('Passkey login', () => {
     });
   });
 
-  test('opens registration and login when this browser can use passkeys', async ({ page }) => {
+  // The login card of a wallet page other than /wallet, which opens the prompt by itself (below).
+  test('shows the login card of a wallet page when this browser can use passkeys', async ({ page }) => {
     await stubPasskeyPlatform(page, true);
-    await openLogin(page);
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await installLoginRoutes(page);
+    await page.goto('/wallet/receive?feature=Passkey&lang=en');
     await waitForPlatform(page);
     await expect(page.getByText('This browser has no passkey support')).toHaveCount(0);
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeEnabled();
-    // Switch walletLoginCreate (on in the test switch set): the card offers a new wallet before any passkey prompt
-    // (#2225).
-    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-available.png', { fullPage: true });
   });
 
-  // #2225: a visitor without a passkey chooses a new wallet on the first login card; no passkey prompt opens before
-  // Create wallet of the welcome step.
-  test('creates a new wallet from the first login card without a passkey prompt before it', async ({ page }) => {
-    await openDesk(page, 'unlocked');
-    await page.evaluate(() => {
-      const target = window as unknown as { __passkeyPrompts: number };
-      target.__passkeyPrompts = 0;
-      const { credentials } = navigator;
-      const get = credentials.get.bind(credentials);
-      const create = credentials.create.bind(credentials);
-      credentials.get = ((options?: CredentialRequestOptions) => {
-        target.__passkeyPrompts += 1;
-        return get(options);
-      }) as CredentialsContainer['get'];
-      credentials.create = ((options?: CredentialCreationOptions) => {
-        target.__passkeyPrompts += 1;
-        return create(options);
-      }) as CredentialsContainer['create'];
-    });
-    const prompts = () => page.evaluate(() => (window as unknown as { __passkeyPrompts: number }).__passkeyPrompts);
+  // A visitor without a passkey: the prompt /wallet opens by itself ends on the choice, which offers a new wallet; no
+  // further passkey prompt opens before Create wallet of the welcome step.
+  test('creates a new wallet from the choice without a further passkey prompt before it', async ({ page }) => {
+    await openDeskDirectly(page, 'refused');
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
-    // Back returns to the first login card, with both choices.
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    // Back returns to the choice, with both ways.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await expect(page.getByTestId('passkey-login-card')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
-    expect(await prompts()).toBe(0);
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
-    expect(await prompts()).toBeGreaterThan(0);
+    expect(await loginCardShown(page)).toBe(false);
   });
 
   test('opens the passkey placeholder when this browser has no passkeys', async ({ page }) => {
     await stubPasskeyPlatform(page, false);
-    await openLogin(page);
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await openWalletPage(page);
     await expect(page.getByText('This browser has no passkey support')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
-    // The tile opened /wallet, which has no header: the view's own way back at the top left leads to DFX, no Close at
+    // /wallet has no header: the view's own way back at the top left leads to DFX, no Close at
     // the bottom.
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
@@ -211,8 +221,7 @@ test.describe('Passkey login', () => {
   test('shows the preparing card while the platform check is open', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await holdPasskeyPlatform(page);
-    await openLogin(page);
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await openWalletPage(page);
     await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
     // On /wallet no Close at the bottom; nothing runs yet, so the way back at the top left leads to DFX.
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
@@ -232,6 +241,7 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-login-preparing.png', { fullPage: true });
   });
 
+  // The wallet starts the ceremony itself: this view follows the opening of /wallet without a Log in.
   test('shows the preparing card with Cancel while the login ceremony runs', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await stubPasskeyPlatform(page, true);
@@ -246,11 +256,8 @@ test.describe('Passkey login', () => {
       if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
       return fulfillJson(route, []);
     });
-    await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await page.goto('/wallet?feature=Passkey&lang=en');
     await waitForPlatform(page);
-    await page.getByRole('button', { name: 'Log in' }).click();
     // A ceremony runs: Cancel at the bottom ends it, and the top left has no way out of /wallet.
     await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
@@ -267,9 +274,7 @@ test.describe('Passkey login', () => {
     await installDeskAuthenticator(page, true, true);
     await installLoginRoutes(page);
     await installRegisterErrorRoutes(page);
-    await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await openWalletLogin(page);
     await waitForPlatform(page);
     await registerThroughGuidance(page);
     const sentence = page.getByText('Something went wrong. Your bitcoin is safe. Please try again.', { exact: true });
@@ -285,9 +290,7 @@ test.describe('Passkey login', () => {
     await installDeskAuthenticator(page, false, true);
     await installLoginRoutes(page);
     await installRegisterErrorRoutes(page);
-    await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await openWalletLogin(page);
     await waitForPlatform(page);
     await registerThroughGuidance(page);
     const sentence = page.getByText('This passkey cannot hold a wallet on this device.', { exact: true });
@@ -331,9 +334,7 @@ test.describe('Passkey login', () => {
         }
         return fulfillJson(route, []);
       });
-      await page.goto('/login?feature=Passkey&lang=en');
-      await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
-      await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+      await openWalletLogin(page);
       await waitForPlatform(page);
       await registerThroughGuidance(page);
       await expect(page.getByText(sentence, { exact: true })).toBeVisible();
@@ -350,8 +351,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Use another passkey' }).click();
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    // Use another passkey ends the session without a lock or sign-out: the card offers a new wallet again (#2225).
-    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-another.png', { fullPage: true });
   });
@@ -436,13 +436,15 @@ test.describe('Passkey login', () => {
     await registerUnlockedDesk(page);
     await openRevoke(page);
     await page.getByLabel('I understand that this cannot be undone.').check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
-    const sentence = page.getByText('The passkey wallet was revoked.', { exact: true });
+    await page
+      .getByRole('region', { name: 'Block passkey', exact: true })
+      .getByRole('button', { name: 'Block passkey', exact: true })
+      .click();
+    const sentence = page.getByText('The DFX Web Wallet was revoked.', { exact: true });
     await expect(sentence).toBeVisible();
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    // A blocked passkey leaves no lock or sign-out in this tab: a new wallet is offered on the card (#2225).
-    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-revoked.png', { fullPage: true });
   });
 
@@ -458,28 +460,38 @@ test.describe('Passkey login', () => {
     await expect(sentence).toBeVisible();
     await expect(heading).toBeVisible();
     await expect(login).toBeVisible();
-    // No lock or sign-out in this tab: the card offers a new wallet as well (#2225).
-    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-failed.png', { fullPage: true });
   });
 
-  test('shows the account choice after a dismissed login', async ({ page }) => {
-    await openDesk(page, 'unlocked', true);
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+  test('shows the account choice after the dismissed prompt of /wallet', async ({ page }) => {
+    await openDesk(page, 'unlocked');
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-choice.png', { fullPage: true });
-    // Back at the top left returns to the login card in place (the navigation rule of the sign-in, decision of
-    // 2026-12-15 under the owner's mandate, reversible by the owner), and the login card's "Back to DFX" is the second
-    // step out of the wallet.
+    // The wallet rests on the choice, no login card is behind it: its one way back leads out of the wallet.
+    const back = page.getByTestId('passkey-flow-back');
+    await expect(back.getByRole('button')).toHaveCount(1);
+    await back.getByRole('button', { name: 'Back to DFX', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+  });
+
+  // A wallet page other than /wallet opens no prompt by itself: after a Log in of its login card the choice returns to
+  // that card in place (the navigation rule of the sign-in, decision of 2026-12-15 under the owner's mandate, reversible
+  // by the owner), and the card's "Back to DFX" is the second step out of the wallet.
+  test('returns from the choice to the login card it was opened from', async ({ page }) => {
+    await openDesk(page, 'unlocked', true);
+    await page.goto('/wallet/receive?feature=Passkey&lang=en');
+    await expect(page.getByTestId('passkey-login-card')).toBeVisible();
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     const back = page.getByTestId('passkey-flow-back');
     await expect(back.getByRole('button', { name: 'Back to DFX', exact: true })).toHaveCount(0);
     await back.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page.getByTestId('passkey-choice-card')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+    await expect(page.getByTestId('passkey-login-card')).toBeVisible();
     await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX', exact: true }).click();
     await expect.poll(() => new URL(page.url()).pathname).toBe('/');
   });
@@ -489,11 +501,11 @@ test.describe('Passkey login', () => {
     // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
     await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
-    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
     // Self-custody as plain text and a help link (M-22); nothing to tick before Create wallet.
     await expect(page.getByTestId('passkey-welcome-custody')).toContainText('You alone hold your bitcoin.');
     await expect(
@@ -529,13 +541,13 @@ test.describe('Passkey login', () => {
     // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
     await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await expectButtonsFollowContent(page);
     await expect(page).toHaveScreenshot('passkey-login-choice-phone.png');
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
-    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
     await expectButtonsFollowContent(page);
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot('passkey-login-welcome-phone.png');
@@ -549,7 +561,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
     await page.evaluate(() => {
       const credentials = navigator.credentials;
       if (!credentials) throw new Error('navigator.credentials is missing');
@@ -557,7 +569,7 @@ test.describe('Passkey login', () => {
     });
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expect(page.getByRole('heading', { name: 'Creating your wallet' })).toBeVisible();
-    await expect(page.getByTestId('passkey-creating-card')).toContainText('DFX Wallet 2026-11-28 09:05');
+    await expect(page.getByTestId('passkey-creating-card')).toContainText('DFX Web Wallet 2026-11-28 09:05');
     await expect(page.getByRole('status')).toHaveText(
       'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
     );
@@ -611,14 +623,9 @@ test.describe('Passkey login', () => {
       }
       return fulfillJson(route, []);
     });
-    await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
-    await page.waitForFunction(
-      () => (window as unknown as { __passkeyPlatformReady?: boolean }).__passkeyPlatformReady === true,
-    );
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('This passkey does not belong to a DFX wallet')).toBeVisible();
+    await openWalletLogin(page);
+    // the prompt /wallet opens by itself is answered with that passkey
+    await expect(page.getByText('This passkey does not belong to a DFX Web Wallet')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-unknown.png', { fullPage: true });
   });
 
@@ -628,8 +635,7 @@ test.describe('Passkey login', () => {
       const ua = `${navigator.userAgent} Telegram`;
       Object.defineProperty(navigator, 'userAgent', { configurable: true, value: ua });
     });
-    await openLogin(page);
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await openWalletPage(page);
     await expect(page.getByText('Open this page in your browser')).toBeVisible();
     // Inside Telegram or Instagram the customer may not open a browser: "Back to DFX" at the top left leads back.
     await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
@@ -646,8 +652,7 @@ test.describe('Passkey login', () => {
           'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1 Telegram',
       });
     });
-    await openLogin(page);
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await openWalletPage(page);
     await expect(page.getByText('Open this page in your browser', { exact: true })).toBeVisible();
     await expect(
       page.getByText("On iPhone, you'll find the compass or Safari icon at the top right.", { exact: true }),
@@ -687,8 +692,7 @@ test.describe('Passkey login', () => {
         Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create, get } });
       }
     });
-    await openLogin(page);
-    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await openWalletPage(page);
     await expect(page.getByText('This operating system (16.0) cannot sign in with a passkey.')).toBeVisible();
     await expect(page.getByText('Open this page in your browser')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
@@ -761,6 +765,10 @@ test.describe('Passkey login', () => {
       ),
     ).toBeChecked();
     await expect(page.getByRole('button', { name: 'Set password' })).toBeVisible();
+    // The username is there for the password manager, not for the eye.
+    const username = await page.getByTestId('passkey-password-username').boundingBox();
+    expect(username?.width).toBeLessThanOrEqual(1);
+    expect(username?.height).toBeLessThanOrEqual(1);
     await expect(page).toHaveScreenshot('passkey-login-password-set.png', { fullPage: true });
 
     await page.getByLabel('Password', { exact: true }).fill('short');
@@ -778,7 +786,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Set password' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
 
-    await openSettings(page);
+    await openSettingsAtRest(page);
     await openSettingsGroup(page, 'Security');
     // A password wallet has "Change password" in its Security group.
     await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible();
@@ -799,39 +807,44 @@ test.describe('Passkey login', () => {
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await openSettings(page);
     await openSettingsGroup(page, 'Export');
-    await page.getByRole('button', { name: /Export recovery phrase/ }).click();
-    const words = page.getByRole('dialog', { name: 'Export recovery phrase' });
-    for (const box of await words.getByRole('checkbox').all()) await box.check();
+    await page.getByRole('button', { name: 'Recovery words', exact: true }).click();
+    const words = page.getByRole('region', { name: 'Recovery words', exact: true });
+    await confirmWordsPoints(words);
     await expect(words.getByLabel('Password', { exact: true })).toBeVisible();
-    await expect(words.getByRole('button', { name: 'Show recovery phrase' })).toBeDisabled();
-    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await expect(words.locator('#passkey-words-reveal-hint')).toHaveText(
+      'Next, enter the password of this wallet. The words then appear on this screen.',
+    );
+    await expect(words.getByRole('button', { name: 'Show words' })).toBeDisabled();
+    await words.getByRole('button', { name: 'Show words' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot('passkey-login-password-words.png', { fullPage: true });
     const revealWith = async (password: string) => {
       await words.getByLabel('Password', { exact: true }).fill(password);
-      await words.getByRole('button', { name: 'Show recovery phrase' }).click();
+      await words.getByRole('button', { name: 'Show words' }).click();
     };
     await revealWith('not the password 0');
     await expect(words.getByRole('alert')).toHaveText('This password is not correct.', { timeout: 30000 });
-    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await words.getByRole('button', { name: 'Show words' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot('passkey-login-password-words-wrong.png', { fullPage: true });
 
     // wallet-api refuses the read of the seed: its rate limit, or any other failure, under the field as well.
     state.rateLimited = true;
     await revealWith('correct horse battery');
     await expect(words.getByRole('alert')).toHaveText('Too many attempts. Please wait a while and try again.');
-    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await words.getByRole('button', { name: 'Show words' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot('passkey-login-password-words-rate-limited.png', { fullPage: true });
     state.rateLimited = false;
     state.readFails = true;
     await revealWith('correct horse battery');
     await expect(words.getByRole('alert')).toHaveText('Something went wrong. Your bitcoin is safe. Please try again.');
-    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await words.getByRole('button', { name: 'Show words' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot('passkey-login-password-words-failed.png', { fullPage: true });
     state.readFails = false;
 
     await words.getByLabel('Password', { exact: true }).fill('correct horse battery');
-    await words.getByRole('button', { name: 'Show recovery phrase' }).click();
-    await expect(words.getByTestId('passkey-recovery-words').locator('li')).toHaveCount(12, { timeout: 30000 });
+    await words.getByRole('button', { name: 'Show words' }).click();
+    await expect(words.getByRole('button', { name: 'Tap to show' })).toBeVisible({ timeout: 30000 });
+    await uncoverWords(words);
+    await expectRevealedRecoveryWords(page);
   });
 
   // A password wallet is equal to a PRF wallet: its further wallets and Add wallet are there, and the confirmation of
@@ -864,13 +877,15 @@ test.describe('Passkey login', () => {
     );
     await openSettings(page);
     await page.getByRole('button', { name: /Manage wallets/ }).click();
-    await page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Add wallet' }).click();
-    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    await page
+      .getByRole('region', { name: 'Wallets', exact: true })
+      .getByRole('button', { name: 'Add wallet' })
+      .click();
+    const add = page.getByRole('region', { name: ADD_WALLET_PAGE });
     await add.getByRole('button', { name: 'Enter' }).click();
     // A regtest private key (WIF) of this spec; the confirmation never shows it.
-    await add
-      .getByLabel('Address, key, descriptor or recovery words')
-      .fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
+    await add.getByLabel('Words, key or address').fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
+    await expect(add.getByTestId('passkey-wallet-recognised')).toContainText('Recognised · Full access');
     await add.getByRole('button', { name: 'Continue' }).click();
     await expect(
       add.getByText('The key is encrypted on this device with your password. DFX never sees it.'),
@@ -880,20 +895,19 @@ test.describe('Passkey login', () => {
 
     // Opened again with the key this device kept ("Keep the wallet unlocked"), the session holds no password key: the
     // add of a key asks for the password in place before it goes on.
-    await page.keyboard.press('Escape');
-    await expect(add).toBeHidden();
-    await openSettings(page);
+    await backToSettings(page);
     await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Use another passkey' }).click();
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
     await openSettings(page);
     await page.getByRole('button', { name: /Manage wallets/ }).click();
-    await page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Add wallet' }).click();
+    await page
+      .getByRole('region', { name: 'Wallets', exact: true })
+      .getByRole('button', { name: 'Add wallet' })
+      .click();
     await add.getByRole('button', { name: 'Enter' }).click();
-    await add
-      .getByLabel('Address, key, descriptor or recovery words')
-      .fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
+    await add.getByLabel('Words, key or address').fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
     await add.getByRole('button', { name: 'Continue' }).click();
     await add.getByLabel('Name').fill('Paper key');
     await add.getByRole('button', { name: 'Add wallet' }).click();
@@ -906,8 +920,7 @@ test.describe('Passkey login', () => {
     // The same session lists a private key of the account: without the password key its name waits for the password
     // ("Enter the password to show its name" and Enter password, never "not readable"), and Enter password asks for
     // it for the names alone. The ciphertext is a fixture no key opens; its balance is a fixture too.
-    await page.keyboard.press('Escape');
-    await expect(add).toBeHidden();
+    await backToSettings(page);
     items.push(
       entry('7a1e9c02-4b3d-4f6a-8e15-2c9d0b7f6a31', 'private-key', {
         payload: { v: 1, nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'AAAA' },
@@ -929,9 +942,8 @@ test.describe('Passkey login', () => {
           })
         : route.fallback(),
     );
-    await openSettings(page);
     await page.getByRole('button', { name: /Manage wallets/ }).click();
-    const wallets = page.getByRole('dialog', { name: 'Wallets' });
+    const wallets = page.getByRole('region', { name: 'Wallets', exact: true });
     await expect(wallets.getByRole('list', { name: 'Wallets' })).toContainText('Enter the password to show its name');
     await expect(wallets.getByRole('button', { name: 'Enter password' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-password-wallets-locked.png', { fullPage: true });
@@ -1215,5 +1227,166 @@ test.describe('Passkey login', () => {
     await sheet.getByLabel('Password', { exact: true }).fill('correct horse battery');
     await sheet.getByRole('button', { name: 'Unlock' }).click();
     await expect(sheet.getByText('Your password cannot open this wallet.')).toBeVisible({ timeout: 30000 });
+  });
+});
+
+// The prompt that opens by itself (owner decision of 2026-12-26): whoever opens /wallet
+// gets the passkey prompt without a click on Log in, once per opening, and the login card does not render in
+// between. A dismissed or refused prompt and Cancel end on the choice, never on the login card. With the in-page
+// authenticator of the shots: no real user activation, no Safari, no Touch ID, no signature wallet-api would accept. No
+// screenshot: the views have their baselines already (passkey-login-preparing-ceremony.png and passkey-login-choice.png
+// above, the open wallet in passkey-wallet.spec.ts).
+test.describe('/wallet opened directly', () => {
+  test('opens the wallet without another click, and the login card is not added in between', async ({ page }) => {
+    await openDeskDirectly(page, 'unlocked');
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/wallet');
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
+    expect(await loginCardShown(page)).toBe(false);
+  });
+
+  test('shows the preparing view with Cancel during the prompt; Cancel leads to the choice, without a second prompt', async ({
+    page,
+  }) => {
+    await openDeskDirectly(page, 'held');
+    await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Connect your wallet', exact: true })).toBeVisible();
+    await expect.poll(() => passkeyPromptsOfTab(page)).toBe(1);
+
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
+    expect(await loginCardShown(page)).toBe(false);
+  });
+
+  // NotAllowedError is a dismissal or a prompt the browser blocks without a click; the wallet package's
+  // 'user-activation-missing' ends the same way (unit tests). A reload is a new opening, Back and Forward are none.
+  test('a refused prompt ends on the choice; only a reload opens another prompt', async ({ page }) => {
+    const choice = page.getByText('Do you already have a DFX Web Wallet?');
+    await page.goto('/?lang=en');
+    await openDeskDirectly(page, 'refused');
+    await expect(choice).toBeVisible();
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
+
+    await page.reload();
+    await expect(choice).toBeVisible();
+    expect(await passkeyPromptsOfTab(page)).toBe(2);
+
+    await page.getByRole('button', { name: 'Back to DFX', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+    await expect(choice).toBeVisible();
+    expect(await passkeyPromptsOfTab(page)).toBe(2);
+    expect(await loginCardShown(page)).toBe(false);
+  });
+});
+
+// The Passkey tile of /login opens /login/passkey, a page of its own that signs in to the DFX account and shows no
+// wallet (order of 2026-12-26). Same limits of the in-page authenticator as above; the DFX API's answers are synthetic.
+test.describe('/login/passkey', () => {
+  const onPage = (page: Page) => expect.poll(() => new URL(page.url()).pathname).toBe('/login/passkey');
+
+  for (const { name, open } of [
+    { name: 'the Passkey tile of /login', open: openPasskeyLoginFromTile },
+    { name: 'the typed address', open: openPasskeyLoginDirectly },
+  ]) {
+    test(`${name} opens the prompt, signs in to DFX and leads to /buy without the wallet`, async ({ page }) => {
+      const paths: string[] = [];
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) paths.push(new URL(frame.url()).pathname);
+      });
+      await open(page, 'unlocked');
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/buy');
+      expect(await passkeyPromptsOfTab(page)).toBe(1);
+      expect(await loginCardShown(page)).toBe(false);
+      expect(paths).not.toContain('/wallet');
+    });
+  }
+
+  test('shows the preparing view during the prompt; Cancel stays on the page with the choice', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openPasskeyLoginFromTile(page, 'held');
+    await onPage(page);
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeVisible();
+    await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
+    await expect.poll(() => passkeyPromptsOfTab(page)).toBe(1);
+    await page
+      .getByTestId('passkey-dfx-spinner')
+      .locator('img')
+      .evaluate((node) => (node as HTMLImageElement).decode());
+    await expect(page).toHaveScreenshot('login-passkey-preparing.png', { fullPage: true });
+
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
+    await onPage(page);
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
+  });
+
+  test('a failed DFX sign-in stays on the page; Try again signs in without another prompt', async ({ page }) => {
+    await openPasskeyLoginDirectly(page, 'unlocked', true);
+    await expect(page.getByRole('alert')).toBeVisible();
+    await onPage(page);
+    await expect(page).toHaveScreenshot('login-passkey-failed.png', { fullPage: true });
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/buy');
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
+  });
+
+  // Another account's DFX session on this device: an account claim without the wallet's login address, unsigned, as in
+  // passkey-wallet-states.spec.ts. The real accounts are in e2e-stack/specs/wallet-entry-points.spec.ts.
+  test('asks before it replaces the DFX login of another account; Cancel stays, Continue signs in', async ({
+    page,
+  }) => {
+    const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const other = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ exp: 4102444800, blockchains: [], account: 9 })}.x`;
+    await page.addInitScript((token) => window.localStorage.setItem('dfx.authenticationToken', token), other);
+    const stored = () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openPasskeyLoginDirectly(page, 'unlocked');
+
+    const dialog = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+    await page
+      .getByTestId('passkey-dfx-spinner')
+      .locator('img')
+      .evaluate((node) => (node as HTMLImageElement).decode());
+    await expect(page).toHaveScreenshot('login-passkey-replace.png', { fullPage: true });
+
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const logIn = page.getByRole('button', { name: 'Log in', exact: true });
+    await expect(logIn).toBeVisible();
+    await onPage(page);
+    expect(await stored()).toBe(other);
+    await expect(page).toHaveScreenshot('login-passkey-declined.png', { fullPage: true });
+
+    await logIn.click();
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/buy');
+    expect(await stored()).not.toBe(other);
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
+  });
+
+  test('a refused prompt stays on the page; a reload asks again, and the way back leads to /login', async ({
+    page,
+  }) => {
+    const choice = page.getByText('Do you already have a DFX Web Wallet?');
+    await openPasskeyLoginDirectly(page, 'refused');
+    await expect(choice).toBeVisible();
+    await onPage(page);
+    // The way back is the arrow of the app header; the card has none of its own.
+    await expect(page.getByTestId('passkey-flow-back')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('login-passkey-choice.png', { fullPage: true });
+
+    await page.reload();
+    await expect(choice).toBeVisible();
+    expect(await passkeyPromptsOfTab(page)).toBe(2);
+    expect(await loginCardShown(page)).toBe(false);
+
+    await page.locator('.dfx-wallet-navigation').getByRole('button', { name: 'Back', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/login');
+    await expect(page.getByRole('button', { name: 'Passkey' })).toBeVisible();
   });
 });

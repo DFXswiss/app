@@ -6,44 +6,79 @@
  * and what the cases plant.
  */
 
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
+import { expect, test } from './index';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
   expectDesk,
   installPrfAuthenticator,
+  SIGN_IN,
   registerPasswordWallet,
   registerWallet,
   type StoredPasskey,
 } from './passkey-wallet';
-import { testSwitch } from './feature-switches';
-import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
+import { passwordWalletOn } from './password-wallet';
+import { runSwitchSet, testSwitch } from './feature-switches';
+import { followSwitch } from './follow-switch';
+import { setWalletApiReachable, waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
 
 /**
- * The switches these cases depend on, as the test switch set the harness builds with holds them
- * (fixtures/feature-switches.ts): every case needs `walletPasskeyOnOpen` and `walletReload` on (the switch-off case
- * switches the first off itself, at runtime); whether a display copy of the offline view is kept follows
- * `walletOfflineView`.
+ * The cases need a kept wallet, so they follow `walletReload` where they are declared. While the switch set of the run has
+ * it off, this declares one case in place of all others of the group and returns true: the browser keeps nothing, and a
+ * reload of the open tab shows the sign-in.
  */
-export function requireSwitches(): void {
-  expect(testSwitch('walletPasskeyOnOpen'), 'test.json sets walletPasskeyOnOpen on').toBe(true);
-  expect(testSwitch('walletReload'), 'test.json sets walletReload on').toBe(true);
+export function declareWithoutReload(kind: Kind): boolean {
+  if (testSwitch('walletReload')) return false;
+  test('with walletReload off a reload of the open tab keeps nothing and shows the sign-in', async ({ page }) => {
+    test.setTimeout(240_000);
+    followSwitch('walletReload');
+    await setWalletApiReachable(true, ENV);
+    if (!kind.prf && !(await passwordWalletOn(page))) return;
+    await deviceOn(page, kind);
+    await openWalletAt(page, await ensureLocalBuildPage(ENV));
+    if (kind.prf) await registerWallet(page, 'E2E open no reload');
+    else await registerPasswordWallet(page, 'E2E open no reload', PASSWORD, kind.keepUnlocked);
+    await expectDesk(page);
+    expect(await keptToken(page)).toBeUndefined();
+    await page.reload();
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  });
+  return true;
+}
+
+/** The position of the switch `walletPasskeyOnOpen` a case runs in. */
+export type OnOpen = 'on' | 'off';
+
+/**
+ * The positions of `walletPasskeyOnOpen` a run can reach: the one of its switch set first and, with the switch on in a
+ * build of the test switch set, also off by the runtime switch-off (setOnOpen). Call it where the cases are declared: a
+ * position the run cannot reach declares no case, so none has to skip.
+ */
+export function onOpenPositions(): readonly OnOpen[] {
+  if (!testSwitch('walletPasskeyOnOpen')) return ['off'];
+  return runSwitchSet() === 'test' ? ['on', 'off'] : ['on'];
 }
 
 /**
- * Switches `walletPasskeyOnOpen` off for every page of `context`, before its first load: the runtime switch-off
- * `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts), which only a development build and a build of the test switch
- * set read, so the app runs as a build with the switch off. For the variant with the switch off of a case whose step is
- * an opening with the switch on (a load of a wallet page, a new tab; CONTRIBUTING.md, "Passkey on every opening").
+ * Puts every page of `context` into the position of `walletPasskeyOnOpen`, before its first load, and records the
+ * position of the switch set on the case, with that of `walletReload`. Where the set has the switch on, the position off
+ * is the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts), recorded beside it as the
+ * annotation `runtime-switch-off`; only a development build and a build of the test switch set read it, so the app runs as a build with the switch off.
  */
-export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<void> {
+export async function setOnOpen(context: BrowserContext, onOpen: OnOpen): Promise<void> {
+  expect(onOpenPositions(), 'the positions of walletPasskeyOnOpen this run can reach').toContain(onOpen);
+  followSwitch('walletReload');
+  const isOn = followSwitch('walletPasskeyOnOpen');
+  if (onOpen === 'on' || !isOn) return;
   await context.addInitScript(() => {
     (window as unknown as { __dfxWalletPasskeyOnOpenOff?: boolean }).__dfxWalletPasskeyOnOpenOff = true;
   });
+  test.info().annotations.push({ type: 'runtime-switch-off', description: 'walletPasskeyOnOpen=off' });
 }
 
-export const ENV = 'dev';
+export const ENV = 'locdev';
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
-export const LOGIN = 'Log in with your passkey';
 export const PASSWORD = 'E2E open password 1';
 
 export type Kind = { name: string; prf: boolean; keepUnlocked?: boolean };
@@ -138,8 +173,14 @@ export async function deviceOn(page: Page, kind: Kind, passkey?: StoredPasskey):
 
 export type Opened = { origin: string; accountId: string; passkey: StoredPasskey; end: string };
 
-/** A new wallet of `kind`, open on `page`, with its reload entry kept. */
-export async function openNewWallet(page: Page, kind: Kind, name: string): Promise<Opened> {
+/**
+ * A new wallet of `kind`, open on `page`, with its reload entry kept, which needs `walletReload` on (declareWithoutReload);
+ * its position is recorded. A password wallet follows the password wallet of the app and of wallet-api: while one is off,
+ * passwordWalletOn proves that a passkey without PRF holds no wallet, this answers undefined, and the case ends there.
+ */
+export async function openNewWallet(page: Page, kind: Kind, name: string): Promise<Opened | undefined> {
+  followSwitch('walletReload');
+  if (!kind.prf && !(await passwordWalletOn(page))) return undefined;
   const passkeyOf = await deviceOn(page, kind);
   const origin = await ensureLocalBuildPage(ENV);
   await openWalletAt(page, origin);
@@ -197,8 +238,9 @@ export async function liveSessions(accountId: string): Promise<number> {
 }
 
 /**
- * The opening asked for the passkey: the sign-in shows, no wallet opened and no passkey ceremony ran by itself, the
- * entry a reload would open is gone from the browser, and wallet-api ended its session.
+ * The opening asked for the passkey: the sign-in shows, no wallet opened, the entry a reload would open is gone from the
+ * browser, and wallet-api ended its session. An opening of /wallet asked for one prompt by itself, which the device
+ * refused (installPrfAuthenticator); every other page asked for none.
  */
 export async function expectAsksForPasskey(
   page: Page,
@@ -206,15 +248,16 @@ export async function expectAsksForPasskey(
   signIns: () => number,
   // `later`: the session of the closed tab's entry, ended after the delay of Invariant B (endedLater); `own`: the page
   // kept that session itself and ended it at once; `ended`: the session was ended by an earlier step of the case.
-  { session = 'later' }: { session?: 'later' | 'own' | 'ended' } = {},
+  // `asked`: the prompts asked for by itself since `signIns` counts, when not one per opening of /wallet.
+  { session = 'later', asked }: { session?: 'later' | 'own' | 'ended'; asked?: number } = {},
 ): Promise<void> {
-  await expect(page.getByText(LOGIN)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
   await expect.poll(() => keptToken(page), { timeout: 30_000 }).toBeUndefined();
   if (session === 'later') await endedLater(page, accountId);
   else await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(0);
-  expect(signIns()).toBe(0);
+  expect(signIns()).toBe(asked ?? (/^\/wallet\/?$/.test(new URL(page.url()).pathname) ? 1 : 0));
 }
 
 /**
@@ -240,6 +283,7 @@ export async function signInWithPasskey(
   signIns: () => number,
   expectOpen: (page: Page) => Promise<void> = expectDesk,
 ): Promise<void> {
+  const before = signIns();
   await page.getByRole('button', { name: 'Log in' }).click();
   if (!kind.prf && !kind.keepUnlocked) {
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30_000 });
@@ -247,7 +291,7 @@ export async function signInWithPasskey(
     await page.getByRole('button', { name: 'Unlock' }).click();
   }
   await expectOpen(page);
-  await expect(page.getByText(LOGIN)).toHaveCount(0);
+  await expect(page.getByText(SIGN_IN)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
-  expect(signIns()).toBe(1);
+  expect(signIns()).toBe(before + 1);
 }

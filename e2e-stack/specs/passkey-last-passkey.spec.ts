@@ -7,13 +7,14 @@
  * Covered:
  * - PW-LP-005 (PRF wallet, the loc build against the harness's wallet-api): the warning's "Show recovery words now"
  *   opens the words sheet, which asks for the passkey; the 12 words it shows are those of this wallet (the first
- *   receive address derived from them is the address the wallet shows), nothing is blocked on the way, and the
- *   passkey stays active;
+ *   receive address derived from them is the one the app registered with wallet-api, and the one Receive shows where
+ *   the build serves the regtest chain, only with the test switch set), nothing is blocked on the way, and the passkey
+ *   stays active;
  * - PW-LP-006 (its only case; password wallet, a passkey without PRF): the warning names no PRF, and the same way
  *   leads to a words sheet that asks for the password of the wallet instead of the passkey; a wrong password shows "This
  *   password is not correct." and no word, the right one shows this wallet's words; the block then sends the
- *   confirmation and wallet-api revokes the passkey. It runs on the DEV build
- *   (test.json) on http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying
+ *   confirmation and wallet-api revokes the passkey. It runs on the isolated loc build
+ *   on http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The hosted relying
  *   parties").
  *
  * Both cases follow the app switch `lastPasskeyWarning` (fixtures/switch-positions.ts) and wallet-api's feature
@@ -38,25 +39,41 @@
  * (fixtures/bip84.ts), without the app.
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { regtestReceiveAddress } from './fixtures/bip84';
+import { runSwitchSet } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
+  blockButton,
+  blockStep,
+  closeReopenedSettings,
+  confirmWordsPoints,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
+  mnemonicOf,
   openReceiveAddress,
   openWallet,
   registerPasswordWallet,
   registerWallet,
+  showWordsButton,
+  shownWords,
+  wordsStep,
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, passwordWalletOn, walletApiFeatureOn, WRONG_PASSWORD } from './fixtures/password-wallet';
 import { followAppSwitch } from './fixtures/switch-positions';
-import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
+import {
+  registeredAddresses,
+  setPriceMockMode,
+  setWalletApiReachable,
+  waitFor,
+  walletAccountOfCredential,
+} from './fixtures/wallet-api';
 import type { WalletApiEnv } from './fixtures/wallet-api';
 
-// The password case runs the DEV build, which calls dev.api.dfx.swiss; only this browser resolves it, to tls-edge.
+// The password case run on the isolated loc build, which calls its local API; the browser still resolves the hosted names.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const ONLY_ONE =
@@ -98,7 +115,7 @@ async function expectNoWarning(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Danger zone' }).click();
   await page.getByRole('button', { name: 'Block passkey' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+  const dialog = blockStep(page);
   await expect(dialog.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
     timeout: 30_000,
   });
@@ -108,6 +125,7 @@ async function expectNoWarning(page: Page): Promise<void> {
   await expect(dialog).not.toContainText(/PRF/);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
+  await closeReopenedSettings(page);
   expect(listed, 'requests for the credential list').toEqual([]);
   expect(blocks, 'blocks sent to wallet-api').toEqual([]);
 }
@@ -139,9 +157,9 @@ async function expectRefusalThenWarning(page: Page, credentialId: string, env: W
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Danger zone' }).click();
   await page.getByRole('button', { name: 'Block passkey' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+  const dialog = blockStep(page);
   await dialog.getByLabel(CONFIRM).check();
-  await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+  await blockButton(dialog).click();
 
   // wallet-api refuses the block without the confirmation, and nothing is blocked.
   await expect(dialog.getByRole('alert')).toHaveText(NOW_ONLY_ONE, { timeout: 30_000 });
@@ -156,12 +174,12 @@ async function expectRefusalThenWarning(page: Page, credentialId: string, env: W
   await expect(warning).toContainText(ONLY_ONE);
   await expect(warning.getByRole('button', { name: 'Show recovery words now' })).toBeEnabled();
   await expect(dialog.getByLabel(CONFIRM)).not.toBeChecked();
-  await expect(dialog.getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
+  await expect(blockButton(dialog)).toBeDisabled();
 
   // The confirmed block sends the confirmation, and wallet-api revokes the passkey.
   await dialog.getByLabel(CONFIRM).check();
-  await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-  await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await blockButton(dialog).click();
+  await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
   expect(sent).toHaveLength(2);
   expect(sent[1]).toBe(true);
   await expect.poll(() => answers.length).toBe(2);
@@ -189,31 +207,40 @@ async function expectBlockWithoutWarning(page: Page, credentialId: string, env: 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Danger zone' }).click();
   await page.getByRole('button', { name: 'Block passkey' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+  const dialog = blockStep(page);
   await dialog.getByLabel(CONFIRM).check();
-  await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-  await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await blockButton(dialog).click();
+  await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
   expect(statuses).toEqual([200]);
   expect(sent).toHaveLength(1);
   expect(sent[0]).not.toBe(true);
   expect((await walletAccountOfCredential(credentialId, env))?.revoked_at).not.toBeNull();
 }
 
-/** The warning's button opens the words sheet; ticks every warning of it. */
-async function wordsFromWarning(page: Page): Promise<void> {
+/** The warning's button opens the step of the words; confirms every point of it. */
+async function wordsFromWarning(page: Page): Promise<Locator> {
   const warning = page.getByTestId('passkey-revoke-last');
   await expect(warning).toContainText(ONLY_ONE, { timeout: 30_000 });
   await warning.getByRole('button', { name: 'Show recovery words now' }).click();
-  const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
-  await expect(warnings).toHaveCount(6, { timeout: 30_000 });
-  for (const box of await warnings.all()) await box.check();
+  const step = wordsStep(page);
+  await expect(step).toBeVisible({ timeout: 30_000 });
+  await confirmWordsPoints(step);
+  return step;
 }
 
-/** The 12 words the sheet shows, as one mnemonic. */
-async function shownWords(page: Page): Promise<string> {
-  const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
-  await expect(words).toHaveCount(12, { timeout: 30_000 });
-  return (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+/**
+ * Done on the words the warning led to: in the glass design back to the block page, whose Cancel leads over the settings
+ * to the desk, without it the desk.
+ */
+async function leaveWords(page: Page, step: Locator): Promise<void> {
+  await step.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+  if (glassOn()) {
+    await expect(blockStep(page).getByTestId('passkey-revoke-last')).toContainText(ONLY_ONE, { timeout: 30_000 });
+    await blockStep(page).getByRole('button', { name: 'Cancel' }).click();
+  }
+  await expect(blockStep(page)).toHaveCount(0);
+  await closeReopenedSettings(page);
 }
 
 /** The wallet-api account of the device's only passkey, once wallet-api stored it. */
@@ -228,7 +255,7 @@ async function accountOfDevice(credentialId: string, env: WalletApiEnv) {
 test.describe('Passkey wallet: from the last-passkey warning to the recovery words (M-05)', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
-    await setWalletApiReachable(true, 'dev');
+    await setWalletApiReachable(true, 'locdev');
     await setPriceMockMode('ok');
   });
 
@@ -243,7 +270,7 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     await openWallet(page);
     await registerWallet(page, 'E2E last passkey words wallet');
     const credentialId = await device.onlyCredentialId();
-    await accountOfDevice(credentialId, 'loc');
+    const account = await accountOfDevice(credentialId, 'loc');
     // The warning comes from wallet-api's mark of the last active passkey, which it sets in every position of
     // lastPasskeyConfirmation; that feature decides only whether a block without the confirmation is refused, which
     // matters only while the app shows no warning.
@@ -252,8 +279,19 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
         ? expectRefusalThenWarning(page, credentialId, 'loc')
         : expectBlockWithoutWarning(page, credentialId, 'loc');
     }
-    const address = await openReceiveAddress(page);
-    await backToDesk(page, 'Receive');
+    // The wallet's first receive address, as the app registered it with wallet-api. Receive shows the same one where the
+    // build serves the chain of the session, regtest: only one of the test switch set (CONTRIBUTING.md, "The switch set
+    // of a run").
+    const { bitcoin: address } = await waitFor(
+      'wallet-api loc to store the addresses of the account',
+      () => registeredAddresses(account!.wallet_account_id),
+      (addresses) => addresses.bitcoin !== undefined,
+    );
+    expect(address).toMatch(/^bcrt1q/);
+    if (runSwitchSet() === 'test') {
+      expect(await openReceiveAddress(page)).toBe(address);
+      await backToDesk(page, 'Receive');
+    }
     const finishes: string[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/v1/wallet/revoke/finish')) finishes.push(request.url());
@@ -261,19 +299,19 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
 
     const rows = await openBlockSheet(page);
     expect(rows.map((row) => [row.id, row.lastActive])).toEqual([[credentialId, true]]);
-    await wordsFromWarning(page);
-    // The sheet asks for the passkey, not for a password.
-    await expect(page.getByText(PASSKEY_HINT)).toBeVisible();
+    const step = await wordsFromWarning(page);
+    // The step asks for the passkey, not for a password. The page of the glass design names only a password that comes
+    // first, so it says nothing of the passkey.
+    if (glassOn()) await expect(step.getByText(PASSKEY_HINT)).toHaveCount(0);
+    else await expect(step.getByText(PASSKEY_HINT)).toBeVisible();
     await expect(page.getByText(PASSWORD_HINT)).toHaveCount(0);
     await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-    const words = await shownWords(page);
-    // The words open this wallet: their first receive address is the one the wallet shows.
+    await showWordsButton(step).click();
+    const words = await mnemonicOf(await shownWords(step));
+    // The words open this wallet: their first receive address is the wallet's own.
     expect(regtestReceiveAddress(words, 0)).toBe(address);
 
-    await page.getByRole('button', { name: 'Done' }).click();
-    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
-    await expect(page.getByRole('dialog', { name: 'Block passkey' })).toHaveCount(0);
+    await leaveWords(page, step);
     await expectDesk(page);
     // Nothing was blocked on the way.
     expect(finishes).toEqual([]);
@@ -288,19 +326,19 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     // passwordWalletOn proves that a passkey without PRF holds no wallet, and the case ends there.
     if (!(await passwordWalletOn(page, 'E2E last passkey password wallet'))) return;
     const warning = followAppSwitch('lastPasskeyWarning');
-    // The feature of the wallet-api behind front-api-dev, which this case runs against.
+    // The feature of the wallet-api-locdev behind front-api-locdev, which this case runs against.
     const confirmation = await walletApiFeatureOn('lastPasskeyConfirmation');
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
-    const origin = await ensureLocalBuildPage('dev');
+    const origin = await ensureLocalBuildPage('locdev');
     await openWalletAt(page, origin);
     await registerPasswordWallet(page, 'E2E last passkey password wallet', PASSWORD);
     const credentialId = await device.onlyCredentialId();
-    await accountOfDevice(credentialId, 'dev');
+    await accountOfDevice(credentialId, 'locdev');
     if (!warning) {
       return confirmation
-        ? expectRefusalThenWarning(page, credentialId, 'dev')
-        : expectBlockWithoutWarning(page, credentialId, 'dev');
+        ? expectRefusalThenWarning(page, credentialId, 'locdev')
+        : expectBlockWithoutWarning(page, credentialId, 'locdev');
     }
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
@@ -309,12 +347,12 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     expect(rows.map((row) => [row.id, row.lastActive])).toEqual([[credentialId, true]]);
     // The warning of a password wallet names no PRF.
     await expect(page.getByTestId('passkey-revoke-last')).toContainText(ONLY_ONE, { timeout: 30_000 });
-    await expect(page.getByRole('dialog', { name: 'Block passkey' })).not.toContainText(/PRF/);
-    await wordsFromWarning(page);
+    await expect(blockStep(page)).not.toContainText(/PRF/);
+    const step = await wordsFromWarning(page);
     // The texts name the password of the wallet, never the passkey's confirmation.
     await expect(page.getByText(PASSWORD_HINT)).toBeVisible();
     await expect(page.getByText(PASSKEY_HINT)).toHaveCount(0);
-    const reveal = page.getByRole('button', { name: 'Show recovery phrase' });
+    const reveal = showWordsButton(step);
     await expect(reveal).toBeDisabled();
 
     // A wrong password shows no word; the right one shows this wallet's words.
@@ -325,20 +363,19 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await reveal.click();
-    const words = await shownWords(page);
+    const words = await mnemonicOf(await shownWords(step));
     expect(regtestReceiveAddress(words, 0)).toBe(address);
-    await page.getByRole('button', { name: 'Done' }).click();
-    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
-    expect((await walletAccountOfCredential(credentialId, 'dev'))?.revoked_at).toBeNull();
+    await leaveWords(page, step);
+    expect((await walletAccountOfCredential(credentialId, 'locdev'))?.revoked_at).toBeNull();
 
     // The block of the last passkey of the password wallet sends the confirmation, and wallet-api revokes it.
     await openBlockSheet(page);
     await expect(page.getByTestId('passkey-revoke-last')).toContainText(ONLY_ONE, { timeout: 30_000 });
     const finish = page.waitForRequest(REVOKE_FINISH);
     await page.getByLabel(CONFIRM).check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await blockButton(blockStep(page)).click();
     expect(((await finish).postDataJSON() as { confirmLast?: unknown }).confirmLast).toBe(true);
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
-    expect((await walletAccountOfCredential(credentialId, 'dev'))?.revoked_at).not.toBeNull();
+    await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    expect((await walletAccountOfCredential(credentialId, 'locdev'))?.revoked_at).not.toBeNull();
   });
 });

@@ -9,8 +9,10 @@ export function passkeyExitGuideUrl(languageSymbol?: string): string {
 }
 
 // The DFX FAQ on docs.dfx.swiss, the first answer of the app's support page (support.screen.tsx) to a question. The
-// wallet links it as its support for questions: the support tickets live in the main app, which the wallet does not
-// link (owner decision of 2026-12-10, wallet-no-main-app-links.test.ts).
+// wallet links it from the FAQ row of its settings (switch walletSettingsGroups without walletSupport) and from its
+// support list /wallet/support (switch walletSupport, support-overview.tsx); the wallet's tickets live on its own
+// support pages, and the support pages of the main app are never linked (owner decision of 2026-12-10,
+// wallet-no-main-app-links.test.ts).
 export function passkeySupportUrl(languageSymbol?: string): string {
   return `https://docs.dfx.swiss/${docsLanguage(languageSymbol)}/faq.html`;
 }

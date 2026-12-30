@@ -15,13 +15,13 @@ const SETUPS: UltraSetup[] = ['two-devices', 'device-and-passkey'];
 
 const SETUP_TITLE: Record<UltraSetup, string> = {
   'two-devices': 'DFX key + two hardware wallets',
-  'device-and-passkey': 'DFX key + one hardware wallet + your passkey wallet',
+  'device-and-passkey': 'DFX key + one hardware wallet + your DFX Web Wallet',
 };
 
 const SETUP_TEXT: Record<UltraSetup, string> = {
   'two-devices':
     'Two independent hardware wallets, ideally from different makers: Ledger, Trezor or BitBox. Two devices from the same maker are allowed too. Different makers lower the risk that one fault or attack affects both keys.',
-  'device-and-passkey': 'Your passkey wallet takes the place of the second hardware wallet.',
+  'device-and-passkey': 'Your DFX Web Wallet takes the place of the second hardware wallet.',
 };
 
 const BELOW_STANDARD = 'This setup does not meet the recommended maximum security standard.';
@@ -33,7 +33,7 @@ const SETUP_KEYS: Record<UltraSetup, string[]> = {
     'Hardware wallet 2 (Ledger, Trezor or BitBox)',
     'DFX key',
   ],
-  'device-and-passkey': ['Hardware wallet (Ledger, Trezor or BitBox)', 'Your passkey wallet', 'DFX key'],
+  'device-and-passkey': ['Hardware wallet (Ledger, Trezor or BitBox)', 'Your DFX Web Wallet', 'DFX key'],
 };
 
 const RULES: { title: string; text: string }[] = [
@@ -96,7 +96,7 @@ export default function PasskeyUltra(): JSX.Element {
         </h2>
         <p className="mt-2">
           {t(
-            'DFX Ultra is a separate high-security wallet for Bitcoin and Ethereum. Your passkey wallet stays as it is.',
+            'DFX Ultra is a separate high-security wallet for Bitcoin and Ethereum. Your DFX Web Wallet stays as it is.',
           )}
         </p>
         <div className={`mt-4 ${card}`}>

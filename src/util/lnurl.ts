@@ -40,6 +40,15 @@ export class Lnurl {
     return this.encode(wellKnownUrl);
   }
 
+  // The QR value of a Lightning address `name@domain`: the app's own payment page with the address's LNURL,
+  // `https://<app host>/pl?lightning=LNURL1…` (LUD-01 fallback). A phone camera opens the https page, a Lightning wallet
+  // reads the `lightning` parameter. The app host is the build's public URL (the address domain has no `/pl` page), or
+  // the page's own origin where a build sets none.
+  static addressToPaymentLink(address: string): string {
+    const params = new URLSearchParams({ lightning: this.addressToLnurl(address) });
+    return url({ base: process.env.REACT_APP_PUBLIC_URL || window.location.origin, path: 'pl', params });
+  }
+
   static toLightningAddress(value: string): string | undefined {
     const trimmed = value.trim();
     if (isLightningAddress(trimmed)) return trimmed;

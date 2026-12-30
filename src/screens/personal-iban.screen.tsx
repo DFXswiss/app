@@ -1,4 +1,4 @@
-import { ApiError, VirtualIban } from '@dfx.swiss/react';
+import { ApiError, VirtualIban, useBuy } from '@dfx.swiss/react';
 import {
   IconColor,
   SpinnerSize,
@@ -16,7 +16,6 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
-import useVirtualIban from '../hooks/virtual-iban.hook';
 
 enum Status {
   INITIAL = 'INITIAL',
@@ -26,8 +25,7 @@ enum Status {
   ERROR = 'ERROR',
 }
 
-const MISSING_CURRENCY_MESSAGE =
-  'No currency specified. Please go back and select a currency.';
+const MISSING_CURRENCY_MESSAGE = 'No currency specified. Please go back and select a currency.';
 
 const OWN_NAME_SUCCESS_MESSAGE =
   'Your personal IBAN for {{currency}} transactions is now available. Future bank transfers will be made to this IBAN in your own name.';
@@ -37,7 +35,7 @@ export default function PersonalIbanScreen(): JSX.Element {
 
   const { translate } = useSettingsContext();
   const { navigate, goBack } = useNavigation();
-  const { createPersonalIban } = useVirtualIban();
+  const { createPersonalIban } = useBuy();
   const [params] = useSearchParams();
 
   // No silent currency default — the legacy endpoint requires an explicit supported currency.
@@ -54,9 +52,7 @@ export default function PersonalIbanScreen(): JSX.Element {
   });
 
   useEffect(() => {
-    if (status === Status.INITIAL) {
-      generateIban();
-    }
+    generateIban();
   }, []);
 
   async function generateIban() {
@@ -94,16 +90,12 @@ export default function PersonalIbanScreen(): JSX.Element {
 
   return (
     <StyledVerticalStack gap={4} full center>
-      <h2 className="text-dfxBlue-800 text-center">
-        {translate('screens/personal-iban', 'Generate Personal IBAN')}
-      </h2>
+      <h2 className="text-dfxBlue-800 text-center">{translate('screens/personal-iban', 'Generate Personal IBAN')}</h2>
 
       {status === Status.LOADING && (
         <StyledVerticalStack gap={2} center>
           <StyledLoadingSpinner size={SpinnerSize.LG} />
-          <p className="text-dfxGray-800">
-            {translate('screens/personal-iban', 'Generating your personal IBAN...')}
-          </p>
+          <p className="text-dfxGray-800">{translate('screens/personal-iban', 'Generating your personal IBAN...')}</p>
         </StyledVerticalStack>
       )}
 

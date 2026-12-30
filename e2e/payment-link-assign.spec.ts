@@ -3,7 +3,7 @@ import { expect, test, type Page, type Route } from './visual/fixtures';
 
 /**
  * Visual baselines for the form that assigns a blank payment link (/pl/assign).
- * The app reaches it from /pl?lightning=<lnurl> when the link answers 400 "Payment link not assigned";
+ * The app reaches it from /pl?lightning=<lnurl> when the link answers 400 with the code PAYMENT_LINK_NOT_ASSIGNED;
  * these specs answer that GET and the PUT /v1/paymentLink/assign themselves.
  * Variants: a blank with an externalId (named in the heading), a blank whose answer carries
  * `"externalId": null` (heading without an id), and the error a failed assignment shows.
@@ -41,6 +41,7 @@ async function stubApi(
         statusCode: 400,
         message: 'Payment link not assigned',
         error: 'Bad Request',
+        code: 'PAYMENT_LINK_NOT_ASSIGNED',
       });
     }
     if (path === '/v1/paymentLink/assign') return fulfillJson(route, assign.status, assign.body);

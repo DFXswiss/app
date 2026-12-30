@@ -5,6 +5,7 @@
 // this repo's test command), as are the app hooks the screen reads its session and layout from.
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { JSX } from 'react';
 import ChatScreen from 'src/screens/chat.screen';
 
 const mockNavigate = jest.fn();
@@ -545,6 +546,26 @@ describe('ChatScreen input', () => {
 
     fireEvent.click(screen.getByText('a.png').nextElementSibling as Element);
     expect(screen.queryByText('a.png')).not.toBeInTheDocument();
+  });
+
+  // A file that is no PDF, JPG or PNG by its content is left out and said so; the accepted one stays and is sent.
+  it('keeps only the accepted file of a choice with a refused one, and sends only it', async () => {
+    render(<ChatScreen />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const pdf = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34])], 'a.pdf');
+    const page = new File(['<!DOCTYPE html><html></html>'], 'b.html');
+
+    fireEvent.change(input, { target: { files: [pdf, page] } });
+
+    expect(await screen.findByText('error file_type')).toBeInTheDocument();
+    expect(screen.getByText('a.pdf')).toBeInTheDocument();
+    expect(screen.queryByText('b.html')).not.toBeInTheDocument();
+
+    fireEvent.change(textarea(), { target: { value: 'hello' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+    expect(mockSubmitMessage).toHaveBeenCalledTimes(1);
+    const [, sent] = mockSubmitMessage.mock.calls[0] as [string, File[]];
+    expect(sent.map((file) => file.name)).toEqual(['a.pdf']);
   });
 
   it('ignores a file change without files', () => {

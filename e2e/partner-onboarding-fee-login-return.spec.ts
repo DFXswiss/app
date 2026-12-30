@@ -9,9 +9,9 @@ import { installDeskAuthenticator } from './passkey-desk-authenticator';
  * /login, which offers every sign-in method (Crypto wallet, Email, Passkey); a sign-in with any of them ends directly
  * on /partner/onboarding-fee, never on /, /buy, /account or /wallet, and without a second click or a manual way back.
  *
- * - Passkey: the tap on the Passkey tile opens the passkey prompt at once (the in-page authenticator of
- *   passkey-desk-authenticator.ts answers it), the wallet opens in place on /login, signs in to DFX with its login
- *   address and returns to the page.
+ * - Passkey: the tap on the Passkey tile opens /login/passkey and its passkey prompt at once (the in-page authenticator
+ *   of passkey-desk-authenticator.ts answers it); the page signs in to DFX with the login address of the passkey and
+ *   returns to the partner page. No wallet shows.
  * - Crypto wallet: the command-line wallet signs the text the DFX API issues; the case reloads /login first, so the
  *   target outlives a full page load.
  * - Email: the mail link is opened in a new tab (/mail-login?otp=…): the callback path the app sent with the mail
@@ -148,7 +148,8 @@ async function openSignedOut(page: Page): Promise<void> {
   await page.goto(`${PAGE}?lang=en`);
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe('/login');
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('[data-dfx-tile]')).toHaveCount(3);
+  await expect(page.locator('[data-dfx-tile]')).toHaveCount(4);
+  await expect(page.getByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Crypto wallet' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Email' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Passkey' })).toBeVisible();

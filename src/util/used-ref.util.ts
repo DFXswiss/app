@@ -1,15 +1,5 @@
-import { UserRole } from '@dfx.swiss/react';
 import type { UserInfo } from 'src/hooks/compliance.hook';
 import { DEFAULT_REF } from 'src/util/compliance-helpers';
-
-/**
- * Setting an account's referral code is a Compliance action. The API enforces the same rule fail-closed
- * (`RoleGuard(UserRole.COMPLIANCE)` on PUT support/:id/usedRef); the UI only hides the form for roles
- * that would be refused. SuperAdmin is not a separate session role in this app — Admin covers it.
- */
-export function canEditUsedRef(role: UserRole | undefined): boolean {
-  return role === UserRole.COMPLIANCE || role === UserRole.ADMIN;
-}
 
 export interface UsedRefGroup {
   // undefined when the wallets carry no referral code (empty or the default code)

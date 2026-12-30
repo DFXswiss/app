@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from './visual/fixtures';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 
 /**
  * Visual regression: staff ticket thread tags a customer message as E-Mail or In-App.
@@ -10,6 +11,7 @@ import { test, expect, Page, Route } from './visual/fixtures';
 
 const ISSUE_ID = 7203;
 const ISSUE_UID = 'SI-7203-UID';
+const STAFF_ROLE = 'Admin';
 
 function b64url(value: object): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -17,8 +19,8 @@ function b64url(value: object): string {
 
 function staffSession(): string {
   const header = b64url({ alg: 'none', typ: 'JWT' });
-  // Role is required: the staff route redirects any session outside Admin, Compliance, Support, Marketing.
-  const payload = b64url({ account: 8001, exp: 2000000000, role: 'Admin', hardwareKey: 1 });
+  // A staff role: the API answers its capabilities (STAFF_USER), which open the staff route.
+  const payload = b64url({ account: 8001, exp: 2000000000, role: STAFF_ROLE, hardwareKey: 1 });
   return `${header}.${payload}.xx`;
 }
 
@@ -32,13 +34,16 @@ const ENGLISH = {
 
 // addresses, language and kyc are read as `user?.field.member`. A present user with a missing
 // field throws during boot, before the ticket screen mounts.
-const STAFF_USER = {
-  accountId: 8001,
-  mail: 'rita@example.com',
-  addresses: [],
-  language: ENGLISH,
-  kyc: { level: 50 },
-};
+const STAFF_USER = withStaffCapabilities(
+  {
+    accountId: 8001,
+    mail: 'rita@example.com',
+    addresses: [],
+    language: ENGLISH,
+    kyc: { level: 50 },
+  },
+  STAFF_ROLE,
+);
 
 const ISSUE_DATA = {
   id: ISSUE_ID,

@@ -9,9 +9,10 @@
  * sets the password, signs out and unlocks the wallet again; both steps carry the same read-only username field
  * "DFX Wallet <wallet-api account>" before the password field, hidden from the eye but present in the page.
  *
- * The case runs on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against
- * wallet-api in DEV, as passkey-password-once.spec.ts does (fixtures/further-wallets.ts): only wallet-api's `dev`
- * environment has `passwordWallet` on.
+ * The case runs on the isolated loc build of the app (compose.yml frontend-locdev, the switch set of the run) on
+ * http://localhost:3005 against wallet-api in DEV, as passkey-password-once.spec.ts does (fixtures/further-wallets.ts).
+ * It follows the password wallet on both sides first (passwordWalletOn): while one side is off, it proves that a passkey
+ * without PRF holds no wallet and ends there.
  *
  * Owns no route: the password steps belong to the /wallet login, whose routes auth.spec.ts claims
  * (registry/auth-account.ts).
@@ -23,10 +24,12 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { FURTHER_WALLETS_BROWSER_ARGS, FURTHER_WALLETS_ENV as ENV } from './fixtures/further-wallets';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, openSettingsGroup, showChoice } from './fixtures/passkey-wallet';
+import { passwordWalletOn } from './fixtures/password-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
+// local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** The username field of the password step: what the password manager saves the password under. */
@@ -61,6 +64,7 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
 
   test('the set and the unlock step name the same wallet account as username', async ({ page }) => {
     test.setTimeout(300_000);
+    if (!(await passwordWalletOn(page))) return;
     const password = `E2E password ${Date.now()}`;
 
     await allowHostedNames(page);
@@ -69,8 +73,7 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
     await openWalletAt(page, origin);
 
     // A new wallet with a passkey without PRF: the password step follows.
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password manager');
     await page.getByRole('button', { name: 'Create wallet' }).click();

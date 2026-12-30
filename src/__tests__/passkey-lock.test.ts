@@ -20,8 +20,10 @@ import {
   getWalletLockReason,
   lockOfflineView,
   lockOpenPasskey,
+  markWalletClosed,
   setWalletLockReason,
   subscribeWalletLockReason,
+  walletClosedInTab,
 } from '../components/home/wallet/passkey-lock';
 import { dropWalletDisplay, getWalletDisplay, showWalletDisplay } from '../components/home/wallet/passkey-offline';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -64,6 +66,26 @@ describe('lockOpenPasskey', () => {
     setWalletLockReason('signed-out');
     expect(heard).toHaveBeenCalledTimes(2);
     expect(getWalletLockReason()).toBe('signed-out');
+  });
+
+  it('knows that the wallet closed in this tab, also by a lock without a reason, until the next login', () => {
+    // A DFX logout without an open wallet closes none.
+    lockOpenPasskey();
+    expect(walletClosedInTab()).toBe(false);
+
+    setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
+    lockOpenPasskey();
+    expect(getWalletLockReason()).toBeUndefined();
+    expect(walletClosedInTab()).toBe(true);
+
+    // The next login clears it (openSession of connect-passkey.tsx).
+    setWalletLockReason(undefined);
+    expect(walletClosedInTab()).toBe(false);
+    markWalletClosed();
+    expect(walletClosedInTab()).toBe(true);
+    setWalletLockReason(undefined);
+    setWalletLockReason('idle');
+    expect(walletClosedInTab()).toBe(true);
   });
 
   it('wipes the key ring, closes the session, drops the cached chart and portfolio and what a reload would open', () => {

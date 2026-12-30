@@ -20,10 +20,21 @@ services:
       # The API process with the switch hardwareKeyLogin off (compose.yml), for the switch-off cases of hardware-key.spec.ts.
       api-switch-off:
         condition: service_healthy
+      # The one API process without LOC_HARDWARE_KEY_ADMIN_APPROVAL=off (compose.yml): it runs the switch
+      # hardwareKeyAdminApproval as backend src/config/environments/loc.ts sets it, for the approval cases of
+      # hardware-key.spec.ts.
+      api-approval:
+        condition: service_healthy
       # The API process of the DEV pair with the dev login text (compose.yml), behind front-api-dev: the DFX sign-in of
       # the DEV build (specs/passkey-business-history*.spec.ts, the sales of specs/passkey-transaction-confirmation.spec.ts,
       # the trade pages of specs/passkey-load-reload-pages.spec.ts).
       api-dev-login:
+        condition: service_healthy
+      # The payment chain (compose.yml): the API of its own on its own database and its front-api, for
+      # specs/buy-payment-chain.spec.ts and specs/sell-payment-chain.spec.ts.
+      api-payments:
+        condition: service_healthy
+      front-api-payments:
         condition: service_healthy
       # Wait until nginx is actually accepting requests (healthcheck on `frontend` in compose.yml).
       # service_started alone can let tests hit the container before nginx is ready.
@@ -55,9 +66,10 @@ services:
       # specs/passkey-spark-identity-proof.spec.ts (also the STG build),
       # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
       # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
-      # specs/passkey-business-history.spec.ts,
-      # specs/passkey-business-history-cases.spec.ts, specs/passkey-offline-kept.spec.ts,
-      # specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts and
+      # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
+      # specs/passkey-btc-amount.spec.ts, specs/passkey-fiat-values-cases.spec.ts,
+      # specs/passkey-custom-fee-cases.spec.ts, specs/passkey-cancel-cases.spec.ts, specs/passkey-open.spec.ts,
+      # specs/passkey-offline-kept.spec.ts, specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts and
       # specs/passkey-transaction-confirmation.spec.ts, which also runs the STG build, and the password wallet cases of
       # specs/passkey-last-passkey.spec.ts and specs/passkey-exit.spec.ts):
       # tls-edge is
@@ -69,12 +81,26 @@ services:
         condition: service_healthy
       wallet-sync-dev:
         condition: service_healthy
+      # The BitBox02 firmware simulators (compose.yml), seeded by scripts/up.sh, for specs/bitbox02-simulator.spec.ts and
+      # the BitBox02 case of specs/hardware-wallet.spec.ts.
+      bitbox02-a:
+        condition: service_healthy
+      bitbox02-b:
+        condition: service_healthy
+      bitbox02-c:
+        condition: service_healthy
+      bitbox02-d:
+        condition: service_healthy
+      bitbox02-old:
+        condition: service_healthy
     environment:
       E2E_FRONTEND_URL: ${E2E_FRONTEND_URL:-http://frontend.e2e.test}
       E2E_API_URL: ${E2E_API_URL:-http://api:3000}
       # Where images/playwright/entrypoint.sh forwards the browser's localhost:3000: front-api, which answers its
       # own routes, forwards /v1/wallet/* to wallet-api and every other path to the API.
       E2E_LOOPBACK_UPSTREAM: ${E2E_LOOPBACK_UPSTREAM:-http://front-api:3000}
+      # The commit front-api's image was built from (scripts/up.sh reads its label; specs/shared/front-api-version.spec.ts).
+      E2E_FRONT_API_COMMIT: ${E2E_FRONT_API_COMMIT:-}
       # The passkey wallet's backend (specs/fixtures/wallet-api.ts, specs/fixtures/regtest.ts).
       E2E_WALLET_API_URL: ${E2E_WALLET_API_URL:-http://wallet-api:3000}
       E2E_WALLET_LINK_CONTROL_URL: ${E2E_WALLET_LINK_CONTROL_URL:-http://wallet-link:3999}
@@ -89,18 +115,24 @@ services:
       # passkey-tx-links.spec.ts, passkey-spark-identity-proof.spec.ts, passkey-password-wallet.spec.ts,
       # passkey-password-functions.spec.ts,
       # passkey-reload-pages.spec.ts, passkey-load-reload-pages.spec.ts, passkey-business-history.spec.ts,
-      # passkey-business-history-cases.spec.ts,
+      # passkey-business-history-cases.spec.ts, passkey-btc-amount.spec.ts, passkey-fiat-values-cases.spec.ts,
+      # passkey-custom-fee-cases.spec.ts, passkey-cancel-cases.spec.ts, passkey-open.spec.ts,
       # passkey-offline-kept.spec.ts, passkey-offline-password.spec.ts, offline-start.spec.ts and
       # passkey-transaction-confirmation.spec.ts, and the password wallet cases of passkey-last-passkey.spec.ts and
       # passkey-exit.spec.ts; fixtures/wallet-api.ts,
       # env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
+      # The wallet-api process of DEV's profile behind the isolated loc build (compose.yml, wallet-api-locdev) and its link.
+      E2E_WALLET_API_LOCDEV_URL: ${E2E_WALLET_API_LOCDEV_URL:-http://wallet-api-locdev:3000}
+      E2E_WALLET_LINK_LOCDEV_CONTROL_URL: ${E2E_WALLET_LINK_LOCDEV_CONTROL_URL:-http://wallet-link-locdev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
       E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
       # wallet-api in STG, whose feature switches passkey-transaction-confirmation.spec.ts and whose families
       # passkey-spark-identity-proof.spec.ts read (GET /v1/wallet/config).
       E2E_WALLET_API_STG_URL: ${E2E_WALLET_API_STG_URL:-http://wallet-api-stg:3000}
+      # The switch set of the run (scripts/up.sh): specs/global.setup.ts checks that every app image was built with it.
+      E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
       E2E_BITCOIND_RPC_URL: ${E2E_BITCOIND_RPC_URL:-http://bitcoind:18443}
       # Matches -rpcauth of the bitcoind service in compose.yml. Regtest play money, not a real credential.
       E2E_BITCOIND_RPC_USER: ${E2E_BITCOIND_RPC_USER:-e2e}
@@ -123,6 +155,8 @@ services:
       # over all shards). Tells the coverage gate that every spec was
       # in scope, so it can require each route to have been navigated to and not just claimed.
       E2E_FULL_RUN: ${E2E_FULL_RUN:-}
+      # Set by scripts/run.sh after a run of whole spec files: the coverage gate then requires the routes these files claim.
+      E2E_ROUTES_OF: ${E2E_ROUTES_OF:-}
       # This default MUST stay in sync with EVM_DEPOSIT_SEED in env/api.env (owned by the stack
       # lane) — deposit addresses are derived from this mnemonic here AND inside the API; a
       # mismatch produces addresses/keys that silently disagree deep in a buy/forwarding path.
@@ -149,11 +183,26 @@ services:
       # The API process with the switch hardwareKeyLogin off (compose.yml, api-switch-off): the switch-off cases log in
       # there and send the API requests of their page there (specs/fixtures/hardware-key-switch-off.ts).
       E2E_SWITCH_OFF_API_URL: ${E2E_SWITCH_OFF_API_URL:-http://api-switch-off:3000}
+      # The one API process without LOC_HARDWARE_KEY_ADMIN_APPROVAL=off (compose.yml, api-approval), which runs the
+      # switch hardwareKeyAdminApproval as backend src/config/environments/loc.ts sets it: the approval cases send the
+      # API requests of their page there (specs/fixtures/hardware-key-approval.ts).
+      E2E_APPROVAL_API_URL: ${E2E_APPROVAL_API_URL:-http://api-approval:3000}
+      # The payment chain (compose.yml: api-payments on db-payments, front-api-payments in front of it):
+      # specs/buy-payment-chain.spec.ts and specs/sell-payment-chain.spec.ts send their page's API requests to
+      # front-api-payments, sign in at api-payments and write their starting state into and read their results from
+      # db-payments only (specs/fixtures/payments.ts). They pay, mine and read the chain on the payment chain's own
+      # regtest node, bitcoind-payments (same login as bitcoind above), never on bitcoind.
+      E2E_PAYMENTS_API_URL: ${E2E_PAYMENTS_API_URL:-http://api-payments:3000}
+      E2E_PAYMENTS_FRONT_API_URL: ${E2E_PAYMENTS_FRONT_API_URL:-http://front-api-payments:3000}
+      E2E_PAYMENTS_PG_HOST: ${E2E_PAYMENTS_PG_HOST:-sql-dfx-api-loc-payments}
+      E2E_PAYMENTS_BITCOIND_RPC_URL: ${E2E_PAYMENTS_BITCOIND_RPC_URL:-http://bitcoind-payments:18443}
     volumes:
       - e2e-test-results:/work/test-results
       - e2e-playwright-report:/work/playwright-report
       # The certificate authority of this run (tls-edge, compose.yml); entrypoint.sh adds it to the browser's store.
       - e2e-tls:/tls:ro
+      # What the BitBox02 simulators would show on their displays (specs/fixtures/bitbox02-simulators.ts).
+      - e2e-bitbox02-screens:/screens:ro
 
   frontend-widget:
     # Prebuilt-image escape hatch — same pattern and reasoning as E2E_FRONTEND_IMAGE on the
@@ -164,6 +213,9 @@ services:
       # convention as the `tests` service build above.
       context: ..
       dockerfile: e2e-stack/images/frontend-widget/Dockerfile
+      args:
+        # The switch set of the run (scripts/up.sh): test.json, or prd.json of this checkout.
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     # No published ports: only reachable from other containers on the internal `sandbox`

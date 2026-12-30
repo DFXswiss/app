@@ -46,6 +46,12 @@ describe('businessExplorerTxUrl', () => {
     );
   });
 
+  it('links a transaction of Bitcoin Testnet (Mutinynet) on its own explorer', () => {
+    expect(businessExplorerTxUrl('BitcoinMutinynet', 'a'.repeat(64))).toBe(
+      `https://mutinynet.com/tx/${'a'.repeat(64)}`,
+    );
+  });
+
   it('gives no link on a regtest chain, another chain or a name the map does not list itself', () => {
     expect(businessExplorerTxUrl('BitcoinRegtest', 'c'.repeat(64))).toBeUndefined();
     expect(businessExplorerTxUrl('Ethereum', `0x${'d'.repeat(64)}`)).toBeUndefined();
@@ -171,6 +177,7 @@ describe('businessRow', () => {
     expect(deposit).toMatchObject({
       type: 'receive',
       title: 't:Unassigned bank deposit',
+      ownTitle: true,
       amount: '+50 EUR',
       direction: 'in',
       fiatValue: '',
@@ -194,13 +201,19 @@ describe('businessRow', () => {
   });
 
   it.each([
-    ['sell', 'sell', 't:Sold'],
-    ['send', 'send', 't:Sent'],
-    ['receive', 'receive', 't:Received'],
-    ['self', 'send', 't:Sent to yourself'],
-    ['payout', 'send', 't:Bank payout'],
-  ] as const)('shows a %s with its icon and title', (kind, type, title) => {
-    expect(businessRow(entry({ kind }), t, 'en-US')).toMatchObject({ type, title });
+    ['deposit', 'receive', 't:Bank deposit', true],
+    ['referral', 'receive', 't:Referral reward', true],
+    ['buy', 'buy', 't:Bought', undefined],
+    ['sell', 'sell', 't:Sold', undefined],
+    ['swap', 'swap', 't:Swapped', undefined],
+    ['send', 'send', 't:Sent', undefined],
+    ['receive', 'receive', 't:Received', undefined],
+    ['self', 'send', 't:Sent to yourself', true],
+    ['payout', 'send', 't:Bank payout', true],
+  ] as const)('maps the icon, title and glass label for %s', (kind, type, title, ownTitle) => {
+    const row = businessRow(entry({ kind }), t, 'en-US');
+    expect(row).toMatchObject({ type, title });
+    expect(row.ownTitle).toBe(ownTitle);
   });
 
   it.each([

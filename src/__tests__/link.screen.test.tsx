@@ -209,8 +209,8 @@ describe('LinkScreen handleMergedError', () => {
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalled());
 
     await act(async () => {
-      // A stale kycLevel > 0 would call goBack() via handleInitial if not guarded.
-      resolveFirstGetKycInfo({ kycLevel: 1 });
+      // A stale answer with complete contact data would call goBack() via handleInitial if not guarded.
+      resolveFirstGetKycInfo({ kycLevel: 10, contactDataComplete: true });
       await Promise.resolve();
     });
 
@@ -424,8 +424,8 @@ describe('LinkScreen flow', () => {
     expect(mockGetKycInfo).not.toHaveBeenCalled();
   });
 
-  it('goes back when the KYC level is already above 0', async () => {
-    mockGetKycInfo.mockResolvedValue({ kycLevel: 10 });
+  it('goes back when the API reports the contact data as complete', async () => {
+    mockGetKycInfo.mockResolvedValue({ kycLevel: 10, contactDataComplete: true, personalDataComplete: false });
 
     render(<LinkScreen />);
 
@@ -434,8 +434,19 @@ describe('LinkScreen flow', () => {
     expect(mockContinueKyc).not.toHaveBeenCalled();
   });
 
+  // The app compares no KYC level: a level alone (an older API without the facts) starts the link like a fresh
+  // account, and the API answers that step itself.
+  it('starts the link when the API reports no complete contact data, whatever the level', async () => {
+    mockGetKycInfo.mockResolvedValue({ kycLevel: 10 });
+
+    render(<LinkScreen />);
+
+    await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledWith('SLAVE_CODE', false));
+    expect(mockNavigateBack).not.toHaveBeenCalled();
+  });
+
   it('offers KYC and Back when no matching account was found', async () => {
-    mockContinueKyc.mockResolvedValue({ kycLevel: 10 });
+    mockContinueKyc.mockResolvedValue({ kycLevel: 10, contactDataComplete: true, personalDataComplete: false });
 
     render(<LinkScreen />);
 
@@ -448,11 +459,25 @@ describe('LinkScreen flow', () => {
   });
 
   it('goes back when the account is already merged', async () => {
-    mockContinueKyc.mockResolvedValue({ kycLevel: 20 });
+    mockContinueKyc.mockResolvedValue({ kycLevel: 20, contactDataComplete: true, personalDataComplete: true });
 
     render(<LinkScreen />);
 
     await waitFor(() => expect(mockNavigateBack).toHaveBeenCalled());
+    expect(screen.queryByText('No matching account was found.')).toBeNull();
+  });
+
+  it('neither leaves nor reports a failed link from the KYC level alone', async () => {
+    mockContinueKyc.mockResolvedValue({
+      kycLevel: 20,
+      currentStep: { status: 'InProgress', session: { url: 'https://example.com/step' } },
+    });
+
+    render(<LinkScreen />);
+
+    expect(await screen.findByRole('button', { name: 'Next' })).toBeInTheDocument();
+    expect(mockNavigateBack).not.toHaveBeenCalled();
+    expect(screen.queryByText('No matching account was found.')).toBeNull();
   });
 
   it('shows the hint when the current step failed, and OK goes back', async () => {
@@ -545,7 +570,7 @@ describe('LinkScreen flow', () => {
     unmount();
 
     await act(async () => {
-      resolveContinue({ kycLevel: 20 });
+      resolveContinue({ kycLevel: 20, contactDataComplete: true, personalDataComplete: true });
       await Promise.resolve();
     });
 

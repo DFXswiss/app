@@ -1,5 +1,6 @@
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 
 /**
  * E2E Visual Regression Tests: Compliance Tag list page
@@ -21,6 +22,7 @@ import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invit
  */
 
 const STAFF_ACCOUNT = 9001;
+const STAFF_ROLE = 'Compliance';
 
 // ---------------------------------------------------------------------------
 // Synthetic fixtures (mirror ComplianceSearchResult / UserSearchResult)
@@ -90,7 +92,7 @@ function jwt(): string {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: STAFF_ACCOUNT,
     user: STAFF_ACCOUNT,
-    role: 'Compliance',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
@@ -159,13 +161,19 @@ async function installSyntheticApi(
     const path = new URL(request.url()).pathname;
 
     if (request.method() === 'GET' && path === '/v2/user') {
-      await fulfillJson(route, {
-        id: STAFF_ACCOUNT,
-        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'English', symbol: 'EN' },
-      });
+      await fulfillJson(
+        route,
+        withStaffCapabilities(
+          {
+            id: STAFF_ACCOUNT,
+            activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+            addresses: [],
+            kyc: { level: 50, status: 'Completed' },
+            language: { id: 1, name: 'English', symbol: 'EN' },
+          },
+          STAFF_ROLE,
+        ),
+      );
       return;
     }
 

@@ -1,7 +1,9 @@
 import { expect, test, type Page, type Route } from './visual/fixtures';
 import { CHF, EUR, BTC, ETH, quoteFixture } from './helpers/handbook-api-fixtures';
 import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
+import { expectPrimaryLook } from './helpers/passkey-spec';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { switchSellFlowOff } from './helpers/wallet-sell-fixtures';
 
 /**
  * The add-bank-account dialog of the passkey wallet's sell page (/wallet/sell), open over the sell form, on a desktop
@@ -96,6 +98,8 @@ async function installDfxRoutes(page: Page, bankAccounts: unknown[] = []): Promi
 
 async function openSellDialog(page: Page, viewport: keyof typeof VIEWPORTS): Promise<string[]> {
   await page.setViewportSize(VIEWPORTS[viewport]);
+  // The app's sell form in the page, as a build with the switch walletSellFlow off has it.
+  await switchSellFlowOff(page);
   await openDesk(page, 'unlocked', true);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
@@ -134,7 +138,14 @@ function appSessionToken(): string {
 
 async function installAppSellRoutes(page: Page): Promise<string[]> {
   const unexpected: string[] = [];
-  const bankAccount = { id: 501, iban: APP_PAYOUT_IBAN, preferredCurrency: CHF, label: 'Payout', default: true, active: true };
+  const bankAccount = {
+    id: 501,
+    iban: APP_PAYOUT_IBAN,
+    preferredCurrency: CHF,
+    label: 'Payout',
+    default: true,
+    active: true,
+  };
   const address = { address: APP_ADDRESS, wallet: 'DFX', blockchains: ['Ethereum'], isCustody: false };
   await page.route('**/*', async (route: Route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
@@ -215,8 +226,9 @@ test.describe('wallet sell: add-bank-account dialog', () => {
       // The pixels first: they fail on their own when the sell form shows through or the close control is gone.
       await expect(page).toHaveScreenshot(`wallet-sell-bank-account-dialog-${viewport}.png`);
       await expect(dialog.getByRole('heading', { name: 'Select payment account' })).toBeVisible();
-      // Nothing of the sell form shows through the surface.
-      await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      // The dialog is opaque in both designs: the glass ground or white.
+      const glass = await dialog.evaluate((node) => Boolean(node.closest('.dfx-wallet-glass')));
+      await expect(dialog).toHaveCSS('background-color', glass ? 'rgb(242, 242, 247)' : 'rgb(255, 255, 255)');
       const close = dialog.getByRole('button', { name: 'Close' });
       await expect(close).toBeVisible();
 
@@ -256,6 +268,7 @@ test.describe('wallet sell: an amount above the wallet balance', () => {
   for (const viewport of ['desktop', 'mobile'] as const) {
     test(`${viewport}: one blocked state with a disabled confirmation`, async ({ page }) => {
       await page.setViewportSize(VIEWPORTS[viewport]);
+      await switchSellFlowOff(page);
       await openDesk(page, 'unlocked', true);
       await registerThroughGuidance(page);
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
@@ -278,7 +291,7 @@ test.describe('wallet sell: an amount above the wallet balance', () => {
       await expect(sell.getByTestId('wallet-sell-info')).toHaveCount(0);
       await expect(sell.getByText('Something went wrong', { exact: false })).toHaveCount(0);
       await expect(page).toHaveScreenshot(`wallet-sell-over-balance-${viewport}.png`);
-      await expect(confirm).toHaveCSS('background-color', 'rgb(232, 237, 244)');
+      await expectPrimaryLook(confirm, false);
       expect(unexpected).toEqual([]);
     });
   }

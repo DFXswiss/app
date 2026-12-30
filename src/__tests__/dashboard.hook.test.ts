@@ -42,15 +42,10 @@ describe('useDashboard Kundengelder methods', () => {
     expect(params.get('line')).toBe('BuyCrypto after Fee');
   });
 
-  it('getDfxBanks() calls GET bank', async () => {
+  it('no longer offers the bank list, which the server merges into the extract itself', () => {
     const { result } = renderHook(() => useDashboard());
 
-    await result.current.getDfxBanks();
-
-    expect(mockCall).toHaveBeenCalledWith({
-      url: 'bank',
-      method: 'GET',
-    });
+    expect(result.current).not.toHaveProperty('getDfxBanks');
   });
 });
 

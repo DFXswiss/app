@@ -1,6 +1,6 @@
 # Hardware wallets in the wallet
 
-Ledger, Trezor and BitBox02 accounts sit beside the passkey wallet under `/wallet/hardware`. The feature switch
+Ledger, Trezor and BitBox02 accounts sit beside the DFX Web Wallet under `/wallet/hardware`. The feature switch
 `hardwareWallets` turns it on (its value per environment is in `src/config/features/`). While it is off
 the route answers 404 like an unknown path, the wallet settings show no entry, and no device SDK and no wallet-api call
 is loaded.
@@ -18,7 +18,8 @@ is loaded.
   BIP-32 derivations (wallet-api#95) and the signer-based `BitcoinSend` of `@dfx.swiss/wallet` with a signer of
   `@dfx.swiss/wallet/hardware` (wallet-api prepares, the device signs, wallet-api submits), and later buy and sell from
   it within the wallet's DFX API exception. The page today adds an account and checks its receive address; it signs
-  nothing.
+  nothing. `docs/own-key-wallets.md` specifies sending, the receive address after the first one and the 2-of-3
+  multisig for the BitBox02.
 
 ## Modules
 
@@ -43,7 +44,12 @@ The device transport module is not wallet code. The wallet client rule allows th
 exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the module loads only the hardware signers of
 `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`, `trezor`, `bitbox02`) and
 its own files and uses no network global. The signers load their device SDK themselves (`@ledgerhq/hw-transport-*` with
-`ledger-bitcoin`, `@trezor/connect-web`, `bitbox-api`), each only when its device is chosen.
+`ledger-bitcoin`, `@trezor/connect-web`, `bitbox-api`), each only when its device is chosen. npm marks `bitbox-api` as
+deprecated in favour of `@bitboxswiss/bitbox-api`; the signer uses `bitbox-api`.
+
+`close` of `bitbox-api` 0.13.0 throws while a request waits at the device, and `disconnect` of `BitBox02Signer` drops
+that error. By its code the signer then leaves the device open, and the page cannot connect it again. The signers of
+`docs/own-key-wallets.md`, PKG-3, are therefore planned on `@bitboxswiss/bitbox-api` (proof 11 of its section 8.2).
 
 ## Device and platform
 
@@ -87,34 +93,39 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 ## Dependencies
 
 - DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`; the app pins
-  `1.2.0-beta.7`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
+  `2.0.0-beta.14`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
   signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
   `1.12.0-beta.5`. DFXswiss/packages#322 (merged): `getWallets` sends the filter by `kind` and `blockchain`, released in
   `@dfx.swiss/react` `1.12.0-beta.10` with `@dfx.swiss/core` `1.0.0-beta.8`; the app pins later versions that keep
-  them (`@dfx.swiss/react` `1.14.0-beta.5`, `@dfx.swiss/core` `1.2.0-beta.5`); the page asks for the
+  them (`@dfx.swiss/react` `2.0.0-beta.15`, `@dfx.swiss/core` `2.0.0-beta.13`); the page asks for the
   `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them while its switch
   `walletManagement` is on; while it is off it refuses them with 403 `WalletFeatureDisabled` and the page says that the
   accounts could not be loaded.
-- wallet-api#93 (merged): xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs
-  wallet-api#95.
+- wallet-api#93 (merged): xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs the
+  prepare of a device account (`docs/own-key-wallets.md`, API-4 and API-6).
 - wallet-api#117 (merged): `POST wallet/wallets/xpub` answers the existing `xpub` wallet (200, with its `id`) for an
   account key the account holds as one with the same descriptor, so a device registered before connects again and its
-  address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the passkey wallet,
+  address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the DFX Web Wallet,
   an imported seed, an `xpub` wallet with another descriptor); the page shows it as "This account is already in your
   wallet." and closes the device. The app looks nothing up itself.
-- wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
+- wallet-api#95 (merged): prepared payments with BIP-32 derivations (`bip32Derivation: true`), which a device can
+  sign, for the addresses of a descriptor registered with `POST descriptor`. The coins of an `xpub` wallet, which is
+  what this page registers, answer 422 `DerivationUnknown`.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
   open wallet there and, while the harness's wallet-api has `walletManagement` off, sees the load error. Its Trezor cases connect through a stand-in of Trezor Suite
   (`e2e-stack/specs/fixtures/trezor-suite.ts`): the page sends wallet-api the account key of the Trezor
   (`POST wallet/wallets/xpub`) and shows its refusal, and without Suite desktop it shows the refused Suite Web
-  handshake. Its cases for a registered device account and paying from it are pending (`test.fixme`) until
-  `walletManagement` is on in the wallet-api the harness runs; Ledger and BitBox02 also need a device emulator in the
-  harness.
+  handshake. Its case for a registered device account is pending (`test.fixme`) until it runs on a stack of the
+  harness whose wallet-api has `walletManagement` on, and its case for paying from it until then and until wallet-api
+  prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); a Ledger also needs a device emulator
+  in the harness. Its BitBox02 case connects a firmware simulator of the maker and checks the account key the page sends
+  (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators").
 
 ## Required API work
 
-- wallet-api names the receive address of an xpub wallet (its first unused index) instead of the app showing index 0.
+- wallet-api names the receive address of an xpub wallet (the first index after the highest used one,
+  `docs/own-key-wallets.md`, RCV-1 and API-2) instead of the app showing index 0.
 - wallet-api marks a device account as spendable by its device (not `WatchOnly`) and prepares its payments with the
   BIP-32 derivations and, for Trezor, the previous transactions.

@@ -13,6 +13,7 @@ const mockWaitPolling = { init: jest.fn(), stop: jest.fn() };
 let mockSearchParams = new URLSearchParams();
 
 jest.mock('@dfx.swiss/react', () => ({
+  hasPaymentQuote: jest.requireActual('@dfx.swiss/react').hasPaymentQuote,
   Blockchain: { ETHEREUM: 'Ethereum', LIGHTNING: 'Lightning' },
   PaymentLinkPaymentStatus: { PENDING: 'Pending', COMPLETED: 'Completed' },
   PaymentStandardType: {
@@ -21,10 +22,16 @@ jest.mock('@dfx.swiss/react', () => ({
     PAY_TO_ADDRESS: 'PayToAddress',
   },
   useAssetContext: () => ({ assets: new Map(), assetsLoading: false }),
-  usePaymentRoutes: () => ({ assignPaymentLink: jest.fn(), getPaymentMerchantInfo: jest.fn() }),
+  usePaymentRoutes: () => ({
+    assignPaymentLink: jest.fn(),
+    getPaymentMerchantInfo: jest.fn(),
+    getPaymentStandards: async () => [],
+  }),
 }));
 
 jest.mock('react-router-dom', () => ({
+  // rendered outside a router: never the assign route
+  useMatch: () => null,
   useSearchParams: () => [mockSearchParams, mockSetUrlParams],
 }));
 
@@ -116,18 +123,11 @@ function expectRejected(context: { current: () => ContextValue }): void {
 }
 
 describe('PaymentLinkProvider origin check', () => {
-  const originalFetch = global.fetch;
-
   beforeEach(() => {
     jest.clearAllMocks();
     mockFetchJson.mockReset();
     mockSearchParams = new URLSearchParams();
     mockStoreGet.mockReturnValue(undefined);
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => [] }) as unknown as typeof fetch;
-  });
-
-  afterEach(() => {
-    global.fetch = originalFetch;
   });
 
   it('rejects a ?lightning= link to a foreign host without loading it', async () => {

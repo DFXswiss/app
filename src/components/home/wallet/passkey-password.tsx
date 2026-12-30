@@ -62,6 +62,10 @@ export const PASSKEY_PASSWORD_REMEMBER =
 export const PASSKEY_PASSWORD_DEVICE_UNTIL = 'Unlocked on this device until {{date}}.';
 export const PASSKEY_PASSWORD_DEVICE_FORGET = 'Ask for the password on this device';
 export const PASSKEY_PASSWORD_DEVICE_FORGOTTEN = 'This device now asks for the password at the next sign-in.';
+// The other login of the sign-in's password step on /login (PasskeyPassword's onOtherLogin); both keys exist already,
+// in the settings sheet and in the e-mail step (PASSKEY_EMAIL_TO_PASSKEY of passkey-email.tsx).
+export const PASSKEY_PASSWORD_OTHER_PASSKEY = 'Use another passkey';
+export const PASSKEY_PASSWORD_TO_PASSKEY = 'Use a passkey instead';
 export const PASSKEY_PASSWORD_ALREADY_SET = 'The password of this wallet is already set. Enter it to open the wallet.';
 
 export type PasskeyPasswordMode = 'set' | 'unlock' | 'change';
@@ -336,8 +340,9 @@ export function PasskeyPasswordForm({
         </p>
       ) : null}
       {/* The way back is the control at the top left of the sheet or the step (CONTRIBUTING.md, "Navigation: the way
-          back"), so the form has no Close of its own. Only a form inside a view of a sheet offers `back`: it returns to
-          the sheet's view before, which the X at the top left (it closes the whole sheet) does not. */}
+          back"), so the form has no Close of its own. A form inside a view of a sheet offers `back`: it returns to the
+          sheet's view before, which the X at the top left (it closes the whole sheet) does not. The sign-in's step on
+          /login puts its other login there (PasskeyPassword's onOtherLogin), an action and no second way back. */}
       <div className="grid gap-3">
         <PasskeyFlowButton tone="primary" label={t(submitLabel)} onClick={submit} />
         {back ? (
@@ -528,6 +533,7 @@ export default function PasskeyPassword({
   onRememberChange,
   onSubmit,
   onCancel,
+  onOtherLogin,
   accountId,
   email = false,
 }: {
@@ -539,7 +545,12 @@ export default function PasskeyPassword({
   remember: boolean;
   onRememberChange: (remember: boolean) => void;
   onSubmit: (password: string) => void;
-  onCancel: () => void;
+  // The way back at the top left; without it the step draws none (on /login the arrow of the app header is the way
+  // back, and its removal of the screen gives the step up).
+  onCancel?: () => void;
+  // The other login, an action of the step itself below the form (no second way back): "Use another passkey", for an
+  // e-mail account "Use a passkey instead". Only where the step has no way back of its own (/login).
+  onOtherLogin?: () => void;
   accountId?: string;
   // The unlock step of an e-mail account a reload reopened (wallet-api feature emailPasswordLogin): no passkey in its sentences.
   email?: boolean;
@@ -554,7 +565,7 @@ export default function PasskeyPassword({
       variant={mode === 'set' ? 'signup' : 'start'}
       actions={null}
       // Back gives the running password step up (also while busy), as Cancel did at the bottom before.
-      back={{ label: t('Back'), onClick: onCancel }}
+      back={onCancel ? { label: t('Back'), onClick: onCancel } : undefined}
     >
       <PasskeyMiniCard testId="passkey-password-card" idPrefix="dfxpassword" walletLabel={t('Wallet')} name="" />
       <h2 className="text-center text-lg font-bold leading-[1.3] text-dfxBlue-800">
@@ -587,6 +598,11 @@ export default function PasskeyPassword({
         error={error}
         onSubmit={(password) => onSubmit(password)}
         accountId={accountId}
+        back={
+          onOtherLogin
+            ? { label: t(email ? PASSKEY_PASSWORD_TO_PASSKEY : PASSKEY_PASSWORD_OTHER_PASSKEY), onClick: onOtherLogin }
+            : undefined
+        }
       />
     </PasskeyFlowFrame>
   );

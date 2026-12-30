@@ -34,7 +34,6 @@ jest.mock('@dfx.swiss/react', () => ({
   Blockchain: {
     ARBITRUM: 'Arbitrum',
     ARKADE: 'Arkade',
-    ARWEAVE: 'Arweave',
     BASE: 'Base',
     BINANCE_SMART_CHAIN: 'Bsc',
     BITCOIN: 'Bitcoin',
@@ -130,6 +129,7 @@ jest.mock('../contexts/app-handling.context', () => ({
 }));
 
 import { act, render, waitFor } from '@testing-library/react';
+import type { JSX } from 'react';
 import { FeatureTree } from '../config/feature-tree';
 import { SettingsContextProvider, useSettingsContext } from '../contexts/settings.context';
 import { Page, useFeatureTree } from '../hooks/feature-tree.hook';

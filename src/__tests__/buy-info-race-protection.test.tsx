@@ -5,8 +5,11 @@
 const mockReceiveFor = jest.fn();
 const mockUseAppParams = jest.fn();
 const mockPersonalIban = jest.fn();
-const mockCurrencies = [{ name: 'EUR' }];
-const mockFiatCurrencies: { name: string }[] | undefined = [{ name: 'EUR' }, { name: 'CHF' }];
+const mockCurrencies = [{ name: 'EUR', personalIbanAvailable: true }];
+const mockFiatCurrencies: { name: string; personalIbanAvailable?: boolean }[] | undefined = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
 const mockEmptyPersonalIbans: never[] = [];
 
 jest.mock('@dfx.swiss/react', () => {
@@ -18,6 +21,7 @@ jest.mock('@dfx.swiss/react', () => {
     getPersonalIbans: () => Promise.resolve(mockEmptyPersonalIbans),
   };
   return {
+    ...jest.requireActual('../test-utils/personal-iban-sdk-mock').personalIbanSdkMock,
     FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
     PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
     TransactionError: {
@@ -36,20 +40,19 @@ jest.mock('@dfx.swiss/react', () => {
       TRADING_NOT_ALLOWED: 'TradingNotAllowed',
       RECOMMENDATION_REQUIRED: 'RecommendationRequired',
       EMAIL_REQUIRED: 'EmailRequired',
+      TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
     },
     TransactionType: { BUY: 'Buy' },
     Utils: { formatAmount: (n: number) => String(n) },
     useAsset: () => ({
-      getAsset: (list: any[], name: string) =>
-        (list ?? []).find((a: any) => a.name === name) ?? list?.[0],
+      getAsset: (list: any[], name: string) => (list ?? []).find((a: any) => a.name === name) ?? list?.[0],
     }),
     useAssetContext: () => ({
       getAssets: () => [{ name: 'BTC', uniqueName: 'Bitcoin' }],
     }),
     useBuy: () => buyInterface,
     useFiat: () => ({
-      getCurrency: (list: any[], name: string) =>
-        (list ?? []).find((c: any) => c.name === name),
+      getCurrency: (list: any[], name: string) => (list ?? []).find((c: any) => c.name === name),
     }),
     useFiatContext: () => ({
       get currencies() {
@@ -142,7 +145,7 @@ describe('BuyInfoScreen quote race protection', () => {
       return {
         id: provider === undefined ? 1 : 2,
         amount: provider === undefined ? 111 : 222,
-        currency: { name: 'EUR' },
+        currency: { name: 'EUR', personalIbanAvailable: true },
         estimatedAmount: 0.01,
         asset: { name: 'BTC' },
         minVolume: 1,
@@ -159,9 +162,7 @@ describe('BuyInfoScreen quote race protection', () => {
       resolveSlow = resolve;
     });
     mockReceiveFor.mockImplementation((req: any) =>
-      req.personalIbanProvider === undefined
-        ? slow
-        : Promise.resolve(offerFor(req.personalIbanProvider)),
+      req.personalIbanProvider === undefined ? slow : Promise.resolve(offerFor(req.personalIbanProvider)),
     );
 
     const { rerender } = render(<BuyInfoScreen />);

@@ -1,6 +1,7 @@
 // Name of a new passkey wallet. WalletApiAuth.register({ walletName }) of @dfx.swiss/wallet sets it as the
 // WebAuthn user name and display name, so it is what the device shows for the saved passkey. The default
-// follows the one the wallet package uses: "DFX Wallet <yyyy-mm-dd hh:mm>" in local time.
+// carries the product name: "DFX Web Wallet <yyyy-mm-dd hh:mm>" in local time (the package's own default,
+// used only without a name, is "DFX Wallet <yyyy-mm-dd hh:mm>").
 export const PASSKEY_WALLET_NAME_MAX = 64;
 // The wallet package also caps the name at 64 UTF-8 bytes, so a name of accented letters or emoji can be
 // too long although it has fewer than 64 characters.
@@ -19,7 +20,7 @@ function pad(value: number): string {
 
 export function defaultPasskeyWalletName(now: Date): string {
   const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  return `DFX Wallet ${date} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  return `DFX Web Wallet ${date} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }
 
 // C0 controls, DEL and C1 controls, line and paragraph separators, and the bidirectional marks, overrides

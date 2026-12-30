@@ -157,6 +157,7 @@ async function installRoutes(page: Page, step: KycStep = 'ContactData'): Promise
         currency: { id: 1, name: 'CHF' },
         language: { id: 1, name: 'English', symbol: 'EN' },
         kyc: { hash: 'handbook', level: 0, dataComplete: false },
+        capabilities: { screeningNoticeRequired: true },
         disabledAddresses: [],
       });
     }

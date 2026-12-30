@@ -135,6 +135,11 @@ export function regtestAccountTpub(mnemonic: string): string {
   return testnetPublicKey(ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'`).neuter().extendedKey);
 }
 
+/** The master fingerprint of `mnemonic`, 8 lower-case hexadecimal characters, as a key origin writes it. */
+export function mnemonicFingerprint(mnemonic: string): string {
+  return ethers.utils.HDNode.fromMnemonic(mnemonic).fingerprint.slice(2);
+}
+
 // BIP-32 version bytes of a test-network private extended key (`tprv`), the only form Bitcoin Core's descriptors read.
 const TPRV = [0x04, 0x35, 0x83, 0x94];
 

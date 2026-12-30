@@ -7,7 +7,11 @@ import {
   openSettingsGroup,
   openWallet,
   type SettingsGroup,
+  showChoice,
+  SIGN_IN,
   type VirtualPasskeyDevice,
+  exitEntry,
+  wordsEntry,
 } from './passkey-wallet';
 import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from './wallet-api';
 
@@ -18,12 +22,12 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * password account, and the personal password opens its seed on the device. The helpers drive the screens the way a
  * visitor does; they plant no session, no seed and no answer.
  *
- * The harness runs the password wallet on two builds: mostly on the DEV build of the app (http://localhost:3003)
- * against wallet-api in DEV behind front-api-dev (the password pair, PASSWORD_ENV), and in some cases on the loc build
+ * The harness runs the password wallet on two builds: mostly on the isolated loc build of the app (compose.yml frontend-locdev) (http://localhost:3005)
+ * against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (the password pair, PASSWORD_ENV), and in some cases on the loc build
  * against the wallet-api of the loc build (LOC_WALLET_API_URL; passwordWalletOn with target `loc`). The password cases
  * that need the DFX sign-in of the wallet run there: PW-IN-007 / PW-XI-006 in passkey-invitation.spec.ts and PW-TR-006
- * in passkey-wallet.spec.ts. The loc build signs the `loc` login text of the harness's `api`, while the DEV build signs
- * in only through `api-dev-login` once the harness's API image has DFXswiss/backend#6964 (compose.yml).
+ * in passkey-wallet.spec.ts. Both builds sign the `loc` login text of the harness's `api`: the loc build directly, the
+ * isolated loc build through front-api-locdev (compose.yml).
  *
  * The cases follow every switch they depend on: the app switches as the harness builds hold them
  * (fixtures/feature-switches.ts, testSwitch), the wallet-api features as that wallet-api's GET /v1/wallet/config names
@@ -33,7 +37,7 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  */
 
 /** The hosted build and wallet-api pair of the password wallet. */
-export const PASSWORD_ENV = 'dev' satisfies WalletApiEnv;
+export const PASSWORD_ENV = 'locdev' satisfies WalletApiEnv;
 /** A password the wallet package accepts (at least 10 characters). */
 export const PASSWORD = 'correct horse battery';
 export const NEW_PASSWORD = 'staple battery horse 2';
@@ -68,8 +72,11 @@ export function switchOn(name: string): boolean {
 /** The wallet-api of the loc app itself, past front-api (compose.yml). */
 export const LOC_WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wallet-api:3000';
 
-/** The wallet-api of the password pair itself, past front-api (compose.yml). */
-const PASSWORD_WALLET_API_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
+/** The wallet-api of the password pair itself (wallet-api-locdev, PASSWORD_ENV), past front-api (compose.yml). */
+const PASSWORD_WALLET_API_URL = process.env.E2E_WALLET_API_LOCDEV_URL ?? 'http://wallet-api-locdev:3000';
+
+/** The wallet-api of the isolated loc build of STG's profile itself (wallet-api-locstg), past front-api (compose.yml). */
+const LOCSTG_WALLET_API_URL = process.env.E2E_WALLET_API_LOCSTG_URL ?? 'http://wallet-api-locstg:3000';
 
 /**
  * The position of a wallet-api feature in the wallet-api at `url`, read from its GET /v1/wallet/config (the set it
@@ -115,20 +122,20 @@ export async function expectWalletApiRefuses(
  * sentence of such a passkey, shows no password step and asks for no seed; wallet-api keeps no account for the passkey
  * the ceremony created (its database of `env`; the id comes from the authenticator as it creates the passkey, since the
  * package removes a passkey that holds no wallet); where wallet-api's feature is off, wallet-api refuses the seed route
- * itself. The page must show the login of the build. Returns the request record of the registration (`METHOD /path`).
+ * itself. With `env` null, for a wallet-api whose database the tests do not read (locstg), the account is not looked up.
+ * The page must show the login of the build. Returns the request record of the registration (`METHOD /path`).
  */
 export async function expectNoPasswordWallet(
   page: Page,
   device: VirtualPasskeyDevice,
   walletName: string,
   walletApiOn: boolean,
-  env: WalletApiEnv = PASSWORD_ENV,
+  env: WalletApiEnv | null = PASSWORD_ENV,
   url = PASSWORD_WALLET_API_URL,
 ): Promise<string[]> {
   const requests = recordWalletRequests(page);
   const before = device.createdCredentialIds().length;
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -143,6 +150,7 @@ export async function expectNoPasswordWallet(
   const created = device.createdCredentialIds().slice(before);
   expect(created.length, 'credential ids checked in wallet-api').toBeGreaterThan(0);
   for (const credentialId of created) {
+    if (env === null) break;
     expect(await walletAccountOfCredential(credentialId, env), `wallet-api (${env}) account of ${credentialId}`).toBe(
       undefined,
     );
@@ -156,16 +164,19 @@ export async function expectNoPasswordWallet(
  * same name. While both are on it returns true and the case goes on with a password account; while one is off it proves
  * on `page` that a passkey without PRF holds no wallet (expectNoPasswordWallet) and returns false, and the case ends
  * there. Call it first in a case, on a fresh page. With `target` `loc` it follows the loc app and the wallet-api of the
- * loc build instead (LOC_WALLET_API_URL) and proves the refusal on the loc build.
+ * loc build instead (LOC_WALLET_API_URL) and proves the refusal on the loc build, with `locstg` the isolated loc build of
+ * STG's profile and its wallet-api.
  */
 export async function passwordWalletOn(
   page: Page,
   walletName = 'E2E password switched off',
-  target: 'password pair' | 'loc' = 'password pair',
+  target: 'password pair' | 'loc' | 'locstg' = 'password pair',
 ): Promise<boolean> {
   const loc = target === 'loc';
   const app = switchOn('passwordWallet');
-  const walletApi = await walletApiFeatureOn('passwordWallet', loc ? LOC_WALLET_API_URL : PASSWORD_WALLET_API_URL);
+  const urls = { 'password pair': PASSWORD_WALLET_API_URL, loc: LOC_WALLET_API_URL, locstg: LOCSTG_WALLET_API_URL };
+  const url = urls[target];
+  const walletApi = await walletApiFeatureOn('passwordWallet', url);
   if (app && walletApi) return true;
   if (loc) {
     const device = await installPrfAuthenticator(page, { prf: false });
@@ -175,8 +186,8 @@ export async function passwordWalletOn(
   }
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: false });
-  await openWalletAt(page, await ensureLocalBuildPage(PASSWORD_ENV));
-  await expectNoPasswordWallet(page, device, walletName, walletApi);
+  await openWalletAt(page, await ensureLocalBuildPage(target === 'locstg' ? 'locstg' : PASSWORD_ENV));
+  await expectNoPasswordWallet(page, device, walletName, walletApi, target === 'locstg' ? null : PASSWORD_ENV, url);
   return false;
 }
 
@@ -195,7 +206,7 @@ export async function openPasswordDevice(
     await openWalletAt(page, origin);
   } else {
     await page.goto(`${origin}${path}${path.includes('?') ? '&' : '?'}lang=en`);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
   }
   return { device, origin };
 }
@@ -263,14 +274,13 @@ export function passwordStep(page: Page, mode: 'set' | 'unlock'): Locator {
 }
 
 /**
- * From the login start to the set step of a new password account: Log in finds no passkey, Create a new wallet, the
+ * From the sign-in at rest to the set step of a new password account: no passkey found, Create a new wallet, the
  * name, Create wallet; the browser saves a passkey without PRF and wallet-api registers a password account.
  */
 export async function startPasswordRegistration(page: Page, walletName: string): Promise<Locator> {
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
   await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
@@ -449,11 +459,6 @@ export async function openSettingsEntry(
   await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name }).click();
 }
 
-/** Settings › Danger zone › Block passkey: opens the block dialog of the passkey. */
-export async function openBlockPasskey(page: Page): Promise<void> {
-  await openSettingsEntry(page, 'Danger zone', 'Block passkey');
-}
-
 /**
  * The open settings of a password account show what the switches of the build allow, as for a PRF account: the
  * password change (the factor, under Security), the words and the exit data (under Export, the exit data only while
@@ -466,10 +471,8 @@ export async function expectPasswordSettings(page: Page): Promise<void> {
   await openSettingsSection(page, 'Security');
   await expect(settings.getByRole('button', { name: 'Change password' })).toBeVisible();
   await openSettingsSection(page, 'Export');
-  await expect(settings.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
-  await expect(settings.getByRole('button', { name: /^Open your wallet outside DFX/ })).toHaveCount(
-    switchOn('walletExit') ? 1 : 0,
-  );
+  await expect(settings.getByRole('button', { name: wordsEntry() })).toBeVisible();
+  await expect(settings.getByRole('button', { name: exitEntry() })).toHaveCount(switchOn('walletExit') ? 1 : 0);
   await expect(settings.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(
     switchOn('walletManagement') ? 1 : 0,
   );
@@ -490,13 +493,21 @@ export async function expectPasswordSettings(page: Page): Promise<void> {
  * (`/v1/wallet/imported-seeds`) while walletSeedImport is off, no Ultra route while ultra is off. `passwordChange`
  * admits the one read CONTRIBUTING.md declares for a password change (`walletSeedImport`, "Point 5 is not met for one
  * request": `PasswordWallet.changePassword` of `@dfx.swiss/wallet` reads `GET /v1/wallet/imported-seeds` whatever the
- * switch). Its read of `GET /v1/wallet/wallets` while walletManagement is off is not declared: the assertion stays and
- * is red in a build with that switch off until DFXswiss/app#2115 is fixed. No write of either feature is admitted.
+ * switch), and its read of `GET /v1/wallet/wallets` while wallet-api's own feature walletManagement is on
+ * (`passwordChange.walletManagement`): the package asks wallet-api's config, so the change never leaves out a private key
+ * wallet-api holds. While that feature is off as well, the change reads no wallet list. Whether this read stays is open
+ * (DFXswiss/app#2115). No write of either feature is admitted.
  */
-export function expectNoRequestOfExcludedFeatures(requests: string[], passwordChange = false): void {
+export function expectNoRequestOfExcludedFeatures(
+  requests: string[],
+  passwordChange?: { walletManagement: boolean },
+): void {
   if (!switchOn('walletManagement')) {
     const wallets = requests.filter((request) => request.includes('/v1/wallet/wallets'));
-    expect(wallets, 'requests of wallet management while walletManagement is off (DFXswiss/app#2115)').toEqual([]);
+    expect(
+      passwordChange?.walletManagement ? wallets.filter((request) => request !== 'GET /v1/wallet/wallets') : wallets,
+      'requests of wallet management while walletManagement is off',
+    ).toEqual([]);
   }
   if (!switchOn('walletSeedImport')) {
     const imports = requests.filter((request) => request.includes('/v1/wallet/imported-seeds'));

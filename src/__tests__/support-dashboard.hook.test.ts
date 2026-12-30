@@ -43,10 +43,13 @@ describe('useSupportDashboard', () => {
     await hook().getIssueCounts();
     await hook().getClerks();
     await hook().getIssueStatistics(30);
+    await hook().getIssueStatistics();
     expect(mockCall.mock.calls).toEqual([
       [{ url: 'support/issue/counts', method: 'GET' }],
       [{ url: 'support/issue/clerks', method: 'GET' }],
       [{ url: 'support/issue/statistics?days=30', method: 'GET' }],
+      // without a period the API answers its default period
+      [{ url: 'support/issue/statistics', method: 'GET' }],
     ]);
   });
 
@@ -110,6 +113,28 @@ describe('useSupportDashboard', () => {
     mockCall.mockClear();
     await hook().getIssueMessages('I123');
     expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/I123', method: 'GET' });
+  });
+
+  it('getReplySuggestion unwraps the suggestion awaiting a decision', async () => {
+    const suggestion = { messageId: 100, text: 'Hi', isStale: false, created: '2026-09-01' };
+    mockCall.mockResolvedValue({ suggestion });
+    await expect(hook().getReplySuggestion(42)).resolves.toBe(suggestion);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/42/suggestion', method: 'GET' });
+  });
+
+  it('getReplySuggestion answers undefined when none awaits a decision', async () => {
+    mockCall.mockResolvedValue({ suggestion: null });
+    await expect(hook().getReplySuggestion(42)).resolves.toBeUndefined();
+  });
+
+  it('acceptReplySuggestion PUTs the decision', async () => {
+    await hook().acceptReplySuggestion(42, 100);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/42/suggestion/100/accept', method: 'PUT' });
+  });
+
+  it('rejectReplySuggestion PUTs the decision', async () => {
+    await hook().rejectReplySuggestion(42, 100);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/42/suggestion/100/reject', method: 'PUT' });
   });
 
   it('getMessageFile defaults to access=View', async () => {

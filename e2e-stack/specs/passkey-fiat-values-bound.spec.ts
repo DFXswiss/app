@@ -13,8 +13,8 @@
  * answering for it in the browser would replace this service's API (CONTRIBUTING.md, "Real tests"); that refusal is
  * covered by the unit tests of withPrepareFiat and of the send panel.
  *
- * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), as passkey-fiat-values.spec.ts does. They are a file of their own so that
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
+ * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-fiat-values.spec.ts does. They are a file of their own so that
  * they do not touch the cancel and fiat value specs of other open pull requests.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -34,6 +34,9 @@ import {
   openSendAmount,
   registerPasswordWallet,
   registerWallet,
+  reviewFeeFiat,
+  reviewFeeSats,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -48,8 +51,8 @@ import {
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the environment of the harness with `fiatValues` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the environment of the harness with `fiatValues` on. */
+const ENV = 'locdev';
 const AMOUNT_SATS = 15_000;
 
 /** The CHF value a fiat line shows («≈ CHF 10.88»), in hundredths. */
@@ -92,9 +95,9 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
       await waitForChainTip(await blockCount(), 60_000, ENV);
       await waitForAccountSynced(accountId, 90_000, ENV);
 
-      const amount = await openSendAmount(page, await receiverAddress());
+      const amount = await openSendAmount(page, await receiverAddress(), ENV);
       await amount.getByLabel('Amount (BTC)').fill('0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await sendContinue(amount).click();
       const review = page.getByTestId('passkey-send-review');
       await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
       const confirm = review.getByRole('button', { name: 'Confirm and send' });
@@ -112,14 +115,12 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
 
       // The verified sats of the review: the amount typed and the fee of the PSBT.
       await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
-      const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-      const feeSats = Number(/(\d+) sats/.exec((await feeRow.locator('dd').textContent()) ?? '')?.[1]);
-      expect(Number.isInteger(feeSats) && feeSats > 0, `network fee ${feeSats}`).toBe(true);
+      const feeSats = await reviewFeeSats(review);
 
       // Both values show, and they are the verified sats at one price: the fee's value is the fee's share of the
       // amount's value, within the rounding of both to the cent.
       const amountLine = review.getByTestId('passkey-review-fiat');
-      const feeLine = review.getByTestId('passkey-review-fee-fiat');
+      const feeLine = reviewFeeFiat(review);
       await expect(amountLine).toContainText('≈ CHF');
       await expect(feeLine).toContainText('≈ CHF');
       const amountCents = await chfCents(amountLine);

@@ -104,6 +104,17 @@ describe('HardwareKeyScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/realunit', { replace: true });
   });
 
+  it('names no landing for Marketing, which the API opens no staff screen to', () => {
+    expect(Object.keys(STAFF_HOME)).not.toContain('Marketing');
+  });
+
+  it('sends Marketing to the root instead of a support dashboard it cannot open', () => {
+    mockSession = { role: 'Marketing' };
+    render(<HardwareKeyScreen />);
+    expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
+    expect(mockNavigate).not.toHaveBeenCalledWith('/support/dashboard', expect.anything());
+  });
+
   it('goes to the root for a role without a staff screen', () => {
     mockSession = { role: 'User' };
     render(<HardwareKeyScreen />);

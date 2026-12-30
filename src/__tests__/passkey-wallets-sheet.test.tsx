@@ -251,7 +251,7 @@ describe('PasskeyWalletsSheet', () => {
     const list = await screen.findByRole('list', { name: 'Wallets' });
     const rows = within(list).getAllByRole('button');
     await waitFor(() => expect(rows[3]).toHaveTextContent('0.000025 BTC · Syncing'));
-    expect(rows[0]).toHaveTextContent('Passkey wallet');
+    expect(rows[0]).toHaveTextContent('DFX Web Wallet');
     expect(rows[0]).toHaveTextContent('Shown on the wallet home');
     expect(rows[1]).toHaveTextContent('Old wallet');
     expect(rows[1]).toHaveTextContent('Recovery words · 1.5 BTC');
@@ -374,7 +374,7 @@ describe('PasskeyWalletsSheet', () => {
     renderSheet(wallets);
     expect(await screen.findByRole('alert')).toHaveTextContent('Further wallets are not available yet.');
     click('Try again');
-    expect(await screen.findByRole('list', { name: 'Wallets' })).toHaveTextContent('Passkey wallet');
+    expect(await screen.findByRole('list', { name: 'Wallets' })).toHaveTextContent('DFX Web Wallet');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 

@@ -180,6 +180,9 @@ describe('parseRecipient: addresses', () => {
 
   it("accepts the addresses of the wallet's own test network and refuses mainnet there", () => {
     expect(accepted(TESTNET_P2WPKH, 'testnet4')).toEqual({ address: TESTNET_P2WPKH, type: 'p2wpkh' });
+    // Mutinynet uses the addresses of every testnet and signet (tb1, m, n, 2).
+    expect(accepted(TESTNET_P2WPKH, 'mutinynet')).toEqual({ address: TESTNET_P2WPKH, type: 'p2wpkh' });
+    expect(refusal(REGTEST_P2WPKH, 'mutinynet')).toBe(RECIPIENT_WRONG_NETWORK);
     expect(accepted(TESTNET_P2TR, 'testnet4')).toEqual({ address: TESTNET_P2TR, type: 'p2tr' });
     expect(accepted(REGTEST_P2WPKH, 'regtest')).toEqual({ address: REGTEST_P2WPKH, type: 'p2wpkh' });
     // Testnet and regtest share the Base58 version bytes.

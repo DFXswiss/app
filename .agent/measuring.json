@@ -1,0 +1,20 @@
+{
+  "setup": "bash scripts/measuring-setup.sh",
+  "lists": {
+    "test-results": {
+      "file": "docs/test-results.csv",
+      "run": "node scripts/test-runs/start.js \"$ENTRY\" | tee /dev/stderr | grep -F \" $ENTRY\"",
+      "line": "test-run ",
+      "fail": "^test-run \\S+ \\S+ \\S+ fail ",
+      "enter": "node scripts/test-runs/start.js --into-file /dev/stdin"
+    },
+    "response-times": {
+      "file": "docs/response-times.csv",
+      "run": "PAGE_STACK_BUILD=/root/page-stack node scripts/response-times/measure.js \"$ENTRY\"",
+      "line": "response-time ",
+      "milliseconds": " ([0-9.]+)ms ",
+      "over": 100,
+      "enter": "node scripts/response-times/update.js --into-file -"
+    }
+  }
+}

@@ -9,12 +9,10 @@ jest.mock('@dfx.swiss/react', () => ({
   },
 }));
 
-import type { Country, UserRole } from '@dfx.swiss/react';
+import type { Country } from '@dfx.swiss/react';
 import type { OrganizationDetail } from 'src/hooks/compliance.hook';
 import {
-  canEditOrganization,
   EDITABLE_ORGANIZATION_FIELDS,
-  editableOrganizationFields,
   initialOrganizationEditValues,
   OrganizationEditValues,
   planOrganizationEdit,
@@ -35,44 +33,6 @@ function values(overrides: Partial<OrganizationEditValues['text']> = {}, country
 describe('organization-edit.util', () => {
   it('lists the organization address fields in the order of the section', () => {
     expect(EDITABLE_ORGANIZATION_FIELDS).toEqual(['name', 'street', 'houseNumber', 'zip', 'location']);
-  });
-
-  describe('editableOrganizationFields', () => {
-    it('gives Admin every field and Compliance every field but the name', () => {
-      expect(editableOrganizationFields('Admin' as UserRole)).toEqual(EDITABLE_ORGANIZATION_FIELDS);
-      expect(editableOrganizationFields('Compliance' as UserRole)).toEqual([
-        'street',
-        'houseNumber',
-        'zip',
-        'location',
-      ]);
-    });
-
-    it('gives every other role no form', () => {
-      for (const role of ['Support', 'Marketing', 'VIP', 'User']) {
-        expect(editableOrganizationFields(role as UserRole)).toBeUndefined();
-      }
-      expect(editableOrganizationFields(undefined)).toBeUndefined();
-    });
-  });
-
-  describe('canEditOrganization', () => {
-    it('allows Admin and Compliance, the roles the API lets change organization fields', () => {
-      expect(canEditOrganization('Admin' as UserRole, 'Organization')).toBe(true);
-      expect(canEditOrganization('Compliance' as UserRole, 'Organization')).toBe(true);
-      for (const role of ['Support', 'Marketing', 'VIP', 'User']) {
-        expect(canEditOrganization(role as UserRole, 'Organization')).toBe(false);
-      }
-      expect(canEditOrganization(undefined, 'Organization')).toBe(false);
-    });
-
-    it('allows only the account types whose linked organization the API writes', () => {
-      expect(canEditOrganization('Admin' as UserRole, 'SoleProprietorship')).toBe(true);
-      expect(canEditOrganization('Compliance' as UserRole, 'SoleProprietorship')).toBe(true);
-      expect(canEditOrganization('Admin' as UserRole, 'Personal')).toBe(false);
-      expect(canEditOrganization('Compliance' as UserRole, 'Personal')).toBe(false);
-      expect(canEditOrganization('Admin' as UserRole, undefined)).toBe(false);
-    });
   });
 
   describe('initialOrganizationEditValues', () => {

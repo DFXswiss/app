@@ -128,7 +128,18 @@ jest.mock('@dfx.swiss/react-components', () => {
     );
   };
 
-  const StyledSearchDropdown = ({ name, control, rules, items, labelFunc, filterFunc, matchFunc }: any) => {
+  // Like the real StyledSearchDropdown: a text selects the one item matchFunc accepts; any other text sets the value
+  // to null and shows unmatchedMessage, an empty text sets null without it.
+  const StyledSearchDropdown = ({
+    name,
+    control,
+    rules,
+    items,
+    labelFunc,
+    filterFunc,
+    matchFunc,
+    unmatchedMessage,
+  }: any) => {
     const { field } = useController({ name, control, rules });
     const [search, setSearch] = React.useState('');
     return (
@@ -137,11 +148,13 @@ jest.mock('@dfx.swiss/react-components', () => {
           aria-label={`${name}-search`}
           value={search}
           onChange={(e: any) => {
-            setSearch(e.target.value);
-            const match = items.find((item: unknown) => matchFunc(item, e.target.value));
-            if (match) field.onChange(match);
+            const text = e.target.value;
+            setSearch(text);
+            const matches = items.filter((item: unknown) => matchFunc(item, text));
+            field.onChange(matches.length === 1 ? matches[0] : null);
           }}
         />
+        {field.value === null && search.trim() && <p data-testid={`${name}-unmatched`}>{unmatchedMessage}</p>}
         {items
           .filter((item: unknown) => filterFunc(item, search))
           .map((item: unknown, index: number) => (

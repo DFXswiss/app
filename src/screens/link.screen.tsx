@@ -2,7 +2,6 @@ import {
   ApiError,
   KycContactData,
   KycInfo,
-  KycLevel,
   KycSession,
   KycStepSession,
   KycStepStatus,
@@ -25,7 +24,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from '../components/error-hint';
 import { AppParams, useAppHandlingContext } from '../contexts/app-handling.context';
@@ -34,6 +33,7 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useMergedAccount } from 'src/hooks/merged-account.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { appOrigin } from '../util/app-origin';
+import { kycDataFacts } from '../util/customer-kyc-capability.util';
 import { APP_PARAM_URL_NAMES } from '../util/app-param-names';
 import { LOGIN_PARAMS } from '../util/login-params';
 import { loginRedirectParams } from '../util/login-redirect';
@@ -87,7 +87,8 @@ export default function LinkScreen(): JSX.Element {
     let cancelled = false;
 
     function handleInitial(info: KycInfo) {
-      if (info.kycLevel > 0 || !kycCode) {
+      // an account whose contact data is already complete has nothing to link (fact of the KYC info answer)
+      if (kycDataFacts(info).contactDataComplete || !kycCode) {
         goBack();
       } else {
         return continueKyc(kycCode, false)
@@ -124,12 +125,15 @@ export default function LinkScreen(): JSX.Element {
   }, [kycCode]);
 
   function handleReload(info: KycSession) {
-    if (info.kycLevel === KycLevel.Link) {
-      // no account found
-      linkFailed();
-    } else if (info.kycLevel > KycLevel.Link) {
+    // facts of the KYC session answer: the personal data came with an account merged into this one, contact data
+    // alone means no account was found for the mail
+    const facts = kycDataFacts(info);
+    if (facts.personalDataComplete) {
       // merged
       goBack();
+    } else if (facts.contactDataComplete) {
+      // no account found
+      linkFailed();
     } else if (info.currentStep?.status === KycStepStatus.FAILED) {
       setShowLinkHint(true);
     } else {

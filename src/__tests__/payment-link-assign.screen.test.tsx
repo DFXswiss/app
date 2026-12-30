@@ -8,6 +8,7 @@ let mockPayRequest: Record<string, unknown> | undefined;
 let mockFormData: { publicName?: string };
 
 jest.mock('@dfx.swiss/react', () => ({
+  hasPaymentQuote: jest.requireActual('@dfx.swiss/react').hasPaymentQuote,
   Utils: { createRules: (rules: unknown) => rules },
   Validations: { Required: 'required' },
 }));
@@ -98,6 +99,14 @@ describe('PaymentLinkAssignScreen', () => {
 
     it('sends a link that is not "not assigned" back to /pl', () => {
       mockPayRequest = { id: 'pl_active', statusCode: 404, message: 'Payment link not found' };
+
+      render(<PaymentLinkAssignScreen />);
+
+      expect(mockNavigate).toHaveBeenCalledWith('/pl');
+    });
+
+    it('sends a link with a quoted payment back to /pl', () => {
+      mockPayRequest = { id: 'pl_active', quote: { id: 'quote-1' } };
 
       render(<PaymentLinkAssignScreen />);
 

@@ -127,11 +127,90 @@ describe('the live version', () => {
 
 describe('liveUpdatesOffered', () => {
   it.each([
-    [{ families: {}, features: { liveUpdates: true } }, true],
-    [{ families: {}, features: { liveUpdates: false } }, false],
-    [{ families: {}, features: { liveUpdates: 'true' } }, false],
-    [{ families: {}, features: {} }, false],
-    [{ families: {} }, false],
+    [
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+        features: { liveUpdates: true },
+      },
+      true,
+    ],
+    [
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+        features: { liveUpdates: false },
+      },
+      false,
+    ],
+    [
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+        features: { liveUpdates: 'true' },
+      },
+      false,
+    ],
+    [
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+        features: {},
+      },
+      false,
+    ],
+    [
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+      },
+      false,
+    ],
   ])('reads %j as %s', (config, offered) => {
     expect(liveUpdatesOffered(config)).toBe(offered);
   });
@@ -473,7 +552,20 @@ describe('usePasskeyLiveUpdates', () => {
   }
 
   it('opens the stream of the open session when wallet-api offers it, and ends it when the wallet closes', async () => {
-    const getConfig = jest.fn().mockResolvedValue({ families: {}, features: { liveUpdates: true } });
+    const getConfig = jest.fn().mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: {},
+      features: { liveUpdates: true },
+    });
     mockUseWalletApi.mockReturnValue({ getConfig });
     const view = render(<Probe token="session-token" />);
     await act(flush);
@@ -486,7 +578,21 @@ describe('usePasskeyLiveUpdates', () => {
   });
 
   it('opens no stream while wallet-api does not offer it, but loads on focus', async () => {
-    mockUseWalletApi.mockReturnValue({ getConfig: jest.fn().mockResolvedValue({ families: {} }) });
+    mockUseWalletApi.mockReturnValue({
+      getConfig: jest.fn().mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+      }),
+    });
     const view = render(<Probe token="t" />);
     await act(flush);
     expect(calls).toHaveLength(0);
@@ -520,7 +626,20 @@ describe('usePasskeyLiveUpdates', () => {
     await act(flush);
     view.unmount();
     await act(async () => {
-      answer({ families: {}, features: { liveUpdates: true } });
+      answer({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: {},
+        features: { liveUpdates: true },
+      });
       await flush();
     });
     expect(calls).toHaveLength(0);
@@ -530,7 +649,20 @@ describe('usePasskeyLiveUpdates', () => {
   });
 
   it('does nothing without an open session or with the switch walletLiveUpdates off', async () => {
-    const getConfig = jest.fn().mockResolvedValue({ families: {}, features: { liveUpdates: true } });
+    const getConfig = jest.fn().mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: {},
+      features: { liveUpdates: true },
+    });
     mockUseWalletApi.mockReturnValue({ getConfig });
     const closed = render(<Probe />);
     FeatureFlags.walletLiveUpdates = false;

@@ -112,10 +112,12 @@ export function exceedsBalance(sats: string | undefined, available: string | und
   return new BigNumber(sats).isGreaterThan(available);
 }
 
-// One price per currency, from the value route of one bitcoin.
+// One price per currency, from the value route of one bitcoin, with wallet-api's marks of that answer: a test value
+// (`testValue`) and a price that is not current (`stale`, DFXswiss/app#2106).
 export interface BtcPrice {
   price: string;
   testValue: boolean;
+  stale: boolean;
 }
 
 // The prices of one bitcoin in the display currencies, asked once per currency while `active` (the amount step with
@@ -157,7 +159,7 @@ export function useBtcPrices(fiat: SendFiat | undefined, active: boolean): Parti
           }
           setPrices((current) => ({
             ...current,
-            [key]: { price: answer.value, testValue: answer.testValue === true },
+            [key]: { price: answer.value, testValue: answer.testValue === true, stale: answer.stale === true },
           }));
         },
         () => {

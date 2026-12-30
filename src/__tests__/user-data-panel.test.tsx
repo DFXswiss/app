@@ -210,8 +210,14 @@ jest.mock('src/util/compliance-helpers', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { UserDataPanel } from 'src/components/compliance/user-data-panel';
-import { FeatureFlags } from 'src/config/feature-flags';
+import { UserDataPanel as PanelUnderTest } from 'src/components/compliance/user-data-panel';
+import { accountPermissionsForRole } from 'src/__fixtures__/staff-capabilities';
+
+// The panel with the staff actions the API grants the session's role on GET support/:id (a test's own permissions
+// prop wins).
+function UserDataPanel(props: React.ComponentProps<typeof PanelUnderTest>): JSX.Element {
+  return <PanelUnderTest permissions={accountPermissionsForRole(mockSession?.role)} {...props} />;
+}
 import type { OrganizationDetail, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
 
 function detail(overrides: Partial<UserDataDetail> = {}): UserDataDetail {
@@ -307,7 +313,8 @@ describe('UserDataPanel', () => {
     expect(mockAccountAccessProps).toMatchObject({
       userDataId: 88001,
       provisionalApprovalDate: '2026-10-29T10:00:00.000Z',
-      kycLevel: 50,
+      canManage: true,
+      applies: true,
       users,
       onChanged: onAccountAccessChanged,
     });
@@ -855,24 +862,24 @@ describe('UserDataPanel', () => {
     const withOrganization = (overrides: Partial<UserDataDetail> = {}): UserDataDetail =>
       detail({ accountType: 'Organization', organization, ...overrides });
     const editButton = () => screen.queryByRole('button', { name: 'Edit organization data' });
-    const shippedSwitch = FeatureFlags.complianceOrganizationEdit;
-
     beforeEach(() => {
       mockMutateUserData.mockReset();
       mockMutateUserData.mockResolvedValue(undefined);
-      FeatureFlags.complianceOrganizationEdit = true;
     });
 
-    afterEach(() => {
-      FeatureFlags.complianceOrganizationEdit = shippedSwitch;
-    });
-
+    // The API names no organization field while its switch userDataLinkedOrganizationEdit is off, for every role.
     it.each(['Admin', 'Compliance'])(
-      'shows %s the organization read only, without an entry point or a request, while the switch is off',
+      'shows %s the organization read only, without an entry point or a request, when the API names no field',
       (role) => {
-        FeatureFlags.complianceOrganizationEdit = false;
         mockSession = { role };
-        render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+        render(
+          <UserDataPanel
+            userData={withOrganization()}
+            userDataId={88001}
+            onAccountAccessChanged={jest.fn()}
+            permissions={{ ...accountPermissionsForRole(role), editableOrganizationFields: [] }}
+          />,
+        );
 
         expect(screen.getByText('DFX AG')).toBeInTheDocument();
         expect(editButton()).not.toBeInTheDocument();
@@ -881,7 +888,7 @@ describe('UserDataPanel', () => {
       },
     );
 
-    it('offers the entry point to Admin while the switch is on', () => {
+    it('offers the entry point to Admin when the API names the fields', () => {
       mockSession = { role: 'Admin' };
       render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
 
@@ -902,7 +909,7 @@ describe('UserDataPanel', () => {
     });
 
     it.each([['Personal'], [undefined]])(
-      'hides the entry point for the account type %p, whose organization the API does not write',
+      'hides the entry point when the API names no organization field (account type %p, whose organization it does not write)',
       (type) => {
         mockSession = { role: 'Admin' };
         render(
@@ -910,6 +917,7 @@ describe('UserDataPanel', () => {
             userData={withOrganization({ accountType: type })}
             userDataId={88001}
             onAccountAccessChanged={jest.fn()}
+            permissions={{ ...accountPermissionsForRole('Admin'), editableOrganizationFields: [] }}
           />,
         );
 

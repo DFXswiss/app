@@ -1,17 +1,11 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Performance', () => {
-  test('homepage should load within acceptable time', async ({ page }) => {
-    const startTime = Date.now();
-    
+  // No test judges a time: the load time of a page is judged only by the measurement of docs/response-times.csv.
+  test('homepage loads', async ({ page }) => {
     await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
-    
-    const loadTime = Date.now() - startTime;
-    
-    // Seite sollte innerhalb von 10 Sekunden laden
-    expect(loadTime).toBeLessThan(10000);
-    console.log(`Homepage load time: ${loadTime}ms`);
+    await expect(page.locator('body')).toBeVisible();
   });
 
   test('should not have console errors on homepage', async ({ page }) => {

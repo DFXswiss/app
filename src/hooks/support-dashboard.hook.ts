@@ -7,6 +7,19 @@ export { CustomerAuthor } from 'src/util/support-stats';
 
 export const ASSIGNABLE_DEPARTMENTS: Department[] = [Department.SUPPORT, Department.COMPLIANCE];
 
+// The customer-waiting tiers the API answers (SupportWaitTier in DFXswiss/backend).
+export type SupportWaitTierKey = 'New' | '12h' | '24h';
+
+export interface SupportWaitTier {
+  key: SupportWaitTierKey;
+  minHours: number;
+  maxHours?: number; // absent: open-ended
+  escalation: boolean;
+}
+
+// The app a ticket was opened from, as the API answers it (ClientSource in DFXswiss/backend).
+export type SupportIssueSource = 'DFX' | 'RealUnit';
+
 export interface SupportIssueListItem {
   id: number;
   uid: string;
@@ -16,11 +29,24 @@ export interface SupportIssueListItem {
   name: string;
   clerk?: string;
   department?: string;
+  source?: SupportIssueSource; // missing from an API that predates the field
   created: string;
   updated?: string;
   messageCount: number;
   lastMessageDate?: string;
   lastMessageAuthor?: string;
+  // whose turn it is and how long the customer waits, decided by the API at the time of the answer
+  needsReply: boolean;
+  unassigned: boolean;
+  customerWaitingSince?: string;
+  waitTiers: SupportWaitTierKey[]; // every tier the waiting time falls into, ascending severity
+  escalated: boolean;
+}
+
+export interface SupportIssueListPage {
+  data: SupportIssueListItem[];
+  total: number;
+  waitTiers: SupportWaitTier[]; // ascending severity
 }
 
 export interface SupportIssueInternalAccountData {
@@ -86,6 +112,20 @@ export interface SupportIssueInternalData {
   transactionMissing?: SupportIssueInternalTransactionMissingData;
 }
 
+/**
+ * A proposed answer offered to the clerk. Suggestions are submitted through the API only — this
+ * app reads them and records the decision, it never writes one. Only what the screen reads is typed;
+ * the API also answers `state` and `handled`.
+ */
+export interface SupportReplySuggestion {
+  /** the message the suggestion answers — and the id it is addressed by */
+  messageId: number;
+  text: string;
+  /** the answered message is no longer the newest one — the conversation has moved on */
+  isStale: boolean;
+  created: string;
+}
+
 export interface SupportMessageInfo {
   id: number;
   author: string;
@@ -117,15 +157,22 @@ export interface SupportResolutionBucket {
   count: number;
 }
 
+export interface SupportStatisticsPeriod {
+  days: number;
+  unit: 'Day' | 'Month'; // the calendar unit of the trend buckets
+  count: number; // number of trend buckets
+}
+
 export interface SupportStatisticsDto {
   periodDays: number;
   total: number;
   avgMessages: number;
   perDay: number;
   granularity: 'day' | 'month';
-  trend: SupportStatBucket[]; // oldest first
+  trend: SupportStatBucket[]; // oldest first, Europe/Zurich calendar days or months
   avgResolutionHours: number;
   resolutionByType: SupportResolutionBucket[];
+  periods: SupportStatisticsPeriod[]; // the periods the API answers for
 }
 
 export function useSupportDashboard() {
@@ -140,13 +187,13 @@ export function useSupportDashboard() {
     take?: number;
     skip?: number;
     query?: string;
-  }): Promise<{ data: SupportIssueListItem[]; total: number }> {
+  }): Promise<SupportIssueListPage> {
     const queryParts = Object.entries(params ?? {})
       .filter(([, v]) => v != null && v !== '')
       .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`);
     const queryString = queryParts.length ? `?${queryParts.join('&')}` : '';
 
-    return guardedCall<{ data: SupportIssueListItem[]; total: number }>({
+    return guardedCall<SupportIssueListPage>({
       url: `support/issue/list${queryString}`,
       method: 'GET',
     });
@@ -167,9 +214,10 @@ export function useSupportDashboard() {
     });
   }
 
-  async function getIssueStatistics(periodDays: number): Promise<SupportStatisticsDto> {
+  // Without a period the API answers its default period.
+  async function getIssueStatistics(periodDays?: number): Promise<SupportStatisticsDto> {
     return guardedCall<SupportStatisticsDto>({
-      url: `support/issue/statistics?days=${periodDays}`,
+      url: periodDays == null ? 'support/issue/statistics' : `support/issue/statistics?days=${periodDays}`,
       method: 'GET',
     });
   }
@@ -256,6 +304,29 @@ export function useSupportDashboard() {
     return result.messages;
   }
 
+  // the newest suggestion still awaiting a decision (undefined when there is none)
+  async function getReplySuggestion(issueId: number): Promise<SupportReplySuggestion | undefined> {
+    const result = await guardedCall<{ suggestion: SupportReplySuggestion | null }>({
+      url: `support/issue/${issueId}/suggestion`,
+      method: 'GET',
+    });
+    return result.suggestion ?? undefined;
+  }
+
+  async function acceptReplySuggestion(issueId: number, messageId: number): Promise<SupportReplySuggestion> {
+    return guardedCall<SupportReplySuggestion>({
+      url: `support/issue/${issueId}/suggestion/${messageId}/accept`,
+      method: 'PUT',
+    });
+  }
+
+  async function rejectReplySuggestion(issueId: number, messageId: number): Promise<SupportReplySuggestion> {
+    return guardedCall<SupportReplySuggestion>({
+      url: `support/issue/${issueId}/suggestion/${messageId}/reject`,
+      method: 'PUT',
+    });
+  }
+
   async function getMessageFile(
     issueId: string,
     messageId: number,
@@ -297,6 +368,9 @@ export function useSupportDashboard() {
       getMessageFile,
       transferMessageFileToKycFile,
       searchUsers,
+      getReplySuggestion,
+      acceptReplySuggestion,
+      rejectReplySuggestion,
     }),
     [guardedCall],
   );

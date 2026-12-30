@@ -7,6 +7,7 @@ import { DeletedAddressGate } from './components/deleted-address-notice';
 import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
+import { ADMIN_HARDWARE_KEY_PROOF_ROLES } from './util/hardware-key-session';
 import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
@@ -149,6 +150,7 @@ const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen
 const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
+const WalletPartnerDashboardScreen = lazyScreen(() => import('./screens/wallet-partner-dashboard.screen'));
 
 setupLanguages();
 
@@ -195,6 +197,14 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        path: 'login/passkey',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'login/key-pair',
+        element: <HomeScreen />,
+      },
+      {
         path: 'wallet',
         element: <HomeScreen />,
       },
@@ -208,6 +218,34 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // The selections behind Receive and Send of the glass design. With the switch `walletGlassDesign` off they answer
+        // like an unknown path.
+        path: 'wallet/receive/choice',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        // The entries of the settings that are pages in the glass design, behind the same switch.
+        path: 'wallet/wallets',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/words',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/other-app',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/block-passkey',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
         path: 'wallet/buy',
         element: <HomeScreen />,
       },
@@ -217,6 +255,11 @@ export const Routes = [
       },
       {
         path: 'wallet/send/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send/choice',
+        loader: () => featureRoute('walletGlassDesign'),
         element: <HomeScreen />,
       },
       {
@@ -234,6 +277,37 @@ export const Routes = [
         // before Create wallet. With the switch `walletNewEntry` off it answers like an unknown path.
         path: 'wallet/new',
         loader: () => featureRoute('walletNewEntry'),
+        element: <HomeScreen />,
+      },
+      {
+        // The DFX referral link and invitations inside the wallet. With the switch `walletReferral` off it answers like an
+        // unknown path.
+        path: 'wallet/referral',
+        loader: () => featureRoute('walletReferral'),
+        element: <HomeScreen />,
+      },
+      {
+        // Support tickets of the wallet's DFX account. With the switch `walletSupport` off they answer like an
+        // unknown path.
+        path: 'wallet/support',
+        loader: () => featureRoute('walletSupport'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/support/new',
+        loader: () => featureRoute('walletSupport'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/support/ticket',
+        loader: () => featureRoute('walletSupport'),
+        element: <HomeScreen />,
+      },
+      {
+        // Identity verification inside the wallet (the app's KYC flow framed by the wallet). With the switch
+        // `walletKyc` off it answers like an unknown path.
+        path: 'wallet/kyc',
+        loader: () => featureRoute('walletKyc'),
         element: <HomeScreen />,
       },
       {
@@ -614,10 +688,16 @@ export const Routes = [
         // the API's hardware-key administration needs a proven session even while the proof is not enforced yet; the
         // key gives the gate its own identity, so React does not reuse the open gate of the route before (sitemap)
         element: withSuspense(
-          <HardwareKeyGate key="admin-hardware-keys" proofFor={['Admin']}>
+          <HardwareKeyGate key="admin-hardware-keys" proofFor={ADMIN_HARDWARE_KEY_PROOF_ROLES}>
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),
+      },
+      {
+        path: 'partner-dashboard',
+        // no app switch: the statistics open only on the API's signal of the company sign-in, and without it the screen
+        // answers like an unknown path (src/screens/wallet-partner-dashboard.screen.tsx)
+        element: withSuspense(<WalletPartnerDashboardScreen />),
       },
       {
         path: 'sitemap',

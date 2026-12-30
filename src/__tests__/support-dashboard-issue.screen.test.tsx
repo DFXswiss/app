@@ -5,6 +5,7 @@ const mockUseSupportDashboardGuard = jest.fn();
 const mockGetIssueData = jest.fn();
 const mockGetIssueMessages = jest.fn();
 const mockGetClerks = jest.fn();
+const mockGetReplySuggestion = async (): Promise<undefined> => undefined;
 const mockUpdateIssue = jest.fn();
 const mockSendMessage = jest.fn();
 const mockGetMessageFile = jest.fn();
@@ -120,6 +121,7 @@ jest.mock('src/hooks/support-dashboard.hook', () => ({
     getIssueData: mockGetIssueData,
     getIssueMessages: mockGetIssueMessages,
     getClerks: mockGetClerks,
+    getReplySuggestion: mockGetReplySuggestion,
     updateIssue: mockUpdateIssue,
     sendMessage: mockSendMessage,
     getMessageFile: mockGetMessageFile,
@@ -177,11 +179,18 @@ jest.mock('src/util/support-draft', () => ({
   writeDraft: jest.fn(),
 }));
 
-jest.mock('src/util/template-placeholders', () => ({
-  detectPlaceholders: () => [],
-  requiresArraySelection: () => false,
-  resolvePlaceholders: (content: string) => content,
-}));
+jest.mock('src/hooks/support-templates.hook', () => {
+  const api = {
+    resolveTemplate: async (content: string) => ({
+      content,
+      placeholders: [],
+      missing: [],
+      requiresTransactionSelection: false,
+    }),
+    checkPlaceholders: async () => [],
+  };
+  return { useTemplates: () => api };
+});
 
 jest.mock('src/util/utils', () => ({
   saveBufferedFile: jest.fn(),
@@ -232,6 +241,13 @@ function issue(id: number, extra: Record<string, unknown> = {}) {
     account: { id: 8, status: 'Active', kycLevel: '50', annualVolume: 0, kycHash: 'h' },
     ...extra,
   };
+}
+
+// The API checks the composer text after a 300 ms pause; this waits for that check and its answer, so a send that
+// follows uses it instead of checking the text itself.
+async function waitForSendReady(): Promise<void> {
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
 }
 
 function navigateTo(id: string, rerender: (ui: React.ReactElement) => void): void {
@@ -401,11 +417,13 @@ describe('SupportDashboardIssueScreen ticket switches', () => {
     const { rerender } = render(<SupportDashboardIssueScreen />);
 
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(screen.getByRole('button', { name: '...' })).toBeDisabled();
 
     navigateTo('2', rerender);
     expect(await screen.findByText('Ticket 2')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(mockSendMessage).toHaveBeenCalledTimes(2);
 
@@ -424,6 +442,7 @@ describe('SupportDashboardIssueScreen ticket switches', () => {
     const { rerender } = render(<SupportDashboardIssueScreen />);
 
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
 
@@ -446,6 +465,7 @@ describe('SupportDashboardIssueScreen ticket switches', () => {
     const { rerender } = render(<SupportDashboardIssueScreen />);
 
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     navigateTo('2', rerender);
@@ -519,6 +539,7 @@ describe('SupportDashboardIssueScreen ticket switches', () => {
     const { rerender } = render(<SupportDashboardIssueScreen />);
 
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
 

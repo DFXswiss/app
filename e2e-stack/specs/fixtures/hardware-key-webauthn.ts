@@ -10,8 +10,14 @@
  *
  * Unlike a browser, the stand-in answers get() with the credential it holds even when allowCredentials does not name
  * it: the API then receives the answer of a credential that is not the account's, which is what the wrong-key case
- * checks. create() refuses a credential in excludeCredentials with InvalidStateError, as a YubiKey does. In mode
+ * checks; a case sets honorAllowList for the browser's own behaviour, which ends such a prompt with NotAllowedError.
+ * create() refuses a credential in excludeCredentials with InvalidStateError, as a YubiKey does. In mode
  * 'cancel' both answer NotAllowedError, as the browser does for a cancelled or timed-out prompt.
+ *
+ * The gate starts the sign-in prompt (get) by itself as soon as its page is in front (visible and focused), and the
+ * stand-in answers it at once: a case reaches the touch without a click. A page of this harness is in front (Playwright
+ * emulates the focus of every page); a case that wants the waiting screen of the gate takes over the page's visibility
+ * and focus with controlPageFront and brings the page to the front with setPageFront.
  */
 import type { Page, Route } from '@playwright/test';
 import {
@@ -24,6 +30,7 @@ import {
   X509Certificate,
 } from 'crypto';
 import { queryOne } from './db';
+import { approvePlantedKey } from './hardware-key-proof';
 
 // AAGUID of the YubiKey 5 series (NFC), as the attestation certificate of the test chain names it
 const YUBIKEY_AAGUID = Buffer.from('ee882879721c491397753dfcce97072a', 'hex');
@@ -195,6 +202,9 @@ export interface FakeWebAuthnState {
   key: FakeYubiKey;
   // touch: the YubiKey answers; cancel: the prompt is cancelled or runs out, so the browser answers NotAllowedError
   mode: 'touch' | 'cancel';
+  // true: get() answers as a browser does - a credential that allowCredentials does not name is never offered, and the
+  // prompt ends with NotAllowedError (see the header for the default)
+  honorAllowList?: boolean;
   created: string[]; // credential ids of the answered create() calls
   asserted: string[]; // credential ids of the answered get() calls
   requests: CeremonyRequest[];
@@ -224,6 +234,7 @@ export async function serveFakeWebAuthn(page: Page, key: FakeYubiKey = new FakeY
       state.created.push(state.key.id);
       return state.key.create(request, attestation);
     }
+    if (state.honorAllowList && !request.credentialIds.includes(state.key.id)) return { error: 'NotAllowedError' };
     state.asserted.push(state.key.id);
     return state.key.get(request);
   });
@@ -292,6 +303,48 @@ export async function serveFakeWebAuthn(page: Page, key: FakeYubiKey = new FakeY
   return state;
 }
 
+/** Whether the page is visible (document.visibilityState) and its window focused (document.hasFocus()). */
+export interface PageFront {
+  visible: boolean;
+  focused: boolean;
+}
+
+/**
+ * The page's visibility and focus as the case sets them, in this page and every page it navigates to; each document
+ * starts with initial (default: in the background). Call before the first navigation.
+ */
+export async function controlPageFront(
+  page: Page,
+  initial: PageFront = { visible: false, focused: false },
+): Promise<void> {
+  await page.addInitScript((start: PageFront) => {
+    const front = { ...start };
+    (window as unknown as { __e2ePageFront: PageFront }).__e2ePageFront = front;
+    Object.defineProperty(Document.prototype, 'visibilityState', {
+      configurable: true,
+      get: () => (front.visible ? 'visible' : 'hidden'),
+    });
+    Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => !front.visible });
+    Document.prototype.hasFocus = () => front.focused;
+  }, initial);
+}
+
+/**
+ * Changes the visibility and focus of a page under controlPageFront, with the events of a browser: visibilitychange on
+ * the document when the visibility changes, focus on the window when it gains the focus.
+ */
+export async function setPageFront(page: Page, next: PageFront): Promise<void> {
+  await page.evaluate((to: PageFront) => {
+    const front = (window as unknown as { __e2ePageFront: PageFront }).__e2ePageFront;
+    const visibilityChanged = front.visible !== to.visible;
+    const gainedFocus = !front.focused && to.focused;
+    front.visible = to.visible;
+    front.focused = to.focused;
+    if (visibilityChanged) document.dispatchEvent(new Event('visibilitychange'));
+    if (gainedFocus) window.dispatchEvent(new Event('focus'));
+  }, next);
+}
+
 /** The URL of a request of the page on the API process with the WebAuthn origin (api-webauthn). */
 export function webAuthnApiUrl(pageUrl: string): string {
   const url = new URL(pageUrl);
@@ -315,14 +368,16 @@ export async function useWebAuthnApi(page: Page): Promise<void> {
  * Plants an active WebAuthn credential of this stand-in YubiKey as the starting state of a case, with the columns the
  * API's registration writes (method WebAuthn, credential id, counter 0, AAGUID; no firmware or serial). The
  * attestation was checked at registration, which this row skips; the public key is real, so the API verifies every
- * assertion of the key.
+ * assertion of the key. It is planted approved by an admin (approvePlantedKey), unless the case asks for one without
+ * approval (`approved` false).
  */
-export async function plantWebAuthnKey(userDataId: number, key: FakeYubiKey): Promise<number> {
+export async function plantWebAuthnKey(userDataId: number, key: FakeYubiKey, approved = true): Promise<number> {
   const row = await queryOne<{ id: number }>(
     `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", method, "credentialId", "signCount", aaguid, firmware, serial, attestation, "attestationIntermediate", status)
      VALUES ($1, $2, $3, 'WebAuthn', $4, 0, $5, NULL, NULL, 'e2e placeholder', 'e2e placeholder', 'Active') RETURNING id`,
     [userDataId, key.fingerprint, key.publicKeyLine, key.id, YUBIKEY_AAGUID.toString('hex')],
   );
   if (!row) throw new Error('planting the WebAuthn key returned no row');
+  if (approved) await approvePlantedKey(row.id);
   return row.id;
 }

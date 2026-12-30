@@ -1,6 +1,8 @@
-import { Country, UserRole } from '@dfx.swiss/react';
+import { Country } from '@dfx.swiss/react';
 import type { OrganizationDetail } from 'src/hooks/compliance.hook';
 
+// The organization fields of the staff form, in form order. Which of them the session may edit is an answer of the API
+// (permissions.editableOrganizationFields of GET support/:id); this file only builds the form values and the body.
 export const EDITABLE_ORGANIZATION_FIELDS = ['name', 'street', 'houseNumber', 'zip', 'location'] as const;
 export type EditableOrganizationField = (typeof EDITABLE_ORGANIZATION_FIELDS)[number];
 
@@ -21,38 +23,6 @@ export interface OrganizationEditValues {
 export interface OrganizationEditPlan {
   payload: Record<string, string | number>;
   errors: string[];
-}
-
-// The API writes the linked organization row only for these account types; on any other account the
-// organization keys reach the account's own columns, which this section does not show.
-const ORGANIZATION_ACCOUNT_TYPES = ['Organization', 'SoleProprietorship'];
-
-// Same order as EDITABLE_ORGANIZATION_FIELDS, minus the name, which stays Admin-only.
-const COMPLIANCE_ORGANIZATION_FIELDS = ['street', 'houseNumber', 'zip', 'location'] as const;
-
-/** Organization text fields a role may edit through this form; undefined for a role without the form. */
-export function editableOrganizationFields(
-  role: UserRole | undefined,
-): readonly EditableOrganizationField[] | undefined {
-  switch (role) {
-    case UserRole.ADMIN:
-      return EDITABLE_ORGANIZATION_FIELDS;
-    case UserRole.COMPLIANCE:
-      return COMPLIANCE_ORGANIZATION_FIELDS;
-    default:
-      return undefined;
-  }
-}
-
-// On the audited operatorMutation route Admin edits every organization field and Compliance the address
-// and the country; the API refuses the name for Compliance and every organization key for other roles
-// with 403.
-export function canEditOrganization(role: UserRole | undefined, accountType: string | undefined): boolean {
-  return (
-    editableOrganizationFields(role) !== undefined &&
-    accountType !== undefined &&
-    ORGANIZATION_ACCOUNT_TYPES.includes(accountType)
-  );
 }
 
 /** Values the form starts with: text fields from the organization (missing → ''), country by symbol. */

@@ -1,5 +1,4 @@
-import { Asset, Fiat, KycFile, UserAddress, Utils } from '@dfx.swiss/react';
-import { CustodyAsset, CustodyAssetBalance } from 'src/dto/safe.dto';
+import { Asset, CustodyAsset, CustodyAssetBalance, Fiat, KycFile, UserAddress, Utils } from '@dfx.swiss/react';
 import { createFilePreview, PDF_TYPE } from 'src/util/safe-file-preview';
 
 export function isDefined<T>(item: T | undefined): item is T {

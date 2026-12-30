@@ -16,7 +16,7 @@ import { ErrorHint } from '../error-hint';
 import { QrBasic } from './qr-code';
 
 interface GiroCodeProps {
-  /** When absent, the QR image is unavailable (fail-closed rewrite) but the PDF invoice stays available. */
+  /** When absent (the API sent no payment request for this account), no QR image is shown but the PDF invoice stays available. */
   value?: string;
   txId: number;
   /** When true, request the PDF against the DFX collection account (API query flag). Omit otherwise. */
@@ -111,9 +111,7 @@ export function PaymentQrCode({ value, txId, collectionAccount = false }: GiroCo
         </button>
         {invoiceError && (
           <ErrorHint
-            message={
-              storedDetailErrorText ? translate('screens/payment', storedDetailErrorText) : invoiceError.message
-            }
+            message={storedDetailErrorText ? translate('screens/payment', storedDetailErrorText) : invoiceError.message}
           />
         )}
       </div>

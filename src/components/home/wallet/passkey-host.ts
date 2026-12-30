@@ -16,7 +16,7 @@ export const PASSKEY_PLATFORM_BLOCK = 'This browser has no passkey support';
 export const PASSKEY_LOGIN_HEADING = 'Log in with your passkey';
 export const PASSKEY_PREPARING = 'Preparing your login…';
 // The entry speaks of the wallet, not of an account (M-14 of the passkey wallet gap analysis).
-export const PASSKEY_CHOICE_HEADING = 'Do you already have a DFX wallet?';
+export const PASSKEY_CHOICE_HEADING = 'Do you already have a DFX Web Wallet?';
 export const PASSKEY_EXISTING = 'Log in with existing wallet';
 export const PASSKEY_CREATE = 'Create a new wallet';
 export const PASSKEY_RETRY = 'Try again';
@@ -37,6 +37,18 @@ export const PASSKEY_SEED_MISMATCH = PASSKEY_ERROR_SEED_MISMATCH;
 
 export function passkeySeedMismatch(error: unknown): boolean {
   return error instanceof Error && error.message === PASSKEY_SEED_MISMATCH;
+}
+
+// wallet-api's config names a Spark network this device refuses (an unknown value, or regtest where the environment
+// does not allow it). The wallet package then fails the sign-in closed instead of going on without Lightning, and the
+// app shows that as a state of its own: nothing was derived, read or registered.
+export const PASSKEY_NETWORK_REFUSED =
+  'The wallet service runs on a network this app does not accept. The wallet was not opened.';
+const NETWORK_REFUSED_CODES = ['invalid-network', 'network-not-allowed'];
+
+export function passkeyNetworkRefused(error: unknown): boolean {
+  const code = errorRecord(error)?.code;
+  return typeof code === 'string' && NETWORK_REFUSED_CODES.includes(code);
 }
 
 // The page host is not the relying party of its environment (a host the installed wallet package does not name):

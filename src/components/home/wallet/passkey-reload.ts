@@ -967,6 +967,20 @@ export function keepWalletDisplay(session: OpenPasskey, display: WalletDisplay):
   });
 }
 
+// Removes the display copy of `session`, in this tab's memory and beside its reload entry, where a sync found that the
+// wallet shows nothing a copy holds: wallet-api offers no network of Mainnet, or only the other mode's (`networks` of
+// GET /v1/wallet/config). An offline view opened later then shows no copy of an earlier state of networks that are no
+// longer offered.
+export function forgetWalletDisplay(session: OpenPasskey): Promise<void> {
+  dropWalletDisplay();
+  if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return queue;
+  if (session.token !== keptToken) return queue;
+  return enqueue(async () => {
+    const { store } = await loadDevice();
+    await deleteDisplay(store);
+  });
+}
+
 // Whether the last restore ended because wallet-api could not be reached, as the desk counts it (`unreachableError`:
 // the network, 408, 502, 503, 504, no answer within RESTORE_CHECK_MS): the entry stayed, and the offline view may show
 // its display copy. Another answer that keeps the entry (500, 429) shows the sign-in as before.

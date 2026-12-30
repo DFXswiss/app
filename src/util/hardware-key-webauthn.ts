@@ -133,8 +133,11 @@ export async function createHardwareKeyCredential(
   };
 }
 
+// signal: aborts the open prompt of the browser (its promise then fails like a cancelled prompt), for example when the
+// page that started it goes away; a browser keeps one prompt at a time, so a new page could not start its own
 export async function getHardwareKeyAssertion(
   options: HardwareKeyWebAuthnLoginOptions,
+  signal?: AbortSignal,
 ): Promise<HardwareKeyWebAuthnAssertion> {
   if (!isWebAuthnSupported()) throw new HardwareKeyWebAuthnError('unsupported', 'WebAuthn is not supported');
 
@@ -149,6 +152,7 @@ export async function getHardwareKeyAssertion(
         timeout: options.timeout,
         ...(options.hints && { hints: options.hints }),
       } as PublicKeyCredentialRequestOptions,
+      ...(signal && { signal }),
     })) as PublicKeyCredential | null;
   } catch (e) {
     throw toError(e, false);

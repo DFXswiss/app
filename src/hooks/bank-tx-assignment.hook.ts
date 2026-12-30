@@ -14,16 +14,17 @@ export interface UnassignedBankTx {
   iban?: string;
   remittanceInfo?: string;
   endToEndId?: string;
-  buyCandidateId?: number;
-  // Account of the suggested route, or the account holding the sender IBAN when no route is unambiguous.
-  buyCandidateUserDataId?: number;
-  buyCandidateReason?: BuyCandidateReason;
+  // The account the credit is bound to: it waits for that customer's confirmation through the unassigned-transaction
+  // mail. Absent while the credit is bound to nobody.
+  boundUserDataId?: number;
+  // Whether staff bound the credit to that account (a bank data approval), not the customer's own flow.
+  boundByStaff?: boolean;
+  // When the last unassigned-transaction mail of the credit was sent (ISO date); absent while none was sent.
+  mailSendDate?: string;
+  // The API's decision whether staff may resend that mail now (its switch on, a credit, bound to an account). The app
+  // offers the resend only where this is true; an older API leaves it out, which offers nothing.
+  mailResendAllowed?: boolean;
 }
-
-// Why the API suggests a buy route or an account (DFXswiss/backend, BuyCandidateReason): the reference carries the
-// route's code, an account holds the sender IBAN, or it does and the reference carries a code one character off one of
-// its routes. A suggestion only pre-fills the form; staff save it with an explicit click.
-export type BuyCandidateReason = 'Code' | 'Iban' | 'IbanNearCode';
 
 export interface AssignBankTxDto {
   type: string;
@@ -52,20 +53,38 @@ export const AssignableBankTxTypes = [
   'ExtraordinaryExpenses',
 ];
 
+// One manually entered bank transaction as the API takes it (CreateManualBankTxDto of DFXswiss/backend): the server
+// validates the fields and builds the camt.053 statement from them.
+export interface CreateManualBankTxDto {
+  bookingDate: string;
+  valueDate: string;
+  amount: string;
+  currency: string;
+  direction: 'CRDT' | 'DBIT';
+  accountIban: string;
+  accountOwner: string;
+  accountBank: string;
+  name: string;
+  street?: string;
+  houseNumber?: string;
+  zip?: string;
+  city?: string;
+  country?: string; // ISO alpha-2 symbol
+  iban: string;
+  remittanceInfo: string;
+}
+
 export function useBankTxAssignment(): {
   getUnassignedBankTx: () => Promise<UnassignedBankTx[]>;
   assignBankTx: (id: number, dto: AssignBankTxDto) => Promise<void>;
-  assignBankTxToBuy: (id: number, buyId: number) => Promise<void>;
+  resendUnassignedTxMail: (id: number) => Promise<void>;
+  createManualBankTx: (dto: CreateManualBankTxDto) => Promise<void>;
 } {
   const { call } = useGuardedApi();
 
-  // The staff assignment (Support, Compliance, Admin): only a buy route, only for an unassigned credit.
-  async function assignBankTxToBuy(id: number, buyId: number): Promise<void> {
-    return call<void>({
-      url: `bankTx/${id}/assign`,
-      method: 'PUT',
-      data: { buyId },
-    });
+  // The Admin entry of one bank transaction no statement delivered; the API answers without a body.
+  async function createManualBankTx(dto: CreateManualBankTxDto): Promise<void> {
+    return call<void>({ url: 'bankTx/manual', method: 'POST', data: dto });
   }
 
   async function getUnassignedBankTx(): Promise<UnassignedBankTx[]> {
@@ -80,11 +99,21 @@ export function useBankTxAssignment(): {
     });
   }
 
+  // Orders the unassigned-transaction mail again for the bound customer, with a new action link (the earlier link stops
+  // working once it is sent). The API (DFXswiss/backend#7140) only accepts the order, 202 without a body, and a job sends the mail; it
+  // refuses with 400 (the account has no mail address, or the clerk of the session has no verified name), 404 (unknown
+  // credit or its switch off) or 409 (no longer unassigned or a debit, not bound, or the owner rule names another
+  // account), and a refusal queues nothing.
+  async function resendUnassignedTxMail(id: number): Promise<void> {
+    return call<void>({ url: `bankTx/${id}/unassignedMail`, method: 'PUT' });
+  }
+
   return useMemo(
     () => ({
       getUnassignedBankTx,
       assignBankTx,
-      assignBankTxToBuy,
+      resendUnassignedTxMail,
+      createManualBankTx,
     }),
     [call],
   );

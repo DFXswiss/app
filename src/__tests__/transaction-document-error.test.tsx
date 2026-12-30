@@ -173,6 +173,7 @@ function tx(overrides: Record<string, unknown> = {}) {
     inputAmount: 100,
     outputAsset: 'BTC',
     outputAmount: 0.001,
+    invoiceAvailable: true,
     ...overrides,
   };
 }

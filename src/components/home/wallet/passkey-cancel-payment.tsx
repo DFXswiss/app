@@ -1,22 +1,29 @@
 import type { WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import { GlassDesignContext } from './passkey-glass/context';
 import { checkCancelFee } from './passkey-send-review';
 import {
   SALE_CANCEL,
+  SALE_CANCEL_CHANGED,
   SALE_CANCEL_EXPIRED,
   SALE_CANCEL_KEEP,
   SALE_CANCEL_NOT_SENT,
   SALE_CANCEL_REVIEW_BODY,
   SALE_CANCEL_REVIEW_TITLE,
 } from './passkey-sale';
+import { speedUpReadAsOff } from './passkey-speed-up-state';
 import { retryKeptPayment } from './passkey-submit';
+import TxReviewPage, { REVIEW_ACTIONS, type ReviewedTx } from './passkey-tx-review';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
 export const CANCEL_REVIEW_BODY =
   'The wallet sends a new transaction with a higher network fee that pays the amount back to your own wallet. Once it is confirmed, the payment cannot arrive any more. If the payment is confirmed first, it is not cancelled.';
+// The same on the page of the glass design.
+export const CANCEL_PAGE_BODY =
+  'The wallet takes the amount back, less the fee. This only works as long as the Bitcoin network has not confirmed the payment.';
 export const CANCEL_PREPARING = 'Preparing the cancellation…';
 export const CANCEL_SENDING = 'Sending the cancellation…';
 export const CANCEL_SENT = 'The cancellation was sent. Its status is shown on this page.';
@@ -24,6 +31,10 @@ export const CANCEL_MAY_BE_SENT =
   'The cancellation may have been sent. Try again submits this same cancellation again.';
 export const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still waiting for confirmation.';
 export const CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.';
+// The prepared cancellation changed after its review (`prepare-changed` of @dfx.swiss/wallet, DFXswiss/packages#405):
+// nothing was signed.
+export const CANCEL_CHANGED =
+  'This cancellation no longer matches what you confirmed. Nothing was sent. Cancel payment prepares a new one.';
 export const CANCEL_CONFIRM = 'Cancel payment';
 export const CANCEL_KEEP = 'Keep payment';
 export const CANCEL_RETRY = 'Try again';
@@ -33,6 +44,9 @@ export const CANCEL_NEW_FEE_LABEL = 'New network fee';
 // wallet-api sends with the prepared cancellation (`replaced`, SEC-276); wallet-api's own figure (`originalFee`) is never
 // shown.
 export const CANCEL_PAID_FEE_LABEL = 'Network fee paid so far';
+// PaymentSpedUp where the page cannot request the live version (liveVersionOf, below): true, and it says what follows.
+export const CANCEL_SPED_UP_HERE =
+  'A faster version of this transaction takes its place. This payment cannot be cancelled here now.';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -59,7 +73,34 @@ const CANCEL_CODES = [
   'PaymentHasDescendants',
   'CancelNotAffordable',
   'PaymentCancelled',
+  // wallet-api#172: the payment was sped up meanwhile; the page's data names an older version.
+  'PaymentSpedUp',
 ];
+
+// The live version of the payment a refusal names (`replacedBy` of PaymentSpedUp, also on the refusal or cause the SDK
+// attaches): the page's data is out of date, so the page reads wallet-api again and offers Cancel payment for the live
+// version (its row's `currentTxid`, else this txid). With wallet-api's switch bitcoinSpeedUp on, the rows name the live
+// version (`currentTxid`), so the next click requests it. With the switch off they do not, and only a wallet-api whose
+// error filter passes `replacedBy` through names it (wallet-api develop does, since DFXswiss/wallet-api#204,
+// wallet-exception.filter.ts; a wallet-api before #204 dropped it in `codedBody`): without it every click requests the
+// payment's own txid and is refused again, so the page says
+// that it cannot be cancelled here now (CANCEL_SPED_UP_HERE), only while the last config read said the switch is off.
+// After a failed config read the switch may be on: the page says only what takes its place, and the reload the refusal
+// starts names the live version when wallet-api's switch is on.
+const TXID = /^[0-9a-fA-F]{64}$/;
+
+export function liveVersionOf(error: unknown): string | undefined {
+  const parts = error as {
+    replacedBy?: unknown;
+    refusal?: { replacedBy?: unknown };
+    cause?: { replacedBy?: unknown };
+  } | null;
+  // Only a txid (64 hex characters) is taken: it is requested on the next click.
+  const named = [parts, parts?.refusal, parts?.cause].find(
+    (part) => typeof part?.replacedBy === 'string' && TXID.test(part.replacedBy),
+  );
+  return named?.replacedBy as string | undefined;
+}
 
 // `sale`: the payment pays a DFX sale, so the texts speak of the sale (passkey-sale.ts).
 function refusedText(error: unknown, sale: boolean): string {
@@ -67,6 +108,18 @@ function refusedText(error: unknown, sale: boolean): string {
   if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
   if (code === 'PrepareExpired' || code === 'PrepareNotFound') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
   return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
+}
+
+// The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the prepared
+// cancellation expired or changed after its review, or the app's check after the passkey ceremony refused it (the wallet
+// was locked or another session opened). Nothing was signed and the package released the prepared cancellation. Their
+// general texts speak of a payment and ask to start it again, which would be wrong here: the payment is sent and still
+// waits, and Cancel payment prepares a new cancellation.
+function deviceRefusalText(code: string | undefined, sale: boolean): string | undefined {
+  if (code === 'prepare-expired') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+  if (code === 'prepare-changed') return sale ? SALE_CANCEL_CHANGED : CANCEL_CHANGED;
+  if (code === 'sign-check-refused') return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
+  return undefined;
 }
 
 function submitFailure(error: unknown): SubmitFailure | undefined {
@@ -97,7 +150,9 @@ export default function PasskeyCancelPayment({
   send,
   sale,
   t,
+  tx,
   onClose,
+  onLeave,
   onSent,
   onRefused,
 }: {
@@ -107,12 +162,18 @@ export default function PasskeyCancelPayment({
   // The payment pays a DFX sale (passkey-sale.ts): the review speaks of the sale, not of a payment.
   sale: boolean;
   t: Translate;
+  // Glass design, where the review is a page of its own: what it shows of the payment, and Back while the cancellation
+  // is being sent, which leaves the transaction.
+  tx: ReviewedTx;
+  onLeave: () => void;
   onClose: () => void;
   onSent: () => void;
   // wallet-api refused the cancellation for the payment's state (one of CANCEL_CODES, for example PaymentConfirmed):
-  // the page reads wallet-api's answer again, so its status agrees with the refusal.
-  onRefused: () => void;
+  // the page reads wallet-api's answer again, so its status agrees with the refusal. `replacedBy`: the live version the
+  // refusal names, which the next Cancel payment requests unless the answer read again names a newer one.
+  onRefused: (replacedBy?: string) => void;
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const [step, setStep] = useState<Step>({ status: 'preparing' });
   const heading = useRef<HTMLHeadingElement>(null);
   const sendRef = useRef(send);
@@ -122,11 +183,12 @@ export default function PasskeyCancelPayment({
   const onRefusedRef = useRef(onRefused);
   onRefusedRef.current = onRefused;
   // The answer to the SDK's confirm callback while the review is shown.
-  const decision = useRef<(confirmed: boolean) => void>();
+  const decision = useRef<((confirmed: boolean) => void) | undefined>(undefined);
 
   function failed(error: unknown): void {
     const code = passkeyErrorCode(error);
-    if (code !== undefined && CANCEL_CODES.includes(code)) onRefusedRef.current();
+    const live = liveVersionOf(error);
+    if ((code !== undefined && CANCEL_CODES.includes(code)) || live !== undefined) onRefusedRef.current(live);
     const failure = submitFailure(error);
     if (failure) {
       setStep({
@@ -137,7 +199,15 @@ export default function PasskeyCancelPayment({
       });
       return;
     }
-    setStep({ status: 'error', message: passkeyErrorMessage(error) });
+    // PaymentSpedUp without a live version named while the last config read said the switch is off: the page cannot
+    // request the live version (above), so the sentence says that the payment cannot be cancelled here now, not only
+    // what takes its place. After a failed read the switch may be on: the reload names the live version then.
+    const deadEnd = code === 'PaymentSpedUp' && live === undefined && speedUpReadAsOff();
+    // Else the device's refusals before the signature (deviceRefusalText), else the general text.
+    setStep({
+      status: 'error',
+      message: deadEnd ? CANCEL_SPED_UP_HERE : (deviceRefusalText(code, sale) ?? passkeyErrorMessage(error)),
+    });
   }
 
   useEffect(() => {
@@ -207,15 +277,8 @@ export default function PasskeyCancelPayment({
   const prepared = step.status === 'review' || step.status === 'sending' ? step.prepared : undefined;
   const paidFee = step.status === 'review' || step.status === 'sending' ? step.paidFee : undefined;
 
-  return (
-    <section
-      className="mt-6 rounded-[16px] border border-dfxGray-500 p-4"
-      aria-labelledby="passkey-cancel-title"
-      data-testid="passkey-cancel-payment"
-    >
-      <h2 id="passkey-cancel-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
-        {t(sale ? SALE_CANCEL_REVIEW_TITLE : CANCEL_REVIEW_TITLE)}
-      </h2>
+  const content = (
+    <>
       {step.status === 'preparing' && (
         <p role="status" className="py-3 text-dfxGray-700">
           {t(CANCEL_PREPARING)}
@@ -226,7 +289,7 @@ export default function PasskeyCancelPayment({
           <p role="alert" className="py-3 text-dfxRed-150">
             {t(step.message)}
           </p>
-          <div className="grid gap-2">
+          <div className={glass ? REVIEW_ACTIONS : 'grid gap-2'}>
             {step.status === 'submit-failed' && step.retry && (
               <button
                 type="button"
@@ -244,7 +307,9 @@ export default function PasskeyCancelPayment({
       )}
       {prepared && (
         <>
-          <p className="py-3 text-dfxGray-800">{t(sale ? SALE_CANCEL_REVIEW_BODY : CANCEL_REVIEW_BODY)}</p>
+          <p className="py-3 text-dfxGray-800">
+            {t(sale ? SALE_CANCEL_REVIEW_BODY : glass ? CANCEL_PAGE_BODY : CANCEL_REVIEW_BODY)}
+          </p>
           <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
             {[
               [CANCEL_REFUND_LABEL, formatBtc(prepared.prepare.refund)],
@@ -265,7 +330,7 @@ export default function PasskeyCancelPayment({
               {t(CANCEL_SENDING)}
             </p>
           ) : (
-            <div className="mt-4 grid gap-2">
+            <div className={glass ? REVIEW_ACTIONS : 'mt-4 grid gap-2'}>
               <button
                 type="button"
                 className={`${button} bg-dfxBlue-800 text-white`}
@@ -280,6 +345,33 @@ export default function PasskeyCancelPayment({
           )}
         </>
       )}
+    </>
+  );
+
+  if (glass) {
+    return (
+      <TxReviewPage
+        id="passkey-cancel-title"
+        testId="passkey-cancel-payment"
+        title={t(sale ? SALE_CANCEL : CANCEL_CONFIRM)}
+        heading={heading}
+        tx={tx}
+        onBack={step.status === 'sending' ? onLeave : keep}
+      >
+        {content}
+      </TxReviewPage>
+    );
+  }
+  return (
+    <section
+      className="mt-6 rounded-[16px] border border-dfxGray-500 p-4"
+      aria-labelledby="passkey-cancel-title"
+      data-testid="passkey-cancel-payment"
+    >
+      <h2 id="passkey-cancel-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
+        {t(sale ? SALE_CANCEL_REVIEW_TITLE : CANCEL_REVIEW_TITLE)}
+      </h2>
+      {content}
     </section>
   );
 }

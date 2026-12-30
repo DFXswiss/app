@@ -1,6 +1,6 @@
 /**
  * Hardware wallets (Ledger, Trezor, BitBox02) beside the passkey wallet, against the real wallet-api of the harness
- * (compose.yml): the real frontend with the switch hardwareWallets on (test.json), wallet-api with its own Postgres,
+ * (compose.yml): the real frontend with the switch hardwareWallets of the run's set, wallet-api with its own Postgres,
  * and a real passkey wallet opened through a Chromium virtual authenticator (fixtures/passkey-wallet.ts).
  *
  * Owns no route: /wallet/hardware is claimed by auth.spec.ts (registry/auth-account.ts), which checks the page before
@@ -9,9 +9,9 @@
  * Covered: the visitor opens the hardware wallets from the settings of an open wallet; the pinned wallet-api client
  * (@dfx.swiss/react 1.12.0-beta.10) has the wallet management calls, so the page offers the devices this Chromium
  * reaches and asks wallet-api for its wallets (`GET wallet/wallets`) and nothing else; wallet-api's xpub wallets
- * (wallet-api#93) are merged, but the harness runs wallet-api in its local environment (ENVIRONMENT=loc, compose.yml),
- * whose switch `walletManagement` is off, so wallet-api refuses the list (403 `WalletFeatureDisabled`) and the page
- * says the accounts could not be loaded; Back returns to the wallet.
+ * (wallet-api#93) are merged. What wallet-api answers follows its feature `walletManagement`, read at runtime: while it
+ * is on the list loads; while it is off wallet-api refuses the list (403 `WalletFeatureDisabled`) and the page says the
+ * accounts could not be loaded. Back returns to the wallet.
  *
  * The page starts with the device selection; each chosen device opens its guide with the connect button, and Back
  * returns to the selection.
@@ -21,40 +21,53 @@
  * the one part replaced (fixtures/trezor-suite.ts, as in trezor-suite.spec.ts):
  * - with Suite desktop, the stand-in answers the account key of a test seed (`getPublicKey` of m/84'/1'/0' for
  *   regtest, then of m/0' with `_v9_compat` for the master fingerprint); the page sends wallet-api exactly one
- *   `POST wallet/wallets/xpub` with that key and its origin, and shows wallet-api's answer: with `walletManagement` off
- *   its refusal (403 `WalletFeatureDisabled`), "The account could not be added. Try again.";
+ *   `POST wallet/wallets/xpub` with that key and its origin, and shows wallet-api's answer: with `walletManagement` on
+ *   the listed account, with it off the refusal (403 `WalletFeatureDisabled`), "The account could not be added. Try
+ *   again.";
  * - without Suite desktop, Connect falls back to Suite Web by itself, whose stand-in refuses the handshake of its
  *   bootstrap frame; the page shows that the device did not answer and sends wallet-api nothing.
  * The retry with coreMode `suite-web` after the browser refused the local network access
- * (`Browser_LocalNetworkPermissionMissing`) has no case: see docs/test-architecture.md, "The hardware wallet full-stack
- * cases replace Trezor Suite and have no device".
+ * (`Browser_LocalNetworkPermissionMissing`) has no case: see docs/test-architecture.md, "The Trezor cases of the
+ * hardware wallet page replace Trezor Suite and have no device".
+ *
+ * BitBox02: the real `bitbox-api` of the page's signer talks to a firmware simulator of the maker (compose.yml,
+ * bitbox02-a) through a `navigator.hid` whose reports the test process relays (fixtures/bitbox02-hid.ts). The page
+ * pairs, reads the account key and sends it to wallet-api as for the Trezor. This is proof 1 of
+ * docs/own-key-wallets.md, section 8.2; the others are in bitbox02-simulator.spec.ts.
  *
  * Pending (test.fixme below) - see docs/hardware-wallets.md:
  * - a registered device account (its receive address and the address check on the device) needs `walletManagement`
- *   on in the wallet-api the harness runs; Ledger and BitBox02 need a device emulator in the harness for the signers
- *   of @dfx.swiss/wallet/hardware;
+ *   on in the wallet-api the harness runs; a Ledger also needs a device emulator in the harness;
  * - paying from a device account needs that device account as well: wallet-api#95 (prepared payments with BIP-32
- *   derivations, merged) is no help while no device account can be registered and no device can sign in the harness.
+ *   derivations, merged) is no help while no device account can be registered.
  * Nothing is planted, and no request to the API or wallet-api is answered by the test.
  */
 
 import type { Locator, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { regtestAccountTpub } from './fixtures/bip84';
+import { mnemonicFingerprint, regtestAccountTpub } from './fixtures/bip84';
+import { installBitBox02Hid } from './fixtures/bitbox02-hid';
+import { Display, PUBLISHED_TEST_MNEMONIC, simulator } from './fixtures/bitbox02-simulators';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import {
+  closeReopenedSettings,
   expectDesk,
+  expectNoSettingsEntry,
+  glassOn,
   installPrfAuthenticator,
   openSettingsGroup,
   openWallet,
   registerWallet,
 } from './fixtures/passkey-wallet';
+import { expectUnknownPage, expectWalletApiSideOff } from './fixtures/switch-off';
+import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 import {
   serveSuiteDesktop,
   serveSuiteWebRefusingHandshake,
   trezorMasterFingerprint,
   TREZOR_TEST_MNEMONIC,
 } from './fixtures/trezor-suite';
-import { setWalletApiReachable } from './fixtures/wallet-api';
+import { setWalletApiReachable, walletApiFeatures } from './fixtures/wallet-api';
 
 /** Records every wallet management request the page sends from now on, as `METHOD /path`, with the request. */
 function recordWalletRequests(page: Page): { sent: string[]; requests: Request[] } {
@@ -68,29 +81,74 @@ function recordWalletRequests(page: Page): { sent: string[]; requests: Request[]
   return recorded;
 }
 
-/** Settings › Hardware wallets of the open wallet, with the list load error of wallet-api's local environment. */
-async function openHardwareWallets(page: Page): Promise<void> {
+const LIST_NOT_LOADED = 'Your hardware wallet accounts could not be loaded. Try again later.';
+
+/**
+ * Settings › Hardware wallets of the open wallet, with the answer of wallet-api to the wallet list. Which answer that is
+ * follows wallet-api's feature `walletManagement`, read at runtime (followWalletApiFeature): while it is on the list
+ * loads and the page shows no load error; while it is off wallet-api refuses the list (403 `WalletFeatureDisabled`)
+ * and the page says the accounts could not be loaded. Returns that position.
+ */
+async function openHardwareWallets(page: Page): Promise<boolean> {
+  const management = followWalletApiFeature(await walletApiFeatures(), 'walletManagement');
+  const listed = page.waitForResponse(
+    (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/wallet/wallets',
+    { timeout: 60_000 },
+  );
   await page.getByRole('button', { name: 'Settings' }).click();
   await openSettingsGroup(page, 'Security');
   await page.getByRole('button', { name: /^Hardware wallets/ }).click();
   await expect(page).toHaveURL(/\/wallet\/hardware(\?|$)/);
   await expect(page.getByRole('heading', { level: 1, name: 'Hardware wallets' })).toBeVisible({ timeout: 30_000 });
-  // wallet-api's local environment has `walletManagement` off: it refuses the list, so the list cannot load.
-  await expect(
-    page.getByRole('alert').filter({ hasText: 'Your hardware wallet accounts could not be loaded. Try again later.' }),
-  ).toBeVisible({ timeout: 30_000 });
+  const list = await listed;
+  const loadError = page.getByRole('alert').filter({ hasText: LIST_NOT_LOADED });
+  if (management) {
+    expect(list.status()).toBe(200);
+    await expect(page.getByRole('group', { name: 'Devices' })).toBeVisible({ timeout: 30_000 });
+    await expect(loadError).toHaveCount(0);
+  } else {
+    expect(list.status()).toBe(403);
+    expect(((await list.json()) as { code?: string }).code).toBe('WalletFeatureDisabled');
+    await expect(loadError).toBeVisible({ timeout: 30_000 });
+  }
+  return management;
 }
 
-/** Chooses the Trezor in the device selection; answers its guide, which holds the connect button and its answers. */
-async function chooseTrezor(page: Page): Promise<Locator> {
-  await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: 'Trezor', exact: true }).click();
-  const guide = page.getByRole('region', { name: 'Connect your Trezor' });
-  await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+/**
+ * The name of the button that connects a device over USB. The glass design shows "USB" and names the device in it;
+ * without a device this answers the name of any of them, for the page before one is chosen.
+ */
+function connectWithUsb(device?: string): string | RegExp {
+  if (!glassOn()) return 'Connect with USB';
+  return device ? `Connect ${device} with USB` : /^Connect .+ with USB$/;
+}
+
+/** Chooses a device in the selection; answers its guide, which holds the connect button and its answers. */
+async function chooseDevice(page: Page, device: 'Trezor' | 'BitBox02'): Promise<Locator> {
+  await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: device, exact: true }).click();
+  const guide = page.getByRole('region', { name: `Connect your ${device}` });
+  await expect(guide.getByRole('button', { name: connectWithUsb(device) })).toBeVisible();
   return guide;
 }
 
 const isXpubPost = (request: Request) =>
   request.method() === 'POST' && new URL(request.url()).pathname === '/v1/wallet/wallets/xpub';
+
+/**
+ * The switch hardwareWallets in the set of the run (fixtures/follow-switch.ts). Off, the hardware wallets are
+ * unreachable from the open wallet: Settings has no entry, /wallet/hardware shows what the app shows for a path it does
+ * not know, the page asks wallet-api for no wallet, and wallet-api refuses the wallet list where its own switch is off.
+ * Returns whether the case goes on with the function.
+ */
+async function hardwareWalletsOn(page: Page): Promise<boolean> {
+  if (followSwitch('hardwareWallets')) return true;
+  const { sent } = recordWalletRequests(page);
+  await expectNoSettingsEntry(page, [/^Hardware wallets/]);
+  await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/hardware');
+  expect(sent).toEqual([]);
+  await expectWalletApiSideOff('hardwareWallets', 'loc');
+  return false;
+}
 
 test.describe('Hardware wallets with wallet-api', () => {
   test.beforeEach(async () => {
@@ -104,6 +162,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E hardware wallet');
+    if (!(await hardwareWalletsOn(page))) return;
 
     // Every wallet management request the page makes from here on: opening the page reads the wallet list and
     // registers nothing.
@@ -116,13 +175,13 @@ test.describe('Hardware wallets with wallet-api', () => {
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
       await expect(devices.getByRole('button', { name: device, exact: true })).toBeVisible();
     }
-    await expect(page.getByRole('button', { name: 'Connect with USB' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: connectWithUsb() })).toHaveCount(0);
     // Chromium reaches every device over USB (WebHID, WebUSB): each chosen device gets its guide with the connect
     // button, and Back returns to the selection.
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
       await devices.getByRole('button', { name: device, exact: true }).click();
       const guide = page.getByRole('region', { name: `Connect your ${device}` });
-      await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+      await expect(guide.getByRole('button', { name: connectWithUsb(device) })).toBeVisible();
       await page.getByRole('button', { name: 'Back' }).click();
       await expect(devices).toBeVisible();
     }
@@ -133,6 +192,8 @@ test.describe('Hardware wallets with wallet-api', () => {
     await expect(page.getByText('Open your wallet first to add a hardware wallet.')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Back' }).click();
+    // The glass design opens the settings again, which are closed.
+    await closeReopenedSettings(page);
     await expectDesk(page);
     expect(walletRequests.length).toBeGreaterThan(0);
     expect(new Set(walletRequests)).toEqual(new Set(['GET /v1/wallet/wallets']));
@@ -146,22 +207,32 @@ test.describe('Hardware wallets with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E Trezor wallet');
+    if (!(await hardwareWalletsOn(page))) return;
 
-    await openHardwareWallets(page);
+    const management = await openHardwareWallets(page);
     const { sent, requests } = recordWalletRequests(page);
 
-    const trezor = await chooseTrezor(page);
+    const trezor = await chooseDevice(page, 'Trezor');
     const answered = page.waitForResponse((response) => isXpubPost(response.request()), { timeout: 60_000 });
-    await trezor.getByRole('button', { name: 'Connect with USB' }).click();
+    await trezor.getByRole('button', { name: connectWithUsb('Trezor') }).click();
 
-    // wallet-api's answer to the registration: its local environment has `walletManagement` off.
+    // wallet-api's answer to the registration follows its feature walletManagement (read in openHardwareWallets):
+    // while it is on it stores the xpub wallet and the page lists the account; while it is off it refuses it.
     const response = await answered;
-    expect(response.status()).toBe(403);
-    expect(((await response.json()) as { code?: string }).code).toBe('WalletFeatureDisabled');
-    await expect(trezor.getByRole('alert')).toHaveText('The account could not be added. Try again.', {
-      timeout: 30_000,
-    });
-    await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toHaveCount(0);
+    if (management) {
+      expect(response.ok()).toBe(true);
+      await expect(trezor.getByRole('alert')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toBeVisible({
+        timeout: 30_000,
+      });
+    } else {
+      expect(response.status()).toBe(403);
+      expect(((await response.json()) as { code?: string }).code).toBe('WalletFeatureDisabled');
+      await expect(trezor.getByRole('alert')).toHaveText('The account could not be added. Try again.', {
+        timeout: 30_000,
+      });
+      await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toHaveCount(0);
+    }
 
     // Suite was asked for the regtest account key, then for the master fingerprint, and for nothing else.
     expect(suite.calls).toEqual([`getPublicKey m/84'/1'/0'`, `getPublicKey m/0'`]);
@@ -187,12 +258,13 @@ test.describe('Hardware wallets with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E Trezor Suite Web wallet');
+    if (!(await hardwareWalletsOn(page))) return;
 
     await openHardwareWallets(page);
     const { sent } = recordWalletRequests(page);
 
-    const trezor = await chooseTrezor(page);
-    await trezor.getByRole('button', { name: 'Connect with USB' }).click();
+    const trezor = await chooseDevice(page, 'Trezor');
+    await trezor.getByRole('button', { name: connectWithUsb('Trezor') }).click();
 
     await expect(trezor.getByRole('alert')).toHaveText(
       'The device did not answer. Unlock it, open the Bitcoin app and try again.',
@@ -202,20 +274,71 @@ test.describe('Hardware wallets with wallet-api', () => {
       true,
     );
     // The device connects again after the error: the button is back.
-    await expect(trezor.getByRole('button', { name: 'Connect with USB' })).toBeEnabled();
+    await expect(trezor.getByRole('button', { name: connectWithUsb('Trezor') })).toBeEnabled();
     expect(sent.filter((request) => request.startsWith('POST '))).toEqual([]);
+  });
+
+  test('a BitBox02 pairs with the page, its account key goes to wallet-api as an xpub wallet and the answer is shown', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const relay = await installBitBox02Hid(page);
+    relay.plugIn(simulator('a'));
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E BitBox02 wallet');
+    if (!(await hardwareWalletsOn(page))) return;
+
+    const management = await openHardwareWallets(page);
+    const { sent, requests } = recordWalletRequests(page);
+    const display = new Display('a');
+
+    const bitbox = await chooseDevice(page, 'BitBox02');
+    const answered = page.waitForResponse((response) => isXpubPost(response.request()), { timeout: 60_000 });
+    await bitbox.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
+
+    // wallet-api's answer follows its feature walletManagement, as for the Trezor above.
+    const response = await answered;
+    if (management) {
+      expect(response.ok()).toBe(true);
+      await expect(bitbox.getByRole('alert')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toBeVisible({
+        timeout: 30_000,
+      });
+    } else {
+      expect(response.status()).toBe(403);
+      expect(((await response.json()) as { code?: string }).code).toBe('WalletFeatureDisabled');
+      await expect(bitbox.getByRole('alert')).toHaveText('The account could not be added. Try again.', {
+        timeout: 30_000,
+      });
+      await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toHaveCount(0);
+    }
+
+    const posts = requests.filter(isXpubPost);
+    const screens = await display.shown();
+    console.log(`proof 1: ${JSON.stringify({ sent: posts.map((post) => post.postDataJSON()), screens })}`);
+    // The device asked its user to compare the pairing code.
+    expect(screens.filter(({ type }) => type === 'confirm').length).toBeGreaterThan(0);
+    // Exactly one registration: the public account key the simulator's published test seed has, with its origin.
+    expect(posts).toHaveLength(1);
+    expect(posts[0].postDataJSON()).toEqual({
+      blockchain: 'BitcoinRegtest',
+      extendedKey: `[${mnemonicFingerprint(PUBLISHED_TEST_MNEMONIC)}/84'/1'/0']${regtestAccountTpub(PUBLISHED_TEST_MNEMONIC)}`,
+      scriptType: 'wpkh',
+    });
+    expect(sent.filter((request) => request !== 'GET /v1/wallet/wallets')).toEqual(['POST /v1/wallet/wallets/xpub']);
   });
 
   test.fixme('a device account is registered with wallet-api as an xpub wallet and its receive address checked on the device', async () => {
     // Pending on `walletManagement` on in the wallet-api the harness runs (xpub wallets of wallet-api#93 are merged);
-    // for Ledger and BitBox02 also on a device emulator in the harness for the signers of @dfx.swiss/wallet/hardware.
+    // for a Ledger also on a device emulator in the harness for its signer of @dfx.swiss/wallet/hardware.
     // The case: open the wallet, Settings > Hardware wallets, connect the device, check that wallet-api stores the
     // account key with its origin (and no private key), that the page shows the receive address wallet-api derived,
     // and that the device shows the same one.
   });
 
   test.fixme('a payment from a device account is prepared by wallet-api, signed on the device and sent', async () => {
-    // Pending on the case above (`walletManagement` in the harness and a device emulator); wallet-api#95 (prepared
+    // Pending on the case above (`walletManagement` in the harness); wallet-api#95 (prepared
     // payments with BIP-32 derivations for an xpub wallet) is merged.
     // The case: fund the device account on regtest, send from it, check that wallet-api's outbox holds the
     // transaction the device signed, that the sync service broadcast it, and that it confirms.

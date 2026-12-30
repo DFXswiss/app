@@ -1,8 +1,11 @@
 import { expect, test, type Page, type Route } from './visual/fixtures';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 
 // Handbook baselines of the staff page /support/debug: the resting page, the result table, the local check of the
 // JSON and the API's answers to a refused query. The API calls are answered here; the real test of the page is
 // e2e-stack/specs/support-debug.spec.ts.
+
+const STAFF_ROLE = 'Support';
 
 // A value jwt-decode cannot read is removed on boot. The expiry is in the future. The signature is not checked.
 function supportToken(): string {
@@ -10,7 +13,7 @@ function supportToken(): string {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: 1,
     user: 1,
-    role: 'Support',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     blockchains: [],
     exp: 4102444800,
@@ -19,12 +22,15 @@ function supportToken(): string {
 
 const SUPPORT_TOKEN = supportToken();
 
-const VISUAL_USER = {
-  mail: 'user@example.com',
-  language: { id: 2, name: 'English', symbol: 'EN' },
-  kyc: { hash: '' },
-  addresses: [],
-};
+const VISUAL_USER = withStaffCapabilities(
+  {
+    mail: 'user@example.com',
+    language: { id: 2, name: 'English', symbol: 'EN' },
+    kyc: { hash: '' },
+    addresses: [],
+  },
+  STAFF_ROLE,
+);
 
 const LANGUAGES = [
   { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },

@@ -123,6 +123,17 @@ describe('passkey portfolio', () => {
     expect(rows[1].network).toBeUndefined();
   });
 
+  it('lists no holding of a registry network wallet-api does not offer', () => {
+    const offered: string[] = [];
+    const rows = assetRows(portfolio, registry, (network) => {
+      offered.push(network);
+      return network !== 'Ethereum';
+    });
+    expect(rows.map((row) => row.asset?.id)).toEqual(['Bitcoin:BTC']);
+    expect(offered).toEqual(expect.arrayContaining(['Bitcoin', 'Ethereum']));
+    expect(assetRows(portfolio, registry, () => false).filter((row) => row.asset !== undefined)).toEqual([]);
+  });
+
   it('shows every holding of an asset, one row per source, without summing them', () => {
     const rows = assetRows(
       {
@@ -135,6 +146,31 @@ describe('passkey portfolio', () => {
       ['Bitcoin:BTC', 'chain', '150000'],
       ['Bitcoin:BTC', 'bank', '2000'],
     ]);
+  });
+
+  it("lists the Lightning wallet's holding (BTC on Spark, source spark) as a registry asset of its own", () => {
+    const spark: WalletRegistryAsset = { ...BTC, id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 4 };
+    const withSpark: WalletAssetRegistry = {
+      ...registry,
+      networks: [...registry.networks, { id: 'Spark', name: 'Spark', family: 'spark', testnet: false }],
+      assets: [...registry.assets, spark],
+    };
+    const lightning = {
+      assetId: 'Spark:BTC',
+      source: 'spark',
+      balance: '21000',
+      value: 14.7,
+      state: 'synced' as const,
+      testValue: false,
+    };
+    const rows = assetRows({ ...portfolio, assets: [portfolio.assets[0], lightning] }, withSpark);
+    expect(rows.map((row) => [row.asset.id, row.network?.name, row.holding.source, row.holding.balance])).toEqual([
+      ['Bitcoin:BTC', 'Bitcoin', 'chain', '150000'],
+      ['Spark:BTC', 'Spark', 'spark', '21000'],
+    ]);
+    expect(formatAssetBalance('21000', spark)).toBe('0.00021 BTC');
+    // While wallet-api's registry does not list Spark (the spark family off), no row shows it.
+    expect(assetRows({ ...portfolio, assets: [lightning] }, registry)).toEqual([]);
   });
 
   it('shows a holding of a source the app does not know yet like any other asset', () => {

@@ -1,7 +1,7 @@
 import { ApiError, Blockchain, Buy, Sell, Swap, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import type { DataRouter as Router } from 'react-router-dom';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { pendingLoginReturn, rememberLoginReturn } from '../util/login-return';
+import { pendingLoginReturnTarget, rememberLoginReturn } from '../util/login-return';
 import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
 import { useIframe } from '../hooks/iframe.hook';
@@ -385,8 +385,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const [isHandingOff, setIsHandingOff] = useState(false);
   const handOffTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [params, setParams] = useState<AppParams>({});
-  // A page load keeps the KYC return, or else the sign-in target a page of LOGIN_RETURN_PATHS left in this tab (a reload
-  // of /login, the passkey wallet, the return of an external wallet).
+  // A page load keeps the KYC return, or else the sign-in target a page of LOGIN_RETURN_PATHS or a section of
+  // LOGIN_RETURN_ANCHORS left in this tab (a reload of /login, the passkey wallet, the return of an external wallet).
   const [redirectPath, setRedirectPathState] = useState<string | undefined>(() => {
     try {
       const stored = sessionStorage.getItem('dfx.kyc.redirect');
@@ -394,10 +394,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     } catch {
       // ignore unavailable sessionStorage
     }
-    return pendingLoginReturn();
+    return pendingLoginReturnTarget();
   });
-  // Every new target replaces the stored sign-in target: an allowlisted page is kept for the next page load, any other
-  // target or none (consumed, cancelled) removes it.
+  // Every new target replaces the stored sign-in target: an allowlisted page or section is kept for the next page load,
+  // any other target or none (consumed, cancelled) removes it.
   const setRedirectPath = useRef((path?: string) => {
     rememberLoginReturn(path);
     setRedirectPathState(path);

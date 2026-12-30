@@ -40,6 +40,12 @@ describe('useHardwareKeyAuth', () => {
     expect(mockCall).toHaveBeenCalledWith({ url: 'auth/hardwareKey/status', method: 'GET', skipAuthHandling: true });
   });
 
+  it('reads the own keys without the automatic logout on 401', async () => {
+    const { result } = renderHook(() => useHardwareKeyAuth());
+    await expect(result.current.getOwnKeys()).resolves.toBe('answer');
+    expect(mockCall).toHaveBeenCalledWith({ url: 'auth/hardwareKey', method: 'GET', skipAuthHandling: true });
+  });
+
   it('asks for a login challenge', async () => {
     const { result } = renderHook(() => useHardwareKeyAuth());
     await result.current.createLoginChallenge();

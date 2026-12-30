@@ -3,6 +3,16 @@
 // for the queues the API excludes from its AML recheck. Every other outcome keeps the selector.
 
 const mockAuth = { session: { role: 'Compliance' as string } };
+// What the API says about storing the note of an AML action; false or undefined (absent) means the app logs it.
+const mockApi: { canSendAmlNote?: boolean } = { canSendAmlNote: true };
+
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockAuth.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => {
+    const { staffCapabilitiesForRole } = jest.requireActual('src/__fixtures__/staff-capabilities');
+    return { user: { capabilities: { ...staffCapabilitiesForRole(mockAuth.session?.role), ...mockApi } } };
+  },
+}));
 
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => mockAuth,
@@ -39,6 +49,7 @@ jest.mock('src/contexts/settings.context', () => ({
 }));
 
 const mockSaveCallOutcome = jest.fn();
+const mockCreateKycLog = jest.fn();
 // The hook module is mocked wholesale (importing it for real pulls @dfx.swiss/react into the test
 // runtime). The queue mapping itself is pinned against the real implementation in
 // compliance-call-outcome.hook.test.ts.
@@ -60,7 +71,7 @@ jest.mock('src/hooks/compliance.hook', () => ({
     REPEAT: 'Repeat',
   },
   needsExplicitAmlReset: (queue: string) => queue === 'ManualCheckIpCountryPhone',
-  useCompliance: () => ({ saveCallOutcome: mockSaveCallOutcome }),
+  useCompliance: () => ({ saveCallOutcome: mockSaveCallOutcome, createKycLog: mockCreateKycLog }),
 }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -216,6 +227,7 @@ describe('CallQueueOutcomeForm AmlCheck action', () => {
 
   beforeEach(() => {
     mockAuth.session = { role: 'Compliance' };
+    mockApi.canSendAmlNote = true;
     jest.clearAllMocks();
     mockSaveCallOutcome.mockResolvedValue({ success: true, completedSteps: ['transaction', 'userData', 'log'] });
   });
@@ -234,6 +246,7 @@ describe('CallQueueOutcomeForm AmlCheck action', () => {
         signature: 'JR',
         comment: 'called',
         amlAction: 'Reset',
+        canSendAmlNote: true,
       });
     },
   );
@@ -262,6 +275,22 @@ describe('CallQueueOutcomeForm AmlCheck action', () => {
     await waitFor(() => expect(mockSaveCallOutcome).toHaveBeenCalledTimes(1));
     expect(mockSaveCallOutcome.mock.calls[0][1]).toBe(CallOutcome.UNAVAILABLE);
     expect(submittedAmlAction()).toBe('Fail');
+  });
+
+  // off, or absent in the answer of an older API: the save must log the note itself
+  it.each([false, undefined])('passes on that the API does not store the note (%s)', async (canSendAmlNote) => {
+    mockApi.canSendAmlNote = canSendAmlNote;
+    renderForm(TX_CONTEXT);
+
+    fillAndSubmit(CallOutcome.UNAVAILABLE, 'Fail');
+
+    await waitFor(() => expect(mockSaveCallOutcome).toHaveBeenCalledTimes(1));
+    expect(mockSaveCallOutcome.mock.calls[0][2]).toEqual({
+      signature: 'JR',
+      comment: 'called',
+      amlAction: 'Fail',
+      canSendAmlNote: false,
+    });
   });
 
   it('hides Pass for Compliance (Admin-only; API enforces)', () => {
@@ -486,5 +515,112 @@ describe('CallQueueOutcomeForm in-flight guards', () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+});
+
+// The outcome and its AML action are saved and only the KYC log entry failed: the form writes that entry again and never
+// sends the outcome a second time.
+describe('CallQueueOutcomeForm missing log entry', () => {
+  const missingLog = { userDataId: 1, comment: 'Services - ManualCheckPhone; Editor: JR; result: x; comment: called' };
+  const onSaved = jest.fn();
+  let view: ReturnType<typeof render>;
+
+  // Keyed as on the detail screen: another account, or the same one again, gets a form of its own.
+  const form = (key: string) => (
+    <CallQueueOutcomeForm
+      key={key}
+      context={PLAIN_PHONE_TX_CONTEXT}
+      availableOutcomes={OUTCOMES}
+      onSaved={onSaved}
+      title="Save Outcome"
+    />
+  );
+
+  beforeEach(async () => {
+    mockStaffName.name = 'JR';
+    mockStaffName.isLoading = false;
+    mockStaffName.error = undefined;
+    jest.clearAllMocks();
+    mockCreateKycLog.mockReset().mockResolvedValue(undefined);
+    mockSaveCallOutcome.mockResolvedValue({
+      success: false,
+      failedStep: 'log',
+      message: 'log down',
+      completedSteps: ['transaction', 'userData'],
+      missingLog,
+    });
+    view = render(form('A'));
+    fillAndSubmit(CallOutcome.UNAVAILABLE, 'Fail');
+    await screen.findByRole('button', { name: 'Write only the log entry again' });
+  });
+
+  const retry = () => screen.getByRole('button', { name: 'Write only the log entry again' });
+
+  it('shows the entry and offers no second save of the outcome', () => {
+    expect(screen.getByTestId('error-hint').textContent).toBe(
+      "Failed at step 'log': log down. Only the log entry is missing; everything else is saved.",
+    );
+    expect(screen.getByText(missingLog.comment)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Outcome' })).toBeDisabled();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('writes only the entry and then leaves like a saved outcome', async () => {
+    fireEvent.click(retry());
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(mockCreateKycLog.mock.calls).toEqual([[1, missingLog.comment]]);
+    expect(mockSaveCallOutcome).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['an Error', new Error('still down'), 'still down'],
+    ['a non-Error', 'still down', 'still down'],
+  ])('keeps the entry when the retry fails with %s', async (_name, reason, message) => {
+    mockCreateKycLog.mockRejectedValueOnce(reason);
+    fireEvent.click(retry());
+
+    await waitFor(() =>
+      expect(screen.getByTestId('error-hint').textContent).toBe(
+        `Failed at step 'log': ${message}. Only the log entry is missing; everything else is saved.`,
+      ),
+    );
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save Outcome' })).toBeDisabled();
+
+    fireEvent.click(retry());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(mockCreateKycLog).toHaveBeenCalledTimes(2);
+    expect(mockSaveCallOutcome).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['another account', ['B']],
+    ['the same account again', ['B', 'A']],
+  ])('takes nobody away from %s when the answer comes late', async (_name, opened) => {
+    let written: () => void = () => undefined;
+    mockCreateKycLog.mockReturnValueOnce(new Promise<void>((resolve) => (written = resolve)));
+    fireEvent.click(retry());
+    await waitFor(() => expect(mockCreateKycLog).toHaveBeenCalledTimes(1));
+
+    opened.forEach((key) => view.rerender(form(key)));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'a new draft' } });
+    await act(async () => written());
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox')).toHaveValue('a new draft');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('writes the entry once for two clicks in the same tick', async () => {
+    const button = retry();
+    act(() => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(mockCreateKycLog).toHaveBeenCalledTimes(1);
   });
 });

@@ -9,13 +9,11 @@ jest.mock('@dfx.swiss/react', () => ({
   },
 }));
 
-import type { Country, UserRole } from '@dfx.swiss/react';
+import type { Country } from '@dfx.swiss/react';
 import type { UserDataDetail } from 'src/hooks/compliance.hook';
 import {
-  canEditUserData,
   EDITABLE_KYC_STATUSES,
   EDITABLE_TEXT_FIELDS,
-  editableTextFields,
   initialEditValues,
   planUserDataEdit,
   UserDataEditValues,
@@ -71,30 +69,6 @@ function plan(
 ) {
   return planUserDataEdit(initial, edited, fields);
 }
-
-describe('editableTextFields', () => {
-  it('gives Admin all eight text fields in order', () => {
-    expect(editableTextFields('Admin' as UserRole)).toEqual(EDITABLE_TEXT_FIELDS);
-  });
-
-  it('gives Compliance mail, phone and the personal address without the names', () => {
-    expect(editableTextFields('Compliance' as UserRole)).toEqual(COMPLIANCE_FIELDS);
-  });
-
-  it.each(['Support', 'User', undefined])('gives %s no fields', (role) => {
-    expect(editableTextFields(role as UserRole | undefined)).toBeUndefined();
-  });
-});
-
-describe('canEditUserData', () => {
-  it.each(['Admin', 'Compliance'])('allows %s', (role) => {
-    expect(canEditUserData(role as UserRole)).toBe(true);
-  });
-
-  it.each(['Support', 'User', 'VIP', 'Marketing', undefined])('refuses %s', (role) => {
-    expect(canEditUserData(role as UserRole | undefined)).toBe(false);
-  });
-});
 
 describe('initialEditValues', () => {
   it('copies the detail into the editable values and preselects the country by symbol', () => {

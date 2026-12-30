@@ -4,14 +4,17 @@ import { queryOne, queryRows } from './db';
 import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
+  chooseDeskAction,
   backToDesk,
-  bitcoinReceiveAddress,
   countPasskeySignIns,
   installPrfAuthenticator,
+  leaveBankPurchase,
+  openBankPurchase,
   openReceiveAddress,
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
+  SIGN_IN,
   walletPage,
   type VirtualPasskeyDevice,
 } from './passkey-wallet';
@@ -20,7 +23,7 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
 
 /**
  * The merged business history of the passkey wallet in the harness (specs/passkey-business-history.spec.ts and
- * specs/passkey-business-history-cases.spec.ts). The cases run on the DEV build of the app on http://localhost:3003
+ * specs/passkey-business-history-cases.spec.ts). The cases run on the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005
  * against wallet-api in DEV (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev),
  * the one pair that holds the link key pair of the run (compose.yml, scripts/up.sh). The switches they depend on: the
  * app switches `walletBusinessHistory`, `walletReload`, `walletTradePages`, `passwordWallet` and `walletBtcAmount`
@@ -42,8 +45,8 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
  * `dfx_link`, the DFX API's `history_grant`); they answer no request.
  */
 
-/** The wallet-api of the DEV build. */
-export const ENV = 'dev' as const;
+/** The wallet-api of DEV's profile behind the isolated loc build. */
+export const ENV = 'locdev' as const;
 
 /** wallet-api's opaque id of a history entry while its feature `opaqueHistoryIds` is on: h- and 22 base64url characters. */
 export const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
@@ -67,7 +70,7 @@ export type AccountKind = 'prf' | 'password';
 
 export type DevWallet = { device: VirtualPasskeyDevice; walletAccountId: string };
 
-/** Opens the DEV build at /wallet on a device with a new authenticator, and creates a new wallet of `kind`. */
+/** Opens the isolated loc build at /wallet on a device with a new authenticator, and creates a new wallet of `kind`. */
 export async function newDevWallet(page: Page, name: string, kind: AccountKind = 'prf'): Promise<DevWallet> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });
@@ -75,7 +78,7 @@ export async function newDevWallet(page: Page, name: string, kind: AccountKind =
   return registerDevWallet(page, device, name, kind);
 }
 
-/** Creates a new wallet of `kind` on the open login form of the DEV build, with the passkey `device` makes. */
+/** Creates a new wallet of `kind` on the open login form of the isolated loc build, with the passkey `device` makes. */
 export async function registerDevWallet(
   page: Page,
   device: VirtualPasskeyDevice,
@@ -178,7 +181,7 @@ export async function followBusinessHistory(page: Page, features: readonly Histo
 }
 
 /**
- * The off position of walletBusinessHistory: a paid wallet on the DEV build shows its Bitcoin history («Received
+ * The off position of walletBusinessHistory: a paid wallet on the isolated loc build shows its Bitcoin history («Received
  * Bitcoin», whose row opens the Bitcoin page with the txid), no hint about the link, no export and no receipt, and the
  * page asks wallet-api for no merged history, entry, receipt, export or DFX link.
  */
@@ -283,7 +286,7 @@ export async function followWalletReload(): Promise<boolean> {
 
 /**
  * Reloads the page as a visitor does and waits until `reopened` holds, following the reload of the open wallet
- * (followWalletReload): while it keeps the wallet, the page opens again with no passkey sign-in; otherwise the login form
+ * (followWalletReload): while it keeps the wallet, the page opens again with no passkey sign-in; otherwise the sign-in
  * shows and «Log in» signs in with the passkey once. A kept wallet also needs activity of the user within the idle limit
  * of a reload (SEC-260, 15 minutes, passkey-reload.ts); the cases reload a few minutes after their sign-in and clicks,
  * well within it.
@@ -293,9 +296,10 @@ export async function reloadOpenWallet(page: Page, reopened: () => Promise<void>
   const signIns = countPasskeySignIns(page);
   await page.reload();
   if (!kept) {
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    // The reload itself asked for no passkey; only «Log in» does.
-    expect(signIns(), 'passkey sign-ins before «Log in»').toBe(0);
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+    // The reload itself asked for no passkey, except on /wallet, whose own prompt the device refused; «Log in» does.
+    const refused = /^\/wallet\/?$/.test(new URL(page.url()).pathname) ? 1 : 0;
+    expect(signIns(), 'passkey sign-ins before «Log in»').toBe(refused);
     await page.getByRole('button', { name: 'Log in' }).click();
   }
   await reopened();
@@ -527,16 +531,14 @@ export async function expectBuyOpen(page: Page, ownPages: boolean, timeoutMs = 6
 }
 
 /**
- * The DFX sign-in of a buy, as a visitor starts it: Receive › Bank purchase signs in to the DFX API with the wallet key
+ * The DFX sign-in of a buy, as a visitor starts it: the bank purchase (openBankPurchase) signs in to the DFX API with the wallet key
  * and opens the buy page `walletTradePages` selects (followTradePages, expectBuyOpen). Leaves the page open and returns
  * whether it is the wallet's own buy page.
  */
 export async function openBuy(page: Page): Promise<boolean> {
   const ownPages = followTradePages();
-  await page.getByRole('button', { name: 'Receive', exact: true }).click();
-  // Bank purchase buys to the Bitcoin address: with Spark on as well, the visitor chooses Bitcoin first.
-  await bitcoinReceiveAddress(walletPage(page, 'Receive'));
-  await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+  await chooseDeskAction(page, 'Receive');
+  await openBankPurchase(page);
   await expectBuyOpen(page, ownPages);
   return ownPages;
 }
@@ -546,9 +548,11 @@ export async function openBuy(page: Page): Promise<boolean> {
  * control; the hand-off to /buy, which the Receive tile pushed, through the browser's Back.
  */
 export async function leaveBuy(page: Page): Promise<void> {
-  if (testSwitch(TRADE_PAGES_SWITCH)) await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
-  else await page.goBack();
-  await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+  await leaveBankPurchase(page, () =>
+    testSwitch(TRADE_PAGES_SWITCH)
+      ? walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click()
+      : page.goBack(),
+  );
   await backToDesk(page, 'Receive');
 }
 

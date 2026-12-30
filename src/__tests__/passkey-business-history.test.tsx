@@ -23,11 +23,13 @@ import PasskeyBusinessHistory, {
   EXPORT_ERROR,
   EXPORT_SCOPE_HINT,
   HISTORY_LOAD_ERROR,
+  keepLoadedPages,
   PasskeyCoinTrackingExport,
   useBusinessClient,
 } from '../components/home/wallet/passkey-business-history';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => undefined;
@@ -87,6 +89,45 @@ async function show(withExport = false) {
   await act(async () => undefined);
   return view;
 }
+
+// A first page loaded again in the background (a live event) and the list shown with pages added by «Show more».
+describe('keepLoadedPages', () => {
+  const shown = {
+    status: 'loaded' as const,
+    token: 'wallet-token',
+    entries: [entry('h1'), entry('h2'), entry('h3')],
+    nextCursor: 'c3',
+    more: true,
+  };
+
+  it('replaces the added pages by the new first page when the two share no entry (a gap may lie between them)', () => {
+    expect(keepLoadedPages(shown, { entries: [entry('n1'), entry('n2')], nextCursor: 'c2b' })).toEqual({
+      status: 'loaded',
+      token: 'wallet-token',
+      entries: [entry('n1'), entry('n2')],
+      nextCursor: 'c2b',
+    });
+  });
+
+  it('takes the new first page alone when it already holds the last shown entry', () => {
+    expect(keepLoadedPages(shown, { entries: [entry('h0'), entry('h1'), entry('h3')], nextCursor: 'c2b' })).toEqual({
+      status: 'loaded',
+      token: 'wallet-token',
+      entries: [entry('h0'), entry('h1'), entry('h3')],
+      nextCursor: 'c2b',
+    });
+  });
+
+  it('keeps the shown entries after the last one the new first page holds, with the shown cursor', () => {
+    expect(keepLoadedPages(shown, { entries: [entry('h0'), entry('h1')], nextCursor: 'c2b' })).toEqual({
+      status: 'loaded',
+      token: 'wallet-token',
+      entries: [entry('h0'), entry('h1'), entry('h2'), entry('h3')],
+      nextCursor: 'c3',
+      more: true,
+    });
+  });
+});
 
 describe('PasskeyBusinessHistory', () => {
   beforeEach(() => {
@@ -509,6 +550,36 @@ describe('PasskeyBusinessHistory', () => {
       delete (window as unknown as { IntersectionObserver?: unknown }).IntersectionObserver;
     });
 
+    it('keeps the merged page and its cursor when the glass preview is folded and opened again', async () => {
+      const api = client({
+        getHistory: jest
+          .fn()
+          .mockResolvedValueOnce({ entries: [entry('h1'), entry('h2', { kind: 'buy' })], nextCursor: 'c2' })
+          .mockResolvedValueOnce({ entries: [entry('h3', { kind: 'deposit' })], nextCursor: null }),
+      });
+      mockUseWalletApi.mockReturnValue(api);
+      render(
+        <MemoryRouter>
+          <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+            <PasskeyBusinessHistory onOpen={onOpen} fallback={fallback} />
+          </GlassDesignContext.Provider>
+        </MemoryRouter>,
+      );
+      const fold = await screen.findByRole('button', { name: 'Show all' });
+      expect(screen.getByText('Swap')).toHaveClass('block', 'text-dfxGray-800');
+      expect(screen.getByText('Buy')).toHaveClass('block', 'text-dfxGray-800');
+      expect(screen.getAllByTestId('passkey-history-row')).toHaveLength(2);
+      fireEvent.click(fold);
+      await act(async () => observe([{ isIntersecting: true }]));
+      expect(api.getHistory).toHaveBeenLastCalledWith({ limit: 20, cursor: 'c2' });
+      expect(screen.getByText('Bank deposit')).toHaveClass('text-dfxGray-800');
+      fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+      expect(screen.queryByText('Bank deposit')).toBeNull();
+      fireEvent.click(fold);
+      expect(screen.getByText('Bank deposit')).toHaveClass('text-dfxGray-800');
+      expect(api.getHistory).toHaveBeenCalledTimes(2);
+    });
+
     it('loads the next page with the cursor wallet-api gave and appends it', async () => {
       const api = client({
         getHistory: jest
@@ -782,6 +853,7 @@ describe('PasskeyBusinessHistory', () => {
           {
             type: 'swap',
             title: 'Swapped',
+            ownTitle: false,
             date: DATE,
             amount: '−1 BTC / +22 ETH',
             direction: 'out',

@@ -50,7 +50,9 @@ jest.mock('../components/payment/payment-qr-code', () => ({
 import { fireEvent, render, screen } from '@testing-library/react';
 import { PersonalIbanProvider } from '@dfx.swiss/react';
 import { PaymentInformationContent } from '../components/payment/payment-info-buy';
-import { FRICK_COLLECTION_IBANS } from '../util/personal-iban';
+
+// the collection account the quote names (a test value: the app holds no IBAN of its own)
+const COLLECTION_IBAN = 'LI00000000000000K000X';
 
 function baseInfo() {
   return {
@@ -88,6 +90,7 @@ function frickPersonalInfo() {
     sepaInstant: false,
     remittanceInfo: 'DFX-BUY-1',
     isPersonalIban: true,
+    collectionAccount: { iban: COLLECTION_IBAN, bic: 'BFRILI22', bank: 'Bank Frick', sepaInstant: false },
   } as any;
 }
 
@@ -162,7 +165,7 @@ describe('PaymentInformationContent personal-IBAN provider toggle', () => {
 
     fireEvent.click(showCollection);
 
-    expect(screen.getByTestId('row-value-IBAN')).toHaveTextContent(FRICK_COLLECTION_IBANS.EUR);
+    expect(screen.getByTestId('row-value-IBAN')).toHaveTextContent(COLLECTION_IBAN);
     expect(onSwitch).not.toHaveBeenCalled();
 
     expect(screen.getAllByRole('button', { name: SWITCH_BUTTON_NAME })).toHaveLength(1);

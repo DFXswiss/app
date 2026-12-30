@@ -18,6 +18,9 @@ interface SessionUserInterface {
   // A reader that must not wait forever tells "still loading" (false) from "no user for this session" (true and no
   // user); false while logged out.
   isSettled?: boolean;
+  // The identity of the current session (sessionIdentity), undefined while logged out: a reader that waits for the user
+  // binds its wait to it, so a wait of a session left behind never counts for the next one.
+  session?: string;
 }
 
 const SessionUserContext = createContext<SessionUserInterface>({});
@@ -69,7 +72,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
   // The answer is checked against the session of this render too: in the render of a switch, before
   // the effect cleared it, the previous session's answer is already withheld.
   const current = answer !== undefined && answer.key === key;
-  const value = { user: current ? answer.user : undefined, isSettled: current };
+  const value = { user: current ? answer.user : undefined, isSettled: current, session: key };
 
   return <SessionUserContext.Provider value={value}>{children}</SessionUserContext.Provider>;
 }

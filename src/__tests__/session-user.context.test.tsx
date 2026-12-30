@@ -241,6 +241,27 @@ describe('SessionUserProvider', () => {
     expect(mockGetUser).toHaveBeenCalledTimes(1);
   });
 
+  // The identity of the current session, for a reader that binds its wait for the user to it (the wallet's buy).
+  it('names the current session, none while logged out', () => {
+    function SessionProbe(): JSX.Element {
+      const { session } = useSessionUser();
+      return <div data-testid="session">{String(session)}</div>;
+    }
+    const tree = () => (
+      <SessionUserProvider>
+        <SessionProbe />
+      </SessionUserProvider>
+    );
+    const view = render(tree());
+    expect(screen.getByTestId('session').textContent).toBe(sessionIdentity(partnerSession));
+    mockSession = userSession;
+    view.rerender(tree());
+    expect(screen.getByTestId('session').textContent).toBe(sessionIdentity(userSession));
+    mockIsLoggedIn = false;
+    view.rerender(tree());
+    expect(screen.getByTestId('session').textContent).toBe('undefined');
+  });
+
   // isSettled tells a reader that must not wait forever (the RealUnit staff gate) "still loading" from "no user for
   // this session".
   describe('isSettled', () => {

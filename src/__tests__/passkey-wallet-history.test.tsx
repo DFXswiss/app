@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyWalletHistory, {
   HISTORY_TRUNCATED,
   PasskeyHistory,
@@ -20,6 +21,110 @@ const items: PasskeyTx[] = Array.from({ length: 6 }, (_, index) => ({
 }));
 
 describe('Passkey wallet history', () => {
+  it.each([
+    ['receive', 'M6 6L18 18M18 9.5V18H9.5'],
+    ['send', 'M6 18L18 6M9.5 6h8.5v8.5'],
+    ['buy', 'M12 5v14M5 12h14'],
+    ['sell', 'M5 12h14'],
+    ['pay', 'M6.25 8.5h11.5l1.25 11.5h-14zM9.5 8.5V6.5a2.5 2.5 0 0 1 5 0v2'],
+    ['swap', 'M4 13V9a3 3 0 0 1 3-3H17M15 4l2 2-2 2 M20 11v4a3 3 0 0 1-3 3H7M9 20l-2-2 2-2'],
+  ] as const)('uses the glass %s icon and keeps the title first in the accessible name', (type, path) => {
+    const onOpen = jest.fn();
+    const previous = FeatureFlags.walletOnchainIcon;
+    FeatureFlags.walletOnchainIcon = true;
+    try {
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyWalletHistory
+            onOpen={onOpen}
+            history={{
+              items: [{ ...items[0], type, txid: 'payment', onchain: type === 'send', network: 'Bitcoin' }],
+              hasMore: false,
+            }}
+          />
+        </GlassDesignContext.Provider>,
+      );
+      const row = screen.getByRole('button', { name: /^Transaction 0 Bitcoin · 2026-11-06/ });
+      expect(within(row).getByText('Transaction 0')).toHaveClass('sr-only');
+      const labels = { buy: 'Buy', sell: 'Sell', receive: 'Receive', send: 'Send', pay: 'Payment', swap: 'Swap' };
+      expect(within(row).getByText(labels[type])).toHaveClass('text-dfxGray-800');
+      expect(within(row).getByTestId('passkey-history-network')).toBeVisible();
+      expect(within(row).getByTestId('passkey-history-icon').querySelector('path')).toHaveAttribute('d', path);
+      expect(within(row).queryByLabelText('On-chain')).toBeNull();
+      fireEvent.click(row);
+      expect(onOpen).toHaveBeenCalledWith('payment');
+    } finally {
+      FeatureFlags.walletOnchainIcon = previous;
+    }
+  });
+
+  it.each([
+    ['Bank deposit', 'receive'],
+    ['Unassigned bank deposit', 'receive'],
+    ['Referral reward', 'receive'],
+    ['Bank payout', 'send'],
+    ['Sent to yourself', 'send'],
+    ['Change of a payment', 'receive'],
+    ['Starting test coins', 'receive'],
+  ] as const)('shows %s once instead of the icon label in glass history', (title, type) => {
+    const date = title === 'Starting test coins' ? '' : items[0].date;
+    const row: PasskeyTx = { ...items[0], type, title, date, ownTitle: true };
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory history={{ items: [row], hasMore: false }} />
+      </GlassDesignContext.Provider>,
+    );
+    expect(screen.getByText(title)).toHaveClass('block', date ? 'text-dfxGray-800' : 'text-dfxBlue-800');
+    expect(screen.getByText(title)).not.toHaveClass('sr-only');
+    expect(screen.queryByText(type === 'send' ? 'Send' : 'Receive')).toBeNull();
+  });
+
+  it('puts the kind beside the network once for a pending sale without a date', () => {
+    const previous = FeatureFlags.walletOnchainIcon;
+    FeatureFlags.walletOnchainIcon = true;
+    try {
+      const sale: PasskeyTx = { ...items[0], type: 'sell', date: '', network: 'BTC', pending: true, onchain: true };
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyWalletHistory history={{ items: [sale], hasMore: false }} />
+        </GlassDesignContext.Provider>,
+      );
+      const line = screen.getByText('Sell');
+      expect(line).toHaveClass('text-base', 'font-semibold');
+      expect(within(line).getByTestId('passkey-history-network')).toHaveTextContent('BTC ·');
+      expect(within(line).queryByLabelText('On-chain')).toBeNull();
+      expect(within(line).getByText('Payout pending')).toHaveClass('block');
+    } finally {
+      FeatureFlags.walletOnchainIcon = previous;
+    }
+  });
+
+  it('keeps the clock, failed icon and their visible status lines in glass history', () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory
+          history={{
+            items: [
+              { ...items[0], pending: true, pendingLabel: 'Unconfirmed' },
+              { ...items[1], failed: true, statusLabel: 'Could not be sent' },
+            ],
+            hasMore: false,
+          }}
+        />
+      </GlassDesignContext.Provider>,
+    );
+    const [clock, failed] = screen.getAllByTestId('passkey-history-icon');
+    expect(clock).toHaveAttribute('data-icon', 'clock');
+    expect(clock.querySelector('path')).toHaveAttribute('d', 'M12 7v5l3 2M12 3a9 9 0 110 18 9 9 0 010-18z');
+    expect(failed).toHaveAttribute('data-icon', 'failed');
+    expect(failed.querySelector('path')).toHaveAttribute(
+      'd',
+      'M12 7.5v5.5M12 16.5h.01M12 3a9 9 0 110 18 9 9 0 010-18z',
+    );
+    expect(screen.getByText('Unconfirmed')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not be sent');
+  });
+
   it.each([
     ['buy', 'in', '-1 BTC', 'text-dfxGreen-300', 'M12 5v14M5 12h14'],
     ['buy', 'out', '+1 BTC', '', 'M12 5v14M5 12h14'],
@@ -70,7 +175,91 @@ describe('Passkey wallet history', () => {
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument();
   });
 
-  it('shows five entries, expands and loads more when the sentinel intersects', async () => {
+  it('folds glass history back to two rows without discarding the additional page', () => {
+    const view = (count: number, hasMore = false) => (
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory
+          history={{
+            items: items.slice(0, count).map((item, i) => (i === 0 ? { ...item, title: 'Receive' } : item)),
+            hasMore,
+          }}
+        />
+      </GlassDesignContext.Provider>
+    );
+    const { rerender } = render(view(0));
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(view(2));
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getAllByText('Receive')).toHaveLength(2);
+    rerender(view(2, true));
+    expect(screen.getByRole('button', { name: 'Show all' })).toHaveAttribute('aria-expanded', 'false');
+    rerender(view(3));
+    const fold = screen.getByRole('button', { name: 'Show all' });
+    expect(document.getElementById(fold.getAttribute('aria-controls') as string)).toContainElement(
+      screen.getAllByTestId('passkey-history-icon')[0],
+    );
+    expect(screen.queryByText('Transaction 2')).toBeNull();
+    fireEvent.click(fold);
+    expect(screen.getByText('Transaction 2')).toBeInTheDocument();
+    rerender(view(6));
+    expect(screen.getByText('Transaction 5')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(fold);
+    expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(2);
+    fireEvent.click(fold);
+    expect(screen.getByText('Transaction 5')).toBeInTheDocument();
+  });
+
+  it('opens up to ten glass entries at full length and lets a longer list scroll inside its card', () => {
+    const view = (count: number) => (
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory
+          history={{ items: Array.from({ length: count }, (_, i) => ({ ...items[0], txid: `t${i}` })), hasMore: false }}
+        />
+      </GlassDesignContext.Provider>
+    );
+    const { container, rerender } = render(view(10));
+    const list = container.querySelector('.passkey-history-rows') as HTMLElement;
+    const card = container.querySelector('.passkey-history-card') as HTMLElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(10);
+    expect(list).not.toHaveAttribute('data-long');
+    expect(list).not.toHaveAttribute('tabindex');
+
+    rerender(view(11));
+    expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(11);
+    expect(list).toHaveAttribute('data-long');
+    expect(list).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('group', { name: 'History' })).toBe(list);
+    const fold = screen.getByRole('button', { name: 'Show less' });
+    expect(card).toContainElement(fold);
+    expect(list).not.toContainElement(fold);
+    card.scrollIntoView = jest.fn();
+    fireEvent.click(fold);
+    expect(card.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+    expect(list).not.toHaveAttribute('data-long');
+    expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(2);
+  });
+
+  it('names no on-chain mark in the glass history', () => {
+    const original = FeatureFlags.walletOnchainIcon;
+    FeatureFlags.walletOnchainIcon = true;
+    try {
+      const history = { items: [{ ...items[0], onchain: true }], hasMore: false };
+      const { container, rerender } = render(<PasskeyWalletHistory history={history} />);
+      expect(container.querySelector('[data-testid="passkey-onchain-icon"]')).not.toBeNull();
+      rerender(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyWalletHistory history={history} />
+        </GlassDesignContext.Provider>,
+      );
+      expect(container.querySelector('[data-testid="passkey-onchain-icon"]')).toBeNull();
+    } finally {
+      FeatureFlags.walletOnchainIcon = original;
+    }
+  });
+
+  it.each([false, true])('loads more on intersection and preserves the preview (glass %s)', async (glass) => {
     let callback: IntersectionObserverCallback | undefined;
     const observe = jest.fn();
     const disconnect = jest.fn();
@@ -97,13 +286,29 @@ describe('Passkey wallet history', () => {
           }),
       );
       const history: PasskeyHistory = { items, hasMore: true, loadMore };
-      const { rerender } = render(<PasskeyWalletHistory history={history} />);
-      for (let index = 0; index < 5; index += 1) {
+      const view = (value: PasskeyHistory) => (
+        <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
+          <PasskeyWalletHistory history={value} />
+        </GlassDesignContext.Provider>
+      );
+      const { rerender } = render(view(history));
+      for (let index = 0; index < (glass ? 2 : 5); index += 1) {
         expect(screen.getByText(`Transaction ${index}`)).toBeInTheDocument();
       }
       expect(screen.queryByText('Transaction 5')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Show more' })).toHaveClass('w-full', 'min-h-[48px]');
-      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      const fold = screen.getByRole('button', { name: glass ? 'Show all' : 'Show more' });
+      const section = screen.getByRole('region', { name: 'History' });
+      const card = section.querySelector('.passkey-history-card');
+      if (glass) {
+        expect(card).toContainElement(fold);
+        for (const row of screen.getAllByTestId('passkey-history-icon')) expect(card).toContainElement(row);
+        expect(card).not.toContainElement(screen.getByRole('heading', { name: 'History' }));
+      } else {
+        expect(card).toBeNull();
+        expect(fold.parentElement).toBe(section);
+      }
+      if (!glass) expect(fold).toHaveClass('w-full', 'min-h-[48px]');
+      fireEvent.click(fold);
       expect(screen.getByText('Transaction 5')).toBeInTheDocument();
       act(() => callback?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
       expect(loadMore).toHaveBeenCalledTimes(1);
@@ -111,7 +316,14 @@ describe('Passkey wallet history', () => {
       expect(loadMore).toHaveBeenCalledTimes(1);
       expect(screen.getByLabelText('Loading more transactions').children).toHaveLength(3);
       await act(async () => finish?.());
-      rerender(<PasskeyWalletHistory history={{ ...history, hasMore: false }} />);
+      rerender(view({ ...history, hasMore: false }));
+      if (glass) {
+        fireEvent.click(fold);
+        expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(2);
+        fireEvent.click(fold);
+        expect(screen.getByText('Transaction 5')).toBeInTheDocument();
+        expect(loadMore).toHaveBeenCalledTimes(1);
+      }
       await waitFor(() => expect(screen.getByText('That is all your transactions.')).toBeInTheDocument());
       expect(observe).toHaveBeenCalled();
       expect(disconnect).toHaveBeenCalled();
@@ -221,7 +433,106 @@ describe('Passkey wallet history', () => {
     expect(screen.getByText('Processing')).toHaveClass('text-dfxYellow-700');
     expect(screen.queryByText('Returned')).not.toBeInTheDocument();
     // A row that ended is not marked as pending: its amount keeps the colour of its direction.
-    expect(screen.getAllByText('1 BTC')[0]).toHaveClass('text-dfxGreen-300');
+    const [ended, stillPending] = screen.getAllByText('1 BTC');
+    expect(ended).toHaveClass('text-dfxGreen-300');
+    expect(stillPending).toHaveClass('text-dfxYellow-700');
+    // An ordinary failed row keeps the icon of its kind and no alert; only a row marked `failed` is shown as an error.
+    expect(screen.getAllByTestId('passkey-history-icon')[0]).toHaveAttribute('data-icon', 'receive');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  // The welcome grant of Waystone in its states (waystoneHistory): failed paid nothing, so it looks like no payment.
+  const grant: PasskeyTx = {
+    type: 'receive',
+    direction: 'in',
+    title: 'Starting test coins',
+    date: '',
+    fiatValue: '',
+    amount: '+10000 sats',
+    network: 'Waystone',
+    networkKey: 'waystone',
+    kind: 'welcomeGrant',
+  };
+  const RECEIVE_PATH = 'M7 7L17 17M17 9V17H9';
+
+  it('shows the title exactly once in standard history for a row with ownTitle and no date', () => {
+    const row: PasskeyTx = { ...grant, ownTitle: true };
+    render(<PasskeyWalletHistory history={{ items: [row], hasMore: false }} />);
+    expect(screen.getByText(row.title)).toBeVisible();
+  });
+
+  it('shows a failed welcome grant as an error without amount, sign, received colour or received icon', () => {
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            {
+              ...grant,
+              amount: '',
+              status: 'failed',
+              statusLabel: 'The starting test coins could not be sent.',
+              failed: true,
+            },
+          ],
+          hasMore: false,
+        }}
+      />,
+    );
+    const row = screen.getByTestId('passkey-history-row');
+    expect(row).toHaveAttribute('data-status', 'failed');
+    expect(row).not.toHaveTextContent('+');
+    expect(row).not.toHaveTextContent('sats');
+    const amount = screen.getByTestId('passkey-history-amount');
+    expect(amount).toBeEmptyDOMElement();
+    expect(amount).not.toHaveClass('text-dfxGreen-300');
+    const icon = screen.getByTestId('passkey-history-icon');
+    expect(icon).toHaveAttribute('data-icon', 'failed');
+    expect(icon).toHaveClass('text-dfxRedBlue-400');
+    expect(icon).not.toHaveClass('text-dfxBlue-800');
+    expect(icon.querySelector('path')).not.toHaveAttribute('d', RECEIVE_PATH);
+    expect(screen.getByRole('alert')).toHaveTextContent('The starting test coins could not be sent.');
+    expect(screen.getByRole('alert')).toHaveClass('text-dfxRedBlue-400');
+    expect(row.tagName).toBe('DIV');
+  });
+
+  it('keeps the pending, confirmed and retired welcome grant as they were', () => {
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            {
+              ...grant,
+              status: 'pending',
+              pending: true,
+              pendingLabel: '10000 sats are being prepared for this wallet.',
+            },
+            { ...grant, kind: 'received', status: 'confirmed', title: 'Received', date: 'Block 104' },
+            {
+              ...grant,
+              amount: '',
+              status: 'retired',
+              statusLabel:
+                'The one-time grant is linked to an earlier address of this wallet. No new grant is available.',
+            },
+          ],
+          hasMore: false,
+        }}
+      />,
+    );
+    const [pending, confirmed, retired] = screen.getAllByTestId('passkey-history-row');
+    const amountOf = (row: HTMLElement) => row.querySelector('[data-testid="passkey-history-amount"]');
+    const iconOf = (row: HTMLElement) => row.querySelector('[data-testid="passkey-history-icon"]');
+    expect(amountOf(pending)).toHaveTextContent('+10000 sats');
+    expect(amountOf(pending)).toHaveClass('text-dfxYellow-700');
+    expect(iconOf(pending)).toHaveAttribute('data-icon', 'clock');
+    expect(amountOf(confirmed)).toHaveTextContent('+10000 sats');
+    expect(amountOf(confirmed)).toHaveClass('text-dfxGreen-300');
+    expect(iconOf(confirmed)).toHaveAttribute('data-icon', 'receive');
+    expect(iconOf(confirmed)?.querySelector('path')).toHaveAttribute('d', RECEIVE_PATH);
+    expect(amountOf(retired)).toBeEmptyDOMElement();
+    expect(iconOf(retired)).toHaveAttribute('data-icon', 'receive');
+    expect(retired).toHaveTextContent('No new grant is available.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('opens an entry with a txid as a focusable button and keeps entries without one static', () => {

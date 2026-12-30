@@ -5,8 +5,8 @@ import { PASSKEY_EXISTING } from './passkey-host';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyMiniCard } from './passkey-login-frame';
 import { normalizePasskeyWalletName, PASSKEY_WALLET_NAME_MAX, passkeyWalletNameError } from './passkey-wallet-name';
 
-export const PASSKEY_WELCOME_HEADING = 'Welcome to your DFX wallet';
-export const PASSKEY_WELCOME_INTRO = 'We are now creating your new DFX wallet, secured with a passkey.';
+export const PASSKEY_WELCOME_HEADING = 'Welcome to your DFX Web Wallet';
+export const PASSKEY_WELCOME_INTRO = 'We are now creating your new DFX Web Wallet, secured with a passkey.';
 export const PASSKEY_WELCOME_WHAT = 'A passkey is a digital key that replaces passwords.';
 export const PASSKEY_WELCOME_SECURE = 'You log in to your wallet only with this passkey. DFX never sees your keys.';
 // Self-custody, informational only (gap analysis M-22): no question, no checkbox, no extra step and no reminder.
@@ -28,7 +28,9 @@ interface PasskeyWelcomeProps {
   onNameChange: (name: string) => void;
   // Called inside the click (or Enter key) that the user made, so the passkey ceremony keeps its activation.
   onCreate: (name: string) => void;
-  onBack: () => void;
+  // The way back at the top left; without it the step draws none (on /login the arrow of the app header is the way
+  // back, CONTRIBUTING.md, "Navigation: the way back").
+  onBack?: () => void;
   // Translation key of a rejection of this name by the wallet package; the parent clears it on a name change.
   nameError?: string;
   // Only while wallet-api offers the e-mail account (feature emailPasswordLogin): creates the wallet with an e-mail address and a password instead.
@@ -80,7 +82,7 @@ export default function PasskeyWelcome({
   return (
     <PasskeyFlowFrame
       variant="signup"
-      back={{ label: t('Back'), onClick: onBack }}
+      back={onBack ? { label: t('Back'), onClick: onBack } : undefined}
       actions={
         <>
           <PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />

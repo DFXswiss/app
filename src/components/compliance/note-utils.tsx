@@ -1,4 +1,4 @@
-import { Department, UserRole } from '@dfx.swiss/react';
+import { Department } from '@dfx.swiss/react';
 
 const DEPT_BADGE: Record<Department, string> = {
   [Department.SUPPORT]: 'bg-dfxGray-300 text-dfxBlue-800',
@@ -10,8 +10,4 @@ const DEPT_BADGE: Record<Department, string> = {
 export function deptBadge(dept: Department): JSX.Element {
   const classes = DEPT_BADGE[dept] ?? 'bg-dfxGray-300 text-dfxBlue-800';
   return <span className={`px-2 py-0.5 rounded text-xs font-medium ${classes}`}>{dept}</span>;
-}
-
-export function adminDeptOptions(role: UserRole | undefined): Department[] {
-  return role === UserRole.ADMIN ? [Department.SUPPORT, Department.COMPLIANCE, Department.MARKETING] : [];
 }

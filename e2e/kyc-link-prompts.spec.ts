@@ -56,6 +56,7 @@ async function routeSyntheticApi(page: Page): Promise<void> {
         },
         tradingLimit: { limit: 0, period: 'Year' },
         kyc: { hash: 'handbook', level: 0, dataComplete: false, preferredPhoneTimes: [] },
+        capabilities: { screeningNoticeRequired: true },
         volumes,
         addresses: [address],
         disabledAddresses: [],

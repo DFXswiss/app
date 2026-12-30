@@ -39,6 +39,16 @@ const session: OpenPasskey = { token: 'token', credentialId: 'credential', bitco
 // (passkey-transaction-gate.ts) ends with the session.
 describe('the kept state of the passkey confirmation', () => {
   const config = {
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
     families: { bitcoin: true, evm: false, spark: false },
     features: { transactionPasskeyConfirmation: true },
   };

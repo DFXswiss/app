@@ -1,6 +1,8 @@
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 
+const STAFF_ROLE = 'Compliance';
 const USER_DATA_ID = 2001;
 const QUEUE = 'UnavailableSuspicious';
 
@@ -107,7 +109,7 @@ function jwt(): string {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: 9001,
     user: 9001,
-    role: 'Compliance',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
@@ -169,13 +171,19 @@ async function installSyntheticApi(
     const pathname = new URL(request.url()).pathname;
 
     if (method === 'GET' && pathname === '/v2/user') {
-      await fulfillJson(route, {
-        id: 9001,
-        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'German', symbol: 'DE' },
-      });
+      await fulfillJson(
+        route,
+        withStaffCapabilities(
+          {
+            id: 9001,
+            activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+            addresses: [],
+            kyc: { level: 50, status: 'Completed' },
+            language: { id: 1, name: 'German', symbol: 'DE' },
+          },
+          STAFF_ROLE,
+        ),
+      );
       return;
     }
 

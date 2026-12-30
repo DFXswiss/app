@@ -1,5 +1,6 @@
 import { PendingReviewItem, PendingReviewStatus, PendingReviewSummaryEntry, PendingReviewType } from '@dfx.swiss/react';
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type JSX } from 'react';
+import type { To } from 'react-router-dom';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useCompliance } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
@@ -14,18 +15,28 @@ const EXTRA_STEPS_BEFORE_APPROVAL = ['NameChange', 'AddressChange'];
 
 // Canonical ordered list of pending-review rows, each with the review-screen tab its items open.
 // Derived from `reviewTabs` so the dashboard overview and the review-screen tabs stay in sync. All
-// rows are always shown (even with count 0) in this stable order.
+// rows are always shown (even with count 0) in this stable order, except the row of a step the API switches itself
+// (onlyWithStep), which shows only when the API's summary names that step.
 interface ReviewRow {
   type: PendingReviewType;
   name: string;
   tabKey: string;
+  onlyWithStep?: boolean;
+  // the items of the row open their tab on their own step (ReviewTabConfig.stepFromUrl)
+  stepFromUrl?: boolean;
 }
 
 const ORDERED_REVIEW_ROWS: ReviewRow[] = [
   { type: PendingReviewType.BANK_DATA, name: 'BankData', tabKey: 'bankDataReview' },
   ...reviewTabs
     .filter((t) => t.group === 'kyc' && t.stepName !== 'DfxApproval')
-    .map((t) => ({ type: PendingReviewType.KYC_STEP, name: t.stepName, tabKey: t.key })),
+    .map((t) => ({
+      type: PendingReviewType.KYC_STEP,
+      name: t.stepName,
+      tabKey: t.key,
+      onlyWithStep: t.onlyWithStep,
+      stepFromUrl: t.stepFromUrl,
+    })),
   ...EXTRA_STEPS_BEFORE_APPROVAL.map((name) => ({ type: PendingReviewType.KYC_STEP, name, tabKey: 'stammdaten' })),
   { type: PendingReviewType.KYC_STEP, name: 'DfxApproval', tabKey: 'freigabe' },
 ];
@@ -44,7 +55,9 @@ export function PendingReviewsSection({ entries }: Props): JSX.Element | null {
   const [expanded, setExpanded] = useState<Record<string, ExpandState>>({});
 
   const entriesByKey = new Map(entries.map((e) => [`${e.type}:${e.name}`, e]));
-  const rows: (ReviewRow & PendingReviewSummaryEntry)[] = ORDERED_REVIEW_ROWS.map((row) => ({
+  const rows: (ReviewRow & PendingReviewSummaryEntry)[] = ORDERED_REVIEW_ROWS.filter(
+    (row) => !row.onlyWithStep || entriesByKey.has(`${row.type}:${row.name}`),
+  ).map((row) => ({
     ...row,
     ...(entriesByKey.get(`${row.type}:${row.name}`) ?? { manualReview: 0, internalReview: 0 }),
   }));
@@ -119,6 +132,7 @@ export function PendingReviewsSection({ entries }: Props): JSX.Element | null {
                         <ReviewItemsTable
                           items={expandState.items}
                           tabKey={r.tabKey}
+                          stepFromUrl={r.stepFromUrl}
                           navigate={navigate}
                           translate={translate}
                         />
@@ -138,12 +152,16 @@ export function PendingReviewsSection({ entries }: Props): JSX.Element | null {
 function ReviewItemsTable({
   items,
   tabKey,
+  stepFromUrl,
   navigate,
   translate,
 }: {
   items: PendingReviewItem[];
   tabKey: string;
-  navigate: (to: string) => void;
+  // an item of such a row is one step of its account, and the account can have several in review: the link names the
+  // step, so each item opens its own
+  stepFromUrl?: boolean;
+  navigate: (to: To) => void;
   translate: (namespace: string, key: string) => string;
 }): JSX.Element {
   return (
@@ -172,7 +190,15 @@ function ReviewItemsTable({
           <tr
             key={item.id}
             className="border-b border-dfxGray-300 transition-colors hover:bg-dfxGray-300 cursor-pointer"
-            onClick={() => navigate(`compliance/user/${item.userDataId}/kyc?tab=${tabKey}`)}
+            onClick={() =>
+              stepFromUrl
+                ? // as an object, the tab and the step named here win over a tab or step of the overview's own address
+                  navigate({
+                    pathname: `/compliance/user/${item.userDataId}/kyc`,
+                    search: `?tab=${tabKey}&step=${item.id}`,
+                  })
+                : navigate(`compliance/user/${item.userDataId}/kyc?tab=${tabKey}`)
+            }
           >
             <td className="px-3 py-2 text-left text-xs text-dfxBlue-800">{item.userDataId}</td>
             <td className="px-3 py-2 text-left text-xs text-dfxBlue-800">{item.accountType ?? '-'}</td>

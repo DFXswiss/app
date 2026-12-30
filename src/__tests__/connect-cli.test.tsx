@@ -1,5 +1,6 @@
 // Component-level: the CLI wallet uses the real ConnectBase with replaced contexts and controls.
 
+import type { JSX } from 'react';
 import { Control, FieldValues } from 'react-hook-form';
 
 const mockLogin = jest.fn();
@@ -28,7 +29,6 @@ jest.mock('@dfx.swiss/react', () => ({
     ZANO: 'Zano',
     INTERNET_COMPUTER: 'InternetComputer',
     CARDANO: 'Cardano',
-    ARWEAVE: 'Arweave',
     SOLANA: 'Solana',
     TRON: 'Tron',
     SPARK: 'Spark',
@@ -151,7 +151,6 @@ jest.mock('../contexts/wallet.context', () => {
     CLI_ZANO: 'ZANO',
     CLI_ICP: 'ICP',
     CLI_ADA: 'ADA',
-    CLI_AR: 'AR',
     CLI_SOL: 'SOL',
     CLI_TRX: 'TRX',
     CLI_SPARK: 'SPARK',
@@ -167,7 +166,6 @@ jest.mock('../contexts/wallet.context', () => {
     ZANO: ['Zano'],
     ICP: ['InternetComputer'],
     ADA: ['Cardano'],
-    AR: ['Arweave'],
     SOL: ['Solana'],
     TRX: ['Tron'],
     SPARK: ['Spark'],
@@ -353,7 +351,6 @@ describe('ConnectCli content', () => {
     [WalletType.CLI_ZANO, Blockchain.ZANO, `Z${'a'.repeat(96)}`],
     [WalletType.CLI_ICP, Blockchain.INTERNET_COMPUTER, 'aaaaa-bbbbb'],
     [WalletType.CLI_ADA, Blockchain.CARDANO, 'addr1abc'],
-    [WalletType.CLI_AR, Blockchain.ARWEAVE, 'a'.repeat(43)],
     [WalletType.CLI_SOL, Blockchain.SOLANA, 'A'.repeat(43)],
     [WalletType.CLI_TRX, Blockchain.TRON, `T${'A'.repeat(32)}`],
     [WalletType.CLI_SPARK, Blockchain.SPARK, 'spark1abcdef'],
@@ -375,7 +372,6 @@ describe('ConnectCli content', () => {
   it.each<[WalletType, Blockchain, string]>([
     [WalletType.CLI_ICP, Blockchain.INTERNET_COMPUTER, 'aaaaa-bbbbb'],
     [WalletType.CLI_ADA, Blockchain.CARDANO, 'addr1abc'],
-    [WalletType.CLI_AR, Blockchain.ARWEAVE, 'a'.repeat(43)],
   ])('requires a key before requesting a sign message for %s', async (wallet, blockchain, address) => {
     await ready({ wallet, blockchain });
     await change('Address', address);
@@ -858,7 +854,6 @@ describe('ConnectCli signature format', () => {
     [WalletType.CLI_ZANO, Blockchain.ZANO, `Z${'a'.repeat(96)}`, 'f'.repeat(128), 'f'.repeat(127)],
     [WalletType.CLI_ICP, Blockchain.INTERNET_COMPUTER, 'aaaaa-bbbbb', 'f'.repeat(144), 'f'.repeat(145)],
     [WalletType.CLI_ADA, Blockchain.CARDANO, 'addr1abc', 'a0'.repeat(80), 'z0'.repeat(80)],
-    [WalletType.CLI_AR, Blockchain.ARWEAVE, 'a'.repeat(43), `${'a-_'.repeat(227)}aa`, 'a+'.repeat(342)],
     [WalletType.CLI_SOL, Blockchain.SOLANA, 'A'.repeat(43), 'A'.repeat(88), 'O'.repeat(88)],
     [WalletType.CLI_BTC, Blockchain.BITCOIN, btcAddress, masterKey, `${masterKey}-`],
     [WalletType.CLI_LN, Blockchain.LIGHTNING, 'alice@example.com', masterKey, masterKey.replace(/-/g, ' ')],

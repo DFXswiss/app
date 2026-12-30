@@ -5,6 +5,7 @@ import { useRef } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { DeletedAddressGate } from 'src/components/deleted-address-notice';
 import { carriesLogin, isDeletedSessionAddress, shouldHoldForUser } from 'src/util/deleted-address';
+import { LOGIN_RETURN_TTL_MS, rememberLoginReturn } from 'src/util/login-return';
 
 const mockReactivateAddress = jest.fn();
 const mockReloadUser = jest.fn();
@@ -162,7 +163,9 @@ describe('deleted session address', () => {
     expect(carriesLogin('/login/')).toBe(true);
     expect(carriesLogin('/LOGIN')).toBe(true);
     expect(carriesLogin('/login/mail')).toBe(true);
+    expect(carriesLogin('/login/key-pair')).toBe(true);
     expect(carriesLogin('/login/wallet')).toBe(true);
+    expect(carriesLogin('/login/passkey')).toBe(true);
     expect(carriesLogin('/connect')).toBe(true);
     expect(carriesLogin('/Connect/')).toBe(true);
     expect(carriesLogin('/login/other')).toBe(false);
@@ -283,6 +286,42 @@ describe('deleted session address', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
   });
+
+  // The partner onboarding-fee page is a target only while it is fresh in this tab (at most 30 minutes).
+  it('returns an activation on /login to the partner page only while its target is fresh', async () => {
+    mockUser = userWithActiveAddress(UserStatus.DELETED);
+    mockRedirectPath = '/partner/onboarding-fee';
+    rememberLoginReturn('/partner/onboarding-fee');
+
+    const fresh = renderGate('/login');
+    await userEvent.click(screen.getByRole('button', { name: 'Activate address' }));
+    await waitFor(() => expect(fresh.router.state.location.pathname).toBe('/partner/onboarding-fee'));
+    fresh.unmount();
+
+    rememberLoginReturn('/partner/onboarding-fee', Date.now() - LOGIN_RETURN_TTL_MS - 1);
+    const stale = renderGate('/login');
+    await userEvent.click(screen.getByRole('button', { name: 'Activate address' }));
+    await waitFor(() => expect(stale.router.state.location.pathname).toBe('/buy'));
+  });
+
+  // The verification-call section of the mails (LOGIN_RETURN_ANCHORS) opens once, as after every other sign-in (start()
+  // of home.screen.tsx): the activation consumes its target, so no later reader of it (Back of /connect, a mail change)
+  // opens the section again.
+  it.each(['/login', '/connect'])(
+    'opens the verification-call section after an activation on %s and consumes its target',
+    async (pathname) => {
+      mockUser = userWithActiveAddress(UserStatus.DELETED);
+      mockRedirectPath = '/settings?a=call';
+
+      const { router } = renderGate(pathname);
+      await userEvent.click(screen.getByRole('button', { name: 'Activate address' }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
+      expect(router.state.location.search).toBe('?a=call');
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+      expect(mockRedirectPath).toBeUndefined();
+    },
+  );
 
   it('keeps the redirect after an activation on /login navigates to it', async () => {
     mockUser = userWithActiveAddress(UserStatus.DELETED);

@@ -1,7 +1,28 @@
+import type { Feature } from '../../../config/feature-flags';
+
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
-export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell' | 'ultra';
+export type WalletPage =
+  | 'home'
+  | 'receive'
+  | 'receive-address'
+  | 'receive-choice'
+  | 'buy'
+  | 'send'
+  | 'send-address'
+  | 'send-choice'
+  | 'sell'
+  | 'ultra'
+  | 'wallets'
+  | 'words'
+  | 'exit'
+  | 'revoke'
+  | 'referral'
+  | 'support'
+  | 'support-new'
+  | 'support-ticket'
+  | 'kyc';
 
 export type WalletSubpage = Exclude<WalletPage, 'home'>;
 
@@ -11,36 +32,171 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   home: WALLET_ROOT,
   receive: `${WALLET_ROOT}/receive`,
   'receive-address': `${WALLET_ROOT}/receive/address`,
+  // The selections behind Receive and Send of the glass design, behind the switch `walletGlassDesign`: App.tsx answers
+  // 404 for them when the switch is off.
+  'receive-choice': `${WALLET_ROOT}/receive/choice`,
+  'send-choice': `${WALLET_ROOT}/send/choice`,
   buy: `${WALLET_ROOT}/buy`,
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
   sell: `${WALLET_ROOT}/sell`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
+  // The entries of the settings that are pages of their own in the glass design (switch `walletGlassDesign`, App.tsx
+  // answers 404 for them when it is off): the wallets, the recovery words, the wallet in another app, blocking the
+  // passkey. Without the glass design they are sheets over /wallet.
+  wallets: `${WALLET_ROOT}/wallets`,
+  words: `${WALLET_ROOT}/words`,
+  exit: `${WALLET_ROOT}/other-app`,
+  revoke: `${WALLET_ROOT}/block-passkey`,
+  // The DFX referral link and invitations (the referral and recommendation system of /account), behind the switch
+  // `walletReferral`: App.tsx answers 404 for it when the switch is off.
+  referral: `${WALLET_ROOT}/referral`,
+  // Support tickets, behind the switch `walletSupport` (src/config/features/): App.tsx answers 404 for them when the
+  // switch is off. The chat names no ticket: the chosen ticket lives only in the memory of the page.
+  support: `${WALLET_ROOT}/support`,
+  'support-new': `${WALLET_ROOT}/support/new`,
+  'support-ticket': `${WALLET_ROOT}/support/ticket`,
+  // Identity verification (the app's KYC flow framed by the wallet), behind the switch `walletKyc`: App.tsx answers
+  // 404 for it when the switch is off. The page that opened it is its return target (walletKycPath).
+  kyc: `${WALLET_ROOT}/kyc`,
 };
 
 // Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
-// Sell (opened from Send), /wallet for those pages.
+// Sell (opened from Send), /wallet for those pages. The KYC page returns to the page named in its URL (walletKycReturn)
+// and only without one to /wallet. The glass design puts a selection
+// in between (GLASS_CHOICE).
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',
+  'receive-choice': 'home',
   buy: 'receive',
   send: 'home',
   'send-address': 'send',
+  'send-choice': 'home',
   sell: 'send',
   ultra: 'home',
+  wallets: 'home',
+  words: 'home',
+  exit: 'home',
+  revoke: 'home',
+  referral: 'home',
+  support: 'home',
+  'support-new': 'support',
+  'support-ticket': 'support',
+  kyc: 'home',
 };
 
 // The visible heading and the document title of each page (English source, translated on screen).
 export const WALLET_TITLES: Record<WalletSubpage, string> = {
   receive: 'Receive',
   'receive-address': 'Receive Bitcoin to my address',
+  'receive-choice': 'Receive',
   buy: 'Buy',
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
+  'send-choice': 'Send',
   sell: 'Sell',
   ultra: 'DFX Ultra',
+  wallets: 'Wallets',
+  words: 'Recovery words',
+  exit: 'Open in another app',
+  revoke: 'Block passkey',
+  referral: 'Recommendations',
+  support: 'Support',
+  'support-new': 'Create ticket',
+  // The chat names its ticket's type in the bar once it is loaded (the page reports it); until then this.
+  'support-ticket': 'Support ticket',
+  kyc: 'Verify identity',
 };
+
+// The glass design calls the address pages by their action alone, as the selection that opens them does.
+export function walletTitle(page: WalletSubpage, glass: boolean): string {
+  if (glass && page === 'receive-address') return WALLET_TITLES.receive;
+  if (glass && page === 'send-address') return WALLET_TITLES.send;
+  return WALLET_TITLES[page];
+}
+
+// The query parameter of /wallet/kyc that names the wallet page to return to (`?return=buy`). It is part of the URL,
+// so a reload, the link of the confirmation mail (the contact step sends this URL as its return page) and browser
+// history keep it.
+export const WALLET_KYC_RETURN = 'return';
+
+// /wallet/kyc with the page that opens it as its return target. The KYC page itself is no return target.
+export function walletKycPath(from: WalletPage): string {
+  const target = from === 'kyc' ? 'home' : from;
+  return `${WALLET_PATHS.kyc}?${new URLSearchParams({ [WALLET_KYC_RETURN]: target })}`;
+}
+
+// The switch of each wallet page that has one (src/config/features/): App.tsx answers 404 for the page while it is off.
+// This file names the switches only and reads no configuration, so scripts can load it without the app's build (the
+// import of the switch names is a type only, which Node and the build drop). The names are typed against the switch
+// list (Feature of feature-flags.ts), so a renamed or removed switch fails the type check instead of counting as off.
+export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, Feature>> = {
+  'receive-choice': 'walletGlassDesign',
+  'send-choice': 'walletGlassDesign',
+  wallets: 'walletGlassDesign',
+  words: 'walletGlassDesign',
+  exit: 'walletGlassDesign',
+  revoke: 'walletGlassDesign',
+  ultra: 'ultra',
+  referral: 'walletReferral',
+  support: 'walletSupport',
+  'support-new': 'walletSupport',
+  'support-ticket': 'walletSupport',
+  kyc: 'walletKyc',
+};
+
+// Whether a switch is on; the app passes its feature configuration (passkey-desk.tsx), the default counts every one on.
+export type WalletSwitchOn = (name: Feature) => boolean;
+const everySwitchOn: WalletSwitchOn = () => true;
+
+// The return target of /wallet/kyc from its search: a wallet page other than the KYC page itself whose switch is on,
+// else /wallet. Only the names of WALLET_PATHS count, so the parameter can never lead outside the wallet, and a page
+// whose switch is off (which answers like an unknown path) is never the way back.
+export function walletKycReturn(search: string, isOn: WalletSwitchOn = everySwitchOn): WalletPage {
+  const value = new URLSearchParams(search).get(WALLET_KYC_RETURN);
+  const page = (Object.keys(WALLET_PATHS) as WalletPage[]).find((name) => name === value);
+  if (page === undefined || page === 'kyc') return 'home';
+  const name = WALLET_PAGE_SWITCHES[page];
+  return name === undefined || isOn(name) ? page : 'home';
+}
+
+// The pages the settings open in the glass design. Back leads from each to the settings, open again over the wallet home.
+// Support joins them only when the settings opened it (passkey-desk.tsx).
+export type SettingsPage = 'wallets' | 'words' | 'exit' | 'revoke';
+const SETTINGS_PAGES: readonly string[] = ['wallets', 'words', 'exit', 'revoke'];
+const FROM_SETTINGS: readonly string[] = [...SETTINGS_PAGES, 'referral', 'ultra'];
+
+export function isSettingsPage(page: string): page is SettingsPage {
+  return SETTINGS_PAGES.includes(page);
+}
+
+export function opensFromSettings(page: WalletPage): boolean {
+  return FROM_SETTINGS.includes(page);
+}
+
+// The pages the selections of the glass design open.
+const GLASS_CHOICE: Partial<Record<WalletSubpage, 'receive-choice' | 'send-choice'>> = {
+  receive: 'receive-choice',
+  buy: 'receive-choice',
+  send: 'send-choice',
+  'send-address': 'send-choice',
+  sell: 'send-choice',
+};
+
+// The page Back of a subpage returns to: the return target of the KYC page, the fixed parent of every other page. In the
+// glass design (`glass`) Buy, Sell and the send form belong to the selection that opens them.
+export function walletParent(
+  page: WalletSubpage,
+  search: string,
+  isOn: WalletSwitchOn = everySwitchOn,
+  glass = false,
+): WalletPage {
+  if (page === 'kyc') return walletKycReturn(search, isOn);
+  const choice = glass && page !== 'receive' && page !== 'send' ? GLASS_CHOICE[page] : undefined;
+  return choice ?? WALLET_PARENT[page];
+}
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.
 const WALLET_TX_PREFIX = `${WALLET_ROOT}/tx/`;
@@ -88,6 +244,11 @@ export function isWalletNewPath(pathname: string): boolean {
   return trimSlash(pathname).toLowerCase() === WALLET_NEW;
 }
 
+// /wallet itself, with or without a trailing slash and in any letter case, like the router.
+export function isWalletRootPath(pathname: string): boolean {
+  return trimSlash(pathname).toLowerCase() === WALLET_ROOT;
+}
+
 // True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
 export function isWalletPath(pathname: string): boolean {
   return findPage(trimSlash(pathname)) !== undefined || isWalletNewPath(pathname) || isWalletTxPath(pathname);
@@ -111,10 +272,24 @@ export interface WalletNavigationState {
   walletParent?: string;
 }
 
-export function openedFromParent(state: unknown, page: WalletSubpage): boolean {
-  return (
-    typeof state === 'object' &&
-    state !== null &&
-    (state as WalletNavigationState).walletParent === WALLET_PATHS[WALLET_PARENT[page]]
-  );
+// `search`: the search of the page, for the return target of the KYC page (walletParent). `glass`: the glass design
+// reads the parent like the router (trailing slash, letter case) and takes the wallet home and the selection as a parent
+// of every page the selection opens.
+export function openedFromParent(
+  state: unknown,
+  page: WalletSubpage,
+  search = '',
+  isOn: WalletSwitchOn = everySwitchOn,
+  glass = false,
+): boolean {
+  if (typeof state !== 'object' || state === null) return false;
+  const parent = (state as WalletNavigationState).walletParent;
+  const target = walletParent(page, search, isOn, glass);
+  if (!glass) return parent === WALLET_PATHS[target];
+  if (typeof parent !== 'string') return false;
+  const from = findPage(trimSlash(parent));
+  // Two pages of the settings lead to the recovery words, before a block and for another app: Back returns to them.
+  if (page === 'words' && (from === 'revoke' || from === 'exit')) return true;
+  const choice = GLASS_CHOICE[page];
+  return from === target || (choice !== undefined && (from === 'home' || from === choice));
 }

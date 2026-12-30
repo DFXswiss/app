@@ -6,6 +6,7 @@ import { BankAccountParamConfirmation } from 'src/components/payment/bank-accoun
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAppParams } from 'src/hooks/app-params.hook';
+import { defaultBankAccount } from 'src/util/bank-account-choice';
 import { blankedAddress } from 'src/util/utils';
 import ActionableList from '../actionable-list';
 import { Modal } from '../modal';
@@ -51,9 +52,7 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
   useEffect(() => {
     if (!bankAccounts || value) return;
 
-    const fromParam = bankAccount ? getAccount(bankAccounts, bankAccount) : undefined;
-    const fallback = bankAccounts.find((a) => a.default) ?? (bankAccounts.length === 1 ? bankAccounts[0] : undefined);
-    const account = fromParam ?? fallback;
+    const account = defaultBankAccount(bankAccounts, bankAccount, getAccount);
 
     if (account) onChange(account);
   }, [bankAccount, getAccount, bankAccounts, value, onChange]);

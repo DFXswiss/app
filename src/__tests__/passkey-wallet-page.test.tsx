@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { JSX } from 'react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyWalletPage, { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { LayoutContextProvider } from '../contexts/layout.context';
 
@@ -31,6 +32,12 @@ function StepProbe({ onStepBack }: { onStepBack: () => void }): JSX.Element {
       <button type="button" onClick={() => step?.setBack(undefined)}>
         clear-back
       </button>
+      <button type="button" onClick={() => step?.setBusy?.(true)}>
+        hold
+      </button>
+      <button type="button" onClick={() => step?.setBusy?.(false)}>
+        release
+      </button>
     </div>
   );
 }
@@ -40,6 +47,15 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 describe('PasskeyWalletPage', () => {
+  it('marks the route back control inside the glass layout', () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletPage title="Send" onBack={jest.fn()} />
+      </GlassDesignContext.Provider>,
+    );
+    expect(screen.getByRole('button', { name: 't:Back' })).toHaveAttribute('data-glass', 'back');
+  });
+
   beforeEach(() => {
     document.title = 'DFX Services';
   });
@@ -54,10 +70,14 @@ describe('PasskeyWalletPage', () => {
 
     const heading = screen.getByRole('heading', { level: 1, name: 'Send' });
     expect(heading).toHaveFocus();
+    // The title takes the wallet font whatever the page's content is (here a plain note, as on the no-network page).
+    expect(heading).toHaveClass('text-[20px]', 'font-bold', '[font-family:var(--passkey-font)]');
     expect(screen.getByRole('region', { name: 'Send' })).toContainElement(screen.getByText('content'));
-    expect(document.title).toBe('Send · DFX t:Wallet');
+    expect(document.title).toBe('Send · DFX Web Wallet');
 
-    fireEvent.click(screen.getByRole('button', { name: 't:Back' }));
+    const back = screen.getByRole('button', { name: 't:Back' });
+    expect(back).not.toHaveAttribute('data-glass');
+    fireEvent.click(back);
     expect(onBack).toHaveBeenCalledTimes(1);
 
     view.rerender(
@@ -65,10 +85,54 @@ describe('PasskeyWalletPage', () => {
         <p>content</p>
       </PasskeyWalletPage>,
     );
-    expect(document.title).toBe('Buy · DFX t:Wallet');
+    expect(document.title).toBe('Buy · DFX Web Wallet');
 
     view.unmount();
     expect(document.title).toBe('DFX Services');
+  });
+
+  it('gives Back of the buy page a ring: round, 40px, navy at 28 %, no fill; focus and disabled stay visible', () => {
+    const onBack = jest.fn();
+    const view = render(<PasskeyWalletPage title="Buy" fit ringBack onBack={onBack} />);
+    const back = screen.getByRole('button', { name: 't:Back' });
+    expect(back).toHaveAttribute('data-ring', 'true');
+    expect(back).toHaveClass(
+      'h-10',
+      'w-10',
+      'rounded-full',
+      'bg-transparent',
+      'shadow-[inset_0_0_0_1.5px_rgba(7,36,64,0.28)]',
+      'focus-visible:outline',
+      'focus-visible:outline-2',
+      'disabled:opacity-40',
+    );
+    expect(back.querySelector('svg path')).toHaveAttribute('d', 'M15 6l-6 6 6 6');
+    fireEvent.click(back);
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    // Without ringBack the arrow stays as it was.
+    view.rerender(<PasskeyWalletPage title="Buy" fit onBack={onBack} />);
+    const plain = screen.getByRole('button', { name: 't:Back' });
+    expect(plain).not.toHaveAttribute('data-ring');
+    expect(plain).toHaveClass('h-11', 'w-11', 'rounded-[12px]');
+    expect(plain).not.toHaveClass('rounded-full');
+  });
+
+  it('disables Back while a step holds the page (a running payment of a network that sends on the page)', () => {
+    const onBack = jest.fn();
+    render(
+      <PasskeyWalletPage title="Send" onBack={onBack}>
+        <StepProbe onStepBack={jest.fn()} />
+      </PasskeyWalletPage>,
+    );
+    const back = screen.getByRole('button', { name: 't:Back' });
+    expect(back).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'hold' }));
+    expect(back).toBeDisabled();
+    fireEvent.click(back);
+    expect(onBack).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'release' }));
+    expect(back).toBeEnabled();
   });
 
   it('disables Back while a run is busy', () => {
@@ -110,11 +174,12 @@ describe('PasskeyWalletPage', () => {
     const heading = screen.getByRole('heading', { level: 1, name: 'Receive Bitcoin to my address' });
     expect(heading).toHaveTextContent('Receive');
     expect(heading).toHaveAttribute('aria-label', 'Receive Bitcoin to my address');
+    expect(heading).toHaveClass('[font-family:var(--passkey-font)]');
     const region = screen.getByRole('region', { name: 'Receive Bitcoin to my address' });
     expect(region).toContainElement(screen.getByText('address'));
     expect(region).not.toHaveAttribute('aria-labelledby');
     expect(region).toHaveClass('overflow-x-hidden');
-    expect(document.title).toBe('Receive Bitcoin to my address · DFX t:Wallet');
+    expect(document.title).toBe('Receive Bitcoin to my address · DFX Web Wallet');
   });
 
   it('lets a send step replace the heading, the inset and Back', () => {
@@ -129,7 +194,7 @@ describe('PasskeyWalletPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'scan' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('t:Send');
     expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
-    expect(document.title).toBe('t:Send · DFX t:Wallet');
+    expect(document.title).toBe('t:Send · DFX Web Wallet');
 
     fireEvent.click(screen.getByRole('button', { name: 'scan-flat' }));
     expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
@@ -154,12 +219,12 @@ describe('PasskeyWalletPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'done' }));
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
     expect(screen.getByRole('region')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
-    expect(document.title).toBe('t:Payment sent · DFX t:Wallet');
+    expect(document.title).toBe('t:Payment sent · DFX Web Wallet');
 
     fireEvent.click(screen.getByRole('button', { name: 'restore' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Send Bitcoin to an address');
     expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
-    expect(document.title).toBe('Send Bitcoin to an address · DFX t:Wallet');
+    expect(document.title).toBe('Send Bitcoin to an address · DFX Web Wallet');
   });
 
   it('opens at the top of the app scroll container, which a scrolled desk left lower', () => {

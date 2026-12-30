@@ -1,9 +1,8 @@
-// Focused unit test for the Bank Frick collection-IBAN toggle in PaymentInformationContent.
-// Mounts the REAL component (not mocked) so the toggle button and the displayed/copied IBAN
-// value are exercised. The toggle must only appear for a verified Bank Frick personal IBAN,
-// a currency with a configured collection account (EUR, CHF, or USD), and a present remittanceInfo,
-// and never for customers already shown the collection account (isPersonalIban false) or whose
-// displayed IBAN already is that account.
+// Focused unit test for the collection-account toggle in PaymentInformationContent.
+// Mounts the REAL component (not mocked) so the toggle button and the displayed/copied account
+// are exercised. The API decides whether a quote offers the collection account and which one it is
+// (`collectionAccount` with its `collectionPaymentRequest`); the app holds no IBAN of its own and
+// offers nothing when the API names none, also for an older API.
 
 const mockCopy = jest.fn();
 
@@ -90,24 +89,16 @@ jest.mock('../components/payment/payment-qr-code', () => ({
 
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { PaymentInformationContent } from '../components/payment/payment-info-buy';
-import { FRICK_COLLECTION_IBANS, getOfferableCollectionIban } from '../util/personal-iban';
 
 const PERSONAL_IBAN = 'LI21088110102979K002E';
+// test values only: the app knows no collection IBAN, every one comes from the quote
+const COLLECTION_IBAN = 'LI00000000000000K000X';
+const COLLECTION_BIC = 'COLLBIC22';
+const PERSONAL_PAYLOAD = 'PERSONAL-PAYLOAD';
+const COLLECTION_PAYLOAD = 'COLLECTION-PAYLOAD';
 
-function sampleGiroCode(iban = PERSONAL_IBAN): string {
-  return [
-    'BCD',
-    '001',
-    '2',
-    'SCT',
-    'BFRILI22',
-    'DFX AG, Bahnhofstrasse 7, 6300 Zug, Schweiz',
-    iban,
-    'EUR100',
-    '',
-    '',
-    'DFX-BUY-1',
-  ].join('\n');
+function collectionAccount(overrides: Record<string, unknown> = {}) {
+  return { iban: COLLECTION_IBAN, bic: COLLECTION_BIC, bank: 'Collection Bank', sepaInstant: true, ...overrides };
 }
 
 function baseInfo(overrides: Record<string, unknown> = {}) {
@@ -117,7 +108,8 @@ function baseInfo(overrides: Record<string, unknown> = {}) {
     currency: { name: 'EUR' },
     iban: PERSONAL_IBAN,
     bic: 'BFRILI22',
-    name: 'Test User',
+    bank: 'Bank Frick',
+    name: 'DFX AG',
     street: 'Main',
     number: '1',
     zip: '9490',
@@ -125,6 +117,8 @@ function baseInfo(overrides: Record<string, unknown> = {}) {
     country: 'LI',
     sepaInstant: false,
     remittanceInfo: 'DFX-BUY-1',
+    isPersonalIban: true,
+    collectionAccount: collectionAccount(),
     ...overrides,
   } as any;
 }
@@ -134,278 +128,140 @@ const DISCOVERABILITY_HINT =
 const COLLECTION_HINT =
   'This is the collection account of DFX AG. Please be sure to enter the remittance info below, otherwise we cannot assign your payment.';
 
-describe('PaymentInformationContent collection-IBAN toggle', () => {
+describe('PaymentInformationContent collection-account toggle', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('toggles the displayed and copied IBAN between the personal and collection account', () => {
-    render(<PaymentInformationContent info={baseInfo({ isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG' })} />);
+  it('toggles the displayed and copied IBAN, BIC and bank between the two accounts the API names', () => {
+    render(<PaymentInformationContent info={baseInfo()} showBank />);
 
     const ibanRow = screen.getByTestId('row-value-IBAN');
     expect(ibanRow).toHaveTextContent(PERSONAL_IBAN);
+    expect(screen.getByTestId('row-value-BIC')).toHaveTextContent('BFRILI22');
+    expect(screen.getByTestId('row-value-Bank')).toHaveTextContent('Bank Frick');
 
-    const showCollectionButton = within(ibanRow).getByRole('button', { name: 'Show collection IBAN' });
-    fireEvent.click(showCollectionButton);
+    fireEvent.click(within(ibanRow).getByRole('button', { name: 'Show collection IBAN' }));
 
-    expect(ibanRow).toHaveTextContent(FRICK_COLLECTION_IBANS.EUR);
-    const showPersonalButton = within(ibanRow).getByRole('button', { name: 'Show personal IBAN' });
-    expect(showPersonalButton).toBeInTheDocument();
-
+    expect(ibanRow).toHaveTextContent(COLLECTION_IBAN);
+    expect(screen.getByTestId('row-value-BIC')).toHaveTextContent(COLLECTION_BIC);
+    expect(screen.getByTestId('row-value-Bank')).toHaveTextContent('Collection Bank');
     fireEvent.click(within(ibanRow).getByTestId('copy'));
-    expect(mockCopy).toHaveBeenLastCalledWith(FRICK_COLLECTION_IBANS.EUR);
+    expect(mockCopy).toHaveBeenLastCalledWith(COLLECTION_IBAN);
+    fireEvent.click(within(screen.getByTestId('row-value-BIC')).getByTestId('copy'));
+    expect(mockCopy).toHaveBeenLastCalledWith(COLLECTION_BIC);
 
-    fireEvent.click(showPersonalButton);
+    fireEvent.click(within(ibanRow).getByRole('button', { name: 'Show personal IBAN' }));
 
     expect(ibanRow).toHaveTextContent(PERSONAL_IBAN);
-    expect(within(ibanRow).getByRole('button', { name: 'Show collection IBAN' })).toBeInTheDocument();
-
+    expect(screen.getByTestId('row-value-BIC')).toHaveTextContent('BFRILI22');
     fireEvent.click(within(ibanRow).getByTestId('copy'));
     expect(mockCopy).toHaveBeenLastCalledWith(PERSONAL_IBAN);
   });
 
+  it('shows the SEPA instant icon of the account shown', () => {
+    render(<PaymentInformationContent info={baseInfo({ sepaInstant: false })} />);
+
+    const ibanRow = screen.getByTestId('row-value-IBAN');
+    expect(within(ibanRow).queryByTestId('icon-sepa')).toBeNull();
+
+    fireEvent.click(within(ibanRow).getByRole('button', { name: 'Show collection IBAN' }));
+    expect(within(ibanRow).getByTestId('icon-sepa')).toBeInTheDocument();
+  });
+
+  it('shows the SEPA Instant icon of the personal IBAN when sepaInstant is true', () => {
+    render(<PaymentInformationContent info={baseInfo({ sepaInstant: true })} />);
+
+    expect(within(screen.getByTestId('row-value-IBAN')).getByTestId('icon-sepa')).toBeInTheDocument();
+  });
+
   it('does not offer provider-switch labels when only the collection account is available', () => {
-    render(<PaymentInformationContent info={baseInfo({ isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG' })} />);
+    render(<PaymentInformationContent info={baseInfo()} />);
 
     expect(screen.getByRole('button', { name: 'Show collection IBAN' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show Bank Frick IBAN' })).not.toBeInTheDocument();
   });
 
-  it('does not show the toggle when the customer already sees the collection account (isPersonalIban false)', () => {
-    render(<PaymentInformationContent info={baseInfo({ isPersonalIban: false })} />);
+  // Denied cases: whatever the currency or bank, nothing is offered unless the API names a usable account.
+  it.each([
+    ['the API names no collection account (older API)', { collectionAccount: undefined }],
+    ['the customer already sees the collection account', { isPersonalIban: false }],
+    ['the quote has no remittance reference', { remittanceInfo: undefined }],
+    ['the remittance reference is blank', { remittanceInfo: '   ' }],
+    ['the named account has no IBAN', { collectionAccount: collectionAccount({ iban: undefined }) }],
+    ['the named IBAN is blank', { collectionAccount: collectionAccount({ iban: '  ' }) }],
+    ['the named account has no BIC', { collectionAccount: collectionAccount({ bic: '' }) }],
+    ['the named account is no object', { collectionAccount: 'LI00000000000000K000X' }],
+    ['the named account is null', { collectionAccount: null }],
+    [
+      'the named IBAN is the personal IBAN',
+      { collectionAccount: collectionAccount({ iban: 'li21 0881 1010 2979 k002 e' }) },
+    ],
+    ['the quote has no IBAN', { iban: undefined }],
+  ])('offers no collection account when %s', (_, overrides) => {
+    render(<PaymentInformationContent info={baseInfo(overrides)} />);
 
     expect(screen.queryByRole('button', { name: 'Show collection IBAN' })).not.toBeInTheDocument();
-  });
-
-  it('does not show the toggle for a currency without a configured Bank Frick collection account', () => {
-    render(
-      <PaymentInformationContent
-        info={baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          currency: { name: 'GBP' },
-        })}
-      />,
-    );
-
-    expect(screen.queryByRole('button', { name: 'Show collection IBAN' })).not.toBeInTheDocument();
-  });
-
-  it('toggles the displayed, copied and hinted IBAN between the personal and CHF collection account', () => {
-    render(
-      <PaymentInformationContent
-        info={baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          currency: { name: 'CHF' },
-        })}
-      />,
-    );
-
-    const ibanRow = screen.getByTestId('row-value-IBAN');
-    expect(ibanRow).toHaveTextContent(PERSONAL_IBAN);
-    expect(screen.getByTestId('row-info-IBAN')).toHaveTextContent(DISCOVERABILITY_HINT);
-
-    const showCollectionButton = within(ibanRow).getByRole('button', { name: 'Show collection IBAN' });
-    fireEvent.click(showCollectionButton);
-
-    expect(ibanRow).toHaveTextContent(FRICK_COLLECTION_IBANS.CHF);
-    expect(ibanRow).not.toHaveTextContent(FRICK_COLLECTION_IBANS.EUR);
-    expect(screen.getByTestId('row-info-IBAN')).toHaveTextContent(COLLECTION_HINT);
-    const showPersonalButton = within(ibanRow).getByRole('button', { name: 'Show personal IBAN' });
-    expect(showPersonalButton).toBeInTheDocument();
-
-    fireEvent.click(within(ibanRow).getByTestId('copy'));
-    expect(mockCopy).toHaveBeenLastCalledWith(FRICK_COLLECTION_IBANS.CHF);
-
-    fireEvent.click(showPersonalButton);
-
-    expect(ibanRow).toHaveTextContent(PERSONAL_IBAN);
-  });
-
-  it('toggles the displayed, copied and hinted IBAN between the personal and USD collection account', () => {
-    render(
-      <PaymentInformationContent
-        info={baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          currency: { name: 'USD' },
-        })}
-      />,
-    );
-
-    const ibanRow = screen.getByTestId('row-value-IBAN');
-    expect(ibanRow).toHaveTextContent(PERSONAL_IBAN);
-    expect(screen.getByTestId('row-info-IBAN')).toHaveTextContent(DISCOVERABILITY_HINT);
-
-    const showCollectionButton = within(ibanRow).getByRole('button', { name: 'Show collection IBAN' });
-    fireEvent.click(showCollectionButton);
-
-    expect(ibanRow).toHaveTextContent(FRICK_COLLECTION_IBANS.USD);
-    expect(ibanRow).toHaveTextContent('LI31088110105923K000U');
-    expect(ibanRow).not.toHaveTextContent(FRICK_COLLECTION_IBANS.EUR);
-    expect(ibanRow).not.toHaveTextContent(FRICK_COLLECTION_IBANS.CHF);
-    expect(screen.getByTestId('row-info-IBAN')).toHaveTextContent(COLLECTION_HINT);
-    const showPersonalButton = within(ibanRow).getByRole('button', { name: 'Show personal IBAN' });
-    expect(showPersonalButton).toBeInTheDocument();
-
-    fireEvent.click(within(ibanRow).getByTestId('copy'));
-    expect(mockCopy).toHaveBeenLastCalledWith(FRICK_COLLECTION_IBANS.USD);
-
-    fireEvent.click(showPersonalButton);
-
-    expect(ibanRow).toHaveTextContent(PERSONAL_IBAN);
-  });
-
-  it('does not show the toggle when remittanceInfo is absent', () => {
-    render(
-      <PaymentInformationContent
-        info={baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          remittanceInfo: undefined,
-        })}
-      />,
-    );
-
-    expect(screen.queryByRole('button', { name: 'Show collection IBAN' })).not.toBeInTheDocument();
-  });
-
-  it('does not show the toggle for a legacy Yapeal virtual IBAN', () => {
-    render(
-      <PaymentInformationContent info={baseInfo({ isPersonalIban: true, bank: 'Yapeal', name: 'Alice Example' })} />,
-    );
-
-    expect(screen.queryByRole('button', { name: 'Show collection IBAN' })).not.toBeInTheDocument();
-  });
-
-  it('does not show the toggle when the displayed IBAN already is the collection account', () => {
-    render(
-      <PaymentInformationContent
-        info={baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          iban: FRICK_COLLECTION_IBANS.EUR,
-        })}
-      />,
-    );
-
-    expect(screen.queryByRole('button', { name: 'Show collection IBAN' })).not.toBeInTheDocument();
-  });
-
-  it('shows the discoverability hint in the initial state when the toggle is offered', () => {
-    render(<PaymentInformationContent info={baseInfo({ isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG' })} />);
-
-    const infoEl = screen.getByTestId('row-info-IBAN');
-    expect(infoEl).toHaveTextContent(DISCOVERABILITY_HINT);
-    expect(infoEl).not.toHaveTextContent(COLLECTION_HINT);
-  });
-
-  it('shows the collection remittance hint after switching to the collection account', () => {
-    render(<PaymentInformationContent info={baseInfo({ isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG' })} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
-
-    const infoEl = screen.getByTestId('row-info-IBAN');
-    expect(infoEl).toHaveTextContent(COLLECTION_HINT);
-    expect(infoEl).not.toHaveTextContent(DISCOVERABILITY_HINT);
-  });
-
-  it('does not show an IBAN info hint when the toggle is not offered', () => {
-    render(<PaymentInformationContent info={baseInfo({ isPersonalIban: false })} />);
-
     expect(screen.queryByTestId('row-info-IBAN')).not.toBeInTheDocument();
   });
 
-  it('exposes the toggle as a plain action button without aria-pressed', () => {
-    render(<PaymentInformationContent info={baseInfo({ isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG' })} />);
+  it('offers the account the API names for any currency', () => {
+    render(<PaymentInformationContent info={baseInfo({ currency: { name: 'GBP' } })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByTestId('row-value-IBAN')).toHaveTextContent(COLLECTION_IBAN);
+  });
+
+  it('shows the discoverability hint first and the remittance hint after switching', () => {
+    render(<PaymentInformationContent info={baseInfo()} />);
+
+    expect(screen.getByTestId('row-info-IBAN')).toHaveTextContent(DISCOVERABILITY_HINT);
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByTestId('row-info-IBAN')).toHaveTextContent(COLLECTION_HINT);
+    expect(screen.getByTestId('row-info-IBAN')).not.toHaveTextContent(DISCOVERABILITY_HINT);
+  });
+
+  it('exposes the toggle as a plain action button with the swap icon', () => {
+    render(<PaymentInformationContent info={baseInfo()} />);
 
     const button = screen.getByRole('button', { name: 'Show collection IBAN' });
     expect(button).not.toHaveAttribute('aria-pressed');
+    expect(within(button).getByTestId('icon-SWAP')).toBeInTheDocument();
 
     fireEvent.click(button);
-
     expect(screen.getByRole('button', { name: 'Show personal IBAN' })).not.toHaveAttribute('aria-pressed');
   });
 
-  it('renders a SWAP icon instead of the refresh emoji', () => {
-    render(<PaymentInformationContent info={baseInfo({ isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG' })} />);
-
-    const button = screen.getByRole('button', { name: 'Show collection IBAN' });
-    expect(within(button).getByTestId('icon-SWAP')).toBeInTheDocument();
-    expect(screen.getByTestId('row-value-IBAN')).not.toHaveTextContent('🔄');
-  });
-
-  it('shows the SEPA Instant icon when sepaInstant is true', () => {
+  it('shows the personal payment request first and the API payload of the collection account after the toggle', () => {
     render(
       <PaymentInformationContent
-        info={baseInfo({ isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG', sepaInstant: true })}
-      />,
-    );
-
-    expect(within(screen.getByTestId('row-value-IBAN')).getByTestId('icon-sepa')).toBeInTheDocument();
-  });
-
-  it('keeps the personal IBAN in the QR value in the initial state', () => {
-    render(
-      <PaymentInformationContent
-        info={baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          paymentRequest: sampleGiroCode(),
-        })}
+        info={baseInfo({ paymentRequest: PERSONAL_PAYLOAD, collectionPaymentRequest: COLLECTION_PAYLOAD })}
       />,
     );
 
     fireEvent.click(screen.getByTestId('tab-1'));
+    expect(screen.getByTestId('qr-value')).toHaveTextContent(PERSONAL_PAYLOAD);
+    expect(screen.getByTestId('qr-value')).toHaveAttribute('data-collection', 'false');
 
-    const qrValue = screen.getByTestId('qr-value');
-    expect(qrValue).toHaveTextContent(PERSONAL_IBAN);
-    expect(qrValue).not.toHaveTextContent(FRICK_COLLECTION_IBANS.EUR);
-    expect(qrValue).toHaveAttribute('data-collection', 'false');
-    expect(qrValue).toHaveAttribute('data-has-value', 'true');
-  });
-
-  it('switches the QR value to the collection IBAN after the toggle', () => {
-    render(
-      <PaymentInformationContent
-        info={baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          paymentRequest: sampleGiroCode(),
-        })}
-      />,
-    );
-
+    fireEvent.click(screen.getByTestId('tab-0'));
     fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     fireEvent.click(screen.getByTestId('tab-1'));
 
     const qrValue = screen.getByTestId('qr-value');
-    expect(qrValue).toHaveTextContent(FRICK_COLLECTION_IBANS.EUR);
-    expect(qrValue).not.toHaveTextContent(PERSONAL_IBAN);
+    expect(qrValue).toHaveTextContent(COLLECTION_PAYLOAD);
+    expect(qrValue).not.toHaveTextContent(PERSONAL_PAYLOAD);
     expect(qrValue).toHaveAttribute('data-collection', 'true');
     expect(qrValue).toHaveAttribute('data-has-value', 'true');
   });
 
-  it('renders PaymentQrCode without a value for a selected CHF collection account and SVG QR-Bill', () => {
-    render(
-      <PaymentInformationContent
-        info={baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          currency: { name: 'CHF' },
-          paymentRequest: '<svg xmlns="http://www.w3.org/2000/svg" data-unique="swiss-qr-bill"></svg>',
-        })}
-      />,
+  it.each([
+    ['without a collection payment request', {}],
+    ['with an empty collection payment request', { collectionPaymentRequest: '' }],
+    ['with a collection payment request that is no text', { collectionPaymentRequest: 42 }],
+  ])('shows no QR code for the collection account %s, never the personal one', (_, overrides) => {
+    const { container } = render(
+      <PaymentInformationContent info={baseInfo({ paymentRequest: PERSONAL_PAYLOAD, ...overrides })} />,
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
@@ -414,121 +270,35 @@ describe('PaymentInformationContent collection-IBAN toggle', () => {
     const qrValue = screen.getByTestId('qr-value');
     expect(qrValue).toHaveAttribute('data-has-value', 'false');
     expect(qrValue).toHaveAttribute('data-collection', 'true');
+    expect(container.textContent).not.toContain(PERSONAL_PAYLOAD);
   });
 
-  it.each([
-    {
-      name: 'Swiss QR-Bill SVG',
-      paymentRequest: '<svg xmlns="http://www.w3.org/2000/svg" data-unique="swiss-qr-bill"></svg>',
-    },
-    {
-      name: 'GiroCode with a foreign IBAN on line 6',
-      paymentRequest: sampleGiroCode('LI99088110100000K999E'),
-    },
-  ])(
-    'renders PaymentQrCode without a value when collection is selected and the payload is rejected ($name)',
-    ({ paymentRequest }) => {
-      const { container } = render(
-        <PaymentInformationContent
-          info={baseInfo({
-            isPersonalIban: true,
-            bank: 'Bank Frick',
-            name: 'DFX AG',
-            paymentRequest,
-          })}
-        />,
-      );
-
-      fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
-      fireEvent.click(screen.getByTestId('tab-1'));
-
-      const qrValue = screen.getByTestId('qr-value');
-      expect(qrValue).toHaveAttribute('data-has-value', 'false');
-      expect(qrValue).toHaveAttribute('data-collection', 'true');
-      expect(container.textContent).not.toContain(paymentRequest);
-    },
-  );
-
-  it('passes a value to PaymentQrCode when the collection GiroCode rewrite succeeds', () => {
-    render(
+  it('returns to the personal account when a new quote no longer offers the collection account', () => {
+    const { rerender } = render(
       <PaymentInformationContent
-        info={baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          paymentRequest: sampleGiroCode(),
-        })}
+        info={baseInfo({ paymentRequest: PERSONAL_PAYLOAD, collectionPaymentRequest: COLLECTION_PAYLOAD })}
       />,
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     fireEvent.click(screen.getByTestId('tab-1'));
+    expect(screen.getByTestId('qr-value')).toHaveTextContent(COLLECTION_PAYLOAD);
 
-    const qrValue = screen.getByTestId('qr-value');
-    expect(qrValue).toHaveAttribute('data-has-value', 'true');
-    expect(qrValue).toHaveAttribute('data-collection', 'true');
-  });
-
-  it('keeps the original QR value when offerCollectionIban becomes false while still toggled', () => {
-    const paymentRequest = sampleGiroCode();
-    const offeredInfo = baseInfo({
-      isPersonalIban: true,
-      bank: 'Bank Frick',
-      name: 'DFX AG',
-      paymentRequest,
-    });
-    const { rerender } = render(<PaymentInformationContent info={offeredInfo} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
-    fireEvent.click(screen.getByTestId('tab-1'));
-    expect(screen.getByTestId('qr-value')).toHaveTextContent(FRICK_COLLECTION_IBANS.EUR);
-
-    // State stays toggled; the updated props are no longer offerable → QR must not stay rewritten.
     rerender(
       <PaymentInformationContent
         info={baseInfo({
-          isPersonalIban: false,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          paymentRequest,
+          paymentRequest: PERSONAL_PAYLOAD,
+          collectionAccount: undefined,
+          collectionPaymentRequest: undefined,
         })}
       />,
     );
 
     const qrValue = screen.getByTestId('qr-value');
-    expect(qrValue).toHaveTextContent(PERSONAL_IBAN);
-    expect(qrValue).not.toHaveTextContent(FRICK_COLLECTION_IBANS.EUR);
-    expect(qrValue.textContent).toBe(paymentRequest);
+    expect(qrValue.textContent).toBe(PERSONAL_PAYLOAD);
     expect(qrValue).toHaveAttribute('data-collection', 'false');
-    expect(qrValue).toHaveAttribute('data-has-value', 'true');
-  });
-});
-
-describe('getOfferableCollectionIban', () => {
-  it('returns the EUR collection IBAN for a verified Bank Frick personal IBAN with remittanceInfo', () => {
-    expect(getOfferableCollectionIban(baseInfo({ isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG' }))).toBe(
-      FRICK_COLLECTION_IBANS.EUR,
-    );
-  });
-
-  it('returns the CHF collection IBAN for a verified Bank Frick personal IBAN with CHF currency', () => {
-    expect(
-      getOfferableCollectionIban(
-        baseInfo({ isPersonalIban: true, bank: 'Bank Frick', name: 'DFX AG', currency: { name: 'CHF' } }),
-      ),
-    ).toBe(FRICK_COLLECTION_IBANS.CHF);
-  });
-
-  it('returns undefined when the given IBAN is the collection account, ignoring whitespace and case', () => {
-    expect(
-      getOfferableCollectionIban(
-        baseInfo({
-          isPersonalIban: true,
-          bank: 'Bank Frick',
-          name: 'DFX AG',
-          iban: 'li75 0881 1010 5923 k000 e',
-        }),
-      ),
-    ).toBeUndefined();
+    fireEvent.click(screen.getByTestId('tab-0'));
+    expect(screen.getByTestId('row-value-IBAN')).toHaveTextContent(PERSONAL_IBAN);
+    expect(screen.getByTestId('row-value-BIC')).toHaveTextContent('BFRILI22');
   });
 });

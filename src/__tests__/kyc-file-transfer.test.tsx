@@ -11,6 +11,13 @@ jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: mockAuth.role ? { role: mockAuth.role } : undefined }),
 }));
 
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockAuth.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({
+    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.role),
+  }),
+}));
+
 jest.mock('react-router-dom', () => ({
   useParams: () => mockParams,
 }));

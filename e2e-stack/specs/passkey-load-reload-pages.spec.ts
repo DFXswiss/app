@@ -1,11 +1,11 @@
 /**
- * A load and a reload of every wallet page, for a PRF and a kept password account, against the real wallet-api, in both
- * positions of the switch `walletPasskeyOnOpen` (PW-RL-008 and PW-XI-001 of the passkey wallet catalogue, #1964): /wallet,
+ * A load and a reload of every wallet page, for a PRF and a kept password account, against the real wallet-api, in the
+ * positions of the switch `walletPasskeyOnOpen` the run can reach (PW-RL-008 and PW-XI-001 of the passkey wallet catalogue, #1964): /wallet,
  * /wallet/receive, /wallet/receive/address, /wallet/send, /wallet/send/address, /wallet/buy, /wallet/sell and a
  * transaction page.
- * - Switch off (the runtime switch-off, as a build with the switch off): the load and the reload keep the open wallet on
+ * - Switch off (as the switch set of the run has it, or by the runtime switch-off): the load and the reload keep the open wallet on
  *   the same page, without a passkey prompt.
- * - Switch on (test.json; CONTRIBUTING.md, "Passkey on every opening"): each load is an opening, so it asks for the
+ * - Switch on (CONTRIBUTING.md, "Passkey on every opening"): each load is an opening, so it asks for the
  *   passkey, the entry goes and its session ends, and the ceremony opens the wallet on that page; the reload of the same
  *   tab after it keeps the wallet there without a passkey prompt. Playwright's clock runs the delay after which an
  *   opening ends the session it removed; it is installed with the real navigation timing kept (installClock of
@@ -15,7 +15,7 @@
  * These cases were part of passkey-reload-pages.spec.ts; they are a file of their own so that the two files can fall into
  * different shards of the full-stack run (Playwright's --shard deals whole files). Its header describes the builds, the
  * switches and the rest of the reload cases; the helpers both files use are in fixtures/reload-pages.ts. The cases run on
- * the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV), the DEV build, against its wallet-api behind
+ * the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV), the isolated loc build, against its wallet-api behind
  * front-api.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -26,23 +26,21 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { installClock } from './fixtures/passkey-open';
+import { installClock, type OnOpen, onOpenPositions, setOnOpen } from './fixtures/passkey-open';
 import { backToDesk, countPasskeySignIns, expectDesk, openReceiveAddress } from './fixtures/passkey-wallet';
 import {
   ENV,
   expectOpenOn,
   keptEntry,
   logPagesAfterFailure,
-  type OnOpen,
   openedWithPasskey,
   openWalletOf,
   PAGES,
-  setOnOpen,
   transactionPage,
 } from './fixtures/reload-pages';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** The body of each case: the wallet of `kind`, then a load and a reload of each page of `pages`. */
@@ -73,7 +71,8 @@ async function visitPages(
     expect(shownAddress).not.toBe(address);
     await backToDesk(page, 'Receive');
   }
-  // Off: no passkey prompt at all. On: one ceremony per load (counted per load), none at a reload.
+  // Off: no passkey prompt at all. On: one sign-in per load, two on /wallet, whose own prompt the device refuses (counted per load), none at a
+  // reload.
   const signIns = countPasskeySignIns(page);
   let ceremonies = 0;
   // A load of `path`: with the switch off the open wallet shows; with it on the passkey is asked and opens it there.
@@ -85,7 +84,8 @@ async function visitPages(
       return;
     }
     await openedWithPasskey(page, kind, accountId, loadSignIns, path, shows);
-    ceremonies += 1;
+    // /wallet asks by itself first (the device refuses it), then the click.
+    ceremonies += path === '/wallet' ? 2 : 1;
     // The sign-in stores the kept entry of its new session only after the desk shows (keepTask of passkey-reload.ts),
     // so the reload of this tab waits for it, as openNewWallet of fixtures/passkey-open.ts does: these cases are about the
     // reload of each page. A reload right after a sign-in stays the subject of the unchanged cases of
@@ -120,7 +120,7 @@ test.describe('Passkey wallet: a load and a reload of every page, PRF and passwo
   // well below that; passkey-reload-pages.spec.ts proves twenty reloads of one wallet within the hour.
   // With walletPasskeyOnOpen on, each load of a page is an opening: it asks for the passkey and the ceremony opens the
   // wallet on that page; the reload after it keeps it without a passkey prompt. With it off, the load keeps it as well.
-  for (const onOpen of ['on', 'off'] as const) {
+  for (const onOpen of onOpenPositions()) {
     for (const kind of ['prf', 'password kept'] as const) {
       for (const group of [0, 1] as const) {
         const pages = group === 0 ? PAGES.slice(0, 4) : PAGES.slice(4);

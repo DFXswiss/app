@@ -39,6 +39,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { historyItems } from '../components/home/wallet/passkey-bitcoin';
 import { businessRow, businessStateText, fiatLegsText } from '../components/home/wallet/passkey-business';
 import { displayHistoryRows } from '../components/home/wallet/passkey-offline';
@@ -47,6 +48,7 @@ import {
   maskedPayoutAccount,
   SALE_CANCEL,
   SALE_CANCEL_HINT,
+  SALE_CANCEL_CHANGED,
   SALE_CANCEL_EXPIRED,
   SALE_CANCEL_KEEP,
   SALE_CANCEL_NOT_SENT,
@@ -55,12 +57,18 @@ import {
   SALE_CANCELLATION_TEXTS,
   SALE_CANCELLING,
   SALE_CONFIRMED,
+  SALE_CONFIRMED_WITHOUT_SPEED_UP,
   SALE_OUTGOING_TITLES,
   SALE_PAYOUT_ACCOUNT,
   SALE_PROCEEDS,
   SALE_PROCEEDS_ABOUT,
   SALE_ROW_TITLE,
   SALE_SOLD,
+  SALE_SPEED_UP_RATE_EVERYTHING,
+  SALE_SPEED_UP_REVIEW_BODY,
+  SALE_SPEED_UP_REVIEW_TITLE,
+  SALE_SPEED_UP_TEXTS,
+  SALE_SPEEDING_UP,
   SALE_STATES,
   SALE_TITLE,
   SALE_UNCONFIRMED,
@@ -164,7 +172,19 @@ beforeEach(() => {
   jest.clearAllMocks();
   flags.walletBitcoinCancel = true;
   open();
-  mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+  mockGetConfig.mockResolvedValue({
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
+    families: { bitcoin: true },
+  });
   mockReceiveAccount.mockResolvedValue({ history: [chainRow()], historyComplete: true, outgoing: [payment()] });
   mockFees.mockResolvedValue({ rates: { fast: 3, normal: 2, slow: 1 } });
 });
@@ -186,24 +206,27 @@ describe('the transaction page of a sale', () => {
   it.each([
     ['a PRF session', false],
     ['a password session', true],
-  ])('shows an unconfirmed sale as a sale of BTC for EUR with %s: no recipient, proceeds «about»', async (_, password) => {
-    open(password);
-    await renderPage();
-    expect(heading()).toHaveTextContent(SALE_TITLE);
-    expect(fact('Status')).toHaveTextContent(SALE_OUTGOING_TITLES.broadcast);
-    expect(fact('Status')).toHaveClass('text-[#8A5A00]');
-    expect(fact(SALE_SOLD)).toHaveTextContent('0.00026 BTC');
-    expect(fact('Network fee')).toHaveTextContent('0.00000043 BTC');
-    expect(fact('Total')).toHaveTextContent('0.00026043 BTC');
-    expect(fact(SALE_PROCEEDS)).toHaveTextContent('about 10.53 EUR');
-    expect(fact(SALE_PAYOUT_ACCOUNT)).toHaveTextContent('CH…2957');
-    expect(screen.getByTestId('passkey-sale-proceeds')).toHaveTextContent('≈ +10.53 EUR');
-    expect(fact('Transaction ID')).toHaveTextContent(TXID);
-    expectNoPaymentWords();
-    // Decision: an unconfirmed sale may be cancelled, named as what it does.
-    expect(screen.getByTestId('passkey-sale-cancel-hint')).toHaveTextContent(SALE_CANCEL_HINT);
-    expect(screen.getByRole('button', { name: SALE_CANCEL })).toBeInTheDocument();
-  });
+  ])(
+    'shows an unconfirmed sale as a sale of BTC for EUR with %s: no recipient, proceeds «about»',
+    async (_, password) => {
+      open(password);
+      await renderPage();
+      expect(heading()).toHaveTextContent(SALE_TITLE);
+      expect(fact('Status')).toHaveTextContent(SALE_OUTGOING_TITLES.broadcast);
+      expect(fact('Status')).toHaveClass('text-[#8A5A00]');
+      expect(fact(SALE_SOLD)).toHaveTextContent('0.00026 BTC');
+      expect(fact('Network fee')).toHaveTextContent('0.00000043 BTC');
+      expect(fact('Total')).toHaveTextContent('0.00026043 BTC');
+      expect(fact(SALE_PROCEEDS)).toHaveTextContent('about 10.53 EUR');
+      expect(fact(SALE_PAYOUT_ACCOUNT)).toHaveTextContent('CH…2957');
+      expect(screen.getByTestId('passkey-sale-proceeds')).toHaveTextContent('≈ +10.53 EUR');
+      expect(fact('Transaction ID')).toHaveTextContent(TXID);
+      expectNoPaymentWords();
+      // Decision: an unconfirmed sale may be cancelled, named as what it does.
+      expect(screen.getByTestId('passkey-sale-cancel-hint')).toHaveTextContent(SALE_CANCEL_HINT);
+      expect(screen.getByRole('button', { name: SALE_CANCEL })).toBeInTheDocument();
+    },
+  );
 
   it('shows a sale wallet-api still sends (not in the chain view yet) as a sale being sent to DFX', async () => {
     const queued = payment({ status: 'queued', broadcastAt: null, cancellable: false });
@@ -303,6 +326,30 @@ describe('the transaction page of a sale', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
 
+  // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing was
+  // signed, and the cancellation of a sale is named in the words of a sale.
+  it.each<[string, string]>([
+    ['prepare-expired', SALE_CANCEL_EXPIRED],
+    ['prepare-changed', SALE_CANCEL_CHANGED],
+    ['sign-check-refused', SALE_CANCEL_NOT_SENT],
+  ])('answers the refusal %s of the device before signing the cancellation of a sale', async (code, text) => {
+    mockPrepare.mockResolvedValue({
+      blockchain: 'Bitcoin',
+      prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
+      summary: CANCEL_SUMMARY,
+    });
+    mockSend.mockRejectedValue(Object.assign(new Error(`internal detail of ${code}`), { code }));
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(SALE_CANCEL_CHANGED).toBe(
+      'This cancellation no longer matches what you confirmed. Nothing was sent. Cancel sale prepares a new one.',
+    );
+  });
+
   it('shows a sale without a payout account with its proceeds and without the payout account fact', async () => {
     const sale = { currency: 'EUR', amount: '10.53' };
     mockReceiveAccount.mockResolvedValue({
@@ -331,6 +378,25 @@ describe('the transaction page of a sale', () => {
     await renderPage();
     expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(SALE_CANCELLATION_TEXTS.failed);
     expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent(SALE_OUTGOING_TITLES.broadcast);
+  });
+
+  it('names the page of the review Cancel sale in the glass design', async () => {
+    open(false);
+    mockPrepare.mockResolvedValue({
+      blockchain: 'Bitcoin',
+      prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
+      summary: CANCEL_SUMMARY,
+    });
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTxDetail id={TXID} onBack={jest.fn()} onUnknown={jest.fn()} />
+      </GlassDesignContext.Provider>,
+    );
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(SALE_CANCEL);
+    expect(screen.getByTestId('passkey-review-sum')).not.toHaveTextContent('Recipient');
   });
 
   it.each([
@@ -510,7 +576,9 @@ describe('the history list of a sale', () => {
 
 describe('the sale the Sell page names', () => {
   it('names the payout currency, the quoted proceeds in cents and the masked payout account', () => {
-    expect(saleRequest({ currency: 'EUR', estimatedAmount: 10.5312, iban: 'CH93 0076 2011 6238 5295 7' })).toEqual(SALE);
+    expect(saleRequest({ currency: 'EUR', estimatedAmount: 10.5312, iban: 'CH93 0076 2011 6238 5295 7' })).toEqual(
+      SALE,
+    );
     expect(saleRequest({ currency: 'chf', estimatedAmount: 1000 })).toEqual({
       currency: 'CHF',
       amount: '1000.00',
@@ -570,7 +638,15 @@ describe('the texts of a sale', () => {
     SALE_CANCEL_KEEP,
     ...Object.values(SALE_CANCELLATION_TEXTS),
     SALE_CANCEL_EXPIRED,
+    SALE_CANCEL_CHANGED,
     SALE_CANCEL_NOT_SENT,
+    // A sale sped up.
+    SALE_SPEEDING_UP,
+    SALE_CONFIRMED_WITHOUT_SPEED_UP,
+    ...Object.values(SALE_SPEED_UP_TEXTS),
+    SALE_SPEED_UP_RATE_EVERYTHING,
+    SALE_SPEED_UP_REVIEW_TITLE,
+    SALE_SPEED_UP_REVIEW_BODY,
   ];
 
   it.each([

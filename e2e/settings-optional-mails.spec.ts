@@ -93,6 +93,7 @@ async function installRoutes(
         currency: { id: 1, name: 'CHF' },
         language: { id: 2, name: 'English', symbol: 'EN' },
         kyc: { level: 20, status: 'InProgress', phoneCallStatus: 'Completed' },
+        capabilities: { screeningNoticeRequired: true },
         disabledAddresses: [],
       });
     }

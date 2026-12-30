@@ -23,6 +23,8 @@ export interface ApiOptions {
    * prior behavior.
    */
   onStatus?: (status: number) => void;
+  /** Further request headers, for example the `X-Client` an app sends. Purely additive, like `onStatus`. */
+  headers?: Record<string, string>;
 }
 
 /**
@@ -62,6 +64,7 @@ async function request<T>(
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
+    ...options.headers,
   };
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';

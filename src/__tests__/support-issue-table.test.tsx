@@ -47,6 +47,10 @@ function issue(partial: Partial<SupportIssueListItem> = {}): SupportIssueListIte
     clerk: 'Jana',
     created: '2026-08-30T10:00:00Z',
     messageCount: 1,
+    needsReply: true,
+    unassigned: false,
+    waitTiers: [],
+    escalated: false,
     ...partial,
   };
 }
@@ -115,6 +119,27 @@ describe('IssueTable', () => {
     expect(screen.queryByRole('columnheader', { name: 'Dept' })).not.toBeInTheDocument();
   });
 
+  it('shows the App column with the ticket source or a dash only when asked to', () => {
+    const issues = [
+      issue({ id: 1, name: 'From RealUnit', source: 'RealUnit' }),
+      issue({ id: 2, name: 'From DFX', source: 'DFX' }),
+      issue({ id: 3, name: 'Without source', source: undefined, lastMessageDate: '2026-09-01T10:00:00Z' }),
+    ];
+    const { rerender } = render(
+      <IssueTable issues={issues} showDepartment={false} showSource onRowClick={jest.fn()} />,
+    );
+
+    expect(screen.getByRole('columnheader', { name: 'App' })).toBeInTheDocument();
+    expect(within(rowOf('From RealUnit')).getByText('RealUnit')).toBeInTheDocument();
+    expect(within(rowOf('From DFX')).getByText('DFX')).toBeInTheDocument();
+    expect(within(rowOf('Without source')).getByText('-')).toBeInTheDocument();
+
+    rerender(<IssueTable issues={issues} showDepartment={false} onRowClick={jest.fn()} />);
+    expect(screen.queryByRole('columnheader', { name: 'App' })).not.toBeInTheDocument();
+    expect(within(rowOf('From RealUnit')).queryByText('RealUnit')).not.toBeInTheDocument();
+    expect(within(rowOf('Without source')).queryByText('-')).not.toBeInTheDocument();
+  });
+
   it('shows the type label, hides the Other reason and keeps specific reasons as subtitle', () => {
     render(
       <IssueTable
@@ -132,13 +157,13 @@ describe('IssueTable', () => {
     expect(within(rowOf('Specific reason')).getByText('Transaction missing')).toBeInTheDocument();
   });
 
-  it('marks tickets without a clerk (or with only the bot) as Unassigned', () => {
+  it('marks the tickets the API names unassigned as Unassigned', () => {
     render(
       <IssueTable
         issues={[
-          issue({ id: 1, name: 'No clerk', clerk: undefined }),
-          issue({ id: 2, name: 'Bot clerk', clerk: 'AutoResponder' }),
-          issue({ id: 3, name: 'Has clerk', clerk: 'Jana' }),
+          issue({ id: 1, name: 'No clerk', clerk: undefined, unassigned: true }),
+          issue({ id: 2, name: 'Bot clerk', clerk: 'AutoResponder', unassigned: true }),
+          issue({ id: 3, name: 'Has clerk', clerk: 'Jana', unassigned: false }),
         ]}
         showDepartment={false}
         onRowClick={jest.fn()}
@@ -174,7 +199,15 @@ describe('IssueTable', () => {
     render(
       <IssueTable
         issues={[
-          issue({ id: 1, name: 'Customer last', lastMessageAuthor: 'Customer', lastMessageDate: hoursAgo(30) }),
+          issue({
+            id: 1,
+            name: 'Customer last',
+            lastMessageAuthor: 'Customer',
+            lastMessageDate: hoursAgo(30),
+            customerWaitingSince: hoursAgo(30),
+            waitTiers: ['12h', '24h'],
+            escalated: true,
+          }),
           issue({ id: 2, name: 'No message', lastMessageDate: undefined, messageCount: 0 }),
         ]}
         showDepartment={false}
@@ -223,14 +256,19 @@ describe('GroupedIssueTable', () => {
     expect(screen.getByText('No issues found')).toBeInTheDocument();
   });
 
-  it('shows tiered waiting badges for tickets awaiting a reply', () => {
+  it('shows the waiting time with the colour of the most severe tier the API names', () => {
+    const waiting = (hours: number): Partial<SupportIssueListItem> => ({
+      lastMessageAuthor: 'Customer',
+      lastMessageDate: hoursAgo(hours),
+      customerWaitingSince: hoursAgo(hours),
+    });
     render(
       <GroupedIssueTable
         groups={{
           needsReply: [
-            issue({ id: 1, name: 'Fresh', lastMessageAuthor: 'Customer', lastMessageDate: hoursAgo(0.5) }),
-            issue({ id: 2, name: 'Half day', lastMessageAuthor: 'Customer', lastMessageDate: hoursAgo(13) }),
-            issue({ id: 3, name: 'Escalated', lastMessageAuthor: 'Customer', lastMessageDate: hoursAgo(30) }),
+            issue({ id: 1, name: 'Fresh', ...waiting(0.5), waitTiers: ['New'] }),
+            issue({ id: 2, name: 'Half day', ...waiting(13), waitTiers: ['12h'] }),
+            issue({ id: 3, name: 'Escalated', ...waiting(30), waitTiers: ['12h', '24h'], escalated: true }),
             issue({ id: 4, name: 'No message yet', lastMessageAuthor: undefined, lastMessageDate: undefined }),
           ],
           answered: [],
@@ -283,6 +321,31 @@ describe('GroupedIssueTable', () => {
 
     fireEvent.click(screen.getByText('Answered ticket'));
     expect(onRowClick).toHaveBeenCalledWith(answered);
+  });
+
+  it('spans the section headers over the six columns plus the App and Dept columns it shows', () => {
+    const groups = { needsReply: [issue({ id: 1, name: 'Needs reply', source: 'RealUnit' })], answered: [] };
+    const header = (): HTMLElement | null => screen.getByText('Awaiting reply (1)').closest('td');
+    const headerCells = (): number => screen.getAllByRole('columnheader').length;
+    const { rerender } = render(<GroupedIssueTable groups={groups} showDepartment showSource onRowClick={jest.fn()} />);
+
+    expect(screen.getByRole('columnheader', { name: 'App' })).toBeInTheDocument();
+    expect(within(rowOf('Needs reply')).getByText('RealUnit')).toBeInTheDocument();
+    expect(headerCells()).toBe(8);
+    expect(header()).toHaveAttribute('colspan', '8');
+
+    rerender(<GroupedIssueTable groups={groups} showDepartment={false} showSource onRowClick={jest.fn()} />);
+    expect(headerCells()).toBe(7);
+    expect(header()).toHaveAttribute('colspan', '7');
+
+    rerender(<GroupedIssueTable groups={groups} showDepartment onRowClick={jest.fn()} />);
+    expect(headerCells()).toBe(7);
+    expect(header()).toHaveAttribute('colspan', '7');
+
+    rerender(<GroupedIssueTable groups={groups} showDepartment={false} onRowClick={jest.fn()} />);
+    expect(screen.queryByRole('columnheader', { name: 'App' })).not.toBeInTheDocument();
+    expect(headerCells()).toBe(6);
+    expect(header()).toHaveAttribute('colspan', '6');
   });
 
   it('renders the Awaiting header without toggle semantics', () => {

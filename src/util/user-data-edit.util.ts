@@ -1,6 +1,8 @@
-import { Country, UserRole } from '@dfx.swiss/react';
+import { Country } from '@dfx.swiss/react';
 import type { UserDataDetail } from 'src/hooks/compliance.hook';
 
+// The text fields of the staff form, in form order. Which of them the session may edit is an answer of the API
+// (permissions.editableUserDataFields of GET support/:id); this file only builds the form values and the body.
 export const EDITABLE_TEXT_FIELDS = [
   'mail',
   'phone',
@@ -12,9 +14,6 @@ export const EDITABLE_TEXT_FIELDS = [
   'location',
 ] as const;
 export type EditableTextField = (typeof EDITABLE_TEXT_FIELDS)[number];
-
-// Same order as EDITABLE_TEXT_FIELDS, minus the names, which stay Admin-only.
-const COMPLIANCE_TEXT_FIELDS = ['mail', 'phone', 'street', 'houseNumber', 'zip', 'location'] as const;
 
 // KycStatus values the API accepts through PUT userData. 'Check' is NOT among them: the API rejects it
 // ("Use the audited KYC status Check transition"); the compliance review screen has the dedicated button.
@@ -30,25 +29,6 @@ export interface UserDataEditValues {
 export interface UserDataEditPlan {
   payload: Record<string, string | number>;
   errors: string[];
-}
-
-/** Text fields a role may edit through this form; undefined for a role without the form. */
-export function editableTextFields(role: UserRole | undefined): readonly EditableTextField[] | undefined {
-  switch (role) {
-    case UserRole.ADMIN:
-      return EDITABLE_TEXT_FIELDS;
-    case UserRole.COMPLIANCE:
-      return COMPLIANCE_TEXT_FIELDS;
-    default:
-      return undefined;
-  }
-}
-
-// PUT userData stays limited per role in the API. On the audited operatorMutation route Compliance may
-// change mail, phone, the personal address and the country as well; firstname and surname stay
-// Admin-only, and every other role gets 403.
-export function canEditUserData(role: UserRole | undefined): boolean {
-  return editableTextFields(role) !== undefined;
 }
 
 /** Values the form starts with: text fields from the detail (missing → ''), country by symbol, kycStatus. */

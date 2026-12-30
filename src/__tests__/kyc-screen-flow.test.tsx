@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { JSX } from 'react';
 import { Location, MemoryRouter, MemoryRouterProps, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import KycScreen from '../screens/kyc.screen';
+import { AccountErrorCode } from '../util/account-error-code';
 
 type Entry = NonNullable<MemoryRouterProps['initialEntries']>[number];
 
@@ -116,6 +118,7 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepStatus: {
     NOT_STARTED: 'NotStarted',
     IN_PROGRESS: 'InProgress',
+    IN_REVIEW: 'InReview',
     FAILED: 'Failed',
     COMPLETED: 'Completed',
   },
@@ -1064,7 +1067,7 @@ describe('KycScreen results of a code that is no longer shown', () => {
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledWith('TWO'), { timeout: 10000 });
 
     await act(async () => {
-      previous.resolve(session(undefined, { kycLevel: 30 }));
+      previous.resolve(session(undefined, { kycLevel: 20, personalDataComplete: true }));
     });
     await settle();
     expect(mockReloadUser).not.toHaveBeenCalled();
@@ -1096,9 +1099,11 @@ describe('KycScreen results of a code that is no longer shown', () => {
       const reload = deferred();
       mockReloadUser.mockReturnValueOnce(reload.promise);
       mockGetKycInfo.mockResolvedValue(info({ kycLevel: 0 }));
-      mockStartStep.mockResolvedValue(session(undefined, { kycLevel: 30 }));
+      mockStartStep.mockResolvedValue(session(undefined, { kycLevel: 20, personalDataComplete: true }));
       mockContinueKyc.mockImplementation((code: string) =>
-        code === 'ONE' ? Promise.resolve(session(undefined, { kycLevel: 30 })) : deferred().promise,
+        code === 'ONE'
+          ? Promise.resolve(session(undefined, { kycLevel: 20, personalDataComplete: true }))
+          : deferred().promise,
       );
       renderPath(`/profile/kyc${search}`);
       await waitFor(() => expect(mockReloadUser).toHaveBeenCalledTimes(1), { timeout: 10000 });
@@ -1267,7 +1272,11 @@ describe('KycScreen API error routing', () => {
 
   it('shows and retries the merge hint', async () => {
     mockGetKycInfo
-      .mockRejectedValueOnce({ statusCode: 409, message: 'account exists and needs merge' })
+      .mockRejectedValueOnce({
+        statusCode: 409,
+        code: AccountErrorCode.ACCOUNT_MERGE_REQUESTED,
+        message: 'Account already exists - account merge request sent',
+      })
       .mockResolvedValueOnce(info());
     renderPath('/kyc?code=CODE');
     fireEvent.click(await screen.findByRole('button', { name: 'OK' }, { timeout: 10000 }));
@@ -1276,13 +1285,22 @@ describe('KycScreen API error routing', () => {
   });
 
   it.each([
-    [{ statusCode: 409, message: 'account exists elsewhere' }, 'account exists elsewhere'],
+    [
+      { statusCode: 409, code: AccountErrorCode.ACCOUNT_EXISTS, message: 'Account already exists' },
+      'Account already exists',
+    ],
+    // the merge message without its code is no merge answer: no hint, the message is shown
+    [
+      { statusCode: 409, message: 'Account already exists - account merge request sent' },
+      'Account already exists - account merge request sent',
+    ],
     [{ statusCode: 409, message: 'generic conflict' }, 'generic conflict'],
     [{ statusCode: 409 }, 'Unknown error'],
   ])('shows ordinary conflict errors', async (failure, expected) => {
     mockGetKycInfo.mockRejectedValueOnce(failure);
     renderPath('/kyc?code=CODE');
     expect(await screen.findByText(expected, undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'OK' })).not.toBeInTheDocument();
   });
 });
 
@@ -1351,26 +1369,48 @@ describe('KycScreen startup and route modes', () => {
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledWith('CODE'), { timeout: 10000 });
   });
 
+  // The completion of each mode is a fact of the API's KYC answer: contact data for /contact, personal data for
+  // /profile (KycLevel.Sell, level 20). The app compares no KYC level.
+  const CONTACT_COMPLETE = { kycLevel: 10, contactDataComplete: true, personalDataComplete: false };
+  const PERSONAL_COMPLETE = { kycLevel: 20, contactDataComplete: true, personalDataComplete: true };
+
   it.each([
-    ['/profile/kyc', 30],
-    ['/contact/kyc', 10],
-  ])('goes back from %s when its required level exists', async (path, level) => {
-    mockGetKycInfo.mockResolvedValueOnce(info({ kycLevel: level }));
+    ['/profile/kyc', PERSONAL_COMPLETE],
+    ['/contact/kyc', CONTACT_COMPLETE],
+  ])('goes back from %s when the API reports its data as complete', async (path, facts) => {
+    mockGetKycInfo.mockResolvedValueOnce(info(facts));
     renderPath(`${path}?code=CODE`);
     await waitFor(() => expect(mockGoBack).toHaveBeenCalled(), { timeout: 10000 });
     expect(mockContinueKyc).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['/profile/kyc', 30],
-    ['/contact/kyc', 10],
-  ])('continues %s, reloads the user, delays, and goes back', async (path, level) => {
+    ['/profile/kyc', PERSONAL_COMPLETE],
+    ['/contact/kyc', CONTACT_COMPLETE],
+  ])('continues %s, reloads the user, delays, and goes back', async (path, facts) => {
     mockGetKycInfo.mockResolvedValueOnce(info({ kycLevel: 0 }));
-    mockContinueKyc.mockResolvedValueOnce(session(undefined, { kycLevel: level }));
+    mockContinueKyc.mockResolvedValueOnce(session(undefined, facts));
     renderPath(`${path}?code=CODE`);
     await waitFor(() => expect(mockReloadUser).toHaveBeenCalled(), { timeout: 10000 });
     expect(mockDelay).toHaveBeenCalledWith(0.01);
     expect(mockGoBack).toHaveBeenCalled();
+  });
+
+  it('keeps profile mode open while only the contact data is complete', async () => {
+    mockGetKycInfo.mockResolvedValueOnce(info(CONTACT_COMPLETE));
+    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData'), CONTACT_COMPLETE));
+    renderPath('/profile/kyc?code=CODE');
+    await waitFor(() => expect(mockContinueKyc).toHaveBeenCalled(), { timeout: 10000 });
+    expect(mockGoBack).not.toHaveBeenCalled();
+    expect(mockReloadUser).not.toHaveBeenCalled();
+  });
+
+  it('does not end a mode on a KYC level without the facts (older API)', async () => {
+    mockGetKycInfo.mockResolvedValueOnce(info({ kycLevel: 50 }));
+    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData'), { kycLevel: 50 }));
+    renderPath('/contact/kyc?code=CODE');
+    await waitFor(() => expect(mockContinueKyc).toHaveBeenCalled(), { timeout: 10000 });
+    expect(mockGoBack).not.toHaveBeenCalled();
   });
 
   it('keeps contact mode open below its required level', async () => {
@@ -1807,6 +1847,36 @@ describe('KycScreen reload, back, status, and cancellation', () => {
     await renderStep('PersonalData', step('PersonalData', { status: 'Completed' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Continue' }, { timeout: 10000 }));
     await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledWith('CODE'), { timeout: 10000 });
+  });
+
+  // A Recommendation step in review still needs the confirmation of the existing DFX customer: it does not read as
+  // finished. The API reports more than one review state as InReview, so the text names only what the step needs.
+  const RECOMMENDATION_IN_REVIEW =
+    'This step is not finished yet. Your recommendation request must be confirmed by the existing DFX customer.';
+  const STEP_RESULTS = [RECOMMENDATION_IN_REVIEW, 'This step has already been finished.', 'This step has failed.'];
+
+  it.each([
+    ['Recommendation', 'InReview', RECOMMENDATION_IN_REVIEW],
+    ['Recommendation', 'Completed', 'This step has already been finished.'],
+    ['Recommendation', 'Failed', 'This step has failed.'],
+    ['PersonalData', 'InReview', 'This step has already been finished.'],
+  ])('renders the result of the %s step in status %s', async (name, status, text) => {
+    await renderStep(name, step(name, { status }));
+    expect(await screen.findByText(text, undefined, { timeout: 10000 })).toBeInTheDocument();
+    for (const other of STEP_RESULTS.filter((result) => result !== text)) {
+      expect(screen.queryByText(other)).not.toBeInTheDocument();
+    }
+  });
+
+  it('leads a recommendation in review to the overview from Continue', async () => {
+    mockGetKycInfo.mockResolvedValueOnce(info({ kycSteps: [step('Recommendation', { status: 'InReview' })] }));
+    await renderStep('Recommendation', step('Recommendation', { status: 'InReview' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }, { timeout: 10000 }));
+    expect(await screen.findByTestId('kyc-status', undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(mockGetKycInfo).toHaveBeenCalledWith('CODE');
+    expect(mockStartStep).toHaveBeenCalledTimes(1);
+    expect(mockContinueKyc).not.toHaveBeenCalled();
+    expect(screen.queryByText(RECOMMENDATION_IN_REVIEW)).not.toBeInTheDocument();
   });
 
   it('cancels and reloads a cancelable step', async () => {

@@ -19,6 +19,7 @@ import { appOrigin } from '../../../util/app-origin';
 import { walletParam } from '../../../util/app-param-names';
 import { isPendingInviteOn } from '../../../util/invite-switches';
 import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../util/login-redirect';
+import { freshRedirectPath } from '../../../util/login-return';
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
 import ConnectMailCode from './connect-mail-code';
@@ -70,8 +71,13 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   // The origin is the app's own, not the embedding page's (the API only accepts the app's origins as login redirect).
   // Without a login target the callback goes to `/account` only when it has to carry the partner `redirect-uri`.
   const callbackParams = loginRedirectParams({ isWidget, widgetPersonalIban }, win.location.search);
-  const callbackPath = loginCallbackPath(loginTarget(redirectPath, pathname), callbackParams);
-  const redirectUri = callbackPath && `${appOrigin()}${relativeUrl({ path: callbackPath, params: callbackParams })}`;
+  // A page of LOGIN_RETURN_PATHS is the callback only while its target is fresh (at most 30 minutes, also within one
+  // page load); after that the mail sign-in continues as a plain one. Decided when the mail is requested, not when
+  // the form rendered: nothing renders the form again when the 30 minutes run out.
+  function redirectUri(): string | undefined {
+    const callbackPath = loginCallbackPath(loginTarget(freshRedirectPath(redirectPath), pathname), callbackParams);
+    return callbackPath && `${appOrigin()}${relativeUrl({ path: callbackPath, params: callbackParams })}`;
+  }
 
   const {
     control,
@@ -93,7 +99,7 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
     if (isWidget) {
       // The code's validity starts when it is requested, not when the response arrives.
       const requestedAt = Date.now();
-      requestMailLoginCode(mail, redirectUri, sent().recommendationCode, walletParam(sent()), inviteKey)
+      requestMailLoginCode(mail, redirectUri(), sent().recommendationCode, walletParam(sent()), inviteKey)
         .then(({ secret }) => setCodeMode({ mail, secret, requestedAt, inviteKey }))
         .catch((error: ApiError) => setError(error.statusCode === 429 ? TOO_MANY_ATTEMPTS : GENERIC_ERROR))
         .finally(() => setIsLoading(false));
@@ -102,7 +108,7 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
 
     // The sign-in completes when the mail link is opened, also in another browser; a key this browser still holds then
     // is deleted at its next start, when the DFX API reports the invite as redeemed.
-    signInWithMail(mail, redirectUri, sent().recommendationCode, walletParam(sent()), inviteKey)
+    signInWithMail(mail, redirectUri(), sent().recommendationCode, walletParam(sent()), inviteKey)
       .then(() => setMailSent(true))
       .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
       .finally(() => setIsLoading(false));
@@ -113,7 +119,7 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
     const requestedAt = Date.now();
     const { secret } = await requestMailLoginCode(
       mail,
-      redirectUri,
+      redirectUri(),
       sent().recommendationCode,
       walletParam(sent()),
       inviteKey,

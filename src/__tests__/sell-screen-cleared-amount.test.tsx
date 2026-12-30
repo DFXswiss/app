@@ -115,6 +115,7 @@ jest.mock('@dfx.swiss/react', () => ({
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: { SELL: 'Sell' },
   SellAddressCheckResult: { OK: 'Ok', LIKELY_RETURN: 'LikelyReturn', UNKNOWN: 'Unknown' },
@@ -1034,6 +1035,18 @@ describe('SellScreen', () => {
     },
   );
 
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it.each([
+      ['TaxResidenceRequired', 1],
+      [undefined, 0],
+    ])('routes it through QuoteErrorHint only when the API sends it (%s)', async (error, hints) => {
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error }));
+      render(<SellScreen />);
+      await flushQuote();
+      expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints);
+    });
+  });
+
   it('shows a balance error when the quote exceeds the wallet balance', async () => {
     mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
     render(<SellScreen />);
@@ -1143,11 +1156,14 @@ describe('SellScreen', () => {
     expect(mockSendTransaction).toHaveBeenCalled();
   });
 
-  it('navigates to profile when ident data is incomplete', async () => {
+  // PUT /v1/sell/paymentInfos sends no ident-data rejection (it creates the route with ignoreException); incomplete
+  // data comes as the quote error KycDataRequired. Any rejection, also one with that text, shows its message.
+  it('shows the message of a rejection instead of navigating', async () => {
     mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
     render(<SellScreen />);
     await flushQuote();
-    expect(mockNavigate).toHaveBeenCalledWith('/profile');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/profile');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Ident data incomplete');
   });
 
   it('shows a generic error and retries', async () => {
@@ -1164,11 +1180,17 @@ describe('SellScreen', () => {
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
   });
 
-  it('maps a KYC HTTP message onto QuoteErrorHint', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+  // The KYC limits of a sale come in the quote's error field (see 'routes KYC quote errors through QuoteErrorHint');
+  // an HTTP rejection, with or without a code, is shown as a plain error.
+  it.each([
+    [{ statusCode: 400, message: 'KycRequired', code: 'KycRequired' }],
+    [{ statusCode: 400, message: 'KycRequired' }],
+  ])('shows the KYC HTTP rejection %p as a plain error', async (rejection) => {
+    mockReceiveFor.mockRejectedValue(rejection);
     render(<SellScreen />);
     await flushQuote();
-    expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+    expect(screen.queryByTestId('quote-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('KycRequired');
   });
 
   it('uses Unknown error when the API omits a message', async () => {
@@ -2124,7 +2146,7 @@ describe('SellScreen', () => {
 
   it('does not show the already-verified link once a quote error is shown', async () => {
     mockUser = { kyc: { level: 0 } };
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
@@ -3148,6 +3170,23 @@ describe('SellScreen', () => {
           retryable: false,
         },
         'Your bitcoin is not enough for this payment.',
+      ],
+      // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing
+      // was signed, and the sale names each in its own words.
+      [
+        'the text of the expired prepare the device refused',
+        Object.assign(new Error('internal detail'), { code: 'prepare-expired' }),
+        'This payment has expired. Nothing was sent. Please start it again.',
+      ],
+      [
+        'the text of the changed prepare the device refused',
+        Object.assign(new Error('internal detail'), { code: 'prepare-changed' }),
+        'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
+      ],
+      [
+        "the text of the app's refused check before the signature",
+        Object.assign(new Error('internal detail'), { code: 'sign-check-refused' }),
+        'This payment can no longer be signed. Nothing was sent. Please start it again.',
       ],
     ])(
       'names a payment wallet-api refused before signing with %s, not the general failure',

@@ -100,8 +100,7 @@ describe('ErrorHint reporting', () => {
         'address.street must only contain characters permitted in Swiss payment systems,address.city must only contain characters permitted in Swiss payment systems',
         charsetHint,
       ],
-      ['the IBAN variant of a blocked bank', 'iban BIC not allowed', bankHint],
-      ['a blocked bank', 'BIC not allowed', bankHint],
+      ['the IBAN validation error of a blocked bank', 'iban BIC not allowed', bankHint],
     ])('shows only the hint for %s and reports it as KnownRejection', async (_case, message, hint) => {
       renderHint(<ErrorHint message={message} />);
 
@@ -114,9 +113,33 @@ describe('ErrorHint reporting', () => {
       expect(mockReportClientError.mock.calls[0][1]).toBe('/buy');
     });
 
+    it('shows the bank hint for the code BIC_NOT_ALLOWED, whatever the message says', async () => {
+      renderHint(<ErrorHint message="reworded" code="BIC_NOT_ALLOWED" />);
+
+      expect(screen.getByText(bankHint)).toBeInTheDocument();
+      expect(screen.queryByText(genericSentence)).not.toBeInTheDocument();
+
+      await waitFor(() => expect(mockReportClientError).toHaveBeenCalledTimes(1));
+      expect(mockReportClientError.mock.calls[0][0]).toMatchObject({ message: 'reworded', name: 'KnownRejection' });
+    });
+
+    it('shows the generic error for the coded blocked-bank message sent without its code', () => {
+      renderHint(<ErrorHint message="BIC not allowed" />);
+
+      expect(screen.getByText(genericSentence)).toBeInTheDocument();
+      expect(screen.queryByText(bankHint)).not.toBeInTheDocument();
+    });
+
+    it('shows the generic error for another code, also when the message names a blocked bank', () => {
+      renderHint(<ErrorHint message="BIC not allowed" code="Other" />);
+
+      expect(screen.getByText(genericSentence)).toBeInTheDocument();
+      expect(screen.queryByText(bankHint)).not.toBeInTheDocument();
+    });
+
     it('keeps the Back button for a known rejection', async () => {
       const onBack = jest.fn();
-      renderHint(<ErrorHint message="BIC not allowed" onBack={onBack} />);
+      renderHint(<ErrorHint message="reworded" code="BIC_NOT_ALLOWED" onBack={onBack} />);
 
       await userEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(onBack).toHaveBeenCalledTimes(1);

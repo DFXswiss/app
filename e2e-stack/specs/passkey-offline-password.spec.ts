@@ -6,8 +6,8 @@
  * reload, while the open wallet still shows its last state from memory when the browser goes offline.
  *
  * The device is the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so the app
- * opens the wallet as a password account. The cases run on the DEV build of the app (test.json) on
- * http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying parties"). The
+ * opens the wallet as a password account. The cases run on the isolated loc build of the app (compose.yml frontend-locdev, the switch set of the run) on
+ * http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"). The
  * reload entry of a
  * password wallet keeps nothing of the seed and needs no reload secret (passkey-reload.ts), so wallet-api's
  * `sessionReloadSecret` does not decide these cases.
@@ -35,34 +35,38 @@
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * What the tests plant: the outage of front-api-dev's link to its wallet-api (fixtures/wallet-api.ts) and of the
+ * What the tests plant: the outage of front-api-locdev's link to its wallet-api (fixtures/wallet-api.ts) and of the
  * browser's network (Playwright's `setOffline`). Outcomes are
  * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
  */
 
-import type { BrowserContext, Page, Request } from '@playwright/test';
+import type { BrowserContext, CDPSession, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
+  clickOfflineAction,
+  deskBalance,
   expectDesk,
+  expectSignInUnreachable,
   installPrfAuthenticator,
   openSettingsGroup,
   registerPasswordWallet,
+  SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { expectNoOfflineView, followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-const ENV = 'dev';
+const ENV = 'locdev';
 const PASSWORD = 'correct horse battery offline';
 const OFFLINE_LINE = /^Last synchronized on .+/;
 
 /**
- * Registers a new password wallet on the DEV build, keeping it unlocked on this device or not. Follows the password
+ * Registers a new password wallet on the isolated loc build, keeping it unlocked on this device or not. Follows the password
  * wallet on both sides first (passwordWalletOn of fixtures/password-wallet.ts: the app switch `passwordWallet` and
  * wallet-api's feature of the same name): while one is off, that helper proves on the page that a passkey without PRF
  * holds no wallet, and this returns false.
@@ -114,6 +118,23 @@ async function noDisplayCopy(page: Page): Promise<number | undefined> {
 }
 
 /**
+ * Records in every document of `page` the moment the browser's latest offline event arrived (`__e2eOfflineAt`, wall
+ * clock). The listener is registered before the app's code loads, so it runs before the app's own offline listeners on
+ * window and the effects they start: for an event dispatched on window itself, Chromium runs the listeners in the order
+ * they were registered, capture or not.
+ */
+async function recordOfflineAt(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.addEventListener(
+      'offline',
+      () =>
+        ((window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt =
+          performance.timeOrigin + performance.now()),
+    );
+  });
+}
+
+/**
  * The open wallet keeps its last state in memory: while the browser is offline it shows read-only with the time of
  * its sync, Send opens nothing, and no request goes to wallet-api; back online the desk loads again. `whileOffline` runs
  * once the offline view shows, before the browser is back online.
@@ -123,20 +144,35 @@ async function expectOfflineFromMemory(
   context: BrowserContext,
   whileOffline?: () => Promise<void>,
 ): Promise<void> {
-  let sent = 0;
-  const count = (request: Request) => {
-    if (new URL(request.url()).pathname.includes('/v1/wallet/')) sent += 1;
-  };
-  page.on('request', count);
+  // Counted from the page's own offline event on, which covers every reaction of the app to going offline (a retry, a
+  // poll, a reconnect) and the Send click. A load the page started before that event (the desk's refresh after Reload
+  // data, for example) is no request of the offline view. Both moments are taken in the browser on the wall clock: the
+  // start of each request as the network stack records it (wallTime of Network.requestWillBeSent, also for a request
+  // that fails offline, where Playwright's request timing stays empty) and the offline event in the page (recordOfflineAt),
+  // so the time a request reaches this test plays no part.
+  const requests: { name: string; at: number }[] = [];
+  const cdp: CDPSession = await context.newCDPSession(page);
+  cdp.on('Network.requestWillBeSent', ({ request, wallTime }) => {
+    const { pathname } = new URL(request.url);
+    if (pathname.includes('/v1/wallet/')) requests.push({ name: `${request.method} ${pathname}`, at: wallTime * 1000 });
+  });
+  await cdp.send('Network.enable');
+  // Only the offline event of this call counts.
+  await page.evaluate(() => delete (window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt);
   await context.setOffline(true);
   const notice = page.getByTestId('passkey-offline');
   await expect(notice).toBeVisible({ timeout: 30_000 });
   await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await clickOfflineAction(page, 'Send');
   expect(new URL(page.url()).pathname).toBe('/wallet');
-  expect(sent).toBe(0);
+  const offlineAt = await page.evaluate(() => (window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt);
+  if (offlineAt === undefined) throw new Error('the page got no offline event');
+  const sent = requests.filter((request) => request.at >= offlineAt).map((request) => request.name);
+  expect(sent, `requests to wallet-api since the page went offline: ${sent.join(', ')}`).toEqual([]);
   if (whileOffline) await whileOffline();
-  page.off('request', count);
+  // Never detached: once a second CDP session of the page is detached, Chromium's virtual authenticator no longer offers
+  // its stored passkeys, and the next passkey login fails with NotSupportedError.
+  await cdp.send('Network.disable');
   await context.setOffline(false);
   await expect(notice).toHaveCount(0, { timeout: 30_000 });
   await expectDesk(page);
@@ -153,7 +189,8 @@ async function reloadData(page: Page): Promise<void> {
 }
 
 test.describe('Offline view of a password wallet', () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ page }) => {
+    await recordOfflineAt(page);
     await setWalletApiReachable(true, ENV);
   });
 
@@ -170,7 +207,9 @@ test.describe('Offline view of a password wallet', () => {
     const reload = followAppSwitch('walletReload');
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password kept', true))) return;
-    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    await expect(deskBalance(page)).toBeVisible();
+    // The desk shows before its first load has ended; the last state it can show offline is that of a finished load.
+    await reloadData(page);
     if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
     // The copy on the device lies beside the reload entry: exactly one while walletReload is on, none while it is off.
     if (reload) await expect.poll(() => displayCopies(page), { timeout: 30_000 }).toBe(1);
@@ -185,7 +224,7 @@ test.describe('Offline view of a password wallet', () => {
       expect(await keptDisplayCopy(page)).toBeUndefined();
       expect(await displayCopies(page)).toBe(0);
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
       await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
       expect(await keptReloadEntry(page)).toBeUndefined();
@@ -203,7 +242,7 @@ test.describe('Offline view of a password wallet', () => {
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await clickOfflineAction(page, 'Send');
     expect(new URL(page.url()).pathname).toBe('/wallet');
     await expect(notice).toBeFocused();
 
@@ -228,10 +267,10 @@ test.describe('Offline view of a password wallet', () => {
     test.setTimeout(300_000);
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password not kept', false))) return;
-    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    await expect(deskBalance(page)).toBeVisible();
+    await reloadData(page);
     if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
     expect(await displayCopies(page)).toBe(0);
-    await reloadData(page);
     expect(await keptDisplayCopy(page)).toBeUndefined();
 
     // The open wallet keeps its last state in memory: offline it shows read-only, and nothing is written to the device.
@@ -246,7 +285,7 @@ test.describe('Offline view of a password wallet', () => {
     // the wallet nor the password step opens, and Log in shows.
     await setWalletApiReachable(false, ENV);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+    await expectSignInUnreachable(page);
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
     await expect(notice).toHaveCount(0);
     await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
@@ -266,7 +305,7 @@ test.describe('Offline view of a password wallet', () => {
     await setWalletApiReachable(true, ENV);
     await page.reload();
     if (reload && passkeyOnOpen) {
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
       expect(await keptReloadEntry(page)).toBeUndefined();
@@ -284,7 +323,7 @@ test.describe('Offline view of a password wallet', () => {
     if (!reload) {
       // Switch walletReload off: nothing is kept for a reload (no reload entry, no marker) and nothing of the session is
       // restored, the reload asks for the passkey and shows no password step.
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
       expect(await keptReloadEntry(page)).toBeUndefined();

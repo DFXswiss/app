@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './visual/fixtures';
+import { waitForGlassRest } from './helpers/passkey-spec';
 import { openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
 // Baselines of the offline view of the passkey wallet (switch walletOfflineView): the wallet loaded from wallet-api,
@@ -22,6 +23,8 @@ async function openOffline(page: Page): Promise<void> {
   await openDesk(page, 'unlocked', true);
   await registerThroughGuidance(page);
   await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  // The offline view shows what the desk showed last, and the total has an answer of its own: wait for it as well.
+  await expect(page.getByTestId('passkey-test-value')).toBeVisible();
   await page.context().setOffline(true);
   const notice = page.getByTestId('passkey-offline');
   await expect(notice).toBeVisible();
@@ -46,6 +49,7 @@ test.describe('Passkey wallet offline states', () => {
     await openOffline(page);
     await page.getByRole('button', { name: 'Show wallet' }).first().click();
     await expect(page.locator('#passkey-wallet-details')).toContainText('BTC');
+    await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-offline-bitcoin.png', { fullPage: true });
   });
 });

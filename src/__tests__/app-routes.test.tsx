@@ -81,12 +81,19 @@ const lazyScreenLoads = Array.from(
   ),
   (match) => ({ path: match[1], exportName: match[2] ?? 'default' }),
 );
-const screenStubs = new Map<string, Record<string, () => null>>();
+const screenStubs = new Map<string, Record<string, () => JSX.Element | null>>();
 for (const { path } of lazyScreenLoads) {
   if (screenStubs.has(path)) continue;
   const source = readFileSync(join(__dirname, `../${path}.tsx`), 'utf8');
   const names = Array.from(source.matchAll(/^export (?:function|const|class) (\w+)/gm), (match) => match[1]);
-  const stubs = Object.fromEntries(['default', ...names].map((name) => [name, () => null]));
+  const stubs = Object.fromEntries(
+    ['default', ...names].map((name) => [
+      name,
+      path === 'screens/wallet-partner-dashboard.screen' && name === 'default'
+        ? () => <div data-testid="wallet-partner-dashboard-screen" />
+        : () => null,
+    ]),
+  );
   screenStubs.set(path, stubs);
   jest.doMock(`../${path}`, () => ({ __esModule: true, ...stubs }));
 }
@@ -301,6 +308,81 @@ describe('App routes', () => {
     });
   });
 
+  describe('support pages of the wallet (switch walletSupport)', () => {
+    const original = FeatureFlags.walletSupport;
+    const PATHS = ['wallet/support', 'wallet/support/new', 'wallet/support/ticket'];
+
+    afterEach(() => {
+      FeatureFlags.walletSupport = original;
+    });
+
+    function load(path: string): unknown {
+      const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => unknown;
+      const url = `https://app.example/${path}`;
+      return loader({ request: new Request(url), url: new URL(url), params: {}, pattern: path, context: undefined });
+    }
+
+    it.each(PATHS)('opens /%s on the wallet desk while the switch is on', (path) => {
+      FeatureFlags.walletSupport = true;
+      expect(load(path)).toBeNull();
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+      expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
+        (wallet.element as JSX.Element).type,
+      );
+    });
+
+    it.each(PATHS)('answers /%s like an unknown path while the switch is off', (path) => {
+      FeatureFlags.walletSupport = false;
+      let thrown: unknown;
+      try {
+        load(path);
+      } catch (caught) {
+        thrown = caught;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
+  describe('selection and settings pages of the glass wallet (switch walletGlassDesign)', () => {
+    const original = FeatureFlags.walletGlassDesign;
+    const PATHS = [
+      'wallet/receive/choice',
+      'wallet/send/choice',
+      'wallet/wallets',
+      'wallet/words',
+      'wallet/other-app',
+      'wallet/block-passkey',
+    ];
+
+    afterEach(() => {
+      FeatureFlags.walletGlassDesign = original;
+    });
+
+    const load = (path: string): unknown => (findRoute(Routes as RouteObject[], path).loader as () => unknown)();
+
+    it.each(PATHS)('opens /%s on the wallet desk while the switch is on', (path) => {
+      FeatureFlags.walletGlassDesign = true;
+      expect(load(path)).toBeNull();
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+      expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
+        (wallet.element as JSX.Element).type,
+      );
+    });
+
+    it.each(PATHS)('answers /%s like an unknown path while the switch is off', (path) => {
+      FeatureFlags.walletGlassDesign = false;
+      let thrown: unknown;
+      try {
+        load(path);
+      } catch (caught) {
+        thrown = caught;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('DFX Ultra route', () => {
     const original = FeatureFlags.ultra;
 
@@ -331,6 +413,86 @@ describe('App routes', () => {
       let thrown: unknown;
       try {
         loadUltraRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
+  describe('wallet referral route', () => {
+    const original = FeatureFlags.walletReferral;
+
+    afterEach(() => {
+      FeatureFlags.walletReferral = original;
+    });
+
+    function loadReferralRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/referral').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      const url = 'https://app.example/wallet/referral';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/referral',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/referral while the switch is on', () => {
+      FeatureFlags.walletReferral = true;
+
+      expect(loadReferralRoute()).toBeNull();
+    });
+
+    it('answers /wallet/referral like an unknown path while the switch is off', () => {
+      FeatureFlags.walletReferral = false;
+      let thrown: unknown;
+      try {
+        loadReferralRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
+  describe('wallet KYC route (switch walletKyc)', () => {
+    const original = FeatureFlags.walletKyc;
+
+    afterEach(() => {
+      FeatureFlags.walletKyc = original;
+    });
+
+    function loadKycRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/kyc').loader as (args: LoaderFunctionArgs) => unknown;
+      const url = 'https://app.example/wallet/kyc?return=buy';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/kyc',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/kyc while the switch is on', () => {
+      FeatureFlags.walletKyc = true;
+
+      expect(loadKycRoute()).toBeNull();
+    });
+
+    it('answers /wallet/kyc like an unknown path while the switch is off', () => {
+      FeatureFlags.walletKyc = false;
+      let thrown: unknown;
+      try {
+        loadKycRoute();
       } catch (caught) {
         thrown = caught;
       }
@@ -406,12 +568,14 @@ describe('App routes', () => {
       expect(gated).not.toContain('hardware-key/add');
     });
 
-    it('asks only Admin for the proof on the admin page, the one role its guard admits', () => {
+    // the admin area (canOpenAdminArea) is open to Admin and SuperAdmin, and the endpoints of the page need a proven
+    // session of either
+    it('asks Admin and SuperAdmin for the proof on the admin page, the roles the admin area admits', () => {
       const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
       const gate = element.props.children as JSX.Element;
 
       expect(gate.type).toBe(HardwareKeyGate);
-      expect(gate.props.proofFor).toEqual(['Admin']);
+      expect(gate.props.proofFor).toEqual(['Admin', 'SuperAdmin']);
     });
 
     // React Router renders sibling routes without a key: the gate of /admin/hardware-keys has the same type as the
@@ -491,6 +655,17 @@ describe('App routes', () => {
     });
   });
 
+  describe('/partner-dashboard', () => {
+    it('mounts its screen without an app switch: the API signal of the company sign-in decides inside it', async () => {
+      const route = findRoute(Routes as RouteObject[], 'partner-dashboard');
+
+      expect(route.loader).toBeUndefined();
+      const { unmount } = render(<>{route.element}</>);
+      expect(await screen.findByTestId('wallet-partner-dashboard-screen')).toBeInTheDocument();
+      unmount();
+    });
+  });
+
   it('shows the loading spinner while a lazy screen is loading', () => {
     const { unmount } = render(<>{findRoute(Routes as RouteObject[], 'sitemap').element}</>);
 
@@ -557,7 +732,9 @@ describe('the way back of every route', () => {
 
   it('finds every route of the app (the scan itself works)', () => {
     expect(paths.length).toBeGreaterThan(100);
-    expect(paths).toEqual(expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']));
+    expect(paths).toEqual(
+      expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']),
+    );
   });
 
   it.each(paths)('opened directly, %s leads back to a parent page of the app', async (path) => {

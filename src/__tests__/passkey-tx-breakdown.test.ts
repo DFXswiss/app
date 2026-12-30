@@ -1,5 +1,12 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
-import { cancelPair, txAmounts, txRecipients } from '../components/home/wallet/passkey-tx-breakdown';
+import {
+  cancelPair,
+  childPair,
+  REPLACED_BY_FASTER,
+  speedUpPair,
+  txAmounts,
+  txRecipients,
+} from '../components/home/wallet/passkey-tx-breakdown';
 
 // A real cancelled payment (testnet fixture): 2000 sats plus a 141 sats fee, replaced by a cancellation with a 251 sats
 // fee that paid 38181 sats back to the wallet.
@@ -94,6 +101,59 @@ describe('txRecipients: the exact address and amount of each recipient', () => {
   });
 });
 
+describe('cancelPair: the faster version standing first', () => {
+  it('dates and prices the first card by the faster version that stands there, not by the payment', () => {
+    const faster = payment({
+      txid: 'f'.repeat(64),
+      prepareId: 'prep-faster',
+      status: 'broadcast',
+      fee: 1_410,
+      createdAt: '2026-12-08T10:10:00.000Z',
+      broadcastAt: '2026-12-08T10:10:04.000Z',
+      replacesTxid: ORIGINAL_TXID,
+      replacementKind: 'speedUp',
+      cancellation: null,
+    });
+    const waiting = payment({
+      status: 'broadcast',
+      cancellation: { txid: REPLACEMENT_TXID, state: 'pending', fee: 251, refund: 38_181, reason: null },
+    });
+    const pair = cancelPair(waiting, [waiting, faster, replacement({ status: 'broadcast' })], 'pending', faster, true);
+    expect(pair?.original).toMatchObject({ txid: faster.txid, fee: 1_410, sent: at('2026-12-08T10:10:04.000Z') });
+  });
+
+  // The second card: next to a faster version a cancellation the outbox has queued and the chain view does not list
+  // reads «Being sent», one that ended without being sent «Could not be sent», as its own page; a payment never sped up
+  // keeps develop's card («Unconfirmed», «Refused by the Bitcoin network»).
+  it.each([
+    ['queued, not listed', 'pending', 'queued', [], 'Being sent', 'Unconfirmed'],
+    ['queued, listed', 'pending', 'queued', [{ txid: REPLACEMENT_TXID }], 'Unconfirmed', 'Unconfirmed'],
+    ['broadcast', 'pending', 'broadcast', [], 'Unconfirmed', 'Unconfirmed'],
+    ['not sent', 'failed', 'failed', [], 'Could not be sent', 'Refused by the Bitcoin network'],
+    ['refused', 'failed', 'rejected', [], 'Refused by the Bitcoin network', 'Refused by the Bitcoin network'],
+    ['beaten, still queued', 'confirmedFirst', 'queued', [], 'Could not be sent', 'Could not be sent'],
+  ] as const)('names a cancellation %s on its card', (_name, state, status, chain, spedUp, never) => {
+    const paid = payment({
+      status: 'broadcast',
+      cancellation: { txid: REPLACEMENT_TXID, state, fee: 251, refund: 38_181, reason: null },
+    });
+    const rows = [paid, replacement({ status })];
+    expect(cancelPair(paid, rows, state, undefined, true, chain)?.replacement.status).toBe(spedUp);
+    expect(cancelPair(paid, rows, state, undefined, false, chain)?.replacement.status).toBe(never);
+    expect(cancelPair(paid, rows, state)?.replacement.status).toBe(never);
+  });
+
+  it("names a refused cancellation whose outbox row the answer does not hold by wallet-api's state", () => {
+    const paid = payment({
+      status: 'broadcast',
+      cancellation: { txid: REPLACEMENT_TXID, state: 'failed', fee: 251, refund: 38_181, reason: null },
+    });
+    expect(cancelPair(paid, [paid], 'failed', undefined, true)?.replacement.status).toBe(
+      'Refused by the Bitcoin network',
+    );
+  });
+});
+
 describe('cancelPair: the original and the cancellation transaction of a cancelled payment', () => {
   it('pairs the real cancelled payment with its replacement, with fees, statuses, dates and the refund', () => {
     expect(cancelPair(payment(), [payment(), replacement()])).toEqual({
@@ -176,6 +236,8 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
       expect.objectContaining({ state: 'failed', refund: undefined }),
     );
     expect(cancelPair(replacement({ status: 'failed' }), [])?.state).toBe('failed');
+    // A refused cancellation without its payment in the answer: the payment reads as still on its way.
+    expect(cancelPair(replacement({ status: 'rejected' }), [])?.original.status).toBe('Sent, waiting for confirmation');
     // A payment whose newest cancellation is another replacement: this replacement's own state.
     const other = payment({
       cancellation: { txid: 'f'.repeat(64), state: 'pending', fee: 300, refund: 38_000, reason: null },
@@ -196,5 +258,128 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
     expect(cancelPair(undefined, [])).toBeUndefined();
     expect(cancelPair(payment({ cancellation: null }), [])).toBeUndefined();
     expect(cancelPair(payment({ cancellation: undefined }), [])).toBeUndefined();
+  });
+});
+
+describe("a faster version as the page's payment (wallet-api's bitcoinSpeedUp) is the payment, never a cancellation", () => {
+  // A speed-up row replaces the payment (`replacesTxid`) as a speed-up (`replacementKind`): it still pays the
+  // recipient the same amount, with its own fee; only a cancelling replacement pays the wallet itself.
+  const faster = replacement({
+    status: 'broadcast',
+    amount: 2000,
+    fee: 420,
+    destination: DESTINATION,
+    replacementKind: 'speedUp',
+    confirmedAt: null,
+    blockHeight: null,
+  });
+  // A history row without a fee of its own: the figures can only come from the outbox row.
+  const fasterRow = row({ txid: REPLACEMENT_TXID, netAmount: -2420, fee: null as never });
+
+  it('takes its exact amount and fee and names its recipient', () => {
+    expect(txAmounts(fasterRow, faster)).toEqual({ amount: 2000, fee: 420, total: 2420 });
+    expect(txRecipients(fasterRow, faster)).toEqual([{ address: DESTINATION, amount: 2000 }]);
+  });
+
+  it('names a faster version still queued next to a refused cancellation by its status, not «Unconfirmed»', () => {
+    // A cancellation refused earlier, then a faster version wallet-api still sends (queued): the first card is that
+    // version, «Being sent», as the speed-up pair calls the same queued version (a broadcast one is «Unconfirmed» in both).
+    const refused = payment({
+      status: 'broadcast',
+      cancellation: { txid: 'f'.repeat(64), state: 'failed', fee: 251, refund: 38_181, reason: 'refused' },
+    });
+    const queued = { ...faster, status: 'queued' as const };
+    expect(cancelPair(refused, [refused, queued], undefined, queued, true)?.original).toMatchObject({
+      txid: REPLACEMENT_TXID,
+      status: 'Being sent',
+    });
+    expect(cancelPair(refused, [refused, faster], undefined, faster, true)?.original.status).toBe('Unconfirmed');
+    // The speed-up pair names the queued version the same way, and a sale's in the words of a sale.
+    const view = { state: 'pending' as const, original: refused, replacement: queued };
+    expect(speedUpPair(view).replacement.status).toBe('Being sent');
+    expect(speedUpPair(view, true).replacement.status).toBe('Sale is being sent to DFX');
+    expect(speedUpPair({ ...view, replacement: faster }).replacement.status).toBe('Unconfirmed');
+    // Once the payment is in a block, a faster version the outbox still names queued is «Not confirmed», as every faster
+    // version the payment beat.
+    expect(speedUpPair({ ...view, state: 'confirmedFirst' }).replacement.status).toBe('Not confirmed');
+  });
+
+  it('reads a refused cancellation of a sped-up payment without its payment and faster version as «Unconfirmed»', () => {
+    // The cancellation row alone, neither its payment nor a faster version in the answer: the first card has no
+    // transaction of its own, so neither fee nor time, and reads as the speed-up cards call a waiting one.
+    expect(cancelPair(replacement({ status: 'rejected' }), [], undefined, undefined, true)).toEqual({
+      state: 'failed',
+      original: { txid: ORIGINAL_TXID, fee: undefined, status: 'Unconfirmed', sent: null },
+      replacement: expect.objectContaining({ txid: REPLACEMENT_TXID, fee: 251 }),
+      refund: undefined,
+    });
+  });
+
+  it('has no cancellation pair of its own', () => {
+    expect(cancelPair(faster, [payment({ status: 'broadcast', cancellation: null }), faster])).toBeUndefined();
+  });
+});
+
+describe("speedUpPair and childPair: the two transactions of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
+  const original = payment({ status: 'broadcast', cancellation: null });
+  const faster = replacement({ amount: 2000, fee: 420, destination: DESTINATION, replacementKind: 'speedUp' });
+
+  it.each([
+    ['pending', 'Unconfirmed', 'Unconfirmed'],
+    ['spedUp', REPLACED_BY_FASTER, 'Confirmed'],
+    ['confirmedFirst', 'Confirmed', 'Not confirmed'],
+    ['notSent', 'Unconfirmed', 'Could not be sent'],
+    ['failed', 'Unconfirmed', 'Refused by the Bitcoin network'],
+  ] as const)('names both transactions of a %s speed-up with their fees and dates', (state, first, second) => {
+    expect(speedUpPair({ state, original, replacement: faster })).toEqual({
+      original: { txid: ORIGINAL_TXID, fee: 141, status: first, sent: at('2026-12-08T10:00:05.000Z') },
+      replacement: { txid: REPLACEMENT_TXID, fee: 420, status: second, sent: at('2026-12-08T10:20:02.000Z') },
+    });
+  });
+
+  it("shows the incoming payment without the sender's fee or time and the child with its own fee, state and time", () => {
+    // Unconfirmed: wallet-api's history row has no block time yet.
+    const parent = { ...row({ direction: 'incoming', netAmount: 50_000, fee: undefined }), time: undefined };
+    const child = replacement({ txid: 'c'.repeat(64), fee: 300, status: 'broadcast', replacesTxid: null });
+    expect(childPair(parent as never, { state: 'pending', child, version: child })).toEqual({
+      original: { txid: ORIGINAL_TXID, status: 'Unconfirmed', sent: null },
+      replacement: { txid: 'c'.repeat(64), fee: 300, status: 'Unconfirmed', sent: at('2026-12-08T10:20:02.000Z') },
+    });
+    // Confirmed: its `time` is the block's (the page's «Date»), never shown as the time it was sent.
+    const confirmed = childPair({ ...parent, confirmed: true, height: 412, time: 1_795_860_600 } as never, {
+      state: 'confirmed',
+      child,
+      version: child,
+    });
+    expect(confirmed.original).toEqual({ txid: ORIGINAL_TXID, status: 'Confirmed', sent: null });
+    expect(confirmed.replacement.status).toBe('Confirmed');
+    expect(childPair(parent as never, { state: 'refused', child, version: child }).replacement.status).toBe(
+      'Refused by the Bitcoin network',
+    );
+    expect(childPair(parent as never, { state: 'notSent', child, version: child }).replacement.status).toBe(
+      'Could not be sent',
+    );
+    // A faster version of the child: its txid, fee and date (the version that pays for the incoming payment), and the
+    // states of a child's cancellation.
+    const version = replacement({
+      txid: 'e'.repeat(64),
+      fee: 3_000,
+      status: 'broadcast',
+      replacesTxid: 'c'.repeat(64),
+      replacementKind: 'speedUp',
+      broadcastAt: '2026-12-08T10:25:00.000Z',
+    });
+    expect(childPair(parent as never, { state: 'pending', child, version }).replacement).toEqual({
+      txid: 'e'.repeat(64),
+      fee: 3_000,
+      status: 'Unconfirmed',
+      sent: at('2026-12-08T10:25:00.000Z'),
+    });
+    expect(childPair(parent as never, { state: 'cancelling', child, version: child }).replacement.status).toBe(
+      'Cancelling…',
+    );
+    expect(childPair(parent as never, { state: 'cancelled', child, version: child }).replacement.status).toBe(
+      'Cancelled',
+    );
   });
 });

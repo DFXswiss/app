@@ -12,6 +12,8 @@ let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockch
 // that sets a session without isLoggedIn means a live one.
 let mockAuth: { isInitialized: boolean; isLoggedIn?: boolean; session?: { account: number; address?: string } };
 const mockCall = jest.fn();
+// getInviteConfig of the package sends this request
+const mockGetInviteConfig = () => mockCall({ url: 'auth/invite/config', method: 'GET', token: false });
 // The token the SDK holds in memory; its setAuthToken(undefined) removes the stored token as the SDK's store does.
 let mockHeldToken: string | undefined;
 const mockSetAuthToken = jest.fn();
@@ -31,6 +33,7 @@ jest.mock('@dfx.swiss/react', () => ({
     },
   }),
   useApi: () => ({ call: mockCall }),
+  useAuth: () => ({ getInviteConfig: mockGetInviteConfig }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({

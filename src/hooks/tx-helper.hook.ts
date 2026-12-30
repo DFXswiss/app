@@ -47,7 +47,12 @@ interface GaslessPaymentInfo {
 type SellWithGasless = Sell & GaslessPaymentInfo;
 type SwapWithGasless = Swap & GaslessPaymentInfo;
 export interface TxHelperInterface {
-  getBalances: (assets: Asset[], address: string, blockchain?: Blockchain) => Promise<AssetBalance[] | undefined>;
+  // `address`: none where the paying wallet names none (the passkey wallet pays from its own addresses).
+  getBalances: (
+    assets: Asset[],
+    address: string | undefined,
+    blockchain?: Blockchain,
+  ) => Promise<AssetBalance[] | undefined>;
   sendTransaction: (tx: Sell | Swap) => Promise<string>;
   // A passkey payment that failed after signing (submit-unknown or submit-refused) is submitted again as the same
   // signed payment, never prepared anew (BitcoinSend's contract); it holds the wallet's payment slot meanwhile.
@@ -207,7 +212,7 @@ export function useTxHelper(): TxHelperInterface {
         return createTransactionTronLinkTrx(new BigNumber(tx.amount), asset, session.address, tx.depositAddress);
 
       case WalletType.PASSKEY: {
-        if (!('asset' in tx)) throw new TranslatedError('Swap is not available with the passkey wallet.');
+        if (!('asset' in tx)) throw new TranslatedError('Swap is not available with the DFX Web Wallet.');
         // The DFX session and type=Passkey can both come from the URL, so the session that created this
         // sell may belong to someone else. The open wallet pays only for its own DFX session: the
         // one signed in with its DFX login address, the same address usePasskeyDfxAccount() signs in with.

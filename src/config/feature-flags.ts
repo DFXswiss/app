@@ -13,8 +13,9 @@ import test from './features/test.json';
 // bundles this package, uses prd, so no build ships a feature that is only on locally. Every file defines
 // every switch as true or false and nothing else: a missing, unknown or non-boolean switch fails the type
 // check of the build and the Jest suite, and the app refuses to load such a file. Code reads a switch only
-// through FeatureFlags below, never a file directly. A feature that spans the DFX API and the app has its switch
-// only in the API, and the app follows it: the invitation flow reads GET auth/invite/config (src/util/invite-switches.ts).
+// through FeatureFlags below, never a file directly. Where the switch of a feature that spans the DFX API and
+// the app lives says the A38 method (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches);
+// for example, the invitation flow reads GET auth/invite/config (src/util/invite-switches.ts).
 export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
   'passwordWallet', // passkey wallet: a passkey without PRF opens the wallet with a personal password (wallet-api passwordWallet)
@@ -23,13 +24,15 @@ export const FEATURE_FLAG_NAMES = [
   'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
   'pwaAppShell', // installable app: service worker for the static app shell, no input zoom on iOS (src/pwa/)
   'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
-  'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
+  'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row, no sheet and no page
   'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
   'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
   'walletPasskeyOnOpen', // passkey wallet: every opening of the app or website asks for the passkey; only a reload of the same tab keeps it open
   'realunitCustomerExport', // RealUnit dashboard: the customer export for HubSpot on /realunit/compliance; off means no panel
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
+  'walletBuyFlow', // with walletTradePages: /wallet/buy is the wallet's own two-step bank purchase; off means the app's buy form in the page
+  'walletSellFlow', // with walletTradePages: /wallet/sell is the wallet's own two-step bank sale; off means the app's sell form in the page
   'walletFiatValues', // passkey wallet send flow: values in the display currency from wallet-api (its feature fiatValues)
   'walletCustomFee', // passkey wallet "Check the payment": a fourth fee option Custom with a sat/vB field (wallet-api customFeeRate)
   'walletUltraFee', // passkey wallet "Check the payment": Ultra (wallet-api nextBlock), Fast preselected, no Slow, a warning for a high custom fee
@@ -43,21 +46,27 @@ export const FEATURE_FLAG_NAMES = [
   'walletOpaqueTxIds', // passkey wallet: a transaction opens as /wallet/tx/<opaque history id>, never with its txid (wallet-api opaqueHistoryIds)
   'lastPasskeyWarning', // passkey wallet: the block sheet warns for the last passkey and sends confirmLast (M-05)
   'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
-  'complianceOrganizationEdit', // compliance dossier: "Edit organization data" of a linked organization; off means read only, no request
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
-  'complianceBankTxStaffAssign', // unassigned bank transactions: Support and Compliance assign to a buy route (PUT bankTx/:id/assign), suggestion shown
   'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
   'walletLiveUpdates', // passkey wallet: new events show at once (wallet-api event stream liveUpdates), refresh on focus; off means no stream and no refresh
   'buyPriceEstimate', // buy page: a quote refused until verification still shows amount, rate and fees (standard fee, PUT /v1/buy/quote)
   'walletPullToRefresh', // passkey wallet home of the installed app: a reload button and pull down to reload; off means neither
   'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
   'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon
-  'walletSettingsGroups', // passkey wallet settings: Security and Help collapsed like Export and the danger zone, and a Support row; off means open groups, no row
+  'walletSettingsGroups', // passkey wallet settings: Security and Help collapsed like Export and the danger zone, and the FAQ row of Support unless walletSupport shows Contact support; off means open groups and no FAQ row
+  'walletPasskeyTilePrompt', // no effect any more: the Passkey tile of /login opens /login/passkey (order of 2026-12-26); taking the switch out needs an order
   'rootLoginRedirect', // app root: bare / opens /login signed out or /account signed in; home remains for embedded/frame, a query, a launch begun with a query, Back from /login, /login/wallet or /connect, or a redirect target
   'walletLoginResilience', // wallet login: the browser wallet screen (EIP-6963 choice, the chosen wallet kept for the tab, bounded phases, cancel, retry) and the bounded, cancel-safe connect path of every other wallet; off means the earlier screens and path
   'walletLoginMetrics', // with walletLoginResilience: one privacy-safe outcome record per login attempt to POST /v1/telemetry/wallet-login; off means no request
   'walletNewEntry', // passkey wallet: /wallet/new (optionally ?invite=) opens the welcome step of a new wallet without a login first; off means no route
-  'walletLoginCreate', // passkey login: "Create a new wallet" under Log in on the login card unless this tab was locked for inactivity or by another tab or the wallet was signed out (a lock without a reason keeps it); off means only Log in
+  'agentWalletLogin', // Standalone DFX login with an Ed25519 key pair (/login/key-pair), DEV only (agent-environment.ts)
+  'walletExpertMode', // passkey wallet settings: Expert mode with a Mainnet/Testnet choice (wallet-api settings), one receive flow for every network; off means the wallet as before
+  'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
+  'complianceBankDataReReview', // compliance BankData Review: "Erneut prüfen" sends a rejected bank data row back to ManualReview; off means no list of rejected rows and no request
+  'walletSupport', // passkey wallet: support tickets on /wallet/support (list, new ticket, chat) from Settings; off means 404, no entry and no request
+  'walletGlassDesign', // standalone passkey wallet: the glass design of /wallet with its own pages (selections, wallets, recovery words, other app, block passkey); off keeps the existing design, 404 for those pages
+  'walletKyc', // passkey wallet: identity verification on the wallet's own page /wallet/kyc (the app's KYC flow); off means no route
+  'sparPlaceDetails', // SPAR map on /pl: places by shopType with address and description; off means places by shopName with name and category only
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
@@ -118,3 +127,27 @@ export const FeatureFlags: FeatureFlagSet = checkedFeatureFlags(
   FEATURE_ENVIRONMENT,
   FEATURE_CONFIG[FEATURE_ENVIRONMENT],
 );
+
+// /wallet/buy is the wallet's own two-step bank purchase: walletBuyFlow counts only with walletTradePages, without
+// which the wallet hands the purchase off to /buy. The one predicate for the fitted page (passkey-desk.tsx), the frame
+// of its sign-in states and its form (wallet-trade.tsx).
+//
+// `window.__dfxWalletBuyFlowOff` switches `walletBuyFlow` off at runtime, never on: it is read only in a development
+// build and in a build of the test switch set (test.json), which no deploy builds, so the visual gate and the
+// full-stack harness can show /wallet/buy as it is with the switch off (the app's buy form in the wallet's page), as
+// `window.__dfxWalletEntryPointsOff` does for `walletEntryPoints` (src/hooks/feature-flag.hook.ts). A shipped build
+// (dev, stg, prd) ignores it.
+declare global {
+  interface Window {
+    __dfxWalletBuyFlowOff?: boolean;
+  }
+}
+
+export function walletBuyFlowOn(
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+  environment: string = FEATURE_ENVIRONMENT,
+): boolean {
+  if (!FeatureFlags.walletTradePages || !FeatureFlags.walletBuyFlow) return false;
+  const overridable = nodeEnv !== 'production' || environment === 'test';
+  return !(overridable && typeof window !== 'undefined' && window.__dfxWalletBuyFlowOff === true);
+}

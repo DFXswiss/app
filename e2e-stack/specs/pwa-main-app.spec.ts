@@ -32,10 +32,12 @@ import {
   test,
   testWallet,
 } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
+import { IF_APP_SHELL } from './fixtures/switch-positions';
 import {
   deploy,
   ensurePagesHost,
+  expectNoWorker,
   followMenuLink,
   keptPaths,
   PAGES_ORIGIN,
@@ -53,7 +55,7 @@ test.describe.configure({ mode: 'serial' });
 const MENU_BUTTON = 'button[aria-controls="dfx-navigation-menu"]';
 const API_ORIGIN = 'http://localhost:3000';
 // The partner site of the frame case, served by the test process itself.
-const PARTNER_PORT = 3005;
+const PARTNER_PORT = 3007;
 
 interface Answer {
   url: string;
@@ -96,11 +98,19 @@ async function startApp(page: Page, path = '/'): Promise<Response | null> {
   return response;
 }
 
-/** Opens the app, waits for its worker and starts it again under it. Returns a page the worker controls. */
-async function underWorker(context: BrowserContext): Promise<Page> {
+/**
+ * Opens the app, waits for its worker and starts it again under it. Returns a page the worker controls.
+ * The builds take the switch set of the run as it is.
+ * While pwaAppShell is off there is no worker: this proves that and returns undefined, and the case ends there.
+ */
+async function underWorker(context: BrowserContext): Promise<Page | undefined> {
   await ensurePagesHost();
   const page = await context.newPage();
   await startApp(page);
+  if (!followSwitch('pwaAppShell')) {
+    await expectNoWorker(page);
+    return undefined;
+  }
   await expect
     .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null), {
       timeout: 30000,
@@ -156,20 +166,18 @@ async function expectOnlyShellKept(page: Page): Promise<void> {
 }
 
 test.describe('Installable app: the main app under the worker', () => {
-  test.beforeAll(() => {
-    // Every case opens build a, which takes the test switch set as it is: the worker is there only with the switch on.
-    expect(testSwitch('pwaAppShell'), 'test.json sets pwaAppShell on').toBe(true);
-  });
-
   test.beforeEach(async () => {
     await deploy('a');
   });
 
-  test('every page of the main app loads from the network under the worker and renders', async ({ browser }) => {
+  test(`${IF_APP_SHELL}every page of the main app loads from the network under the worker and renders`, async ({
+    browser,
+  }) => {
     test.setTimeout(240000);
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       await page.waitForTimeout(2000);
       const afterInstall = Date.now() - 1000;
       const errors = recordPageErrors(page);
@@ -204,12 +212,15 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('API calls and calls to other hosts pass the worker unanswered and are never kept', async ({ browser }) => {
+  test(`${IF_APP_SHELL}API calls and calls to other hosts pass the worker unanswered and are never kept`, async ({
+    browser,
+  }) => {
     test.setTimeout(240000);
     const user = await createUser({ tag: 'pwa-api', language: 'EN' });
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       const answers = recordAnswers(page);
 
       await startApp(page, `/account?session=${encodeURIComponent(user.jwt)}`);
@@ -229,7 +240,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('sign-in with a session, a launch with address and signature, and sign-out work under the worker', async ({
+  test(`${IF_APP_SHELL}sign-in with a session, a launch with address and signature, and sign-out work under the worker`, async ({
     browser,
   }) => {
     test.setTimeout(240000);
@@ -237,6 +248,7 @@ test.describe('Installable app: the main app under the worker', () => {
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       const errors = recordPageErrors(page);
 
       // Launch with ?session=: the app keeps the session and drops the parameter.
@@ -308,13 +320,14 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('a hard reload starts the app past the worker, the next start is under the worker again', async ({
+  test(`${IF_APP_SHELL}a hard reload starts the app past the worker, the next start is under the worker again`, async ({
     browser,
   }) => {
     test.setTimeout(240000);
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       const session: CDPSession = await context.newCDPSession(page);
       const loaded = page.waitForEvent('load');
       await session.send('Page.reload', { ignoreCache: true });
@@ -330,7 +343,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('the worker answers no file the build does not have, and its script is served no-cache', async ({
+  test(`${IF_APP_SHELL}the worker answers no file the build does not have, and its script is served no-cache`, async ({
     browser,
     request,
   }) => {
@@ -347,6 +360,7 @@ test.describe('Installable app: the main app under the worker', () => {
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       const answers = recordAnswers(page);
       // A script of no build, asked for by the page: the server's 404 reaches it, and nothing is kept.
       const status = await page.evaluate(() =>
@@ -401,13 +415,14 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('offline, the start page starts from the shell; a screen no page loaded yet opens once the network is back', async ({
+  test(`${IF_APP_SHELL}offline, the start page starts from the shell; a screen no page loaded yet opens once the network is back`, async ({
     browser,
   }) => {
     test.setTimeout(240000);
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       await whileOffline(context, async () => {
         const offline = await startApp(page, '/');
         expect(offline?.fromServiceWorker()).toBe(true);
@@ -431,7 +446,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('the installed wallet app launches at /wallet under the worker, also offline', async () => {
+  test(`${IF_APP_SHELL}the installed wallet app launches at /wallet under the worker, also offline`, async () => {
     test.setTimeout(240000);
     await ensurePagesHost();
     // The full Chromium with a profile of its own on disk, as a customer's browser: the headless shell of the default
@@ -441,6 +456,7 @@ test.describe('Installable app: the main app under the worker', () => {
     try {
       await isolateContextFromExternalHosts(context);
       const page = await underWorker(context);
+      if (!page) return;
       await page.goto(`${PAGES_ORIGIN}/wallet?lang=en`);
       const session = await context.newCDPSession(page);
       const errors = (await session.send('Page.getInstallabilityErrors')) as {
@@ -499,7 +515,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('on a phone the wallet fits the screen width under the worker', async ({ browser }) => {
+  test(`${IF_APP_SHELL}on a phone the wallet fits the screen width under the worker`, async ({ browser }) => {
     test.setTimeout(240000);
     await ensurePagesHost();
     const context = await browser.newContext({
@@ -509,6 +525,7 @@ test.describe('Installable app: the main app under the worker', () => {
     await isolateContextFromExternalHosts(context);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       await page.goto(`${PAGES_ORIGIN}/wallet?lang=en`);
       await expect(page.locator('#root > *')).not.toHaveCount(0, { timeout: 30000 });
       await page.waitForTimeout(2000);

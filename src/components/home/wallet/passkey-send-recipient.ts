@@ -33,7 +33,7 @@ export const DUST_LIMIT: Record<RecipientType, number> = {
 export type Recipient = { address: string; type: RecipientType; amount?: string };
 export type RecipientResult = { ok: true; recipient: Recipient } | { ok: false; error: string };
 
-const NETWORKS: PasskeyBitcoinNetwork[] = ['mainnet', 'testnet4', 'regtest'];
+const NETWORKS: PasskeyBitcoinNetwork[] = ['mainnet', 'testnet4', 'regtest', 'mutinynet'];
 
 // The output type of an output script, read from its standard template; undefined for any other script.
 export function scriptType(script: Uint8Array): RecipientType | undefined {

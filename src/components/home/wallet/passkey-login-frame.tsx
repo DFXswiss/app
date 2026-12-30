@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { PasskeyGlyph } from './passkey-glyph';
 import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
@@ -122,8 +122,46 @@ export function PasskeyFlowButton({
   );
 }
 
-// `back` is the step's way back, at the top left (CONTRIBUTING.md, "Navigation: the way back"); a step without one is
-// the start of the wallet's sign-in, or a running ceremony that only Cancel (an action of its own) gives up.
+export type PasskeyFlowBackAction = { label: string; onClick: () => void };
+
+// The header of the card a sign-in step runs in (AuthSurface of src/screens/home.screen.tsx) offers this slot: the step
+// hands its way back to it, and the card draws it at the very top left of its header, before the title. Without the
+// card (the layout without the standalone design) there is no slot, and the frame draws the way back itself, first.
+export const PasskeyFlowBackSlot = createContext<((back: PasskeyFlowBackAction | undefined) => void) | undefined>(
+  undefined,
+);
+
+// The control of a step's way back: a 44px touch target with the arrow, named by `label`. Its testid is the hook of the
+// tests and of the glass design's styles; `className` places the row it stands in.
+export function PasskeyFlowBack({ back, className }: { back: PasskeyFlowBackAction; className: string }): JSX.Element {
+  return (
+    <div className={className} data-testid="passkey-flow-back">
+      <button
+        type="button"
+        className="grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2"
+        aria-label={back.label}
+        onClick={back.onClick}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className="h-[18px] w-[18px]"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M15 6l-6 6 6 6" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+// `back` is the step's way back, at the very top left (CONTRIBUTING.md, "Navigation: the way back"); a step without
+// one is the start of the wallet's sign-in, or a running ceremony that only Cancel (an action of its own) gives up.
+// Inside the sign-in card it goes into the card's header (PasskeyFlowBackSlot), never below the card's title.
 export function PasskeyFlowFrame({
   variant,
   children,
@@ -133,33 +171,27 @@ export function PasskeyFlowFrame({
   variant: keyof typeof GROW;
   children: ReactNode;
   actions: ReactNode;
-  back?: { label: string; onClick: () => void };
+  back?: PasskeyFlowBackAction;
 }): JSX.Element {
+  const slot = useContext(PasskeyFlowBackSlot);
+  // The card keeps one handler per shown way back; it calls the newest `onClick` of this step, so a render that only
+  // creates a new handler does not hand the control over again.
+  const onClickRef = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    if (back) onClickRef.current = back.onClick;
+  });
+  const label = back?.label;
+  useLayoutEffect(() => {
+    if (slot === undefined) return undefined;
+    slot(label === undefined ? undefined : { label, onClick: () => onClickRef.current() });
+    return () => slot(undefined);
+  }, [slot, label]);
+
   return (
     <div className={SHELL}>
       <div className={COLUMN} data-testid="passkey-flow" data-variant={variant}>
-        {back ? (
-          <div className="flex px-3 pt-2 [.dfx-wallet-auth-content_&]:px-0" data-testid="passkey-flow-back">
-            <button
-              type="button"
-              className="grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2"
-              aria-label={back.label}
-              onClick={back.onClick}
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                className="h-[18px] w-[18px]"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M15 6l-6 6 6 6" />
-              </svg>
-            </button>
-          </div>
+        {back && slot === undefined ? (
+          <PasskeyFlowBack back={back} className="flex px-3 pt-2 [.dfx-wallet-auth-content_&]:px-0" />
         ) : null}
         {/* Named for the layout checks of the visual gate (e2e/helpers/passkey-spec.ts), which must not depend on
             whether the back row comes first. */}

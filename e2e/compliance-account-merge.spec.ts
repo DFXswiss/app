@@ -1,27 +1,41 @@
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withAccountPermissions, withStaffCapabilities } from './helpers/staff-capabilities';
 
 const MASTER_ID = 322301;
 const OTHER_ID = 322302;
 const STAFF_ID = 322303;
+const STAFF_ROLE = 'Admin';
 const REASON = 'Synthetic duplicate accounts with full name and initials';
 
+const READ_PERMISSIONS = {
+  viewKycFiles: true,
+  viewKycLogs: true,
+  viewIpLogs: true,
+  viewSupportIssues: true,
+  canRequestLimit: true,
+  canPerformTransactionActions: true,
+  viewRecommendation: true,
+};
+
+const masterUserData = {
+  id: MASTER_ID,
+  created: '2026-07-31T08:00:00.000Z',
+  status: 'Active',
+  riskStatus: 'Normal',
+  kycStatus: 'Completed',
+  kycLevel: 50,
+  accountType: 'Personal',
+  firstname: 'Anna Maria',
+  surname: 'Muster',
+  verifiedName: 'Anna Maria Muster',
+  mail: 'synthetic.master@example.com',
+  language: { name: 'German', symbol: 'DE' },
+  nationality: { name: 'Switzerland', symbol: 'CH' },
+};
+
 const complianceFixture = {
-  userData: {
-    id: MASTER_ID,
-    created: '2026-07-31T08:00:00.000Z',
-    status: 'Active',
-    riskStatus: 'Normal',
-    kycStatus: 'Completed',
-    kycLevel: 50,
-    accountType: 'Personal',
-    firstname: 'Anna Maria',
-    surname: 'Muster',
-    verifiedName: 'Anna Maria Muster',
-    mail: 'synthetic.master@example.com',
-    language: { name: 'German', symbol: 'DE' },
-    nationality: { name: 'Switzerland', symbol: 'CH' },
-  },
+  userData: masterUserData,
   kycFiles: [],
   kycSteps: [],
   kycLogs: [],
@@ -39,27 +53,22 @@ const complianceFixture = {
   refRewards: [],
   notifications: [],
   notes: [],
-  permissions: {
-    viewKycFiles: true,
-    viewKycLogs: true,
-    viewIpLogs: true,
-    viewSupportIssues: true,
-    canRequestLimit: true,
-    canPerformTransactionActions: true,
-    viewRecommendation: true,
-  },
+  permissions: withAccountPermissions(READ_PERMISSIONS, STAFF_ROLE, masterUserData),
+};
+
+const otherUserData = {
+  ...masterUserData,
+  id: OTHER_ID,
+  kycLevel: 30,
+  firstname: 'A.M.',
+  verifiedName: 'A.M. Muster',
+  mail: 'synthetic.other@example.com',
 };
 
 const otherFixture = {
   ...complianceFixture,
-  userData: {
-    ...complianceFixture.userData,
-    id: OTHER_ID,
-    kycLevel: 30,
-    firstname: 'A.M.',
-    verifiedName: 'A.M. Muster',
-    mail: 'synthetic.other@example.com',
-  },
+  userData: otherUserData,
+  permissions: withAccountPermissions(READ_PERMISSIONS, STAFF_ROLE, otherUserData),
 };
 
 function jwt(): string {
@@ -67,7 +76,7 @@ function jwt(): string {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: STAFF_ID,
     user: 1,
-    role: 'Admin',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
@@ -143,13 +152,19 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
     const path = new URL(request.url()).pathname;
 
     if (request.method() === 'GET' && path === '/v2/user') {
-      await fulfillJson(route, {
-        id: 1,
-        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'German', symbol: 'DE' },
-      });
+      await fulfillJson(
+        route,
+        withStaffCapabilities(
+          {
+            id: 1,
+            activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+            addresses: [],
+            kyc: { level: 50, status: 'Completed' },
+            language: { id: 1, name: 'German', symbol: 'DE' },
+          },
+          STAFF_ROLE,
+        ),
+      );
       return;
     }
 

@@ -13,17 +13,25 @@
  * passkey-wallet.spec.ts. The outcome is checked on the screen first (the scanned address on the amount page, then
  * Payment sent), then where it lands: wallet-api's outbox with the scanned address as destination,
  * and the node's mempool.
+ *
+ * Declared only for the test switch set: a build of another set refuses the loc app's regtest chain on Send, as a hosted
+ * build does (CONTRIBUTING.md, "The switch set of a run"); passkey-wallet.spec.ts proves that.
  */
 
 import { expect, test } from './fixtures';
+import { runSwitchSet } from './fixtures/feature-switches';
 import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import {
+  chooseDeskAction,
   backToDesk,
+  glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
   openWallet,
   registerWallet,
   reloadUntilShown,
+  sendAmountStep,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo } from './fixtures/regtest';
 import {
@@ -44,6 +52,10 @@ const CAMERA = writeQrVideo('passkey-send-scan', SCANNED);
 
 test.use({ launchOptions: { args: fakeCameraArgs(CAMERA) } });
 
+/** Declares a case that pays on the regtest chain where the build serves it; elsewhere none. */
+const it: (title: string, body: Parameters<typeof test>[2]) => void =
+  runSwitchSet() === 'test' ? test : () => undefined;
+
 test.describe('Passkey wallet: send to a scanned QR code', () => {
   test.beforeEach(async ({ page }) => {
     await setWalletApiReachable(true);
@@ -55,7 +67,7 @@ test.describe('Passkey wallet: send to a scanned QR code', () => {
     });
   });
 
-  test('a browser without BarcodeDetector scans the recipient and the payment goes to it', async ({ page }) => {
+  it('a browser without BarcodeDetector scans the recipient and the payment goes to it', async ({ page }) => {
     test.setTimeout(300_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
@@ -70,17 +82,18 @@ test.describe('Passkey wallet: send to a scanned QR code', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await chooseDeskAction(page, 'Send');
     // The camera reads the code on its own: no button, no typing. Before the reader of this page, this browser showed
     // "QR scanning is not available in this browser." and never reached the amount page this way.
-    const amount = page.getByTestId('passkey-send-amount');
+    const amount = sendAmountStep(page);
     await expect(amount).toBeVisible({ timeout: 30_000 });
     // The amount page shows the address shortened in the middle.
-    await expect(amount.getByText(`${SCANNED.slice(0, 10)}…${SCANNED.slice(-8)}`, { exact: true })).toBeVisible();
+    if (glassOn()) await expect(amount.getByTestId('passkey-send-recipient')).toHaveAccessibleName(SCANNED);
+    else await expect(amount.getByText(`${SCANNED.slice(0, 10)}…${SCANNED.slice(-8)}`, { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-send-scan')).toHaveCount(0);
 
     await amount.getByLabel('Amount (BTC)').fill('0.00012');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
     await expect(review.getByText('0.00012 BTC', { exact: true })).toBeVisible();
