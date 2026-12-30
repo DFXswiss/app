@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useBlockchain } from '../../../hooks/blockchain.hook';
-import { SELL_ADDRESS_CHECK_WARNING,useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
+import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
 import {
   SELL_FORM_LOAD_FAILED,
   WALLET_SELL_UNAVAILABLE,
@@ -1145,9 +1145,7 @@ function SellDone({
       : evm && status === 'rejected'
         ? s('Sale refused by the {{network}} network', { network })
         : translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE);
-  const waiting = evm
-    ? s('Waiting for the {{network}} network', { network })
-    : s('Waiting for the Bitcoin network');
+  const waiting = evm ? s('Waiting for the {{network}} network', { network }) : s('Waiting for the Bitcoin network');
 
   return (
     <FitScreen

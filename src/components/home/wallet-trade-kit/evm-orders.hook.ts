@@ -134,8 +134,7 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
   // One request of an order. A refused token is dropped and asked for once more; where the wallet's DFX session itself
   // is no longer accepted, that sign-in answers 401 and the page says that the login has expired.
   async function ordered<T>(config: { url: string; data?: unknown }): Promise<T> {
-    const send = async () =>
-      call<T>({ ...config, method: 'PUT', token: await orderToken(), skipAuthHandling: true });
+    const send = async () => call<T>({ ...config, method: 'PUT', token: await orderToken(), skipAuthHandling: true });
     const used = login.current;
     try {
       return await send();

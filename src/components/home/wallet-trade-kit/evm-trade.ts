@@ -17,9 +17,7 @@ export function isEvmAsset(asset: Pick<Asset, 'blockchain'> | undefined): boolea
 // stands once, with the network chosen beside it (networkAssets).
 export function assetChoices(assets: Asset[], chosen: Asset | undefined): Asset[] {
   const names = [...new Set(assets.map((item) => item.name))];
-  return names.map((name) =>
-    chosen?.name === name ? chosen : (assets.find((item) => item.name === name) as Asset),
-  );
+  return names.map((name) => (chosen?.name === name ? chosen : (assets.find((item) => item.name === name) as Asset)));
 }
 
 // The chosen asset on every network DFX lists it on.
