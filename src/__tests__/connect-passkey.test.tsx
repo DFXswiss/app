@@ -60,14 +60,25 @@ jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
 
 jest.mock('../components/home/wallet/passkey-asset-details', () => ({
   __esModule: true,
-  default: ({ asset, token, onBack }: { asset: string; token: string; onBack: () => void }) => (
-    <div data-testid="asset-details" data-token={token}>
-      {asset}
-      <button type="button" onClick={onBack}>
-        asset-back
-      </button>
-    </div>
-  ),
+  default: ({
+    asset,
+    token,
+    onBack,
+    gate,
+  }: {
+    asset: string;
+    token: string;
+    onBack: () => void;
+    gate: (page: JSX.Element) => JSX.Element;
+  }) =>
+    gate(
+      <div data-testid="asset-details" data-token={token}>
+        {asset}
+        <button type="button" onClick={onBack}>
+          asset-back
+        </button>
+      </div>,
+    ),
 }));
 
 // The merged-history page shows its fallback (the Bitcoin transaction page) until wallet-api answers it. The cases of

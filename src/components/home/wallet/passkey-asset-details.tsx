@@ -6,6 +6,7 @@ import {
   type WalletAssetRegistry,
 } from '@dfx.swiss/react';
 import { useContext, useEffect, useRef, useState, type JSX } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   assetNames,
@@ -28,9 +29,16 @@ import { useLiveVersion } from './passkey-live';
 import { OFFLINE_HINT, useOnline } from './passkey-offline';
 import { formatAssetBalance, formatSyncedAt } from './passkey-portfolio';
 import { SYNCING } from './passkey-portfolio-chart';
-import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
-import { speedUpCurrency } from './passkey-speed-up';
+import {
+  fiatKey,
+  isWalletCurrency,
+  knownWalletCurrency,
+  readWalletCurrency,
+  type WalletCurrency,
+} from './passkey-price';
+import { getOpenPasskey } from './passkey-session';
 import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
+import { createWalletClient } from './wallet-client';
 
 type Translate = (key: string, values?: Record<string, string>) => string;
 
@@ -83,18 +91,39 @@ function useAssetRead<T>(
   return { ...shown, retry: () => setAttempt((n) => n + 1) };
 }
 
+// The display currency where it is known without a request: this device's choice while walletDataCentral is off, else
+// what wallet-api answered for the session before (a page of the wallet that was open, or the desk). Without a session
+// nobody can be asked: CHF.
+function currencyAtHand(token: string): WalletCurrency | undefined {
+  if (!FeatureFlags.walletDataCentral) return readWalletCurrency();
+  return knownWalletCurrency(token) ?? (getOpenPasskey() ? undefined : 'CHF');
+}
+
+// Moves focus to the page heading once it shows, so a screen reader starts on the new page.
+function focusHeading(heading: HTMLHeadingElement | null): void {
+  heading?.focus();
+}
+
 // The details page of one asset (/wallet/asset/:asset): its price, the chart with the change over the chosen period, and
 // the customer's position over all networks. Passkey and password accounts get the same page: it needs only the session
 // token. The reads stand for themselves, so a wallet-api that does not serve the position yet still shows price and chart.
+//
+// The reads start side by side as soon as their inputs exist, also while `gate` still decides whether the page shows.
+// Price and names need no input beside the asset key. History and position are asked for in the display currency: they
+// wait for it only where nothing on this device knows it yet, which is a page opened by its link before any settings
+// answer of the session (switch walletDataCentral). To ask in a guessed currency would cost a second pair of requests.
 export default function PasskeyAssetDetails({
   asset,
   token,
   onBack,
+  gate = (page) => page,
 }: {
   // wallet-api's asset key, opaque.
   asset: string;
   token: string;
   onBack: () => void;
+  // Wraps the page in what decides whether it shows (PasskeyMainnetOnly).
+  gate?: (page: JSX.Element) => JSX.Element;
 }): JSX.Element {
   const glass = useContext(GlassDesignContext);
   const { translate, locale } = useSettingsContext();
@@ -104,10 +133,9 @@ export default function PasskeyAssetDetails({
   // event of wallet-api and the focus (passkey-live.ts).
   const online = useOnline();
   const refresh = useLiveVersion();
-  const [currency, setCurrency] = useState<WalletCurrency>();
+  const [currency, setCurrency] = useState(() => currencyAtHand(token));
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [registry, setRegistry] = useState<WalletAssetRegistry>();
-  const heading = useRef<HTMLHeadingElement>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
 
@@ -127,9 +155,20 @@ export default function PasskeyAssetDetails({
   useEffect(() => {
     if (!online) return;
     let cancelled = false;
-    void speedUpCurrency().then((value) => {
-      if (!cancelled) setCurrency(value);
-    });
+    // Also where a currency is at hand: another device may have changed it. Without an answer that one stays, else CHF,
+    // as on the desk.
+    const answered = (value?: string): void => {
+      if (!cancelled) setCurrency((shown) => (isWalletCurrency(value) ? value : (shown ?? 'CHF')));
+    };
+    const session = getOpenPasskey();
+    if (FeatureFlags.walletDataCentral && session) {
+      createWalletClient()
+        .walletSettings(session)
+        .then(
+          (settings) => answered(settings.currency),
+          () => answered(),
+        );
+    }
     // Only names: without them the page shows the key.
     apiRef.current
       .getAssets()
@@ -142,11 +181,6 @@ export default function PasskeyAssetDetails({
     };
   }, [token, online]);
 
-  // Moves focus to the page heading, so a screen reader starts on the new page.
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
-
   const names = assetNames(asset, registry);
   // wallet-api does not serve the route yet, or has no balance of the asset at the moment: said, never a zero.
   const positionUnavailable =
@@ -155,7 +189,7 @@ export default function PasskeyAssetDetails({
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
   const name = (
     <h1
-      ref={heading}
+      ref={focusHeading}
       tabIndex={-1}
       className={`${glass ? 'min-w-0 text-[20px] leading-[1.3]' : 'mt-2 text-2xl'} break-words font-bold focus:outline-none`}
     >
@@ -163,7 +197,7 @@ export default function PasskeyAssetDetails({
     </h1>
   );
 
-  return (
+  return gate(
     <main className={`mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800${glass ? ' passkey-tx-main' : ''}`}>
       <div className="flex items-center gap-2 pt-2">
         {glass ? (
@@ -214,7 +248,11 @@ export default function PasskeyAssetDetails({
             <p className="text-sm leading-[1.43] text-white/80">{t('Price')}</p>
             {price.status === 'failed' ? (
               <>
-                <p role="alert" className="mt-1 text-lg font-semibold text-white/80">
+                {/* A route wallet-api does not serve is no error, here as for the position below. */}
+                <p
+                  role={price.failure === 'error' ? 'alert' : 'status'}
+                  className="mt-1 text-lg font-semibold text-white/80"
+                >
                   {t(price.failure === 'error' ? 'Could not load the price.' : 'The price is not available yet.')}
                 </p>
                 {price.failure === 'error' && (
@@ -260,7 +298,9 @@ export default function PasskeyAssetDetails({
                 </button>
               </div>
             ) : positionUnavailable ? (
-              <p className="text-dfxGray-800">{t(POSITION_UNAVAILABLE)}</p>
+              <p role="status" className="text-dfxGray-800">
+                {t(POSITION_UNAVAILABLE)}
+              </p>
             ) : position.status === 'ready' && currency ? (
               <Position position={position.data} names={names} currency={currency} locale={locale} t={t} />
             ) : (
@@ -275,7 +315,7 @@ export default function PasskeyAssetDetails({
           </section>
         </>
       )}
-    </main>
+    </main>,
   );
 }
 
@@ -375,16 +415,21 @@ function Position({
   const glass = useContext(GlassDesignContext);
   const amountText = (amount: string | null, decimals: number) =>
     amount === null ? t(SYNCING) : formatAssetBalance(amount, { symbol: names.symbol, decimals });
-  // Without an amount the value is not known either, and the amount says why.
+  // Without an amount the value is not known either, and the amount says why. A value below one unit of the currency
+  // shows its significant digits, as a price does: two decimals would show a small one as zero.
   const valueText = (value: number | null, amount: string | null) =>
-    value === null ? t(amount === null ? SYNCING : 'Value not known') : formatMoney(value, currency, locale);
+    value === null ? t(amount === null ? SYNCING : 'Value not known') : formatPrice(value, currency, locale);
   const facts = [
     { label: t('Balance'), value: amountText(position.amount, position.decimals) },
     { label: t('Value'), value: valueText(position.value, position.amount) },
   ];
   const notes: string[] = [];
-  if (position.state === 'stale' && position.syncedAt) {
-    notes.push(t('Not current: last synchronized {{time}}.', { time: formatSyncedAt(position.syncedAt, locale) }));
+  if (position.state === 'stale') {
+    notes.push(
+      position.syncedAt
+        ? t('Not current: last synchronized {{time}}.', { time: formatSyncedAt(position.syncedAt, locale) })
+        : t('The balance is not current.'),
+    );
   }
   if (position.value !== null) {
     if (position.price.state === 'stale') notes.push(t(PRICES_NOT_CURRENT));

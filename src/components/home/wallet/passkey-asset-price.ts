@@ -54,8 +54,8 @@ export function priceReason(price: WalletAssetPrice): string {
   return (price.reason && REASONS[price.reason]) || PRICE_NOT_IN_CURRENCY;
 }
 
-// "CHF 80,000.00"; below one unit of the currency by significant digits ("CHF 0.00001234"), because two decimals would
-// show a known price as zero.
+// A price, a change of it or the value of a position: "CHF 80,000.00"; below one unit of the currency by significant
+// digits ("CHF 0.00001234"), because two decimals would show a known one as zero.
 export function formatPrice(value: number, currency: WalletCurrency, locale: string): string {
   if (value === 0 || Math.abs(value) >= 1) return formatMoney(value, currency, locale);
   const digits = new Intl.NumberFormat(locale, { minimumSignificantDigits: 2, maximumSignificantDigits: 4 });

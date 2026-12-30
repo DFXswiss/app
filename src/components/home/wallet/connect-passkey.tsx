@@ -1505,18 +1505,27 @@ export default function ConnectPasskey(
     );
   }
 
-  // /wallet/asset/:asset, opened like a transaction page. The asset list shows on Mainnet only, and so does this page.
+  // /wallet/asset/:asset, opened like a transaction page. The asset list shows on Mainnet only, and so does this page:
+  // it is the gate's child, but starts its reads beside those of the gate. Keyed by the session and the asset.
   if (open && asset) {
     return (
       <StyledVerticalStack gap={2} center full>
-        <PasskeyMainnetOnly
+        <PasskeyAssetDetails
+          key={`${open.token}:${asset}`}
+          asset={asset}
           token={open.token}
-          network={open.bitcoinNetwork}
-          read={() => createWalletClient().walletSettings(open)}
-          onLeave={() => navigate(WALLET_ROOT, { replace: true })}
-        >
-          <PasskeyAssetDetails key={asset} asset={asset} token={open.token} onBack={() => navigate(WALLET_ROOT)} />
-        </PasskeyMainnetOnly>
+          onBack={() => navigate(WALLET_ROOT)}
+          gate={(page) => (
+            <PasskeyMainnetOnly
+              token={open.token}
+              network={open.bitcoinNetwork}
+              read={() => createWalletClient().walletSettings(open)}
+              onLeave={() => navigate(WALLET_ROOT, { replace: true })}
+            >
+              {page}
+            </PasskeyMainnetOnly>
+          )}
+        />
       </StyledVerticalStack>
     );
   }

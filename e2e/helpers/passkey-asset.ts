@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test';
 // `known`: a market price, the chart and a position on two networks. `stale`: the same, not current any more, simulated
 // and of a test coin. `unknown`: an asset without a price source, with an amount and no value. `syncing`: nothing is
 // synchronized yet. `unserved`: a wallet-api that serves the price but not the position (404 of a missing route).
-// `fail`: every read answers 503. `missing`: wallet-api does not list the asset. `hold` leaves every read open.
+// `fail`: every read answers 500. `missing`: wallet-api does not list the asset. `hold` leaves every read open.
 export type AssetFixture = 'known' | 'stale' | 'unknown' | 'syncing' | 'unserved' | 'fail' | 'missing' | 'hold';
 
 export const ASSET_SOURCE_TIME = '2026-11-28T08:30:00.000Z';
@@ -54,7 +54,8 @@ function priceState(fixture: Answered) {
   return {
     state: STATE[fixture],
     reason: fixture in REASON ? REASON[fixture as keyof typeof REASON] : null,
-    source: known ? 'market' : null,
+    // Only an asset without a price source has none: a price that is not synchronized yet names where it will come from.
+    source: fixture === 'unknown' ? null : 'market',
     sourceTime: known ? ASSET_SOURCE_TIME : null,
   };
 }
@@ -84,7 +85,8 @@ function historyAnswer(asset: string, url: URL, fixture: Answered) {
           time: 1764288000 - (5 - index) * 86400,
           price: Math.round(PRICES[currency] * factor * 100) / 100,
         }));
-  // All: the history starts later than the period, so wallet-api marks the change as one over a part of it.
+  // The points reach back six days: over a month and a year wallet-api marks the change as one over a part of the
+  // period. `all` is the whole history, however short, so its change is always one over the whole period.
   const change =
     points.length === 0
       ? null
@@ -93,7 +95,7 @@ function historyAnswer(asset: string, url: URL, fixture: Answered) {
           percent: 6.38,
           from: points[0].time,
           to: points[5].time,
-          wholePeriod: period !== 'all',
+          wholePeriod: !['1m', '1y'].includes(period),
         };
   return { asset, currency, period, state, reason, source, points, change, ...marks(fixture) };
 }
@@ -128,7 +130,7 @@ function positionAnswer(asset: string, url: URL, fixture: Answered) {
 
 function answer(asset: string, call: string, url: URL, fixture: Exclude<AssetFixture, 'hold'>) {
   if (fixture === 'fail') {
-    return { status: 503, body: { statusCode: 503, code: 'PricesNotSynced', message: 'Prices are not synced yet' } };
+    return { status: 500, body: { statusCode: 500, message: 'Internal server error' } };
   }
   if (fixture === 'missing') {
     return { status: 404, body: { statusCode: 404, code: 'AssetNotFound', message: 'AssetNotFound' } };

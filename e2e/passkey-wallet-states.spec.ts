@@ -1462,9 +1462,9 @@ test.describe('Passkey asset page', () => {
     await expect(page.getByTestId('passkey-asset-network')).toHaveCount(2);
     await shot(page, 'passkey-asset.png');
     // The change of a period the history does not reach back over names the day it starts on.
-    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await page.getByRole('button', { name: '1Y', exact: true }).click();
     await expect(page.getByTestId('passkey-asset-change')).toContainText('The price history starts on');
-    await shot(page, 'passkey-asset-all.png');
+    await shot(page, 'passkey-asset-year.png');
   });
 
   test('marks a price and a balance that are not current, simulated prices and a test coin', async ({ page }) => {

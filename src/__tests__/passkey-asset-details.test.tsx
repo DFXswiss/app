@@ -38,7 +38,7 @@ import type { AssetApi } from '../components/home/wallet/passkey-asset-price';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { OFFLINE_HINT } from '../components/home/wallet/passkey-offline';
-import { WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
+import { noteWalletCurrency, WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -214,7 +214,7 @@ describe('the price of an asset', () => {
         ...price,
         state: 'unknown',
         reason,
-        source: null,
+        source: reason === 'no_source' ? null : 'market',
         chf: null,
         eur: null,
         usd: null,
@@ -296,7 +296,9 @@ describe('the price of an asset', () => {
   ])('says that the price is not available while wallet-api %s', async (_label, error) => {
     client({ getAssetPrice: fails(error), getAssetPriceHistory: fails(error) });
     await show();
-    expect(screen.getByRole('alert')).toHaveTextContent('The price is not available yet.');
+    // A missing route is no error: it is said, but not as an alert.
+    expect(screen.getByRole('status')).toHaveTextContent('The price is not available yet.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-asset-chart-error')).toHaveTextContent('Chart not available');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     // The position stands for itself.
@@ -337,11 +339,11 @@ describe('the chart and the change of the price', () => {
   it('reads another period and never shows the change of the one before under it', async () => {
     const api = client();
     await show();
-    const all = deferred<WalletAssetPriceHistory>();
-    api.getAssetPriceHistory.mockReturnValue(all.promise);
-    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    const year = deferred<WalletAssetPriceHistory>();
+    api.getAssetPriceHistory.mockReturnValue(year.promise);
+    fireEvent.click(screen.getByRole('button', { name: '1Y' }));
     await settle();
-    expect(api.getAssetPriceHistory).toHaveBeenLastCalledWith('BTC', 'chf', 'all');
+    expect(api.getAssetPriceHistory).toHaveBeenLastCalledWith('BTC', 'chf', '1y');
     expect(screen.queryByTestId('passkey-asset-change')).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-asset-chart-skeleton')).toBeInTheDocument();
     // The price and the position stay as they are.
@@ -350,15 +352,28 @@ describe('the chart and the change of the price', () => {
 
     const from = new Date(2026, 5, 3, 12).getTime() / 1000;
     await act(async () =>
-      all.resolve({
+      year.resolve({
         ...history,
-        period: 'all',
+        period: '1y',
         change: { absolute: -5, percent: -0.5, from, to: from + 1, wholePeriod: false },
       }),
     );
     const change = screen.getByTestId('passkey-asset-change');
-    expect(change).toHaveTextContent('Price change All: −CHF 5.00 (−0.50 %)');
+    expect(change).toHaveTextContent('Price change 1Y: −CHF 5.00 (−0.50 %)');
     expect(change).toHaveTextContent('The price history starts on Jun 3, 2026.');
+  });
+
+  // All is the whole history, however short: wallet-api always answers it as the whole period.
+  it('shows the change over the whole history', async () => {
+    const api = client();
+    await show();
+    api.getAssetPriceHistory.mockResolvedValue({ ...history, period: 'all' });
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    await settle();
+    expect(api.getAssetPriceHistory).toHaveBeenLastCalledWith('BTC', 'chf', 'all');
+    const change = screen.getByTestId('passkey-asset-change');
+    expect(change).toHaveTextContent('Price change All: +CHF 70.20 (+3.04 %)');
+    expect(change).not.toHaveTextContent('The price history starts');
   });
 
   it('drops the late answer of a period that is no longer shown', async () => {
@@ -428,17 +443,40 @@ describe('the position of the customer', () => {
     await show();
     expect(priceText()).toHaveTextContent('CHF 80,000.00');
     expect(screen.getByRole('img')).toBeInTheDocument();
-    expect(positionSection()).toHaveTextContent(POSITION_UNAVAILABLE);
+    expect(within(positionSection()).getByRole('status')).toHaveTextContent(POSITION_UNAVAILABLE);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(positionSection()).not.toHaveTextContent(/\d/);
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
-  it('shows an amount without a value as such, never as zero', async () => {
+  it('shows a value below a cent by its significant digits, never as zero', async () => {
+    client({
+      getAssetPosition: answers({
+        ...position,
+        value: 0.0004,
+        networks: [
+          { ...position.networks[0], value: 0.000312 },
+          { ...position.networks[1], value: 0.000088 },
+        ],
+      }),
+    });
+    await show();
+    expect(fact('Value')).toHaveTextContent('CHF 0.00040');
+    const [bitcoin, spark] = screen.getAllByTestId('passkey-asset-network');
+    expect(bitcoin).toHaveTextContent('CHF 0.000312');
+    expect(spark).toHaveTextContent('CHF 0.000088');
+  });
+
+  it.each([
+    ['no_source', null],
+    ['not_synced', 'market'],
+    ['outdated', 'market'],
+  ])('shows an amount without a value as such, never as zero (%s)', async (reason, source) => {
     client({
       getAssetPosition: answers({
         ...position,
         value: null,
-        price: { ...position.price, state: 'unknown', reason: 'no_source', price: null },
+        price: { ...position.price, state: 'unknown', reason, source, price: null },
         simulated: true,
         networks: [{ ...position.networks[0], value: null, share: 100 }],
       }),
@@ -493,6 +531,12 @@ describe('the position of the customer', () => {
     );
   });
 
+  it('marks a balance that is not current also without the time of its synchronization', async () => {
+    client({ getAssetPosition: answers({ ...position, state: 'stale', syncedAt: null }) });
+    await show();
+    expect(screen.getByTestId('passkey-asset-position-note').textContent).toBe('The balance is not current.');
+  });
+
   it('shows a customer without the asset the zero wallet-api answers, and no list of networks', async () => {
     client({ getAssetPosition: answers({ ...position, amount: '0', value: 0, networks: [] }) });
     await show();
@@ -531,6 +575,8 @@ describe('the display currency', () => {
     expect(screen.getByTestId('passkey-asset-price-skeleton')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-asset-chart-skeleton')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-asset-position-skeleton')).toBeInTheDocument();
+    // The price names all three currencies, so it does not wait.
+    expect(api.getAssetPrice).toHaveBeenCalledTimes(1);
     expect(api.getAssetPriceHistory).not.toHaveBeenCalled();
     expect(api.getAssetPosition).not.toHaveBeenCalled();
     await act(async () => settings.resolve({ currency: 'USD' }));
@@ -538,9 +584,73 @@ describe('the display currency', () => {
     expect(api.getAssetPosition).toHaveBeenCalledTimes(1);
     expect(api.getAssetPosition).toHaveBeenCalledWith('BTC', 'usd', '1w');
   });
+
+  it('asks for everything at once in the currency known for the session, and follows a change of it', async () => {
+    FeatureFlags.walletDataCentral = true;
+    noteWalletCurrency('wallet-token', 'EUR');
+    const settings = deferred<{ currency: string }>();
+    mockWalletSettings.mockReturnValue(settings.promise);
+    const api = client();
+    await show();
+    expect(api.getAssetPriceHistory).toHaveBeenCalledWith('BTC', 'eur', '1w');
+    expect(api.getAssetPosition).toHaveBeenCalledWith('BTC', 'eur', '1w');
+    expect(priceText()).toHaveTextContent('€ 85,000.00');
+
+    // Another device changed it.
+    await act(async () => settings.resolve({ currency: 'USD' }));
+    expect(priceText()).toHaveTextContent('$ 95,000.00');
+    expect(api.getAssetPriceHistory).toHaveBeenLastCalledWith('BTC', 'usd', '1w');
+    expect(api.getAssetPosition).toHaveBeenLastCalledWith('BTC', 'usd', '1w');
+    expect(api.getAssetPrice).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the known currency when the settings cannot be read, else shows CHF', async () => {
+    FeatureFlags.walletDataCentral = true;
+    mockWalletSettings.mockRejectedValue(BROKEN);
+    client();
+    const unknown = await show();
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+    unknown.unmount();
+
+    noteWalletCurrency('wallet-token', 'EUR');
+    await show();
+    expect(priceText()).toHaveTextContent('€ 85,000.00');
+  });
+
+  it('shows CHF without a session to ask for', async () => {
+    FeatureFlags.walletDataCentral = true;
+    setOpenPasskey(undefined);
+    client();
+    await show();
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+    expect(mockWalletSettings).not.toHaveBeenCalled();
+  });
 });
 
 describe('the page of an open wallet', () => {
+  it('reads beside the gate that decides whether it shows, and takes the focus once it does', async () => {
+    const api = client();
+    const page = (open: boolean) => (
+      <PasskeyAssetDetails
+        asset="BTC"
+        token="wallet-token"
+        onBack={onBack}
+        gate={(details) => (open ? details : <p>not decided yet</p>)}
+      />
+    );
+    const view = render(page(false));
+    await settle();
+    expect(screen.getByText('not decided yet')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    for (const read of Object.values(api)) expect(read).toHaveBeenCalledTimes(1);
+
+    view.rerender(page(true));
+    expect(screen.getByRole('heading', { level: 1, name: 'Bitcoin' })).toHaveFocus();
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+    expect(fact('Balance')).toHaveTextContent('1.5 BTC');
+    for (const read of Object.values(api)) expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('reads everything again in the background with a live event', async () => {
     const api = client();
     await show();

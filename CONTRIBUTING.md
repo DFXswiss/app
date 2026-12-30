@@ -1348,6 +1348,13 @@ How the API signals availability today:
   (`src/components/home/wallet/passkey-wallet-feature-switch.ts`, passed on by `passkey-wallet-features.ts`). Only a
   switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet
   and a failed load are off.
+- wallet-api, the routes of one asset (`GET /v1/wallet/assets/:asset/price`, `.../price/history` and `.../position`, read
+  by `/wallet/asset/:asset`): the answer of the route itself. A 404 without a code (this wallet-api has no such route) and
+  a 403 `WalletFeatureDisabled` (switched off) both mean not available: the page says so in that part, without an error,
+  and the other parts stay (`assetReadFailure` in `src/components/home/wallet/passkey-asset-price.ts`). Here a 404 is a
+  signal, unlike on the DFX API below, because these routes name a missing record themselves: an asset wallet-api does
+  not list answers 404 with the code `AssetNotFound`, so a 404 without a code can only mean the route. This holds for
+  these routes alone.
 - DFX API: it has no general list of features. It signals availability through fields of the answers the app loads
   anyway, and these are the forms that count: the `capabilities` of every UserV2 answer (`GET /v2/user`) and the
   `permissions` of `GET support/:id`, read by fail-closed readers such as `src/util/realunit-capability.util.ts` and

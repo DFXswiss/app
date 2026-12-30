@@ -1,3 +1,4 @@
+import { knownWalletCurrency, noteWalletCurrency } from '../components/home/wallet/passkey-price';
 import {
   clearDeskSendProgress,
   dropKeptSellPayment,
@@ -86,6 +87,18 @@ describe('the kept state of the passkey confirmation', () => {
     setOpenPasskey({ ...session, token: 'next-token' });
     expect(await kept('next-token')).toBe(true);
   });
+});
+
+// So does the display currency known for it (passkey-price.ts).
+it('forgets the known display currency with the session, and keeps it while the same session changes', () => {
+  setOpenPasskey(session);
+  noteWalletCurrency('token', 'EUR');
+  setOpenPasskey({ ...session, receiveIndex: 4 });
+  expect(knownWalletCurrency('token')).toBe('EUR');
+  setOpenPasskey({ ...session, token: 'next-token' });
+  setOpenPasskey(session);
+  expect(knownWalletCurrency('token')).toBeUndefined();
+  setOpenPasskey(undefined);
 });
 
 it('compares sessions by wallet token and credential', () => {

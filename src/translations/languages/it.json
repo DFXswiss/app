@@ -1256,6 +1256,7 @@
     "The price history starts on {{date}}.": "Lo storico dei prezzi inizia il {{date}}.",
     "No price history": "Nessuno storico dei prezzi",
     "The chart is not current.": "Il grafico non è aggiornato.",
+    "The balance is not current.": "Il saldo non è aggiornato.",
     "The chart shows simulated prices.": "Il grafico mostra prezzi simulati.",
     "Your position": "La tua posizione",
     "Loading your position": "Caricamento della tua posizione",

@@ -153,6 +153,7 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 }));
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
+import { knownWalletCurrency } from '../components/home/wallet/passkey-price';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
   forgetTransactionConfirmationState,
@@ -246,6 +247,36 @@ describe('createWalletClient', () => {
       for (const [options] of mockHttpCreated.mock.calls) {
         expect(options).toEqual({ apiUrl: `https://api.example.test/${Api.version}` });
       }
+    });
+
+    // A page of the same session reads its values in the known currency without waiting for the settings.
+    it('notes the currency of a settings answer for the open session alone', async () => {
+      const client = createWalletClient();
+      try {
+        // The session was closed, or another one opened, before the answer came.
+        mockHttpRequest.mockResolvedValueOnce({ currency: 'EUR' });
+        await client.walletSettings(session);
+        expect(knownWalletCurrency('wallet-token')).toBeUndefined();
+
+        setOpenPasskey(session);
+        mockHttpRequest.mockResolvedValueOnce({ currency: 'EUR' });
+        await client.walletSettings(session);
+        expect(knownWalletCurrency('wallet-token')).toBe('EUR');
+        mockSaveSettings.mockResolvedValueOnce({ currency: 'USD', expertMode: false, networkMode: 'mainnet' });
+        await client.saveWalletSettings(session, 'USD');
+        expect(knownWalletCurrency('wallet-token')).toBe('USD');
+
+        // An answer without a currency the app knows, and a failed one, change nothing.
+        mockHttpRequest.mockResolvedValueOnce({ currency: 'GBP' }).mockResolvedValueOnce(undefined);
+        await client.walletSettings(session);
+        await client.walletSettings(session);
+        mockHttpRequest.mockRejectedValueOnce(new Error('offline'));
+        await expect(client.walletSettings(session)).rejects.toThrow('offline');
+        expect(knownWalletCurrency('wallet-token')).toBe('USD');
+      } finally {
+        setOpenPasskey(undefined);
+      }
+      expect(knownWalletCurrency('wallet-token')).toBeUndefined();
     });
 
     // Switch walletExpertMode: a save names exactly the one field that changed, never the whole settings, so the currency

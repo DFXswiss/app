@@ -65,7 +65,7 @@ import {
   type LightningAddressSource,
   type LightningAddressState,
 } from './passkey-lightning-address';
-import { forgetWalletCurrency } from './passkey-price';
+import { forgetWalletCurrency, isWalletCurrency, noteWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import {
   confirmTransactionWithPasskey,
@@ -235,6 +235,18 @@ export interface WalletDataSettings {
   currency: string;
   expertMode?: boolean;
   networkMode?: string;
+}
+
+// Notes the display currency of a settings answer for the pages of the session, while that session is still open, and
+// hands the answer on as it is.
+async function notingCurrency<T>(session: OpenPasskey, asked: Promise<T>): Promise<T> {
+  const settings = await asked;
+  const answer: unknown = settings;
+  const currency = (answer as { currency?: unknown } | undefined)?.currency;
+  if (isWalletCurrency(currency) && getOpenPasskey()?.token === session.token) {
+    noteWalletCurrency(session.token, currency);
+  }
+  return settings;
 }
 
 // One request of a wallet-api route of the switch walletDataCentral, with the wallet session token.
@@ -1163,9 +1175,9 @@ export function createWalletClient() {
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
     // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.
-    walletSettings: (session: OpenPasskey) => walletDataRoutes().settings(session.token),
+    walletSettings: (session: OpenPasskey) => notingCurrency(session, walletDataRoutes().settings(session.token)),
     saveWalletSettings: (session: OpenPasskey, currency: string) =>
-      api.saveWalletSettings({ currency: currency as WalletDisplayCurrency }, session.token),
+      notingCurrency(session, api.saveWalletSettings({ currency: currency as WalletDisplayCurrency }, session.token)),
     // Switch walletExpertMode: saves one field of the account's mode, Expert mode or the network mode, and nothing else.
     saveWalletMode: (session: OpenPasskey, patch: { expertMode: boolean } | { networkMode: WalletNetworkMode }) =>
       api.saveWalletSettings(patch, session.token),

@@ -81,8 +81,9 @@ type Ending = { paid: boolean; code?: string };
 let sendIds = 0;
 
 // With `promptCancelled`, the passkey prompt of the first confirmed send gives nothing (`passkey-declined`), as the
-// package ends it; Try again repeats the same payment intent with its request id.
-function fakeSession(onItsWay = false, promptCancelled = false) {
+// package ends it; Try again repeats the same payment intent with its request id. With `held`, the first send stays in its
+// preparation until that promise resolves.
+function fakeSession(onItsWay = false, promptCancelled = false, held?: Promise<void>) {
   const decisions: { request: SparkWalletSendRequest; decision: unknown }[] = [];
   let next = 0;
   let settleSend: ((ending: Ending) => void) | undefined;
@@ -103,6 +104,7 @@ function fakeSession(onItsWay = false, promptCancelled = false) {
       const prepared = preparedOf(request, `send-${sendIds}`);
       // As the package's session: the request id is reported before the confirm step, so a failed send keeps it.
       options.onProgress({ stage: 'preparing', clientRequestId: prepared.clientRequestId, sendId: prepared.id });
+      if (held && next === 1) await held;
       const decision = await confirm(prepared, { passkeyRequired: false, approve: () => undefined });
       decisions.push({ request, decision });
       if (decision !== true) throw Object.assign(new Error('declined'), { code: 'user-declined' });
@@ -201,8 +203,8 @@ async function settle(): Promise<void> {
   });
 }
 
-function setup(onItsWay = false, promptCancelled = false) {
-  const { session, decisions, end, sends } = fakeSession(onItsWay, promptCancelled);
+function setup(onItsWay = false, promptCancelled = false, held?: Promise<void>) {
+  const { session, decisions, end, sends } = fakeSession(onItsWay, promptCancelled, held);
   const answers: Record<string, WalletDestination> = {
     'code A': answerOf(INVOICE_A, 1000),
     'code B': answerOf(INVOICE_B, 2000),
@@ -214,8 +216,8 @@ function setup(onItsWay = false, promptCancelled = false) {
   });
   store.start();
   const onCamera = jest.fn();
-  render(<Page store={store} onCamera={onCamera} />);
-  return { store, decisions, onCamera, end, sends };
+  const view = render(<Page store={store} onCamera={onCamera} />);
+  return { store, decisions, onCamera, end, sends, view };
 }
 
 async function scan(store: SparkWalletStore, input: string): Promise<void> {
@@ -493,6 +495,42 @@ describe('a confirmed payment that went back to its confirm step and was decline
     expect(screen.queryByText('The payment could not be completed')).not.toBeInTheDocument();
     expect(store.getSnapshot().sending.stage).toBe('idle');
     expect(screen.getByTestId('passkey-spark-send-entry')).toHaveTextContent(INVOICE_B);
+  });
+});
+
+// The wallet closes while a payment is still being prepared (passkey-spark.tsx unmounts, and useSparkWallet disposes its
+// store): nobody can say yes to it any more, so the store cancels it. Its confirm step comes late and is answered with no.
+describe('a payment whose view closes before the yes', () => {
+  it('is cancelled unsigned, and its late confirm step never reaches the next payment', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { store, decisions, sends, view } = setup(false, false, held);
+    await scan(store, 'code A');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await settle();
+    expect(store.getSnapshot().sending.stage).toBe('preparing');
+
+    view.unmount();
+    act(() => store.dispose());
+    expect(store.getSnapshot().sending.stage).toBe('idle');
+
+    store.start();
+    render(<Page store={store} onCamera={() => undefined} />);
+    await scan(store, 'code B');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await settle();
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_B);
+
+    await act(async () => release());
+    await settle();
+    expect(decisions).toEqual([{ request: expect.objectContaining({ destination: INVOICE_A }), decision: false }]);
+    expect(sends()).toBe(2);
+    expect(store.getSnapshot().sending.stage).toBe('confirming');
+    const confirm = screen.getByTestId('passkey-spark-send-confirm');
+    expect(confirm).toHaveTextContent(INVOICE_B);
+    expect(confirm).not.toHaveTextContent(INVOICE_A);
   });
 });
 

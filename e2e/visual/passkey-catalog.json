@@ -1690,10 +1690,10 @@
       "description": "Details page of an asset: the price with its source and time, the change over the period, the chart, the position with its share per network"
     },
     {
-      "id": "asset-all",
+      "id": "asset-year",
       "source": "src/components/home/wallet/passkey-asset-details.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-all",
-      "description": "Details page of an asset over the whole history, which names the day the history starts on"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-year",
+      "description": "Details page of an asset over a year the price history does not reach back over, which names the day it starts on"
     },
     {
       "id": "asset-stale",

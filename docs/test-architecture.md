@@ -1784,7 +1784,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
 - **`e2e/passkey-wallet-states.spec.ts`: the page of an asset (`e2e/helpers/passkey-asset.ts`).**
   The shots of `/wallet/asset/:asset` answer `GET wallet/assets`, `GET wallet/assets/:asset/price`, `.../price/history`
   and `.../position` with placeholder values: a known and a stale price, one without a source, one not synchronized yet,
-  a position of two networks, a position route wallet-api does not serve (404), a refusal of every read (503), an unknown
+  a position of two networks, a position route wallet-api does not serve (404), a failure of every read (500), an unknown
   key (`AssetNotFound`) and reads that stay open. A green run does not prove the real routes, their figures or their
   codes; `e2e-stack/specs/passkey-asset-details.spec.ts` compares the page with the wallet-api of the harness. There the
   coin is `test:BTC`, and as long as that wallet-api lacks a route, the case proves only that the page says so.
