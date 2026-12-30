@@ -29,6 +29,7 @@ import type {
 } from '../../../hardware/platform-support';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { addressGroups, bitcoinBlockchain } from './passkey-bitcoin';
+import { ADDRESS_COPIED, useCopyFeedback } from './passkey-copy';
 import {
   HARDWARE_BACKEND_MISSING,
   descriptorFingerprint,
@@ -39,7 +40,7 @@ import {
   type HardwareWalletEntry,
 } from './passkey-hardware-api';
 import { GlassDesignContext } from './passkey-glass/context';
-import { GlassIcon } from './passkey-glass/page-parts';
+import { CopyIconButton, GlassIcon } from './passkey-glass/page-parts';
 import { GlassReveal } from './passkey-glass/reveal';
 import { walletEnvForHost } from './passkey-host';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
@@ -162,6 +163,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   // The device whose guide the visitor left last, and the selection its choice is in.
   const leftDevice = useRef<HardwareDevice | undefined>(undefined);
   const choices = useRef<HTMLDivElement>(null);
+  const { feedback: copied, copy, reset: resetCopied } = useCopyFeedback();
   const connected = useRef(new Map<string, ConnectedDevice>());
   // Counts the sessions this page has left: a connect that ends after the page unmounted or the open wallet changed
   // closes its device instead of keeping it.
@@ -363,6 +365,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   function toggleAccount(wallet: HardwareWalletEntry): void {
     setSelected(selected === wallet.id ? undefined : wallet.id);
     setVerify({ step: 'idle' });
+    resetCopied();
   }
 
   // Glass design: the row of an account unfolds its address, in full in groups of four, and the check on the device.
@@ -395,14 +398,22 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
         <GlassReveal id={id} open={isSelected} className="passkey-hardware-panel">
           {receive ? (
             <>
-              <p className="text-sm font-semibold leading-[1.43]">{t('Address')}</p>
-              <p
-                className="break-words font-mono text-sm leading-[1.43] [font-feature-settings:'calt'_0]"
-                aria-label={receive.address}
-                data-testid="hardware-receive-address"
-              >
-                {addressGroups(receive.address).join(' ')}
-              </p>
+              <div className="passkey-hardware-address">
+                <p className="text-sm font-semibold leading-[1.43]">{t('Address')}</p>
+                <p
+                  className="break-words font-mono text-sm leading-[1.43] [font-feature-settings:'calt'_0]"
+                  aria-label={receive.address}
+                  data-testid="hardware-receive-address"
+                >
+                  {addressGroups(receive.address).join(' ')}
+                </p>
+                <CopyIconButton name={t('Copy address')} onCopy={() => void copy(receive.address, ADDRESS_COPIED)} />
+              </div>
+              {isSelected && copied && (
+                <p role="status" className="text-sm leading-[1.43] text-dfxGray-800">
+                  {t(copied.text)}
+                </p>
+              )}
               {device ? (
                 <button
                   type="button"
@@ -456,11 +467,11 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
             id="hardware-choice-title"
             ref={stepHeading}
             tabIndex={-1}
-            className="text-base font-bold focus:outline-none"
+            className={`${glass ? 'text-sm font-semibold leading-[1.43]' : 'text-base font-bold'} focus:outline-none`}
           >
             {t('Choose your hardware wallet')}
           </h2>
-          <div ref={choices} role="group" aria-label={t('Devices')} className="dfx-wallet-auth-choices mt-3">
+          <div ref={choices} role="group" aria-label={t('Devices')} className={`dfx-wallet-auth-choices ${glass ? 'mt-2' : 'mt-3'}`}>
             {support.map((entry) => (
               <WalletChoice
                 key={entry.device}
@@ -565,7 +576,10 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
           )}
           {shownAccounts.length > 0 && (
             <section aria-labelledby="hardware-accounts-title" className="mt-6">
-              <h2 id="hardware-accounts-title" className="text-base font-bold">
+              <h2
+                id="hardware-accounts-title"
+                className={glass ? 'text-sm font-semibold leading-[1.43]' : 'text-base font-bold'}
+              >
                 {t('Your hardware wallet accounts')}
               </h2>
               <ul className={glass ? 'passkey-row-card mt-2' : 'mt-2 flex flex-col gap-2'}>

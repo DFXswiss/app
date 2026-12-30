@@ -447,7 +447,9 @@ export default function WalletReferral(): JSX.Element {
               aria-controls={`${idBase}-stats`}
               onClick={() => toggle('stats')}
             >
-              <span className="min-w-0 flex-1 text-base font-medium">{t('Your referral stats')}</span>
+              <span className={`min-w-0 flex-1 text-base ${glass ? 'font-semibold' : 'font-medium'}`}>
+                {t('Your referral stats')}
+              </span>
               <Disclosure open={statsOpen} />
             </button>
             <Details id={`${idBase}-stats`} open={statsOpen}>

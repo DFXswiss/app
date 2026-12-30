@@ -171,10 +171,29 @@
   }
 
   .dfx-wallet-glass .dfx-wallet-content .dfx-wallet-auth {
+    --wallet-ink: var(--glass-ink);
+    --wallet-secondary: var(--glass-secondary);
+    padding: 16px;
+    border: 0;
+    border-radius: var(--glass-group-radius);
     background: var(--glass-surface);
     box-shadow: none;
-    border-color: var(--glass-divider);
-    border-radius: var(--glass-group-radius);
+    font-family: var(--passkey-font);
+
+    & .dfx-wallet-auth-header {
+      --dfx-auth-title-line: 26px;
+      --dfx-auth-header-inset: 0px;
+
+      & h1 {
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: normal;
+      }
+    }
+
+    & .dfx-wallet-auth-content button.w-full {
+      min-block-size: 52px;
+    }
   }
 
   .dfx-wallet-glass
@@ -410,10 +429,41 @@
     color: var(--glass-ink);
   }
 
+  .dfx-wallet-glass :is([role='dialog'], .dfx-modal-dialog-surface).text-dfxBlue-800,
+  .dfx-wallet-glass .dfx-modal-header .text-dfxBlue-800,
+  .dfx-wallet-glass [data-testid='wallet-support-messages'] p.text-dfxBlue-400 {
+    color: var(--glass-ink);
+  }
+
   .dfx-wallet-glass
     :is(.dfx-wallet-content, [role='dialog'])
     :is(.text-dfxRedBlue-400, .text-dfxRed-100, .text-dfxRed-150) {
     color: var(--glass-danger-ink);
+  }
+
+  /* One amber for what waits. */
+  .dfx-wallet-glass .text-dfxYellow-700 {
+    color: #8a5a00;
+  }
+
+  /* The name of a field is gray, what is typed into it black. */
+  .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) label.text-sm.font-semibold {
+    color: var(--glass-secondary);
+
+    & :is(input, textarea, select):enabled {
+      color: var(--glass-ink);
+    }
+  }
+
+  .dfx-wallet-glass [data-testid='passkey-send-review'] legend.font-semibold.text-dfxBlue-800 {
+    color: var(--glass-secondary);
+  }
+
+  /* The arrow at the end of a row is gray, whether the row opens a page or unfolds. */
+  .dfx-wallet-glass :is(.passkey-row, .passkey-action-row, .passkey-disclosure > button) > svg:last-child,
+  .dfx-wallet-glass .wtk-rate .wtk-chevron,
+  .dfx-wallet-glass .wtk-notice-info > svg {
+    color: var(--glass-secondary);
   }
 
   /* A row that unfolds (passkey-glass/reveal.tsx): its panel grows from no height, fading in, and closes the same way. */
@@ -580,6 +630,7 @@
   .dfx-wallet-glass .passkey-receive-form {
     position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     padding: 12px 16px 16px;
 
@@ -653,7 +704,28 @@
   }
 
   .dfx-wallet-glass .passkey-hardware-panel {
-    padding: 4px 16px 16px;
+    position: relative;
+    padding: 8px 16px 16px;
+
+    &::before {
+      position: absolute;
+      inset: 0 16px auto;
+      border-block-start: var(--glass-hairline) solid var(--glass-divider);
+      content: '';
+    }
+
+    & > .passkey-hardware-address {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: 8px;
+      margin-inline-end: -12px;
+
+      & > :first-child {
+        grid-column: 1 / -1;
+        color: var(--glass-secondary);
+      }
+    }
   }
 
   /* The account at the top of the settings. */
@@ -662,7 +734,7 @@
     grid-template-columns: 56px minmax(0, 1fr) auto;
     align-items: center;
     column-gap: 12px;
-    margin-block-end: 12px;
+    margin-block-end: 8px;
     padding: 20px 16px;
     border-radius: var(--glass-group-radius);
     background: var(--glass-surface);
@@ -1569,9 +1641,37 @@
     margin-block-start: 8px;
   }
 
-  /* The arrow of a device has the colour of the arrows of every other row. */
-  .dfx-wallet-glass main button[data-hardware-device] .dfx-wallet-auth-choice-arrow {
-    color: inherit;
+  /* The devices of the hardware page are rows like those of every other page, each a card of its own. */
+  .dfx-wallet-glass .dfx-wallet-auth-choices:has(> [data-hardware-device]) {
+    gap: 8px;
+  }
+
+  .dfx-wallet-glass main button[data-hardware-device] {
+    min-block-size: 64px;
+    padding: 10px 16px;
+    color: var(--glass-ink);
+
+    & > .dfx-wallet-auth-choice-icon {
+      inline-size: 40px;
+      block-size: 40px;
+      border: 0;
+      background: transparent;
+    }
+
+    & strong {
+      font-size: 16px;
+      font-weight: 500;
+    }
+
+    & small {
+      color: var(--glass-secondary);
+      font-size: 14px;
+      line-height: 1.43;
+    }
+
+    & > .dfx-wallet-auth-choice-arrow {
+      color: var(--glass-secondary);
+    }
   }
 
   /* A page of the settings, or a step of one: its buttons (passkey-step-actions) stand at the lower edge while the content
@@ -1624,6 +1724,23 @@
 
     & dt {
       color: var(--glass-secondary);
+    }
+
+    /* The lines between the rows of a card stand in from its edges; none parts a row from what it unfolds. */
+    & > .bg-dfxGray-300 > *,
+    & > .bg-dfxGray-300 .passkey-reveal {
+      border-block-start-width: 0;
+    }
+
+    & > .bg-dfxGray-300 > div:not(:first-child, .passkey-reveal) {
+      position: relative;
+
+      &::before {
+        position: absolute;
+        inset: 0 16px auto;
+        border-block-start: var(--glass-hairline) solid var(--glass-divider);
+        content: '';
+      }
     }
   }
 
@@ -1740,7 +1857,12 @@
     inline-size: var(--glass-circle);
     block-size: var(--glass-circle);
     border-radius: 50%;
-    color: var(--glass-label);
+    color: var(--glass-ink);
+
+    & > svg {
+      inline-size: 24px;
+      block-size: 24px;
+    }
 
     &:active {
       background: var(--glass-track);
@@ -1784,7 +1906,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 2px 12px;
-      min-block-size: 48px;
+      min-block-size: 52px;
       padding: 8px 16px;
     }
 
@@ -2238,7 +2360,7 @@
      ground, the input is a pill like the controls. */
   .dfx-wallet-glass main.passkey-support-main {
     & [data-testid='wallet-support-frame'] > div:first-child {
-      padding-inline: var(--glass-gutter);
+      padding: 4px var(--glass-gutter) 24px;
     }
 
     & [data-testid='wallet-support-frame'] > .bg-white {
@@ -2257,6 +2379,23 @@
 
     & h2 {
       margin-block-start: 28px;
+    }
+
+    /* The line above a row starts at its text. */
+    & .passkey-support-card > :not(:first-child) {
+      position: relative;
+      border-block-start-width: 0;
+
+      &::before {
+        position: absolute;
+        inset: 0 16px auto;
+        border-block-start: var(--glass-hairline) solid var(--glass-divider);
+        content: '';
+      }
+
+      &:has(> .h-10)::before {
+        inset-inline-start: var(--glass-row-indent);
+      }
     }
 
     & .passkey-support-lead {
@@ -2550,7 +2689,10 @@
   /* With an amount asked for or its form open the page needs more room than a small screen has: the code keeps its size
      and everything below the title bar scrolls, never cut off. */
   #app-root.dfx-wallet-glass
-    .passkey-receive-stage:has(.passkey-receive-form:not([hidden]), .passkey-receive-card > .passkey-receive-asked) {
+    .passkey-receive-stage:has(
+      .passkey-reveal:not([hidden]) > .passkey-receive-form,
+      .passkey-receive-card > .passkey-receive-asked
+    ) {
     overflow: hidden auto;
 
     & .passkey-receive-fit {
@@ -3210,9 +3352,12 @@
   .dfx-wallet-glass .passkey-settings-panel {
     /* The icon of an entry has no tile and stands in the column of the tiles. */
     & .passkey-settings-row {
-      & > span.grid.bg-white {
+      & > span.grid.h-10.bg-white {
         block-size: 20px;
         background: transparent;
+      }
+
+      & > span.grid.h-10.bg-white:not(.text-dfxRedBlue-400) {
         color: var(--glass-secondary);
       }
 
@@ -3285,6 +3430,24 @@
      FitScreen keep their own type and spacing: their selectors outweigh these. */
   .dfx-wallet-glass .wtk-fit {
     --wtk-surface: var(--glass-ground);
+    color: var(--glass-ink);
+  }
+
+  .dfx-wallet-glass
+    :is(
+      .wtk-quiet,
+      .wtk-amount,
+      .wtk-unit,
+      .wtk-arrow,
+      .wtk-rate,
+      .wtk-fees .wtk-fees-total,
+      .wtk-notice,
+      .wtk-notice-action,
+      .wtk-menu-option,
+      .wtk-copy,
+      .wtk-status,
+      .wsf-account
+    ):not(:disabled, .wtk-danger) {
     color: var(--glass-ink);
   }
 
@@ -3531,6 +3694,8 @@
 
     & > svg {
       flex: none;
+      inline-size: 24px;
+      block-size: 24px;
     }
   }
 

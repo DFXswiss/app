@@ -94,9 +94,9 @@ const icons = {
   chat: 'M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5',
   expert: 'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
   danger: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7.5v5M12 16h.01',
-  account: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21v-1a8 8 0 0116 0v1',
-  unlocked: 'M7 11V8a5 5 0 019.6-2M5 11h14v10H5z',
-  display: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z',
+  account:
+    'M3 6h18v12H3zM8.5 10a1.5 1.5 0 110 3 1.5 1.5 0 010-3zM6 16c.5-1.2 1.4-1.8 2.5-1.8s2 .6 2.5 1.8M14 10h4M14 13.5h4',
+  display: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM15 12a3 3 0 11-6 0 3 3 0 016 0z',
   share: 'M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7',
 };
 
@@ -203,7 +203,7 @@ function AccountCard({
       </span>
       <b>{t(YOUR_ACCOUNT)}</b>
       <span className="passkey-settings-badge">
-        <Glyph path={icons.unlocked} />
+        <Glyph path={icons.key} />
         <span className="sr-only">{t(emailAccount ? 'E-mail and password' : 'Passkey on this device')}: </span>
         <span>{t('Unlocked')}</span>
       </span>
@@ -284,12 +284,23 @@ function SettingsGroup({ id, title, toggle, fold, className, children }: Setting
 }
 
 // The groups that open in place: rows of one card in the glass design, else each under a heading of its own.
-function Folds({ glass, title, children }: { glass: boolean; title?: string; children: ReactNode }): JSX.Element {
+// `next`: the card belongs to the one above it and stands close to it.
+function Folds({
+  glass,
+  title,
+  next = false,
+  children,
+}: {
+  glass: boolean;
+  title?: string;
+  next?: boolean;
+  children: ReactNode;
+}): JSX.Element {
   if (!glass) return <>{children}</>;
   return (
     <>
       {title && <h3 className={glassHeading}>{title}</h3>}
-      <div className={`${card} ${title ? '' : 'mt-7'}`}>{children}</div>
+      <div className={`${card} ${title ? '' : next ? 'mt-2' : 'mt-7'}`}>{children}</div>
     </>
   );
 }
@@ -315,7 +326,7 @@ function DisplayGroup({
     );
   }
   return (
-    <Folds glass>
+    <Folds glass next>
       <SettingsGroup
         id="passkey-settings-display"
         title={title}
@@ -633,7 +644,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
       {/* Switch walletReferral: the DFX referral link and invitations, a box of its own right below the tile, without a
           group heading, for every kind of account. Without it there is no entry, as there is no route. */}
       {props.onReferral && (
-        <div className={`${card} mb-5`}>
+        <div className={`${card} ${glass ? 'mb-2' : 'mb-5'}`}>
           <button className={line} disabled={props.busy} onClick={props.onReferral}>
             <Icon path={icons.referral} />
             <span className={text}>

@@ -571,8 +571,19 @@ describe('PasskeyHardwarePage', () => {
       await waitFor(() => expect(row()).toBeInTheDocument());
       fireEvent.click(row());
       expect(within(panel()).getByTestId('hardware-receive-address')).toBeVisible();
-      expect(within(panel()).queryByRole('button')).not.toBeInTheDocument();
+      expect(within(panel()).queryByRole('button', { name: /Check/ })).not.toBeInTheDocument();
       expect(panel()).toHaveTextContent('Connect the device of this account to check the address on it.');
+
+      // The address is copied in full and without the gaps of its groups; the row says so until it is closed.
+      const writeText = jest.fn(() => Promise.resolve());
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+      await act(async () => fireEvent.click(within(panel()).getByRole('button', { name: 'Copy address' })));
+      expect(writeText.mock.calls).toEqual([[ADDRESS]]);
+      expect(within(panel()).getByRole('status')).toHaveTextContent('Address copied');
+      fireEvent.click(row());
+      fireEvent.click(row());
+      expect(within(panel()).queryByRole('status')).not.toBeInTheDocument();
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
       first.unmount();
 
       getWallets.mockResolvedValue({ items: [wallet({ addresses: [] })] });
