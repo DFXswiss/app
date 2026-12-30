@@ -20,7 +20,14 @@ import {
   SPARK_SWAP_LABEL,
   SPARK_SWAP_LIMIT,
   SPARK_SWAPPING,
+  SPARK_SEND_EARLIER_HINT,
+  SPARK_SEND_EARLIER_ON_WAY_HINT,
 } from '../components/home/wallet/passkey-spark-send';
+import {
+  SPARK_NOT_KNOWN,
+  SPARK_WAIT_LONG,
+  SPARK_WAIT_NOTHING_SENT,
+} from '../components/home/wallet/passkey-spark-payment';
 
 it('keeps the home translation keys aligned across German, French and Italian', () => {
   const keys = (translation: { 'screens/home': Record<string, string> }) =>
@@ -553,6 +560,12 @@ const sendDestinationKeys = [
   'The earlier payment is being closed.',
   'The earlier payment is on its way.',
   'The earlier payment was sent.',
+  // The steady screen of a payment: what follows the earlier payment, a fact not known yet, and a long wait.
+  SPARK_SEND_EARLIER_HINT,
+  SPARK_SEND_EARLIER_ON_WAY_HINT,
+  SPARK_NOT_KNOWN,
+  SPARK_WAIT_LONG,
+  SPARK_WAIT_NOTHING_SENT,
 ];
 
 it('translates the texts of the destination check and of Lightning payments in German, French and Italian', () => {
