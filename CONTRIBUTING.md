@@ -1400,9 +1400,8 @@ How the workflows of this repository keep it:
    automatically nor by hand. A check of the CI may only judge whether the result rows of the heavy test runs meet the
    criteria. The heavy test runs take place outside the CI, in the nightly measuring run of agent.dfx.swiss
    (`.agent/measuring.json`) and with `node scripts/test-runs/start.js`, which enters their rows. The security
-   scans (CodeQL and `npm audit`) are such test runs. One long workflow stays, which is no heavy test run:
-   `visual-update.yml`, which starts by hand only, makes baseline files and checks nothing (see
-   [Tests on demand](#tests-on-demand)).
+   scans (CodeQL and `npm audit`) are such test runs. The visual baselines are made outside the CI too (see
+   [Updating baselines](#updating-baselines)).
 4. That a newer commit cancels the runs of the older one says the A38 method,
    [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
    On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running
@@ -1571,10 +1570,8 @@ other.
 | ----------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pr.yml` (PR CI)                                      | light     | dispatched by the Hub (CI start rule) or by a person; no `pull_request` trigger (a release pull request shows the checks of the push runs of its head); also `push` of `develop` and `main` |
 | `light-cancel-pr-ci.yml` (`cancel light PR CI`)       | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                           |
-| `heavy-cancel-visual-update.yml`                      | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the baselines update of that branch, its job is always skipped (no runner)                     |
 | `release-source-branch.yml` (`Release source branch`) | control   | only the release pull requests                                                                                                                                                              |
 | `release-gate-main.yml` (`release gate`)              | control   | only the release pull request into `main`, when it opens or gets a commit; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds)                       |
-| `visual-update.yml`                                   | long      | never; by hand                                                                                                                                                                              |
 | `auto-release-pr.yaml`                                | control   | never; `push` of `develop` and `staging`                                                                                                                                                    |
 | `dev.yml`, `stg.yml`                                  | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                                             |
 | `prd.yml`, `handbook-deploy.yaml`                     | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                 |
@@ -1610,8 +1607,8 @@ only the seconds of the failing first steps.
 
 **Branch names.** No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...):
 GitHub would treat it as the release branch in every expression. No two branches may differ only in case (`fix/A` and
-`fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy
-groups, and a push of one would cancel the runs of the other.
+`fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light
+group, and a push of one would cancel the runs of the other.
 
 **A newer commit, or closing the pull request, cancels the older run,** but never a running release
 gate (item 4 of the [CI start rule](#ci-start-rule)), and within its limits: skip
@@ -1623,21 +1620,12 @@ head branch,
 `light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}`
 (a release pull request run is keyed by its number, so it never cancels the push run of `develop` or `staging`).
 
-The one long workflow is `visual-update.yml`. It has one concurrency group per branch and a canceller that takes no
-runner: a push of that branch (not of `develop`, `staging` or `main`) or closing its pull request cancels its running
-run on that branch. A push of `develop`, `staging` or `main` cancels none: a run of those branches only ever starts by
-hand, and a merge into them must not cancel it. A newer run in the same group still cancels the older one. The group is
-`heavy:<suite>:${{ github.ref_name }}`.
+In PR CI each job has a group of its own (`light-<run id>-<job>`), so the light checks run side by side. A job that calls
+another workflow would have none: it would hold the group its called jobs wait for.
 
-Every job of it is also in the job-level group `heavy-runner-<branch>` with `queue: max`, and every matrix there has
-`max-parallel: 1`, so a branch takes one runner for it at a time. The branch is
-`github.head_ref || github.ref_name`. A job that calls another workflow has no such group: it would hold the group its
-called jobs wait for. In PR CI each job has a group of its own (`light-<run id>-<job>`), so the light checks run side
-by side.
-
-A canceller (`light-cancel-pr-ci.yml` for the light checks, `heavy-cancel-visual-update.yml` for the baselines update) runs on a
-push of every branch but `develop`, `staging` and `main` (light: their push runs share the group; heavy: a run of those
-branches starts only by hand) and on a closed pull request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
+The canceller (`light-cancel-pr-ci.yml` for the light checks) takes no runner. It runs on a
+push of every branch but `develop`, `staging` and `main` (their push runs share the group) and on a closed pull
+request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
 request into `develop` from another branch of this repository is keyed by its head branch (the Hub dispatches only for
 those). Every other closed pull request (into `staging` or `main`, a release pull request, a head `develop`, `staging`
 or `main`, a fork) is keyed by its number (`pr:<number>`): closing it cancels its own runs, which use that key (a
@@ -1660,9 +1648,8 @@ GitHub also starts no `pull_request` run while a pull request has a merge confli
 runs stay on the old head. No workflow cancels it: a push canceller on those groups would race the new `pull_request`
 run once the conflict is resolved.
 
-No group key can collide with a branch: the keys of a pull request are `pr:<number>` (`light-pr-ci-pr:<number>`,
-`heavy:<suite>:pr:<number>`), and a git branch name can never contain `:`, so no push or dispatch on a branch enters
-such a group. The heavy groups separate the suite and the branch with `:` for the same reason. Group names compare
+No group key can collide with a branch: the keys of a pull request are `pr:<number>` (`light-pr-ci-pr:<number>`),
+and a git branch name can never contain `:`, so no push or dispatch on a branch enters such a group. Group names compare
 case-insensitively, so branches that differ only in case share their groups; that is why such branch names are not
 allowed (**Branch names** above).
 
@@ -1678,12 +1665,11 @@ The runs that are no pull-request runs go on:
   to `develop` also the light checks of PR CI; on a push to `main`: PR CI for that commit, which tests and builds nothing again and passes only with evidence
   ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
   handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
-- a push of a branch and a closed pull request start the cancellers, which take no runner.
+- a push of a branch and a closed pull request start the canceller, which takes no runner.
 
 **No heavy check is a workflow** (see [Tests on demand](#tests-on-demand)): the full-stack E2E, the visual regression,
 the handbook image with its container smoke, the release gate tests, the PRD deploy test and the security scans run
-outside the CI. The one long workflow is the visual baselines update (`visual-update.yml`, by hand only). It is no
-required check.
+outside the CI, and so is the making of the visual baselines ([Updating baselines](#updating-baselines)).
 
 **Control workflows** build and test nothing: `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
 `cancel-in-progress: false`, so two pushes never open two release pull requests), `release-gate-main.yml` (one
@@ -1743,7 +1729,7 @@ person started by hand.
   cancels the older one but never a running release gate, deploys keep their serialization), the release exception, the bot rule (a bot's association
   counts for nothing), the draft rule (no label `ci` needed by the gate), the sentences on branches
   from before this rule and their remedy, on fork pull requests, on the runs on comments of the review process before
-  Review 1, on the Review 1 record in clear, on the heavy groups and their cancellers, on the Hub and the release pull
+  Review 1, on the Review 1 record in clear, on the Hub and the release pull
   requests (the Hub reads the review records, the release pull requests keep their light checks), on the retired workflows, on where the
   workflows run from, on the cost of the dispatch race, on branch names that
   differ only in case, on the keying of a closed pull request, on skip markers, on conflicted pull requests (their
@@ -1773,20 +1759,18 @@ person started by hand.
   missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`,
   or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`),
   or a `reason` in the exclusions of `.github/a38.json` has more than the 500 characters the A38 policy allows;
-- the long workflow by hand lacks exactly its group per branch with `cancel-in-progress: true` or its
-  canceller; or a job of it lacks exactly the group `heavy-runner-<branch>` with `queue: max`, a matrix there lacks
-  `max-parallel: 1`, or a job there that calls another workflow has a group; or a job of PR CI lacks exactly the group
-  of its own;
-- a workflow runs a heavy check, whatever starts it (a pull request, a push, a schedule, another workflow or a person):
-  a job outside the light, control, canceller and deploy lists that is not of the long workflow, a job of that one that
-  runs a heavy test run or compares screenshots, a job that scans the code with CodeQL, a removed heavy workflow that
-  comes back (`full-stack-e2e.yml`, `visual.yml`, `handbook-check.yaml`, `codeql.yml`, `pr-review-bot.yml` or one of
-  their cancellers), or PR CI that can start without `base`;
+- a job of PR CI lacks exactly the group of its own, a matrix there lacks `max-parallel: 1`, or a job there that calls
+  another workflow has a group;
+- a workflow does heavy work, whatever starts it (a pull request, a push, a schedule, another workflow or a person):
+  a job outside the light, control, canceller and deploy lists, a job that scans the code with CodeQL, an automatic job
+  that runs a heavy test run or makes the visual baselines, a removed workflow that comes back as a file or by its name
+  (`full-stack-e2e.yml`, `visual.yml`, `handbook-check.yaml`, `codeql.yml`, `pr-review-bot.yml`, `visual-update.yml` or
+  one of their cancellers), or PR CI that can start without `base`;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by
   evaluating both for branches, forks and release pull requests), it lacks `cancel-in-progress: true`, its triggers are
   not exactly a push and `pull_request` `closed`, its job is not skipped by exactly that condition (or `if: false`), or
   a job of a canceller or any job with `if: false` carries a required check name;
-- the long workflow can start automatically; a light job uses a service container, a job container, Docker (also a
+- a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
   ownership gate `--project=coverage-gate --no-deps` alone); a light job uses any action but exactly
   `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
@@ -3317,7 +3301,7 @@ waives no review on the platform: neither the Hub's Ready nor its merge is decid
 acts on it here: for an opener on the list, its task ledger and its coordinator can go on without Review 2.
 
 This is a **public** repository. GitHub-hosted runners execute PR CI (lint,
-formatting, the type check and Jest) and, by hand, the visual baselines update.
+formatting, the type check and Jest).
 They run no heavy check ([CI start rule](#ci-start-rule)).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no `local_ci`
@@ -3605,16 +3589,16 @@ expected, actual and diff images. The lint job of the light checks (see
 
 #### One environment
 
-Baselines are made (in CI) and compared (outside it) only in one pinned environment: the
+Baselines are made and compared outside the CI, only in one pinned environment: the
 official Playwright image (`mcr.microsoft.com/playwright`, the version of
 `@playwright/test` in `package-lock.json`, pinned by digest) in its
 `linux/arm64` variant. Their names end in `-chromium-linux.png`. A run on
 macOS or in another image has no baselines to compare with; do not commit
-screenshots from your machine. `node scripts/checks/visual-image.mjs` (lint
-job) keeps `visual-update.yml`, whose image the visual runs take, on the pinned image of the lock file. A new
+screenshots taken outside the image. `scripts/visual/image.json` names it, for the visual runs and for
+`scripts/visual/render.mjs`; `node scripts/checks/visual-image.mjs` (lint
+job) keeps it on the version of the lock file. A new
 Playwright version changes the image and every baseline in the same pull
-request. The digest names a multi-architecture image; the arm64 runner of
-the update uses its `linux/arm64` variant, so the runs that compare use that variant too
+request. The digest names a multi-architecture image; both use its `linux/arm64` variant
 (`docker run --platform linux/arm64 …`). Both install with
 `npm ci --ignore-scripts`: the image has no compiler for the native modules
 without an arm64 build, and the dev server needs none of their install scripts.
@@ -3648,8 +3632,8 @@ although the page is the same (the moving arc of the loading spinner, frozen as
 a dot of a few pixels), each rule with its reason. Before its screenshot a gate
 spec waits for the last part of the page to appear (a text or field of the
 loaded page), never only for something that already shows while the page loads
-(a banner, the URL, the header): on a busy runner the update run would otherwise
-commit the loading page as the baseline.
+(a banner, the URL, the header): on a busy machine the loading page would
+otherwise become the baseline.
 
 #### What runs where
 
@@ -3685,75 +3669,35 @@ commit the loading page as the baseline.
 
 #### Updating baselines
 
-When your change affects the UI, regenerate the baselines in CI and keep the
-commit in your pull request:
+When your change affects the UI, make the baselines anew in your checkout, outside the CI, and commit them in your
+pull request:
 
-- Run `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`
-  (the branch must be in this repository). It makes files, checks nothing and starts only
-  by hand: no label, no ready for review and no comment starts it. A person or
-  the agent of the task that changes the UI starts it (see
-  [Tests on demand](#tests-on-demand)).
-- Without `specs`, `.github/workflows/visual-update.yml` renders every gate screenshot of the
-  branch in the pinned image and commits the changed and new baselines, removes
-  the ones no test takes any more, and removes the macOS baselines of every gate
-  spec. A screenshot that the gate would still accept as its committed baseline
-  keeps the committed file (`scripts/visual/keep-matching.cjs` with Playwright's
-  comparator at the gate's threshold), so a few pixels of noise between runner
-  machines never rewrite the baseline of a screen you did not touch. It commits through the GitHub API, so the commit is signed and verified,
-  and it moves the branch only from the commit it rendered. The branch and its
-  commit come from the event, never from the rendering jobs, and `main`,
-  `develop` and `staging` are refused. The rendering jobs run the branch's code
-  and npm packages with a read-only token and no secret; only the commit job
-  writes, and no npm package or app code runs there (only
-  `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
-  workflow file, only people with write access change).
-- A partial run renders only the spec files you name and writes, changes or
-  removes only their baselines; every other baseline stays as it is:
-  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch> -f specs='a.spec.ts b.spec.ts'`
-  (bare names of gate specs directly in `e2e/`, separated by spaces or commas,
-  at most 15). It is enough only when your change touches no screen but those
-  of the named specs; otherwise, and for more than 15 specs, run the full
-  update without `specs`. The specs a pull request needs are the new or changed
-  spec files of `e2e/` in its diff against `develop`
+- `node scripts/visual/render.mjs a.spec.ts b.spec.ts` renders the named gate specs in the pinned image and changes
+  only their baselines. That is enough only when your change touches no other screen; without names it renders every
+  gate spec. The specs a pull request needs are the new or changed spec files of `e2e/` in its diff against `develop`
   (`git diff --name-only --diff-filter=AM origin/develop...HEAD -- 'e2e/*.spec.ts'`)
   and the specs whose comparison failed in its last visual run
   (the output of `node scripts/test-runs/start.js "visual/<name>"` names them).
-  `Resolve the branch` checks every name with
-  `scripts/visual/update-specs.mjs` of the run's own commit and fails on a name
-  that is no gate spec there; the input reaches no script but through the
-  environment. The parts `Render part <n>/<m>` (three specs each, one after
-  another) render only those specs, each selected exactly (Playwright reads a
-  file argument as a regular expression, so the parts pass `/e2e/<name>$` with
-  escaped dots), and the commit job takes the list of names from
-  `Resolve the branch`, never from an upload: it refuses a file of a spec that
-  was not named, and a named spec that rendered nothing, so a named spec whose
-  tests were all skipped keeps all its baselines. That protects a whole spec
-  only: within a named spec that rendered at least one screenshot, the baseline
-  of a test that was skipped or failed to capture is removed like one no test
-  takes any more, as in the full run. Look at the commit of a partial run as at
-  the commit of a full run. A spec that no longer takes screenshots, or a
-  deleted spec, loses its baselines in the full run.
-- A failed run is continued, not started anew: "Re-run failed jobs" on the run
-  page, or `gh run rerun <run id> --repo DFXswiss/app --failed`. A failing
-  shard stops none of the others, every green shard keeps its uploaded
-  screenshots for the re-run, a re-run shard replaces the upload of its own
-  earlier attempt, and the commit job then takes all of them. The uploads are
-  kept for seven days; after that the re-run finds no screenshots of the green
-  shards, so start a new run then. A push of the branch cancels the run; its
-  re-run cannot commit any more (the branch is no longer at the rendered
-  commit), so start a new run then.
-- Because a failing shard stops none of the others, a full run that fails in
-  every shard (for example a broken install) still runs all remaining shards,
-  up to about 17 times 7 runner minutes. Cancel such a run by hand:
-  `gh run cancel <run id> --repo DFXswiss/app`.
-- The comparison on the new head stays the authority: the update renders
+- It needs Docker on an arm64 machine and refuses any other: under emulation pages render differently. A visual run
+  asks for 8 cores and 16 GiB of memory, and so does this one.
+- `--part 2/3` renders the second of three parts of the specs. The parts share no spec, so a full set that takes
+  longer than a machine lives is made part by part, also on several machines.
+- It writes the new and changed files into `e2e/screenshots/baseline/`, removes the ones no test takes any more and the
+  macOS baselines of the rendered specs, and lists every file. Without names it also removes the baselines of a spec
+  that is gone. A screenshot that the gate would still accept as its committed baseline
+  keeps the committed file byte for byte (`scripts/visual/keep-matching.cjs` with Playwright's
+  comparator at the gate's threshold), so a few pixels of noise between
+  machines never rewrite the baseline of a screen you did not touch.
+- The checkout changes only after the whole run succeeded. A spec that rendered nothing ends the run without a change,
+  so a spec whose tests were all skipped keeps its baselines. That protects a whole spec
+  only: within a spec that rendered at least one screenshot, the baseline
+  of a skipped test is removed like one no test takes any more.
+- The script commits nothing. Commit the listed files, the removed ones included, with a signed commit in the checkout
+  they were made in.
+- The comparison on the new head stays the authority: the script makes
   baselines, it tests nothing. Compare the new head outside the CI with
   `node scripts/test-runs/start.js "visual/<name>"`.
-- GitHub does not run the workflows of the baseline commits by itself: their
-  runs wait for a maintainer's approval ("requires action").
-- The author of a pull request from a fork runs the same workflow in the fork
-  (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which
-  renders in the same image and commits to the fork's branch.
+- The author of a pull request from a fork runs the same script in the checkout of the fork.
 
 Review the updated images in the pull-request diff: only the screens your
 change touches may differ.
@@ -3788,7 +3732,7 @@ changes what a skill describes updates the skill as well.
 
 - `skills/synpress-e2e/`: run the MetaMask end-to-end tests by hand (pinned Chrome 126 and MetaMask
   11.9.1, headed, serial).
-- `skills/visual-baselines/`: update the visual baselines in CI after a UI change (see
+- `skills/visual-baselines/`: update the visual baselines after a UI change (see
   [Visual regression tests](#visual-regression-tests-playwright)).
 
 <a id="no-forced-backup-in-the-passkey-wallet"></a>
@@ -4748,12 +4692,8 @@ the run starts only when the fixes for its failures are in the exact commit to b
 that the branch does not contain is no fix, and neither is an open draft. Otherwise the run does not start; the fixes
 go into the branch first. A run whose red result is known in advance proves nothing.
 
-One long workflow starts by hand (`workflow_dispatch`), on the branch you name. It creates no required check on a pull
-request, no commit status and no deployment: it makes files.
-
-| Workflow                | File                                                                         | Start it                                                                    |
-| ----------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Visual baselines update | [`.github/workflows/visual-update.yml`](.github/workflows/visual-update.yml) | `gh workflow run visual-update.yml --repo DFXswiss/app --ref <your branch>` |
+The visual baselines, which are files and no test, are made outside the CI as well: `node scripts/visual/render.mjs` (see
+[Updating baselines](#updating-baselines)).
 
 **A full-stack run** takes the backends from the checkouts beside this repository, or from the paths and images in
 `E2E_API_REPO`, `E2E_WALLET_API_REPO`, `E2E_FRONT_API_REPO` and their `E2E_*_IMAGE`

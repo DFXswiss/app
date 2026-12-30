@@ -8,7 +8,5 @@
 | [STG CI/CD](../.github/workflows/stg.yml) (Ø active time per run, see `docs/ci-runner-budget.md` for how to count runner time per push) | —          | push       | —                        | 05:18   |
 | [PRD CI/CD](../.github/workflows/prd.yml)                                                                                               | —          | —          | —                        | 05:04   |
 | [Handbook Deploy](../.github/workflows/handbook-deploy.yaml)                                                                            | —          | —          | —                        | 00:46   |
-| [Visual baselines update](../.github/workflows/visual-update.yml)                                                                       | —          | —          | —                        | 09:36   |
-| [cancel Visual baselines update](../.github/workflows/heavy-cancel-visual-update.yml)                                                   | —          | —          | —                        | —       |
 | [cancel light PR CI](../.github/workflows/light-cancel-pr-ci.yml)                                                                       | —          | —          | —                        | —       |
 | Code Quality (GitHub-managed)                                                                                                           | —          | —          | PR                       | 02:02   |
