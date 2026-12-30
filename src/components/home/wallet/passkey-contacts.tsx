@@ -301,10 +301,10 @@ interface PasskeyContactsProps {
   // Starts a payment to an address; undefined while the wallet cannot send now (`note` says why, if there is a reason).
   onChoose?: (contact: ChosenContact) => void;
   note?: string;
-  onClose: () => void;
 }
 
-export default function PasskeyContacts({ token, onChoose, note, onClose }: PasskeyContactsProps): JSX.Element {
+// It always stands on a page of the wallet, whose Back leaves it from the list; the steps inside lead back themselves.
+export default function PasskeyContacts({ token, onChoose, note }: PasskeyContactsProps): JSX.Element {
   const t = useText();
   const [view, setView] = useState<View>({ name: 'list' });
   const [book, setBook] = useState<ContactBook>();
@@ -389,7 +389,7 @@ export default function PasskeyContacts({ token, onChoose, note, onClose }: Pass
         onOpen={(owner) => show({ name: 'form', contact: owner })}
         onDelete={contact ? () => show({ name: 'delete', contact }) : undefined}
         onBack={list}
-        onClose={onClose}
+        onClose={list}
       />
     );
   }
@@ -398,7 +398,7 @@ export default function PasskeyContacts({ token, onChoose, note, onClose }: Pass
     const { contact } = view;
     const back = () => show({ name: 'form', contact });
     return (
-      <PasskeySheet title={t('Delete contact')} busy={busy} onBack={back} onClose={onClose}>
+      <PasskeySheet title={t('Delete contact')} busy={busy} onBack={back} onClose={back}>
         <div>
           <p className="text-base [overflow-wrap:anywhere]">{t('Delete {{name}}?', { name: contact.name })}</p>
           <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
@@ -421,7 +421,7 @@ export default function PasskeyContacts({ token, onChoose, note, onClose }: Pass
   if (view.name === 'choose') {
     const { contact } = view;
     return (
-      <PasskeySheet title={t('Choose an address')} onBack={list} onClose={onClose}>
+      <PasskeySheet title={t('Choose an address')} onBack={list} onClose={list}>
         <div>
           <p className="mb-3 text-base font-semibold [overflow-wrap:anywhere]">{contact.name}</p>
           {noteLine}
@@ -457,7 +457,7 @@ export default function PasskeyContacts({ token, onChoose, note, onClose }: Pass
   );
   const empty = book?.contacts.length === 0;
   return (
-    <PasskeySheet title={t('Contacts')} onClose={onClose}>
+    <PasskeySheet title={t('Contacts')} onClose={list}>
       <div data-testid="passkey-contacts">
         {noteLine}
         <p role="status" className={message ? 'mb-3 text-sm font-semibold text-dfxGreen-300' : 'sr-only'}>

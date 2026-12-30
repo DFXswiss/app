@@ -2660,7 +2660,6 @@ export default function PasskeyDesk({
           token={session.token}
           onChoose={canSend ? (contact) => sendToContact(session, contact) : undefined}
           note={mainnetShown ? undefined : CONTACTS_MAINNET_ONLY}
-          onClose={() => leavePage('contacts')}
         />
       </SheetPageContext.Provider>
     );

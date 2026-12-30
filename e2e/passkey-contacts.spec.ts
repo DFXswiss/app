@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, imagesLoaded, test } from './visual/fixtures';
-import { openCameraFixture, openSettingsAtRest, waitForGlassRest, walletPage } from './helpers/passkey-spec';
+import {
+  enterSendAddress,
+  openCameraFixture,
+  openSettingsAtRest,
+  waitForGlassRest,
+  walletPage,
+} from './helpers/passkey-spec';
 import {
   BITCOIN_ONLY,
   fulfillJson,
@@ -300,7 +306,7 @@ test.describe('The states of the contact book', () => {
     await walletPage(page, 'Send')
       .getByRole('button', { name: /^Send Enter/ })
       .click();
-    await page.getByRole('textbox', { name: 'Address or invoice' }).fill(SPARK_ADDRESS);
+    await enterSendAddress(page.getByTestId('passkey-send-form'), SPARK_ADDRESS);
     const view = page.getByTestId('passkey-send-lightning');
     await view.getByLabel('Amount (sats)').fill('1000');
     await view.getByRole('button', { name: 'Continue', exact: true }).click();

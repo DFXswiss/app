@@ -110,7 +110,7 @@ describe.each([
         glass,
         <PasskeyWalletPage title="Contacts" onBack={onClose}>
           <SheetPageContext.Provider value>
-            <PasskeyContacts token={TOKEN} onChoose={onChoose} onClose={onClose} {...props} />
+            <PasskeyContacts token={TOKEN} onChoose={onChoose} {...props} />
           </SheetPageContext.Provider>
         </PasskeyWalletPage>,
       ),
