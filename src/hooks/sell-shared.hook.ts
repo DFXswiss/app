@@ -21,7 +21,8 @@ import {
   keepSellPayment,
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
-import { paymentCause, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import { isEvmAsset } from '../components/home/wallet-trade-kit/evm-trade';
+import { paymentCause,paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
@@ -283,14 +284,18 @@ export interface SellPayment {
 // The payment of a sell from the paying wallet. `wallet`: the passkey wallet's own page /wallet/sell, which never ends
 // in a manual transfer; its `onBusy` holds the wallet's Back while a payment runs or waits to be submitted again.
 // `setErrorMessage` shows the general failure on the screen.
+// `evm`: how the wallet's page pays an order of an EVM asset. Such an order never takes the way of the wallet's Bitcoin,
+// also without `evm`: it is refused then.
 export function useSellPayment({
   wallet,
   onBusy,
   setErrorMessage,
+  evm,
 }: {
   wallet: boolean;
   onBusy?: (busy: boolean) => void;
   setErrorMessage: (message: string | undefined) => void;
+  evm?: { pay: (order: Sell) => Promise<string>; resubmit: (failure: unknown) => Promise<string> };
 }): SellPayment {
   const { translate } = useSettingsContext();
   const { handOff } = useAppHandlingContext();
@@ -326,6 +331,12 @@ export function useSellPayment({
   }, [held, onBusy]);
   useEffect(() => () => onBusy?.(false), [onBusy]);
 
+  const evmOrder = (order: Sell) => wallet && isEvmAsset(order.asset);
+  function evmRoute(): NonNullable<typeof evm> {
+    if (!evm) throw new Error('This wallet cannot send EVM payments.');
+    return evm;
+  }
+
   // A payment wallet-api refused for good: its sentence on the wallet's page (walletError), the manual transfer on the
   // app's /sell.
   function showFinalFailure(error: unknown): void {
@@ -357,7 +368,7 @@ export function useSellPayment({
     setIsProcessing(true);
     setKeptError(undefined);
     try {
-      const txId = await resubmitTransaction(kept.failure);
+      const txId = await (evmOrder(kept.paymentInfo) ? evmRoute().resubmit : resubmitTransaction)(kept.failure);
       setKeptPayment(undefined);
       setSellTxId(txId);
       setConfirmedPaymentInfo(kept.paymentInfo);
@@ -409,7 +420,7 @@ export function useSellPayment({
       }
 
       if (canSendTransaction()) {
-        await sendTransaction(paymentInfo).then(setSellTxId);
+        await (evmOrder(paymentInfo) ? evmRoute().pay : sendTransaction)(paymentInfo).then(setSellTxId);
       }
       setConfirmedPaymentInfo(paymentInfo);
       setTxDone(true);

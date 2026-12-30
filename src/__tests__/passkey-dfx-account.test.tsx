@@ -61,6 +61,7 @@ import {
   DFX_LOGIN_MISMATCH,
   DfxReplaceNotConfirmed,
   dfxLoginAddress,
+  evmLogin,
   HISTORY_GRANT_INVALID,
   HISTORY_GRANT_PATH,
   HISTORY_GRANT_SESSION_CHANGED,
@@ -116,6 +117,26 @@ describe('usePasskeyDfxAccount', () => {
     expect(DFX_LOGIN_INDEX).toBe(0);
     expect(dfxLoginAddress(keys)).toBe(LOGIN_ADDRESS);
     expect(bitcoinAddress).toHaveBeenCalledWith(0, 0);
+  });
+
+  it('signs the login text of the EVM address of the ring, and names a refused text', () => {
+    const ring = { evm: (index: number) => ({ address: `0xevm${index}` }) } as never;
+    mockSign.mockReturnValue('0xsignature');
+    const { address, signLogin } = evmLogin(ring);
+    expect(address).toBe('0xevm0');
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(signLogin(LOGIN_TEXT)).toBe('0xsignature');
+    expect(mockSignerCreated).toHaveBeenCalledWith(ring, 'stg');
+    expect(mockSign).toHaveBeenCalledWith('evm', '0xevm0', LOGIN_TEXT);
+
+    mockSign.mockImplementation(() => {
+      throw new MismatchError('other text');
+    });
+    expect(() => signLogin('other')).toThrow(DFX_LOGIN_MISMATCH);
+    mockSign.mockImplementation(() => {
+      throw new Error('locked');
+    });
+    expect(() => signLogin(LOGIN_TEXT)).toThrow('locked');
   });
 
   it('signs the DFX login text with LoginAutoSigner for the bitcoin login address of the host env', async () => {

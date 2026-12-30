@@ -28,6 +28,8 @@ import { usePersonalIbanSelection } from '../../../hooks/personal-iban.hook';
 import { personalIbanCurrencies } from '../../../util/personal-iban';
 import { planPersonalIbanRequest, readPersonalIbanAnswer } from '../../../util/personal-iban-choice';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
+import { EvmLoginError, type EvmTrade } from '../wallet-trade-kit/evm-orders.hook';
+import { isEvmAsset } from '../wallet-trade-kit/evm-trade';
 import { hasCapability } from './wallet-buy-capabilities';
 
 // The amount the wallet's buy starts with.
@@ -109,6 +111,8 @@ export type WalletBuyQuoteState =
   | { kind: 'error'; message: string; unreachable: boolean }
   // The DFX login was refused: the wallet signs in again.
   | { kind: 'expired' }
+  // The wallet's EVM address could not be used for the order; `taken`: it belongs to another DFX account.
+  | { kind: 'evmLogin'; taken: boolean }
   // The personal IBAN selector of the link is not recognized.
   | { kind: 'unrecognized' };
 
@@ -245,7 +249,9 @@ function unreachable(error: ApiError): boolean {
   return error.statusCode === undefined || error.statusCode === 0 || error.statusCode >= 500;
 }
 
-export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
+// `evm`: the wallet's EVM side (evm-orders.hook.ts). Its networks add their assets to the wallet's Bitcoin, and an order
+// of such an asset is asked for and confirmed with the wallet's EVM address, to which DFX then delivers.
+export function useWalletBuyQuote(blockchain: Blockchain, evm?: EvmTrade): WalletBuyQuote {
   const { currency: prefCurrency } = useSettingsContext();
   const { currencies: buyCurrencies, receiveFor, confirmFor } = useBuy();
   const { receiveEstimate } = useBuyEstimate();
@@ -290,15 +296,17 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const generation = useRef(0);
   const confirming = useRef<number | undefined>(undefined);
 
-  // The assets the buy offers: the public, buyable assets of the wallet's chain, from the DFX API's list (the app's
-  // list, or the one fetched again after a failure).
-  const assets = useMemo(
-    () =>
-      (ownAssets ?? getAssets([blockchain], { buyable: true, comingSoon: false })).filter(
-        (asset) => asset.category === AssetCategory.PUBLIC,
-      ),
-    [getAssets, blockchain, assetMap, ownAssets],
-  );
+  // The assets the buy offers: the public, buyable assets of the wallet's chain and then of its EVM networks, from the
+  // DFX API's list (the app's list, or the one fetched again after a failure).
+  const evmNetworks = evm?.networks;
+  const assets = useMemo(() => {
+    const listed = (chains: Blockchain[]) =>
+      ownAssets?.filter((asset) => chains.includes(asset.blockchain)) ??
+      getAssets(chains, { buyable: true, comingSoon: false });
+    return [...listed([blockchain]), ...(evmNetworks?.length ? listed(evmNetworks) : [])].filter(
+      (asset) => asset.category === AssetCategory.PUBLIC,
+    );
+  }, [getAssets, blockchain, evmNetworks, assetMap, ownAssets]);
   const asset = assets.find((item) => item.uniqueName === assetName) ?? assets[0];
 
   // The currencies a buy is paid in, from the DFX API (the app's list, or the one fetched again after a failure); the
@@ -340,11 +348,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
         .catch(fail);
     }
     if (!assetsLoaded) {
-      fetchAssets([blockchain])
+      fetchAssets([blockchain, ...(evmNetworks ?? [])])
         .then((list) => {
-          if (current()) {
-            setOwnAssets(list.filter((item) => item.blockchain === blockchain && item.buyable && !item.comingSoon));
-          }
+          if (current()) setOwnAssets(list.filter((item) => item.buyable && !item.comingSoon));
         })
         .catch(fail);
     }
@@ -519,9 +525,16 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       if (wantsEstimate && estimate === undefined) estimateNotice = { error, at: writes };
     };
 
+    const receive = evm && isEvmAsset(asset) ? evm.receiveBuy : receiveFor;
+    // An answer for another asset or network than the one asked for is no offer, whatever else it says.
+    const classify = (buy: Buy): Classified =>
+      isEvmAsset(asset) && (buy.asset?.id !== asset.id || buy.asset.blockchain !== asset.blockchain)
+        ? { kind: 'invalid' }
+        : classifyBuy(buy);
+
     // Shows an answer as the buy reads it; true when it is an offer.
     const show = (buy: Buy, final: boolean): boolean => {
-      const read = classifyBuy(buy);
+      const read = classify(buy);
       if (read.kind === 'amount') put({ kind: 'amount', buy, error: read.error });
       else if (read.kind === 'kyc') kycState(read.error, buy);
       else if (read.kind === 'invalid') {
@@ -567,6 +580,10 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     const refused = (error: ApiError) => {
       if (!open()) return;
       end();
+      if (error instanceof EvmLoginError) {
+        put({ kind: 'evmLogin', taken: error.taken });
+        return;
+      }
       // The login was refused: a retry would resend the same request.
       if (error.statusCode === 401) {
         put({ kind: 'expired' });
@@ -615,10 +632,10 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     }
     // The first answer shows as it is (not final), unless the exact price came first; when it is no offer, the run ends
     // with it. When the exact price is there already, it decides the run: the exact price becomes final.
-    receiveFor(data)
+    receive(data)
       .then((buy) => {
         if (!open()) return;
-        if (classifyBuy(buy).kind !== 'offer') {
+        if (classify(buy).kind !== 'offer') {
           show(buy, false);
           end();
           return;
@@ -634,10 +651,10 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       .catch(refused);
     // The exact price is read like the first answer; only a valid exact price (or a provisional approval) is final, and
     // only once the first answer is an offer too.
-    receiveFor({ ...data, exactPrice: true })
+    receive({ ...data, exactPrice: true })
       .then((exact) => {
         if (!open()) return;
-        if (classifyBuy(exact).kind !== 'offer') {
+        if (classify(exact).kind !== 'offer') {
           show(exact, true);
           end();
           return;
@@ -729,7 +746,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       // Without an answer within CONFIRM_TIMEOUT_MS the page stops waiting and the result is unknown; the request is still
       // watched. Its late answer, when it is definite (confirmed, confirmed before, dead), goes to `onLate` of exactly
       // this attempt for exactly this quote; the page decides what it settles.
-      const request = confirmFor(quote.id).then(
+      const send = evm && isEvmAsset(quote.asset) ? evm.confirmBuy : confirmFor;
+      const request = send(quote.id).then(
         () => ({ ok: true }) as const,
         (error: ApiError | undefined) => ({ ok: false, error }) as const,
       );
@@ -753,7 +771,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       }
       return result;
     },
-    [confirmFor, deadQuotes],
+    [confirmFor, evm, deadQuotes],
   );
 
   return {
