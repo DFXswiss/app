@@ -594,7 +594,7 @@ describe('PasskeySparkNotice', () => {
 
   it('says why Lightning stopped, without a balance: the asset list has it', async () => {
     await renderNotice(walletState({ session: { status: 'stopped', stopReason: 'identity-in-use' } }));
-    expect(screen.getByRole('status')).toHaveTextContent(SPARK_STOP_TEXTS['identity-in-use']);
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_STOP_TEXTS['identity-in-use'] as string);
     expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
     expect(screen.queryByTestId('passkey-spark-claim')).not.toBeInTheDocument();
   });

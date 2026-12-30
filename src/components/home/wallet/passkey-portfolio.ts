@@ -5,12 +5,12 @@ import type {
   WalletPortfolioAsset,
   WalletPortfolioFiatAssetId,
   WalletPortfolioHistory,
+  WalletPortfolioHolding,
   WalletPortfolioPoint,
   WalletRegistryAsset,
 } from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
 import { CHART_HEIGHT, CHART_WIDTH, type WalletPeriod } from './passkey-chart';
-import { holdingsOf, type WalletPortfolioHolding } from './passkey-holdings';
 import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
 
 // The pre-computed portfolio of wallet-api (its feature `portfolioHistory`, the only switch of it), read with
@@ -160,7 +160,7 @@ function holdingNetwork(part: WalletPortfolioAsset, registry: WalletAssetRegistr
 // The rows of the asset list: exactly the holdings of wallet-api's answer, in its order; nothing is summed, sorted or
 // left out here. Undefined where the answer has no holdings.
 export function holdingRows(portfolio: WalletPortfolio, registry: WalletAssetRegistry): HoldingRow[] | undefined {
-  return holdingsOf(portfolio)?.map((holding) => ({
+  return portfolio.holdings?.map((holding) => ({
     holding,
     networks: fiatHoldingCurrency(holding.asset)
       ? undefined

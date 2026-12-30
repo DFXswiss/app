@@ -71,7 +71,6 @@ import { GlassDesignContext } from './passkey-glass/context';
 import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
-import { holdingsOf } from './passkey-holdings';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
 import { walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
@@ -1624,7 +1623,7 @@ export default function PasskeyDesk({
   // and Bitcoin's account and history only while Bitcoin Onchain is offered.
   function deskDisplay(session: OpenPasskey, at: number): WalletDisplay {
     const portfolioData = portfolio?.key === currentSymbol ? portfolio.data : undefined;
-    const holdings = portfolioData && holdingsOf(portfolioData);
+    const holdings = portfolioData?.holdings;
     const chartData =
       chartSource && chart?.key === chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period)
         ? chart.data
@@ -2420,7 +2419,7 @@ export default function PasskeyDesk({
   // balance, so Lightning has no balance of its own beside it.
   const assetOverview = bitcoinHome && assetListShown;
   // The rows need wallet-api's holdings; without them in its answer the list says that it is not available.
-  const holdingsMissing = shownPortfolio?.data !== undefined && holdingsOf(shownPortfolio.data) === undefined;
+  const holdingsMissing = shownPortfolio?.data !== undefined && shownPortfolio.data.holdings === undefined;
   // The history (the wallet's Bitcoin rows and the business rows of its Bitcoin) needs the session chain's network
   // offered by a config answer of this session (`networks`); the Bitcoin family off alone keeps it, as before.
   const bitcoinValues = bitcoinHome && bitcoinNetworkOffered(open);

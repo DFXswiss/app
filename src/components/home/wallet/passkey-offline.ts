@@ -1,7 +1,7 @@
+import type { WalletPortfolioHolding } from '@dfx.swiss/react';
 import { useSyncExternalStore } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import type { PasskeyBitcoinHistoryRow, PasskeyBitcoinNetwork, ShownHistoryRow } from './passkey-bitcoin';
-import type { WalletPortfolioHolding } from './passkey-holdings';
 import type { ShownHolding } from './passkey-portfolio';
 import type { WalletCurrency } from './passkey-price';
 import type { PasskeyTx } from './passkey-wallet-history';

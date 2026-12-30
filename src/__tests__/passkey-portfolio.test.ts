@@ -3,9 +3,9 @@ import type {
   WalletPortfolio,
   WalletPortfolioAsset,
   WalletPortfolioHistory,
+  WalletPortfolioHolding,
   WalletRegistryAsset,
 } from '@dfx.swiss/react';
-import { holdingsOf, type WalletPortfolioHolding } from '../components/home/wallet/passkey-holdings';
 import {
   FEATURE_DISABLED,
   clearPortfolioCache,
@@ -37,6 +37,7 @@ const status = {
 
 const BTC: WalletRegistryAsset = {
   id: 'Bitcoin:BTC',
+  asset: 'BTC',
   network: 'Bitcoin',
   family: 'bitcoin',
   symbol: 'BTC',
@@ -52,6 +53,7 @@ const BTC: WalletRegistryAsset = {
 const ETH: WalletRegistryAsset = {
   ...BTC,
   id: 'Ethereum:ETH',
+  asset: 'ETH',
   network: 'Ethereum',
   symbol: 'ETH',
   name: 'Ether',
@@ -61,6 +63,7 @@ const ETH: WalletRegistryAsset = {
 const USDT: WalletRegistryAsset = {
   ...ETH,
   id: 'Ethereum:USDT',
+  asset: 'USDT',
   symbol: 'USDT',
   name: 'Tether',
   decimals: 6,
@@ -110,8 +113,8 @@ function holding(asset: string, patch: Partial<WalletPortfolioHolding> = {}): Wa
   };
 }
 
-function answer(holdings: unknown): WalletPortfolio {
-  return { ...portfolio, holdings } as WalletPortfolio;
+function answer(holdings: WalletPortfolioHolding[]): WalletPortfolio {
+  return { ...portfolio, holdings };
 }
 
 const history: WalletPortfolioHistory = {
@@ -228,10 +231,8 @@ describe('passkey portfolio', () => {
     });
 
     it('has no rows where the answer has no holdings, and never sums the entries per network itself', () => {
-      expect(holdingsOf(portfolio)).toBeUndefined();
+      expect(portfolio.assets).not.toHaveLength(0);
       expect(holdingRows(portfolio, registry)).toBeUndefined();
-      expect(holdingsOf(answer(null))).toBeUndefined();
-      expect(holdingsOf(answer([]))).toEqual([]);
     });
   });
 
