@@ -16,6 +16,7 @@ import {
   BankTxAssignmentPreviewPanel,
   candidateReasonText,
   isAssignmentSaveable,
+  isPreviewOf,
 } from 'src/components/compliance/bank-tx-assignment-preview';
 import type { BankTxAssignmentPreview } from 'src/hooks/bank-tx-assignment.hook';
 import { formatSwissDate } from 'src/util/utils';
@@ -271,6 +272,56 @@ describe('isAssignmentSaveable', () => {
     ['no customer', { customer: undefined }, false],
   ])('answers for %s', (_, overrides, saveable) => {
     expect(isAssignmentSaveable(preview(overrides))).toBe(saveable);
+  });
+});
+
+describe('isPreviewOf', () => {
+  const { bankTx, buy, customer } = preview();
+  const noTarget = { buy: undefined, customer: undefined };
+
+  it.each<[string, unknown]>([
+    ['the preview of the assignment', preview()],
+    ['only the required fields', preview({ bankTx: { id: 42 }, customer: { id: 8801, kycLevel: 0, status: 'Active' } })],
+    ['null for a field left out', { ...preview(), bankTx: { ...bankTx, name: null }, previewToken: null }],
+    ['no token', preview({ previewToken: undefined })],
+    ['an unknown code', preview({ effects: ['SomethingNew'], warnings: ['SomethingNew'], refusals: ['SomethingNew'] })],
+    ['a refusal without a route and a customer', preview({ ...noTarget, refusals: ['BuyRouteUnknown'] })],
+  ])('accepts %s', (_, answer) => {
+    expect(isPreviewOf(answer, 42, 'BuyCrypto', 7)).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ['nothing', undefined],
+    ['null', null],
+    ['a text', 'preview'],
+    ['an empty object', {}],
+    ['no bank transaction', { ...preview(), bankTx: undefined }],
+    ['another bank transaction', preview({ bankTx: { ...bankTx, id: 43 } })],
+    ['another type', preview({ type: 'BuyFiat' })],
+    ['another buy route', { ...preview(), buy: { ...buy, id: 8 } }],
+    ['another buy route of a refusal', { ...preview(), buy: { ...buy, id: 8 }, refusals: ['AlreadyAssigned'] }],
+    ['no route', preview({ buy: undefined })],
+    ['no customer', preview({ customer: undefined })],
+    ['a route without a state', { ...preview(), buy: { ...buy, active: undefined } }],
+    ['a route without a bank usage', { ...preview(), buy: { ...buy, bankUsage: undefined } }],
+    ['a route without an asset', { ...preview(), buy: { ...buy, asset: undefined } }],
+    ['an asset without a blockchain', { ...preview(), buy: { ...buy, asset: { name: 'USDC' } } }],
+    ['a customer without an ID', { ...preview(), customer: { ...customer, id: undefined } }],
+    ['a customer without a KYC level', { ...preview(), customer: { ...customer, kycLevel: undefined } }],
+    ['a customer without a status', { ...preview(), customer: { ...customer, status: undefined } }],
+    ['a name that is no text', { ...preview(), customer: { ...customer, name: { first: 'Alice' } } }],
+    ['an amount that is no number', { ...preview(), bankTx: { ...bankTx, amount: '100.5' } }],
+    ['no effects', { ...preview(), effects: undefined }],
+    ['warnings that are no list', { ...preview(), warnings: 'AccountBlocked' }],
+    ['refusals that are no codes', { ...preview(), refusals: [null] }],
+    ['a token that is no text', { ...preview(), previewToken: 1 }],
+  ])('rejects %s', (_, answer) => {
+    expect(isPreviewOf(answer, 42, 'BuyCrypto', 7)).toBe(false);
+  });
+
+  it('accepts a type without a route only without one', () => {
+    expect(isPreviewOf(preview({ type: 'Internal', ...noTarget }), 42, 'Internal', undefined)).toBe(true);
+    expect(isPreviewOf(preview({ type: 'Internal' }), 42, 'Internal', undefined)).toBe(false);
   });
 });
 

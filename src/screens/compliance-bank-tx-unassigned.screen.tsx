@@ -10,7 +10,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import {
   assignmentSentence,
@@ -19,6 +19,7 @@ import {
   BUY_CRYPTO,
   candidateReasonText,
   isAssignmentSaveable,
+  isPreviewOf,
 } from 'src/components/compliance/bank-tx-assignment-preview';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
@@ -52,8 +53,10 @@ interface ResendFeedback {
 
 // The check of the assignment the open form names (GET bankTx/:id/assignmentPreview). Each check is an object of its own:
 // an answer is taken only while its check is still the current one, so a late answer of a check that an edit, another row
-// or a newer check replaced changes nothing. Without `preview` and `error` it is still running.
+// or a newer check replaced changes nothing. Without `preview` and `error` it is still running. A confirmation belongs to
+// one check as well and ends with it.
 interface AssignmentCheck {
+  id: number;
   form: AssignFormData;
   preview?: BankTxAssignmentPreview;
   error?: string;
@@ -96,7 +99,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   // Staff never assign a customer's payment to a buy route here: the customer confirms an unassigned credit himself
   // through the unassigned-transaction mail. What stays is the admin type assignment of PUT bankTx/:id, which the API
   // grants in the capabilities of the session's user (canAssignBankTx); without it the list stays read-only.
-  const { user: staffUser } = useSessionUser();
+  const { user: staffUser, session } = useSessionUser();
   const { canAssignBankTx: canAssign, canPreviewBankTxAssignment } = staffSessionCapabilities(staffUser);
   // Whether the API checks an assignment before it is saved. Then the admin sees what it does and to whom and confirms
   // exactly that; without the signal the form saves the type and the buy ID as typed, as before.
@@ -111,10 +114,15 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   const [expandedId, setExpandedId] = useState<number>();
   const [isSaving, setIsSaving] = useState(false);
   const [assignError, setAssignError] = useState<string>();
-  // The check of the open form, the confirmation of its preview, and the notice of a save refused by a change since.
+  // The check of the open form, the check whose preview waits for its confirmation, and the notice of a save refused by a
+  // change since. `currentCheck` is the check of this moment, also for an answer or a handler of an earlier render.
   const [check, setCheck] = useState<AssignmentCheck>();
-  const [isConfirming, setIsConfirming] = useState(false);
+  const currentCheck = useRef<AssignmentCheck>();
+  const [confirming, setConfirming] = useState<AssignmentCheck>();
   const [assignNotice, setAssignNotice] = useState<AssignNotice>();
+  // What the session of this moment is granted: a new object whenever the session or a capability changes, so an answer
+  // that arrives after a change is told from one that belongs to the current session.
+  const grant = useRef({ canPreview });
   const preview = check?.preview;
   // The credit whose mail resend waits for the confirmation of the dialog, the running resend and its outcome.
   const [resendId, setResendId] = useState<number>();
@@ -163,18 +171,33 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     void loadData();
   }, [loadData]);
 
+  // The only way a check begins, gets its answer or ends: whatever was being confirmed belonged to the check before.
+  function replaceCheck(next: AssignmentCheck | undefined): void {
+    currentCheck.current = next;
+    setCheck(next);
+    setConfirming(undefined);
+  }
+
+  // Another session or another grant: the preview with its customer, its token and its confirmation belonged to the one
+  // before and go before the next paint, together with the form they were asked from.
+  useLayoutEffect(() => {
+    if (grant.current.canPreview) setExpandedId(undefined);
+    grant.current = { canPreview };
+    replaceCheck(undefined);
+    setAssignNotice(undefined);
+  }, [session, canAssign, canPreview]);
+
   // An edit of the type or the buy ID discards the check with its preview and token, also when the old value comes back.
+  // While the check still runs, the notice of a refused save stays: no answer has shown yet what changed.
   useEffect(() => {
     if (!check || (check.form.type === selectedType && check.form.buyId === selectedBuyId)) return;
-    setCheck(undefined);
-    setIsConfirming(false);
-    setAssignNotice(undefined);
+    if (check.preview || check.error != null) setAssignNotice(undefined);
+    replaceCheck(undefined);
   }, [check, selectedType, selectedBuyId]);
 
   function resetAssignment(): void {
     setAssignError(undefined);
-    setCheck(undefined);
-    setIsConfirming(false);
+    replaceCheck(undefined);
     setAssignNotice(undefined);
   }
 
@@ -190,18 +213,24 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     const buyId = isBuyCrypto ? parseBuyId(form.buyId.trim()) : undefined;
     setAssignError(undefined);
     if (isBuyCrypto && buyId == null) {
-      setCheck(undefined);
+      replaceCheck(undefined);
       setAssignError(translate('screens/compliance', 'Buy ID must be a whole number'));
       return;
     }
 
-    const started: AssignmentCheck = { form: { ...form } };
-    const finish = (result: Partial<AssignmentCheck>) =>
-      setCheck((current) => (current === started ? { ...started, ...result } : current));
-    setCheck(started);
+    const started: AssignmentCheck = { id, form: { ...form } };
+    const finish = (result: Pick<AssignmentCheck, 'preview' | 'error'>) => {
+      if (currentCheck.current === started) replaceCheck({ ...started, ...result });
+    };
+    replaceCheck(started);
 
     try {
-      finish({ preview: await getAssignmentPreview(id, form.type, buyId) });
+      const answer: unknown = await getAssignmentPreview(id, form.type, buyId);
+      finish(
+        isPreviewOf(answer, id, form.type, buyId)
+          ? { preview: answer }
+          : { error: translate('screens/compliance', 'The answer of the check does not fit this assignment.') },
+      );
     } catch (e: unknown) {
       finish({ error: apiErrorText(e) });
     }
@@ -215,20 +244,29 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     void checkAssignment(id, form);
   }
 
-  // Only reachable from the dialog, which opens only for a preview that may be saved: exactly what it showed is sent.
-  async function handleConfirmedAssign(id: number, confirmed: BankTxAssignmentPreview): Promise<void> {
+  // Sends exactly what the dialog showed, and only while that check is still the current one, may be saved (no refusal, a
+  // token) and the session may still preview an assignment; otherwise nothing is sent. An answer that arrives after the
+  // session or its grant changed closes no form and shows no message; the list still shows what was saved.
+  async function handleConfirmedAssign(confirmed: AssignmentCheck): Promise<void> {
+    const { id, preview: shown } = confirmed;
+    const granted = grant.current;
+    if (!granted.canPreview || currentCheck.current !== confirmed || !shown || !isAssignmentSaveable(shown)) return;
+
     setIsSaving(true);
 
     try {
       await assignBankTx(id, {
-        type: confirmed.type,
-        ...(confirmed.buy && { buyId: confirmed.buy.id }),
-        previewToken: confirmed.previewToken,
+        type: shown.type,
+        ...(shown.buy && { buyId: shown.buy.id }),
+        previewToken: shown.previewToken,
       });
-      setExpandedId(undefined);
-      resetAssignment();
+      if (grant.current === granted) {
+        setExpandedId(undefined);
+        resetAssignment();
+      }
       await loadData();
     } catch (e: unknown) {
+      if (grant.current !== granted) return;
       // the confirmed preview is used up, whatever went wrong: saving again needs a new check and a new confirmation
       if ((e as ApiError | undefined)?.statusCode === 409) {
         await handleChangedAssignment(id);
@@ -247,7 +285,9 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   // The reloaded list says which: a credit it no longer holds was assigned meanwhile, any other is checked again. The
   // dialog stays in front of the form until the list is back, so the form still holds what was confirmed.
   async function handleChangedAssignment(id: number): Promise<void> {
+    const granted = grant.current;
     const entries = await loadData();
+    if (grant.current !== granted) return;
     resetAssignment();
     const isStillListed = entries?.some((entry) => entry.id === id);
     if (entries && !isStillListed) setExpandedId(undefined);
@@ -273,8 +313,11 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   }
 
   // Only reachable through the save button, which stays disabled until `canSubmitAssign` holds -
-  // so a type is always selected by the time this runs.
+  // so a type is always selected by the time this runs. It saves as typed, without a token, so it sends nothing once the
+  // session may preview an assignment.
   async function handleAssign(id: number): Promise<void> {
+    if (grant.current.canPreview) return;
+
     const dto: AssignBankTxDto = { type: selectedType };
     const buyIdTrimmed = selectedBuyId.trim();
     if (buyIdTrimmed !== '') {
@@ -471,7 +514,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
         <div className="max-w-md">
           <StyledButton
             label={translate('general/actions', 'Save')}
-            onClick={() => setIsConfirming(true)}
+            onClick={() => setConfirming(check)}
             width={StyledButtonWidth.FULL}
             disabled={!isAssignmentSaveable(preview) || isSaving}
           />
@@ -511,7 +554,8 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
           {translate('screens/compliance', 'No unassigned bank transactions')}
         </div>
       ) : (
-        <div className="w-full overflow-x-auto">
+        // behind an open confirmation neither the form nor another row takes a click, a key or the focus
+        <div className="w-full overflow-x-auto" inert={confirming != null}>
           <table className="w-full border-collapse bg-white rounded-lg shadow-sm">
             <thead>
               <tr className="bg-dfxGray-300">
@@ -674,17 +718,17 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
         onConfirm={() => void handleResend()}
         onCancel={() => setResendId(undefined)}
       />
-      {expandedId != null && preview && (
+      {canPreview && confirming?.preview && (
         <ConfirmDialog
-          isOpen={isConfirming}
+          isOpen
           title={translate('screens/compliance', 'Save this assignment?')}
-          message={assignmentSentence(translate, preview)}
+          message={assignmentSentence(translate, confirming.preview)}
           confirmLabel={translate('general/actions', 'Save')}
           isLoading={isSaving}
-          onConfirm={() => void handleConfirmedAssign(expandedId, preview)}
-          onCancel={() => setIsConfirming(false)}
+          onConfirm={() => void handleConfirmedAssign(confirming)}
+          onCancel={() => setConfirming(undefined)}
         >
-          {preview.warnings.length > 0 && <AssignmentWarnings warnings={preview.warnings} />}
+          {confirming.preview.warnings.length > 0 && <AssignmentWarnings warnings={confirming.preview.warnings} />}
         </ConfirmDialog>
       )}
     </StyledVerticalStack>

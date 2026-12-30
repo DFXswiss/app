@@ -616,6 +616,7 @@
     "Use this suggestion": "Vorschlag übernehmen",
     "Check assignment": "Zuweisung prüfen",
     "The assignment could not be checked, so it cannot be saved. Try again.": "Die Zuweisung konnte nicht geprüft werden und lässt sich deshalb nicht speichern. Bitte versuche es erneut.",
+    "The answer of the check does not fit this assignment.": "Die Antwort der Prüfung passt nicht zu dieser Zuweisung.",
     "The answer of the check is incomplete. Check the assignment again.": "Die Antwort der Prüfung ist unvollständig. Bitte prüfe die Zuweisung erneut.",
     "Sender IBAN": "IBAN des Absenders",
     "Bound to": "Zugeordnet zu",

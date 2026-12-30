@@ -6,6 +6,12 @@
 // and the effects, and confirms exactly that; the last describe holds that flow, every other one an API without it.
 
 let mockSessionRole = 'Admin';
+// The identity of the session (sessionIdentity), which also changes between two sessions of the same role.
+let mockSession = 'session-1';
+// The handlers the last render gave to the confirmation and to each button by its label: a test calls one after a change
+// to stand in for a click that was already on its way.
+let mockOnConfirm: () => void;
+const mockOnClick: Record<string, () => void> = {};
 // An API that does not name the preview of an assignment: the page saves the type and the buy ID as typed.
 const WITHOUT_PREVIEW = { canPreviewBankTxAssignment: undefined };
 // Fields that differ from the role's capabilities, also ones an older API may still send (canAssignBankTxToBuy of the
@@ -171,11 +177,14 @@ jest.mock('@dfx.swiss/react-components', () => {
       onClick: () => void;
       disabled?: boolean;
       isLoading?: boolean;
-    }) => (
-      <button type="button" onClick={onClick} disabled={disabled || isLoading}>
-        {label}
-      </button>
-    ),
+    }) => {
+      mockOnClick[label] = onClick;
+      return (
+        <button type="button" onClick={onClick} disabled={disabled || isLoading}>
+          {label}
+        </button>
+      );
+    },
     StyledVerticalStack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     StyledLoadingSpinner: ({ size }: { size?: string }) => <div data-testid="loading-spinner" data-size={size} />,
     SpinnerSize: { SM: 'sm', LG: 'lg' },
@@ -220,8 +229,9 @@ jest.mock('src/components/confirm-dialog', () => ({
     children?: React.ReactNode;
     onConfirm: () => void;
     onCancel: () => void;
-  }) =>
-    isOpen ? (
+  }) => {
+    if (isOpen) mockOnConfirm = onConfirm;
+    return isOpen ? (
       <div role="dialog" aria-label={title} data-loading={String(!!isLoading)}>
         <p>{message}</p>
         {children}
@@ -232,7 +242,8 @@ jest.mock('src/components/confirm-dialog', () => ({
           Dialog {confirmLabel}
         </button>
       </div>
-    ) : null,
+    ) : null;
+  },
 }));
 
 jest.mock('src/hooks/navigation.hook', () => ({
@@ -244,6 +255,7 @@ jest.mock('src/contexts/session-user.context', () => {
   const { staffCapabilitiesForRole } = jest.requireActual('src/__fixtures__/staff-capabilities');
   return {
     useSessionUser: () => ({
+      session: mockSession,
       user: { capabilities: { ...staffCapabilitiesForRole(mockSessionRole), ...mockExtraCapabilities } },
     }),
   };
@@ -277,6 +289,7 @@ import { formatSwissDate } from 'src/util/utils';
 
 beforeEach(() => {
   mockExtraCapabilities = WITHOUT_PREVIEW;
+  mockSession = 'session-1';
 });
 
 // The buy suggestion an older API still sends with every entry (removed from GET bankTx/unassigned).
@@ -344,12 +357,13 @@ function baseEntry(overrides: Partial<UnassignedBankTxFixture> = {}): Unassigned
   };
 }
 
-async function renderWithData(entries: UnassignedBankTxFixture[]): Promise<void> {
+async function renderWithData(entries: UnassignedBankTxFixture[]): Promise<ReturnType<typeof render>> {
   mockGetUnassignedBankTx.mockResolvedValue(entries);
-  render(<ComplianceBankTxUnassignedScreen />);
+  const view = render(<ComplianceBankTxUnassignedScreen />);
   await waitFor(() => {
     expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
   });
+  return view;
 }
 
 async function openAssignForm(buttonIndex = 0): Promise<void> {
@@ -1272,12 +1286,8 @@ describe('ComplianceBankTxUnassignedScreen with the preview of an assignment', (
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['token', { previewToken: undefined }],
-    ['customer', { customer: undefined }],
-    ['route', { buy: undefined }],
-  ])('blocks saving when the preview names no %s', async (_, missing) => {
-    mockGetAssignmentPreview.mockResolvedValue(buyPreview(missing));
+  it.each([undefined, ''])('blocks saving when the preview carries the token %p', async (previewToken) => {
+    mockGetAssignmentPreview.mockResolvedValue(buyPreview({ previewToken }));
     await renderWithData([baseEntry()]);
     await openAndCheck();
 
@@ -1285,6 +1295,35 @@ describe('ComplianceBankTxUnassignedScreen with the preview of an assignment', (
       'The answer of the check is incomplete. Check the assignment again.',
     );
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it.each<[string, unknown]>([
+    ['nothing', undefined],
+    ['another bank transaction', buyPreview({ bankTx: { id: 43 } })],
+    ['another type', typePreview()],
+    [
+      'another buy route',
+      buyPreview({ buy: { id: 8, active: true, bankUsage: 'X', asset: { name: 'USDC', blockchain: 'Ethereum' } } }),
+    ],
+    ['no customer', buyPreview({ customer: undefined })],
+    ['no route', buyPreview({ buy: undefined })],
+    ['a route without its asset', buyPreview({ buy: { id: 7, active: true, bankUsage: 'X' } })],
+    ['no list of refusals', buyPreview({ refusals: undefined })],
+    ['a warning that is no code', buyPreview({ warnings: [{ code: 'AccountBlocked' }] })],
+  ])('counts an answer with %s as a failed check, and allows a new one', async (_, answer) => {
+    mockGetAssignmentPreview.mockResolvedValueOnce(answer);
+    await renderWithData([baseEntry()]);
+    await openAndCheck();
+
+    const failed = await screen.findByTestId('assignment-check-failed');
+    expect(failed).toHaveTextContent('The assignment could not be checked, so it cannot be saved. Try again.');
+    expect(failed).toHaveTextContent('The answer of the check does not fit this assignment.');
+    expectNothingToSave();
+
+    const check = screen.getByRole('button', { name: 'Check assignment' });
+    expect(check).not.toBeDisabled();
+    fireEvent.click(check);
+    expect(await screen.findByTestId('assignment-preview')).toBeInTheDocument();
   });
 
   it('shows every warning in the preview and again in the confirmation, and still allows saving', async () => {
@@ -1357,6 +1396,7 @@ describe('ComplianceBankTxUnassignedScreen with the preview of an assignment', (
     fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
     await waitFor(() => expectNothingToSave());
 
+    mockGetAssignmentPreview.mockResolvedValue(buyPreview({ bankTx: { id: 43 } }));
     await checkBuyId('7');
     expect(await screen.findByTestId('assignment-preview')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -1434,6 +1474,197 @@ describe('ComplianceBankTxUnassignedScreen with the preview of an assignment', (
     goOn();
 
     await waitFor(() => expect(screen.queryByTestId('assign-notice')).not.toBeInTheDocument());
+  });
+
+  it('keeps the notice of the refused save when an edit stops the check that follows it', async () => {
+    const recheck = createDeferred<unknown>();
+    mockAssignBankTx.mockRejectedValueOnce({ statusCode: 409, message: 'any text' });
+    mockGetAssignmentPreview.mockResolvedValueOnce(buyPreview()).mockReturnValueOnce(recheck.promise);
+    await renderWithData([baseEntry()]);
+    await openAndCheck();
+    await confirmSave();
+    await waitFor(() => expect(mockGetAssignmentPreview).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('assign-notice')).toHaveTextContent(STILL_LISTED);
+
+    fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '8' } });
+    await act(async () => recheck.resolve(buyPreview()));
+
+    expect(screen.getByTestId('assign-notice')).toHaveTextContent(STILL_LISTED);
+    expect(screen.queryByTestId('assignment-preview')).not.toBeInTheDocument();
+    expect(mockAssignBankTx).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes the list and the form inert while the confirmation is open', async () => {
+    await renderWithData([baseEntry()]);
+    await openAndCheck();
+    const save = await screen.findByRole('button', { name: 'Save' });
+    const list = screen.getByRole('table').parentElement;
+    expect(list).not.toHaveAttribute('inert');
+
+    fireEvent.click(save);
+    expect(list).toHaveAttribute('inert');
+    expect(list).toContainElement(screen.getByRole('button', { name: 'Check assignment' }));
+    expect(list).not.toContainElement(screen.getByRole('dialog'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dialog cancel' }));
+    expect(list).not.toHaveAttribute('inert');
+  });
+
+  it.each([
+    ['a refusal', { refusals: ['AlreadyAssigned'], previewToken: undefined }],
+    ['no token', { previewToken: undefined }],
+    ['a new token', { previewToken: 'token-3' }],
+  ])('ends the confirmation when another check begins, also one that answers %s', async (_, answer) => {
+    const second = createDeferred<unknown>();
+    mockGetAssignmentPreview.mockResolvedValueOnce(buyPreview()).mockReturnValueOnce(second.promise);
+    await renderWithData([baseEntry()]);
+    await openAndCheck();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    const confirmFirst = mockOnConfirm;
+
+    // fireEvent reaches the form although it is inert
+    fireEvent.click(screen.getByRole('button', { name: 'Check assignment' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await act(async () => confirmFirst());
+
+    await act(async () => second.resolve(buyPreview(answer)));
+    expect(screen.getByTestId('assignment-preview')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await act(async () => confirmFirst());
+
+    expect(mockAssignBankTx).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing for a confirmation an edit discarded', async () => {
+    await renderWithData([baseEntry()]);
+    await openAndCheck();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    const confirmFirst = mockOnConfirm;
+
+    fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '8' } });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await act(async () => confirmFirst());
+
+    expectNothingToSave();
+  });
+
+  const CHANGES: [string, () => void][] = [
+    ['the session becomes one of Support', () => (mockSessionRole = UserRole.SUPPORT)],
+    ['the preview is no longer granted', () => (mockExtraCapabilities = { canPreviewBankTxAssignment: false })],
+    ['the assignment is no longer granted', () => (mockExtraCapabilities = { canAssignBankTx: false })],
+    ['another admin signs in', () => (mockSession = 'session-2')],
+  ];
+
+  it.each(CHANGES)('discards the check and its confirmation and sends nothing when %s', async (_, change) => {
+    const view = await renderWithData([baseEntry()]);
+    await openAndCheck();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('customer #8801');
+    const confirmBefore = mockOnConfirm;
+
+    change();
+    view.rerender(<ComplianceBankTxUnassignedScreen />);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(/8801/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('type-dropdown')).not.toBeInTheDocument();
+    await act(async () => confirmBefore());
+    expectNothingToSave();
+
+    // the check stays discarded when the earlier session and its grant come back
+    mockSessionRole = UserRole.ADMIN;
+    mockExtraCapabilities = {};
+    mockSession = 'session-1';
+    view.rerender(<ComplianceBankTxUnassignedScreen />);
+    await openAssignForm();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expectNothingToSave();
+  });
+
+  it('ignores the answer of a check of the session before', async () => {
+    const late = createDeferred<unknown>();
+    mockGetAssignmentPreview.mockReturnValueOnce(late.promise);
+    const view = await renderWithData([baseEntry()]);
+    await openAndCheck();
+
+    mockSession = 'session-2';
+    view.rerender(<ComplianceBankTxUnassignedScreen />);
+    await openAssignForm();
+    await act(async () => late.resolve(buyPreview()));
+
+    expectNothingToSave();
+  });
+
+  it('reloads the list after a save of the session before, without touching the form open now', async () => {
+    const save = createDeferred<void>();
+    mockAssignBankTx.mockReturnValue(save.promise);
+    const view = await renderWithData([baseEntry()]);
+    await openAndCheck();
+    await confirmSave();
+
+    mockSession = 'session-2';
+    view.rerender(<ComplianceBankTxUnassignedScreen />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // no second save overlaps the running one
+    expect(screen.getByRole('button', { name: 'Assign' })).toBeDisabled();
+
+    await act(async () => save.resolve(undefined));
+    expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Assign' })).not.toBeDisabled();
+  });
+
+  it.each([
+    ['a 409', { statusCode: 409, message: 'any text' }],
+    ['an error', new Error('Network down')],
+  ])('shows nothing of %s that answers a save of the session before', async (_, failure) => {
+    const save = createDeferred<void>();
+    mockAssignBankTx.mockReturnValue(save.promise);
+    const view = await renderWithData([baseEntry()]);
+    await openAndCheck();
+    await confirmSave();
+
+    mockSession = 'session-2';
+    view.rerender(<ComplianceBankTxUnassignedScreen />);
+    await act(async () => save.reject(failure as Error));
+
+    expect(screen.getByRole('button', { name: 'Assign' })).not.toBeDisabled();
+    expect(screen.queryByTestId('assign-notice')).not.toBeInTheDocument();
+    await openAssignForm();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(mockGetAssignmentPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no new check when the session changes while the list reloads after a 409', async () => {
+    const reload = createDeferred<UnassignedBankTxFixture[]>();
+    mockAssignBankTx.mockRejectedValue({ statusCode: 409, message: 'any text' });
+    const view = await renderWithData([baseEntry()]);
+    await openAndCheck();
+    mockGetUnassignedBankTx.mockReturnValue(reload.promise);
+    await confirmSave();
+    await waitFor(() => expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2));
+
+    mockSession = 'session-2';
+    view.rerender(<ComplianceBankTxUnassignedScreen />);
+    await act(async () => reload.resolve([baseEntry()]));
+
+    expect(screen.queryByTestId('assign-notice')).not.toBeInTheDocument();
+    expect(mockGetAssignmentPreview).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Assign' })).not.toBeDisabled();
+  });
+
+  it('sends no assignment as typed once the API previews it', async () => {
+    mockExtraCapabilities = WITHOUT_PREVIEW;
+    const view = await renderWithData([baseEntry()]);
+    await openAssignForm();
+    await selectType('Internal');
+    const saveAsTyped = mockOnClick.Save;
+
+    mockExtraCapabilities = {};
+    view.rerender(<ComplianceBankTxUnassignedScreen />);
+    expect(screen.getByRole('button', { name: 'Check assignment' })).toBeInTheDocument();
+    await act(async () => saveAsTyped());
+
+    expectNothingToSave();
   });
 
   it('says that another admin assigned the credit when the reloaded list no longer holds it', async () => {

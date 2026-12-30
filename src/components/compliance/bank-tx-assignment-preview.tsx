@@ -64,6 +64,77 @@ export function candidateReasonText(translate: Translate, reason: string | undef
     : undefined;
 }
 
+type FieldCheck = (value: unknown) => boolean;
+
+const isText: FieldCheck = (value) => typeof value === 'string';
+const isNumber: FieldCheck = (value) => Number.isFinite(value);
+const isId: FieldCheck = (value) => Number.isSafeInteger(value);
+const isTextList: FieldCheck = (value) => Array.isArray(value) && value.every(isText);
+const optional =
+  (isValid: FieldCheck): FieldCheck =>
+  (value) =>
+    value == null || isValid(value);
+const objectOf =
+  (fields: Record<string, FieldCheck>): FieldCheck =>
+  (value) =>
+    typeof value === 'object' &&
+    value !== null &&
+    Object.entries(fields).every(([name, isValid]) => isValid((value as Record<string, unknown>)[name]));
+
+const isPreview = objectOf({
+  type: isText,
+  bankTx: objectOf({
+    id: isId,
+    amount: optional(isNumber),
+    currency: optional(isText),
+    bookingDate: optional(isText),
+    name: optional(isText),
+    iban: optional(isText),
+    remittanceInfo: optional(isText),
+    boundUserDataId: optional(isId),
+  }),
+  buy: optional(
+    objectOf({
+      id: isId,
+      active: (value) => typeof value === 'boolean',
+      bankUsage: isText,
+      asset: objectOf({ name: isText, blockchain: isText }),
+      targetAddress: optional(isText),
+      iban: optional(isText),
+    }),
+  ),
+  customer: optional(
+    objectOf({
+      id: isId,
+      name: optional(isText),
+      accountType: optional(isText),
+      kycLevel: isNumber,
+      kycStatus: optional(isText),
+      status: isText,
+    }),
+  ),
+  effects: isTextList,
+  warnings: isTextList,
+  refusals: isTextList,
+  previewToken: optional(isText),
+});
+
+// Whether an answer of GET bankTx/:id/assignmentPreview is the preview of exactly the assignment asked for, with every
+// field the page shows in its form. A buy route is always the one asked for, and only an answer that refuses may leave
+// the route or its customer out. Fails closed: any other answer is no preview.
+export function isPreviewOf(
+  answer: unknown,
+  id: number,
+  type: string,
+  buyId: number | undefined,
+): answer is BankTxAssignmentPreview {
+  if (!isPreview(answer)) return false;
+
+  const { bankTx, buy, customer, refusals, type: answeredType } = answer as BankTxAssignmentPreview;
+  if (bankTx.id !== id || answeredType !== type || (buy && buy.id !== buyId)) return false;
+  return type !== BUY_CRYPTO || refusals.length > 0 || (buy != null && customer != null);
+}
+
 // Whether the preview names everything the admin confirms and may be saved: no refusal, the token that binds the save,
 // and for a buy route the route and its customer. Fails closed.
 export function isAssignmentSaveable(preview: BankTxAssignmentPreview): boolean {

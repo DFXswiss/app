@@ -616,6 +616,7 @@
     "Use this suggestion": "Usa questo suggerimento",
     "Check assignment": "Verifica assegnazione",
     "The assignment could not be checked, so it cannot be saved. Try again.": "Non è stato possibile verificare l’assegnazione, che quindi non può essere salvata. Riprova.",
+    "The answer of the check does not fit this assignment.": "La risposta della verifica non corrisponde a questa assegnazione.",
     "The answer of the check is incomplete. Check the assignment again.": "La risposta della verifica è incompleta. Verifica di nuovo l’assegnazione.",
     "Sender IBAN": "IBAN del mittente",
     "Bound to": "Legato a",

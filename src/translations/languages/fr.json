@@ -616,6 +616,7 @@
     "Use this suggestion": "Reprendre cette suggestion",
     "Check assignment": "Vérifier l’attribution",
     "The assignment could not be checked, so it cannot be saved. Try again.": "L’attribution n’a pas pu être vérifiée et ne peut donc pas être enregistrée. Veuillez réessayer.",
+    "The answer of the check does not fit this assignment.": "La réponse de la vérification ne correspond pas à cette attribution.",
     "The answer of the check is incomplete. Check the assignment again.": "La réponse de la vérification est incomplète. Veuillez vérifier l’attribution à nouveau.",
     "Sender IBAN": "IBAN de l’expéditeur",
     "Bound to": "Lié à",
