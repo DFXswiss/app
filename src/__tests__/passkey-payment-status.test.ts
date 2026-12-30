@@ -22,7 +22,16 @@ const NOT_SENT =
 const onRefused = jest.fn();
 let online = true;
 
-const advance = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+// The answers that are due are in before the time passes and after it.
+const settle = async () => {
+  for (let step = 0; step < 10; step += 1) await Promise.resolve();
+};
+const advance = (ms: number) =>
+  act(async () => {
+    await settle();
+    jest.advanceTimersByTime(ms);
+    await settle();
+  });
 const follow = (txid?: string) =>
   renderHook(({ id }: { id?: string }) => useSubmittedPaymentStatus(id, onRefused), { initialProps: { id: txid } });
 const setOnline = (next: boolean) =>
