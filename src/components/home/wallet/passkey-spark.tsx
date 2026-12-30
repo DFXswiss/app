@@ -356,8 +356,8 @@ export const SPARK_INCOMING = 'Incoming: {{amount}} sats, not part of the balanc
 
 // The transfers that arrived and wait to be credited, as wallet-api counts them (`wallet.incoming`): shown as soon as
 // wallet-api knows of them, because crediting needs signatures of the device and can take longer. Their amount is no
-// part of the balance and cannot be spent yet. Nothing is rendered while there are none.
-export function PasskeySparkIncoming(): JSX.Element | null {
+// part of the balance and cannot be spent yet. Nothing is rendered while there are none. `className` places it on a page.
+export function PasskeySparkIncoming({ className = '' }: { className?: string }): JSX.Element | null {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
   const incoming = spark?.status === 'open' ? spark.incoming : undefined;
@@ -365,7 +365,7 @@ export function PasskeySparkIncoming(): JSX.Element | null {
   return (
     <p
       role="status"
-      className="mt-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800"
+      className={`mt-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800 ${className}`}
       data-testid="passkey-spark-incoming"
     >
       {translate('screens/home', SPARK_INCOMING, { amount: String(incoming.amountSats) })}

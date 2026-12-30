@@ -2727,11 +2727,7 @@ export default function PasskeyDesk({
           {pageAlert()}
           {networkPage(current, <></>)}
           {/* The page shows an address and no balance in the glass design: a payment that arrives still shows at once. */}
-          {glass ? (
-            <div className="shrink-0 text-center">
-              <PasskeySparkIncoming />
-            </div>
-          ) : null}
+          {glass ? <PasskeySparkIncoming className="shrink-0 pb-6 text-center" /> : null}
         </>
       );
     }
