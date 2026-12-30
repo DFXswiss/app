@@ -6294,6 +6294,8 @@ test.describe('Passkey OpenCryptoPay states', () => {
         {
           ...preparedPayment(JSON.stringify({ ...route.request().postDataJSON(), destination: SEND_DESTINATION })),
           paymentId: OCP_ID,
+          // The payment of a link cannot be replaced; the package refuses any other answer.
+          rbf: false,
         },
         201,
       ),
