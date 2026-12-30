@@ -4,20 +4,18 @@ Reviews of pull requests in this repository follow A38, the central quality rule
 [docs/a38.md in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md). This file adds only the
 review rules below.
 
-## Every event reaches the user in under one second, event-based
+## News reaches the user as an event, never on a schedule
 
-See [CONTRIBUTING.md](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). Ask of
-every diff: does it add or change a path by which an event the user sees reaches the system or the user, and is that
-path a cron job, a timer or a polling loop instead of an event?
+See [CONTRIBUTING.md](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). Follow
+each piece of news the diff touches from its source to the screen: does any new or changed step of that way wait for a
+schedule (cron, timer, repeated request) where it should be pushed?
 
 - If yes, it is a blocking defect, also when the interval is short, when existing code does the same or when the pull
   request calls it temporary.
-- A periodic comparison beside the event path is no defect only while no user depends on it and every event it finds is
-  logged as a defect of the event path.
-- A stream that does not reconnect by itself or does not catch up on what was missed, and a reload that only reads what
-  was stored last or does not show that it is running, are blocking defects.
-- A source said to offer no events without the source, the evidence, the fastest possible way and the owner's decision
-  in the pull request is a blocking defect.
+- A scheduled comparison beside the pushed way passes only when it meets point 6 of the rule.
+- A stream that stays down or leaves a gap after an interruption (point 5), and a reload that asks no source or hides
+  that it is still working (point 4), are blocking defects.
+- A pull request that relies on a source without events and lacks what point 7 demands has a blocking defect.
 
 ## The app holds no authority
 

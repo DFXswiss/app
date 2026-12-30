@@ -6,40 +6,41 @@ product rules and its deviations from the method.
 
 ## Hard rule: every event reaches the user in under one second, event-based
 
-This rule is binding for every change in this repository. It has no silent exceptions.
+This rule binds every change in this repository. Nothing is exempt from it without the decision that point 7 describes.
 
-1. **Instant experience.** Whatever happens that concerns what the user sees (a transaction, a new status of a
-   transaction, a balance, a message, an approval) is visible in the open app in less than 1 second after our systems
-   can know of it.
-2. **Event-based from end to end.** The source reports the event (subscription, stream, webhook, database
-   notification), the service passes it on at once, and the app receives it over an open connection (for example
-   server-sent events or a WebSocket) and shows it.
-3. **Forbidden.** A cron job, a timer or a polling loop is never the way a real event, such as a new transaction or a
-   status change, reaches the system or the user. A comparison once a minute is never good enough, and neither is a
-   shorter interval chosen in place of an available event.
-4. **Reload is a real comparison.** The user can ask for the current state at any time. Reload triggers a real
-   comparison with the source at once, not only a read of what was stored last, and shows that it is running until the
-   result is there.
-5. **Reconnect and catch up.** A lost connection reconnects by itself and catches up on what was missed at once.
-6. **A periodic comparison is only a safety net.** It may exist only in addition, to find events that were lost. It
-   never replaces the event path, a user never depends on it, and every event it finds is logged as a defect of the
-   event path.
-7. **A source without events is no silent exception.** When a source demonstrably offers no events, the pull request
-   names the source, the evidence and the fastest possible way, and the owner decides before the merge.
-8. **Existing violations are defects.** Existing code that breaks this rule is a defect to be repaired, not a
-   precedent. A new or changed path that breaks it is a blocking defect in every review.
+1. **Instant experience.** The user never waits for news. A new transaction, a changed status, a balance, a message,
+   an approval: anything that alters what the user sees appears in the open app within one second of the moment our
+   systems are able to know of it.
+2. **Events from end to end.** Every link of the chain pushes. The source announces the event (a subscription, a
+   stream, a webhook, a database notification), the service forwards it immediately, and the app takes it from a
+   connection it keeps open (server-sent events or a WebSocket, for example) and displays it.
+3. **No timer as the path.** Real events, such as a new transaction or a status change, must not arrive in the system
+   or at the user through a cron job, a timer or a polling loop. Checking once a minute does not meet the rule, and
+   checking more often does not either where the source can send an event.
+4. **Reload compares for real.** The user may request the current state whenever they want. A reload starts a fresh
+   comparison with the source immediately instead of merely returning the last stored state, and the app shows that
+   the comparison is in progress until its result has arrived.
+5. **Reconnect and catch up.** When the open connection breaks, it is re-established without any action of the user,
+   and everything missed in between is delivered immediately.
+6. **Periodic comparison only as a safety net.** A periodic comparison is allowed solely as an extra that detects lost
+   events. It is no substitute for the event path, no user may depend on it, and each event it detects is logged as a
+   defect of the event path.
+7. **No silent exception for a source without events.** If a source provably provides no events, the pull request
+   states the source, the evidence and the fastest way that remains, and the owner decides before the merge.
+8. **Violations are defects, old and new.** Code that already breaks this rule is a defect awaiting repair and
+   justifies nothing. A path that is added or changed and breaks the rule is a blocking defect in every review.
 
-**What this means in this repository.** The app has to open the event stream only through the API it may use, show each
-event at once, reconnect by itself and catch up. The only event stream it opens today is wallet-api's
-`GET /v1/wallet/events` for the DFX Web Wallet, the third named exception of the
-[Wallet client rule](#wallet-client-rule). Reload has to ask the API for a real comparison and show progress until the
-result is there: the API has to accept the request and answer at once, compare with the source outside the request, and
-send the result over the stream. No such call exists yet: today a reload reads only what the API stored last, which is
-a defect. The rules on response times, on the [authority of the app](#the-app-holds-no-authority) and on the allowed
-connections stay in force: this rule opens no connection to anyone else. That the stream stays open is required here;
-only how its response time is measured and bounded is a matter of the rules on response times. Where another text of
-this repository describes an event that reaches the user through a timer or a poll, this section comes first and that
-path is a known defect.
+**What this means in this repository.** The app may hold an event stream only to an API it is allowed to call. It has
+to display what arrives without delay, restore a broken stream and fetch what it missed. Today it opens one such stream,
+wallet-api's `GET /v1/wallet/events` for the DFX Web Wallet, the third named exception of the
+[Wallet client rule](#wallet-client-rule). On a reload the app has to order a fresh comparison from the API and show
+that it is running; the API has to accept the order and answer immediately, compare with the source outside the
+request, and deliver the result over the stream. No such call exists yet: today a reload reads only what the API stored
+last, which is a defect. This section loosens no other rule: the response times, the
+[authority of the app](#the-app-holds-no-authority) and the list of allowed connections keep applying. That the stream
+stays open is required here; its response time is bound as the response-time rule of this repository defines it. Where
+another text of this repository describes an event that reaches the user through a timer or a poll, this section comes
+first and that path is a known defect.
 
 ## Deviating from these guidelines
 

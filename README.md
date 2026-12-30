@@ -2,10 +2,9 @@
 
 Reusable web widget to buy, sell and swap crypto assets
 
-> **Hard rule: every event reaches the user in under one second, event-based.** Whatever concerns what the user sees (a
-> transaction, a status, a balance, a message, an approval) has to arrive in the open app as an event over an open
-> connection, never through a cron job, a timer or a polling loop. Existing paths that do not are defects to be repaired.
-> The binding rule is
+> **News is pushed to the user within one second.** When something on the screen of the open app is outdated, the change
+> has to be sent to the app right away; no part of the way may wait for a schedule. Paths that still do are defects
+> awaiting repair. The binding rule is
 > [CONTRIBUTING.md](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 
 ![ ](https://dfx.swiss/images/app/iframe.png)
