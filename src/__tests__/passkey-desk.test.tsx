@@ -9051,6 +9051,156 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(chart()).toHaveAttribute('data-state', 'synced');
   });
 
+  describe('portfolio rounds of live events', () => {
+    // Lets time pass in small steps, so the answers of one step are on the screen before the next.
+    async function pass(ms: number): Promise<void> {
+      for (let done = 0; done < ms; done += 100) {
+        await act(async () => {
+          jest.advanceTimersByTime(100);
+        });
+      }
+    }
+
+    // wallet-api's limiter: 60 requests a minute for both routes together; a refused request does not count.
+    let accepted: number[];
+    let refused: number;
+    let budget: number;
+    let state: string | undefined;
+
+    function limited<T>(answer: () => T): Promise<T> {
+      if (accepted.filter((time) => time > Date.now() - 60_000).length >= budget) {
+        refused += 1;
+        return Promise.reject(apiError(429, 'PortfolioRateLimited'));
+      }
+      accepted.push(Date.now());
+      return Promise.resolve(answer());
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      accepted = [];
+      refused = 0;
+      budget = 60;
+      state = 'syncing';
+      mockGetPortfolio.mockImplementation((currency: string) => limited(() => portfolioAnswer(currency, state)));
+      mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+        limited(() => historyAnswer(currency, period, state)),
+      );
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('shows the total after the last event of a burst that could have used up the request budget', async () => {
+      open();
+      await renderDesk();
+      // One event for each of the 40 addresses of a new wallet, 300 ms apart.
+      for (let event = 0; event < 40; event += 1) {
+        await pass(300);
+        await act(async () => publishLiveVersion());
+      }
+      expect(totalButton()).toHaveTextContent('Syncing…');
+
+      state = undefined;
+      await act(async () => publishLiveVersion());
+      await pass(5_000);
+      expect(refused).toBe(0);
+      expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+      expect(chart()).toHaveAttribute('data-state', 'synced');
+    });
+
+    it('reads at once on an event, once more for the events of the pause, and then not again by itself', async () => {
+      open();
+      await renderDesk();
+      expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+      await act(async () => publishLiveVersion());
+      expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+
+      await act(async () => publishLiveVersion());
+      await act(async () => publishLiveVersion());
+      await pass(4_900);
+      expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+      await pass(100);
+      expect(mockGetPortfolio).toHaveBeenCalledTimes(3);
+      expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(3);
+
+      await pass(60_000);
+      expect(mockGetPortfolio).toHaveBeenCalledTimes(3);
+    });
+
+    it('asks again after a live read that wallet-api refused for its budget, until it answers', async () => {
+      open();
+      await renderDesk();
+      state = undefined;
+      // Another tab of the account has used up the budget.
+      budget = 0;
+      await act(async () => publishLiveVersion());
+      expect(refused).toBe(2);
+      expect(totalButton()).toHaveTextContent('Syncing…');
+      await pass(5_000);
+      expect(refused).toBe(4);
+      expect(totalButton()).toHaveTextContent('Syncing…');
+
+      budget = 60;
+      await pass(5_000);
+      expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+      const reads = mockGetPortfolio.mock.calls.length;
+      await pass(60_000);
+      expect(mockGetPortfolio).toHaveBeenCalledTimes(reads);
+    });
+
+    it('does not ask again by itself after a live read that failed for another reason', async () => {
+      open();
+      await renderDesk();
+      mockGetPortfolio.mockRejectedValueOnce(apiError(503, 'PricesNotSynced'));
+      await act(async () => publishLiveVersion());
+      await pass(60_000);
+      expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a reload that wallet-api refused for its budget on the screen, also after a live event', async () => {
+      open();
+      await renderDesk();
+      await act(async () => publishLiveVersion());
+      await pass(5_000);
+      budget = 0;
+      await click('Settings');
+      await click('Reload data');
+      const reads = mockGetPortfolio.mock.calls.length;
+      await pass(60_000);
+      expect(mockGetPortfolio).toHaveBeenCalledTimes(reads);
+      expect(totalButton()).toHaveTextContent('Not available yet');
+      expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+    });
+
+    it('sends no due round while the browser is offline', async () => {
+      open();
+      await renderDesk();
+      await act(async () => publishLiveVersion());
+      await act(async () => publishLiveVersion());
+      const reads = mockGetPortfolio.mock.calls.length;
+      const onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        await pass(5_000);
+        expect(mockGetPortfolio).toHaveBeenCalledTimes(reads);
+      } finally {
+        onLine.mockRestore();
+      }
+    });
+
+    it('sends no due round after the desk is gone', async () => {
+      open();
+      const view = await renderDesk();
+      await act(async () => publishLiveVersion());
+      await act(async () => publishLiveVersion());
+      const reads = mockGetPortfolio.mock.calls.length;
+      view.unmount();
+      await pass(5_000);
+      expect(mockGetPortfolio).toHaveBeenCalledTimes(reads);
+    });
+  });
+
   it('says the chart and the assets are not available when wallet-api fails, and reads them again on a reload', async () => {
     mockGetPortfolio.mockRejectedValue(new Error('PricesNotSynced'));
     mockGetPortfolioHistory.mockRejectedValue(new Error('PricesNotSynced'));

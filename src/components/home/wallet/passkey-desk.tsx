@@ -74,6 +74,8 @@ import { walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
+  LIVE_PORTFOLIO_PACE_MS,
+  PORTFOLIO_RATE_LIMITED,
   assetRows,
   clearPortfolioCache,
   portfolioErrorCode,
@@ -639,7 +641,7 @@ export default function PasskeyDesk({
   const [historyShown, setHistoryShown] = useState<ShownHistoryList>();
   const wasOnline = useRef(online);
   // A reload (Reload data, also after a send) reads portfolio, history and registry again, and so does a live event
-  // (switch walletLiveUpdates, below). Without live updates the desk never asks again by itself: a `syncing` or `stale`
+  // (switch walletLiveUpdates, livePortfolioRound). Without live updates the desk never asks again by itself: a `syncing` or `stale`
   // answer and a failed read stay on the screen until the visitor reloads.
   const [portfolioReload, setPortfolioReload] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -712,6 +714,11 @@ export default function PasskeyDesk({
   // meanwhile; see foregroundLoad.
   const foregroundLoads = useRef(0);
   const livePending = useRef(false);
+  // The pause after a portfolio round of a live event, whether another round is due once it ends, and whether the newest
+  // round came from a live event; see livePortfolioRound.
+  const portfolioPause = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const portfolioDue = useRef(false);
+  const portfolioRoundLive = useRef(false);
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
@@ -872,6 +879,8 @@ export default function PasskeyDesk({
       wordsKeys.current = undefined;
       clearToastTimer();
       clearAccountTimer();
+      clearTimeout(portfolioPause.current);
+      portfolioPause.current = undefined;
       unsubscribe();
     };
   }, []);
@@ -1098,8 +1107,27 @@ export default function PasskeyDesk({
       livePending.current = true;
       return;
     }
-    setPortfolioReload((round) => round + 1);
+    livePortfolioRound();
     loadWallet(session, 0, false, true).catch(() => undefined);
+  }
+
+  // Portfolio, history and registry of a live event: read at once, then at most once per LIVE_PORTFOLIO_PACE_MS. An event
+  // during that pause marks a round due, which follows when the pause ends, so the state after the last event is always
+  // read. Without the pause the events of one new wallet (one per address wallet-api checks) could use up wallet-api's
+  // budget, and the read that would have brought the total was refused.
+  function livePortfolioRound(): void {
+    if (portfolioPause.current !== undefined) {
+      portfolioDue.current = true;
+      return;
+    }
+    portfolioDue.current = false;
+    portfolioRoundLive.current = true;
+    setPortfolioReload((round) => round + 1);
+    portfolioPause.current = setTimeout(() => {
+      portfolioPause.current = undefined;
+      // Locked meanwhile, or offline (the open wallet then sends nothing, and the `online` event loads again).
+      if (portfolioDue.current && getOpenPasskey() && navigator.onLine !== false) livePortfolioRound();
+    }, LIVE_PORTFOLIO_PACE_MS);
   }
 
   // A wallet that could not load has no balance history: the chart says so instead of loading forever.
@@ -1120,6 +1148,7 @@ export default function PasskeyDesk({
     clearPortfolioCache();
     setRegistry(undefined);
     setPortfolioDisabled(false);
+    portfolioRoundLive.current = false;
     setPortfolioReload((round) => round + 1);
     clearChartCache();
     cachedSource.current = undefined;
@@ -1477,8 +1506,13 @@ export default function PasskeyDesk({
   // above, and the screen never waits for them. A cached answer of the same session paints at once and is replaced by the
   // fresh one; an answer of a session that is no longer open is dropped.
   // 403 WalletFeatureDisabled: wallet-api has the portfolio off, so the screen shows the balance chart instead.
+  // 429 PortfolioRateLimited in a round of a live event (other tabs of the account share the budget): nothing would ask
+  // again before the next event, so another round is due after the pause, until wallet-api answers. The refusal of a
+  // round the visitor started stays on the screen.
   function portfolioFailed(error: unknown): void {
-    if (portfolioErrorCode(error) === FEATURE_DISABLED) setPortfolioDisabled(true);
+    const code = portfolioErrorCode(error);
+    if (code === FEATURE_DISABLED) setPortfolioDisabled(true);
+    if (code === PORTFOLIO_RATE_LIMITED && portfolioRoundLive.current) livePortfolioRound();
   }
 
   useEffect(() => {

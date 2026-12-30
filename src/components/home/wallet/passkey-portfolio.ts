@@ -113,6 +113,14 @@ export function portfolioErrorCode(error: unknown): string | undefined {
 // 403 WalletFeatureDisabled: the feature is off in wallet-api, so the screen shows it as off.
 export const FEATURE_DISABLED = 'WalletFeatureDisabled';
 
+// 429 PortfolioRateLimited: the account used up wallet-api's budget of portfolio requests, 60 a minute for the portfolio
+// and its history together. A refused request does not count.
+export const PORTFOLIO_RATE_LIMITED = 'PortfolioRateLimited';
+
+// The shortest time between two portfolio rounds of live events (passkey-desk.tsx). One round is two requests of that
+// budget, so events alone use at most 24 of the 60 a minute, however many arrive.
+export const LIVE_PORTFOLIO_PACE_MS = 5_000;
+
 // One row of the asset list: a holding of the portfolio (one per asset and source) whose asset the registry names,
 // in the order wallet-api sorted the registry for display and, within an asset, in the order of the portfolio. An
 // asset the registry does not list (a custom token) is not shown, except the fiat balances (`FiatHoldingRow`, below).
