@@ -764,7 +764,13 @@ describe('texts', () => {
   it('lists every text the wallet modules throw themselves', () => {
     const thrown = SOURCES.filter(([file]) => !['../passkey-frame-note.tsx', 'connect-passkey.tsx'].includes(file))
       .flatMap(([, texts]) => texts)
-      .concat(PASSKEY_SEED_MISMATCH, PASSKEY_ERROR_FOREIGN_DEVICE, Object.values(DEVICE_ERROR_TEXT));
+      // The passkey gate names an expired payment by the constant (PASSKEY_ERROR_EXPIRED), not by its own words.
+      .concat(
+        PASSKEY_SEED_MISMATCH,
+        PASSKEY_ERROR_EXPIRED,
+        PASSKEY_ERROR_FOREIGN_DEVICE,
+        Object.values(DEVICE_ERROR_TEXT),
+      );
     expect([...PASSKEY_APP_ERROR_TEXTS].sort()).toEqual(thrown.sort());
   });
 
