@@ -16,6 +16,12 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ walletSettings: (...args: unknown[]) => mockWalletSettings(...args) }),
 }));
+// Opening a session keeps it for a reload (passkey-reload.ts, loaded through the wallet's lock): that is a write of the
+// session and not of this page, so the module stays out and every write these tests see is one of the page.
+jest.mock('../components/home/wallet/passkey-reload', () => ({
+  forgetOpenPasskey: () => Promise.resolve(),
+  forgetRestoredEntry: () => Promise.resolve(),
+}));
 
 import type {
   WalletAssetPosition,
@@ -479,6 +485,14 @@ describe('the position of the customer', () => {
     expect(screen.getByTestId('passkey-asset-network')).toHaveTextContent(/Not current$/);
   });
 
+  it('names only what applies: a balance that is not current, without a word about a test coin', async () => {
+    client({ getAssetPosition: answers({ ...position, state: 'stale' }) });
+    await show();
+    expect(screen.getByTestId('passkey-asset-position-note').textContent).toBe(
+      `Not current: last synchronized ${shown(SYNCED_AT)}.`,
+    );
+  });
+
   it('shows a customer without the asset the zero wallet-api answers, and no list of networks', async () => {
     client({ getAssetPosition: answers({ ...position, amount: '0', value: 0, networks: [] }) });
     await show();
@@ -641,7 +655,7 @@ describe('the page of an open wallet', () => {
 
   // A password account differs only in how its session opened: the page takes its token and nothing else.
   it.each([
-    ['PRF', {}],
+    ['PRF', { accountId: 'account-1', keys: {} }],
     ['password', { accountId: 'account-1', password: { lock: () => undefined } }],
   ])('shows a %s account the same page and stores nothing on the device', async (_kind, account) => {
     const store = jest.spyOn(Storage.prototype, 'setItem');
