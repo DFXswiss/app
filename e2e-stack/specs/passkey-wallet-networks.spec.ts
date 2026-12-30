@@ -325,7 +325,7 @@ if (profile === 'lightning' || profile === 'spark') {
       const answer = (await (await config).json()) as { networks?: Record<string, unknown> };
       expect(answer.networks, 'wallet-api answers `networks` (DFXswiss/wallet-api#233)').toBeTruthy();
       expect(Object.keys(answer.networks!).sort()).toEqual([...NETWORK_IDS].sort());
-      // The Lightning row of the desk: the one Spark session is open.
+      // The Lightning balance on the desk: the one Spark session is open.
       await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
       const [passkey] = await device.passkeys();
       const account = await walletAccountOfCredential(passkey.credentialId, SPARK_ENV);

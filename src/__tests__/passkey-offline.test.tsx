@@ -109,7 +109,6 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
 }));
 
 import { ApiException, DfxHttpClient } from '@dfx.swiss/core';
-import type { WalletPortfolioAsset, WalletRegistryAsset, WalletRegistryNetwork } from '@dfx.swiss/react';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { type JSX, useEffect, useState } from 'react';
 import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
@@ -122,9 +121,9 @@ import { getWalletLockReason, setWalletLockReason } from '../components/home/wal
 import { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import {
   DISPLAY_VERSION,
-  displayAssetRows,
   displayBusinessRows,
   displayHistoryRows,
+  displayHoldings,
   dropWalletDisplay,
   formatSyncedTime,
   getWalletDisplay,
@@ -187,9 +186,11 @@ describe('passkey-offline', () => {
 
   it('accepts only a display copy of its own shape and version', () => {
     expect(isWalletDisplay(display())).toBe(true);
-    expect(isWalletDisplay(display({ assets: [], history: { list: 'bitcoin', rows: [], truncated: false } }))).toBe(
+    expect(isWalletDisplay(display({ holdings: [], history: { list: 'bitcoin', rows: [], truncated: false } }))).toBe(
       true,
     );
+    // A copy of an earlier app, with the rows of its asset list per network.
+    expect(isWalletDisplay(display({ assets: [] }))).toBe(true);
     expect(isWalletDisplay(display({ history: { list: 'merged', rows: [], truncated: false } }))).toBe(true);
     expect(isWalletDisplay(undefined)).toBe(false);
     // Version 1 kept the Bitcoin rows without the name of the list.
@@ -203,6 +204,7 @@ describe('passkey-offline', () => {
     expect(isWalletDisplay({ ...display(), currency: 1 })).toBe(false);
     expect(isWalletDisplay({ ...display(), network: 1 })).toBe(false);
     expect(isWalletDisplay({ ...display(), assets: {} })).toBe(false);
+    expect(isWalletDisplay({ ...display(), holdings: {} })).toBe(false);
     expect(isWalletDisplay({ ...display(), history: { rows: {} } })).toBe(false);
   });
 
@@ -276,51 +278,25 @@ describe('passkey-offline', () => {
     expect(kept[2]).toStrictEqual({ ...row, type: 'send', title: 'Sent to yourself', ownTitle: true, onchain: true });
   });
 
-  it('keeps of an asset row only what the asset list reads', () => {
-    const holding = {
-      assetId: 'BitcoinRegtest:BTC',
-      source: 'chain',
-      balance: '15000',
-      value: 12,
-      state: 'synced',
-      testValue: true,
-    } as unknown as WalletPortfolioAsset;
-    const asset = {
-      id: 'BitcoinRegtest:BTC',
-      network: 'BitcoinRegtest',
-      family: 'bitcoin',
+  it('keeps of a holding only what the asset list reads, and nothing about its networks', () => {
+    const shown = {
+      asset: 'BTC',
       symbol: 'BTC',
       name: 'Bitcoin',
       decimals: 8,
-      type: 'native',
-      contractAddress: null,
-      send: true,
-      receive: true,
-      sortOrder: 1,
-    } as unknown as WalletRegistryAsset;
-    const network = {
-      id: 'BitcoinRegtest',
-      name: 'Bitcoin Regtest',
-      family: 'bitcoin',
-      testnet: true,
-    } as unknown as WalletRegistryNetwork;
-    const fiatHolding = { ...holding, assetId: 'fiat:CHF', source: 'fiat', balance: '500' } as WalletPortfolioAsset;
-    const shown = { assetId: 'BitcoinRegtest:BTC', source: 'chain', balance: '15000', value: 12, state: 'synced' };
-    expect(
-      displayAssetRows([
-        { asset, network, holding },
-        { asset, holding },
-        { fiat: 'CHF', holding: fiatHolding },
-      ]),
-    ).toStrictEqual([
-      {
-        asset: { name: 'Bitcoin', network: 'BitcoinRegtest', symbol: 'BTC', decimals: 8 },
-        network: { name: 'Bitcoin Regtest' },
-        holding: shown,
-      },
-      { asset: { name: 'Bitcoin', network: 'BitcoinRegtest', symbol: 'BTC', decimals: 8 }, holding: shown },
-      { fiat: 'CHF', holding: { ...shown, assetId: 'fiat:CHF', source: 'fiat', balance: '500' } },
-    ]);
+      balance: '36000',
+      value: 28.8,
+      state: 'synced' as const,
+    };
+    const part = {
+      assetId: 'Bitcoin:BTC',
+      source: 'chain' as const,
+      balance: '36000',
+      value: 28.8,
+      state: 'synced' as const,
+      testValue: false,
+    };
+    expect(displayHoldings([{ ...shown, testValue: false, parts: [part] }])).toStrictEqual([shown]);
   });
 
   it('formats the time of the sync in the locale', () => {
@@ -507,6 +483,25 @@ const REGISTRY = {
   updatedAt: '2026-12-07T12:00:00.000Z',
 };
 
+const REGTEST_PART = {
+  assetId: 'BitcoinRegtest:BTC',
+  source: 'chain',
+  balance: '15000',
+  value: 12,
+  state: 'synced',
+  testValue: true,
+};
+// The asset as the asset list reads it from wallet-api's holding, online and offline.
+const REGTEST_SHOWN = {
+  asset: 'test:BTC',
+  symbol: 'BTC',
+  name: 'Test Bitcoin',
+  decimals: 8,
+  balance: '15000',
+  value: 12,
+  state: 'synced',
+};
+
 function portfolioAnswer(currency: string, total: number | null = 1200) {
   return {
     currency,
@@ -516,7 +511,8 @@ function portfolioAnswer(currency: string, total: number | null = 1200) {
     pricesStale: false,
     testValue: true,
     total,
-    assets: [{ assetId: 'BitcoinRegtest:BTC', source: 'chain', balance: '15000', value: 12, state: 'synced' }],
+    assets: [REGTEST_PART],
+    holdings: [{ ...REGTEST_SHOWN, testValue: true, parts: [REGTEST_PART] }],
   };
 }
 
@@ -709,7 +705,7 @@ describe('PasskeyDesk offline', () => {
       network: 'regtest',
       total: 12,
       testValue: true,
-      assets: undefined,
+      holdings: undefined,
       bitcoin: { sats: '15000', fiat: 12 },
       history: {
         list: 'bitcoin',
@@ -994,7 +990,7 @@ describe('PasskeyDesk offline', () => {
     portfolioOnInWalletApi();
     open();
     await renderDesk();
-    await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
+    await waitFor(() => expect(getWalletDisplay()?.display.holdings).toHaveLength(1));
     await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(1200));
     const copy = getWalletDisplay()?.display;
     expect(copy?.history?.list).toBe('bitcoin');
@@ -1612,20 +1608,32 @@ describe('PasskeyDesk offline', () => {
     portfolioOnInWalletApi();
     open();
     await renderDesk();
-    await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
+    await waitFor(() => expect(getWalletDisplay()?.display.holdings).toHaveLength(1));
     const kept = getWalletDisplay()?.display as WalletDisplay;
     expect(kept.total).toBe(1200);
     expect(kept.bitcoin).toBeUndefined();
     // Only what the asset list reads, nothing else of the registry or the portfolio.
-    expect(kept.assets).toStrictEqual([
-      {
-        asset: { name: 'Bitcoin', network: 'BitcoinRegtest', symbol: 'BTC', decimals: 8 },
-        network: { name: 'Bitcoin Regtest' },
-        holding: { assetId: 'BitcoinRegtest:BTC', source: 'chain', balance: '15000', value: 12, state: 'synced' },
-      },
-    ]);
+    expect(kept.holdings).toStrictEqual([REGTEST_SHOWN]);
+    expect(kept.assets).toBeUndefined();
     setOnline(false);
-    expect(screen.getByTestId('passkey-offline-desk')).toHaveTextContent('0.00015 BTC');
+    const row = within(screen.getByTestId('passkey-offline-desk')).getByTestId('passkey-asset-row');
+    expect(row).toHaveTextContent('Test Bitcoin');
+    expect(row).toHaveTextContent('0.00015 BTC');
+    // The networks of an asset and the addresses on them need the open wallet.
+    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('keeps no asset list where wallet-api answers no holdings', async () => {
+    portfolioOnInWalletApi();
+    mockGetPortfolio.mockImplementation((currency: string) =>
+      Promise.resolve({ ...portfolioAnswer(currency), holdings: undefined }),
+    );
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(1200));
+    const kept = getWalletDisplay()?.display as WalletDisplay;
+    expect(kept.holdings).toBeUndefined();
+    expect(kept.assets).toBeUndefined();
   });
 
   it('keeps no total while the portfolio names none, and the Bitcoin row while wallet-api has no registry', async () => {
@@ -1637,7 +1645,7 @@ describe('PasskeyDesk offline', () => {
     await waitFor(() => expect(getWalletDisplay()?.display.bitcoin?.sats).toBe('15000'));
     const kept = getWalletDisplay()?.display as WalletDisplay;
     expect(kept.total).toBeUndefined();
-    expect(kept.assets).toBeUndefined();
+    expect(kept.holdings).toBeUndefined();
     expect(kept.bitcoin?.sats).toBe('15000');
   });
 
@@ -1716,7 +1724,7 @@ describe('PasskeyDesk offline', () => {
         network: 'regtest',
         total: 12,
         testValue: true,
-        assets: undefined,
+        holdings: undefined,
         bitcoin: { sats: '15000', fiat: 12 },
         history,
       };
@@ -1908,6 +1916,22 @@ describe('PasskeyOfflineDesk', () => {
     expect(history.queryByText('Send')).toBeNull();
     expect(history.getByText('Receive')).toHaveClass('text-dfxGray-800');
     expect(history.getByText('Received')).toHaveClass('sr-only');
+  });
+
+  it('shows no row per network of a copy an earlier app kept, and the rest of that copy', () => {
+    const row = (network: string, balance: string) => ({
+      asset: { name: 'Bitcoin', network, symbol: 'BTC', decimals: 8 },
+      network: { name: network },
+      holding: { assetId: `${network}:BTC`, source: 'chain', balance, value: 12, state: 'synced' },
+    });
+    const old: WalletDisplay = { ...legacy, total: 24, assets: [row('Bitcoin', '15000'), row('Spark', '21000')] };
+    expect(isWalletDisplay(old)).toBe(true);
+    const history = renderHistory(old, false);
+    expect(screen.getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+    expect(screen.queryByTestId('passkey-asset-row')).not.toBeInTheDocument();
+    expect(screen.queryByText(/BTC/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Total balance/ })).toHaveTextContent('24');
+    expect(history.getByText('Bank payout')).toBeInTheDocument();
   });
 
   it('disables Try again while a load runs', () => {

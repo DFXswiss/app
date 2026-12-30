@@ -2,22 +2,21 @@ import type {
   WalletAssetRegistry,
   WalletPortfolio,
   WalletPortfolioAsset,
-  WalletPortfolioFiatAssetId,
   WalletPortfolioHistory,
-  WalletPortfolioSource,
   WalletRegistryAsset,
 } from '@dfx.swiss/react';
+import { holdingsOf, type WalletPortfolioHolding } from '../components/home/wallet/passkey-holdings';
 import {
   FEATURE_DISABLED,
-  assetRows,
   clearPortfolioCache,
+  fiatHoldingCurrency,
   formatAssetBalance,
   formatFiatHolding,
-  isFiatHoldingRow,
   formatSyncedAt,
   historyKey,
   historyPaths,
   historyValues,
+  holdingRows,
   portfolioErrorCode,
   loadPortfolio,
   loadPortfolioHistory,
@@ -68,9 +67,15 @@ const USDT: WalletRegistryAsset = {
   sortOrder: 3,
 };
 
+const SPARK_BTC: WalletRegistryAsset = { ...BTC, id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 4 };
+
 const registry: WalletAssetRegistry = {
-  networks: [{ id: 'Bitcoin', name: 'Bitcoin', family: 'bitcoin', testnet: false }],
-  assets: [BTC, ETH, USDT],
+  networks: [
+    { id: 'Bitcoin', name: 'Bitcoin', family: 'bitcoin', testnet: false },
+    { id: 'Spark', name: 'Spark', family: 'spark', testnet: false },
+    { id: 'Ethereum', name: 'Ethereum', family: 'evm', testnet: false },
+  ],
+  assets: [BTC, ETH, USDT, SPARK_BTC],
   updatedAt: '2026-12-07T00:00:00.000Z',
 };
 
@@ -84,6 +89,30 @@ const portfolio: WalletPortfolio = {
     { assetId: 'Custom:TOKEN', source: 'chain', balance: '1', value: 34.56, state: 'synced', testValue: false },
   ],
 };
+
+function part(assetId: string, patch: Partial<WalletPortfolioAsset> = {}): WalletPortfolioAsset {
+  return { assetId, source: 'chain', balance: '150000', value: 1200, state: 'synced', testValue: false, ...patch };
+}
+
+// A holding as wallet-api sums it over its parts.
+function holding(asset: string, patch: Partial<WalletPortfolioHolding> = {}): WalletPortfolioHolding {
+  return {
+    asset,
+    symbol: 'BTC',
+    name: 'Bitcoin',
+    decimals: 8,
+    balance: '171000',
+    value: 1368,
+    state: 'synced',
+    testValue: false,
+    parts: [part('Bitcoin:BTC'), part('Spark:BTC', { source: 'spark', balance: '21000', value: 168 })],
+    ...patch,
+  };
+}
+
+function answer(holdings: unknown): WalletPortfolio {
+  return { ...portfolio, holdings } as WalletPortfolio;
+}
 
 const history: WalletPortfolioHistory = {
   ...status,
@@ -114,107 +143,101 @@ describe('passkey portfolio', () => {
     expect(historyValues({ ...history, points: [] })).toEqual([]);
   });
 
-  it('lists the registry assets the account holds, in the order wallet-api sorted them, without custom tokens', () => {
-    const rows = assetRows(portfolio, registry);
-    // wallet-api sorts the registry for display; the app keeps that order and sorts nothing itself.
-    expect(rows.map((row) => row.asset.id)).toEqual(['Bitcoin:BTC', 'Ethereum:ETH']);
-    expect(rows[0].network?.name).toBe('Bitcoin');
-    expect(rows[0].holding.balance).toBe('150000');
-    expect(rows[1].network).toBeUndefined();
-  });
+  describe('holdings, one row per asset', () => {
+    const networksOf = (rows: ReturnType<typeof holdingRows>) =>
+      rows?.map((row) => row.networks?.map(({ id, name, family, unit }) => [id, name, family, unit?.decimals]));
 
-  it('lists no holding of a registry network wallet-api does not offer', () => {
-    const offered: string[] = [];
-    const rows = assetRows(portfolio, registry, (network) => {
-      offered.push(network);
-      return network !== 'Ethereum';
-    });
-    expect(rows.map((row) => row.asset?.id)).toEqual(['Bitcoin:BTC']);
-    expect(offered).toEqual(expect.arrayContaining(['Bitcoin', 'Ethereum']));
-    expect(assetRows(portfolio, registry, () => false).filter((row) => row.asset !== undefined)).toEqual([]);
-  });
-
-  it('shows every holding of an asset, one row per source, without summing them', () => {
-    const rows = assetRows(
-      {
-        ...portfolio,
-        assets: [portfolio.assets[0], { ...portfolio.assets[0], source: 'bank', balance: '2000', value: 16 }],
-      },
-      registry,
-    );
-    expect(rows.map((row) => [row.asset.id, row.holding.source, row.holding.balance])).toEqual([
-      ['Bitcoin:BTC', 'chain', '150000'],
-      ['Bitcoin:BTC', 'bank', '2000'],
-    ]);
-  });
-
-  it("lists the Lightning wallet's holding (BTC on Spark, source spark) as a registry asset of its own", () => {
-    const spark: WalletRegistryAsset = { ...BTC, id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 4 };
-    const withSpark: WalletAssetRegistry = {
-      ...registry,
-      networks: [...registry.networks, { id: 'Spark', name: 'Spark', family: 'spark', testnet: false }],
-      assets: [...registry.assets, spark],
-    };
-    const lightning = {
-      assetId: 'Spark:BTC',
-      source: 'spark',
-      balance: '21000',
-      value: 14.7,
-      state: 'synced' as const,
-      testValue: false,
-    };
-    const rows = assetRows({ ...portfolio, assets: [portfolio.assets[0], lightning] }, withSpark);
-    expect(rows.map((row) => [row.asset.id, row.network?.name, row.holding.source, row.holding.balance])).toEqual([
-      ['Bitcoin:BTC', 'Bitcoin', 'chain', '150000'],
-      ['Spark:BTC', 'Spark', 'spark', '21000'],
-    ]);
-    expect(formatAssetBalance('21000', spark)).toBe('0.00021 BTC');
-    // While wallet-api's registry does not list Spark (the spark family off), no row shows it.
-    expect(assetRows({ ...portfolio, assets: [lightning] }, registry)).toEqual([]);
-  });
-
-  it('shows a holding of a source the app does not know yet like any other asset', () => {
-    const source: WalletPortfolioSource | string = 'exchange';
-    const rows = assetRows({ ...portfolio, assets: [{ ...portfolio.assets[0], source }] }, registry);
-    expect(rows).toHaveLength(1);
-    expect(isFiatHoldingRow(rows[0])).toBe(false);
-    expect(rows.map((row) => [row.asset.id, row.network?.name, row.holding.source])).toEqual([
-      ['Bitcoin:BTC', 'Bitcoin', 'exchange'],
-    ]);
-  });
-
-  it('lists the EUR and CHF balances of the source fiat after the registry assets, in the order of the portfolio', () => {
-    const fiatSource: WalletPortfolioSource = 'fiat';
-    const fiat = (assetId: WalletPortfolioFiatAssetId | string, balance: string | null): WalletPortfolioAsset => ({
-      assetId,
-      source: fiatSource,
-      balance,
-      value: balance === null ? null : 10,
-      state: balance === null ? 'syncing' : 'synced',
-      testValue: false,
-    });
-    const rows = assetRows(
-      {
-        ...portfolio,
-        assets: [
-          fiat('fiat:CHF', '1250'),
-          portfolio.assets[0],
-          fiat('fiat:EUR', null),
-          // Neither an unknown fiat key nor a fiat key of another source is a fiat balance.
-          fiat('fiat:USD', '100'),
-          { ...fiat('fiat:EUR', '5'), source: 'chain' },
+    it('lists BTC on Bitcoin and on Spark as one row, with the sum of wallet-api and both networks as its details', () => {
+      const btc = holding('BTC');
+      const rows = holdingRows(answer([btc]), registry);
+      expect(rows).toHaveLength(1);
+      // The very holding of the answer: the app sums nothing.
+      expect(rows?.[0].holding).toBe(btc);
+      expect(networksOf(rows)).toEqual([
+        [
+          ['Bitcoin', 'Bitcoin', 'bitcoin', 8],
+          ['Spark', 'Spark', 'spark', 8],
         ],
-      },
-      registry,
-    );
-    expect(rows.map((row) => (isFiatHoldingRow(row) ? row.fiat : row.asset.id))).toEqual(['Bitcoin:BTC', 'CHF', 'EUR']);
-    expect(rows[1].holding.balance).toBe('1250');
-    expect(isFiatHoldingRow(rows[0])).toBe(false);
+      ]);
+      expect(rows?.[0].networks?.map((network) => network.part)).toEqual(btc.parts);
+    });
+
+    it('keeps the order of wallet-api and every holding of it, and never reads the entries per network', () => {
+      const rows = holdingRows(
+        answer([holding('fiat:EUR'), holding('test:BTC', { testValue: true }), holding('BTC'), holding('ETH')]),
+        registry,
+      );
+      expect(rows?.map((row) => row.holding.asset)).toEqual(['fiat:EUR', 'test:BTC', 'BTC', 'ETH']);
+      expect(holdingRows(answer([]), registry)).toEqual([]);
+    });
+
+    it('takes a holding as it comes while one of its networks syncs or holds nothing', () => {
+      const syncing = holding('BTC', {
+        balance: null,
+        value: null,
+        state: 'syncing',
+        parts: [part('Bitcoin:BTC'), part('Spark:BTC', { balance: null, value: null, state: 'syncing' })],
+      });
+      const zero = holding('ETH', { parts: [part('Ethereum:ETH', { balance: '0', value: 0 })] });
+      const rows = holdingRows(answer([syncing, zero]), registry);
+      expect(rows?.map((row) => [row.holding.balance, row.holding.state])).toEqual([
+        [null, 'syncing'],
+        ['171000', 'synced'],
+      ]);
+      expect(rows?.[1].networks?.[0].part.balance).toBe('0');
+    });
+
+    it('gives each network the unit of its own registry entry, where a token has other decimals there', () => {
+      const other: WalletRegistryAsset = { ...USDT, id: 'Spark:USDT', network: 'Spark', family: 'spark', decimals: 18 };
+      const rows = holdingRows(
+        answer([
+          holding('USDT', {
+            symbol: 'USDT',
+            decimals: 18,
+            balance: '3000000000000000000',
+            parts: [
+              part('Ethereum:USDT', { balance: '1000000' }),
+              part('Spark:USDT', { balance: '2000000000000000000' }),
+            ],
+          }),
+        ]),
+        { ...registry, assets: [...registry.assets, other] },
+      );
+      expect(formatAssetBalance(rows?.[0].holding.balance as string, rows?.[0].holding as WalletPortfolioHolding)).toBe(
+        '3 USDT',
+      );
+      expect(
+        rows?.[0].networks?.map(({ part: { balance }, unit }) => unit && formatAssetBalance(balance as string, unit)),
+      ).toEqual(['1 USDT', '2 USDT']);
+    });
+
+    it('names a network the registry does not list by its key, without a unit', () => {
+      const rows = holdingRows(answer([holding('XYZ', { parts: [part('Other:XYZ')] })]), registry);
+      expect(networksOf(rows)).toEqual([[['Other', 'Other', undefined, undefined]]]);
+    });
+
+    it('gives a fiat balance no networks', () => {
+      const rows = holdingRows(answer([holding('fiat:CHF', { decimals: 2, parts: [part('fiat:CHF')] })]), registry);
+      expect(rows?.[0].networks).toBeUndefined();
+      expect(['fiat:CHF', 'fiat:EUR', 'fiat:USD', 'BTC'].map(fiatHoldingCurrency)).toEqual([
+        'CHF',
+        'EUR',
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it('has no rows where the answer has no holdings, and never sums the entries per network itself', () => {
+      expect(holdingsOf(portfolio)).toBeUndefined();
+      expect(holdingRows(portfolio, registry)).toBeUndefined();
+      expect(holdingsOf(answer(null))).toBeUndefined();
+      expect(holdingsOf(answer([]))).toEqual([]);
+    });
   });
 
   it('shows a fiat balance in cents as money of its own currency', () => {
-    expect(formatFiatHolding('1250', 'CHF', 'en-US')).toBe(formatMoney(12.5, 'CHF', 'en-US'));
-    expect(formatFiatHolding('7', 'EUR', 'de-DE')).toBe(formatMoney(0.07, 'EUR', 'de-DE'));
+    expect(formatFiatHolding('1250', 2, 'CHF', 'en-US')).toBe(formatMoney(12.5, 'CHF', 'en-US'));
+    expect(formatFiatHolding('7', 2, 'EUR', 'de-DE')).toBe(formatMoney(0.07, 'EUR', 'de-DE'));
   });
 
   it('places each point at its time and leaves a gap where wallet-api names no value', () => {

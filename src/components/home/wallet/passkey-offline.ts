@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import type { PasskeyBitcoinHistoryRow, PasskeyBitcoinNetwork, ShownHistoryRow } from './passkey-bitcoin';
-import { isFiatHoldingRow, type PortfolioRow, type ShownPortfolioRow } from './passkey-portfolio';
+import type { WalletPortfolioHolding } from './passkey-holdings';
+import type { ShownHolding } from './passkey-portfolio';
 import type { WalletCurrency } from './passkey-price';
 import type { PasskeyTx } from './passkey-wallet-history';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
@@ -12,20 +13,23 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // answers, read-only, never merged, replaced after every successful sync. Nothing can be changed or sent with it.
 //
 // What a display copy holds, and nothing else: the wallet-api account id it belongs to, the time of the sync, the shown
-// currency and network, the total and its test-value mark, the rows of the asset list as the list reads them (the
-// asset's name, network id, symbol and decimals, the network's name or the fiat currency, and the holding's asset id,
-// source, balance, value and state) or the account's own Bitcoin row (balance in sats and its fiat value), and the
-// rows of the history list the desk showed, with the mark that wallet-api cut the list: the Bitcoin history
-// (confirmation, time, amount, direction) while that list shows, or the merged history of wallet-api (switch
-// `walletBusinessHistory`) as its rows read on the screen (icon kind, title, ownTitle flag, date, amounts,
-// direction, state labels and on-chain mark) while that list shows, never both. No txid and no history entry id, since
-// the offline view opens no transaction. No key, no words, no session token, no address, nothing the user typed.
+// currency and network, the total and its test-value mark, the holdings of the asset list as its rows read them (per
+// asset its key, symbol, name, decimals, balance, value and state; nothing about its networks) or the account's own
+// Bitcoin row (balance in sats and its fiat value), and the rows of the history list the desk showed, with the mark
+// that wallet-api cut the list: the Bitcoin history (confirmation, time, amount, direction) while that list shows, or
+// the merged history of wallet-api (switch `walletBusinessHistory`) as its rows read on the screen (icon kind, title,
+// ownTitle flag, date, amounts, direction, state labels and on-chain mark) while that list shows, never both. No txid
+// and no history entry id, since the offline view opens no transaction. No key, no words, no session token, no address,
+// nothing the user typed.
 //
 // It lives in this tab's memory while the wallet is open, and passkey-reload.ts keeps one copy on the device for the
 // open wallet only, beside the reload entry (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`),
 // while switches `walletReload` and `walletOfflineView` are on; every removal of the reload entry removes it too.
 // Version 2 names the history list (`list`). A merged row records in `ownTitle` whether its title names its kind.
 // Rows kept before that flag show their stored title.
+// A copy written before `holdings` has the rows of its asset list per network (`assets`). Those are never shown and
+// never summed here: the offline view says that the assets are not available and keeps the rest of the copy, until the
+// next sync replaces it.
 export const DISPLAY_VERSION = 2;
 
 // A history row as the list shows it: direction, date from its time, amount and the pending mark, and for a row of a sale
@@ -57,7 +61,9 @@ export interface WalletDisplay {
   total?: number;
   testValue?: boolean;
   // The asset list (portfolio on), or the account's own Bitcoin row (portfolio off or no registry).
-  assets?: ShownPortfolioRow[];
+  holdings?: ShownHolding[];
+  // Only in a copy of an earlier app: that its asset list was per network is all that is read of it.
+  assets?: unknown[];
   bitcoin?: { sats: string; fiat?: number };
   history?: WalletDisplayHistory;
 }
@@ -97,19 +103,17 @@ export function displayBusinessRows(rows: PasskeyTx[]): DisplayBusinessRow[] {
   );
 }
 
-// The asset rows as the list reads them, without the rest of wallet-api's registry and portfolio records.
-export function displayAssetRows(rows: PortfolioRow[]): ShownPortfolioRow[] {
-  return rows.map((row) => {
-    const { assetId, source, balance, value, state } = row.holding;
-    const holding = { assetId, source, balance, value, state };
-    if (isFiatHoldingRow(row)) return { fiat: row.fiat, holding };
-    const { name, network, symbol, decimals } = row.asset;
-    return {
-      asset: { name, network, symbol, decimals },
-      ...(row.network && { network: { name: row.network.name } }),
-      holding,
-    };
-  });
+// The holdings as the rows of the asset list read them, without their networks and the rest of wallet-api's records.
+export function displayHoldings(holdings: WalletPortfolioHolding[]): ShownHolding[] {
+  return holdings.map(({ asset, symbol, name, decimals, balance, value, state }) => ({
+    asset,
+    symbol,
+    name,
+    decimals,
+    balance,
+    value,
+    state,
+  }));
 }
 
 // Structural check of what the device store hands back: an entry of another shape or version is not shown.
@@ -123,6 +127,7 @@ export function isWalletDisplay(value: unknown): value is WalletDisplay {
     typeof display.syncedAt === 'number' &&
     typeof display.currency === 'string' &&
     typeof display.network === 'string' &&
+    (display.holdings === undefined || Array.isArray(display.holdings)) &&
     (display.assets === undefined || Array.isArray(display.assets)) &&
     (display.history === undefined ||
       ((display.history.list === 'bitcoin' || display.history.list === 'merged') &&

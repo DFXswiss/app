@@ -6,12 +6,11 @@ import type {
   WalletPortfolioFiatAssetId,
   WalletPortfolioHistory,
   WalletPortfolioPoint,
-  WalletPortfolioSource,
   WalletRegistryAsset,
-  WalletRegistryNetwork,
 } from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
 import { CHART_HEIGHT, CHART_WIDTH, type WalletPeriod } from './passkey-chart';
+import { holdingsOf, type WalletPortfolioHolding } from './passkey-holdings';
 import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
 
 // The pre-computed portfolio of wallet-api (its feature `portfolioHistory`, the only switch of it), read with
@@ -113,87 +112,70 @@ export function portfolioErrorCode(error: unknown): string | undefined {
 // 403 WalletFeatureDisabled: the feature is off in wallet-api, so the screen shows it as off.
 export const FEATURE_DISABLED = 'WalletFeatureDisabled';
 
-// One row of the asset list: a holding of the portfolio (one per asset and source) whose asset the registry names,
-// in the order wallet-api sorted the registry for display and, within an asset, in the order of the portfolio. An
-// asset the registry does not list (a custom token) is not shown, except the fiat balances (`FiatHoldingRow`, below).
-// The source does not decide a registry row: a holding of a source the app does not know yet shows like any other.
-// Nothing is summed.
-export interface AssetRow {
-  asset: WalletRegistryAsset;
-  network?: WalletRegistryNetwork;
-  holding: WalletPortfolioAsset;
-}
-
-// The EUR and CHF balances of the linked DFX account in the portfolio (README of wallet-api, "Portfolio"): holdings of
-// the source `fiat` (`WalletPortfolioSource`) with the assets `fiat:EUR` and `fiat:CHF` (`WalletPortfolioFiatAssetId`),
-// a balance in cents. The registry does not list them, so they get rows of their own; wallet-api answers them only
-// while its fiat features are on, and its total already includes their value.
+// The EUR and CHF balances of the linked DFX account (README of wallet-api, "Portfolio") are holdings with the keys
+// `fiat:EUR` and `fiat:CHF`, a balance in cents. They have no network; wallet-api answers them only while its fiat
+// features are on, and its total already includes their value.
 export type FiatHoldingCurrency = 'EUR' | 'CHF';
 
 const FIAT_HOLDINGS: Record<WalletPortfolioFiatAssetId, FiatHoldingCurrency> = { 'fiat:EUR': 'EUR', 'fiat:CHF': 'CHF' };
 
-export const FIAT_SOURCE: WalletPortfolioSource = 'fiat';
-
-export interface FiatHoldingRow {
-  fiat: FiatHoldingCurrency;
-  holding: WalletPortfolioAsset;
+// The currency of a fiat balance, or undefined for every other asset.
+export function fiatHoldingCurrency(asset: string): FiatHoldingCurrency | undefined {
+  return Object.hasOwn(FIAT_HOLDINGS, asset) ? FIAT_HOLDINGS[asset as WalletPortfolioFiatAssetId] : undefined;
 }
 
-export type PortfolioRow = AssetRow | FiatHoldingRow;
+// What the asset list (passkey-asset-list.tsx) reads of a holding in its row, and all the offline display copy keeps
+// of one.
+export type ShownHolding = Pick<
+  WalletPortfolioHolding,
+  'asset' | 'symbol' | 'name' | 'decimals' | 'balance' | 'value' | 'state'
+>;
 
-// What the asset list (passkey-asset-list.tsx) reads of a row, and all the offline display copy keeps of one: the
-// asset's name, network id, symbol and decimals, the network's name (and, in the open wallet, its family, whose address
-// the row shows), and the holding's asset id, source, balance, value and state.
-export type ShownHolding = Pick<WalletPortfolioAsset, 'assetId' | 'source' | 'balance' | 'value' | 'state'>;
+// The balance of an asset on one of its networks, shown only in the details of the asset's row.
+export interface HoldingNetwork {
+  // The network of the registry: its id and name, and its family, whose address the details show.
+  id: string;
+  name: string;
+  family?: string;
+  // The unit of the part's balance; undefined where the registry does not list the part, which then shows no amount.
+  unit?: Pick<WalletRegistryAsset, 'symbol' | 'decimals'>;
+  part: WalletPortfolioAsset;
+}
 
-export interface ShownAssetRow {
-  asset: Pick<WalletRegistryAsset, 'name' | 'network' | 'symbol' | 'decimals'>;
-  network?: Pick<WalletRegistryNetwork, 'name'> & Partial<Pick<WalletRegistryNetwork, 'family'>>;
+// One row of the asset list: one asset, whatever its networks (owner's rule: a balance is always listed by asset, never
+// by blockchain). `networks` is undefined for a fiat balance and in the offline view: such a row has no details.
+export interface HoldingRow {
   holding: ShownHolding;
+  networks?: HoldingNetwork[];
 }
 
-export interface ShownFiatHoldingRow {
-  fiat: FiatHoldingCurrency;
-  holding: ShownHolding;
+function holdingNetwork(part: WalletPortfolioAsset, registry: WalletAssetRegistry): HoldingNetwork {
+  const unit = registry.assets.find((asset) => asset.id === part.assetId);
+  // An `assetId` is `<network id>:<symbol>`: a part the registry does not list still names its network.
+  const id = unit?.network ?? part.assetId.split(':')[0];
+  const network = registry.networks.find((item) => item.id === id);
+  return { id, name: network?.name ?? id, family: network?.family, unit, part };
 }
 
-export type ShownPortfolioRow = ShownAssetRow | ShownFiatHoldingRow;
-
-export function isFiatHoldingRow(row: ShownPortfolioRow): row is ShownFiatHoldingRow {
-  return 'fiat' in row;
+// The rows of the asset list: exactly the holdings of wallet-api's answer, in its order; nothing is summed, sorted or
+// left out here. Undefined where the answer has no holdings.
+export function holdingRows(portfolio: WalletPortfolio, registry: WalletAssetRegistry): HoldingRow[] | undefined {
+  return holdingsOf(portfolio)?.map((holding) => ({
+    holding,
+    networks: fiatHoldingCurrency(holding.asset)
+      ? undefined
+      : holding.parts.map((part) => holdingNetwork(part, registry)),
+  }));
 }
 
-function fiatHoldingCurrency(holding: WalletPortfolioAsset): FiatHoldingCurrency | undefined {
-  return holding.source === FIAT_SOURCE && Object.hasOwn(FIAT_HOLDINGS, holding.assetId)
-    ? FIAT_HOLDINGS[holding.assetId as WalletPortfolioFiatAssetId]
-    : undefined;
-}
-
-// The registry rows, then the fiat balances in the order of the portfolio.
-// `offered`: whether wallet-api offers the registry network of an asset (`networks` of GET /v1/wallet/config); a holding
-// on a network it does not offer has no row. Fiat balances belong to no network.
-export function assetRows(
-  portfolio: WalletPortfolio,
-  registry: WalletAssetRegistry,
-  offered: (network: string) => boolean = () => true,
-): PortfolioRow[] {
-  const registryRows: PortfolioRow[] = registry.assets.flatMap((asset) => {
-    if (!offered(asset.network)) return [];
-    const network = registry.networks.find((item) => item.id === asset.network);
-    return portfolio.assets
-      .filter((holding) => holding.assetId === asset.id)
-      .map((holding) => ({ asset, network, holding }));
-  });
-  const fiatRows: PortfolioRow[] = portfolio.assets.flatMap((holding) => {
-    const fiat = fiatHoldingCurrency(holding);
-    return fiat ? [{ fiat, holding }] : [];
-  });
-  return [...registryRows, ...fiatRows];
-}
-
-// "€ 12.34": a fiat balance in cents as money of its own currency.
-export function formatFiatHolding(balance: string, fiat: FiatHoldingCurrency, locale: string): string {
-  return formatMoney(new BigNumber(balance).shiftedBy(-2).toNumber(), fiat, locale);
+// "€ 12.34": a fiat balance as money of its own currency.
+export function formatFiatHolding(
+  balance: string,
+  decimals: number,
+  fiat: FiatHoldingCurrency,
+  locale: string,
+): string {
+  return formatMoney(new BigNumber(balance).shiftedBy(-decimals).toNumber(), fiat, locale);
 }
 
 // "0.0015 BTC": the balance of the smallest unit in the asset's own unit, as wallet-api names it.

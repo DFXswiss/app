@@ -676,7 +676,11 @@ build with the switch off has it.
   off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
   403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list
-  and keeps the wallet rows. `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
+  and keeps the wallet rows. The asset list has one row per entry of `holdings` of `GET /v1/wallet/portfolio`, the
+  balance of an asset over all its networks: wallet-api sums, names, orders and filters, the app does none of it and
+  names a network only in the details of a row (`holdingRows` of `passkey-portfolio.ts`). An answer without `holdings`
+  shows "Assets not available" and keeps the total and the chart.
+  `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
   switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
   the feature off; a production build ignores it.
 - The wallet's own Lightning address on the Receive screen (Spark family, wallet-api
@@ -932,7 +936,7 @@ build with the switch off has it.
   switch in this app, because they depend on wallet-api
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). They follow wallet-api's spark family alone (its switch
   `walletFamilies.spark`, read as `families.spark` of `GET /v1/wallet/config`). While that answer has the family off,
-  or before it arrives, the wallet offers no Spark family (no Lightning choice on Receive, no Lightning row on the
+  or before it arrives, the wallet offers no Spark family (no Lightning choice on Receive, nothing of Lightning on the
   home, no section Lightning payments in the History), builds no `SparkDeviceSession`, sends no request to
   `/v1/wallet/spark/*` and does not load the Breez signer module, and `login`, `register` and the address sync of
   `@dfx.swiss/wallet` register no Spark address, as the package does for every family that is off.

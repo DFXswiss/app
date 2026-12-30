@@ -295,18 +295,27 @@ Passwort (EM-15).
 ## Guthaben und Verlauf ansehen
 
 Die Startseite zeigt das Gesamtguthaben mit der Guthabengrafik, deine Vermögenswerte (**Your assets**) und den
-Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Nur ein Vermögenswert auf einem Netzwerk, auf dem
-die Wallet eine Adresse hat, lässt sich aufklappen. Tippst du auf ihn, erscheint darunter diese Adresse mit dem
-Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu. Guthaben in Euro oder Franken und
-Vermögenswerte auf anderen Netzwerken klappen nicht auf. Mit `walletGlassDesign` stehen zuerst zwei Vermögenswerte da,
-**Show all** zeigt alle.
+Transaktionsverlauf. Jeder Vermögenswert hat genau eine Zeile mit seinem Guthaben über alle Netzwerke: Bitcoin auf
+Bitcoin und auf Spark ist eine Zeile **Bitcoin**. Die Summe, den Wert, den Namen und die Reihenfolge nennt wallet-api
+(`holdings` von `GET /v1/wallet/portfolio`, je Vermögenswert ein Eintrag mit seinen Netzwerken in `parts`); die App
+summiert, sortiert und filtert nichts. Ist ein Netzwerk des Vermögenswerts noch nicht synchronisiert, steht **Syncing…**
+statt eines Betrags. Testmünzen sind ein eigener Vermögenswert (**Test Bitcoin**). Nennt wallet-api keine `holdings`,
+steht **Assets not available**, Gesamtguthaben und Grafik bleiben.
+
+Einen eigenen Adressbereich gibt es nicht. Tippst du auf einen Vermögenswert, erscheinen darunter sein Guthaben auf
+jedem Netzwerk und die Adresse, die die Wallet dort hat, mit dem Kopiersymbol (**Copy address**); ein zweiter Tipp
+klappt sie wieder zu. Nur dort nennt die Übersicht ein Netzwerk. Hat ein Vermögenswert Adressen mehrerer Arten, steht
+jede mit ihrem Namen da. Guthaben in Euro oder Franken klappen nicht auf. Mit `walletGlassDesign` stehen zuerst zwei
+Vermögenswerte da, **Show all** zeigt alle.
+
+![Bitcoin mit seinen Guthaben auf Bitcoin und Spark](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-asset-networks-chromium-linux.png)
+
 Name und Wert einer Zeile teilen sich ihre Breite auf jedem Bildschirm ab 320 px, auch mit den längeren deutschen
 Texten: Der Name wird nie schmaler als sein längstes Wort und läuft nie in den Wert, der Wert bekommt den Rest bis zu
 seiner ganzen Breite, sodass Betrag und Einheit auf einer Zeile bleiben, wo sie passen. Erst dann bricht der Wert in
 seiner eigenen Spalte um (ein Satz wie „… is not available for this wallet right now.“ an seinen Leerzeichen).
 Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`) zeigt jede Zeile links das Symbol
-des Vermögenswerts, etwa das Bitcoin-Symbol. Das Netzwerk steht nur noch darunter, wenn es etwas anderes sagt als der
-Name (zum Beispiel **Testnet4**). Ohne `walletGlassDesign` steht in der aufgeklappten Bitcoin-Zeile das Bitcoin-Symbol statt des
+des Vermögenswerts, etwa das Bitcoin-Symbol. Ohne `walletGlassDesign` steht in der aufgeklappten Bitcoin-Zeile das Bitcoin-Symbol statt des
 Netzwerknamens über der Adresse; andere Zeilen behalten dort den Namen ihrer Adresse, etwa **Ethereum & EVM** für einen
 Token auf Ethereum.
 Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
@@ -870,8 +879,11 @@ keine Spark-Sitzung auf, schickt keine Anfrage an `/v1/wallet/spark/*` und lädt
 
 Ist sie an, öffnet die Wallet nach dem Entsperren eine Spark-Sitzung und schliesst sie beim Sperren, beim Abmelden
 und beim Verlassen der Wallet. Das Gerät signiert nur; Guthaben, Rechnungen und die Spark-Adresse kommen von
-wallet-api, im Netz, das wallet-api nennt (`sparkNetwork`). Auf der Startseite steht unter den Aktionen die Zeile
-**Lightning (Spark)** mit dem Guthaben in Sats und darunter **Updated** mit dem Zeitpunkt, zu dem wallet-api das
+wallet-api, im Netz, das wallet-api nennt (`sparkNetwork`). Auf der Startseite gehört das Lightning-Guthaben zur Zeile
+**Bitcoin** der Vermögenswerte und steht nirgends für sich; neben der Liste sagt **Lightning (Spark)** nur etwas, wenn
+Lightning nicht erreichbar, gestoppt oder nicht gestartet ist oder eine eingehende Zahlung wartet, ohne Betrag. Hat
+wallet-api die Liste der Vermögenswerte ausgeschaltet, steht unter den Aktionen die Zeile **Lightning (Spark)** mit dem
+Guthaben in Sats und darunter **Updated** mit dem Zeitpunkt, zu dem wallet-api das
 Guthaben zuletzt synchronisiert hat. Solange wallet-api noch kein Guthaben nennt, steht dort **Syncing…**; schlägt
 das Lesen fehl, **The Lightning balance could not be updated.** neben dem letzten bekannten Guthaben. Unter den Sats
 steht der Wert des Guthabens in der Anzeigewährung der Wallet (CHF, EUR oder USD), so wie wallet-api ihn nennt
@@ -925,8 +937,8 @@ unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schl�
   als QR-Code mit **Copy** und **Share**. Das Gerät leitet keine Spark-Adresse mehr selbst ab; unter **Addresses**
   der aufgeklappten Wallet steht deshalb keine Lightning-Zeile.
 
-Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf der
-Startseite. Die Wallet liest es alle 15 Sekunden neu: eine
+Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf
+einer Startseite ohne Liste der Vermögenswerte. Die Wallet liest es alle 15 Sekunden neu: eine
 eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im Guthaben führt; eine Zahlung an die Spark-Adresse
 zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Läuft die Sitzung nicht, zeigt die Wahl
 **Lightning** nur diese Zeile mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».

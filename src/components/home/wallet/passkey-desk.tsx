@@ -1,6 +1,5 @@
 import {
   isWalletNetworkEnabled,
-  isWalletNetworkId,
   walletNetworkAvailability,
   type WalletNetworkAvailability,
   type WalletNetworkId,
@@ -33,7 +32,7 @@ import {
   DISPLAY_VERSION,
   LAST_SYNCED,
   OFFLINE_HINT,
-  displayAssetRows,
+  displayHoldings,
   displayHistoryRows,
   formatSyncedTime,
   showWalletDisplay,
@@ -72,13 +71,14 @@ import { GlassDesignContext } from './passkey-glass/context';
 import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
+import { holdingsOf } from './passkey-holdings';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
 import { walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
-  assetRows,
   clearPortfolioCache,
+  holdingRows,
   portfolioErrorCode,
   historyKey,
   loadPortfolio,
@@ -129,6 +129,7 @@ import PasskeySettingsSheet from './passkey-settings-sheet';
 import { spendableSats } from './passkey-spendable';
 import {
   PasskeySparkBalance,
+  PasskeySparkNotice,
   PasskeySparkScope,
   sparkNetworkFor,
   sparkOn,
@@ -529,12 +530,6 @@ export function enabledFamilies(config: WalletConfig, bitcoinNetwork: PasskeyBit
 // Spark). wallet-api refuses it itself where the Spark family it is made with is off (passkey-lightning-address.tsx).
 export function lightningOffered(config: WalletConfig): boolean {
   return isWalletFeatureEnabled(config, 'lightningAddress') && isWalletNetworkEnabled(config, 'Lightning');
-}
-
-// Whether wallet-api offers the registry network of a portfolio or registry row (its `network` text): never one the
-// packages do not know.
-function registryNetworkOffered(availability: WalletNetworkAvailability, network: string): boolean {
-  return isWalletNetworkId(network) && availability[network];
 }
 
 // Spark has no address of this device: wallet-api answers it (see passkey-spark-receive.tsx).
@@ -1625,11 +1620,11 @@ export default function PasskeyDesk({
 
   // What the home page shows of wallet-api's answers, as the display copy of the offline view: the total and the rows of
   // the shown currency, and the rows of the shown history list. The chart is left out. Only what the desk itself shows:
-  // wallet-api's portfolio (which answers only the holdings of its effective networks, with their total), the rows of
-  // the registry networks it offers, and Bitcoin's account and history only while Bitcoin Onchain is offered.
+  // wallet-api's portfolio (which answers only the holdings of its effective networks, one per asset, with their total),
+  // and Bitcoin's account and history only while Bitcoin Onchain is offered.
   function deskDisplay(session: OpenPasskey, at: number): WalletDisplay {
     const portfolioData = portfolio?.key === currentSymbol ? portfolio.data : undefined;
-    const offered = (id: string) => networkPolicy !== undefined && registryNetworkOffered(networkPolicy, id);
+    const holdings = portfolioData && holdingsOf(portfolioData);
     const chartData =
       chartSource && chart?.key === chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period)
         ? chart.data
@@ -1644,10 +1639,7 @@ export default function PasskeyDesk({
       network: session.bitcoinNetwork,
       total: (portfolioOn ? portfolioData?.total : chartData?.total) ?? undefined,
       testValue: portfolioOn ? portfolioData?.testValue : chartData?.testValue,
-      assets:
-        listShown && portfolioData && registry?.data
-          ? displayAssetRows(assetRows(portfolioData, registry.data, offered))
-          : undefined,
+      holdings: listShown && holdings && registry?.data ? displayHoldings(holdings) : undefined,
       bitcoin:
         !listShown && bitcoinShown && account
           ? { sats: String(account.balance.total), fiat: chartData?.total }
@@ -2195,10 +2187,10 @@ export default function PasskeyDesk({
         {t(ADDRESS_REUSE_HINT)}
       </p>
     ) : null;
-  // Each asset row of a family the wallet offers expands to that family's receive address (a Bitcoin row only on the
-  // wallet's own Bitcoin network); there is no address section of its own beside the asset list.
+  // The row of an asset expands to the receive address of every family it has a network of and the wallet offers (a
+  // Bitcoin address only for the wallet's own Bitcoin network); there is no address section of its own beside the list.
   const assetAddresses: AssetAddresses | undefined = sessionKeys && {
-    // Spark has no derived address: its row offers none (Receive shows wallet-api's invoice or Spark address).
+    // Spark has no derived address: the row offers none (Receive shows wallet-api's invoice or Spark address).
     offers: (assetNetwork, family) =>
       (shownFamilies as string[]).includes(family) &&
       derivedFamily(family as ReceiveFamily) &&
@@ -2424,8 +2416,11 @@ export default function PasskeyDesk({
   // The card's balance (total, its test-value line and chart) only where Mainnet offers a network: without one nothing
   // is held on an offered network, so the card shows no value of wallet-api's portfolio or of the account.
   const balanceShown = bitcoinHome && !mainnetNoNetwork;
-  // The asset list holds only the registry networks wallet-api offers (assetRows).
-  const mainnetAssets = bitcoinHome;
+  // The asset list: one row per asset over all its networks, as wallet-api answers them. It includes the Lightning
+  // balance, so Lightning has no balance of its own beside it.
+  const assetOverview = bitcoinHome && assetListShown;
+  // The rows need wallet-api's holdings; without them in its answer the list says that it is not available.
+  const holdingsMissing = shownPortfolio?.data !== undefined && holdingsOf(shownPortfolio.data) === undefined;
   // The history (the wallet's Bitcoin rows and the business rows of its Bitcoin) needs the session chain's network
   // offered by a config answer of this session (`networks`); the Bitcoin family off alone keeps it, as before.
   const bitcoinValues = bitcoinHome && bitcoinNetworkOffered(open);
@@ -3096,14 +3091,14 @@ export default function PasskeyDesk({
       )}
       {mainnetShown && (
         <>
-          {!welcome && mainnetAssets && assetListShown && (
+          {!welcome && assetOverview && (
             <PasskeyAssetList
               rows={
                 shownPortfolio?.data && registry?.data && networkPolicy
-                  ? assetRows(shownPortfolio.data, registry.data, (id) => registryNetworkOffered(networkPolicy, id))
+                  ? holdingRows(shownPortfolio.data, registry.data)
                   : undefined
               }
-              failed={shownPortfolio?.failed || registry?.failed}
+              failed={shownPortfolio?.failed || registry?.failed || holdingsMissing}
               currency={currentSymbol}
               addresses={assetAddresses}
             />
@@ -3121,7 +3116,7 @@ export default function PasskeyDesk({
             />
           )}
           {/* Lightning (wallet-api's spark family, with the network Spark or Lightning) belongs to Mainnet. */}
-          {!welcome && <PasskeySparkBalance currency={currentSymbol} />}
+          {!welcome && (assetOverview ? <PasskeySparkNotice /> : <PasskeySparkBalance currency={currentSymbol} />)}
           <PasskeySparkOpenHint
             onShow={() => {
               askSparkOpenSends(true);
@@ -3455,7 +3450,14 @@ export function PasskeyOfflineDesk({
         </div>
       </div>
       <PasskeyWalletActions onAction={showNotice} />
-      {display.assets && <PasskeyAssetList rows={display.assets} currency={display.currency} />}
+      {/* A copy of an earlier app has no holdings, only rows per network (`assets`), which never show. */}
+      {(display.holdings ?? display.assets) && (
+        <PasskeyAssetList
+          rows={display.holdings?.map((holding) => ({ holding }))}
+          failed={display.holdings === undefined}
+          currency={display.currency}
+        />
+      )}
       {expanded && (
         <section id="passkey-wallet-details" className="mt-6">
           <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
