@@ -6,7 +6,7 @@ import PasskeyHardwareMultisigProof from './passkey-hardware-multisig-proof';
 import type { OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 import { multisigAccountKey, type MultisigDeviceKey } from '../../../hardware/multisig-transport';
-import { errorCode } from './passkey-hardware-multisig-api';
+import { coded, errorCode } from './passkey-hardware-multisig-api';
 import { type MultisigDevice, useMultisigRun } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
@@ -77,6 +77,8 @@ export default function PasskeyHardwareMultisigSetup({
       try {
         const key = multisigAccountKey(signer.key());
         if (keys.some(({ fingerprint }) => fingerprint === key.fingerprint)) return repeated();
+        // A BitBox02 with the recovery words of the open wallet: taken into the list, no other one could complete it.
+        if (key.fingerprint === walletKey?.fingerprint) throw coded('multisig-key-repeated');
         const read = [...keys, key];
         if (read.length === devices) {
           setWallet(MultisigWallet.create(walletKey ? [...read, walletKey] : read, network, { walletKey }));

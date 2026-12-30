@@ -104,9 +104,12 @@ export function DeviceButton({
   );
 }
 
-/** The history of an account with its payments that are on their way, as the wallet's history list shows them. */
+/**
+ * The history of a key set with its payments that are on their way, as the wallet's history list shows them. Only its own
+ * `outgoing` says which these are: `unresolvedPayment` of the account view can be of any wallet of the account.
+ */
 export function accountHistory(
-  account: Pick<KeySet, 'history' | 'historyComplete' | 'outgoing'> & Pick<WalletBitcoinAccount, 'unresolvedPayment'>,
+  account: Pick<KeySet, 'history' | 'historyComplete' | 'outgoing'>,
   t: (key: string) => string,
   locale: string,
 ) {
@@ -114,7 +117,7 @@ export function accountHistory(
     items: historyWithPayments(
       historyItems(account.history, t, locale),
       account.history.map(({ txid }) => ({ id: txid, txids: [txid] })),
-      shownOutgoing(account.unresolvedPayment ?? undefined, account.outgoing),
+      shownOutgoing(undefined, account.outgoing),
       ({ txid }) => txid,
       t,
       account.outgoing,

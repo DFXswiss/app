@@ -174,12 +174,30 @@ describe('the BitBox02 of the own-key views', () => {
     expect(await outcome).toBeInstanceOf(GivenUpError);
   });
 
+  // The maker's library can wait for a device for good: whoever waits is told at the close, not by the device.
+  it('ends the wait for a connect and for a request with the close, also when the device never answers', async () => {
+    const view = setup();
+    const { outcome } = await connecting(view);
+    await act(async () => view.result.current.close());
+    expect(await outcome).toBeInstanceOf(GivenUpError);
+
+    mockOpen.mockResolvedValueOnce(bitbox(0));
+    await connect(view);
+    let asked!: Promise<unknown>;
+    act(() => {
+      asked = view.result.current.ask(() => new Promise(() => undefined)).catch((error) => error);
+    });
+    await act(async () => view.result.current.close());
+    expect(await asked).toBeInstanceOf(GivenUpError);
+    expect(view.result.current).toMatchObject({ connected: false, asked: false, connecting: undefined });
+  });
+
   // The BitBox02 keeps a request on its screen after the tab gave it up and answers no connect until it is ended there.
   it('hints at an earlier request when a connect gets no answer after one was given up', async () => {
     mockOpen.mockResolvedValueOnce(bitbox(0));
     const view = setup();
     await connect(view);
-    act(() => void view.result.current.ask(() => new Promise(() => undefined)));
+    act(() => void view.result.current.ask(() => new Promise(() => undefined)).catch(() => undefined));
     await act(async () => view.result.current.close());
 
     jest.useFakeTimers();
@@ -253,6 +271,21 @@ describe('one action of the visitor on it', () => {
   it('shows nothing of a request that was given up', async () => {
     const view = setupRun();
     await act(async () => view.result.current.run(() => Promise.reject(new GivenUpError())));
+    expect(view.result.current).toMatchObject({ busy: false, alert: undefined });
+  });
+
+  it('is over with its end: neither busy nor failed, and what it still answers is dropped', async () => {
+    const view = setupRun();
+    await act(async () => view.result.current.run(() => Promise.reject(coded('multisig-signer-unknown'))));
+    expect(view.result.current.alert).toBe(PASSKEY_ERROR_NOT_IN_WALLET);
+    act(() => view.result.current.end());
+    expect(view.result.current).toMatchObject({ busy: false, alert: undefined });
+
+    let fail!: (error: unknown) => void;
+    act(() => void view.result.current.run(() => new Promise((_, reject) => (fail = reject))));
+    act(() => view.result.current.end());
+    expect(view.result.current.busy).toBe(false);
+    await act(async () => fail(coded('multisig-signer-unknown')));
     expect(view.result.current).toMatchObject({ busy: false, alert: undefined });
   });
 

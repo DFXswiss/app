@@ -2813,7 +2813,7 @@
     },
     {
       "id": "own-keys-receive",
-      "source": "src/components/home/wallet/passkey-hardware-multisig-wallet.tsx",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-receive.tsx",
       "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-receive",
       "description": "The next receive address of a multisig wallet, with its check on a BitBox02"
     },

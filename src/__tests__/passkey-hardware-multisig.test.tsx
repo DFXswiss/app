@@ -9,6 +9,7 @@ const mockClient = {
   ultraChallenge: jest.fn(),
   ultraRemove: jest.fn(),
   ultraDiscard: jest.fn(),
+  ultraAccount: jest.fn(),
 };
 let mockSupport: { supported: boolean; reason?: string } = { supported: true };
 let mockSend: Record<string, unknown> = {};
@@ -35,6 +36,8 @@ jest.mock('../hardware/platform-support', () => ({
   deviceSupport: () => mockSupport,
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({ createWalletClient: () => mockClient }));
+jest.mock('../components/home/wallet/passkey-wallet-features', () => ({ useWalletFeature: () => true }));
+jest.mock('../components/home/wallet/passkey-live', () => ({ useLiveVersion: () => 0 }));
 // The send view has its own test; here it reports what it holds and takes Back, as the send panel does.
 jest.mock('../components/home/wallet/passkey-hardware-multisig-send', () => ({
   __esModule: true,
@@ -51,13 +54,15 @@ import {
   PASSKEY_ERROR_WALLET_NOT_LOADED,
 } from '../components/home/wallet/passkey-error-text';
 import PasskeyHardwareMultisig, { type OwnKeysStart } from '../components/home/wallet/passkey-hardware-multisig';
+import { useOwnKeys } from '../components/home/wallet/passkey-hardware-multisig-account';
+import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import { PROOF_WITH_BITBOX, PROOF_WITH_WALLET } from '../components/home/wallet/passkey-hardware-multisig-proof';
 import { NOTHING_SPENDABLE, PREPARED_PAYMENT } from '../components/home/wallet/passkey-hardware-multisig-wallet';
 import { UNSUPPORTED_TEXT } from '../hardware/platform-support';
 import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
 import type { MultisigDevice } from '../components/home/wallet/passkey-hardware-multisig-device';
 import { DeviceLine } from '../components/home/wallet/passkey-hardware-multisig-parts';
-import { THREE_DEVICES, WITH_WALLET, bitbox, coded, listed, walletRing } from '../test-utils/multisig';
+import { THREE_DEVICES, WITH_WALLET, accountView, bitbox, coded, listed, walletRing } from '../test-utils/multisig';
 import { OwnKeysPage, click, openSession, ownKeys } from '../test-utils/multisig-view';
 import {
   type KeySet,
@@ -110,7 +115,10 @@ beforeEach(() => {
   }));
   mockSupport = { supported: true };
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  setOpenPasskey(undefined);
+});
 
 describe('a wallet of own keys', () => {
   it('shows its balance, what can be sent and its history, and asks no device for it', async () => {
@@ -165,20 +173,37 @@ describe('a wallet of own keys', () => {
     expect(screen.getByRole('button', { name: 'Receive' })).toBeInTheDocument();
   });
 
-  // The account has one unresolved payment at most; it shows where it belongs.
-  it('shows the unresolved payment of the account unless another of its wallets lists it', () => {
-    const unresolved = {
+  // `unresolvedPayment` of the account is the oldest queued payment of any of its wallets, also of the normal Bitcoin one.
+  it('shows a payment on its way only when its own list has it, never the unresolved one of the account', async () => {
+    const payment = {
       txid: TXID,
       amount: 1000,
       createdAt: '2026-12-30T10:00:00.000Z',
-      status: 'broadcast',
+      status: 'queued',
     } as never;
-    const { show } = open(ownKeys([listed(THREE_DEVICES)], { unresolved }));
+    const session = openSession();
+    let answer = accountView([listed(THREE_DEVICES)], { unresolvedPayment: payment });
+    const Account = () => {
+      const keys = useOwnKeys(session, true);
+      const start = { id: 'set-1' };
+      return keys.offered ? <OwnKeysPage {...{ session, start, keys, online: true, onHeld, onLeave }} /> : null;
+    };
+    mockClient.ultraAccount.mockImplementation(async () => answer);
+    setOpenPasskey(session);
+    render(<Account />);
+    await act(async () => undefined);
     const rows = () => screen.queryAllByTestId('passkey-history-row');
-    expect(rows()).toHaveLength(1);
-    const other = listed(WITH_WALLET, { id: 'set-2', outgoing: [unresolved] });
-    show({ keys: ownKeys([listed(THREE_DEVICES), other], { unresolved }) });
+    expect(screen.getByTestId('multisig-wallet')).toBeInTheDocument();
     expect(rows()).toHaveLength(0);
+
+    const other = listed(WITH_WALLET, { id: 'set-2', outgoing: [payment] });
+    answer = accountView([listed(THREE_DEVICES), other], { unresolvedPayment: payment });
+    await click('Reload data');
+    expect(rows()).toHaveLength(0);
+
+    answer = accountView([listed(THREE_DEVICES, { outgoing: [payment] })], { unresolvedPayment: payment });
+    await click('Reload data');
+    expect(rows()).toHaveLength(1);
   });
 
   it('shows the wallet sheet with its keys, to copy and to save', async () => {
@@ -222,13 +247,18 @@ describe('a wallet of own keys', () => {
 
     it.each([['PreparePending'], [undefined]])('stays when wallet-api does not release it (%s)', async (code) => {
       mockClient.ultraDiscard.mockRejectedValueOnce(code ? coded(code) : new Error('network'));
-      const { keys } = open({
+      const { keys, show } = open({
         ...prepared(),
         wallets: [listed(THREE_DEVICES, { prepared: [{ ...PAYMENT, expiresAt: '' }] })],
       });
       await click('Discard');
       expect(screen.getByRole('alert')).toBeInTheDocument();
       expect(keys.load).not.toHaveBeenCalled();
+      // Why it stayed is said of this payment only.
+      const next = { ...PAYMENT, preparedId: 'prep-2' };
+      show({ keys: ownKeys([listed(THREE_DEVICES, { prepared: [next] })]) });
+      expect(screen.getByRole('button', { name: 'Discard' })).toBeEnabled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
 

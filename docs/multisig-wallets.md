@@ -19,6 +19,9 @@ registers nothing. Its own-key wallets follow wallet-api:
 | the account view without `ownKeys`, its 404 `DescriptorNotRegistered`, or any other failure of a first load | the two setups with a key of DFX only, without an error and without a request to a further route |
 | the account view with `ownKeys: true`                                                                       | also the setups under "Your own keys only" (MS-1) and the list of the key sets of the account    |
 
+An account view without `ownKeys` and a 404 are answers: the page does not ask again until it is opened anew. Any other
+failure of a first load says nothing about what wallet-api has; the page asks again with the next live update.
+
 The own-key views follow the live updates of the open session and have the control "Reload data". Without internet they
 show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
 the desk takes the place of the page.
@@ -29,7 +32,9 @@ the desk takes the place of the page.
   multisig wallet".
 - **MS-2 New wallet: read the keys.** The user connects the BitBox02 one after the other; the page reads the master
   fingerprint and the key of KEY-1 of each and lists them. B takes two and adds the wallet key, C takes three. A
-  BitBox02 that is in the list reads "This BitBox02 is already part of the wallet. Unplug it and connect another one."
+  BitBox02 that is in the list reads "This BitBox02 is already part of the wallet. Unplug it and connect another one." In
+  B one that holds the recovery words of this wallet, whichever is read first, reads "Two keys of this wallet belong to
+  the same device." and is not taken into the list.
 - **MS-3 Register on every BitBox02.** A BitBox02 registers the multisig account when it is connected for a key set it
   does not hold yet: it shows the threshold and the three keys, and the user confirms. The page says to compare the keys
   with those the other BitBox02 show and with the kept wallet sheet, never with the page alone. The name on the device
@@ -59,9 +64,9 @@ the desk takes the place of the page.
 ## Overview, receive, send, remove
 
 - **MS-9 Overview.** Balance, history and outgoing payments are those of wallet-api's account view. Beside the balance
-  the page shows `spendable`, the confirmed amount no payment holds. A payment wallet-api could not settle
-  (`unresolvedPayment` of the account) is shown on a key set unless another key set lists its transaction. There is no
-  Cancel and no Speed up.
+  the page shows `spendable`, the confirmed amount no payment holds. A payment on its way is shown on the key set whose
+  own `outgoing` lists it. `unresolvedPayment` of the account is not read: it is the oldest queued payment of any wallet
+  of the account, also of the DFX Web Wallet's own. There is no Cancel and no Speed up.
 - **MS-10 Receive.** RCV-1 to RCV-7. Any BitBox02 of the set makes the check of the address; one that does not hold the
   account registers it first.
 - **MS-11 Prepare.** The form, the destination check and the fee choice are those of the DFX Web Wallet's own send, with
@@ -74,7 +79,7 @@ the desk takes the place of the page.
   until which the payment can be signed and "0 of 2 signatures". The confirmation with the passkey or the password runs
   before the first key signs.
 - **MS-13 Sign.** In B the wallet key signs first, without a prompt of its own, then one BitBox02; "Sign with two
-  BitBox02 instead" leaves the wallet key out. In C two BitBox02 sign one after the other. wallet-api counts the
+  BitBox02 instead" leaves the wallet key out of this payment; the next one starts with the wallet key again. In C two BitBox02 sign one after the other. wallet-api counts the
   signatures (`combine`). A device that fails or is unplugged before the first signature releases the payment; after it
   the first signature stays, the page says so, and another BitBox02 can sign.
 - **MS-14 Two different keys.** A BitBox02 that has signed reads "This BitBox02 has already signed. Unplug it and

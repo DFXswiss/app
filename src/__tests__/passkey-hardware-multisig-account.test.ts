@@ -18,7 +18,7 @@ import { THREE_DEVICES, accountView, coded, listed } from '../test-utils/multisi
 
 const session = (token = 'one'): OpenPasskey => ({ token, credentialId: 'AQID', bitcoinNetwork: 'mainnet' });
 const SET = listed(THREE_DEVICES);
-const NONE = { offered: false, wallets: [], unresolved: undefined, failed: false };
+const NONE = { offered: false, wallets: [], failed: false };
 
 async function open(first = session(), online = true) {
   setOpenPasskey(first);
@@ -41,7 +41,7 @@ describe('the own-key wallets of the account', () => {
   it('offers them with the feature and the signal of the answer', async () => {
     const { result } = await open();
     expect(mockAccount).toHaveBeenCalledWith(expect.objectContaining({ token: 'one' }));
-    expect(result.current).toMatchObject({ offered: true, wallets: [SET], unresolved: null, failed: false });
+    expect(result.current).toMatchObject({ offered: true, wallets: [SET], failed: false });
   });
 
   it('asks wallet-api nothing while its feature is off, and nothing without internet', async () => {
@@ -63,9 +63,34 @@ describe('the own-key wallets of the account', () => {
       () => mockAccount.mockResolvedValue({ wallets: [SET], ownKeys: 'true' } as never),
     ],
     ['a route that does not exist', () => mockAccount.mockRejectedValue(coded('NotFound', { statusCode: 404 }))],
-  ])('does not offer them for %s', async (_name, prepare) => {
+  ])('does not offer them for %s, and does not ask again while the page is open', async (_name, prepare) => {
     prepare();
-    expect((await open()).result.current.offered).toBe(false);
+    const view = await open();
+    expect(view.result.current.offered).toBe(false);
+    mockLive = 1;
+    view.rerender({ current: session(), on: true });
+    view.rerender({ current: session(), on: false });
+    view.rerender({ current: session(), on: true });
+    await act(async () => undefined);
+    expect(mockAccount).toHaveBeenCalledTimes(1);
+    // Another session may have them, and so may the same one once the page is opened anew.
+    setOpenPasskey(session('two'));
+    view.rerender({ current: session('two'), on: true });
+    await act(async () => undefined);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
+    view.unmount();
+    mockAccount.mockResolvedValue(accountView([SET]));
+    expect((await open()).result.current.offered).toBe(true);
+  });
+
+  it('asks again after a first load that failed for another reason', async () => {
+    mockAccount.mockRejectedValueOnce(coded('x', { statusCode: 503 }));
+    const view = await open();
+    expect(view.result.current).toMatchObject({ offered: false, failed: true });
+    mockLive = 1;
+    view.rerender({ current: session(), on: true });
+    await act(async () => undefined);
+    expect(view.result.current).toMatchObject({ offered: true, wallets: [SET], failed: false });
   });
 
   it('reads them again with every change wallet-api reports, and keeps them when that fails', async () => {

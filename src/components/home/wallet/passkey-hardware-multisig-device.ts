@@ -61,8 +61,25 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
     let asking = false;
     // The device went away by itself, and nobody has closed it here or connected another one since.
     let lost = false;
-    // Every close takes the turn from the connect and the request before it.
+    // Every close, and every new connect, takes the turn from the connect and the request before it.
     let turn = 0;
+    // The connect and the request somebody waits for. A device can leave both without an answer for good, so the wait ends
+    // with the turn and not with the device: an action of the visitor is never busy for one that was given up.
+    const waiting = new Set<(error: GivenUpError) => void>();
+
+    function nextTurn(): number {
+      turn += 1;
+      waiting.forEach((giveUp) => giveUp(new GivenUpError()));
+      waiting.clear();
+      return turn;
+    }
+
+    function inTurn<T>(work: Promise<T>): Promise<T> {
+      return new Promise<T>((resolve, reject) => {
+        waiting.add(reject);
+        work.then(resolve, reject).finally(() => waiting.delete(reject));
+      });
+    }
 
     function drop(): void {
       held = undefined;
@@ -72,7 +89,7 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
     }
 
     async function close(): Promise<void> {
-      turn += 1;
+      nextTurn();
       const before = held;
       if (asking) requestGivenUp = true;
       lost = false;
@@ -81,9 +98,9 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
       if (before) await closeMultisigTransport(before);
     }
 
-    async function connect(network: PasskeyBitcoinNetwork): Promise<MultisigDeviceSigner> {
-      if (held) return held;
-      const own = ++turn;
+    // Goes on after its turn too, so a device that answers late is closed again.
+    async function open(network: PasskeyBitcoinNetwork): Promise<MultisigDeviceSigner> {
+      const own = nextTurn();
       const left = () => turn !== own;
       setConnecting({});
       const hint = setTimeout(() => {
@@ -122,13 +139,17 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
       return opened;
     }
 
+    async function connect(network: PasskeyBitcoinNetwork): Promise<MultisigDeviceSigner> {
+      return held ?? inTurn(open(network));
+    }
+
     async function ask<T>(request: (signer: MultisigDeviceSigner) => Promise<T>): Promise<T> {
       if (!held) throw lost ? coded('hardware-device-error') : new GivenUpError();
       const own = turn;
       asking = true;
       setAsked(true);
       try {
-        return await request(held);
+        return await inTurn(request(held));
       } catch (error) {
         throw turn === own ? error : new GivenUpError();
       } finally {
@@ -160,6 +181,8 @@ export interface MultisigRun {
   alert: string | undefined;
   /** Runs one action of the visitor. `check` throws once the view was left, so nothing of it goes on or is shown. */
   run(action: (check: () => void) => Promise<void>): Promise<void>;
+  /** Ends the run on its way and forgets why the last one failed: what comes next starts without either. */
+  end(): void;
 }
 
 /**
@@ -192,5 +215,11 @@ export function useMultisigRun(network: PasskeyBitcoinNetwork, text = multisigEr
     }
   }
 
-  return { busy, alert, run };
+  function end(): void {
+    turn.current += 1;
+    setBusy(false);
+    setAlert(undefined);
+  }
+
+  return { busy, alert, run, end };
 }

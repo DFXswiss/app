@@ -24,7 +24,6 @@ export function ownKeys(wallets: KeySet[], patch: Partial<OwnKeys> = {}): OwnKey
   return {
     offered: true,
     wallets,
-    unresolved: null,
     failed: false,
     load: jest.fn(async () => accountView(wallets)),
     ...patch,

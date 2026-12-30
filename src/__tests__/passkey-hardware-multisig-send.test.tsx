@@ -597,6 +597,23 @@ describe('a payment that ends before both keys signed', () => {
     expect(((await done()) as Failure).code).toBe('prepare-expired');
   });
 
+  it('is over with its time while the second device shows it, and asks for no other signer', async () => {
+    jest.useFakeTimers();
+    lifetime = 1000;
+    await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    const second = bitbox(1);
+    second.signPsbt.mockReturnValueOnce(new Promise(() => undefined));
+    mockOpen.mockResolvedValueOnce(second);
+    await click(CONNECT);
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(mockClose).toHaveBeenCalledWith(second);
+    expect(((await done()) as Failure).code).toBe('prepare-expired');
+  });
+
   it('takes no signer after its time when the first one signed at the last moment', async () => {
     jest.useFakeTimers();
     lifetime = 1000;
@@ -672,6 +689,75 @@ describe('a payment that ends before both keys signed', () => {
     await open(THREE_DEVICES);
     await pay('open');
     expect(getEndedPayment()).toBeUndefined();
+  });
+});
+
+describe('what the next payment keeps of one that ended', () => {
+  it.each([
+    ['its connect', () => mockOpen.mockReturnValueOnce(new Promise(() => undefined))],
+    [
+      'the request for its key',
+      () => {
+        const silent = bitbox(0);
+        silent.multisigKey.mockReturnValueOnce(new Promise(() => undefined));
+        mockOpen.mockResolvedValueOnce(silent);
+      },
+    ],
+  ])('is not a run that waits when %s was never answered: the next device connects', async (_name, prepare) => {
+    await open(THREE_DEVICES);
+    const first = await pay();
+    prepare();
+    await click(CONNECT);
+    expect(screen.getByRole('button', { name: CONNECT })).toBeDisabled();
+    await click('Cancel');
+    expect(((await first.done()) as Failure).code).toBe('send-cancelled');
+
+    const second = await pay();
+    expect(screen.getByRole('button', { name: CONNECT })).toBeEnabled();
+    await plug(0);
+    await plug(1);
+    expect(await second.done()).toBe(SENT);
+  });
+
+  it('is not its sentence', async () => {
+    await open(THREE_DEVICES);
+    const first = await pay();
+    await plug(3);
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_NOT_IN_WALLET);
+    await click('Cancel');
+    await first.done();
+    await pay();
+    expect(signatures()).toHaveTextContent('0 of 2 signatures');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('is not its choice of signers: the wallet signs first again', async () => {
+    await open(WITH_WALLET);
+    const first = await pay('open');
+    await click(SIGN_WITH_TWO);
+    await first.decide(true);
+    await click('Cancel');
+    await first.done();
+    expect(mockWalletSigner).not.toHaveBeenCalled();
+
+    const second = await pay('open');
+    expect(screen.getByRole('button', { name: SIGN_WITH_TWO })).toBeInTheDocument();
+    await second.decide(true);
+    expect(mockWalletSigner).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not the question for its confirmation', async () => {
+    submit = async () =>
+      Promise.reject(
+        coded('confirmation-failed', { prepared: lastSend().prepared, signed: SIGNED, cause: coded('x') }),
+      );
+    await open(THREE_DEVICES);
+    await pay();
+    await plug(0);
+    await plug(1);
+    expect(screen.getByTestId('multisig-send-again')).toBeInTheDocument();
+    await pay('open');
+    expect(screen.queryByTestId('multisig-send-again')).not.toBeInTheDocument();
   });
 });
 

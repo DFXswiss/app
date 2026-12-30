@@ -14,53 +14,64 @@ export interface OwnKeys {
    */
   offered: boolean;
   wallets: KeySet[];
-  unresolved: WalletUltraAccount['unresolvedPayment'];
   /** The last load failed; what is shown is from the one before. */
   failed: boolean;
   /** Reads the account view now. */
   load(): Promise<WalletUltraAccount>;
 }
 
+// What the loads of one session found: the last answer, or that wallet-api has no such answer for this account.
+interface View {
+  token: string;
+  account?: WalletUltraAccount;
+  missing: boolean;
+  failed: boolean;
+}
+
 /**
  * Loads the account view on opening the page, on every change wallet-api reports (passkey-live.ts) and on `load`. The desk
- * runs the live updates of the session itself.
+ * runs the live updates of the session itself. A wallet-api that has no own-key wallets (an answer without `ownKeys`, or
+ * its 404) is not asked again by itself while the page is open; a load that failed for another reason says nothing about
+ * that and is repeated with the next change.
  */
 export function useOwnKeys(session: OpenPasskey, online: boolean): OwnKeys {
   const ultra = useWalletFeature('ultra');
   const live = useLiveVersion();
   // Answers that overtake each other: one counts unless an answer that was asked for later is shown already.
   const order = useRef({ asked: 0, shown: 0 });
-  const [view, setView] = useState<{ token: string; account?: WalletUltraAccount; failed: boolean }>();
+  const [view, setView] = useState<View>();
   const { token } = session;
 
   async function load(): Promise<WalletUltraAccount> {
     const own = ++order.current.asked;
-    const show = (next: { account?: WalletUltraAccount; failed: boolean }) => {
+    const show = (next: Omit<View, 'token'>) => {
       if (!sameSession(getOpenPasskey(), session) || own < order.current.shown) return;
       order.current.shown = own;
       setView((before) => ({ token, account: before?.token === token ? before.account : undefined, ...next }));
     };
     try {
       const account = await createWalletClient().ultraAccount(session);
-      show({ account, failed: false });
+      show({ account, missing: false, failed: false });
       return account;
     } catch (error) {
-      show({ failed: true });
+      show({ missing: (error as { statusCode?: unknown }).statusCode === 404, failed: true });
       throw error;
     }
   }
 
+  // The answer of another session is never shown in this one.
+  const shown = view?.token === token ? view : undefined;
+  const account = shown?.account;
+  const absent = account ? account.ownKeys !== true : shown?.missing === true;
+
   useEffect(() => {
-    if (ultra && online) load().catch(() => undefined);
+    if (ultra && online && !absent) load().catch(() => undefined);
   }, [token, ultra, online, live]);
 
-  // The answer of another session is never shown in this one.
-  const account = view?.token === token ? view.account : undefined;
   return {
     offered: ultra && account?.ownKeys === true,
     wallets: account?.wallets ?? [],
-    unresolved: account?.unresolvedPayment,
-    failed: view?.token === token && view.failed,
+    failed: shown?.failed === true,
     load,
   };
 }

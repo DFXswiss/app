@@ -123,7 +123,7 @@ export default function PasskeyHardwareMultisigSend({
     FeatureFlags.walletDataCentral ? 'CHF' : readWalletCurrency(),
   );
   const [signing, setSigning] = useState<Signing>();
-  const { busy, alert, run } = useMultisigRun(network, signing?.signatures ? secondSignerText : undefined);
+  const connection = useMultisigRun(network, signing?.signatures ? secondSignerText : undefined);
   const [again, setAgain] = useState<{ reason: string; answer: (yes: boolean) => void }>();
   const holdsWalletKey = walletKey !== undefined && keySet.position(walletKey) >= 0;
   const [withWallet, setWithWallet] = useState(holdsWalletKey);
@@ -160,6 +160,14 @@ export default function PasskeyHardwareMultisigSend({
     return () => turn.current === own;
   }
 
+  // What this view keeps of the payment it runs.
+  function forget(): void {
+    busySend.current = false;
+    waiter.current = undefined;
+    setSigning(undefined);
+    setAgain(undefined);
+  }
+
   useEffect(
     () => () => {
       takeTurn();
@@ -182,6 +190,10 @@ export default function PasskeyHardwareMultisigSend({
     const current = takeTurn();
     onHeld(false);
     setEndedPayment(undefined);
+    // Nothing of an earlier payment reaches this one: no connect on its way, no sentence and no choice of its signers.
+    forget();
+    connection.end();
+    setWithWallet(holdsWalletKey);
     const stay = () => {
       if (!current()) throw coded('sign-check-refused');
     };
@@ -275,10 +287,7 @@ export default function PasskeyHardwareMultisigSend({
     } finally {
       clearTimeout(expiry);
       if (current()) {
-        busySend.current = false;
-        waiter.current = undefined;
-        setSigning(undefined);
-        setAgain(undefined);
+        forget();
         void load().catch(() => undefined);
       }
       // What a device still shows is dropped with its connection.
@@ -299,7 +308,7 @@ export default function PasskeyHardwareMultisigSend({
 
   // The next BitBox02: one that is no key of the wallet, or that has signed, is told so here and asked for nothing.
   const connectSigner = () =>
-    run(async (check) => {
+    connection.run(async (check) => {
       await device.connect(network);
       check();
       const { fingerprint } = await device.member(keySet);
@@ -376,8 +385,8 @@ export default function PasskeyHardwareMultisigSend({
           <p className={`mt-1 ${HARDWARE_TEXT}`}>
             {t(signing.signatures > 0 && !withWallet ? CONNECT_NEXT_TO_SIGN : CONNECT_TO_SIGN)}
           </p>
-          <AlertLine text={alert ?? signing.failure} />
-          <DeviceButton unsupported={unsupported} disabled={busy} onClick={() => void connectSigner()} />
+          <AlertLine text={connection.alert ?? signing.failure} />
+          <DeviceButton unsupported={unsupported} disabled={connection.busy} onClick={() => void connectSigner()} />
         </>
       )}
       {!signing.waiting && device.asked ? (

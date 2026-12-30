@@ -57,18 +57,28 @@ interface KeySetProps {
   onRemoved: () => void;
 }
 
-// A payment of this wallet that wallet-api holds prepared: its signatures, if any, were in a tab that is gone.
+// A payment of this wallet that wallet-api holds prepared: its signatures, if any, were in a tab that is gone. Why it was
+// not discarded goes with it, so nothing of it is said of the next one.
 function PreparedPayment({
+  session,
   payment,
-  busy,
-  onDiscard,
+  load,
 }: {
+  session: OpenPasskey;
   payment: WalletUltraPreparedPayment;
-  busy: boolean;
-  onDiscard: () => void;
+  load: OwnKeys['load'];
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
+  const { busy, alert, run } = useMultisigRun(session.bitcoinNetwork);
+
+  const discard = () =>
+    run(async () => {
+      await discardPrepared(session, payment.preparedId);
+      // The list is read again also when this view was left meanwhile.
+      await load().catch(() => undefined);
+    });
+
   return (
     <li className={PART_CARD} data-prepared={payment.preparedId}>
       <span className="block text-base font-bold tabular-nums">{formatBtc(payment.amount)}</span>
@@ -76,9 +86,10 @@ function PreparedPayment({
       <span className="block text-sm leading-[1.43] text-dfxGray-800">
         {t('Prepared until {{time}}', { time: formatTime(payment.expiresAt, locale) ?? '' })}
       </span>
-      <button type="button" className={`${HARDWARE_SECONDARY} mt-3`} disabled={busy} onClick={onDiscard}>
+      <button type="button" className={`${HARDWARE_SECONDARY} mt-3`} disabled={busy} onClick={() => void discard()}>
         {t('Discard')}
       </button>
+      <AlertLine text={alert} />
     </li>
   );
 }
@@ -86,26 +97,10 @@ function PreparedPayment({
 function Overview({ session, wallet, keySet, walletKey, device, unsupported, keys, onShow }: KeySetProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
-  const { busy, alert, run } = useMultisigRun(session.bitcoinNetwork);
   const reload = () => void keys.load().catch(() => undefined);
   const { prepared = [], spendable = 0, bound } = wallet;
   const blocked = wallet.balance.total > 0 && spendable === 0;
-  const elsewhere = keys.wallets.some(
-    ({ id, outgoing }) => id !== wallet.id && outgoing.some(({ txid }) => txid === keys.unresolved?.txid),
-  );
-  const history = accountHistory(
-    // The unresolved payment of the account is shown here unless it is one of another of its key sets.
-    { ...wallet, unresolvedPayment: elsewhere ? null : keys.unresolved },
-    t,
-    locale,
-  );
-
-  const discard = (preparedId: string) =>
-    run(async () => {
-      await discardPrepared(session, preparedId);
-      // The list is read again also when this view was left meanwhile.
-      await keys.load().catch(() => undefined);
-    });
+  const history = accountHistory(wallet, t, locale);
 
   return (
     <div data-testid="multisig-wallet" data-key-set={wallet.id}>
@@ -130,17 +125,11 @@ function Overview({ session, wallet, keySet, walletKey, device, unsupported, key
           <p className={HARDWARE_TEXT}>{t(PREPARED_PAYMENT)}</p>
           <ul className="mt-2 grid gap-2">
             {prepared.map((payment) => (
-              <PreparedPayment
-                key={payment.preparedId}
-                payment={payment}
-                busy={busy}
-                onDiscard={() => void discard(payment.preparedId)}
-              />
+              <PreparedPayment key={payment.preparedId} session={session} payment={payment} load={keys.load} />
             ))}
           </ul>
         </section>
       )}
-      <AlertLine text={alert} />
       {!bound && (
         <PasskeyHardwareMultisigProof
           session={session}

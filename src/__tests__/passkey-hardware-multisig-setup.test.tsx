@@ -402,6 +402,20 @@ describe('a new wallet of two BitBox02 and the open wallet', () => {
     expect(screen.getByRole('heading', { name: `Multisig wallet ${WITH_WALLET.checksum}` })).toBeInTheDocument();
   });
 
+  it('refuses it as the first BitBox02 too, so the setup can still be completed', async () => {
+    open('two-devices-and-wallet', openSession(walletRing()));
+    const same = bitbox(0);
+    same.key.mockReturnValue(WALLET_KEY);
+    mockOpen.mockResolvedValueOnce(same);
+    await click(CONNECT);
+    expect(alert()).toHaveTextContent(PASSKEY_ERROR_KEYS_OF_ONE_DEVICE);
+    expect(mockClose).toHaveBeenLastCalledWith(same);
+    expect(screen.getByText('0 of 2 BitBox02 read')).toBeInTheDocument();
+    await plug(0);
+    await plug(1);
+    expect(screen.getByRole('heading', { name: `Multisig wallet ${WITH_WALLET.checksum}` })).toBeInTheDocument();
+  });
+
   it('asks a BitBox02 for the second proof once the wallet gave the first', async () => {
     mockClient.ultraRegister
       .mockRejectedValueOnce(coded('DescriptorRegisteredElsewhere', { statusCode: 409 }))
