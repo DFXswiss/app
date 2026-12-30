@@ -12,7 +12,8 @@
     "wallet-buy-flow.spec.ts",
     "passkey-new-entry.spec.ts",
     "passkey-expert-mode.spec.ts",
-    "passkey-wallet-support.spec.ts"
+    "passkey-wallet-support.spec.ts",
+    "passkey-account-choice.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -437,7 +438,7 @@
     {
       "id": "login-passkey-account-choice",
       "source": "src/components/home/wallet/passkey-login-account.tsx",
-      "baseline": "passkey-login.spec.ts-login-passkey-account-choice",
+      "baseline": "passkey-account-choice.spec.ts-login-passkey-account-choice",
       "description": "/login/passkey with a wallet DFX does not know, over the DFX login of an account that may take it: the choice between that account and a separate one"
     },
     {
@@ -2993,19 +2994,19 @@
     {
       "id": "account-choice",
       "source": "src/components/home/wallet/passkey-account-choice-sheet.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-account-choice",
+      "baseline": "passkey-account-choice.spec.ts-passkey-account-choice",
       "description": "The question before the first DFX sign-in of a wallet DFX does not know, over the live DFX session of an account the DFX API lets take it: the masked account, Add to this account or Open a separate account (neither preselected) and Cancel, on a phone"
     },
     {
       "id": "account-choice-desktop",
       "source": "src/components/home/wallet/passkey-account-choice-sheet.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-account-choice-desktop",
+      "baseline": "passkey-account-choice.spec.ts-passkey-account-choice-desktop",
       "description": "The same choice on a desktop width"
     },
     {
       "id": "replace-session-notice",
       "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session-notice",
+      "baseline": "passkey-account-choice.spec.ts-passkey-replace-session-notice",
       "description": "Asked again after DFX refused to add the wallet to the chosen account: why, and Cancel or Continue"
     },
     {

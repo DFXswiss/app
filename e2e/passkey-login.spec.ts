@@ -1369,44 +1369,6 @@ test.describe('/login/passkey', () => {
     expect(await passkeyPromptsOfTab(page)).toBe(1);
   });
 
-  // The DFX API lets the open account 9 take a further login address and does not know the wallet's.
-  test('asks which DFX account a new wallet should use; Add to this account signs in to the open one', async ({
-    page,
-  }) => {
-    const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-    const other = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ exp: 4102444800, blockchains: [], account: 9 })}.x`;
-    await page.addInitScript((token) => window.localStorage.setItem('dfx.authenticationToken', token), other);
-    const stored = () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    const user = page.waitForResponse((response) => new URL(response.url()).pathname === '/v2/user');
-    await openPasskeyLoginDirectly(page, 'unlocked', false, 9);
-
-    // This passkey answers at once, maybe before the open account is loaded; the page then asks without the choice.
-    // Asked again with the account loaded, it offers it.
-    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
-    await user;
-    await page.getByRole('button', { name: 'Log in', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Which DFX account should this wallet use?' });
-    await expect(dialog.getByRole('button', { name: 'Open a separate account', exact: true })).toBeVisible();
-    await expect(dialog.getByTestId('passkey-account-hint')).toHaveText('u***@example.com');
-    await page
-      .getByTestId('passkey-dfx-spinner')
-      .locator('img')
-      .evaluate((node) => (node as HTMLImageElement).decode());
-    expect(await stored()).toBe(other);
-    await expect(page).toHaveScreenshot('login-passkey-account-choice.png', { fullPage: true });
-
-    const signIn = page.waitForRequest(
-      (request) => request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth',
-    );
-    await dialog.getByRole('button', { name: 'Add to this account', exact: true }).click();
-    expect((await signIn).postDataJSON()).toMatchObject({ accountId: 9 });
-    expect((await signIn).headers()['authorization']).toBe(`Bearer ${other}`);
-    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/buy');
-    expect(await stored()).not.toBe(other);
-    expect(await passkeyPromptsOfTab(page)).toBe(1);
-  });
-
   test('a refused prompt stays on the page; a reload asks again, and the way back leads to /login', async ({
     page,
   }) => {

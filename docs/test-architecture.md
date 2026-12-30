@@ -1735,6 +1735,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   then lets the real answer through unchanged, and counts the prompts as calls of `navigator.credentials.get`. In the
   unit tests of `/wallet` (`src/__tests__/connect-passkey.test.tsx`) the hand-off of `passkey-login-start.ts`, which
   the app sends no more, reaches the screen as a replaced router state.
+- **`e2e/passkey-account-choice.spec.ts`: DFX API fixtures.**
+  The user with `capabilities.canAddLoginAddress`, the address status, the sign-in answers and both tokens are fixtures, and the authenticator is the in-page one of the other passkey specs. A green run proves the choice of the account, what each answer sends and that a refusal opens no other account; it does not prove that the DFX API has the capability or checks the signature (`e2e-stack/specs/wallet-entry-points.spec.ts` follows its position).
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
   The wallet-api `authenticate/finish` route (matched by suffix under `/v1/wallet/**`) returns 400 with `Unknown credential`; a green run does not prove the real wallet-api returns that response.
 - **`e2e/passkey-login.spec.ts`: registration failure.**
