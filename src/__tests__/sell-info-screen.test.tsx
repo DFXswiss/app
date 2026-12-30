@@ -148,12 +148,16 @@ jest.mock('src/hooks/tx-helper.hook', () => ({
 import { act, cleanup, render, screen } from '@testing-library/react';
 import SellInfoScreen from 'src/screens/sell-info.screen';
 import {
-  PASSKEY_ERROR_EXPIRED,
   PASSKEY_ERROR_SIGN_CHECK_REFUSED,
   PASSKEY_ERROR_SWAP_CHANGED,
 } from 'src/components/home/wallet/passkey-error-text';
 import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_REFUSED } from 'src/components/home/wallet/passkey-submit';
-import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
+import {
+  SALE_PREPARE_ENDED,
+  SALE_QUOTE_CHANGED,
+  SELL_FAILED_MANUAL,
+  WALLET_SELL_FAILED,
+} from 'src/util/sell-failure';
 
 // An error of the wallet package with its code (the device's refusals before the signature, a failed submit).
 function coded(code: string, fields: Record<string, unknown> = {}): Error {
@@ -189,6 +193,8 @@ function quote(id: number, overrides: Record<string, unknown> = {}) {
     minVolume: 0.001,
     maxVolume: 100,
     rate: 2500,
+    depositAddress: 'bcrt1qdeposit',
+    isValid: true,
     ...overrides,
   };
 }
@@ -333,7 +339,9 @@ describe('SellInfoScreen', () => {
     });
 
     it.each([
-      ['prepare-expired', PASSKEY_ERROR_EXPIRED],
+      ['prepare-expired', SALE_PREPARE_ENDED],
+      ['PrepareExpired', SALE_PREPARE_ENDED],
+      ['PrepareNotFound', SALE_PREPARE_ENDED],
       ['prepare-changed', PASSKEY_ERROR_SWAP_CHANGED],
       ['sign-check-refused', PASSKEY_ERROR_SIGN_CHECK_REFUSED],
     ])('names the refusal %s under the button and keeps the order', async (code, text) => {
@@ -347,14 +355,37 @@ describe('SellInfoScreen', () => {
       expect(screen.queryByText(completionText)).not.toBeInTheDocument();
       expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-1');
-      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+      // The confirmation asked the DFX API for the quote again; the page follows the order that is paid.
+      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
+      expect(mockSendTransaction).toHaveBeenLastCalledWith(expect.objectContaining({ uid: 'uid-2' }));
+      expect(mockReceiveFor).toHaveBeenCalledTimes(2);
 
-      // The next click prepares a new payment of the same order and clears the text.
+      // The next click prepares a new payment of the same sale and clears the text.
       await clickButton(confirmLabel);
       expect(mockSendTransaction).toHaveBeenCalledTimes(2);
-      expect(mockSendTransaction).toHaveBeenLastCalledWith(expect.objectContaining({ uid: 'uid-1' }));
+      expect(mockSendTransaction).toHaveBeenLastCalledWith(expect.objectContaining({ uid: 'uid-3' }));
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['pays out less', { estimatedAmount: 249 }],
+      ['is no longer valid', { isValid: false }],
+    ])('signs nothing when the quote %s at the confirmation and shows the new order first', async (_case, change) => {
+      await renderRunningQuote();
+      mockReceiveFor
+        .mockResolvedValueOnce(quote(2, change))
+        .mockResolvedValueOnce(quote(3, { estimatedAmount: 249 }))
+        .mockResolvedValueOnce(quote(4, { estimatedAmount: 249 }));
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);
+      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-3');
+      expect(screen.getByText(/249\.00 CHF/)).toBeInTheDocument();
+
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-4' }));
       expect(screen.getByText(completionText)).toBeInTheDocument();
     });
 
@@ -405,8 +436,8 @@ describe('SellInfoScreen', () => {
 
       // The order stays while the payment may be on its way: no new quote replaces the one the poll waits for.
       await expireQuote();
-      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
-      expect(mockGetTransactionByRequestId).toHaveBeenLastCalledWith(1);
+      expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+      expect(mockGetTransactionByRequestId).toHaveBeenLastCalledWith(2);
 
       mockGetTransactionByRequestId.mockResolvedValue({ inputTxId: '0xin' });
       await advance(5000);

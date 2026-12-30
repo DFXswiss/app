@@ -479,6 +479,7 @@ import SellScreen, {
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
+import { SALE_PREPARE_ENDED, SALE_QUOTE_CHANGED } from 'src/util/sell-failure';
 import { WALLET_CHOICE_REQUIRED, WalletChoiceRequiredError } from 'src/hooks/wallets/injected-provider';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
@@ -2569,6 +2570,28 @@ describe('SellScreen', () => {
       expect(mockCloseServices).not.toHaveBeenCalled();
     });
 
+    it('shows a changed offer for a new confirmation before the wallet pays anything', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      renderWallet();
+      await flushQuote();
+      const lower = (req: any) =>
+        Promise.resolve({ ...quoteFor(req), id: 11, estimatedAmount: 240, asset: btc, depositAddress: DEPOSIT });
+      mockReceiveFor.mockImplementation(lower);
+      const confirm = () =>
+        act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+      await confirm();
+      expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+
+      await confirm();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: 11, estimatedAmount: 240 }));
+    });
+
     it('never ends in a manual transfer when the wallet cannot pay', async () => {
       mockCanSendTransaction.mockReturnValue(false);
       renderWallet();
@@ -2780,14 +2803,11 @@ describe('SellScreen', () => {
 
       it.each([
         [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
-        [
-          410,
-          'PrepareExpired',
-          'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
-        ],
-        [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
+        // The prepared payment is over, the order is not: the next confirmation prepares it again.
+        [410, 'PrepareExpired', SALE_PREPARE_ENDED],
+        [404, 'PrepareNotFound', SALE_PREPARE_ENDED],
       ])(
-        'drops the sale and shows wallet-api sentence when the outcome answers %s %s',
+        'drops the kept payment and says that nothing was sent when the outcome answers %s %s',
         async (statusCode, code, text) => {
           const sender = runRetry(async () =>
             Promise.reject(Object.assign(new Error(code), { statusCode, code, userMessage: text, retryable: false })),
@@ -3174,9 +3194,9 @@ describe('SellScreen', () => {
       // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing
       // was signed, and the sale names each in its own words.
       [
-        'the text of the expired prepare the device refused',
-        Object.assign(new Error('internal detail'), { code: 'prepare-expired' }),
-        'This payment has expired. Nothing was sent. Please start it again.',
+        'the text of a prepared payment that can no longer be sent',
+        Object.assign(new Error('internal detail'), { code: 'PrepareExpired' }),
+        SALE_PREPARE_ENDED,
       ],
       [
         'the text of the changed prepare the device refused',

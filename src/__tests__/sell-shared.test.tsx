@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 
 const mockGetAccounts = jest.fn();
 const mockGetCurrencies = jest.fn();
+const mockReceiveFor = jest.fn();
 const mockUpdateAccount = jest.fn();
 const mockHandOff = jest.fn();
 const mockSend = jest.fn();
@@ -46,7 +47,7 @@ jest.mock('@dfx.swiss/react', () => ({
     updateAccount: mockUpdateAccount,
   }),
   useFiat: () => ({ getCurrencies: mockGetCurrencies }),
-  useSell: () => ({ currencies: mockContextCurrencies }),
+  useSell: () => ({ currencies: mockContextCurrencies, receiveFor: mockReceiveFor }),
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (scope: string, text: string) => `${scope}:${text}` }),
@@ -55,7 +56,10 @@ jest.mock('../contexts/app-handling.context', () => ({
   CloseType: { SELL: 'sell' },
   useAppHandlingContext: () => ({ handOff: mockHandOff }),
 }));
-jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => ({ activeWallet: mockActiveWallet }) }));
+jest.mock('../contexts/wallet.context', () => ({
+  WalletType: { PASSKEY: 'Passkey' },
+  useWalletContext: () => ({ activeWallet: mockActiveWallet }),
+}));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     sendTransaction: mockSend,
@@ -70,6 +74,7 @@ jest.mock('../components/home/wallet/passkey-session', () => ({
   dropKeptSellPayment: (...args: unknown[]) => mockDrop(...args),
 }));
 jest.mock('../components/home/wallet/passkey-submit', () => ({
+  prepareEnded: (error: { ended?: boolean }) => !!error?.ended,
   submitFailureCode: (error: { code?: string }) => error?.code,
   paymentFailure: (error: { retry?: boolean; text?: string }) => ({
     text: error.text ?? 'failure',
@@ -102,6 +107,7 @@ import {
   WALLET_SELL_FAILED,
 } from '../hooks/sell-shared.hook';
 import { WalletChoiceRequiredError } from '../hooks/wallets/injected-provider';
+import { SALE_PREPARE_ENDED } from '../util/sell-failure';
 
 const BTC = { id: 1, name: 'BTC', category: 'Public' };
 const ETH = { id: 2, name: 'ETH', category: 'Public' };
@@ -109,7 +115,16 @@ const SECRET = { id: 3, name: 'SECRET', category: 'Private' };
 const CHF = { name: 'CHF', sellable: true };
 const USD = { name: 'USD', sellable: false };
 const ACCOUNT = { id: 5, iban: 'CH01', active: true };
-const ORDER = { id: 815, amount: 0.001, asset: BTC, currency: CHF } as never;
+const QUOTE = {
+  id: 815,
+  amount: 0.001,
+  asset: BTC,
+  currency: CHF,
+  estimatedAmount: 80,
+  depositAddress: 'bcrt1qdeposit',
+  isValid: true,
+};
+const ORDER = QUOTE as never;
 const same = (asset: { name: string }, name: string) => asset.name === name;
 
 beforeEach(() => {
@@ -124,6 +139,7 @@ beforeEach(() => {
   mockActiveWallet = 'Passkey';
   mockCanSend.mockReturnValue(true);
   mockUpdateAccount.mockResolvedValue(ACCOUNT);
+  mockReceiveFor.mockResolvedValue(ORDER);
   mockSend.mockResolvedValue('txid');
   mockResubmit.mockResolvedValue('txid-2');
 });
@@ -317,9 +333,86 @@ describe('useSellPayment', () => {
   function pay(wallet = true) {
     const setErrorMessage = jest.fn();
     const onBusy = jest.fn();
-    const hook = renderHook(() => useSellPayment({ wallet, onBusy, setErrorMessage }));
-    return { ...hook, setErrorMessage, onBusy };
+    const onRequote = jest.fn();
+    const hook = renderHook(() =>
+      useSellPayment({ wallet, onBusy, setErrorMessage, onRequote, externalTransactionId: 'ext-1' }),
+    );
+    return { ...hook, setErrorMessage, onBusy, onRequote };
   }
+
+  it("asks the DFX API for the quote again at the confirmation and pays the newest order that holds", async () => {
+    const newest = { ...QUOTE, id: 816, estimatedAmount: 81 };
+    mockReceiveFor.mockResolvedValue(newest);
+    const { result, onRequote } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(mockReceiveFor).toHaveBeenCalledWith({
+      amount: 0.001,
+      asset: BTC,
+      currency: CHF,
+      iban: 'CH01',
+      externalTransactionId: 'ext-1',
+      exactPrice: true,
+    });
+    expect(mockSend).toHaveBeenCalledWith(newest);
+    expect(result.current.confirmedPaymentInfo).toBe(newest);
+    expect(onRequote).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['pays out less', { estimatedAmount: 79.99 }],
+    ['is not valid', { isValid: false }],
+    ['names another address', { depositAddress: 'bcrt1qother' }],
+    ['sends another amount', { amount: 0.002 }],
+  ])('signs nothing and hands over the new quote when it %s', async (_case, change) => {
+    const newest = { ...QUOTE, id: 816, ...change };
+    mockReceiveFor.mockResolvedValue(newest);
+    const { result, onRequote } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('requoted'));
+    expect(onRequote).toHaveBeenCalledWith(newest);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(result.current.isTxDone).toBe(false);
+    expect(result.current.isProcessing).toBe(false);
+
+    // The new quote is paid only after its own confirmation.
+    mockReceiveFor.mockResolvedValue({ ...QUOTE, estimatedAmount: 79.99 });
+    await act(async () =>
+      expect(
+        await result.current.pay({ ...QUOTE, estimatedAmount: 79.99 } as never, ACCOUNT as never, CHF as never),
+      ).toBe('done'),
+    );
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when the DFX API gives no quote at the confirmation', async () => {
+    mockReceiveFor.mockRejectedValue(new Error('down'));
+    const { result, setErrorMessage } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('pays the confirmed order of another wallet without asking for the quote again', async () => {
+    mockActiveWallet = 'MetaMask';
+    const { result } = pay(false);
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+    expect(mockSend).toHaveBeenCalledWith(ORDER);
+  });
+
+  it.each([
+    ['before the signature', {}],
+    ['at the submit', { code: 'submit-refused' }],
+  ])('says so when the prepared payment ended %s and pays anew on the next confirmation', async (_when, fields) => {
+    mockSend.mockRejectedValueOnce({ ended: true, ...fields });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(result.current.walletError).toBe(`screens/sell:${SALE_PREPARE_ENDED}`);
+    expect(result.current.keptPayment).toBeUndefined();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
 
   it('keeps the payout currency, pays with the wallet and holds the way back meanwhile', async () => {
     let sent: (txId: string) => void = () => undefined;
@@ -348,7 +441,7 @@ describe('useSellPayment', () => {
   });
 
   it('works without a Back to hold', async () => {
-    const { result } = renderHook(() => useSellPayment({ wallet: false, setErrorMessage: jest.fn() }));
+    const { result } = renderHook(() => useSellPayment({ wallet: false, setErrorMessage: jest.fn(), onRequote: jest.fn() }));
     await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
   });
 

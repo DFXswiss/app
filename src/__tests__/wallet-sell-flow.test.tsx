@@ -111,6 +111,7 @@ jest.mock('../components/payment/add-bank-account', () => ({
   ),
 }));
 jest.mock('../components/home/wallet-sell/wallet-sell-quote.hook', () => ({
+  judgeSellAnswer: (sell: { error?: string }) => (sell.error ? { kind: 'kyc', error: sell.error } : undefined),
   useWalletSellQuote: (...args: unknown[]) => mockQuote(...args),
 }));
 
@@ -824,6 +825,49 @@ describe('WalletSellFlow', () => {
     return waitFor(() =>
       expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment from your wallet failed.'),
     );
+  });
+
+  // The payment that answers "the confirmed offer no longer holds" with `newest` on the first click, then pays.
+  function requote(newest: Record<string, unknown>): jest.Mock {
+    const pay = jest.fn();
+    mockPayment.mockImplementation(({ onRequote }: { onRequote: (order: unknown) => void }) => ({
+      ...payment(),
+      pay: pay.mockImplementation(async () => {
+        if (pay.mock.calls.length > 1) return 'done';
+        onRequote(newest);
+        return 'requoted';
+      }),
+    }));
+    return pay;
+  }
+
+  it('shows the new offer when the confirmed one no longer holds, and pays it only after a new confirmation', async () => {
+    mockQuote.mockReturnValue(quote());
+    const newest = sale({ id: 816, estimatedAmount: 83.1 });
+    const pay = requote(newest);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent('for ≈ 83.10 CHF to your account');
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(
+      'The offer for this sale changed. Nothing was sent. Check it and confirm again.',
+    );
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(2);
+    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF);
+  });
+
+  it('leads back to the form, which asks again, when the new offer may not be sold', async () => {
+    const value = quote();
+    mockQuote.mockReturnValue(value);
+    const pay = requote(sale({ id: 816, isValid: false, error: 'KycRequired' }));
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+    expect(value.retry).toHaveBeenCalledTimes(1);
   });
 
   it('shows only a kept payment and its Try again, which submits exactly it again', () => {

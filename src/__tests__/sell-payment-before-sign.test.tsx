@@ -18,7 +18,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useBankAccount: () => ({ getAccounts: jest.fn() }),
   useBankAccountContext: () => ({ bankAccounts: [], error: undefined, updateAccount: mockUpdateAccount }),
   useFiat: () => ({ getCurrencies: jest.fn() }),
-  useSell: () => ({ currencies: [] }),
+  useSell: () => ({ currencies: [], receiveFor: () => Promise.resolve(mockOrder) }),
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (scope: string, text: string) => `${scope}:${text}` }),
@@ -27,7 +27,10 @@ jest.mock('../contexts/app-handling.context', () => ({
   CloseType: { SELL: 'sell' },
   useAppHandlingContext: () => ({ handOff: jest.fn() }),
 }));
-jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => ({ activeWallet: 'Passkey' }) }));
+jest.mock('../contexts/wallet.context', () => ({
+  WalletType: { PASSKEY: 'Passkey' },
+  useWalletContext: () => ({ activeWallet: 'Passkey' }),
+}));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     sendTransaction: mockSend,
@@ -47,11 +50,12 @@ jest.mock('../hooks/wallets/injected-provider', () => ({
 }));
 
 import { useSellPayment } from '../hooks/sell-shared.hook';
-import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
+import { SALE_PREPARE_ENDED, SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
 
 const ACCOUNT = { id: 5, iban: 'CH01', active: true } as never;
 const CHF = { name: 'CHF', sellable: true } as never;
-const ORDER = { id: 815, amount: 0.001 } as never;
+const mockOrder = { id: 815, amount: 0.001, estimatedAmount: 80, depositAddress: 'bcrt1qd', isValid: true } as never;
+const onRequote = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -60,12 +64,18 @@ beforeEach(() => {
 
 describe('a sale the device refused before the signature', () => {
   it.each([
-    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
+    // The device's time check of an older wallet package, and wallet-api's answers that the prepare can no longer be sent.
+    ['prepare-expired', `screens/sell:${SALE_PREPARE_ENDED}`],
+    ['PrepareExpired', `screens/sell:${SALE_PREPARE_ENDED}`],
+    ['PrepareNotFound', `screens/sell:${SALE_PREPARE_ENDED}`],
     [
       'prepare-changed',
-      'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
+      'screens/home:The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
     ],
-    ['sign-check-refused', 'This payment can no longer be signed. Nothing was sent. Please start it again.'],
+    [
+      'sign-check-refused',
+      'screens/home:This payment can no longer be signed. Nothing was sent. Please start it again.',
+    ],
   ])(
     'names %s in its own words on the wallet page, keeps no payment and pays anew on the next click',
     async (code, text) => {
@@ -73,10 +83,10 @@ describe('a sale the device refused before the signature', () => {
         .mockRejectedValueOnce(Object.assign(new Error('internal detail'), { code }))
         .mockResolvedValueOnce('txid');
       const setErrorMessage = jest.fn();
-      const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage }));
+      const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote }));
 
-      await act(async () => expect(await result.current.pay(ORDER, ACCOUNT, CHF)).toBe('failed'));
-      expect(result.current.walletError).toBe(`screens/home:${text}`);
+      await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('failed'));
+      expect(result.current.walletError).toBe(text);
       expect(setErrorMessage).not.toHaveBeenCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
       // nothing was signed: no payment is kept, and none is submitted again
       expect(result.current.keptPayment).toBeUndefined();
@@ -84,7 +94,7 @@ describe('a sale the device refused before the signature', () => {
       expect(mockResubmit).not.toHaveBeenCalled();
       expect(result.current.isTxDone).toBe(false);
 
-      await act(async () => expect(await result.current.pay(ORDER, ACCOUNT, CHF)).toBe('done'));
+      await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('done'));
       expect(mockSend).toHaveBeenCalledTimes(2);
       expect(result.current.walletError).toBeUndefined();
       expect(result.current.sellTxId).toBe('txid');
@@ -94,8 +104,8 @@ describe('a sale the device refused before the signature', () => {
   it("offers the manual transfer on the app's /sell, without the wallet's sentence", async () => {
     mockSend.mockRejectedValueOnce(Object.assign(new Error('internal detail'), { code: 'prepare-expired' }));
     const setErrorMessage = jest.fn();
-    const { result } = renderHook(() => useSellPayment({ wallet: false, setErrorMessage }));
-    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT, CHF)).toBe('failed'));
+    const { result } = renderHook(() => useSellPayment({ wallet: false, setErrorMessage, onRequote }));
+    await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('failed'));
     expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${SELL_FAILED_MANUAL}`);
     expect(result.current.walletError).toBeUndefined();
     expect(result.current.keptPayment).toBeUndefined();
@@ -104,8 +114,8 @@ describe('a sale the device refused before the signature', () => {
   it('shows the general failure of the wallet page for an error without a known cause', async () => {
     mockSend.mockRejectedValueOnce(new Error('internal detail'));
     const setErrorMessage = jest.fn();
-    const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage }));
-    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT, CHF)).toBe('failed'));
+    const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote }));
+    await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('failed'));
     expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
     expect(result.current.walletError).toBeUndefined();
   });

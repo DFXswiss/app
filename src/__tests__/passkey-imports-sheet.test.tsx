@@ -769,7 +769,6 @@ describe('imported wallets sheet (M-03 part B)', () => {
   // wiped) refused. Nothing was signed, the prepare is released: the sheet names that, never the package's own English
   // sentence, and offers no Try again of a payment that no longer exists.
   it.each([
-    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
     [
       'prepare-changed',
       'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
@@ -791,6 +790,50 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.queryByText('Try again')).toBeNull();
     expect(mockSubmit).not.toHaveBeenCalled();
     view.unmount();
+  });
+
+  it('prepares a payment that can no longer be sent again once and sends it only after a new confirmation', async () => {
+    const risen = { ...PREPARED, summary: { ...PREPARED.summary, fee: BigInt(500) } };
+    const ended = Object.assign(new Error('gone'), { code: 'PrepareExpired' });
+    const run = (prepared: unknown, end?: unknown) =>
+      mockSend.mockImplementationOnce(async (_params, confirm) => {
+        if (!(await confirm(prepared))) throw Object.assign(new Error('no'), { code: 'send-cancelled' });
+        if (end) throw end;
+        return { txid: 'c'.repeat(64) };
+      });
+    const confirm = () =>
+      act(async () => {
+        fireEvent.click(screen.getByText('Confirm and send'));
+      });
+    run(PREPARED, ended);
+    run(risen);
+    const view = await openSavings(fakeImports());
+    await reviewPayment();
+    await confirm();
+    expect(await screen.findByText(/This payment had to be prepared again\. Nothing was sent\./)).toHaveTextContent(
+      'The network fee changed from 0.00000200 BTC to 0.00000500 BTC.',
+    );
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockSend.mock.calls[1][0]).toEqual(mockSend.mock.calls[0][0]);
+    await confirm();
+    expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockHold.held).toBe(0);
+    view.unmount();
+
+    // The second end in a row shows the message; nothing is prepared a third time.
+    mockSend.mockClear();
+    run(PREPARED, ended);
+    run(PREPARED, ended);
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await confirm();
+    await screen.findByText(/This payment had to be prepared again/);
+    await confirm();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This payment can no longer be sent. Nothing was sent. Please start it again.',
+    );
+    expect(mockSend).toHaveBeenCalledTimes(2);
   });
 
   it.each([

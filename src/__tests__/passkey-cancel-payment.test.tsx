@@ -60,6 +60,7 @@ import {
   CANCEL_NOT_SENT,
   CANCEL_PAID_FEE_LABEL,
   CANCEL_PAGE_BODY,
+  CANCEL_PREPARED_AGAIN,
   CANCEL_PREPARING,
   CANCEL_REFUND_LABEL,
   CANCEL_RETRY,
@@ -867,12 +868,112 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
   });
 
-  // wallet-api#176 outcome(): each answer that nothing was ever queued ends the cancellation, without Try again.
-  it.each<[number, string, string]>([
-    [409, 'PaymentNotSubmitted', CANCEL_NOT_SENT],
-    [410, 'PrepareExpired', CANCEL_EXPIRED],
-    [404, 'PrepareNotFound', CANCEL_EXPIRED],
-  ])(
+  // A prepared cancellation has no time limit; only an answer that it can no longer be sent ends it. Nothing was sent
+  // then, so the page prepares it again, once, and sends the new one only after its own confirmation.
+  describe('a cancellation that can no longer be sent', () => {
+    const ended = (code: string) => Object.assign(new Error(code), { code });
+    const AGAIN = prepared(400, { prepareId: 'cancel-prep-2' });
+    const confirmCancellation = async () => {
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+      await settle();
+      await settle();
+    };
+
+    it.each<[string, unknown]>([
+      ['wallet-api before the signature (410)', ended('PrepareExpired')],
+      ['wallet-api before the signature (404)', ended('PrepareNotFound')],
+      ['the wallet package on this device', ended('prepare-expired')],
+      ['the submit (410)', submitError('submit-refused', { statusCode: 410, code: 'PrepareExpired', retryable: false })],
+      ['the submit (404)', submitError('submit-refused', { statusCode: 404, code: 'PrepareNotFound', retryable: false })],
+    ])('is prepared again with its new fee and sent only after a new confirmation: %s', async (_source, failure) => {
+      mockPrepare.mockResolvedValueOnce(PREPARED).mockResolvedValueOnce(AGAIN);
+      mockSend.mockRejectedValueOnce(failure);
+      await renderPage();
+      await openReview();
+      expect(screen.queryByTestId('passkey-cancel-prepared-again')).not.toBeInTheDocument();
+      await confirmCancellation();
+      expect(mockPrepare).toHaveBeenCalledTimes(2);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      const note = screen.getByTestId('passkey-cancel-prepared-again');
+      expect(note).toHaveTextContent(CANCEL_PREPARED_AGAIN);
+      expect(note).toHaveTextContent('The network fee changed from 0.00000392 BTC to 0.000004 BTC.');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      await confirmCancellation();
+      expect(mockSend).toHaveBeenCalledTimes(2);
+      expect(mockSend).toHaveBeenLastCalledWith(AGAIN);
+      expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
+    });
+
+    it('names no change of the fee when the new one has the same', async () => {
+      mockSend.mockRejectedValueOnce(ended('PrepareExpired'));
+      await renderPage();
+      await openReview();
+      await confirmCancellation();
+      expect(screen.getByTestId('passkey-cancel-prepared-again').textContent).toBe(CANCEL_PREPARED_AGAIN);
+    });
+
+    it('is not prepared a third time: a second end shows the message', async () => {
+      mockSend.mockRejectedValue(ended('PrepareExpired'));
+      await renderPage();
+      await openReview();
+      await confirmCancellation();
+      await confirmCancellation();
+      expect(mockPrepare).toHaveBeenCalledTimes(2);
+      expect(mockSend).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_EXPIRED);
+      expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [410, 'PrepareExpired'],
+      [404, 'PrepareNotFound'],
+    ])('is prepared again when the outcome of a lost answer says it was never sent (%s %s)', async (statusCode, code) => {
+      const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
+      mockSend.mockRejectedValueOnce(submitError('submit-unknown', refused));
+      mockOutcome.mockRejectedValueOnce(Object.assign(new Error(code), { statusCode, code, retryable: false }));
+      await renderPage();
+      await openReview();
+      await confirmCancellation();
+      // The outcome is unknown: nothing is prepared again until wallet-api answered it.
+      expect(mockPrepare).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
+      await settle();
+      await settle();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockPrepare).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('passkey-cancel-prepared-again')).toHaveTextContent(CANCEL_PREPARED_AGAIN);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['in the past (an older wallet-api)', { expiresAt: '2020-01-01T00:00:00.000Z' }],
+      ['absent', {}],
+      ['the compatibility value', { expiresAt: '9999-12-31T23:59:59.999Z' }],
+    ])('is no matter of the clock: confirmed hours later, with expiresAt %s', async (_case, change) => {
+      const now = Date.now();
+      const clock = jest.spyOn(Date, 'now');
+      try {
+        for (const hours of [5, -5]) {
+          clock.mockReturnValue(now);
+          mockPrepare.mockResolvedValueOnce(prepared(392, change));
+          const view = await renderPage();
+          await openReview();
+          clock.mockReturnValue(now + hours * 60 * 60 * 1000);
+          await confirmCancellation();
+          expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
+          view.unmount();
+        }
+        expect(mockPrepare).toHaveBeenCalledTimes(2);
+        expect(mockSend).toHaveBeenCalledTimes(2);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+  });
+
+  // wallet-api#176 outcome(): the answer that nothing was ever queued ends the cancellation, without Try again.
+  it.each<[number, string, string]>([[409, 'PaymentNotSubmitted', CANCEL_NOT_SENT]])(
     'ends the cancellation when the outcome after a refused confirmation answers %s %s',
     async (statusCode, code, text) => {
       const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
@@ -918,7 +1019,6 @@ describe('Cancel payment on the transaction page', () => {
   // released the prepared cancellation. The page names it in the words of the cancellation, never in the words of a
   // payment (which is sent and still waits) and never with the general sentence.
   it.each<[string, string]>([
-    ['prepare-expired', CANCEL_EXPIRED],
     ['prepare-changed', CANCEL_CHANGED],
     ['sign-check-refused', CANCEL_NOT_SENT],
   ])(
@@ -944,8 +1044,6 @@ describe('Cancel payment on the transaction page', () => {
   });
 
   it.each<[string, Record<string, unknown>, string]>([
-    ['PrepareExpired', { statusCode: 410, code: 'PrepareExpired', retryable: false }, CANCEL_EXPIRED],
-    ['PrepareNotFound', { statusCode: 404, code: 'PrepareNotFound', retryable: false }, CANCEL_EXPIRED],
     ['BroadcastRejected', { statusCode: 422, code: 'BroadcastRejected', retryable: false }, CANCEL_NOT_SENT],
     [
       'CancelPending',

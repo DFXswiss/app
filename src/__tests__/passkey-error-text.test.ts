@@ -12,7 +12,7 @@ import {
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
   PASSKEY_ERROR_DESTINATION,
   PASSKEY_ERROR_DID_NOT_UNLOCK,
-  PASSKEY_ERROR_EXPIRED,
+  PASSKEY_ERROR_PREPARE_ENDED,
   PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_FRAMED,
   PASSKEY_ERROR_FUNDS,
@@ -256,7 +256,7 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
 // nothing was sent, written out here: a change of the table fails.
 describe('the refusals of the re-check before the signature (wallet 2.0.0-beta.10)', () => {
   it.each<[string, string]>([
-    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
+    ['prepare-expired', 'This payment can no longer be sent. Nothing was sent. Please start it again.'],
     [
       'prepare-changed',
       'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
@@ -456,7 +456,7 @@ describe('the confirmation of an e-mail session', () => {
     expect(withoutSentence).toHaveProperty('passwordConfirmation', true);
     expect(passkeyErrorText(withoutSentence)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     // A marked error whose code speaks of no passkey keeps its text.
-    expect(passkeyErrorText(other)).toBe(PASSKEY_ERROR_EXPIRED);
+    expect(passkeyErrorText(other)).toBe(PASSKEY_ERROR_PREPARE_ENDED);
   });
 
   it('marks nothing that is no object', () => {
@@ -595,7 +595,7 @@ describe('wrapped errors', () => {
     const refused = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, {
       cause: apiError('PrepareExpired', 410),
     });
-    expect(passkeyMessage(refused)).toBe(PASSKEY_ERROR_EXPIRED);
+    expect(passkeyMessage(refused)).toBe(PASSKEY_ERROR_PREPARE_ENDED);
     const plain = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, {
       cause: apiError('BadRequest'),
     });

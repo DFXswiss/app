@@ -334,8 +334,8 @@ const MUTINYNET_UNAVAILABLE: readonly string[] = [
 // its back/forward cache, or the idle lock during a cancellation), signed out, or another session opened. That is what
 // this device knows without a request and without deciding anything of wallet-api's: the check answers `true` only
 // while the session the send was built for is still the open one of this tab and the key ring that signs is not wiped.
-// Whether the prepare itself expired or changed the package checks on its own (`prepare-expired`, `prepare-changed`), and
-// whether wallet-api still takes the payment wallet-api decides at submit.
+// Whether the prepare changed the package checks on its own (`prepare-changed`), and whether the payment can still be sent
+// wallet-api decides, never this device's clock: a prepared payment has no time limit.
 function openSessionCheck(session: OpenPasskey, keys: KeyRing): BeforeSignCheck {
   return () => !keys.wiped && sameSession(getOpenPasskey(), session);
 }

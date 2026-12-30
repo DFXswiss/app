@@ -5,6 +5,7 @@ import {
   PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   passkeyErrorText,
 } from '../components/home/wallet/passkey-error-text';
+import { prepareEnded } from '../components/home/wallet/passkey-submit';
 import {
   PASSKEY_CONFIRMATION_CANCELLED,
   PASSKEY_CONFIRMATION_FAILED,
@@ -87,7 +88,7 @@ describe('confirmTransactionWithPasskey', () => {
     ['another passkey', { code: 'credential-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
     ['a challenge of another payment', { code: 'confirmation-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
     ['no passkey of the session', { code: 'credential-required' }, PASSKEY_CONFIRMATION_NO_PASSKEY, false],
-    ['a refused begin', { statusCode: 410, code: 'PrepareExpired' }, PASSKEY_CONFIRMATION_FAILED, false],
+    ['a refused begin', { statusCode: 409, code: 'PaymentUnresolved' }, PASSKEY_CONFIRMATION_FAILED, false],
     // wallet-api switched the feature off after the gate read it as on: fail closed, read it again next time.
     ['the feature switched off (package)', { code: 'confirmation-unavailable' }, PASSKEY_CONFIRMATION_FAILED, true],
     ['the feature switched off (wallet-api)', featureOff, PASSKEY_CONFIRMATION_FAILED, true],
@@ -98,6 +99,21 @@ describe('confirmTransactionWithPasskey', () => {
     const auth = gateAuth(true, refuse);
     await expect(confirmTransactionWithPasskey(auth, payment)).rejects.toThrow(text);
     expect(auth.forgetFeature).toHaveBeenCalledTimes(forgets ? 1 : 0);
+  });
+
+  // The page prepares the payment again by this code (prepareEnded), so the gate hands it on.
+  it.each([
+    [410, 'PrepareExpired'],
+    [404, 'PrepareNotFound'],
+  ])('hands on that the prepared payment can no longer be sent (%s %s)', async (statusCode, code) => {
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject({ statusCode, code })),
+    );
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code });
+    expect(prepareEnded(failure)).toBe(true);
+    expect(auth.forgetFeature).not.toHaveBeenCalled();
   });
 
   it('shows the gate’s texts as they are, and wallet-api’s refusals of a submit without a valid confirmation', () => {

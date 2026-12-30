@@ -7,14 +7,15 @@ import {
   paymentCause,
   paymentFailure,
   paymentRefusal,
+  prepareEnded,
   refusalDetail,
   retryKeptPayment,
   submitFailureCode,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
 import {
-  PASSKEY_ERROR_EXPIRED,
   PASSKEY_ERROR_FALLBACK,
+  PASSKEY_ERROR_PREPARE_ENDED,
   PASSKEY_ERROR_SIGN_CHECK_REFUSED,
 } from '../components/home/wallet/passkey-error-text';
 
@@ -44,7 +45,7 @@ describe('passkey submit failure', () => {
     const refused = (cause: unknown) => Object.assign(new Error('wallet-api refused the transaction'), { cause });
     const coded = (code: string, statusCode: number) => Object.assign(new Error(code), { statusCode, code });
     expect(refusalDetail(refused(coded('PrepareExpired', 410)))).toBe(
-      'This payment has expired. Nothing was sent. Please start it again.',
+      'This payment can no longer be sent. Nothing was sent. Please start it again.',
     );
     expect(refusalDetail(refused(coded('TransactionInvalid', 400)))).toBeUndefined();
     expect(refusalDetail(refused(new Error('PrepareExpired')))).toBeUndefined();
@@ -59,11 +60,41 @@ describe('passkey submit failure', () => {
     expect(paymentCause(apiAnswer({ code: 'AmountInvalid', userMessage: 'Bad amount.', retryable: false }))).toBe(
       'Bad amount.',
     );
-    expect(paymentCause(Object.assign(new Error('x'), { code: 'prepare-expired' }))).toBe(PASSKEY_ERROR_EXPIRED);
+    expect(paymentCause(Object.assign(new Error('x'), { code: 'prepare-expired' }))).toBe(PASSKEY_ERROR_PREPARE_ENDED);
     expect(paymentCause(Object.assign(new Error('x'), { code: 'sign-check-refused' }))).toBe(
       PASSKEY_ERROR_SIGN_CHECK_REFUSED,
     );
     expect(paymentCause(new Error('boom'))).toBeUndefined();
+  });
+
+  // The one rule that lets a page prepare a payment again: nothing was sent and the prepared payment is over.
+  it.each(['PrepareExpired', 'PrepareNotFound', 'prepare-expired'])(
+    'reads %s as the end of a prepared payment, before the signature and as the refusal of its submit',
+    (code) => {
+      // Whatever reason wallet-api gives with it, also one this app does not know, and without any (an older wallet-api).
+      expect(prepareEnded(apiAnswer({ statusCode: 410, code }))).toBe(true);
+      expect(prepareEnded(apiAnswer({ statusCode: 410, code, cause: 'something-new' }))).toBe(true);
+      expect(prepareEnded(submitError('submit-refused', { code, userMessage: 'x', retryable: false }))).toBe(true);
+      expect(prepareEnded(Object.assign(submitError('submit-refused'), { cause: apiAnswer({ code }) }))).toBe(true);
+      // A confirmation with a hardware key that failed wraps the reason.
+      expect(prepareEnded({ code: 'confirmation-failed', cause: { code } })).toBe(true);
+    },
+  );
+
+  it('never reads an unknown outcome or another failure as the end of a prepared payment', () => {
+    for (const code of ['PrepareExpired', 'PrepareNotFound']) {
+      expect(prepareEnded(submitError('submit-unknown', { code, userMessage: 'x', retryable: false }))).toBe(false);
+      expect(prepareEnded(Object.assign(submitError('submit-unknown'), { cause: apiAnswer({ code }) }))).toBe(false);
+      // The code under an error of another kind decides nothing.
+      expect(prepareEnded({ code: 'submit-lost', cause: { code } })).toBe(false);
+    }
+    expect(prepareEnded(submitError('submit-refused', { code: 'BroadcastRejected' }))).toBe(false);
+    expect(prepareEnded(submitError('submit-refused'))).toBe(false);
+    expect(prepareEnded({ code: 'confirmation-failed', cause: null })).toBe(false);
+    expect(prepareEnded({ code: 'prepare-changed' })).toBe(false);
+    expect(prepareEnded({ code: 410 })).toBe(false);
+    expect(prepareEnded(new Error('PrepareExpired'))).toBe(false);
+    for (const none of [undefined, null, 'PrepareExpired']) expect(prepareEnded(none)).toBe(false);
   });
 
   it("reads wallet-api's refusal from a submit error or from a refused request, only with both fields", () => {
