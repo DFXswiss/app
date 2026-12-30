@@ -2257,7 +2257,7 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht verfügbar ist. Summe und Diagramm des
   Portfolios bleiben, wie wallet-api sie für seine wirksamen Netze antwortet (DFXswiss/wallet-api#233: nur deren
   Bestände und ihre Summe, keine Punkte des Diagramms, solange ein Bestand zurückgehalten wird), und die Anlagenliste
-  zeigt nur Zeilen der angebotenen Netze. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
+  zeigt die Vermögenswerte dieser Antwort; ist im Modus kein Netz angeboten, fehlt sie ganz. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
   die Seiten für Kaufen und Verkaufen kein Netz, sondern sagen **This wallet could not be loaded. Please try again.** mit
   **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Lehnt wallet-api eine Anfrage an ein abgeschaltetes
   Netz mit 403 `WalletNetworkDisabled` ab (etwa, weil es nach der letzten Antwort abgeschaltet wurde), gilt das Netz als

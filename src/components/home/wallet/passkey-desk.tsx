@@ -3090,7 +3090,8 @@ export default function PasskeyDesk({
       )}
       {mainnetShown && (
         <>
-          {!welcome && assetOverview && (
+          {/* Where Mainnet offers no network, the list is left out as a whole, as the card leaves out its total. */}
+          {!welcome && assetOverview && !mainnetNoNetwork && (
             <PasskeyAssetList
               rows={
                 shownPortfolio?.data && registry?.data && networkPolicy

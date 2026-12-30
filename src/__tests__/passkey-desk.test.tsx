@@ -9107,7 +9107,10 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(totalButton()).not.toHaveTextContent('CHF');
     expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+    // No asset list either, and no balance of Lightning in its place.
     expect(screen.queryByTestId('passkey-asset-row')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Your assets' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-spark-balance')).not.toBeInTheDocument();
   });
 
   it('keeps the balance on Mainnet where wallet-api offers a network', async () => {
