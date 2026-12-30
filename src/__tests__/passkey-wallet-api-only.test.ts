@@ -1371,7 +1371,8 @@ export function dfxApiCalls(name: string, source: string): string[] {
       return;
     }
     const field = (key: string) =>
-      options.properties.filter(ts.isPropertyAssignment).find((property) => property.name.getText() === key)?.initializer;
+      options.properties.filter(ts.isPropertyAssignment).find((property) => property.name.getText() === key)
+        ?.initializer;
     const url = field('url');
     const method = field('method');
     const data = field('data');
@@ -1393,8 +1394,9 @@ export function swapRouteTexts(name: string, source: string): string[] {
   walk(parse(name, source), (node) => {
     if (!ts.isStringLiteralLike(node) && !ts.isTemplateExpression(node)) return;
     const text = writtenText(node, new Map()) as string;
-    // `swap` alone is the name of the page or of an order's kind; as a URL only `call` could use it (dfxApiCalls).
-    if (text === 'swap' || !/(^|\/)swap([/?#]|$)/i.test(text)) return;
+    // `swap` alone is the name of the page or of an order's kind, `Swap` its label and `screens/swap` the scope of its
+    // translations; as a URL only `call` could use them (dfxApiCalls).
+    if (['swap', 'Swap', 'screens/swap'].includes(text) || !/(^|\/)swap([/?#]|$)/i.test(text)) return;
     if (SWAP_ROUTE_TEXTS[name] !== text) found.push(`${name}: ${text}`);
   });
   return found;
@@ -1461,7 +1463,10 @@ describe('wallet client rule: the swap through DFX', () => {
     ["call({ url: `swap/paymentInfos/${id}/tx`, method: 'GET' });", 'GET swap/paymentInfos/${id}/tx'],
     ["call({ url: 'swap', method: 'GET' });", 'GET swap'],
     ["call({ url: `swap/${id}/history`, method: 'GET' });", 'GET swap/${id}/history'],
-    ["call({ url: 'swap/paymentInfos', method: 'PUT', data: { includeTx: true } });", 'PUT swap/paymentInfos {includeTx}'],
+    [
+      "call({ url: 'swap/paymentInfos', method: 'PUT', data: { includeTx: true } });",
+      'PUT swap/paymentInfos {includeTx}',
+    ],
     ["call({ url: 'swap/paymentInfos?includeTx=true', method: 'PUT' });", 'PUT swap/paymentInfos?includeTx=true'],
     ['call({ url: path, method: verb });', 'unreadable unreadable'],
     ['call({ ...options });', 'unreadable: call({ ...options })'],
@@ -1486,7 +1491,9 @@ describe('wallet client rule: the swap through DFX', () => {
   it('allows a route text only in its own file, and the name of the page anywhere', () => {
     expect(swapRouteTexts('passkey-dfx-account.ts', "const a = 'swap/paymentInfos';")).toEqual([]);
     expect(swapRouteTexts('passkey-dfx-account.ts', "const a = 'wallet/swap/assets';")).toHaveLength(1);
-    expect(swapRouteTexts('passkey-desk.tsx', "openPage('swap'); import('./wallet-swap/wallet-swap-page');")).toEqual([]);
+    expect(swapRouteTexts('passkey-desk.tsx', "openPage('swap'); import('./wallet-swap/wallet-swap-page');")).toEqual(
+      [],
+    );
   });
 
   it.each([

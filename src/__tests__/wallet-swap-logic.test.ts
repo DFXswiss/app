@@ -179,7 +179,10 @@ describe('the answer of the DFX API', () => {
   it.each([
     [{ statusCode: 401 }, { kind: 'signedOut' }],
     [{ statusCode: 403 }, { kind: 'restricted' }],
-    [{ statusCode: 503, code: 'TRANSACTIONS_PAUSED' }, { kind: 'fault', fault: 'paused' }],
+    [
+      { statusCode: 503, code: 'TRANSACTIONS_PAUSED' },
+      { kind: 'fault', fault: 'paused' },
+    ],
     [{ statusCode: 503 }, { kind: 'fault', fault: 'unreachable' }],
     [{ statusCode: 500 }, { kind: 'fault', fault: 'unreachable' }],
     [{ statusCode: 0 }, { kind: 'fault', fault: 'unreachable' }],
@@ -269,7 +272,8 @@ describe('the texts of a swap', () => {
   it('quotes an amount above zero that the asset can carry', () => {
     expect(swapAmount('0.01', 8)).toBe(0.01);
     expect(swapAmount('.5', 8)).toBe(0.5);
-    for (const text of ['', '.', '0', '0,1', '0.0', '1e5', '9'.repeat(400)]) expect(swapAmount(text, 8)).toBeUndefined();
+    for (const text of ['', '.', '0', '0,1', '0.0', '1e5', '9'.repeat(400)])
+      expect(swapAmount(text, 8)).toBeUndefined();
     // Typed for an asset with 8 decimals, then changed to one with 6.
     expect(swapAmount('0.00000001', 6)).toBeUndefined();
   });
@@ -295,12 +299,7 @@ describe('the texts of a swap', () => {
     ]);
     const quote = swapRateQuote(swapOrder(), TO_BITCOIN, translate);
     expect(quote.rate).toBe('1 BTC (Lightning) = 1 BTC (Bitcoin)');
-    expect(quote.rows.map((row) => row.label)).toEqual([
-      't:DFX fee',
-      't:Platform fee',
-      't:Network fee',
-      't:Total fee',
-    ]);
+    expect(quote.rows.map((row) => row.label)).toEqual(['t:DFX fee', 't:Platform fee', 't:Network fee', 't:Total fee']);
     expect(quote.disclaimerShort).toBe('t:Rate not guaranteed, it applies on receipt at DFX.');
   });
 });

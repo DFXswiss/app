@@ -54,10 +54,7 @@ jest.mock('../components/home/wallet/passkey-session', () => ({
 jest.mock('../components/home/wallet/passkey-wallet-page', () => ({ useSendPageStep: () => mockPageStep }));
 
 import WalletSwapFlow from '../components/home/wallet-swap/wallet-swap-flow';
-import {
-  SWAP_QUOTE_DEBOUNCE_MS,
-  SWAP_QUOTE_TIMEOUT_MS,
-} from '../components/home/wallet-swap/wallet-swap-quote.hook';
+import { SWAP_QUOTE_DEBOUNCE_MS, SWAP_QUOTE_TIMEOUT_MS } from '../components/home/wallet-swap/wallet-swap-quote.hook';
 import type {
   KeptSwap,
   SwapAsset,
@@ -131,9 +128,7 @@ function swapClient() {
     })),
     kept: jest.fn((): KeptSwap | undefined => undefined),
     resubmit: jest.fn(async (_kept: KeptSwap): Promise<SwapPayResult> => ({ kind: 'sent', paymentId: 'payment-1' })),
-    paymentStatus: jest.fn(
-      async (_pair: SwapPair, _id: string): Promise<SwapPaymentStatus | undefined> => 'sent',
-    ),
+    paymentStatus: jest.fn(async (_pair: SwapPair, _id: string): Promise<SwapPaymentStatus | undefined> => 'sent'),
   };
 }
 

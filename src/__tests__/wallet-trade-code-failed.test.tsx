@@ -135,7 +135,24 @@ describe('WalletTrade when the code of the flow cannot be loaded', () => {
     load.mockRestore();
   });
 
-  it('does the same on the swap page, for its sign-in state and for the page itself', async () => {
+  it('lets an error of the flow itself go on to the app, not into the notice of a failed load', () => {
+    // The code is there since the case before.
+    mockFlowProps.mockImplementation(() => {
+      throw new Error('broken flow');
+    });
+    const page = (
+      <WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} onHolding={jest.fn()} />
+    );
+    try {
+      expect(() => render(page)).toThrow('broken flow');
+      expect(screen.queryByTestId('wallet-trade-code-failed')).not.toBeInTheDocument();
+    } finally {
+      mockFlowProps.mockReset();
+    }
+  });
+
+  // After the case above, which needs the code of the buy: a failed load replaces the lazy components of every page.
+  it('stays in the page on the swap page too, for its sign-in state and for the page itself', async () => {
     const load = jest.spyOn(walletSwapPageCode, 'load').mockRejectedValueOnce(new Error('offline'));
     const state = render(<>{walletTradeFrame('swap', { content: <p>Connecting</p>, testId: 'pending' })}</>);
     expect(await screen.findByTestId('pending')).not.toHaveClass('wtk-fit');
@@ -151,21 +168,5 @@ describe('WalletTrade when the code of the flow cannot be loaded', () => {
     expect(failed).not.toBeInTheDocument();
     expect(mockSwapProps).toHaveBeenLastCalledWith(actions);
     load.mockRestore();
-  });
-
-  it('lets an error of the flow itself go on to the app, not into the notice of a failed load', () => {
-    // The code is there since the case before.
-    mockFlowProps.mockImplementation(() => {
-      throw new Error('broken flow');
-    });
-    const page = (
-      <WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} onHolding={jest.fn()} />
-    );
-    try {
-      expect(() => render(page)).toThrow('broken flow');
-      expect(screen.queryByTestId('wallet-trade-code-failed')).not.toBeInTheDocument();
-    } finally {
-      mockFlowProps.mockReset();
-    }
   });
 });

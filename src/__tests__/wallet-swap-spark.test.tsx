@@ -226,7 +226,10 @@ describe('useSparkSwapPayment: what is asked of the wallet', () => {
     // An e-mail wallet confirms with its password: no word of a passkey.
     byPassword = true;
     await shown.stage('confirming', { prepared: prepared(), passkeyRequired: true });
-    expect(shown.current().confirmation?.notes).toEqual([{ text: SPARK_FEE_BINDING }, { text: PASSWORD_REQUIRED_HINT }]);
+    expect(shown.current().confirmation?.notes).toEqual([
+      { text: SPARK_FEE_BINDING },
+      { text: PASSWORD_REQUIRED_HINT },
+    ]);
   });
 });
 

@@ -259,8 +259,7 @@ function SwapForm({
   const w = (text: string, values?: Record<string, string | number>) => translate('screens/swap', text, values);
 
   // Only the order of exactly the pair and the amount shown now is reviewed.
-  const matches =
-    order !== undefined && order.amount === swapAmount(amount, source.decimals) && isOrderOf(order, pair);
+  const matches = order !== undefined && order.amount === swapAmount(amount, source.decimals) && isOrderOf(order, pair);
   const reviewable = matches && !expired ? order : undefined;
 
   let side: ReactNode;
@@ -341,9 +340,7 @@ function SwapForm({
       })
     : state.kind === 'amount'
       ? b(
-          state.bound === 'low'
-            ? 'Minimum amount: {{amount}} {{currency}}'
-            : 'Maximum amount: {{amount}} {{currency}}',
+          state.bound === 'low' ? 'Minimum amount: {{amount}} {{currency}}' : 'Maximum amount: {{amount}} {{currency}}',
           { amount: Utils.formatAmountCrypto(state.limit), currency: source.symbol },
         )
       : undefined;
