@@ -978,7 +978,7 @@ test.describe('KYC step TaxResidence', () => {
   // The onboarding answer on the operational activity beside the submitted classification: in red when it suggests
   // another one, plain when it suggests the same.
   for (const [index, name, isOperational, comment] of [
-    [47, 'differs', false, 'EntitySelfCertification;TaxEntityClassificationDiffersFromOnboarding'],
+    [47, 'differs', false, 'EntitySelfCertification;TaxEntityOnboardingMismatch'],
     [48, 'agrees', true, 'EntitySelfCertification'],
   ] as const) {
     test(`staff review tab with an onboarding answer that ${name}`, async ({ page }) => {

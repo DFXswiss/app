@@ -43,8 +43,8 @@ describe('splitTaxResidenceComment', () => {
     ],
     [
       'the review reason of a classification that differs from the onboarding',
-      'TaxEntityClassificationDiffersFromOnboarding;EntityClassificationNotPlausible',
-      ['TaxEntityClassificationDiffersFromOnboarding'],
+      'TaxEntityOnboardingMismatch;EntityClassificationNotPlausible',
+      ['TaxEntityOnboardingMismatch'],
       ['Klassifikation der Organisation nicht plausibel'],
     ],
     ['parts named like properties of every object', 'constructor;toString', ['constructor', 'toString'], []],

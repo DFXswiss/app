@@ -176,13 +176,11 @@ describe('TaxResidenceResult', () => {
 
     it('shows the review reason of a contradiction as a reason of the review, not of a rejection', () => {
       render(
-        <TaxResidenceResult
-          step={step({ confirmed: true }, 'EntitySelfCertification;TaxEntityClassificationDiffersFromOnboarding')}
-        />,
+        <TaxResidenceResult step={step({ confirmed: true }, 'EntitySelfCertification;TaxEntityOnboardingMismatch')} />,
       );
 
       expect(rowValue('Gründe der manuellen Prüfung')).toHaveTextContent(
-        /^EntitySelfCertification;TaxEntityClassificationDiffersFromOnboarding$/,
+        /^EntitySelfCertification;TaxEntityOnboardingMismatch$/,
       );
       expect(screen.queryByText('Ablehnungsgründe')).not.toBeInTheDocument();
     });
