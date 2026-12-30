@@ -3300,8 +3300,9 @@
   }
 
   @media (prefers-contrast: more), (forced-colors: active) {
-    /* Also with the glass effect chosen by hand: a field shows its own border here; its outline stays the focus ring. */
-    .dfx-wallet-glass
+    /* Also with the glass effect chosen by hand: a field shows its own border here; its outline stays the focus ring. The
+       class stands twice so that this wins over the rules that take the border away. */
+    .dfx-wallet-glass.dfx-wallet-glass
       :is(input, textarea, select):not(
         [type='checkbox'],
         [type='radio'],

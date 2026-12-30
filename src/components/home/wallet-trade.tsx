@@ -200,7 +200,8 @@ function TradeCodeFailure({ retry }: { retry: () => void }): JSX.Element {
 
 // Glass design: until the flow's code is there, the page shows nothing in the form's place, as walletTradeFrame does for
 // its frame: the form (or its frame with placeholders) then appears in its final place, and nothing moves. A screen
-// reader hears that the offer loads, and a load that takes longer says so on the page too. The code is requested as soon as the page opens (WalletBuyPreload).
+// reader hears that the offer loads, and a load that takes longer says so on the page too. The code is requested as soon
+// as the page opens (WalletBuyPreload).
 function TradeCodePending(): JSX.Element {
   const { translate } = useSettingsContext();
   return (
