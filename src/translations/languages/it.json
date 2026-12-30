@@ -1385,6 +1385,8 @@
     "Hardware wallets are not available for this wallet right now.": "I wallet hardware non sono al momento disponibili per questo wallet.",
     "Your own-key wallets are not available offline.": "I tuoi wallet con chiavi proprie non sono disponibili offline.",
     "This BitBox02 does not belong to this account.": "Questo BitBox02 non appartiene a questo conto.",
+    "This account cannot send with your BitBox02 right now.": "Al momento questo conto non può inviare con il tuo BitBox02.",
+    "This account can no longer send with your BitBox02. Nothing was sent.": "Questo conto non può più inviare con il tuo BitBox02. Non è stato inviato nulla.",
     "The previous address was used. This is your new address.": "L’indirizzo precedente è stato utilizzato. Questo è il tuo nuovo indirizzo.",
     "This wallet account already watches as many addresses as it can. No receive address is shown for this wallet.": "Questo conto wallet monitora già il numero massimo di indirizzi. Per questo wallet non viene mostrato alcun indirizzo di ricezione.",
     "No receive address is available for this wallet right now.": "Al momento non è disponibile alcun indirizzo di ricezione per questo wallet.",

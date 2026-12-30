@@ -4,7 +4,7 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { bitcoinBlockchain } from './passkey-bitcoin';
-import { errorCode, type HardwareWalletEntry } from './passkey-hardware-api';
+import { SEND_WITHDRAWN, errorCode, type HardwareWalletEntry } from './passkey-hardware-api';
 import type { ConnectedDevice, HardwareDevices } from './passkey-hardware-devices';
 import { resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
 import { HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
@@ -29,12 +29,16 @@ interface PasskeyHardwareSendProps {
   // The balance of the account as wallet-api answered it last, in sats.
   availableSats: string | undefined;
   devices: HardwareDevices;
+  // Whether wallet-api's newest answer still lets this account send. Once it does not, a payment before its submit ends,
+  // also while the device shows it; the page keeps this view only for one that was submitted.
+  offered: boolean;
   // The BitBox02 of the account, connected now where this tab holds none; undefined when the page was left meanwhile.
   accountDevice: () => Promise<ConnectedDevice | undefined>;
   // The wallet as wallet-api lists it now: a payment takes its change only at an address that list names as unused.
   loadWallet: () => Promise<HardwareWalletEntry>;
-  // The payment ended because the wallet was locked or the internet is gone, before anything was submitted: the page keeps
-  // the sentence, as this view goes. undefined when a payment starts: a sentence of an earlier one does not speak of it.
+  // The payment ended because the wallet was locked, the internet is gone or the account can send no more, before anything
+  // was submitted: the page keeps the sentence, as this view goes. undefined when a payment starts: a sentence of an
+  // earlier one does not speak of it.
   onEnded: (sentence: string | undefined) => void;
   // Whether this view holds a payment that is being sent, or whose outcome it shows: only this view says how that payment
   // ended and submits it again (Try again), so the page keeps it on the screen, as the desk keeps its send page.
@@ -53,6 +57,7 @@ export default function PasskeyHardwareSend({
   session,
   availableSats,
   devices,
+  offered,
   accountDevice,
   loadWallet,
   onEnded,
@@ -100,15 +105,23 @@ export default function PasskeyHardwareSend({
     return () => turn.current === own;
   }
 
-  // Leaving the view ends its payment, also one that still waits for its device or the wallet list, and holds the page no
-  // longer, whichever way it was left.
+  // Leaving the view ends its payment, also one that still waits for its device or the wallet list, with the connect of
+  // that device, and holds the page no longer, whichever way it was left.
   useEffect(
     () => () => {
       takeTurn();
+      devices.giveUpConnect();
       onHeld(false);
     },
     [],
   );
+
+  // A payment whose submit has started keeps the answer of the submit.
+  const withdrawn = useRef(false);
+  useEffect(() => {
+    withdrawn.current = !offered;
+    if (!offered) running.current?.end();
+  }, [offered]);
 
   const payment: SendPayment = async (input, confirm) => {
     const current = takeTurn();
@@ -156,7 +169,10 @@ export default function PasskeyHardwareSend({
       );
     } catch (error) {
       // Only this code says that nothing was sent; a payment whose submit had started keeps the answer of the submit.
-      if (send.closed && errorCode(error) === 'sign-check-refused') onEnded(paymentErrorText(error));
+      if (errorCode(error) === 'sign-check-refused') {
+        if (send.closed) onEnded(paymentErrorText(error));
+        else if (withdrawn.current && current()) onEnded(SEND_WITHDRAWN);
+      }
       // Without a submit there is no outcome to keep.
       if (submitFailureCode(error) === undefined && current()) onHeld(false);
       // What the device still shows is dropped with its connection, and the account counts as not connected.

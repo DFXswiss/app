@@ -48,6 +48,8 @@ export interface OpenDeviceOptions {
    * the signer ends with the device error by itself.
    */
   onClose?: () => void;
+  /** Gives the connect up: its signer is closed at once, asks the browser for no device and never reaches the page. */
+  signal?: AbortSignal;
 }
 
 // The English source of the message each code shows (translated on screen).
@@ -167,7 +169,7 @@ export async function openDeviceTransport(
   try {
     return await openSigner(device, transport, options, TREZOR_SETTINGS);
   } catch (error) {
-    if (device !== 'trezor' || !localNetworkRefused(error)) throw deviceError(error);
+    if (device !== 'trezor' || options.signal?.aborted || !localNetworkRefused(error)) throw deviceError(error);
   }
   try {
     return await openSigner(device, transport, options, TREZOR_SUITE_WEB);
@@ -182,13 +184,26 @@ async function openSigner(
   options: OpenDeviceOptions,
   trezorSettings: Record<string, unknown>,
 ): Promise<DeviceSigner> {
+  const { signal } = options;
   let signer: DeviceSigner | undefined;
+  // A BitBox02 signer ends its running connect with this; one of another device may still open and is closed below.
+  const stop = () => {
+    if (signer) void closeDeviceTransport(signer);
+  };
+  const goOn = () => {
+    if (signal?.aborted) throw new DeviceTransportError('cancelled', `The connect of the ${device} was given up`);
+  };
+  signal?.addEventListener('abort', stop);
   try {
     signer = await createSigner(device, transport, options, trezorSettings);
+    goOn();
     if (signer) await signer.connect();
+    goOn();
   } catch (error) {
     if (signer) await closeDeviceTransport(signer);
     throw error;
+  } finally {
+    signal?.removeEventListener('abort', stop);
   }
   if (!signer) throw new DeviceTransportError('unavailable', `${device} does not connect over ${transport}`);
   return signer;

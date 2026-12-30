@@ -32,6 +32,8 @@ import {
   errorCode,
   hardwareReceive,
   registrationErrorText,
+  sendsFromDevice,
+  withdrawnSendText,
   type HardwareWalletEntry,
 } from './passkey-hardware-api';
 import { GlassDesignContext } from './passkey-glass/context';
@@ -123,6 +125,14 @@ interface PasskeyHardwarePageProps {
   policy?: PagePolicy;
 }
 
+interface SessionPageProps extends PasskeyHardwarePageProps {
+  open: OpenPasskey | undefined;
+  online: boolean;
+  // Why the last payment ended before its submit: with the session, the internet or the right to send.
+  ended: string | undefined;
+  onEnded: (sentence: string | undefined) => void;
+}
+
 // The sentence of a device error, else the one of the wallet's error table.
 function errorText(error: unknown): string {
   if (error instanceof DeviceTransportError || errorCode(error)?.startsWith('hardware-')) {
@@ -152,19 +162,49 @@ const PULL_UP = 'max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)]';
 const GLASS_MAIN = `relative mx-auto w-full max-w-[560px] text-left text-dfxBlue-800 passkey-step-main ${PULL_UP} [font-family:var(--passkey-font)]`;
 const GLASS_SEND_FIT = `relative text-left text-dfxBlue-800 passkey-fit-main ${PULL_UP}`;
 
-export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwarePageProps): JSX.Element {
+// The session, not the object: a change of the same session (the receive index after address discovery) replaces the
+// object but leaves the session and its devices as they are.
+const keyOf = (open: OpenPasskey | undefined) => open && JSON.stringify([open.token, open.credentialId]);
+
+// The page of one session at a time. Another session, or none, gets a page of its own: nothing of the session before
+// (its accounts, an error, the chosen device or account, a request that runs) reaches it, from its first render on.
+export default function PasskeyHardwarePage(props: PasskeyHardwarePageProps): JSX.Element {
+  const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
+  const online = useOnline();
+  const sessionKey = keyOf(open);
+  // Kept beyond the page of the session that ended, until a wallet is open and online again.
+  const [ended, setEnded] = useState<string>();
+  useEffect(() => {
+    if (online && sessionKey !== undefined) setEnded(undefined);
+  }, [online, sessionKey]);
+
+  return (
+    <SessionPage
+      {...props}
+      key={sessionKey ?? 'closed'}
+      open={open}
+      online={online}
+      ended={ended}
+      onEnded={(sentence) => {
+        // The sentence of a payment that ends as another session opens does not speak of that one.
+        const now = getOpenPasskey();
+        if (now === undefined || keyOf(now) === sessionKey) setEnded(sentence);
+      }}
+    />
+  );
+}
+
+function SessionPage({ platform, policy, open, online, ended, onEnded }: SessionPageProps): JSX.Element {
   const glass = useContext(GlassDesignContext) !== null;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
-  const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
-  const online = useOnline();
   const offered = useWalletFeatureState('walletManagement');
   // The functions of a device account besides the field `device` of its wallet: the proof and the send.
   const deviceAccounts = useWalletFeature('hardwareWallets');
-  // The session, not the object: a change of the same session (the receive index after address discovery) replaces
-  // the object but leaves the session and its devices as they are.
-  const sessionKey = open ? JSON.stringify([open.token, open.credentialId]) : undefined;
+  // The same for an action that waited: what wallet-api offers now, not when the action started.
+  const proofOffered = useRef(deviceAccounts);
+  proofOffered.current = deviceAccounts;
   const walletApi = useWalletApi(open?.token);
   usePasskeyLiveUpdates(open?.token);
   const live = useLiveVersion();
@@ -177,6 +217,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const [account, setAccount] = useState<{ id: string } & AccountView>();
   // "Reload data", and every change this page made at wallet-api.
   const [reloads, setReloads] = useState(0);
+  // Every opening of Receive reads the list, which names the address (RCV-4).
+  const [receives, setReceives] = useState(0);
   // The opened account and the view of it; the device the visitor chose in the selection shows its guide while set.
   const [opened, setOpened] = useState<{ id: string; view: View }>();
   const [chosen, setChosen] = useState<HardwareDevice>();
@@ -185,8 +227,6 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const [asked, setAsked] = useState<ConnectedDevice>();
   const givenUp = useRef<ConnectedDevice | undefined>(undefined);
   const [alert, setAlert] = useState<string>();
-  // Why the last payment ended with the session or the internet. It stays while one of them is gone, as the send view is.
-  const [ended, setEnded] = useState<string>();
   // The send view holds a payment that is being sent, or shows its outcome.
   const [held, setHeld] = useState(false);
   // Glass design: the screen of the send that shows now fits the viewport.
@@ -209,50 +249,43 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   // may have been sent, and a blank form in its stead would invite a second one. A payment the lost internet ended before
   // its submit gives the view up itself, after it closed the device that still showed it.
   const paying = held && open !== undefined && wallet !== undefined;
-  const devices = useHardwareDevices(online || paying ? sessionKey : undefined);
+  const devices = useHardwareDevices(loads || paying ? 'shown' : undefined);
   const blockchain = open && bitcoinBlockchain(open.bitcoinNetwork);
   const receive = open && wallet && hardwareReceive(wallet, open.bitcoinNetwork);
   const scanning = opened?.view === 'receive' && receive !== undefined && 'line' in receive && receive.scanning;
   const stillOpen = (session: OpenPasskey): boolean => sameSession(getOpenPasskey(), session);
-
-  // A new session starts with a clean page at the selection: nothing of the session before (its accounts, an error, the
-  // chosen device or account) is shown in it.
-  useEffect(() => {
-    setList({ failed: false });
-    setAccount(undefined);
-    setOpened(undefined);
-    setChosen(undefined);
-    setBusy(false);
-    setAsked(undefined);
-    setAlert(undefined);
-    setHeld(false);
-  }, [sessionKey]);
-
-  useEffect(() => {
-    if (online && sessionKey !== undefined) setEnded(undefined);
-  }, [online, sessionKey]);
+  // Taken when an action with a device starts: whether the page still shows what it was started in. An unmount, a lock,
+  // another session, a lost connection and a page wallet-api offers no more end it; the devices are closed then, and a
+  // step that comes after neither asks a device nor binds a key.
+  const alive = (session: OpenPasskey): (() => boolean) => {
+    const life = devices.life();
+    return () => life() && stillOpen(session);
+  };
 
   // The device accounts wallet-api answers for the open blockchain (it filters by kind and blockchain): on opening the
-  // page, on every change wallet-api reports (passkey-live.ts), on "Reload data" and while an account is scanned.
+  // page, on every change wallet-api reports (passkey-live.ts), on "Reload data", on opening Receive and while an account
+  // is scanned.
   useEffect(() => {
-    if (!loads || !open || !blockchain) return;
+    if (!loads || !open) return;
     const newest = newestList();
-    walletApi.getWallets(deviceAccountQuery(blockchain)).then(
-      ({ items }) => {
-        if (stillOpen(open) && newest()) setList({ items, failed: false });
-      },
-      () => {
-        if (stillOpen(open) && newest()) setList(({ items }) => ({ items, failed: true }));
-      },
-    );
-  }, [sessionKey, loads, live, reloads]);
+    readList(open, newest).catch(() => {
+      if (newest()) setList(({ items }) => ({ items, failed: true }));
+    });
+  }, [loads, live, reloads, receives]);
+
+  // The list as wallet-api answers it now, which the page shows as well: whatever it offers follows the newest answer.
+  async function readList(session: OpenPasskey, newest: () => boolean): Promise<HardwareWalletEntry[]> {
+    const { items } = await walletApi.getWallets(deviceAccountQuery(bitcoinBlockchain(session.bitcoinNetwork)));
+    if (newest()) setList({ items, failed: false });
+    return items;
+  }
 
   // Balance, history and payments of the opened account, asked beside the list and not after it.
   useEffect(() => {
     if (!loads || !open || !blockchain || openedId === undefined) return;
     const newest = newestAccount();
     const show = (view: (before: AccountView | undefined) => AccountView) => {
-      if (!stillOpen(open) || !newest()) return;
+      if (!newest()) return;
       setAccount((before) => ({ id: openedId, ...view(before?.id === openedId ? before : undefined) }));
     };
     walletApi.getBitcoinAccount(blockchain, { importId: openedId }).then(
@@ -264,7 +297,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
             : { account: before?.account, error: passkeyMessage(error) },
         ),
     );
-  }, [sessionKey, loads, live, reloads, openedId]);
+  }, [loads, live, reloads, openedId]);
 
   useEffect(() => {
     if (!scanning || !loads) return;
@@ -273,10 +306,24 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   }, [scanning, loads, list]);
 
   // Glass design: the code of the send pages comes with an account that can send, so Send opens without waiting for it.
-  const sends = deviceAccounts && wallet?.device?.bound === true && bitbox.supported;
+  const sends = deviceAccounts && bitbox.supported && sendsFromDevice(wallet);
   useEffect(() => {
     if (glass && sends) void preloadSendGlass();
   }, [glass, sends]);
+
+  // The newest answer no longer lets the account of the send view send: the overview takes its place and says why. A
+  // payment that is being sent, or whose outcome is still to be seen, keeps the view until then (`held`).
+  const withdrawn = wallet !== undefined && opened?.view === 'send' && !sends && !held;
+  useEffect(() => {
+    if (!withdrawn) return;
+    setOpened({ id: wallet.id, view: 'overview' });
+    setAlert(withdrawnSendText(wallet));
+  }, [withdrawn]);
+
+  // The account whose request a BitBox02 shows is gone from the list: nothing waits for the answer any more.
+  useEffect(() => {
+    if (openedId === undefined) giveUp();
+  }, [asked, openedId]);
 
   // A guide focuses its heading; Back to the selection focuses the device the visitor left, where the keyboard was.
   useEffect(() => {
@@ -300,8 +347,14 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     navigate('/wallet');
   }
 
-  function show(id: string, view: View): void {
+  // The sentences of what happened before go with the next step of the visitor.
+  function clear(): void {
     setAlert(undefined);
+    onEnded(undefined);
+  }
+
+  function show(id: string, view: View): void {
+    clear();
     setHeld(false);
     setOpened({ id, view });
   }
@@ -323,31 +376,31 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     );
   }
 
-  // One action of the visitor at a time. An action the session was left in writes and shows nothing more, also not its
-  // end: a new session started clean, and an action started there keeps its own state.
-  async function act(session: OpenPasskey, action: () => Promise<void>): Promise<void> {
+  // One action of the visitor at a time.
+  async function act(action: () => Promise<void>): Promise<void> {
     setBusy(true);
-    setAlert(undefined);
+    clear();
     try {
       await action();
     } catch (error) {
-      if (stillOpen(session)) setAlert(errorText(error));
+      setAlert(errorText(error));
     } finally {
-      if (stillOpen(session)) setBusy(false);
+      setBusy(false);
     }
   }
 
-  // One request to a device; undefined when the visitor gave it up with Back. The device is disconnected then, so
-  // nothing waits for it, and what it still answers is dropped.
+  // One request to a device; undefined when the visitor gave it up with Back or the page was left meanwhile. The device
+  // is disconnected then, so nothing waits for it, and what it still answers is dropped.
   async function askDevice<T>(
     device: ConnectedDevice,
     request: Parameters<typeof devices.ask<T>>[1],
   ): Promise<T | undefined> {
+    const shown = devices.life();
     if (device.device === 'bitbox02') setAsked(device);
     try {
       return await devices.ask(device, request);
     } catch (error) {
-      if (givenUp.current === device) return undefined;
+      if (givenUp.current === device || !shown()) return undefined;
       throw error;
     } finally {
       setAsked((now) => (now === device ? undefined : now));
@@ -361,25 +414,27 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   }
 
   // Binds the account to this wallet account: its BitBox02 signs wallet-api's request, which it shows. Without a valid
-  // signature the account stays watch-only.
-  async function confirmKey(session: OpenPasskey, target: HardwareWalletEntry, device: ConnectedDevice): Promise<void> {
+  // signature the account stays watch-only. `still` is the life of the action that asks; each step looks at it, and at
+  // whether wallet-api still offers the proof.
+  async function confirmKey(target: HardwareWalletEntry, device: ConnectedDevice, still: () => boolean): Promise<void> {
     const { challengeId, message } = await walletApi.getWalletDeviceChallenge(target.id);
-    if (!stillOpen(session)) return;
+    if (!still() || !proofOffered.current) return;
     const signature = await askDevice(device, (signer) => {
       if (!signer.signKeyProof) throw new DeviceTransportError('failed', `${device.device} signs no key proof`);
       return signer.signKeyProof(message);
     });
-    if (signature === undefined || !stillOpen(session)) return;
-    const bound = await walletApi.bindWalletDevice(target.id, { challengeId, signature });
-    if (stillOpen(session)) replaceWallet(bound);
+    if (signature === undefined || !still() || !proofOffered.current) return;
+    replaceWallet(await walletApi.bindWalletDevice(target.id, { challengeId, signature }));
   }
 
   // Reads the public account key from the device and sends it to wallet-api, which decides whether it registers it; the
   // page opens the account it answers - a new one, or the xpub wallet it holds for this key already - or shows its
-  // refusal (the key held in another form, docs/hardware-wallets.md). The device stays connected in this tab.
+  // refusal (the key held in another form, docs/hardware-wallets.md). The device stays connected in this tab, until the
+  // page is left: then it is closed, and the registration goes no further than what was sent already.
   async function connectDevice(entry: DeviceSupport & { supported: true }, session: OpenPasskey): Promise<void> {
+    const still = alive(session);
     const connected = await devices.open(entry, session.bitcoinNetwork);
-    if (!connected) return;
+    if (!connected || !still()) return;
     let added: HardwareWalletEntry;
     try {
       // Checked before any wallet-api call: only a public account key is ever sent. The package writes the account key
@@ -392,16 +447,17 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       });
     } catch (error) {
       await devices.close(connected);
-      if (stillOpen(session)) setAlert(registrationErrorText(error));
+      setAlert(registrationErrorText(error));
       return;
     }
-    if (!stillOpen(session)) return devices.close(connected);
-    await devices.hold(added.id, connected);
+    // wallet-api holds the account now, whatever became of the page.
     replaceWallet(added);
+    await devices.hold(added.id, connected);
+    if (!still()) return;
     setChosen(undefined);
     setOpened({ id: added.id, view: 'overview' });
-    if (deviceAccounts && entry.device === 'bitbox02' && added.device?.bound === false) {
-      await confirmKey(session, added, connected);
+    if (proofOffered.current && entry.device === 'bitbox02' && added.device?.bound === false) {
+      await confirmKey(added, connected, still);
     }
   }
 
@@ -420,7 +476,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       throw new Error(PASSKEY_ERROR_FOREIGN_DEVICE);
     }
     await devices.hold(target.id, connected);
-    return connected;
+    // None when the page was left while an earlier device still closed.
+    return devices.of(target.id);
   }
 
   // The device shows the address of `index` and answers it; the page compares it with the address it asked for.
@@ -440,29 +497,27 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       const mismatch = errorCode(error)?.startsWith('hardware-') === true && deviceError(error).code === 'mismatch';
       found = mismatch ? { matched: false } : { error: errorText(error) };
     }
-    if (!stillOpen(session)) return undefined;
     setBusy(false);
     return found;
   }
 
   // A wallet wallet-api no longer knows (removed on another device) is gone as well.
-  async function removeWallet(session: OpenPasskey, target: HardwareWalletEntry): Promise<void> {
+  async function removeWallet(target: HardwareWalletEntry): Promise<void> {
     await walletApi.deleteWallet(target.id).catch((error: unknown) => {
       if (errorCode(error) !== 'WalletNotFound') throw error;
     });
-    if (!stillOpen(session)) return;
     const device = devices.of(target.id);
     if (device) void devices.close(device);
     changeList((items) => items.filter((item) => item.id !== target.id));
     setOpened(undefined);
   }
 
-  async function removeAccount(session: OpenPasskey, target: HardwareWalletEntry): Promise<void> {
+  async function removeAccount(target: HardwareWalletEntry): Promise<void> {
     try {
-      await removeWallet(session, target);
+      await removeWallet(target);
     } catch (error) {
       if (errorCode(error) !== 'WalletPaymentPending') throw error;
-      if (stillOpen(session)) setAlert(REMOVE_PENDING);
+      setAlert(REMOVE_PENDING);
     }
   }
 
@@ -521,7 +576,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       wallet.device?.bound === false &&
       device?.signer.signKeyProof !== undefined &&
       holdsAccount(device.signer, wallet.descriptor);
-    if (view === 'send') {
+    if (view === 'send' && !withdrawn) {
       return (
         <main className={sendFit ? GLASS_SEND_FIT : `relative ${COLUMN} ${PULL_UP}`}>
           <PasskeyWalletPage key="send" title={t('Send')} fit={sendFit} onBack={overview}>
@@ -532,20 +587,21 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                 account?.id === wallet.id && account.account ? String(account.account.balance.total) : undefined
               }
               devices={devices}
+              offered={sends && offered === 'on'}
               accountDevice={() =>
                 accountDevice(open, wallet).catch((error: unknown) => {
                   throw new Error(errorText(error));
                 })
               }
               loadWallet={async () => {
-                const { items } = await walletApi.getWallets(
-                  deviceAccountQuery(bitcoinBlockchain(open.bitcoinNetwork)),
-                );
+                const items = await readList(open, newestList());
                 const fresh = items.find((item) => item.id === wallet.id);
+                // The refusals wallet-api itself has for them; the page follows the same answer.
                 if (!fresh) throw Object.assign(new Error('WalletNotFound'), { code: 'WalletNotFound' });
+                if (!sendsFromDevice(fresh)) throw Object.assign(new Error('ProofRequired'), { code: 'ProofRequired' });
                 return fresh;
               }}
-              onEnded={setEnded}
+              onEnded={onEnded}
               onHeld={setHeld}
               onFit={setSendFit}
               onSubmitted={reload}
@@ -599,7 +655,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
               type="button"
               className={`${HARDWARE_PRIMARY} mt-4`}
               disabled={busy}
-              onClick={() => void act(open, () => removeAccount(open, wallet))}
+              onClick={() => void act(() => removeAccount(wallet))}
             >
               {t(busy ? 'Removing…' : 'Remove')}
             </button>
@@ -618,7 +674,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
           busy={busy && !asked}
           onBack={() => {
             giveUp();
-            setAlert(undefined);
+            clear();
             setOpened(undefined);
           }}
         >
@@ -635,14 +691,18 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                 {t(DEVICE_WAITING)}
               </p>
             )}
-            {alertLine}
+            {/* What became of a payment says more than that the account cannot send. */}
+            {ended !== undefined ? note(ended, 'alert') : alertLine}
             <PasskeyHardwareAccount
               wallet={wallet}
               view={account?.id === wallet.id ? account : {}}
               busy={busy}
-              onReceive={() => show(wallet.id, 'receive')}
+              onReceive={() => {
+                show(wallet.id, 'receive');
+                setReceives((count) => count + 1);
+              }}
               onSend={sends ? () => show(wallet.id, 'send') : undefined}
-              onConfirm={canConfirm ? () => void act(open, () => confirmKey(open, wallet, device)) : undefined}
+              onConfirm={canConfirm ? () => void act(() => confirmKey(wallet, device, alive(open))) : undefined}
               onRemove={() => show(wallet.id, 'remove')}
             />
             {bound && !bitbox.supported && (
@@ -746,7 +806,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                     type="button"
                     className={`${HARDWARE_PRIMARY} mt-4`}
                     disabled={busy}
-                    onClick={() => void act(open, () => connectDevice(guide, open))}
+                    onClick={() => void act(() => connectDevice(guide, open))}
                     aria-label={
                       glass
                         ? t('Connect {{device}} with {{transport}}', {

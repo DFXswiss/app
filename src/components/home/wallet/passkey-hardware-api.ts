@@ -1,7 +1,7 @@
 import type { WalletListEntry, WalletListQuery, WalletReceiveMissing } from '@dfx.swiss/core';
 import { hardwareCanShowAddress, walletReceiveAddress } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinBlockchain, PasskeyBitcoinNetwork } from './passkey-bitcoin';
-import { PASSKEY_ERROR_WALLET_NOT_LOADED } from './passkey-error-text';
+import { PASSKEY_ERROR_PROOF_REQUIRED, PASSKEY_ERROR_WALLET_NOT_LOADED } from './passkey-error-text';
 
 // What the hardware wallet screens read from wallet-api's wallet list (useWalletApi of @dfx.swiss/react). The screens
 // offer a function only when the answer carries its field: `receive` for the next receive address and `device` for a
@@ -19,6 +19,10 @@ export const HARDWARE_NOT_AVAILABLE = 'Hardware wallets are not available for th
 export const HARDWARE_OFFLINE = 'Your own-key wallets are not available offline.';
 export const HARDWARE_ACCOUNT_REGISTERED = 'This account is already in your wallet.';
 export const HARDWARE_ACCOUNT_REFUSED = 'The account could not be added. Try again.';
+
+// The account can send no more: said on its overview, and of a payment that ended for it before its submit.
+export const SEND_NOT_AVAILABLE = 'This account cannot send with your BitBox02 right now.';
+export const SEND_WITHDRAWN = 'This account can no longer send with your BitBox02. Nothing was sent.';
 
 export const RECEIVE_ADDRESS_MOVED = 'The previous address was used. This is your new address.';
 export const RECEIVE_SCANNING = 'This account has no address yet. Try again in a moment.';
@@ -41,6 +45,19 @@ const ALREADY_REGISTERED = 'DescriptorRegisteredInAccount';
 /** The text of wallet-api's refusal of a registration, by its documented code. */
 export function registrationErrorText(error: unknown): string {
   return errorCode(error) === ALREADY_REGISTERED ? HARDWARE_ACCOUNT_REGISTERED : HARDWARE_ACCOUNT_REFUSED;
+}
+
+/**
+ * Whether wallet-api lets this account send: its key is confirmed for this wallet account, and its coins of the one
+ * script type the BitBox02 signs here can be spent. Asked of the newest list only.
+ */
+export function sendsFromDevice(wallet: HardwareWalletEntry | undefined): boolean {
+  return wallet?.device?.bound === true && wallet.spendableScriptTypes.includes('wpkh');
+}
+
+/** Why an account that could send does so no more, by what the newest list says of it. */
+export function withdrawnSendText(wallet: HardwareWalletEntry): string {
+  return wallet.device?.bound === true ? SEND_NOT_AVAILABLE : PASSKEY_ERROR_PROOF_REQUIRED;
 }
 
 /** The master fingerprint of an account descriptor (`wpkh([f23a9c01/84h/0h/0h]xpub…/<0;1>/*)`), for the label. */
