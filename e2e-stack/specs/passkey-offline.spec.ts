@@ -31,6 +31,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   clickOfflineAction,
+  deskBalance,
   expectDesk,
   installPrfAuthenticator,
   openSettingsGroup,
@@ -124,7 +125,7 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E offline wallet');
-    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    await expect(deskBalance(page)).toBeVisible();
     await expectSynced(page);
     if (!(await offlineViewOn(page))) return;
 
@@ -184,7 +185,7 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E offline wallet slow answer');
-    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    await expect(deskBalance(page)).toBeVisible();
     release();
     await page.unroute(accountRoute);
     await expectSynced(page);

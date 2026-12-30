@@ -76,7 +76,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const usesGlassDesign = usesWalletDesign && isWalletArea(pathname) && FeatureFlags.walletGlassDesign;
   const glass = useGlassChoice(usesGlassDesign);
   const opaque = usesGlassDesign && !glass?.effect;
-  useGlassMotion(Boolean(glass?.effect));
+  useGlassMotion(!glass ? null : glass.effect ? 'lens' : 'slide');
   const isTradeStart = currentPath === '/buy' || currentPath === '/sell' || currentPath === '/swap';
 
   useLayoutEffect(() => {

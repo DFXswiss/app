@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 const mockQuote = jest.fn();
 const mockWriteClipboard = jest.fn();
@@ -103,8 +103,11 @@ jest.mock('../components/home/wallet-buy/wallet-buy-quote.hook', () => ({
 import WalletBuyFlow, {
   COPIED_MS,
   recipientLines,
+  TradeSignInFrame,
   WALLET_KYC_TEXTS,
+  withoutBankDetails,
 } from '../components/home/wallet-buy/wallet-buy-flow';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 
 const CHF = { name: 'CHF' };
 const EUR = { name: 'EUR' };
@@ -229,13 +232,18 @@ function yapeal() {
   });
 }
 
+// The glass design (switch walletGlassDesign) around the flow.
+let glass = false;
+
 function show(value: Record<string, unknown>, props: { onDone?: () => void; onBusy?: () => void } = {}) {
   mockQuote.mockReturnValue(value);
   const onDone = props.onDone ?? jest.fn();
   const onBusy = props.onBusy ?? jest.fn();
   const onHolding = jest.fn();
   const flow = () => (
-    <WalletBuyFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />
+    <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
+      <WalletBuyFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />
+    </GlassDesignContext.Provider>
   );
   const view = render(flow());
   const update = (next: Record<string, unknown>) => {
@@ -255,6 +263,7 @@ async function transferred(): Promise<void> {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  glass = false;
   mockPageStep = { report: mockReport, setBack: mockSetBack };
   mockUser = { kyc: { level: 50 }, mail: 'someone@example.com', capabilities: capabilities(false) };
   mockIsComplete = false;
@@ -263,7 +272,22 @@ beforeEach(() => {
 });
 
 describe('WalletBuyFlow', () => {
-  it('loads the catalog, says when it could not and tries again, and says when the chain sells nothing', () => {
+  it('loads the catalog with the form in its place in the glass design', () => {
+    glass = true;
+    show(quote({ catalog: 'loading' }));
+    // The form stands in its place already, every value a placeholder and the main button busy.
+    const frame = screen.getByTestId('wallet-buy-loading');
+    expect(within(frame).getByRole('status')).toHaveTextContent('Loading offer');
+    for (const text of ['You spend', 'You get about', 'Exchange rate']) expect(frame).toHaveTextContent(text);
+    expect(frame.querySelectorAll('.wtk-placeholder').length).toBeGreaterThan(4);
+    const busy = within(frame).getByRole('button', { name: 'Continue to transfer' });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])('says when the catalog failed and when the chain sells nothing (glass %p)', (on) => {
+    glass = on;
     const failed = quote({ catalog: 'failed' });
     const { update } = show(quote({ catalog: 'loading' }));
     expect(screen.getByTestId('wallet-buy-loading')).toBeInTheDocument();
@@ -339,19 +363,72 @@ describe('WalletBuyFlow', () => {
     expect(many.setAsset).toHaveBeenCalledWith('Ethereum/ETH');
   });
 
+  it('shows the spinner without the glass design: for the catalog and for new bank details', () => {
+    const { update, unmount } = show(quote({ catalog: 'loading' }));
+    expect(within(screen.getByTestId('wallet-buy-loading')).getByTestId('spinner')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-loading')).toHaveClass('wtk-loading');
+    expect(screen.queryByText('You spend')).not.toBeInTheDocument();
+    // While the offer loads, "0" stands for the amount, and the button stays off until the offer is final.
+    update(quote({ state: { kind: 'loading' } }));
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
+    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0');
+    expect(primary()).toBeDisabled();
+    expect(document.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
+    update(quote({ state: { kind: 'quote', buy: buy(), final: false, key: 'k' } }));
+    expect(primary()).toBeDisabled();
+    unmount();
+
+    show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(within(screen.getByTestId('wallet-buy-updating')).getByTestId('spinner')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-summary')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-iban')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
+  });
+
   it('names an asset without a description by its symbol and an unknown asset with no unit', () => {
     show(quote({ assets: [{ ...BTC, description: '' }, ETH], asset: undefined }));
     expect(screen.getByRole('button', { name: 'BTC, change' })).toBeInTheDocument();
   });
 
   it('holds the button while the offer loads or is not final yet', () => {
+    glass = true;
     const { update } = show(quote({ state: { kind: 'loading' } }));
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
-    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0');
+    // No amount is claimed while it loads: a placeholder, not a "0".
+    const received = screen.getByTestId('wallet-buy-received');
+    expect(received).toHaveTextContent(/^$/);
+    expect(received.querySelector('.wtk-placeholder')).toBeInTheDocument();
     expect(primary()).toBeDisabled();
+    expect(primary()).toHaveAttribute('aria-busy', 'true');
 
     update(quote({ state: { kind: 'quote', buy: buy(), final: false, key: 'k' } }));
     expect(primary()).toBeDisabled();
+    expect(received).toHaveTextContent('0.00114047');
+    expect(received.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
+    expect(primary()).not.toHaveAttribute('aria-busy');
+  });
+
+  it('gives the page its frame: the form while a sign-in state waits, the notice with Try again when it failed', () => {
+    const onClick = jest.fn();
+    const waiting = <TradeSignInFrame waiting="Connecting" content={<p>note</p>} testId="pending" />;
+    // Without the glass design the state shows its own content.
+    const plain = render(waiting);
+    expect(screen.getByText('note')).toBeInTheDocument();
+    plain.unmount();
+    const { rerender } = render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>{waiting}</GlassDesignContext.Provider>,
+    );
+    const frame = screen.getByTestId('pending');
+    expect(within(frame).getByRole('status')).toHaveTextContent('Connecting');
+    expect(within(frame).getByRole('button', { name: 'Continue to transfer' })).toBeDisabled();
+    expect(screen.queryByText('note')).not.toBeInTheDocument();
+
+    rerender(<TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />);
+    expect(screen.getByText('note')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it('shows the minimum and the maximum in the card', () => {
@@ -466,7 +543,7 @@ describe('WalletBuyFlow', () => {
   });
 
   // Every refusal or answer without an amount of its own leaves "You get about" empty (nothing announced); the "0" stays
-  // only while there is no amount yet and while the offer loads.
+  // only while there is no amount yet; while the offer loads, a placeholder takes its place.
   it.each([
     ['an error', { kind: 'error', message: 'Asset not found', unreachable: false }],
     [
@@ -485,7 +562,6 @@ describe('WalletBuyFlow', () => {
   it.each([
     ['no amount yet', { kind: 'idle' }],
     ['an amount it does not take', { kind: 'invalid' }],
-    ['a loading offer', { kind: 'loading' }],
   ])('keeps the 0 for %s', (_, state) => {
     show(quote({ state }));
     expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent(/^0$/);
@@ -1380,16 +1456,117 @@ describe('WalletBuyFlow', () => {
     expect(value.switchProvider).toHaveBeenCalledWith('Yapeal');
 
     // The switch asks for a new quote: the old details are gone and nothing can be confirmed.
-    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
-    expect(screen.queryByTestId('wallet-buy-details')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-updating')).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('wallet-buy-updating')).toHaveTextContent('Updating the bank details…');
+    expect(screen.queryByTestId('wallet-buy-iban')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
     update(quote({ state: { kind: 'loading' } }));
     update(quote({ state: { kind: 'quote', buy: yapeal(), final: false, key: 'y' } }));
     expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
 
     update(quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' } }));
+    expect(screen.queryByTestId('wallet-buy-updating')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
     expect(screen.getByTestId('wallet-buy-transferred')).toBeEnabled();
+  });
+
+  // Nobody may pay to the account that is being replaced: while the new bank details load, no part of the old ones is
+  // anywhere in the document (text, attribute, QR code), and nothing can be copied or confirmed. The page stays: its
+  // amount, its view and its labels.
+  it('keeps the page and drops every old bank detail from the document while the new ones load', () => {
+    glass = true;
+    const old = buy({
+      ...((personalFrick().state as { buy: Record<string, unknown> }).buy as Record<string, unknown>),
+      name: 'Old Recipient',
+      street: 'Old Street',
+      number: '77',
+      zip: '9999',
+      city: 'Old City',
+      country: 'Old Country',
+      collectionAccount: { iban: 'LI5555555555555555555', bic: 'OLDCOLL1', bank: 'Bank Frick' },
+      collectionPaymentRequest: 'OLD-COLLECTION-QR',
+    });
+    // The spaces an IBAN shows with do not hide it from the check.
+    const details = [
+      old.iban,
+      old.bic,
+      old.remittanceInfo,
+      ...['Old Recipient', 'Old Street', '77', '9999', 'Old City', 'Old Country', 'LI555', 'OLDCOLL1'],
+      ...['OLD-COLLECTION-QR', 'Bank Frick', 'BCD'],
+    ].map((text) => String(text).replace(/\s/g, ''));
+    const present = () => {
+      const html = document.body.innerHTML.replace(/\s|<[^>]*wtk-iban-group[^>]*>|<\/span>/g, '');
+      return details.filter((text) => html.includes(text));
+    };
+    const held = {
+      state: { kind: 'quote', buy: old, final: true, key: 'f' },
+      showBank: true,
+      providerSwitchTarget: 'Yapeal',
+    };
+    const { update } = show(quote(held));
+    fireEvent.click(primary());
+    // The check sees them while they show.
+    expect(present()).toEqual(expect.arrayContaining(['LI0000000000000000000', '8A6F-2C1D-94B7', 'OldRecipient']));
+    const labels = () => Array.from(document.querySelectorAll('dt')).map((term) => term.textContent);
+    const before = labels();
+    const summary = screen.getByTestId('wallet-buy-summary');
+
+    // To the collection account of the same quote, then to the other provider.
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
+    expect(present()).toEqual([]);
+
+    // The same page: heading amount, view, labels and the amount row stand, every other value is a placeholder.
+    expect(screen.getByTestId('wallet-buy-summary')).toBe(summary);
+    expect(summary).toHaveTextContent('100.00 EUR');
+    expect(labels()).toEqual(before);
+    expect(screen.getByTestId('wallet-buy-amount')).toHaveTextContent('100.00');
+    expect(screen.getByTestId('wallet-buy-view')).toBeInTheDocument();
+    const rows = Array.from(document.querySelectorAll('.wtk-list-row'));
+    const waitingRows = rows.filter((row) => row.querySelector('dd :is(.wtk-placeholder, .wtk-placeholder-text)'));
+    expect(waitingRows).toHaveLength(rows.length - 1);
+    const copies = document.querySelectorAll<HTMLButtonElement>('button.wtk-copy');
+    expect(copies).toHaveLength(rows.length);
+    copies.forEach((button) => expect(button).toBeDisabled());
+    fireEvent.click(copies[1]);
+    expect(mockWriteClipboard).not.toHaveBeenCalled();
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('wallet-buy-details')).not.toHaveAttribute('data-quote-id');
+
+    // The QR view: no code, no payment text.
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.queryByTestId('qr-code')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-qr')).not.toHaveAttribute('data-qr-value');
+    expect(present()).toEqual([]);
+
+    // The new details, in the view the customer is on.
+    update(quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' } }));
+    expect(screen.getByTestId('wallet-buy-qr')).toHaveAttribute('data-qr-value', QR_BILL_SVG);
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', '4800');
+    expect(document.querySelector('.wtk-placeholder, .wtk-placeholder-text')).not.toBeInTheDocument();
+  });
+
+  it('leads back to the amount with the error and Try again when the new bank details do not come', () => {
+    const { update } = show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    const failed = quote({ state: { kind: 'error', unreachable: true, message: 'down' } });
+    update(failed);
+    expect(screen.getByTestId('wallet-buy-error')).toHaveTextContent('DFX could not be reached');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(failed.retry).toHaveBeenCalled();
+  });
+
+  it('keeps which bank details a quote had, never the details', () => {
+    const held = buy({ bank: ' ', collectionAccount: { iban: 'LI5555555555555555555' } });
+    const gone = withoutBankDetails(held as never) as unknown as Record<string, unknown>;
+    expect(gone).toMatchObject({ id: 4711, iban: '…', bic: '…', name: '…', remittanceInfo: '…', paymentRequest: '…' });
+    expect(gone.bank).toBeUndefined();
+    expect(gone.collectionAccount).toBeUndefined();
   });
 
   // The quote of the provider switch replaces the held amount with its own requested amount, not with the rounded amount
@@ -2256,5 +2433,125 @@ describe('WalletBuyFlow', () => {
     unmount();
     expect(mockReport).toHaveBeenLastCalledWith(undefined);
     expect(mockSetBack).toHaveBeenLastCalledWith(undefined);
+  });
+});
+
+describe('WalletBuyFlow in the glass design', () => {
+  beforeEach(() => (glass = true));
+  const note = () => screen.getByTestId('wallet-buy-amount-note');
+  const field = () => screen.getByRole('textbox', { name: 'You spend' });
+
+  it('says that the transfer is on its way, with a clock', async () => {
+    show(quote());
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent('Transfer the amount with these details');
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent(
+      'Scan the code with your banking app. Check the remittance info, it is important!',
+    );
+    await transferred();
+    const done = screen.getByTestId('wallet-buy-done');
+    expect(done).toHaveTextContent('Transfer on its way');
+    expect(done).not.toHaveTextContent('Purchase confirmed');
+    expect(done.querySelector('.wtk-done-check circle')).toBeInTheDocument();
+    expect(done).toHaveTextContent('Waiting for the payment');
+  });
+
+  it('names a missing amount only after the button, which leads to the field', () => {
+    const { update } = show(quote({ state: { kind: 'idle' }, amount: '' }));
+    expect(note()).toBeEmptyDOMElement();
+    expect(field()).not.toHaveAttribute('aria-invalid');
+    expect(primary()).toBeEnabled();
+    fireEvent.click(primary());
+    expect(note()).toHaveTextContent('Enter an amount');
+    expect(note()).toHaveAttribute('role', 'alert');
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(field()).toHaveAttribute('aria-describedby', note().id);
+    expect(screen.queryByTestId('wallet-buy-transfer')).not.toBeInTheDocument();
+    update(quote());
+    expect(note()).toBeEmptyDOMElement();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['0,00', { kind: 'idle' }, 'Enter an amount'],
+    ['12.345', { kind: 'invalid' }, 'At most 2 decimals'],
+    ["1'000", { kind: 'invalid' }, 'Digits only, for example 1000.50'],
+    ['5', { kind: 'amount', buy: buy(), error: 'AmountTooLow' }, 'At least 10.00 CHF'],
+    ['99999', { kind: 'amount', buy: buy(), error: 'AmountTooHigh' }, 'At most 50000.00 CHF'],
+  ])('explains the amount %s beside the label', (amount, state, text) => {
+    show(quote({ state, amount }));
+    expect(note()).toHaveTextContent(text);
+    expect(screen.queryByTestId('wallet-buy-limit')).not.toBeInTheDocument();
+    fireEvent.click(primary());
+    expect(field()).toHaveFocus();
+    expect(screen.queryByTestId('wallet-buy-transfer')).not.toBeInTheDocument();
+  });
+
+  it('keeps the button off for every reason but the amount', () => {
+    const { update } = show(quote({ state: { kind: 'idle' } }));
+    expect(note()).toBeEmptyDOMElement();
+    expect(primary()).toBeDisabled();
+    update(quote({ state: { kind: 'invalid' }, amount: 'x', needsPersonalIbanAcknowledgement: true }));
+    expect(primary()).toBeDisabled();
+  });
+
+  it('gives every detail of the recipient its own copy button, and none of them while the details change', async () => {
+    const value = quote({
+      state: { kind: 'quote', buy: buy({ isPersonalIban: true, bank: 'Bank Frick' }), final: true, key: 'k' },
+      providerSwitchTarget: 'Yapeal',
+    });
+    show(value);
+    fireEvent.click(primary());
+    const list = screen.getByTestId('wallet-buy-recipient-list');
+    expect(screen.getByRole('heading', { name: 'Payment' })).toHaveAttribute('id', 'wallet-buy-payment-title');
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('aria-labelledby', 'wallet-buy-payment-title');
+    expect(screen.getByRole('heading', { name: 'Recipient' })).toHaveAttribute('id', 'wallet-buy-recipient-title');
+    expect(list).toHaveAttribute('aria-labelledby', 'wallet-buy-recipient-title');
+    const lines = [
+      ['Name', 'DFX AG'],
+      ['Street', 'Bahnhofstrasse 7'],
+      ['Postal code', '6300'],
+      ['City', 'Zug'],
+      ['Country', 'Switzerland'],
+    ];
+    expect([...list.querySelectorAll('.wtk-list-text')].map((row) => row.textContent)).toEqual(
+      lines.map((line) => line.join('')),
+    );
+    for (const [label, text] of lines) {
+      await act(async () => void fireEvent.click(within(list).getByRole('button', { name: `${label}: Copy` })));
+      expect(mockWriteClipboard).toHaveBeenLastCalledWith(text);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect([...list.querySelectorAll('dt')].map((label) => label.textContent)).toEqual(lines.map(([label]) => label));
+    for (const [, gone] of lines) expect(list).not.toHaveTextContent(gone);
+    expect(list.querySelectorAll('.wtk-placeholder')).toHaveLength(5);
+    for (const button of within(list).getAllByRole('button')) expect(button).toBeDisabled();
+  });
+
+  it('says what to do before the details, and beside the QR code in the QR view', () => {
+    show(quote());
+    fireEvent.click(primary());
+    const notice = () => screen.getByTestId('wallet-buy-instruction');
+    expect(notice()).toHaveTextContent(
+      'Transfer the amount with these details through your bank. The remittance info is important!',
+    );
+    const details = screen.getByTestId('wallet-buy-details');
+    expect(notice().compareDocumentPosition(details)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(notice().closest('.wtk-col')).not.toBe(screen.getByTestId('wallet-buy-qr').closest('.wtk-col'));
+  });
+
+  it('leaves out what the recipient does not have, and ends with Done', async () => {
+    const some = { street: undefined, number: ' ', zip: '6300', city: '', country: undefined };
+    const { onDone } = show(quote({ state: { kind: 'quote', buy: buy(some), final: true, key: 'k' } }));
+    fireEvent.click(primary());
+    const list = screen.getByTestId('wallet-buy-recipient-list');
+    expect([...list.children].map((row) => row.textContent)).toEqual(['NameDFX AG', 'Postal code6300']);
+    await transferred();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

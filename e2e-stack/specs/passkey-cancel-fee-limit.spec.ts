@@ -42,6 +42,7 @@ import {
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { cancelOn, customFeeOn, fillAmount, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
 import { passwordWalletOn } from './fixtures/password-wallet';
@@ -120,7 +121,7 @@ async function walletWithUnconfirmedPayment(
 
   const amount = await openSendAmount(page, await receiverAddress(), ENV);
   await fillAmount(amount, 15_000);
-  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await sendContinue(amount).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
   const review = page.getByTestId('passkey-send-review');
   const confirm = review.getByRole('button', { name: 'Confirm and send' });

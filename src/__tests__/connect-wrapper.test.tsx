@@ -1,5 +1,5 @@
 import type { Blockchain } from '@dfx.swiss/react';
-import { readdirSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join, relative, sep } from 'path';
 import * as ts from 'typescript';
 
@@ -311,6 +311,35 @@ require(path);`,
       ),
     ).toEqual([]);
     expect(moduleSpecifiers('types.ts', 'import alias = Namespace.Value;\nexport { alias };')).toEqual([]);
+  });
+
+  // `import type` and `import()` load nothing with the module; every other import does.
+  it('loads the wallet without wallet-trade-kit, which comes only with the pages that need it', () => {
+    const srcDirectory = join(__dirname, '..');
+    const loaded = new Set<string>();
+    const load = (file: string): void => {
+      if (loaded.has(file)) return;
+      loaded.add(file);
+      const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+      for (const node of source.statements) {
+        const typesOnly =
+          (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly) ||
+          (ts.isExportDeclaration(node) && node.isTypeOnly);
+        if (typesOnly || !(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) continue;
+        const specifier = node.moduleSpecifier;
+        if (!specifier || !ts.isStringLiteral(specifier) || !specifier.text.startsWith('.')) continue;
+        const path = join(file, '..', specifier.text);
+        const target = ['.ts', '.tsx', '/index.ts', '/index.tsx'].map((end) => path + end).find((at) => existsSync(at));
+        if (target) load(target);
+      }
+    };
+    load(join(srcDirectory, 'components/home/connect-wrapper.tsx'));
+    load(join(srcDirectory, 'components/home/wallet/connect-passkey.tsx'));
+    const files = [...loaded].map((file) => relative(srcDirectory, file).split(sep).join('/'));
+
+    expect(files).toContain('components/home/wallet/passkey-transfer.tsx');
+    expect(files).toContain('components/home/wallet-trade.tsx');
+    expect(files.filter((file) => /wallet-trade-kit\/|passkey-send-glass/.test(file))).toEqual([]);
   });
 
   it('pins ConnectWrapper as the only source entry point for connect-passkey', () => {

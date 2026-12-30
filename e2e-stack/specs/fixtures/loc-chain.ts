@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { runSwitchSet } from './feature-switches';
-import { backToDesk, chooseDeskAction, walletPage } from './passkey-wallet';
+import { backToDesk, chooseDeskAction, glassOn, walletPage } from './passkey-wallet';
 
 /**
  * Whether the loc app (http://localhost:3001) of this run serves the regtest chain of the harness on Receive and Send.
@@ -11,7 +11,7 @@ import { backToDesk, chooseDeskAction, walletPage } from './passkey-wallet';
  * networks and is not concerned.
  *
  * The answer is recorded on the case as the annotation `loc chain`. While the chain is refused this proves it on the open
- * desk: Receive says that Bitcoin Onchain is not available, shows no address and keeps Bank purchase off. A case that
+ * desk: Receive says that Bitcoin Onchain is not available, shows no address and offers no purchase from this page. A case that
  * needs an address or a payment on the loc app ends there.
  */
 export async function followLocChain(page: Page): Promise<boolean> {
@@ -25,7 +25,10 @@ export async function followLocChain(page: Page): Promise<boolean> {
     { timeout: 60_000 },
   );
   await expect(receive.getByTestId('passkey-receive-address')).toHaveCount(0);
-  await expect(receive.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
+  // The glass design has no bank purchase on this page.
+  const purchase = receive.getByRole('button', { name: 'Bank purchase' });
+  if (glassOn()) await expect(purchase).toHaveCount(0);
+  else await expect(purchase).toBeDisabled();
   await backToDesk(page, 'Receive');
   return false;
 }

@@ -24,11 +24,14 @@ import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import {
   chooseDeskAction,
   backToDesk,
+  glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
   openWallet,
   registerWallet,
   reloadUntilShown,
+  sendAmountStep,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo } from './fixtures/regtest';
 import {
@@ -82,14 +85,15 @@ test.describe('Passkey wallet: send to a scanned QR code', () => {
     await chooseDeskAction(page, 'Send');
     // The camera reads the code on its own: no button, no typing. Before the reader of this page, this browser showed
     // "QR scanning is not available in this browser." and never reached the amount page this way.
-    const amount = page.getByTestId('passkey-send-amount');
+    const amount = sendAmountStep(page);
     await expect(amount).toBeVisible({ timeout: 30_000 });
     // The amount page shows the address shortened in the middle.
-    await expect(amount.getByText(`${SCANNED.slice(0, 10)}…${SCANNED.slice(-8)}`, { exact: true })).toBeVisible();
+    if (glassOn()) await expect(amount.getByTestId('passkey-send-recipient')).toHaveAccessibleName(SCANNED);
+    else await expect(amount.getByText(`${SCANNED.slice(0, 10)}…${SCANNED.slice(-8)}`, { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-send-scan')).toHaveCount(0);
 
     await amount.getByLabel('Amount (BTC)').fill('0.00012');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
     await expect(review.getByText('0.00012 BTC', { exact: true })).toBeVisible();

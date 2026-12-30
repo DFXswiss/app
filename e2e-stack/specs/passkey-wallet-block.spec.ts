@@ -29,7 +29,19 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { installPrfAuthenticator, openSettingsGroup, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import {
+  blockButton,
+  blockStep,
+  confirmWordsPoints,
+  glassOn,
+  installPrfAuthenticator,
+  openSettingsGroup,
+  openWallet,
+  registerWallet,
+  showWordsButton,
+  shownWords,
+  wordsStep,
+} from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 const ONLY_ONE =
@@ -100,22 +112,25 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     // The words button opens the recovery words of this wallet; the confirmation ticked before it does not survive.
     await page.getByLabel(CONFIRM).check();
     await warning.getByRole('button', { name: 'Show recovery words now' }).click();
-    const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
-    await expect(warnings).toHaveCount(6, { timeout: 30_000 });
-    for (const box of await warnings.all()) await box.check();
-    await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-    await expect(page.getByTestId('passkey-recovery-words').getByRole('listitem')).toHaveCount(12, { timeout: 30_000 });
+    const words = wordsStep(page);
+    await expect(words).toBeVisible({ timeout: 30_000 });
+    await confirmWordsPoints(words);
+    await showWordsButton(words).click();
+    await shownWords(words);
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
-    await page.keyboard.press('Escape');
+    // Back of the words leads to the block page in the glass design; without it Escape closes the words over the desk.
+    if (glassOn()) await words.getByRole('button', { name: 'Back', exact: true }).click();
+    else await page.keyboard.press('Escape');
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
 
-    await openBlockSheet(page);
+    if (glassOn()) await expect(blockStep(page)).toBeVisible();
+    else await openBlockSheet(page);
     await expect(warning).toContainText(ONLY_ONE, { timeout: 30_000 });
     await expect(page.getByLabel(CONFIRM)).not.toBeChecked();
 
     const finish = page.waitForRequest(REVOKE_FINISH);
     await page.getByLabel(CONFIRM).check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await blockButton(blockStep(page)).click();
     expect(((await finish).postDataJSON() as RevokeFinishBody).confirmLast).toBe(true);
     await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
@@ -132,18 +147,18 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     const finishes = await dropConfirmationOnce(page);
     await openBlockSheet(page);
     await page.getByLabel(CONFIRM).check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await blockButton(blockStep(page)).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+    const dialog = blockStep(page);
     await expect(dialog.getByRole('alert')).toHaveText(NOW_ONLY_ONE, { timeout: 30_000 });
     expect(finishes.statuses).toEqual([409]);
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
     await expect(dialog.getByTestId('passkey-revoke-last')).toContainText(ONLY_ONE);
     await expect(dialog.getByLabel(CONFIRM)).not.toBeChecked();
-    await expect(dialog.getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
+    await expect(blockButton(dialog)).toBeDisabled();
 
     await dialog.getByLabel(CONFIRM).check();
-    await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+    await blockButton(dialog).click();
     await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(finishes.statuses).toEqual([409, 200]);
     expect(finishes.sent).toEqual([undefined, true]);
@@ -180,7 +195,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     });
     await expect(page.getByTestId('passkey-revoke-last')).toHaveCount(0);
     await page.getByLabel(CONFIRM).check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await blockButton(blockStep(page)).click();
 
     expect(((await finish).postDataJSON() as RevokeFinishBody).confirmLast).toBeUndefined();
     await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -223,9 +238,9 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     // The other passkey is blocked elsewhere while the sheet is open: this one is now the last active passkey.
     await walletDb(`UPDATE passkey_credential SET revoked_at = now() WHERE credential_id = $1`, [other]);
     await page.getByLabel(CONFIRM).check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await blockButton(blockStep(page)).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+    const dialog = blockStep(page);
     await expect(dialog.getByRole('alert')).toHaveText(NOW_ONLY_ONE, { timeout: 30_000 });
     expect(statuses).toEqual([409]);
     expect(sent).toEqual([undefined]);
@@ -234,7 +249,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     await expect(dialog.getByLabel(CONFIRM)).not.toBeChecked();
 
     await dialog.getByLabel(CONFIRM).check();
-    await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+    await blockButton(dialog).click();
     await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(statuses).toEqual([409, 200]);
     expect(sent).toEqual([undefined, true]);

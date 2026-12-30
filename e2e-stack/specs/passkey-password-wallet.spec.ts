@@ -49,16 +49,27 @@ import { regtestReceiveAddress } from './fixtures/bip84';
 import { allowHostedNames, ceremonyAnswers, HOSTED_RESOLVER_ARGS, recordCeremonies } from './fixtures/hosted-wallet';
 import {
   backToDesk,
+  blockButton,
+  blockStep,
   chooseDeskAction,
+  confirmWordsPoints,
   countPasskeySignIns,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
+  leaveSettingsStep,
+  mnemonicOf,
+  openBankPurchase,
   openReceiveAddress,
   openWallet,
   showChoice,
+  shownWords,
+  showWordsButton,
   SIGN_IN,
-  type StoredPasskey,
   walletPage,
+  wordsStep,
+  type StoredPasskey,
+  wordsEntry,
 } from './fixtures/passkey-wallet';
 import {
   accountOfDevice,
@@ -107,21 +118,23 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** The words of the open wallet through Settings › Export › Export recovery phrase, with the password it asks for. */
 async function wordsWithPassword(page: Page, password: string): Promise<string | undefined> {
-  await openSettingsEntry(page, 'Export', 'Export recovery phrase');
-  const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
-  await expect(warnings).toHaveCount(6);
-  for (const box of await warnings.all()) await box.check();
+  await openSettingsEntry(page, 'Export', wordsEntry());
+  const step = wordsStep(page);
+  await confirmWordsPoints(step);
   await expect(
-    page.getByText('Next, enter the password of this wallet. The words then appear on this screen.'),
+    step.getByText('Next, enter the password of this wallet. The words then appear on this screen.'),
   ).toBeVisible();
+  // The points alone do not show the words: the password is missing.
+  await expect(showWordsButton(step)).toBeDisabled();
   await page.locator('#passkey-words-password').fill(password);
-  await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-  const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
-  const wrong = page.getByText(WRONG_PASSWORD);
-  await expect(words.first().or(wrong)).toBeVisible({ timeout: 60_000 });
+  await showWordsButton(step).click();
+  const shown = glassOn()
+    ? step.getByRole('button', { name: 'Tap to show' })
+    : step.getByTestId('passkey-recovery-words').getByRole('listitem').first();
+  const wrong = step.getByText(WRONG_PASSWORD);
+  await expect(shown.or(wrong)).toBeVisible({ timeout: 60_000 });
   if (await wrong.isVisible()) return undefined;
-  await expect(words).toHaveCount(12);
-  return (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+  return mnemonicOf(await shownWords(step));
 }
 
 /** A virtual-authenticator passkey in the form `WebAuthn.addCredential` takes (credential id in base64). */
@@ -142,11 +155,11 @@ async function otherDevice(browser: Browser, passkey: StoredPasskey): Promise<Pa
 }
 
 /**
- * Bank purchase on the open Receive page while the wallet's own two steps are off: with walletTradePages the wallet's
+ * The bank purchase from the open Receive page (openBankPurchase) while the wallet's own two steps are off: with walletTradePages the wallet's
  * page holds the app's buy form, without it the button hands off to the app's own page. Neither shows a step of its own.
  */
 async function expectBuyWithoutOwnSteps(page: Page): Promise<void> {
-  await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+  await openBankPurchase(page);
   if (switchOn('walletTradePages')) {
     await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
     await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
@@ -495,8 +508,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await expectDesk(page);
 
     expect(await wordsWithPassword(page, 'not the password 0')).toBeUndefined();
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    await leaveSettingsStep(page, wordsStep(page));
     const words = await wordsWithPassword(page, PASSWORD);
     expect(words).toBeDefined();
     expect(regtestReceiveAddress(words!, 0)).toBe(address);
@@ -591,13 +603,13 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await openSettingsEntry(page, 'Help', 'Check passkey status');
     await expect(page.getByText('Passkeys on this account: 2.')).toBeVisible({ timeout: 30_000 });
     await openSettingsSection(page, 'Danger zone');
-    await page.getByRole('button', { name: 'Block passkey' }).click();
+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Block passkey' }).click();
     await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.getByTestId('passkey-revoke-last')).toHaveCount(0);
     await page.getByLabel('I understand that this cannot be undone.').check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await blockButton(blockStep(page)).click();
     await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     const active = await walletDb<{ credential_id: string }>(
       `SELECT credential_id FROM passkey_credential WHERE wallet_account_id = $1 AND revoked_at IS NULL`,

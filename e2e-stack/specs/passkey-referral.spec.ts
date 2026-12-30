@@ -27,7 +27,7 @@
  * answer (the harness cannot take the API away for one page; Jest and the visual gate show it).
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { apiGet } from './fixtures/api-client';
 import { queryOne, waitForRow, withDb } from './fixtures/db';
 import { createKycStep, createUser } from './fixtures/factories';
@@ -35,11 +35,14 @@ import { followSwitch } from './fixtures/follow-switch';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
+  closeReopenedSettings,
   expectNoSettingsEntry,
+  glassOn,
   installPrfAuthenticator,
   openWallet,
   PASSKEY_PAGE_ORIGIN,
   registerWallet,
+  settingsStep,
   walletPage,
 } from './fixtures/passkey-wallet';
 import { passwordWalletOn, registerPasswordWallet } from './fixtures/password-wallet';
@@ -60,6 +63,11 @@ function exampleMail(tag: string): string {
   return `referral-${tag}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@example.com`;
 }
 
+/** The form of Create Invitation: a page of its own in the glass design, a dialog over the page without it. */
+function invitationForm(page: Page): Locator {
+  return settingsStep(page, 'Create Invitation');
+}
+
 // Settings › Recommendations: the page signs in to DFX with the wallet's own login and shows its content.
 async function openReferral(page: Page) {
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -73,10 +81,11 @@ async function openReferral(page: Page) {
   return referral;
 }
 
-// Back returns to the wallet, as from DFX Ultra.
+// Back returns to the wallet, as from DFX Ultra; the glass design opens the settings again, which are closed.
 async function leaveReferral(page: Page): Promise<void> {
   await walletPage(page, 'Recommendations').getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(/\/wallet(\?|$)/);
+  await closeReopenedSettings(page);
 }
 
 // The DFX account the wallet signed in to: the account and user of its DFX session token.
@@ -245,17 +254,16 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
 
     const before = await recommendationRows(account.userDataId);
     await referral.getByRole('button', { name: 'Create Invitation' }).click();
-    let sheet = page.getByRole('dialog', { name: 'Create Invitation' });
-    await sheet.getByLabel('Name').fill('Erika Example');
-    await sheet.getByLabel('Name').blur();
-    await sheet.getByRole('button', { name: 'Create Invitation' }).click();
-    await expect(sheet.getByRole('alert')).toHaveText(
-      'For an invitation, you first need a purchase or sale with DFX.',
-      { timeout: 30_000 },
-    );
+    let form = invitationForm(page);
+    await form.getByLabel('Name').fill('Erika Example');
+    await form.getByLabel('Name').blur();
+    await form.getByRole('button', { name: 'Create Invitation' }).click();
+    await expect(form.getByRole('alert')).toHaveText('For an invitation, you first need a purchase or sale with DFX.', {
+      timeout: 30_000,
+    });
     expect(await recommendationRows(account.userDataId)).toBe(before);
-    await sheet.getByRole('button', { name: 'Close' }).click();
-    await expect(sheet).toHaveCount(0);
+    await form.getByRole('button', { name: glassOn() ? 'Back' : 'Close', exact: true }).click();
+    await expect(form).toHaveCount(0);
     await leaveReferral(page);
 
     // The account becomes a recommender, and two customers ask it for a recommendation.
@@ -288,14 +296,14 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
       20_000,
     );
 
-    // An invitation without an e-mail address: the sheet closes and the new invitation is in the list.
+    // An invitation without an e-mail address: the form closes and the new invitation is in the list.
     const name = `Erika Example ${Date.now().toString(36)}`;
     await referral.getByRole('button', { name: 'Create Invitation' }).click();
-    sheet = page.getByRole('dialog', { name: 'Create Invitation' });
-    await sheet.getByLabel('Name').fill(name);
-    await sheet.getByLabel('Name').blur();
-    await sheet.getByRole('button', { name: 'Create Invitation' }).click();
-    await expect(sheet).toHaveCount(0, { timeout: 30_000 });
+    form = invitationForm(page);
+    await form.getByLabel('Name').fill(name);
+    await form.getByLabel('Name').blur();
+    await form.getByRole('button', { name: 'Create Invitation' }).click();
+    await expect(form).toHaveCount(0, { timeout: 30_000 });
     const row = referral.getByRole('button', { name: new RegExp(`^${name}`) });
     await expect(row).toBeVisible();
     await expect(row).toContainText('Created');
@@ -319,12 +327,12 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     const invitedName = `Lea Example ${Date.now().toString(36)}`;
     const invitedMail = exampleMail('invite');
     await referral.getByRole('button', { name: 'Create Invitation' }).click();
-    sheet = page.getByRole('dialog', { name: 'Create Invitation' });
-    await sheet.getByLabel('Name').fill(invitedName);
-    await sheet.getByLabel('Email').fill(invitedMail);
-    await sheet.getByLabel('Email').blur();
-    await sheet.getByRole('button', { name: 'Create Invitation' }).click();
-    await expect(sheet).toHaveCount(0, { timeout: 30_000 });
+    form = invitationForm(page);
+    await form.getByLabel('Name').fill(invitedName);
+    await form.getByLabel('Email').fill(invitedMail);
+    await form.getByLabel('Email').blur();
+    await form.getByRole('button', { name: 'Create Invitation' }).click();
+    await expect(form).toHaveCount(0, { timeout: 30_000 });
     await waitForRow(
       `SELECT id FROM recommendation WHERE "recommenderId" = $1 AND type = 'Invitation' AND method = 'Mail' AND "recommendedMail" = $2`,
       [account.userDataId, invitedMail],
