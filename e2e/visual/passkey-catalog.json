@@ -435,6 +435,12 @@
       "description": "/login/passkey over the DFX login of another account: the question Switch your DFX login? with Cancel and Continue"
     },
     {
+      "id": "login-passkey-account-choice",
+      "source": "src/components/home/wallet/passkey-login-account.tsx",
+      "baseline": "passkey-login.spec.ts-login-passkey-account-choice",
+      "description": "/login/passkey with a wallet DFX does not know, over the DFX login of an account that may take it: the choice between that account and a separate one"
+    },
+    {
       "id": "login-passkey-declined",
       "source": "src/components/home/wallet/passkey-login-account.tsx",
       "baseline": "passkey-login.spec.ts-login-passkey-declined",
@@ -2983,6 +2989,24 @@
       "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session-desktop",
       "description": "The same question on a desktop width"
+    },
+    {
+      "id": "account-choice",
+      "source": "src/components/home/wallet/passkey-account-choice-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-account-choice",
+      "description": "The question before the first DFX sign-in of a wallet DFX does not know, over the live DFX session of an account the DFX API lets take it: the masked account, Add to this account or Open a separate account (neither preselected) and Cancel, on a phone"
+    },
+    {
+      "id": "account-choice-desktop",
+      "source": "src/components/home/wallet/passkey-account-choice-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-account-choice-desktop",
+      "description": "The same choice on a desktop width"
+    },
+    {
+      "id": "replace-session-notice",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session-notice",
+      "description": "Asked again after DFX refused to add the wallet to the chosen account: why, and Cancel or Continue"
     },
     {
       "id": "trade-sell-dfx-error",
