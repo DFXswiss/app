@@ -3129,12 +3129,29 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(jwt).toBeTruthy();
     await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet trade BA' });
     for (const extra of extraIbans) await createBankAccount(jwt as string, extra);
+    const asked = sell
+      ? page.waitForResponse(
+          (response) =>
+            /\/v1\/wallet\/bitcoin\/[^/]+\/account$/.test(new URL(response.url()).pathname) && response.ok(),
+          { timeout: 120_000 },
+        )
+      : undefined;
     // The SDK loads the IBANs when a DFX session starts: a reload starts it again with the new IBAN.
     if (reopen) {
       await page.reload();
       await reopen(page);
     } else {
       await reloadPrfWallet(page);
+    }
+    if (asked) {
+      // wallet-api refuses a payment with 409 AccountSyncPending until it has read every address the wallet asked
+      // about, and the wallet opened anew asks again: the sale starts once it asked and wallet-api read them all.
+      await asked;
+      const [asker] = await walletDb<{ id: string }>(
+        `SELECT wallet_account_id AS id FROM btc_address_request WHERE address = $1`,
+        [address],
+      );
+      await waitForAccountSynced(asker.id);
     }
     return { userId: user.id, userDataId: user.userDataId };
   }
