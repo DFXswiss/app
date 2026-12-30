@@ -1270,6 +1270,11 @@ describe('an organization with known answers', () => {
     expect(screen.getByTestId('entityCriterion-value')).toHaveTextContent('');
     await pick('entityType:ActiveEntity');
     expect(screen.getByTestId('entityCriterion-value')).toHaveTextContent('');
+    // a criterion chosen by the customer goes with its classification as well
+    await pick('entityCriterion:NonProfit');
+    await pick('entityType:ExcludedPerson');
+    expect(screen.getByTestId('entityCriterion-value')).toHaveTextContent('');
+    await pick('entityType:ActiveEntity');
     await pick('entityCriterion:StartUp');
     await confirmAndSubmit();
 

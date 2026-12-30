@@ -427,8 +427,14 @@ function TaxResidenceFormView({
 
   const { control, handleSubmit, setValue, getValues, getFieldState, formState, trigger } = useForm<TaxResidenceForm>({
     mode: 'onTouched',
-    defaultValues: initialTaxResidenceForm(prefill),
+    defaultValues: { ...initialTaxResidenceForm(prefill), entityCriterion: undefined },
   });
+
+  // The known criterion is set once after the form opens and is no default value: a new classification clears it, and
+  // a field of react-hook-form that opened with a value shows that value again when it is set to undefined.
+  useEffect(() => {
+    if (prefill?.entityCriterion) setValue('entityCriterion', prefill.entityCriterion);
+  }, []);
 
   const personList = useFieldArray({ control, name: 'controllingPersons' });
   const form = useWatch({ control }) as TaxResidenceForm;
@@ -441,8 +447,7 @@ function TaxResidenceFormView({
     setFindings((shown) => currentFindings(shown, form));
   }, [form]);
 
-  // a criterion belongs to one classification, so a new classification starts without one (the form may open with a
-  // criterion of the classification it opens with); a passive entity starts with one controlling person. The persons
+  // a criterion belongs to one classification, so a new classification starts without one; a passive entity starts with one controlling person. The persons
   // stay in the form while another classification is chosen, so switching back shows them as they were.
   useEffect(() => {
     if (form.entityCriterion && !criteriaOf(entityType).includes(form.entityCriterion)) {

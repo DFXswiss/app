@@ -297,6 +297,39 @@ describe('the known answers of an organization', () => {
     });
     expectPerson();
   });
+
+  it('lets a known criterion go with its classification and a known country be replaced', async () => {
+    await openForm({
+      accountType: 'Organization',
+      birthdayRequired: false,
+      prefill: {
+        source: 'SelfCertification',
+        entityType: 'ActiveEntity',
+        entityCriterion: 'StartUp',
+        taxResidences: [{ country: { id: 2, symbol: 'DE' }, tin: 'E-1' }],
+      },
+    });
+    expect(button(/^Criterion the organisation meets: Start-up/)).toHaveTextContent(/^Start-up/);
+
+    await act(async () => {
+      userEvent.click(button('Classification of the organisation: Active entity'));
+    });
+    await act(async () => {
+      userEvent.click(button(/^Excluded person/));
+    });
+    // the name and the text of the dropdown agree: nothing is chosen
+    expect(button('Criterion the organisation meets: Select...')).toHaveTextContent('Select...');
+
+    const residence = textbox('Tax residence 1: Country of tax residence');
+    await act(async () => {
+      userEvent.clear(residence);
+    });
+    expect(residence).toHaveValue('');
+    await act(async () => {
+      userEvent.type(residence, 'Switzerland');
+    });
+    expect(residence).toHaveValue('Switzerland');
+  });
 });
 
 describe('with the keyboard alone', () => {
