@@ -196,6 +196,8 @@ export function WalletPartnerDashboardController({
   return (
     <section
       className="wallet-partner-sign-in-root w-full flex flex-grow items-center justify-center bg-dfxGray-300 p-5"
+      // light in dark mode as well, like the dashboard behind it (src/styles/dark-mode.css)
+      data-dfx-theme="light"
       lang={language}
     >
       <div className="wallet-partner-sign-in-card w-full max-w-md rounded-lg border border-dfxGray-500 bg-white p-8 text-center shadow-dfx">

@@ -29,20 +29,29 @@ import {
 import {
   ALLOWED_LOCAL_MODULES,
   allowedEntry,
+  answerBegun,
   checkAllowedList,
   checkEnvironmentSpecs,
   checkTestEnvironments,
   checkTestLog,
+  CONNECT_ATTEMPT_MS,
+  CONNECTIONS_PER_HOST,
   entryLine,
   environmentCheckedSpecs,
+  errorDetail,
   fulfilOrAborted,
   GuardTimeout,
+  hasGlobalIpv6,
+  IDLE_CONNECTION_MS,
+  keepsConnection,
+  keptConnectionClosed,
   loadAllowedRequests,
   loadRunTestEnvironments,
   loadTestEnvironments,
   MISSING_ENVIRONMENT,
   MISSING_LINE_PLACES,
   NOTHING_SWITCHED_ON_EXIT_CODE,
+  reachableAddresses,
   REAL_ENVIRONMENTS,
   redactText,
   redactUrl,
@@ -50,6 +59,7 @@ import {
   requestRecord,
   resolveEnvironmentRun,
   selectedSpecs,
+  socketUsedBefore,
   specFilesIn,
   SPECS_DIR,
   unansweredRecord,
@@ -676,7 +686,11 @@ test.describe('allowed-requests.json', () => {
         const at = `${environment} ${entry.method} ${entry.host}${entry.path}`;
         const read = ['GET', 'HEAD'].includes(entry.method);
         if (!WRITING_ENVIRONMENTS.includes(environment)) expect(read, at).toBe(true);
-        else if (!read) expect(entry.why, at).toContain('a write (owner decision of 2026-12-27, dev only)');
+        else if (!read) {
+          expect(entry.why, at).toMatch(
+            /a write \((owner decision of 2026-12-27|owner order of 2026-12-28), dev only\)/,
+          );
+        }
         const named = `${entry.host}${entry.path.endsWith('/*') ? entry.path.slice(0, -1) + 'x' : entry.path}`;
         expect(allowedEntry(lists[environment], entry.method, `https://${named}?q=1`, true)).toBeDefined();
         const postNamed = lists[environment].some(
@@ -759,11 +773,19 @@ test.describe('allowed-requests.json', () => {
         'POST dev.api.dfx.swiss/v1/auth/signIn',
         'POST dev.api.dfx.swiss/v1/historyGrant',
         'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
+        // the wallet functions of the run's one wallet (owner order of 2026-12-28): Log in again after Sign out
+        // (shared/wallet-unlock.spec.ts), the destination check of Send (shared/wallet-send.spec.ts), Record a
+        // diagnostic and the settings changed and restored (shared/wallet-settings.spec.ts)
+        'POST dev.api.dfx.swiss/v1/wallet/authenticate/finish',
         'POST dev.api.dfx.swiss/v1/wallet/bitcoin/Bitcoin/account',
+        'POST dev.api.dfx.swiss/v1/wallet/destination',
+        'POST dev.api.dfx.swiss/v1/wallet/diagnostics',
+        'POST dev.api.dfx.swiss/v1/wallet/logout',
         'POST dev.api.dfx.swiss/v1/wallet/register/begin',
         'POST dev.api.dfx.swiss/v1/wallet/register/finish',
         'POST dev.api.dfx.swiss/v1/wallet/session/activity',
         'POST dev.api.dfx.swiss/v1/wallet/session/reload-secret',
+        'POST dev.api.dfx.swiss/v1/wallet/settings',
         'POST dev.api.dfx.swiss/v1/wallet/spark/identity-challenge',
         'POST dev.api.dfx.swiss/v1/wallet/spark/sign-requests/*',
         'PUT dev.api.dfx.swiss/v1/wallet/addresses',
@@ -784,7 +806,13 @@ test.describe('allowed-requests.json', () => {
     expect(sent('POST', '/v1/wallet/register/finish')).toBeDefined();
     expect(sent('POST', '/v1/wallet/bitcoin/Bitcoin/account')).toBeDefined();
     expect(sent('POST', '/v1/wallet/spark/sign-requests/3b1ab3bc-554e-4e8b-9e05-c3a90d226854/answer')).toBeDefined();
-    // Blocked before it leaves: everything of wallet-api that moves coins, changes a transaction or another setting.
+    expect(sent('POST', '/v1/wallet/settings')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/diagnostics')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/destination')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/logout')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/authenticate/finish')).toBeDefined();
+    // Blocked before it leaves: everything of wallet-api that moves coins, changes a transaction, blocks a passkey,
+    // stores keys, words or addresses of another wallet, or changes a setting by another route.
     for (const [method, pathname] of [
       ['POST', '/v1/wallet/bitcoin/Bitcoin/submit'],
       ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare'],
@@ -794,7 +822,18 @@ test.describe('allowed-requests.json', () => {
       ['POST', '/v1/wallet/bitcoin/Bitcoin/outgoing/abc/speed-up'],
       ['POST', '/v1/wallet/bitcoin/Testnet/account'],
       ['POST', '/v1/wallet/bitcoin/Bitcoin/account/x'],
-      ['POST', '/v1/wallet/settings'],
+      ['POST', '/v1/wallet/settings/x'],
+      ['POST', '/v1/wallet/revoke/begin'],
+      ['POST', '/v1/wallet/revoke/finish'],
+      ['POST', '/v1/wallet/imported-seeds'],
+      ['POST', '/v1/wallet/wallets/xpub'],
+      ['POST', '/v1/wallet/wallets/1/name'],
+      ['POST', '/v1/wallet/wallets/addresses'],
+      ['POST', '/v1/wallet/wallets/private-key'],
+      ['POST', '/v1/wallet/seed'],
+      ['POST', '/v1/wallet/dfx-link/delete'],
+      ['POST', '/v1/wallet/diagnostics/x'],
+      ['POST', '/v1/wallet/destination/x'],
       ['POST', '/v1/wallet/spark/sends'],
       ['POST', '/v1/wallet/spark/payments'],
       ['PUT', '/v1/wallet/settings'],
@@ -812,6 +851,12 @@ test.describe('allowed-requests.json', () => {
       ['PUT', '/v1/sell/quote'],
       ['PUT', '/v1/sell/paymentInfos'],
       ['PUT', '/v1/buy/quote'],
+      // the wallet's buy form, a ticket, its e-mail address, the KYC flow and the error report stay off dev
+      ['PUT', '/v1/buy/paymentInfos'],
+      ['POST', '/v1/support/issue'],
+      ['PUT', '/v2/user/mail'],
+      ['PUT', '/v2/kyc'],
+      ['POST', '/v1/log/clientError'],
       // of auth only the company sign-in and the sign-in of the passkey wallet: no sign-up, mail login or account change
       ['POST', '/v1/auth/signUp'],
       ['POST', '/v1/auth/mail'],
@@ -982,6 +1027,267 @@ test.describe('the run and its log', () => {
     });
     expect(Object.keys(failed.record)).toEqual(REQUEST_KEYS);
     expect(unansweredRecord('GET', url, 'not an error').record.reason).toBe('not an error');
+  });
+
+  test('a routed request the guard failed names when it took it, how long it ran and how far its own client got', () => {
+    const url = 'https://app.example.test/static/js/main.js';
+    const taken = Date.parse('2026-12-29T01:19:19.743Z');
+    const reset = Object.assign(new Error('aborted'), { code: 'ECONNRESET' });
+    const cut = unansweredRecord('GET', url, reset, {
+      taken,
+      ranMs: 510.4,
+      connected: true,
+      sent: true,
+      status: 200,
+      bytes: 65_536,
+    });
+    expect(cut.abort).toBe('failed');
+    expect(cut.record).toMatchObject({
+      outcome: 'failed',
+      status: 200,
+      size: 65_536,
+      start: '2026-12-29T01:19:19.743Z',
+      total_ms: 510.4,
+      timing: 'total-only',
+      reason:
+        'aborted (code ECONNRESET); the guard took it at 2026-12-29T01:19:19.743Z and failed it after 510 ms: ' +
+        'connection open, request sent, answer 200 had begun, 65536 bytes of its body had arrived',
+    });
+    expect(Object.keys(cut.record)).toEqual(REQUEST_KEYS);
+    // Before any answer: no status and no size, and the reason says what had not happened.
+    const lookup = Object.assign(new Error('getaddrinfo EAI_AGAIN app.example.test'), {
+      code: 'EAI_AGAIN',
+      syscall: 'getaddrinfo',
+    });
+    const early = unansweredRecord('GET', url, lookup, {
+      taken,
+      ranMs: 12,
+      connected: false,
+      sent: false,
+      status: null,
+      bytes: 0,
+    });
+    expect(early.record).toMatchObject({ status: null, size: null, total_ms: 12, timing: 'total-only' });
+    expect(early.record.reason).toBe(
+      'getaddrinfo EAI_AGAIN app.example.test (code EAI_AGAIN, syscall getaddrinfo); the guard took it at ' +
+        '2026-12-29T01:19:19.743Z and failed it after 12 ms: no connection open, request not sent, no answer had arrived',
+    );
+    // A limit of the guard stays timed_out with the same facts.
+    const late = unansweredRecord('GET', url, new GuardTimeout('no complete answer within 30000 ms'), {
+      taken,
+      ranMs: 30_000,
+      connected: true,
+      sent: true,
+      status: 200,
+      bytes: 3,
+    });
+    expect(late.abort).toBe('timedout');
+    expect(late.record).toMatchObject({ outcome: 'timed_out', status: 200, size: 3 });
+  });
+
+  test('an error is named with its code, its system call and its causes, at most three deep', () => {
+    expect(errorDetail(new Error('socket hang up'))).toBe('socket hang up');
+    expect(errorDetail(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', syscall: 'read' }))).toBe(
+      'read ECONNRESET (code ECONNRESET, syscall read)',
+    );
+    const zlibError = Object.assign(new Error('unexpected end of file'), { code: 'Z_BUF_ERROR', errno: -5 });
+    const decodeError = Object.assign(new Error("the answer's body (br, 12 bytes) could not be decoded"), {
+      cause: zlibError,
+    });
+    expect(errorDetail(decodeError)).toBe(
+      "the answer's body (br, 12 bytes) could not be decoded; cause: unexpected end of file (code Z_BUF_ERROR)",
+    );
+    expect(errorDetail(new TypeError('fetch failed'))).toBe('TypeError: fetch failed');
+    expect(errorDetail(Object.assign(new Error('outer'), { cause: 'a text' }))).toBe('outer; cause: a text');
+    const deep = Object.assign(new Error('1'), {
+      cause: Object.assign(new Error('2'), { cause: Object.assign(new Error('3'), { cause: new Error('4') }) }),
+    });
+    expect(errorDetail(deep)).toBe('1; cause: 2; cause: 3');
+    expect(errorDetail(new Error(''))).toBe('(no message)');
+    expect(errorDetail('not an error')).toBe('not an error');
+  });
+
+  test('an AggregateError names each attempt, at most four, as Node connects to a name with several addresses', () => {
+    const attempt = (message: string, code: string): Error =>
+      Object.assign(new Error(message), { code, syscall: 'connect' });
+    const connect = Object.assign(
+      new AggregateError(
+        [
+          attempt('connect ETIMEDOUT 192.0.2.1:443', 'ETIMEDOUT'),
+          attempt('connect ENETUNREACH 2001:db8::1:443 - Local (:::0)', 'ENETUNREACH'),
+        ],
+        '',
+      ),
+      { code: 'ETIMEDOUT' },
+    );
+    expect(errorDetail(connect)).toBe(
+      'AggregateError: (no message) (code ETIMEDOUT) [connect ETIMEDOUT 192.0.2.1:443 (code ETIMEDOUT, syscall connect) | ' +
+        'connect ENETUNREACH 2001:db8::1:443 - Local (:::0) (code ENETUNREACH, syscall connect)]',
+    );
+    const many = new AggregateError(
+      [1, 2, 3, 4, 5, 6].map((n) => attempt(`connect ETIMEDOUT 192.0.2.${n}:443`, 'ETIMEDOUT')),
+      'all failed',
+    );
+    expect(errorDetail(many)).toMatch(
+      /^AggregateError: all failed \[.*192\.0\.2\.4:443 \(code ETIMEDOUT, syscall connect\) \| 2 more\]$/,
+    );
+    // The line keeps the attempts: redactText removes nothing of them.
+    const line = unansweredRecord('GET', 'https://app.example.test/', connect, {
+      taken: Date.parse('2026-12-29T01:53:16.407Z'),
+      ranMs: 1002.7,
+      connected: false,
+      sent: false,
+      status: null,
+      bytes: 0,
+      hop: 2,
+    });
+    expect(line.record.reason).toBe(
+      `${errorDetail(connect)}; the guard took it at 2026-12-29T01:53:16.407Z and failed it after 1003 ms at redirect 2: ` +
+        'no connection open, request not sent, no answer had arrived',
+    );
+  });
+
+  test("the guard's client gives an address time for one resent SYN, more than Node's own, and a dead one 2 s", () => {
+    // The kernel sends a lost SYN again after 1 s: an attempt that ends before that cuts a connection a browser would
+    // get, as Node's default (250 ms on the checker) did on dev. An address that does not answer costs this much before
+    // the next one is tried; the last address has no such limit.
+    expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(1_000);
+    expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(net.getDefaultAutoSelectFamilyAttemptTimeout());
+    expect(CONNECT_ATTEMPT_MS).toBeLessThanOrEqual(2_000);
+  });
+
+  test('without a global IPv6 address the guard connects to the IPv4 addresses only, so the last of them waits', () => {
+    const lookup = [
+      { address: '188.114.96.12', family: 4 },
+      { address: '2a06:98c1:3121::c', family: 6 },
+      { address: '188.114.97.12', family: 4 },
+      { address: '2a06:98c1:3120::c', family: 6 },
+    ];
+    // dev's names on the checker: no IPv6 route, so an IPv6 address would be the last attempt and fail at once.
+    expect(reachableAddresses(lookup, false)).toEqual([lookup[0], lookup[2]]);
+    expect(reachableAddresses(lookup, true)).toEqual(lookup);
+    // The loopback stays (a stand-in on localhost), and a name with IPv6 addresses only keeps them.
+    const local = [
+      { address: '::1', family: 6 },
+      { address: '127.0.0.1', family: 4 },
+    ];
+    expect(reachableAddresses(local, false)).toEqual(local);
+    const onlyV6 = [{ address: '2001:db8::1', family: 6 }];
+    expect(reachableAddresses(onlyV6, false)).toEqual(onlyV6);
+
+    const lo = { address: '::1', family: 'IPv6', internal: true };
+    const linkLocal = { address: 'fe80::1', family: 'IPv6', internal: false };
+    const v4 = { address: '192.168.5.15', family: 'IPv4', internal: false };
+    const global = { address: '2001:db8::5', family: 'IPv6', internal: false };
+    expect(hasGlobalIpv6({ lo: [lo], eth0: [v4, linkLocal] })).toBe(false);
+    expect(hasGlobalIpv6({ eth0: [v4, global] })).toBe(true);
+    expect(hasGlobalIpv6({ eth0: [{ ...global, family: 6 }], none: undefined })).toBe(true);
+  });
+
+  test("the guard's client keeps connections of reads only, at most 6 per host, and closes them first", () => {
+    // Chromium keeps 6 per host over HTTP/1.1; a Node server closes an idle connection after 5 s by default.
+    expect(CONNECTIONS_PER_HOST).toBe(6);
+    expect(IDLE_CONNECTION_MS).toBeLessThan(5_000);
+    expect(keepsConnection('GET', { accept: 'application/json' })).toBe(true);
+    expect(keepsConnection('head', {})).toBe(true);
+    expect(keepsConnection('OPTIONS', {})).toBe(true);
+    // A write is never sent twice, so it never goes out on a kept connection the server may close as it is sent.
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) expect(keepsConnection(method, {})).toBe(false);
+    // An event stream would hold a kept connection for the guard's window.
+    expect(keepsConnection('GET', { Accept: 'text/event-stream' })).toBe(false);
+  });
+
+  test('only a read on a kept connection that the server closed before any answer is sent once more', () => {
+    const reset = Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    expect(keptConnectionClosed(true, false, reset)).toBe('code ECONNRESET');
+    const pipe = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    expect(keptConnectionClosed(true, false, pipe)).toBe('code EPIPE');
+    // A new connection, an answer that had begun, a timeout and any other error: never sent again.
+    expect(keptConnectionClosed(false, false, reset)).toBeUndefined();
+    expect(keptConnectionClosed(true, true, reset)).toBeUndefined();
+    expect(keptConnectionClosed(true, false, new GuardTimeout('no answer within 30000 ms'))).toBeUndefined();
+    expect(keptConnectionClosed(true, false, Object.assign(new Error('x'), { code: 'ETIMEDOUT' }))).toBeUndefined();
+    expect(keptConnectionClosed(true, false, null)).toBeUndefined();
+  });
+
+  test('a read that waited for a free kept connection counts as on a used one, which Node does not mark', async () => {
+    const server = http.createServer((_request, response) => response.end('ok'));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const { port } = server.address() as net.AddressInfo;
+      const one = (): Promise<boolean> =>
+        new Promise((resolve, reject) => {
+          let usedBefore = false;
+          const request = http.get({ host: '127.0.0.1', port, agent }, (response) => {
+            response.resume();
+            response.on('end', () => resolve(usedBefore));
+          });
+          request.on('socket', (socket) => {
+            usedBefore = socketUsedBefore(socket);
+          });
+          request.on('error', reject);
+        });
+      // Three reads at once on one connection: the first opens it, the two queued ones get it as it is freed.
+      expect(await Promise.all([one(), one(), one()])).toEqual([false, true, true]);
+    } finally {
+      agent.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  test('a kept connection closed before any byte of the answer is sent once more; one closed in a 503 never', async () => {
+    // A server that answers the first read of a connection and closes it at the second: silently, or after the start
+    // of a 503 status line that never ends.
+    const outcome = async (cut: string): Promise<string | undefined> => {
+      const server = net.createServer((socket) => {
+        let requests = 0;
+        socket.on('data', (chunk) => {
+          requests += chunk.toString().split('\r\n\r\n').length - 1;
+          if (requests === 1) socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok');
+          else socket.end(cut, () => socket.destroy());
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+      const { port } = server.address() as net.AddressInfo;
+      // As passOnce does: whether the connection was used before, and the answer's bytes since the read got it.
+      const read = (): Promise<string | undefined> =>
+        new Promise((resolve) => {
+          let reused = false;
+          let answerBytes = 0;
+          let status: number | null = null;
+          const request = http.get({ host: '127.0.0.1', port, agent }, (response) => {
+            status = response.statusCode ?? 0;
+            response.resume();
+            response.on('end', () => resolve('answered'));
+          });
+          request.on('socket', (socket) => {
+            reused = socketUsedBefore(socket);
+            const counted = (chunk: Buffer): void => {
+              answerBytes += chunk.length;
+            };
+            socket.on('data', counted);
+            request.once('close', () => socket.removeListener('data', counted));
+          });
+          request.on('error', (error) => {
+            const closed = keptConnectionClosed(reused, answerBegun(status, answerBytes), error);
+            resolve(`${closed ?? 'not sent again'}, ${answerBytes} bytes`);
+          });
+        });
+      try {
+        expect(await read()).toBe('answered');
+        return await read();
+      } finally {
+        agent.destroy();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    };
+    expect(await outcome('')).toBe('code ECONNRESET, 0 bytes');
+    // The 17 bytes of the cut status line count: the 503 is never hidden by a second attempt.
+    expect(await outcome('HTTP/1.1 503 Serv')).toBe('not sent again, 17 bytes');
+    expect(answerBegun(null, 0)).toBe(false);
+    expect(answerBegun(503, 0)).toBe(true);
   });
 
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {

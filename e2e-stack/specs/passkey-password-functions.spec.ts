@@ -9,7 +9,9 @@
  * behind front-api. The receive case is the exception: its subject is the total, which needs an account without
  * a Spark holding (one would leave the regtest coin out of the total), so it runs on the loc app's pair and follows the
  * spark family of that pair's wallet-api (`walletFamilies.spark` in src/config/environments/<environment>.ts of
- * DFXswiss/wallet-api): it skips with the reason while that family is on. Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,
+ * DFXswiss/wallet-api): it skips with the reason while that family is on. It is declared only for the test switch set, because a build of
+ * another set refuses the regtest chain of the loc app as a hosted build does (CONTRIBUTING.md, "The switch set of a
+ * run"). Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,
  * switchOn and walletApiFeatureOn): first the password wallet on both sides (passwordWalletOn), then the switch of the
  * function it covers. While a switch is on the case runs the function; while it is off the case proves the function
  * unreachable (no control, no screen, no request; wallet-api's refusal where its own feature is off) and ends, or, for
@@ -44,6 +46,7 @@
 
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { runSwitchSet } from './fixtures/feature-switches';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import {
@@ -226,6 +229,10 @@ async function openCancelReview(page: Page): Promise<Locator> {
   return review;
 }
 
+/** Declares a case that is paid on the loc app's regtest chain where the build serves it; elsewhere none. */
+const it: (title: string, body: Parameters<typeof test>[2]) => void =
+  runSwitchSet() === 'test' ? test : () => undefined;
+
 test.describe('Every wallet function with a password account', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
@@ -244,7 +251,7 @@ test.describe('Every wallet function with a password account', () => {
     }
   });
 
-  test('receive: a payment shows unconfirmed, then confirmed, with its page, the total, the portfolio and another currency', async ({
+  it('receive: a payment shows unconfirmed, then confirmed, with its page, the total, the portfolio and another currency', async ({
     page,
   }) => {
     test.setTimeout(600_000);

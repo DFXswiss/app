@@ -261,6 +261,13 @@ fi
 log_info "Building wallet-link, wallet-link-dev, wallet-link-locdev, price-mock, wallet-db and proxy images..."
 compose build wallet-link wallet-link-dev wallet-link-locdev price-mock wallet-db proxy
 
+# The BitBox02 firmware simulators and their seeding step (compose.yml). The build downloads the two pinned simulators
+# from the maker's releases: the sandbox network of the running stack reaches nothing outside.
+bitbox02_simulators=(bitbox02-a bitbox02-b bitbox02-c bitbox02-d bitbox02-old)
+log_info "Building the BitBox02 simulators and their seeding step..."
+ensure_amd64_containers
+compose build "${bitbox02_simulators[@]}" bitbox02-seed
+
 # The hosted relying parties and the isolated loc builds of STG's and DEV's wallet-api profile (compose.yml; the specs
 # that use them are listed in README.md, "The hosted relying parties"): the app built for STG and DEV, their databases,
 # and tls-edge (their front-api uses the front-api image). The app builds always run here, from this checkout: there is
@@ -801,6 +808,27 @@ fi
 if ! wait_for_healthy frontend-pages 330; then
   log_error "frontend-pages failed to become healthy. Recent logs:"
   service_logs --tail=200 frontend-pages || true
+  exit 1
+fi
+
+# The BitBox02 simulators (compose.yml): healthchecks of start_period 5s + retries 30 * (interval 2s + timeout 5s) =
+# 215s, rounded up. Then each gets its seed; one that has its seed from an earlier start keeps it.
+log_info "Starting and seeding the BitBox02 simulators..."
+if ! compose up -d --no-deps "${bitbox02_simulators[@]}"; then
+  log_error "The BitBox02 simulators did not start. Recent logs:"
+  service_logs --tail=50 "${bitbox02_simulators[@]}" || true
+  exit 1
+fi
+for service in "${bitbox02_simulators[@]}"; do
+  if ! wait_for_healthy "$service" 230; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=50 "$service" || true
+    exit 1
+  fi
+done
+if ! compose run --rm --no-deps bitbox02-seed; then
+  log_error "The BitBox02 simulators could not be seeded. Recent logs:"
+  service_logs --tail=50 "${bitbox02_simulators[@]}" || true
   exit 1
 fi
 

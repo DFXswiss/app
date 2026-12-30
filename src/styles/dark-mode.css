@@ -1,0 +1,339 @@
+/*
+ * Dark mode of the standalone app (src/contexts/theme.context.tsx sets the class `dark` on html). The screens are written
+ * for a white page: this file gives their Tailwind colour classes a dark value instead of repeating a `dark:` variant in
+ * every component. A `dark:` variant in a component still wins.
+ *
+ * - Nothing here matches without `html.dark`, and nothing matches inside the widget: its shadow root has no html element.
+ * - A page with `data-dfx-theme='light'` keeps its light design: the wallet (/wallet) and the WalletPartner dashboard are
+ *   products with a design of their own.
+ * - The scope stands in :where, so a rule weighs as much as the utility it replaces and only the order decides.
+ * - Translucent tints of red, green, yellow and light blue work on both grounds and have no rule.
+ *
+ * Colours are those of tailwind.config.js: dfxBlue.800 page, 700 surface, 600 raised surface, 500 hover and lines,
+ * 400 strong lines, dfxGray.700 secondary text.
+ */
+@layer utilities {
+  html.dark:not(:has([data-dfx-theme='light'])) {
+    background-color: #072440;
+    color-scheme: dark;
+  }
+
+  html.dark:not(:has([data-dfx-theme='light'])) :is(body, #app-root) {
+    background-color: #072440;
+  }
+
+  :where(html.dark:not(:has([data-dfx-theme='light']))) {
+    /* Text */
+    .text-dfxBlue-800,
+    .text-dfxBlue-700,
+    .text-dfxBlue-600,
+    .text-dfxBlue-500,
+    .text-dfxBlue-400,
+    .text-primary-blue,
+    .text-black,
+    .hover\:text-dfxBlue-800:hover,
+    .hover\:text-dfxBlue-600:hover,
+    .hover\:text-dfxBlue-400:hover {
+      color: #fff;
+    }
+
+    .text-dfxBlue-800\/70,
+    .text-dfxBlue-800\/60,
+    .text-dfxBlue-500\/70,
+    .hover\:text-dfxBlue-500\/70:hover {
+      color: rgb(255 255 255 / 0.7);
+    }
+
+    .text-dfxBlue-800\/40,
+    .text-dfxBlue-500\/30 {
+      color: rgb(255 255 255 / 0.4);
+    }
+
+    /* The options that can be chosen (src/components/safe/button-group.tsx) must stay readable. What cannot be used, such
+       as a disabled button or the send icon of an empty chat message, keeps the fainter value above. */
+    :where(button:enabled).text-dfxBlue-800\/40,
+    :where(button:enabled).text-dfxBlue-500\/30 {
+      color: rgb(255 255 255 / 0.6);
+    }
+
+    .text-dfxBlue-300 {
+      color: #b8c4d8;
+    }
+
+    .text-dfxGray-800,
+    .hover\:text-dfxGray-800:hover {
+      color: #9aa5b8;
+    }
+
+    /* Signal colours too dark for a dark ground take their lighter step. */
+    .text-dfxRed-150,
+    .text-dfxRedBlue-200,
+    .text-dfxRedBlue-300,
+    .text-dfxRedBlue-400 {
+      color: #f76d84;
+    }
+
+    .text-dfxGreen-300 {
+      color: #27ae60;
+    }
+
+    .text-dfxYellow-700 {
+      color: #eab308;
+    }
+
+    /* Surfaces */
+    .bg-white,
+    .bg-white\/80,
+    .bg-white\/95 {
+      background-color: #082948;
+    }
+
+    .bg-dfxGray-300,
+    .bg-dfxGray-300\/75,
+    .bg-dfxBlue-100,
+    .hover\:bg-white:hover {
+      background-color: #092e51;
+    }
+
+    .bg-dfxGray-300\/20,
+    .bg-dfxGray-300\/30,
+    .bg-dfxGray-300\/40,
+    .bg-dfxGray-300\/50,
+    .bg-dfxGray-300\/60,
+    .bg-dfxGray-400\/10,
+    .even\:bg-dfxGray-300\/40:nth-child(even) {
+      background-color: rgb(255 255 255 / 0.04);
+    }
+
+    .bg-dfxGray-400,
+    .bg-dfxGray-400\/80,
+    .bg-dfxGray-500,
+    .hover\:bg-link:hover,
+    .hover\:bg-dfxGray-300:hover,
+    .hover\:bg-dfxGray-300\/50:hover,
+    .hover\:bg-dfxGray-300\/60:hover,
+    .hover\:bg-dfxGray-400:hover,
+    .hover\:bg-dfxGray-400\/50:hover,
+    .focus\:bg-dfxGray-400\/50:focus,
+    .hover\:bg-dfxBlue-800:hover,
+    .active\:bg-dfxBlue-800:active,
+    .disabled\:bg-white:disabled,
+    .disabled\:bg-dfxGray-300:disabled,
+    .disabled\:bg-dfxGray-400:disabled,
+    .disabled\:bg-dfxGray-500:disabled,
+    .disabled\:hover\:bg-dfxGray-400:disabled:hover {
+      background-color: #0a355c;
+    }
+
+    .bg-dfxGray-600,
+    .bg-dfxBlue-800,
+    .bg-primary-blue,
+    .hover\:bg-dfxGray-400\/80:hover,
+    .hover\:bg-dfxGray-400\/90:hover,
+    .hover\:bg-dfxGray-500:hover,
+    .hover\:bg-dfxGray-500\/30:hover,
+    .focus\:bg-dfxGray-500:focus,
+    .focus\:bg-dfxGray-500\/30:focus,
+    .active\:bg-dfxGray-400\/80:active,
+    .active\:bg-dfxGray-500:active,
+    .active\:bg-dfxGray-600:active {
+      background-color: #124370;
+    }
+
+    .hover\:bg-dfxBlue-800\/80:hover {
+      background-color: rgb(18 67 112 / 0.8);
+    }
+
+    .bg-white\/50,
+    .bg-dfxGray-400\/40,
+    .bg-dfxGray-400\/50,
+    .bg-dfxGray-400\/60,
+    .bg-dfxBlue-800\/5,
+    .bg-dfxBlue-800\/10,
+    .bg-dfxBlue-400\/5,
+    .bg-dfxBlue-400\/10 {
+      background-color: rgb(255 255 255 / 0.08);
+    }
+
+    .bg-dfxBlue-800\/15,
+    .hover\:bg-dfxBlue-800\/5:hover,
+    .hover\:bg-dfxBlue-800\/10:hover,
+    .hover\:bg-dfxBlue-800\/15:hover {
+      background-color: rgb(255 255 255 / 0.15);
+    }
+
+    .bg-dfxGreen-50 {
+      background-color: rgb(39 174 96 / 0.2);
+    }
+
+    /* The notices of the passkey sign-in (/login/passkey). A `dark:` variant there would reach the light /wallet too. */
+    .bg-\[\#eef2f8\] {
+      background-color: #0a355c;
+    }
+
+    .bg-\[\#f7ecef\] {
+      background-color: rgb(245 81 108 / 0.15);
+    }
+
+    /* A hairline that fades into the page fades into the dark page. */
+    .from-white {
+      --tw-gradient-from: #072440;
+    }
+
+    .to-white {
+      --tw-gradient-to: #072440;
+    }
+
+    /* Lines */
+    .border-dfxGray-300,
+    .border-dfxGray-400,
+    .border-dfxGray-400\/50,
+    .border-dfxGray-500,
+    .divide-dfxGray-300 > :not([hidden]) ~ :not([hidden]),
+    .divide-dfxGray-400 > :not([hidden]) ~ :not([hidden]) {
+      border-color: #124370;
+    }
+
+    .border-dfxBlue-800,
+    .border-dfxBlue-800\/20,
+    .border-dfxBlue-400,
+    .border-dfxBlue-400\/40,
+    .border-black,
+    .disabled\:border-dfxGray-400:disabled,
+    .focus\:border-dfxBlue-800:focus,
+    .focus-visible\:border-dfxBlue-800:focus-visible {
+      border-color: #65728a;
+    }
+
+    .border-l-dfxBlue-800 {
+      border-left-color: #65728a;
+    }
+
+    /* Keyboard focus and check boxes: the dark blue would vanish. */
+    .outline-dfxBlue-400,
+    .focus\:outline-dfxBlue-800:focus,
+    .focus-visible\:outline-dfxBlue-800:focus-visible {
+      outline-color: #b8c4d8;
+    }
+
+    .focus-visible\:ring-dfxBlue-800:focus-visible,
+    .focus-visible\:ring-dfxBlue-400:focus-visible {
+      --tw-ring-color: #b8c4d8;
+    }
+
+    .accent-dfxBlue-800 {
+      accent-color: #5a81bb;
+    }
+
+    .fill-dfxBlue-800 {
+      fill: #b8c4d8;
+    }
+
+    /* A code to scan: dark modules on a white ground, as in light mode, and with the white margin a scanner needs, which
+       the page gives there. The first is what react-qr-code draws, the second a finished Swiss QR bill. */
+    svg:has(> path[fill='#ffffff' i]:first-child + path:last-child),
+    img[src^='data:image/svg+xml;utf8,'] {
+      background-color: #fff;
+      box-shadow: 0 0 0 0.5rem #fff;
+    }
+
+    /* Icons in the dark blue of the brand. The component library sets it as an inline colour, which the browser writes
+       as rgb(): only !important outranks that. */
+    svg[style*='color: rgb(7, 36, 64)'],
+    svg[style*='color:#072440' i] {
+      color: #fff !important;
+    }
+
+    /* The seconds of the payment countdown (src/components/circular-countdown.tsx), an inline colour as well. */
+    span[style*='color: rgb(30, 41, 59)'] {
+      color: #fff !important;
+    }
+
+    /* Icons that carry it as an attribute; the codes to scan above are left out. */
+    svg:not(:has([fill='#ffffff' i])) [fill='#072440' i],
+    svg[fill='#072440' i] {
+      fill: #fff;
+    }
+
+    svg:not(:has([fill='#ffffff' i])) [stroke='#072440' i],
+    svg[stroke='#072440' i] {
+      stroke: #fff;
+    }
+
+    /* The logo has a dark wordmark. */
+    .dfx-wallet-navigation a > img {
+      filter: brightness(0) invert(1);
+    }
+  }
+
+  /* Outranks the light rule, which stands further down in src/index.css. */
+  html.dark:not(:has([data-dfx-theme='light'])) .scroll-shadow {
+    background-color: #082948;
+    background-image:
+      linear-gradient(#082948 30%, transparent), linear-gradient(transparent, #082948 70%),
+      radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.6), transparent),
+      radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.6), transparent);
+  }
+
+  /* The design of the standalone pages (src/wallet-design.css) takes its colours from these variables; the surfaces it
+     writes as plain white follow. */
+  html.dark:not(:has([data-dfx-theme='light'])) .dfx-wallet-shell#app-root {
+    --wallet-canvas: #072440;
+    --wallet-ink: #fff;
+    --wallet-secondary: #b8c4d8;
+    --wallet-accent-hover: #4a8af8;
+    --wallet-pill: #0a355c;
+    --wallet-line: #124370;
+    --wallet-shadow: 0 16px 38px rgba(0, 0, 0, 0.3);
+  }
+
+  html.dark:not(:has([data-dfx-theme='light'])) .dfx-wallet-shell {
+    .dfx-wallet-navigation,
+    .dfx-wallet-menu,
+    .dfx-wallet-auth,
+    .dfx-wallet-auth-choices > button,
+    .dfx-wallet-trade-navigation,
+    .dfx-wallet-tile,
+    .dfx-wallet-list-section,
+    .dfx-wallet-support-tile,
+    .dfx-wallet-amount-card,
+    .dfx-wallet-rate-card:not(.dfx-wallet-rate-card-inline),
+    .dfx-modal-dialog-surface,
+    .dfx-wallet-content
+      :where(
+        .bg-white.rounded-lg.shadow-sm,
+        .bg-white.rounded-lg.shadow,
+        .bg-white.rounded-lg.shadow-lg,
+        .bg-white.rounded-lg.shadow-xl,
+        .shadow-card.rounded-xl,
+        .border.border-dfxGray-400.rounded-md,
+        .border.border-dfxGray-500.rounded-md
+      ) {
+      background-color: #082948;
+    }
+
+    .dfx-wallet-amount-card {
+      box-shadow: var(--wallet-shadow);
+    }
+
+    .dfx-wallet-trade-navigation a[aria-current='page'],
+    .dfx-wallet-trade-navigation a:not([aria-current='page']):hover,
+    .dfx-wallet-support-tile:hover {
+      background-color: #0a355c;
+    }
+
+    .dfx-wallet-rate-control {
+      color: var(--wallet-ink);
+    }
+
+    button.bg-primary-red:not(.dfx-wallet-danger) {
+      color: #fff;
+    }
+
+    :where(.dfx-wallet-content, .dfx-wallet-navigation) .dfx-wallet-primary-action:disabled {
+      border-color: #124370;
+      background-color: #0a355c;
+      color: #9aa5b8 !important;
+    }
+  }
+}

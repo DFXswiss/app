@@ -25,6 +25,7 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
   sends to; regtest is the network the DFX Web Wallet uses on the `localhost` relying party
+- The firmware of the BitBox02 devices, as the maker's simulators run it (see [BitBox02 simulators](#bitbox02-simulators))
 
 **Mocked**
 
@@ -125,7 +126,8 @@ resolve on the host, so manual exploration stays on `http://localhost:3001`.
 
 ## Prerequisites
 
-- Docker with Compose v2
+- Docker with Compose v2, able to run linux/amd64 containers. On a Linux host of another architecture `up.sh` registers
+  the emulation itself, which needs a privileged container; it holds until the next boot
 - Node 20
 - For each of the three backends, either a checkout or a pre-built image:
   - the API repository as the sibling directory `../api` (`E2E_API_REPO`), or `E2E_API_IMAGE`
@@ -467,7 +469,7 @@ from the checkout every time; there is no prebuilt image of them.
   address outside the wallet and what arrived there.
 - `fixtures/wallet-api.ts`: queries wallet-api's database (`walletDb`, `walletAccountOfCredential`,
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
-  `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
+  `waitForConfirmedCoin`, `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes front-api's connection to wallet-api fail for the duration of
   `run` (the browser gets front-api's 503 `wallet-api unavailable`), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
@@ -486,7 +488,9 @@ visible again. `reloadUntilShown(page, locator)` does what a visitor
 would do until a state shows up, also one that no event announces. wallet-api
 answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
 refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with
-`waitForAccountSynced` before it sends.
+`waitForAccountSynced` before it sends. Neither that nor `waitForChainTip` says that a payment to the wallet is
+stored: the sync service writes the tip and the coins apart. The sell page reads the balance only once, when it
+opens, so a case that sells pays the wallet with `payForSale` (`fixtures/wallet-sell.ts`), which waits for the coin.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
 starting state; it does not write wallet-api's tables. Four exceptions: the case with a failing price source
@@ -504,7 +508,7 @@ the harness" there).
 ### The wallet networks wallet-api offers
 
 `specs/passkey-wallet-networks.spec.ts` (loc build, wallet-api's `loc` profile: one network on Mainnet) and
-`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: several networks per mode) read `networks` of
+`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: the networks of each mode) read `networks` of
 GET /v1/wallet/config from the answer the app loads and check the desk, Receive, Send and links against it. They need
 a wallet-api that serves `networks` (DFXswiss/wallet-api#233).
 
@@ -626,6 +630,46 @@ The harness also builds a separate `frontend-widget` image: an isolated build of
 
 The widget uses a closed shadow root (`shadow: 'closed'`), so as shipped, tests only see the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. To reach the inside, a test calls `forceOpenShadowRoots(page)` (from `specs/fixtures/shadow-root.ts`) before navigating to the widget host; it attaches every shadow root open in the test browser only and leaves the product code unchanged. `specs/widget.spec.ts` uses it for the embedded mail login by code. That test stops at the code step, because the API neither stores nor logs the code it mails.
 
+## BitBox02 simulators
+
+`images/bitbox02` holds one firmware simulator the maker publishes: the device's firmware with a TCP socket in place of
+USB. `compose.yml` pins the two versions by address and SHA-256; the images are built by `up.sh`, because the network of
+the running stack has no route to the download.
+
+| Service        | Firmware | Seed                                | Stands for                                       |
+| -------------- | -------- | ----------------------------------- | ------------------------------------------------ |
+| `bitbox02-a`   | 9.29.0   | the simulator's published test seed | a device of the wallet                           |
+| `bitbox02-b`   | 9.29.0   | a new random one at every start     | a second device of the wallet                    |
+| `bitbox02-c`   | 9.29.0   | a new random one at every start     | a third device of the wallet                     |
+| `bitbox02-d`   | 9.29.0   | a new random one at every start     | a foreign device                                 |
+| `bitbox02-old` | 9.27.1   | the simulator's published test seed | a device below the lowest firmware of the wallet |
+
+- `up.sh` starts them and runs `bitbox02-seed` (`images/bitbox02-seed`, the maker's Go library), which sets each one up
+  and prints its firmware and fingerprint. The seed lives in the memory of the simulator: after a restart of a container
+  run `up.sh` again, which seeds only what has no seed.
+- A test connects a page with `installBitBox02Hid(page)` (`specs/fixtures/bitbox02-hid.ts`), before the page opens. It
+  answers the relay: `plugIn(simulator('a'))` and `unplug()` are the cable, `hold()`, `requestHeld()` and `release()`
+  the user who has not confirmed yet. One instance is connected at a time.
+- A simulator confirms every prompt by itself. `new Display('a')` (`specs/fixtures/bitbox02-simulators.ts`) reads the
+  screens it showed.
+- `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, for what the app has no code for:
+  `@bitboxswiss/bitbox-api`, which `esbuild` bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')`
+  the one the app uses. `package.json` pins both; the version of `bitbox-api` is the app's, so change these two together.
+- `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1 exactly. npm lists the advisory GHSA-8vv3-6qpc-gpw6 for it,
+  rated critical and fixed in 7.0.2: the check of the merkle root of a whole block can accept a forged list of
+  transactions. It stays as published, without an `overrides` entry, because the proofs have to run the maker's library
+  exactly as the maker publishes it. The library does not import that part (`Block`), and the package is used by these
+  tests only and reaches no build of the product. Whoever brings the library into `@dfx.swiss/wallet`
+  (`docs/own-key-wallets.md`, PKG-3) has to settle it there.
+
+`specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
+`@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`. All have passed but proof 6, a refusal on
+the device, which the published simulator cannot make (`test.fixme`). The last case of the file shows the limit of
+`bitbox-api` 0.13.0, on which proof 11 failed. Section 8.2 has the results.
+
+What these cases replace and do not prove is in `docs/test-architecture.md`, "The BitBox02 full-stack cases run the
+maker's firmware simulators".
+
 ## frontend-pages: the app as production serves it, with a deploy
 
 The `frontend` service is nginx: it serves the files of the build and answers every other path with `index.html`. It
@@ -702,9 +746,12 @@ The API's `loc` configuration switches `paymentLinks` and `lightning` on, as pro
 Lightning stays off in its `sellBlockchains`, so `GET /v1/route` lists a payment link's Lightning route only under
 its payment links, not as a sell route), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
 `DISABLED_PROCESSES` of the api service), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
-instead of passing on it. The `Lightning` process is on as well, so a quote has the Lightning method every quote
-needs and `/pl` shows the pending payment with its quote; `PaymentAddressPool` fills the pool of per-quote EVM
-payment addresses. No payment is settled: the jobs that confirm and forward payments stay off. The public
+instead of passing on it. The `Lightning` process is on as well, and `PaymentAddressPool` fills the pool of per-quote EVM
+payment addresses. The API offers a method only when the payment can be settled (DFXswiss/backend#7310): a link on a
+sell route needs the payout step of a sale, the process `BuyFiatOutput`, and offers only the chains of
+`sellBlockchains`, so its quote has no Lightning method in `loc`. Without `!BuyFiatOutput` it has no quote at all and
+`/pl` shows no payment details. No payment is settled: the jobs that confirm and forward payments stay off, and so do
+those of `BuyFiat`, the only ones that run the steps of `BuyFiatOutput`. The public
 screens `/invoice` and `/stickers` find a route, and `/pl` with invoice parameters gets its payment
 (`GET /v1/paymentLink/payment`), only while its owner is open to anonymous invoices (`openToAnonymousInvoices` in
 `specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
@@ -749,8 +796,8 @@ without the custody routes runs only while they are not mounted. The flags are t
   risk-status route answers 404 while `UserDataRiskStatus` is off (#1684), the `Buy` and `Sell`
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
-  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
+  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning`,
+  `PaymentAddressPool` and `BuyFiatOutput` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
   `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`) and `KycTaxResidence`
   for the request side of the tax self-certification, which `scripts/up.sh` switches off again at runtime (section
   above; the comment there names each with its reason). When you change it,
@@ -858,7 +905,8 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
   `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page), `evm-signer.ts` (an
   Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
-  `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect); so no
+  `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect),
+  `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -886,15 +934,17 @@ To add a test to an environment:
 1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data (the exceptions on dev
    are the passkey wallet, the key pair login and the company sign-in, see
    [docs/test-environments.md](../docs/test-environments.md#when-a-test-may-run-on-dev-stg-or-prd)). Take `test`,
-   `expect`, `runEnvironment()` (the addresses) and `featureSwitch()` from `../fixtures/environment`, and give it its
-   topic annotations.
+   `expect`, `runEnvironment()` (the addresses), `featureSwitch()` and, for a wallet function that needs a wallet-api
+   feature, `walletApiFeature(request, name)` (`GET /v1/wallet/config` of the run's wallet-api; the test stack's runs
+   `loc`, whose features differ from dev's) from `../fixtures/environment`, and give it its topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
    reads). The lists of stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method
    there. The list of dev may also name the writes of the passkey wallet, the key pair login and the company sign-in
    (`WRITING_ENVIRONMENTS`; [the passkey wallet](../docs/test-environments.md#the-passkey-wallet-on-dev),
    [the key pair login](../docs/test-environments.md#the-key-pair-login-on-dev) and
    [the company sign-in](../docs/test-environments.md#the-company-sign-in-on-dev) on dev), each as an entry whose reason
-   says so. A test that needs a passkey asks for the fixture `virtualPasskey`.
+   says so. A test of the DFX Web Wallet asks for the fixture `runWallet` (the run's one wallet, below); another test
+   that needs a passkey asks for the fixture `virtualPasskey`.
 3. Set the environment to `true` in its line of `test-environments.json`.
 
 `price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
@@ -916,7 +966,9 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 ```
 
 - No setup project, so no seeding and no database. Each test starts in a new browser context: no cookies, cache or
-  storage, service workers blocked.
+  storage, service workers blocked. The exception is a test of the run's wallet (fixture `runWallet`): it gets the one
+  context of that wallet, which the earlier tests of the run used, and the end of the test does not wait for the
+  requests of its page ([The run's wallet](#the-runs-wallet-runwallet)).
 - Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
   before it leaves, and the run fails naming it. Every WebSocket is blocked. A request of the request fixtures with
   `maxRetries` is refused the same way: Playwright would send it again after a reset connection, and the log would
@@ -930,6 +982,53 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   `exposeBinding`, `storageState`, `browserType` and launching or connecting a browser. The shield shows a spec no own
   keys and no prototype. Only Playwright's own code (the Node guard's snapshot of its files) gets the real object. A
   new context or request context made through a listed member gets the guard too.
+- The browser announces a request before the guard's route takes it. Before a test's context closes, its end waits
+  up to 2 s until every announced request reached the route or ended (`untilRouted` in `specs/fixtures/run-wallet.ts`),
+  so a test that ends just as its page starts loading (the key pair test ends on `/connect` while the wallet tiles
+  load their pictures) has those requests checked, sent and logged instead of counted `unchecked`; one still waiting
+  after 2 s stays counted. A test whose page announced nothing waits not at all; one that waited writes a line
+  `route-wait:` to stderr with the count and the time. The shared context of the run's wallet, whose page keeps
+  polling between tests, waits the same way once before it closes (at the end of the worker, or when the wallet is
+  lost), after its page's JavaScript is paused in DevTools' debugger (no timer, event handler or promise callback of the
+  app runs, so it starts no request) and 250 ms passed for the last requests to be announced.
+- Once Playwright begins to close a context it runs none of its route handlers any more and holds every request the
+  browser announces from then on: none is sent and none ends. A request announced after that wait, as Playwright
+  closes the context, that never ended is logged `held` (`RouteWatch.closing` in `specs/fixtures/run-wallet.ts`): no
+  failure and no violation, because the browser never sent it. A request that ended is still counted `unchecked`, and
+  so is one announced before the wait ended that still waits. A trial with a local server showed it: three pictures
+  announced 0 to 17 ms after `context.close()` began never reached the route, never ended and never reached the
+  server, while the same pictures announced just before it began reached the server. On dev the wallet logos
+  (`images/wallets/*`) of `/connect` and `/login/wallet` were counted `unchecked` this way in four runs between
+  2026-12-28 and 2026-12-29.
+- A request the guard takes but cannot answer is aborted in the browser, `failed` (the browser reports
+  `net::ERR_FAILED`) or, at a limit of the guard, `timedout` (`net::ERR_TIMED_OUT`): the guard's own client in Node sends every allowed request,
+  so the browser's network stack never opens a connection for it and cannot say why. The guard's line of that request
+  says it (`unansweredRecord`): the error with Node's code, system call and causes (`aborted (code ECONNRESET)`, a
+  body it could not decode with its encoding and size), when the guard took the request (`start`, read before the
+  handler's first await), how long it ran (`total_ms`, timing `total-only`), whether a connection was open and the
+  request sent, and the status and bytes of an answer that had begun. Chromium's own network log is not written: on
+  dev it showed for such a script only that the request waited at the interception and was failed there.
+- The guard's own client, and the reporter's reads of the app's and the API's version, connect as a browser does:
+  - Without a global IPv6 address on the host, a name's IPv6 addresses are left out (`guardLookup`,
+    `reachableAddresses`), as a browser leaves them out where its IPv6 probe fails.
+  - Each address but the last gets 2 s (`CONNECT_ATTEMPT_MS`, Node's `autoSelectFamilyAttemptTimeout`), long enough
+    for the SYN the kernel sends again after 1 s; the last address has no such limit and waits for the kernel's resent
+    SYNs (Linux 6.8: at 1, 2, 3, 4, 5 and 7 s) until the request's own limit (30 s, 20 s for the reporter's reads).
+  - On dev, one of Cloudflare's two IPv4 addresses loses its SYNs now and then for seconds while the other answers at
+    once (why is not proven). With Node's default of 250 ms and an IPv6 address last, page scripts, fonts and API
+    calls failed with `AggregateError (code ETIMEDOUT)` after about 510 ms with no connection open; with 8 s per
+    address each such connect took 8 s. Now it takes 2 s. A request still fails at its limit when the last address
+    does not answer by then, whether the earlier ones did not answer at all or later than their 2 s.
+  - The guard's client keeps its connections to a host open and reuses them, at most 6 per host as Chromium over
+    HTTP/1.1 (`CONNECTIONS_PER_HOST`); one unused for 4 s is closed (`IDLE_CONNECTION_MS`). With a new connection per
+    request a dev run opened about 1530 connections, up to 34 at once, of which 9 to 33 lost their SYNs for seconds.
+    Only reads (GET, HEAD, OPTIONS) that ask for no event stream go out on a kept connection (`keepsConnection`); a
+    write and an event stream open one of their own. A read whose kept connection the server had closed before any
+    byte of an answer is sent once more on a new connection, as a browser does, and its line says so; a request on a
+    new connection, one with part of an answer (a 503 cut in its headers), a timeout and every other error are never
+    sent again (`keptConnectionClosed`, `answerBegun`). A kept connection
+    opens nothing, so the `connect_ms` of its line is null, and its `total_ms` includes the time the request waited
+    for a free one. The reporter's two version reads open one connection each.
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
@@ -949,12 +1048,106 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
   duration, result, app and API version), one per test (with its `topic`: area, group, label, order), per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
-  above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
+  above 100 ms; a server's answer time measured separately only in a line of timing `guard`, while a failed or timed-out line of timing
+  `total-only` counts the guard's whole handling of the request) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
   removed first. An incomplete log fails the run. A failed test keeps its screenshot in
   `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
   reported (type, message, route and build, redacted; never the account or the stack).
 - When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
+
+### The run's wallet (`runWallet`)
+
+A shared test of the DFX Web Wallet takes the fixture `runWallet` of `specs/fixtures/environment.ts`, not `page` and
+`virtualPasskey`. It gives `{ page, app }`: `page` is the run's one wallet page, behind the same shield as `page`, at the
+wallet's desk (path `/wallet`, button `Settings` visible) when the test body starts; `app` is
+`runEnvironment().passkeyAppUrl`, the address the wallet was opened at.
+
+```ts
+import { expect, test } from '../fixtures/environment';
+
+test('the desk shows the settings', { annotation: [/* topic-group, topic-label */] }, async ({ runWallet }) => {
+  const { page } = runWallet;
+  await page.getByRole('button', { name: 'Settings' }).click();
+  // ... move inside the wallet by clicks only; end anywhere inside the app ...
+});
+```
+
+- **One wallet per run.** The first test of a worker that asks creates it: a fresh passkey wallet with PRF on a
+  virtual passkey device, through the screens (`/wallet?lang=en`, "Do you already have a DFX Web Wallet?", "Create a
+  new wallet", "Wallet name", "Create wallet", the desk). Its creation has a time limit of its own (100 s), so the test
+  keeps its own for its body; its steps stop at 80 s, so a creation that hangs ends on the failed path below (marker
+  `failed`, the last wallet-api call of the creation and its status), not in Playwright's timeout of the fixture.
+  Every later test of the worker gets the same page, without a new sign-in: a PRF wallet
+  lives only in the browser context that created it (a virtual passkey's PRF output does not move to another context),
+  and each opening of a wallet page (`page.goto`) asks for the passkey again.
+- **Back at the desk.** Before each later test the fixture brings the page back to the desk without an opening: it
+  presses Escape (a dialog), lets the app's router go to `/wallet` (as a link of the app does) and, if the desk still
+  does not show, reloads the page (`page.reload()` keeps the open wallet). When the desk does not come back (the test
+  before left the app, for example with `page.goto` to another address, or closed the page), the wallet is lost: the
+  worker's remaining wallet tests are skipped with that reason. A wallet test therefore never calls `page.goto` to a
+  wallet page and never leaves the app.
+- **Logs.** The wallet's context is guarded like every other (`guardContext`). The open wallet keeps requests running
+  of its own (its polls, and on dev the live-update stream `GET /v1/wallet/events`), so no test's end waits for a
+  request of this page: each writes its line, console line or refusal into the log of the test that runs when it
+  ends; what ends between two tests goes to the next test's log, prefixed `between two tests` for a refusal, and after
+  the last test to the end of the worker (`refusedAfterTests`). At the end of the worker the context is closed first,
+  and the requests still open then are waited for. A request is logged once; a refusal still fails a test or the run.
+  A request the page announced but the route has not taken yet is no `unchecked` request: for this context only a
+  request that ended without passing the route counts at a test's end, and what is left counts when the context
+  closes (`RouteWatch` in `specs/fixtures/run-wallet.ts`), except what the page announced only as Playwright closed
+  it, which is `held`. Each test's log also has a `run-wallet` line saying what
+  became of the wallet in it: `created`, `taken over`, `skipped`, `failed` or `lost`, with the reason.
+- **Event streams** (every context of a run, not only the wallet's). A route answers the browser with a whole body
+  only, so the guard cannot pass on an answer that stays open. An answer of type `text/event-stream` is passed on with
+  what arrived in its first 2 s (`EVENT_STREAM_WINDOW_MS`), the connection to the server is closed, and the line is
+  `finished` with the reason `event stream, ended by the guard after …`; the browser's EventSource connects again by
+  itself, each connection one line. Without this the stream ran into the guard's 30 s limit (`timed_out`) and held the
+  end of every test that waited for it.
+- **Screenshots** (security, low). A failed test keeps its screenshot (`screenshot: 'only-on-failure'`), also of the
+  wallet page. If `wallet-security.spec.ts` fails while the 12 recovery words show, they are in that screenshot. They
+  belong to the run's throwaway wallet on dev, which holds nothing and is used by no one after the run; the screenshots
+  stay on the checker VM (14 days) and are not published. The spec hides the words right after its assertion. The
+  same holds for the word check ("Check my words"): its screenshot may show the words and their choices, while the run
+  log (`environment-results/<environment>/`, test, step and error lines) carries none. Its test names no word in an
+  assertion, message, annotation or locator, and clicks each choice by its place in the page (`evaluateAll`), so no
+  failed action writes a choice with its text into Playwright's log of the step, which `redactText` would not hide.
+- **Registration budget** (dev, and every run of `playwright.environments.config.ts`). wallet-api allows 10
+  `POST /v1/wallet/register/finish` per client address and hour (its `registration-limiter.ts`, sliding window), and
+  the live check runs every five minutes. A run therefore creates its wallet only when it started in an even 5-minute
+  slot of the epoch (`walletSlotOpen` in `specs/fixtures/run-wallet.ts`): at most 6 registrations in a clock hour, and
+  at most 7 in any sliding 60 minutes (a run starts some seconds into its slot, so a window can begin with a late start
+  and end just after the start of the sixth even slot after it), below wallet-api's 10. The start
+  is `E2E_RUN_STARTED_AT` (epoch ms), which the config sets once in the runner when it is not set, so every worker,
+  also one started again, reads the same value. In a run of an odd slot each wallet test is skipped with the reason
+  (budget, start, when the next run checks it). In `ci` there is no budget.
+- **At most one registration per run.** Before the first wallet-api call the fixture writes `run-wallet.json` into
+  the run's output directory (`environment-results/<environment>/`, emptied by the runner at every start), with the
+  run's start, the creating test and the state (`creating`, `open`, `failed`; a later skip of `creating` says the run
+  "started creating" its wallet, not that it created one). Playwright starts a new worker after a
+  failed test, which loses the page; when a test fails while the wallet is open, the marker names it (`lostIn`). A
+  later worker of the same run finds the marker and creates no second wallet: its wallet tests are skipped with the
+  reason (the loss and the failed test, or the failed creation). Only a missing file (`ENOENT`) counts as no marker: a
+  file that cannot be read, a malformed marker, a marker without a run start or a run start that is no time count as
+  "cannot tell", and the wallet tests are skipped with that reason, never with a second registration. In `ci` the
+  marker does not apply: each worker creates its own wallet.
+- **Fail fast.** While the wallet is created, an answer other than 2xx to `register/begin`, `register/finish` or
+  `authenticate/begin` (also a 5xx of front-api, for example 503 `backend-api unavailable`), or such a call without an
+  answer, fails the creating test at once, naming method, path, status, wallet-api's code from the JSON body and
+  `Retry-After` when present, for example:
+
+  ```
+  The run's wallet could not be created: POST /v1/wallet/register/finish answered 429 RegistrationRateLimited
+  (Retry-After: 1800); wallet-api's registration limit (10 per address and hour) is reached.
+  ```
+
+`specs/environment-run.spec.ts` proves the rules on their own and, in child runs of
+`specs/environment-checks/run-wallet.check.ts` against a stand-in wallet, the one registration and one opening per run,
+the way back to the desk, the logs of the shared page, an event stream open beyond the guard's limit that holds no
+test, the fail fast and the budget. `specs/shared-run-mode.spec.ts` skips the shared files with a test that takes a
+passkey (`runWallet` or `virtualPasskey`): the wallet package runs a passkey ceremony only on the relying party of its
+environment, which for a page on 127.0.0.1 is `localhost`, so it answers `wrong-origin` on the stand-in's loopback
+address before any ceremony; they run in `ci` itself and on dev.
 
 ## Relation to the existing suite under `e2e/`
 
@@ -984,8 +1177,9 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
    (`--shard=<n>/<total>`).
 4. `Full-stack E2E` merges the shard reports into one HTML report (artifact `full-stack-e2e-report`), runs the
-   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), writes the commit table into the job
-   summary and passes only when every part passed.
+   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), runs the switch report over the merged JSON
+   report (`scripts/switch-report.mjs`), writes the commit table into the job summary and passes only when every part
+   passed.
 
 No job of it uses an `environment:`, creates a deployment or posts a commit status.
 

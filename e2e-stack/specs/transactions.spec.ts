@@ -408,10 +408,11 @@ test('Open invoice click opens a tab before the invoice PUT returns', async ({ p
 
   await openScreen(page, '/tx', user.jwt);
 
-  // Delay the invoice PUT so a post-await window.open would miss the user gesture window.
-  // Old code (open after await) fails this 800ms popup wait against a 2000ms delayed response.
+  // The invoice PUT is answered only once the tab is open: code that opens the tab after the answer never opens it.
+  let answer: () => void = () => undefined;
+  const isTabOpen = new Promise<void>((resolve) => (answer = resolve));
   await page.route('**/v1/transaction/*/invoice', async (route) => {
-    await new Promise((r) => setTimeout(r, 2000));
+    await isTabOpen;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -429,11 +430,14 @@ test('Open invoice click opens a tab before the invoice PUT returns', async ({ p
   const openInvoice = page.getByRole('button', { name: 'Open invoice' });
   await expect(openInvoice).toBeVisible();
 
-  const popupPromise = page.waitForEvent('popup', { timeout: 800 });
+  const answered = page.waitForResponse('**/v1/transaction/*/invoice');
+  const popupPromise = page.waitForEvent('popup');
   await openInvoice.click();
   const popup = await popupPromise;
 
   expect(popup.url()).toMatch(/about:blank|blob:/);
+  answer();
+  await answered;
 });
 
 test('Open invoice error closes the reserved tab and shows the API message', async ({ page }) => {
@@ -500,10 +504,11 @@ test('Open receipt click opens a tab before the receipt request returns', async 
 
   await openScreen(page, '/tx', user.jwt);
 
-  // Delay the receipt route so a post-await window.open would miss the user gesture window.
-  // Old code (open after await) fails this 800ms popup wait against a 2000ms delayed response.
+  // The receipt request is answered only once the tab is open: code that opens the tab after the answer never opens it.
+  let answer: () => void = () => undefined;
+  const isTabOpen = new Promise<void>((resolve) => (answer = resolve));
   await page.route('**/v1/transaction/*/receipt*', async (route) => {
-    await new Promise((r) => setTimeout(r, 2000));
+    await isTabOpen;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -521,11 +526,14 @@ test('Open receipt click opens a tab before the receipt request returns', async 
   const openReceipt = page.getByRole('button', { name: 'Open receipt' });
   await expect(openReceipt).toBeVisible();
 
-  const popupPromise = page.waitForEvent('popup', { timeout: 800 });
+  const answered = page.waitForResponse('**/v1/transaction/*/receipt*');
+  const popupPromise = page.waitForEvent('popup');
   await openReceipt.click();
   const popup = await popupPromise;
 
   expect(popup.url()).toMatch(/about:blank|blob:/);
+  answer();
+  await answered;
 });
 
 test('Open receipt error closes the reserved tab and shows the API message', async ({ page }) => {

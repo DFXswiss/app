@@ -14,7 +14,7 @@
 //      request, a release pull request that a newer commit leaves conflicted (GitHub starts no pull_request run then,
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
 //      deploy workflows keep their serialization, and a running release gate is never cancelled.
-// Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t), (u) and (z) below fail the light
+// Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t) to (w) and (z) below fail the light
 // checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
 // request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
@@ -29,8 +29,8 @@
 // value, at most exactly one `${{ … }}`, (r) Release source branch is no required check of the lifecycle or A38, (t)
 // every workflow has exactly its allowlisted triggers, none starts on status, check_suite, check_run or merge_group,
 // and no retired workflow comes back, (u) every canceller is ignored by pr-guard.json and excluded by a38.json, (v)
-// lifecycle.light_workflows of pr-guard.json is exactly the light workflows the Hub dispatches after Review 1, (z) the
-// stable control workflows are pinned as whole files by the SHA-256 of their normalised text.
+// lifecycle.light_workflows of pr-guard.json is exactly the light workflows the Hub dispatches after Review 1, (w) no
+// reason of an exclusion in a38.json is over the limit of the A38 policy, (z) the stable control workflows are pinned as whole files by the SHA-256 of their normalised text.
 // A new light, control, canceller or deploy job must be added to its allowlist here, with the reason in
 // CONTRIBUTING.md.
 import assert from 'node:assert/strict';
@@ -1192,6 +1192,9 @@ const sortedJson = (value) =>
     return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort()) : v;
   });
 
+// The longest reason of an exclusion the A38 policy accepts: MAX_REASON_LEN of src/agent_cli/a38.py in DFXswiss/agent.
+export const A38_MAX_REASON_LENGTH = 500;
+
 // Release source branch must not be a required check of the guard's lifecycle or an A38 job: its job is skipped on a
 // pull request into staging or main that is no release pull request, and a skipped required check counts as passing.
 export function configProblems(prGuardText, a38Text) {
@@ -1234,6 +1237,15 @@ export function configProblems(prGuardText, a38Text) {
     found.push(
       `pr-guard.json: (v) lifecycle.light_workflows must be exactly ${JSON.stringify(expected)}, is ${JSON.stringify(light)}`,
     );
+  }
+  // (w) The A38 policy check refuses the whole file for one reason over its limit, counted in code points.
+  for (const { workflow, job, reason } of a38.exclusions ?? []) {
+    const { length } = [...(reason ?? '')];
+    if (length > A38_MAX_REASON_LENGTH) {
+      found.push(
+        `a38.json: (w) the reason of ${workflow} ${job} has ${length} characters, the A38 policy allows ${A38_MAX_REASON_LENGTH}`,
+      );
+    }
   }
   return found;
 }
@@ -2470,6 +2482,24 @@ test('(v) pr-guard.json lists exactly the light workflows for the Hub to dispatc
     mutate(guard);
     assert.match(configProblems(JSON.stringify(guard), a38).join('\n'), /\(v\) lifecycle.light_workflows must be/);
   }
+});
+
+test('(w) no reason of an a38.json exclusion is over the limit of the A38 policy', () => {
+  const prGuard = fs.readFileSync(new URL('.github/pr-guard.json', root), 'utf8');
+  const a38 = fs.readFileSync(new URL('.github/a38.json', root), 'utf8');
+  assert.deepEqual(configProblems(prGuard, a38), []);
+  const withReason = (reason) => {
+    const policy = JSON.parse(a38);
+    policy.exclusions.find((entry) => entry.workflow === '.github/workflows/release-gate-main.yml').reason = reason;
+    return configProblems(prGuard, JSON.stringify(policy));
+  };
+  // The limit itself passes, also in characters outside the BMP, which the policy counts once each.
+  assert.deepEqual(withReason('x'.repeat(500)), []);
+  assert.deepEqual(withReason('😀'.repeat(500)), []);
+  // Mutation: one character more.
+  assert.deepEqual(withReason('x'.repeat(501)), [
+    'a38.json: (w) the reason of .github/workflows/release-gate-main.yml evaluate has 501 characters, the A38 policy allows 500',
+  ]);
 });
 
 test('(t) every workflow has exactly its allowlisted triggers', () => {

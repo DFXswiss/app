@@ -23,7 +23,9 @@
  * example.
  */
 
+import * as dns from 'dns';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as ts from 'typescript';
 
@@ -333,6 +335,9 @@ export const ALLOWED_LOCAL_MODULES = [
   'specs/fixtures/evm-signer.ts',
   // The name of the header with which the guard names the final address of a redirected answer; a constant only.
   'specs/fixtures/guard-final-url.ts',
+  // The rules of the run's wallet (fixture runWallet of environment.ts, which imports it): the registration budget, the
+  // marker decision and the texts of a refused wallet-api call. Pure functions, no import, no file, no request.
+  'specs/fixtures/run-wallet.ts',
 ];
 
 /**
@@ -721,7 +726,7 @@ export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
 /**
  * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for three tests of
  * the live check: the passkey wallet, which registers a fresh wallet and signs in at DFX on every run
- * (specs/shared/wallet-sell.spec.ts), the key pair login, which opens a new customer on every run
+ * (specs/shared/wallet-z-sell.spec.ts), the key pair login, which opens a new customer on every run
  * (specs/shared/key-pair-new-customer.spec.ts), and the company sign-in of the WalletPartner dashboard with the live
  * check's company wallet, which stores one ip_log row per sign-in (specs/shared/wallet-partner-dashboard.spec.ts).
  * Each write is one entry with its reason; stg and prd keep reads only.
@@ -932,7 +937,7 @@ export interface RequestFields {
   total?: number | null;
   /** Who measured the times: the guard's own client, the browser, only the total around a call, or nobody. */
   timing: 'guard' | 'browser' | 'total-only' | 'none';
-  outcome: 'finished' | 'failed' | 'aborted' | 'timed_out' | 'blocked' | 'unchecked' | 'unfinished';
+  outcome: 'finished' | 'failed' | 'aborted' | 'timed_out' | 'blocked' | 'unchecked' | 'unfinished' | 'held';
   reason?: string | null;
 }
 
@@ -1020,24 +1025,242 @@ export async function withLimit<T>(work: Promise<T>, limitMs: number, message: s
 }
 
 /**
+ * How far a routed browser request got in the guard before the guard could not answer it: when the route's handler
+ * took it (epoch ms, read before the handler's first await), how long the handler ran until the failure, and what the
+ * guard's own client (passOn in fixtures/environment.ts) had done by then.
+ */
+export interface UnansweredProgress {
+  taken: number;
+  ranMs: number;
+  connected: boolean;
+  sent: boolean;
+  /** The status of the answer, once its headers arrived; null before. */
+  status: number | null;
+  /** The bytes of the answer's body that arrived before the failure. */
+  bytes: number;
+  /** The hop that failed: 0 for the request itself, n for the n-th redirect the guard followed. */
+  hop?: number;
+}
+
+/**
+ * How long the guard's own client (passOn in fixtures/environment.ts) and the reporter's version reads give an address
+ * of a name before they try the next one (Node's `autoSelectFamilyAttemptTimeout`). Node puts no such limit on the
+ * last address: that one waits as a browser does, for the kernel's resent SYNs (Linux 6.8: at 1, 2, 3, 4, 5 and 7 s),
+ * until the request's own limit.
+ *
+ * On dev, connections to one of Cloudflare's two IPv4 addresses lose their SYNs now and then for seconds (why is not
+ * proven) while the other answers at once. Node's default, 250 ms on the checker, cut both IPv4 attempts and failed
+ * the request after about 510 ms (`AggregateError (code ETIMEDOUT)`, no connection open), because the last address
+ * was an IPv6 one, which fails at once on a host without IPv6. With 8 s per address (DFXswiss/app#2629) a dev trial
+ * had 20 connects of 8.03 s each: the first address cut at 8 s, the other answering at once. Now the IPv6 addresses
+ * are left out where the host has no global IPv6 address (reachableAddresses, as a browser leaves them out where its
+ * IPv6 probe fails), so dev's second IPv4 address is the last and waits, and the first gets 2 s: a single lost SYN is
+ * sent again after 1 s within it, and an address that does not answer costs 2 s, not 8 s. A connection that does not
+ * come never sends the request again.
+ */
+export const CONNECT_ATTEMPT_MS = 2_000;
+
+/**
+ * At most this many connections the guard's own client (passOn in fixtures/environment.ts) keeps open to one host
+ * (host and port), as Chromium does over HTTP/1.1; a request beyond them waits for one of them to be free. With a new
+ * connection per request a dev run opened about 1530 connections, up to 34 at once, and 9 to 33 of them lost their
+ * SYNs for seconds.
+ */
+export const CONNECTIONS_PER_HOST = 6;
+
+/**
+ * How long a kept connection may stay unused before the guard's client closes it: shorter than the 5 s after which a
+ * Node server closes an idle connection by default, so mostly the client closes it first.
+ */
+export const IDLE_CONNECTION_MS = 4_000;
+
+/** The methods whose requests go out on a kept connection; every other request opens a new one (keepsConnection). */
+const KEPT_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+
+/**
+ * Whether the guard's client sends a request on a kept connection: a read (GET, HEAD, OPTIONS) that asks for no event
+ * stream. A write opens a connection of its own, so it is never sent twice (only a read is sent once more when the
+ * server had closed its kept connection, see passOn); an event stream opens one of its own, so it never holds a kept
+ * connection for the guard's window while the page's other reads wait.
+ */
+export function keepsConnection(method: string, headers: Record<string, string>): boolean {
+  if (!KEPT_METHODS.includes(method.toUpperCase())) return false;
+  const accept = Object.entries(headers).find(([name]) => name.toLowerCase() === 'accept')?.[1] ?? '';
+  return !accept.toLowerCase().includes('text/event-stream');
+}
+
+const usedSockets = new WeakSet<object>();
+
+/**
+ * Whether a request of the guard's client got a connection that an earlier request used, and marks it as used. Node's
+ * `reusedSocket` is true only for a connection a request takes while it is idle, not for one a queued request (more
+ * than CONNECTIONS_PER_HOST at once) gets as it is freed; this counts both.
+ */
+export function socketUsedBefore(socket: object): boolean {
+  if (usedSockets.has(socket)) return true;
+  usedSockets.add(socket);
+  return false;
+}
+
+/**
+ * Whether the answer to a request of the guard's client had begun: its headers were read (`status`), or any byte of
+ * the answer came on the connection since the request got it (`answerBytes`, what the connection's `data` events gave,
+ * after TLS), also part of a status line that never ended, as of a 503 the server closed in its headers. A request
+ * whose answer had begun is never sent again.
+ */
+export function answerBegun(status: number | null, answerBytes: number): boolean {
+  return status !== null || answerBytes > 0;
+}
+
+/** Node's codes of a connection the server closed. */
+const CLOSED_CODES = ['ECONNRESET', 'EPIPE', 'ECONNABORTED'];
+
+/**
+ * Why a request of the guard's client may be sent once more on a new connection, or undefined: only when it went out
+ * on a connection an earlier request used (`reused`, socketUsedBefore), no byte of an answer had come (answerBegun), and the error is the server's close of
+ * that connection (CLOSED_CODES). A request on a new connection, a timeout and every other error are never sent again.
+ */
+export function keptConnectionClosed(reused: boolean, answerBegun: boolean, error: unknown): string | undefined {
+  if (!reused || answerBegun) return undefined;
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && CLOSED_CODES.includes(code) ? `code ${code}` : undefined;
+}
+
+/** One address of a name lookup (dns.lookup with `all`). */
+export interface LookupAddress {
+  address: string;
+  family: number;
+}
+
+/** One address of a network interface (os.networkInterfaces). */
+export interface InterfaceAddress {
+  address: string;
+  family: string | number;
+  internal: boolean;
+}
+
+/** Whether the host has an IPv6 address it can reach the internet with: not internal, not link-local (fe80::/10). */
+export function hasGlobalIpv6(interfaces: Record<string, InterfaceAddress[] | undefined>): boolean {
+  const global = (entry: InterfaceAddress): boolean =>
+    (entry.family === 'IPv6' || entry.family === 6) && !entry.internal && !/^fe[89ab]/i.test(entry.address);
+  return Object.values(interfaces).some((list) => (list ?? []).some(global));
+}
+
+/**
+ * The addresses of a lookup the host can reach: without a global IPv6 address, the IPv6 ones are left out (the
+ * loopback ::1 stays), unless nothing else is left. The order of the lookup stays.
+ */
+export function reachableAddresses(addresses: LookupAddress[], globalIpv6: boolean): LookupAddress[] {
+  if (globalIpv6) return addresses;
+  const kept = addresses.filter((entry) => entry.family !== 6 || entry.address === '::1');
+  return kept.length > 0 ? kept : addresses;
+}
+
+let globalIpv6: boolean | undefined;
+
+/**
+ * The name lookup of the guard's own client and of the reporter's reads (the `lookup` option of http.request): Node's
+ * own, with the addresses the host cannot reach left out (reachableAddresses), read once per process.
+ */
+export function guardLookup(
+  hostname: string,
+  options: dns.LookupOptions,
+  callback: (error: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void,
+): void {
+  dns.lookup(hostname, options, (error, address, family) => {
+    if (error || !Array.isArray(address)) {
+      callback(error, address, family);
+      return;
+    }
+    globalIpv6 ??= hasGlobalIpv6(os.networkInterfaces());
+    callback(null, reachableAddresses(address, globalIpv6));
+  });
+}
+
+/** At most this many errors of a cause chain are named in a line. */
+const ERROR_CHAIN_LIMIT = 3;
+/** At most this many attempts of an AggregateError are named in a line. */
+const ERROR_ATTEMPT_LIMIT = 4;
+
+/** One error alone: `<name>: <message> (code …, syscall …)`, the name left out for a plain Error. */
+function oneError(error: Error): string {
+  const { code, syscall } = error as Error & { code?: unknown; syscall?: unknown };
+  const facts = [
+    typeof code === 'string' || typeof code === 'number' ? `code ${code}` : null,
+    typeof syscall === 'string' ? `syscall ${syscall}` : null,
+  ].filter((fact): fact is string => fact !== null);
+  const name = error.name && error.name !== 'Error' ? `${error.name}: ` : '';
+  return `${name}${error.message || '(no message)'}${facts.length > 0 ? ` (${facts.join(', ')})` : ''}`;
+}
+
+/**
+ * The message of an error with what Node adds to it: its `code` and `syscall` (for example `code ECONNRESET, syscall
+ * read`), each attempt of an AggregateError (Node's connect to a name with several addresses, autoSelectFamily, fails
+ * with one when no address connected in time: `[connect ETIMEDOUT 192.0.2.1:443 (code ETIMEDOUT, syscall connect) | …]`)
+ * and the chain of its `cause`, so a line says which layer failed, not only `socket hang up` or `aborted`.
+ */
+export function errorDetail(error: unknown): string {
+  const parts: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; depth < ERROR_CHAIN_LIMIT && current !== undefined && current !== null; depth += 1) {
+    if (!(current instanceof Error)) {
+      parts.push(String(current));
+      break;
+    }
+    const { errors, cause } = current as Error & { errors?: unknown; cause?: unknown };
+    const attempts = Array.isArray(errors)
+      ? ` [${errors
+          .slice(0, ERROR_ATTEMPT_LIMIT)
+          .map((attempt) => (attempt instanceof Error ? oneError(attempt) : String(attempt)))
+          .join(' | ')}${errors.length > ERROR_ATTEMPT_LIMIT ? ` | ${errors.length - ERROR_ATTEMPT_LIMIT} more` : ''}]`
+      : '';
+    parts.push(`${oneError(current)}${attempts}`);
+    current = cause;
+  }
+  return parts.join('; cause: ');
+}
+
+/** The part of the reason that says how far the request got (UnansweredProgress). */
+function progressText(progress: UnansweredProgress): string {
+  const answer =
+    progress.status === null
+      ? 'no answer had arrived'
+      : `answer ${progress.status} had begun, ${progress.bytes} bytes of its body had arrived`;
+  const hop = progress.hop ? ` at redirect ${progress.hop}` : '';
+  return (
+    `the guard took it at ${new Date(progress.taken).toISOString()} and failed it after ${Math.round(progress.ranMs)} ms${hop}: ` +
+    `${progress.connected ? 'connection open' : 'no connection open'}, ${progress.sent ? 'request sent' : 'request not sent'}, ${answer}`
+  );
+}
+
+/**
  * The line of a routed browser request the guard could not answer (no headers from the browser, or no complete answer
  * from the server within its limits), and the error the browser's request is aborted with: `timed_out` and `timedout`
- * for a limit of the guard (GuardTimeout), `failed` for every other error. The reason is the error's message.
+ * for a limit of the guard (GuardTimeout), `failed` for every other error. The browser reports the abort `failed` as
+ * `net::ERR_FAILED`, so this line is the only place that says why. The reason is the error with its code, system call
+ * and causes (errorDetail); with `progress`, also when the guard took the request, how long it ran and how far it got,
+ * and the line carries that start and that total (timing `total-only`).
  */
 export function unansweredRecord(
   method: string,
   url: string,
   error: unknown,
+  progress?: UnansweredProgress,
 ): { record: LogRecord; abort: 'timedout' | 'failed' } {
   const timedOut = error instanceof GuardTimeout;
+  const detail = errorDetail(error);
   return {
     record: requestRecord({
       source: 'browser',
       method,
       url,
-      timing: 'none',
+      status: progress?.status ?? null,
+      size: progress && progress.status !== null ? progress.bytes : null,
+      start: progress?.taken ?? null,
+      total: progress?.ranMs ?? null,
+      timing: progress ? 'total-only' : 'none',
       outcome: timedOut ? 'timed_out' : 'failed',
-      reason: error instanceof Error ? error.message : String(error),
+      reason: progress ? `${detail}; ${progressText(progress)}` : detail,
     }),
     abort: timedOut ? 'timedout' : 'failed',
   };
@@ -1084,6 +1307,30 @@ export function uncheckedRecord(
     }),
     violation: allowed ? null : `unchecked ${method} ${redactUrl(url)}`,
   };
+}
+
+/** Why a request the browser announced as its context closed is `held` (RouteWatch in fixtures/run-wallet.ts). */
+export const HELD_REASON =
+  'announced after Playwright began to close the context, which then runs no route handler and holds every new ' +
+  'request: never sent';
+
+/**
+ * The line of a request the browser announced only after Playwright began to close its context (outcome `held`, no
+ * failure, no violation): Playwright held it and the browser never sent it. `start` and `wait` as in uncheckedRecord.
+ */
+export function heldRecord(request: UncheckedRequest, now: number): LogRecord {
+  const announced = request.timing().startTime;
+  const start = announced > 0 ? announced : null;
+  return requestRecord({
+    source: 'browser',
+    method: request.method(),
+    url: request.url(),
+    start,
+    wait: start === null ? null : now - start,
+    timing: 'none',
+    outcome: 'held',
+    reason: HELD_REASON,
+  });
 }
 
 /**

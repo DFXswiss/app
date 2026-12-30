@@ -134,6 +134,7 @@ import {
   walletUnrecognizedProviderCase,
 } from './fixtures/wallet-buy';
 import {
+  payForSale,
   pickSaleFlow,
   reviewSale,
   SALE_FLOW_TITLES,
@@ -1111,15 +1112,24 @@ test.describe('Passkey wallet with wallet-api', () => {
   // Live updates follow the app switch walletLiveUpdates (fixtures/feature-switches.ts) and the feature liveUpdates of the
   // loc build's wallet-api (its GET /v1/wallet/config), both recorded on the case. While both are on, the open wallet
   // follows wallet-api's event stream, so a payment shows up without a page reload, unconfirmed while it is in the
-  // mempool and confirmed once it is in a block. Without the stream the wallet would load only every 60 seconds (its
-  // safety poll), so each step must show within 20 seconds. The time from the send to the screen is recorded. While one
-  // of the two is off, the wallet never asks for the stream (passkey-live.ts), and while wallet-api's feature is off,
-  // wallet-api refuses the stream route itself (403 WalletFeatureDisabled); the payment still shows, unconfirmed and
-  // confirmed, once the visitor reloads the data.
+  // mempool and confirmed once it is in a block. Without the stream the wallet would load every 60 seconds (its safety
+  // poll); the case starts no such poll, so only the stream can bring the payment. While one of the two is off, the
+  // wallet never asks for the stream (passkey-live.ts), and while wallet-api's feature is off, wallet-api refuses the
+  // stream route itself (403 WalletFeatureDisabled); the payment still shows, unconfirmed and confirmed, once the
+  // visitor reloads the data.
   it('a payment shows up live, without a page reload, first unconfirmed, then confirmed', async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(480_000);
     const appLive = switchOn('walletLiveUpdates');
     const apiLive = await walletApiFeatureOn('liveUpdates', LOC_WALLET_API_URL);
+    if (appLive && apiLive) {
+      // The safety poll (LIVE_FALLBACK_POLL_MS, passkey-live.ts) is the one repeated load beside the stream: no interval
+      // of 30 seconds or more starts on this page.
+      await page.addInitScript(() => {
+        const start = window.setInterval.bind(window) as (...args: unknown[]) => number;
+        window.setInterval = ((handler: unknown, delay = 0, ...args: unknown[]) =>
+          delay >= 30_000 ? 0 : start(handler, delay, ...args)) as typeof window.setInterval;
+      });
+    }
     const streamRequests: string[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/v1/wallet/events')) streamRequests.push(request.url());
@@ -1162,22 +1172,15 @@ test.describe('Passkey wallet with wallet-api', () => {
       .filter({ hasText: 'Received Bitcoin' })
       .filter({ hasText: '+0.0005 BTC' });
 
-    const sent = Date.now();
+    const streams = streamRequests.length;
     await payTo(address, 50_000);
-    await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 20_000 });
-    const unconfirmedMs = Date.now() - sent;
-
-    const mined = Date.now();
+    await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
     await mineBlocks(1);
-    await expect(received.filter({ hasNotText: 'Unconfirmed' })).toBeVisible({ timeout: 20_000 });
-    const confirmedMs = Date.now() - mined;
+    await expect(received.filter({ hasNotText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
 
     expect(loads).toBe(0);
-    test.info().annotations.push({
-      type: 'live latency',
-      description: `send -> unconfirmed shown ${unconfirmedMs} ms, block -> confirmed shown ${confirmedMs} ms`,
-    });
-    console.log(`live latency: send -> unconfirmed ${unconfirmedMs} ms, block -> confirmed ${confirmedMs} ms`);
+    // A stream opened again loads the data once by itself, so the open one must have brought both steps.
+    expect(streamRequests, 'no stream opened again since the payment').toHaveLength(streams);
   });
 
   it('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
@@ -2425,7 +2428,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // Copy puts exactly the shown descriptor on the clipboard.
     await sheet.getByRole('button', { name: 'Copy: Descriptor', exact: true }).click();
-    await expect(page.getByRole('status')).toHaveText('Copied');
+    // The desk behind the sheet has status lines of its own (the history that still loads), so the toast is named by its text.
+    await expect(page.getByRole('status').filter({ hasText: /^Copied$/ })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(multipath);
 
     // Bitcoin Core accepts the descriptor with its checksum and derives the same first address from it.
@@ -2679,6 +2683,24 @@ test.describe('Passkey wallet with wallet-api', () => {
 // new account as the referrer's confirmed wallet invitation.
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;
 
+/**
+ * Opens a page of the wallet once more in the same tab. With the switch walletPasskeyOnOpen on, the visitor logs in with
+ * the passkey again; while it is off, a wallet that is kept (the switch walletReload and wallet-api's sessionReloadSecret,
+ * both on) opens its desk by itself. All positions are recorded.
+ */
+async function openAgain(page: Page, path: string): Promise<void> {
+  const reload = followSwitch('walletReload');
+  const kept = (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL)) && reload;
+  if (followSwitch('walletPasskeyOnOpen') || !kept) {
+    await openWallet(page, path);
+    await loginWallet(page);
+    return;
+  }
+  await ensurePasskeyPage();
+  await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
+  await expectDesk(page);
+}
+
 test.describe('Passkey wallet through an invitation link', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -2753,8 +2775,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     // Without a DFX session, the wallet opens again with the passkey, without the link: no pending invite is left, so
     // the open wallet no longer signs in on its own (a sign-in for Buy or Sell still would).
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
-    await openWallet(page, '/wallet');
-    await loginWallet(page);
+    await openAgain(page, '/wallet');
     // The desk signs in for a pending invitation at its first idle moment, before a visitor can use Settings: once a
     // reload of the data has finished, the desk has been idle, and a sign-in it would start has been sent.
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -2766,8 +2787,7 @@ test.describe('Passkey wallet through an invitation link', () => {
 
     // a link with another invitation is pending on the DFX API: the open wallet signs in for it
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
-    await openWallet(page, `/wallet?invite=${encodeURIComponent(nextWalletName)}`);
-    await loginWallet(page);
+    await openAgain(page, `/wallet?invite=${encodeURIComponent(nextWalletName)}`);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(2);
     expect(signIns[1].wallet).toBe(nextWalletName);
     expect(signIns[1].inviteKey).toMatch(INVITE_KEY_FORMAT);
@@ -3285,9 +3305,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // The sell of 0.001 BTC must lie within the balance: above it the sell page shows no payment text (#2051, "a sell
     // above the wallet balance" below). The wallet is paid only now, after the buy's sign-in checks.
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -3530,9 +3548,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // Fund the wallet, then sell: the tile opens the wallet's own page; the quote names a deposit address the page
     // never shows.
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
     await addSellMail(userDataId);
@@ -3815,9 +3831,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await registerWallet(page, 'E2E sell wallet');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -3919,9 +3933,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     // Exactly the page's default amount of 0.001 BTC: it fits the balance, but not together with the network fee.
-    await payTo(address, 100_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 100_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -3984,9 +3996,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     // Exactly the page's default amount of 0.001 BTC: it fits the balance, but not together with the network fee.
-    await payTo(address, 100_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 100_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -4061,9 +4071,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await registerWallet(page, 'E2E kept sell wallet');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -4201,9 +4209,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await registerWallet(page, 'E2E own sale kept wallet');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -4276,7 +4282,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
-    await expect(keptOrder).toHaveText(order, { timeout: 60_000 });
+    // Read as `order` was: the row's label and value are blocks of their own, which innerText separates by a line break
+    // and textContent, the default of toHaveText, does not.
+    await expect(keptOrder).toHaveText(order, { timeout: 60_000, useInnerText: true });
     await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
 
     // Try again submits the kept payment: exactly one transaction leaves the wallet, to the quoted deposit.
@@ -4304,9 +4312,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const mnemonic = await recoveryWords(page);
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 

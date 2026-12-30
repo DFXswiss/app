@@ -190,8 +190,12 @@ export async function createWallet(page: Page, kind: WalletKind, name: string): 
  */
 export async function signInAfterOpening(page: Page): Promise<void> {
   const logIn = page.getByRole('button', { name: 'Log in' });
-  // The sign-in page shows its heading before its button: only another page's heading means the wallet is open.
-  const opened = page.getByRole('heading', { level: 1 }).filter({ hasNotText: 'Connect your wallet' });
+  // The sign-in page shows its heading before its button: only another page's heading means the wallet is open, or the
+  // desk, which has no such heading, by its Settings.
+  const opened = page
+    .getByRole('heading', { level: 1 })
+    .filter({ hasNotText: 'Connect your wallet' })
+    .or(page.getByRole('button', { name: 'Settings' }));
   await expect(logIn.or(opened).first()).toBeVisible({ timeout: 60_000 });
   if (!(await logIn.isVisible())) return;
   await logIn.click();
@@ -381,7 +385,7 @@ export async function reopenOutgoing(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
   const row = paymentRow(page);
-  // The history may hold more than five entries: expanded as the visitor does.
+  // The history may hold more entries than the desk's preview: expanded as the visitor does.
   await expect(async () => {
     expect(await expandHistoryUntil(page, row)).toBe(true);
   }).toPass({ timeout: 30_000 });
@@ -389,13 +393,15 @@ export async function reopenOutgoing(page: Page): Promise<void> {
 }
 
 /**
- * Expands the desk's history as a visitor does until `row` is in it: the desk shows five entries, «Show more» shows
- * the loaded page (wallet-api's pages hold HISTORY_PAGE_SIZE, 20, entries) and scrolling to its end loads the next one
+ * Expands the desk's history as a visitor does until `row` is in it: the desk shows a preview, two entries with «Show
+ * all» in the glass design (switch walletGlassDesign) and five with «Show more» without it. The button shows the loaded
+ * page (wallet-api's pages hold HISTORY_PAGE_SIZE, 20, entries) and scrolling to its end loads the next one
  * (passkey-wallet-history.tsx). Returns whether the row is shown; false once the whole history is shown without it.
  */
 export async function expandHistoryUntil(page: Page, row: Locator): Promise<boolean> {
   const history = page.getByRole('region', { name: 'History' });
-  const more = page.getByRole('button', { name: 'Show more', exact: true });
+  // Once expanded, the glass design's button reads «Show less», which this name leaves alone.
+  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
   const loading = page.getByLabel('Loading more transactions');
   for (let step = 0; step < 50; step += 1) {
     if (await row.first().isVisible()) return true;
@@ -418,7 +424,7 @@ export async function expandHistoryUntil(page: Page, row: Locator): Promise<bool
 
 /**
  * Reloads the desk's data (Settings › Help › Reload data, as reloadUntilShown) and expands the history until `row`
- * shows, within `timeoutMs`; a history with more than five entries hides the row behind «Show more» otherwise.
+ * shows, within `timeoutMs`; a history longer than the desk's preview hides the row behind its button otherwise.
  */
 export async function showHistoryRow(page: Page, row: Locator, timeoutMs = 90_000): Promise<void> {
   const started = Date.now();

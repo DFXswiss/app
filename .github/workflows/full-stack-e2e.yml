@@ -923,7 +923,7 @@ jobs:
     concurrency:
       group: heavy-runner-${{ needs.heads.outputs.app_branch || inputs.app || inputs.branch }}
       queue: max
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Stop when the commits were not resolved
         if: needs.heads.result != 'success'
@@ -973,6 +973,25 @@ jobs:
           cat ../shards/*/test-results/visited-routes.log > ../merged-results/visited-routes.log 2>/dev/null || true
           E2E_FULL_RUN=1 E2E_ARTIFACT_DIR="$GITHUB_WORKSPACE/merged-results" \
             npx playwright test --project=coverage-gate --no-deps --reporter=list
+
+      # Per switch, how many cases ran in which position, into the job summary; what fails is in the script's header. An
+      # app commit from before the script has no such report.
+      - name: Check the switches and the skipped cases over all shards
+        if: always() && needs.heads.result == 'success'
+        working-directory: e2e-stack
+        env:
+          SWITCH_SET: ${{ inputs.switch_set }}
+          # With SHARDS (env of this file): the script fails on a shard whose blob report did not arrive.
+          SHARDS_DIR: ../shards
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/switch-report.mjs ]; then
+            echo '::notice::This app commit has no scripts/switch-report.mjs: the switches and the skipped cases are not checked.'
+            exit 0
+          fi
+          mkdir -p ../merged-results
+          npx playwright merge-reports --reporter=json ../all-blobs > ../merged-results/report.json
+          node scripts/switch-report.mjs ../merged-results/report.json "$SWITCH_SET"
 
       - name: Upload the report
         if: always() && needs.heads.result == 'success'

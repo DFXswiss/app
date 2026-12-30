@@ -43,6 +43,9 @@ jest.mock('../util/safe-storage', () => ({
   isStorageHardBlocked: (...args: unknown[]) => mockIsStorageHardBlocked(...args),
   clearLoginSessionStorage: (...args: unknown[]) => mockClearLoginSessionStorage(...args),
   storageGet: (_storage: string, key: string) => mockStorage[key],
+  storageSet: (_storage: string, key: string, value: string) => {
+    mockStorage[key] = value;
+  },
 }));
 
 jest.mock('../util/client-error', () => ({
@@ -184,6 +187,19 @@ describe('startStandaloneApp', () => {
     expect(mockPrepareUrlLogin).toHaveBeenCalledTimes(1);
     expect(mockRememberLaunchUrl.mock.invocationCallOrder[0]).toBeLessThan(
       mockPrepareUrlLogin.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('takes the theme out of the URL before the launch URL is remembered', () => {
+    openUrl('?dark=1&lang=en');
+    mockReplaceState.mockImplementation((_state, _title, url) => openUrl(new URL(String(url)).search));
+
+    startStandaloneApp();
+
+    expect(mockStorage['dfx.srv.darkMode']).toBe('true');
+    expect(mockRememberLaunchUrl).toHaveBeenCalledWith('/buy', '?lang=en');
+    expect(mockInstallStorageFallback.mock.invocationCallOrder[0]).toBeLessThan(
+      mockReplaceState.mock.invocationCallOrder[0],
     );
   });
 

@@ -1,0 +1,10 @@
+4d11a74f,2026-12-28T23:27:45Z,144.583,8,pass,,e2e/app shell
+4d11a74f,2026-12-28T23:30:11Z,85.107,8,pass,,e2e/financial dashboard
+4d11a74f,2026-12-28T23:31:36Z,125.927,8,pass,,e2e/navigation
+4d11a74f,2026-12-28T23:33:43Z,57.939,8,pass,,e2e/partner dashboard
+4d11a74f,2026-12-28T23:09:43Z,1115.498,8,pass,,e2e/stack setup
+4d11a74f,2026-12-28T19:16:19Z,7.096,2,pass,,jest/app shell
+4d11a74f,2026-12-28T19:16:42Z,4.457,2,pass,,jest/financial dashboard
+4d11a74f,2026-12-28T19:17:02Z,4.940,2,pass,,jest/navigation and layout
+4d11a74f,2026-12-28T19:17:23Z,3.155,2,pass,,jest/partner dashboard
+4d11a74f,2026-12-28T23:04:01Z,181.754,4,fail,,visual/partner dashboard

@@ -1,7 +1,14 @@
 import { expect, type Page, type Request } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './hosted-wallet';
-import { installPrfAuthenticator, registerPasswordWallet, registerWallet } from './passkey-wallet';
-import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
+import { followSwitch, followWalletApiFeature } from './follow-switch';
+import {
+  expectNoSettingsEntry,
+  installPrfAuthenticator,
+  registerPasswordWallet,
+  registerWallet,
+} from './passkey-wallet';
+import { expectWalletApiSideOff } from './switch-off';
+import { waitFor, walletAccountOfCredential, walletApiFeatures, walletDb } from './wallet-api';
 
 /**
  * The further wallets of the passkey wallet (switch walletManagement) as the specs that import this file reach them
@@ -9,7 +16,7 @@ import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
  * passkey-password-once.spec.ts and passkey-password-manager.spec.ts): a new passkey wallet, Settings › Manage wallets,
  * the list and what wallet-api stored. Nothing here plants a wallet; the tables are read only.
  *
- * Every spec that imports this file runs on the isolated loc build of the app (compose.yml frontend-locdev, test.json) on http://localhost:3005 against
+ * Every spec that imports this file runs on the isolated loc build of the app (compose.yml frontend-locdev, the switch set of the run) on http://localhost:3005 against
  * wallet-api in its `dev` environment, as passkey-portfolio.spec.ts does: wallet-api's `loc` environment keeps
  * `walletManagement` off and has no way to switch it on. The isolated loc build calls its local API http://localhost:3015 (front-api-locdev, a forwarder in the tests container, ensureLocalBuildPage);
  * every spec of this file launches its browser with `FURTHER_WALLETS_BROWSER_ARGS`, which also resolves the hosted names
@@ -80,6 +87,16 @@ export function recordRequests(page: Page): string[] {
   return sent;
 }
 
+/** The recorded requests whose path is `path` or lies below it. */
+export function requestsTo(sent: readonly string[], path: string): string[] {
+  return sent
+    .map((request) => request.split('\n', 1)[0])
+    .filter((line) => {
+      const { pathname } = new URL(line.slice(line.indexOf(' ') + 1));
+      return pathname === path || pathname.startsWith(`${path}/`);
+    });
+}
+
 /** Settings › Manage wallets: the list of the account's wallets. */
 export async function openWallets(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -103,13 +120,19 @@ export function walletRow(page: Page, name: string) {
  * A new passkey wallet on the isolated loc build, every request of the page recorded: with the PRF authenticator, or with
  * `password` a password wallet of a passkey without PRF (with `keepUnlocked`, kept unlocked on this device). `origin`
  * is the page's origin, for example for the clipboard permissions.
+ *
+ * `on` is true while the app switch walletManagement (the switch set of the run, src/config/features/) and wallet-api's
+ * feature of the same name are on, both recorded on the case. While the app switch is off this proves before it returns
+ * that no group of Settings has an entry for the further wallets and that the page has asked wallet-api for no wallet
+ * since it was opened; while wallet-api's feature is off, that wallet-api refuses the wallet list. A case goes on with
+ * the further wallets only while `on` is true.
  */
 export async function newWallet(
   page: Page,
   name: string,
   password?: string,
   keepUnlocked = false,
-): Promise<{ walletAccountId: string; sent: string[]; origin: string }> {
+): Promise<{ walletAccountId: string; sent: string[]; origin: string; on: boolean }> {
   await allowHostedNames(page);
   // Without a password a passkey with PRF; with one a passkey without PRF, which registers a password account.
   const device = await installPrfAuthenticator(page, { prf: password === undefined });
@@ -124,7 +147,14 @@ export async function newWallet(
     () => walletAccountOfCredential(credentialId, FURTHER_WALLETS_ENV),
     (row) => row !== undefined,
   );
-  return { walletAccountId: account!.wallet_account_id, sent, origin };
+  const app = followSwitch('walletManagement');
+  if (!app) {
+    await expectNoSettingsEntry(page, [/^Manage wallets/]);
+    expect(requestsTo(sent, '/v1/wallet/wallets'), 'requests to the wallets routes').toEqual([]);
+  }
+  await expectWalletApiSideOff('walletManagement', FURTHER_WALLETS_ENV);
+  const on = followWalletApiFeature(await walletApiFeatures(FURTHER_WALLETS_ENV), 'walletManagement') && app;
+  return { walletAccountId: account!.wallet_account_id, sent, origin, on };
 }
 
 /**

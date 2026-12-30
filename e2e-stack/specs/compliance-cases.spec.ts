@@ -46,7 +46,7 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -68,7 +68,8 @@ async function expectNoteLoggedOnce(userDataId: number, note: string): Promise<v
 /**
  * Lets the app write the KYC log entry of an AML decision itself, as with an API that does not store the note, and
  * refuses the first try, or the first `refusals`, each once `answer` resolves. Counts the entries and the AML requests of
- * the purchase the page sends.
+ * the purchase the page sends. The decision reaches the real API with a stand-in note, which that API logs beside the
+ * entry of the app.
  */
 async function refuseFirstLogEntry(
   page: Page,
@@ -100,6 +101,17 @@ async function refuseFirstLogEntry(
         contentType: 'application/json',
         body: JSON.stringify({ statusCode: 503, message: 'E2E injected 503' }),
       });
+    },
+  );
+  // The app sends such an API no note, but the real one may refuse a decision without it.
+  await page.route(
+    (url) => url.pathname.startsWith(`/v1/buyCrypto/${buyCryptoId}/amlCheck`),
+    async (route) => {
+      const request = route.request();
+      if (request.method() !== 'PUT') return route.fallback();
+      const body = request.postDataJSON() as Record<string, unknown>;
+      expect(body).not.toHaveProperty('note');
+      await route.fallback({ postData: { ...body, note: 'E2E stand-in for an API that stores no note' } });
     },
   );
   page.on('request', (request) => {
@@ -443,11 +455,11 @@ test.describe('Compliance area (cases)', () => {
 
   // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — a row Compliance rejected goes back to manual review ("Erneut prüfen", switch
-  // complianceBankDataReReview of the test switch set)
+  // complianceBankDataReReview)
   // -------------------------------------------------------------------------
 
   test('/compliance/user/:id/kyc sends a rejected bank data row back to manual review via UI', async ({ page }) => {
-    test.skip(!testSwitch('complianceBankDataReReview'), 'the test switch set has complianceBankDataReReview off');
+    const reReviewOn = followSwitch('complianceBankDataReReview');
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
 
@@ -463,11 +475,34 @@ test.describe('Compliance area (cases)', () => {
       ['E2E Tester', ba.bankAccountId],
     );
 
+    const supportResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v1/support/${customer.userDataId}`,
+    );
     await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    // The page loads the rejected row in both positions of the switch; the switch decides only what it shows of it.
+    const loaded = (await (await supportResponse).json()) as { bankDatas: { id: number; status?: string }[] };
+    expect(loaded.bankDatas.find((row) => row.id === ba.bankAccountId)?.status).toBe('Failed');
     await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
     const bankTab = page.getByRole('button', { name: /BankData Review/ });
     await expect(bankTab).toBeVisible({ timeout: 15000 });
     await bankTab.click();
+
+    // Switch off: the panel shows only its empty state, its answer to the loaded rows, and the row stays rejected.
+    if (!reReviewOn) {
+      await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Erneut prüfen', exact: true })).toHaveCount(0);
+      await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+      expect(
+        await queryOne<{ status: string; approved: boolean; manualApproved: boolean }>(
+          `SELECT status, approved, "manualApproved" FROM bank_data WHERE id = $1`,
+          [ba.bankAccountId],
+        ),
+      ).toEqual({ status: 'Failed', approved: false, manualApproved: false });
+      return;
+    }
 
     // The rejected row is listed read only, without a decision form.
     await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toBeVisible({ timeout: 15000 });

@@ -340,7 +340,7 @@ setup('every app image built with the switch set of the run', async () => {
 /**
  * The stack's app at http://localhost:3001, the passkey relying party of the stack's wallet-api. The ci-only passkey
  * specs start this forwarder themselves (openWallet of fixtures/passkey-wallet.ts); a shared spec with a passkey
- * (shared/wallet-sell.spec.ts) may start no process, so it is up before any spec runs. It connects on a request only.
+ * (shared/wallet-z-sell.spec.ts) may start no process, so it is up before any spec runs. It connects on a request only.
  */
 setup('the app at the address of the passkey relying party', async () => {
   await ensurePasskeyPage();

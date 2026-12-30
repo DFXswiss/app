@@ -10,11 +10,12 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
 import { useSettingsContext } from 'src/contexts/settings.context';
+import { useThemeContext } from 'src/contexts/theme.context';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { parseLocalDateTime } from 'src/util/local-date-time.util';
@@ -63,6 +64,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
 
   const { translateError } = useSettingsContext();
   const { call } = useGuardedApi();
+  const { tokens } = useThemeContext();
 
   const [confirmation, setConfirmation] = useState<PendingConfirmation>();
 
@@ -77,7 +79,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
   const [idLoading, setIdLoading] = useState(false);
   const [idError, setIdError] = useState<string>();
   const [idSuccess, setIdSuccess] = useState<string>();
-  const idSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>();
+  const idSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mountedRef = useRef(false);
 
   const idRules = Utils.createRules({
@@ -119,7 +121,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
     setIdSuccess(undefined);
     setConfirmation({
       content: (
-        <p className="text-dfxBlue-800 mb-2 text-center">
+        <p className="text-dfxBlue-800 dark:text-white mb-2 text-center">
           Set validity of log <strong>#{data.id}</strong> to <strong>{String(valid)}</strong>?
         </p>
       ),
@@ -142,7 +144,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
   const [rangeLoading, setRangeLoading] = useState(false);
   const [rangeError, setRangeError] = useState<string>();
   const [rangeSuccess, setRangeSuccess] = useState<string>();
-  const rangeSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>();
+  const rangeSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -300,7 +302,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
 
     setConfirmation({
       content: (
-        <p className="text-dfxBlue-800 mb-2 text-center">
+        <p className="text-dfxBlue-800 dark:text-white mb-2 text-center">
           {auditAll ? (
             <>
               Record an info point for all financial data logs matching <strong>{filters.join(', ')}</strong>? Entries
@@ -323,8 +325,8 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
 
   if (confirmation) {
     return (
-      <div className="space-y-6 p-4 w-full self-stretch" style={{ color: '#111827' }}>
-        <div className="bg-white rounded-lg shadow p-6 max-w-xl">
+      <div className="space-y-6 p-4 w-full self-stretch" style={{ color: tokens.textPrimary }}>
+        <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-6 max-w-xl">
           <ConfirmationOverlay
             messageContent={confirmation.content}
             cancelLabel="Cancel"
@@ -343,9 +345,9 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
   }
 
   return (
-    <div className="space-y-6 p-4 w-full self-stretch" style={{ color: '#111827' }}>
+    <div className="space-y-6 p-4 w-full self-stretch" style={{ color: tokens.textPrimary }}>
       {/* Section A: by log ID */}
-      <div className="bg-white rounded-lg shadow p-6 max-w-xl">
+      <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-6 max-w-xl">
         <h2 className="text-lg font-semibold mb-1">By log ID</h2>
         <p className="text-sm text-gray-500 mb-4">Set the validity of any single log entry by its ID.</p>
 
@@ -384,7 +386,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
       </div>
 
       {/* Section B: by financial range / threshold */}
-      <div className="bg-white rounded-lg shadow p-6 max-w-xl">
+      <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-6 max-w-xl">
         <h2 className="text-lg font-semibold mb-1">By financial range / threshold</h2>
         <p className="text-sm text-gray-500 mb-4">
           Bulk-update the validity of financial data logs. At least one filter is required. Dates are picked in your
