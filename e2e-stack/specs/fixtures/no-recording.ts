@@ -8,7 +8,7 @@ export const NO_RECORDING = { trace: 'off', screenshot: 'off', video: 'off' } as
 
 /** The helpers that show, read, type or make recovery words or a private key (fixtures/passkey-wallet.ts, further-wallets.ts, bip84.ts). */
 const SECRET_HELPERS =
-  /\b(?:shownWords|recoveryWords|mnemonicOf|randomMnemonic|randomRegtestWif|regtestAccountTprv|enterWallet|enterRefused)\b/;
+  /\b(?:shownWords|recoveryWords|mnemonicOf|randomMnemonic|randomRegtestWif|regtestAccount[TV]prv|enterWallet|enterRefused)\b/;
 
 /** Whether the source of a spec file uses recovery words or a private key without NO_RECORDING at its top level. */
 export function recordsSecret(source: string): boolean {

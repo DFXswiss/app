@@ -1549,7 +1549,15 @@ describe('Add wallet as a page of the glass design', () => {
     ['two words', 'abandon ab', true],
     ['the beginning of a private key', 'L1aW4', true],
     ['an extended private key', 'xprv9s21', true],
+    ['numbered words', '1. abandon 2. ability', true],
+    ['words with commas', 'abandon,ability', true],
+    ['the beginning of a private key in a descriptor', 'wpkh(L1aW4', true],
+    ['a private key with its origin in a descriptor', 'wsh(multi(1,[d34db33f/84h]L1aW4aubDF))', true],
     ['one word', 'abandon', false],
+    ['two addresses', 'bc1qw508d6qejx\nbc1qrp33g0q5c5', false],
+    ['an address that begins with a number', '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2', false],
+    ['a public key in hex in a descriptor', 'tr(5a3b0c9d8e7f)', false],
+    ['a number in a descriptor', 'wsh(and_v(v:pk(xpub6CUGRUo),older(52561)))', false],
     ['an address', 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', false],
     ['an extended public key', 'xpub6CUGRUo', false],
     ['a descriptor of public keys', 'combo(xpub6CUGRUo)', false],
@@ -1564,6 +1572,20 @@ describe('Add wallet as a page of the glass design', () => {
     mockRecognize.mockReturnValue({ kind: 'seed' });
     fireEvent.change(field, { target: { value: `${text} ` } });
     expect(field).toHaveClass('[-webkit-text-security:disc]');
+  });
+
+  it.each([
+    ['descriptor-private-key', true],
+    ['extended-private-key', true],
+    ['seed-checksum', true],
+    ['wrong-network', false],
+  ])('masks what is refused as %s: %s', async (reason, masked) => {
+    await openChoice();
+    click(/^Enter/);
+    mockRecognize.mockReturnValue({ kind: 'unsupported', reason });
+    const field = screen.getByLabelText('Words, key or address');
+    fireEvent.change(field, { target: { value: 'refused' } });
+    expect(field.className.includes('[-webkit-text-security:disc]')).toBe(masked);
   });
 
   it('leads the steps of a listed wallet back one by one', async () => {

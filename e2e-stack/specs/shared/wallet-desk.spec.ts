@@ -16,9 +16,9 @@
  * Wallet on dev").
  *
  * In the glass design (switch walletGlassDesign) a wallet that is known to be empty opens on its welcome view instead:
- * no actions, no total, no history and no cash balances, but the two ways to start, Buy Bitcoin where a bank purchase is
- * offered and Transfer to your wallet. The first test checks that view; the tests of the history and of the cash balances
- * check that it does not name them, and end there.
+ * no actions, no total and no history, but the two ways to start, Buy Bitcoin where a bank purchase is offered and
+ * Transfer to your wallet, with the cash balances below them. The first test checks that view; the test of the history
+ * checks that it shows none and ends there; the test of the cash balances checks them below the view.
  *
  * Not covered: a balance above zero, a history entry and its page /wallet/tx/:txid (a new wallet on Bitcoin mainnet holds nothing
  * and has no transaction), the portfolio chart over time (a new wallet has no points), pull to refresh (a touch gesture).
@@ -92,7 +92,7 @@ test.describe('DFX Web Wallet: the desk', () => {
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Desk' },
-        { type: 'topic-label', description: 'New wallet shows EUR and CHF or the welcome view' },
+        { type: 'topic-label', description: 'New wallet shows EUR and CHF' },
       ],
     },
     async ({ runWallet }) => {

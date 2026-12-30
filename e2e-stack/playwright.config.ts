@@ -64,8 +64,8 @@ const waystoneDevProjects: Project[] = WAYSTONE_DEV_ACCEPTANCE
         name: 'waystone-dev',
         testMatch: /waystone-dev\.acceptance\.ts$/,
         // Authenticated pages of the live DEV service: no trace, video or screenshot of them, real certificates
-        // only, and the output (where Playwright also writes the page snapshot of a failure, error-context.md,
-        // which it cannot be told to skip) goes to the run's own directory, which the script removes afterwards.
+        // only, no page snapshot of a failure (PLAYWRIGHT_NO_COPY_PROMPT above), and the output goes to the run's own
+        // directory, which the script removes afterwards.
         use: {
           ...devices['Desktop Chrome'],
           baseURL: 'https://dev-app.dfx.swiss',

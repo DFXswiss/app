@@ -166,9 +166,27 @@ const VALUE_LABELS: Record<AddKind, string> = {
 // The kinds whose value is a secret: masked, named (the name is encrypted with it), encrypted on this device.
 const SECRET_KINDS: AddKind[] = ['private-key', 'seed'];
 const SECRET_TARGETS: WalletImportTarget['kind'][] = ['private-key', 'seed'];
-// What reads like recovery words or a private key (WIF or extended), also while it is not complete yet: more than one
-// word, or the beginning of such a key.
-const LOOKS_SECRET = /^[a-z]+\s+[a-z]|^[59KLc][1-9A-HJ-NP-Za-km-z]{4,}$|[tuvxyz]prv/i;
+// Why the package refuses a text that holds a secret all the same.
+const SECRET_REASONS: WalletImportUnsupportedReason[] = [
+  'descriptor-private-key',
+  'extended-private-key',
+  'seed-checksum',
+];
+// What reads like a secret, also while it is not complete yet: more than one word, also numbered or with commas; the
+// beginning of a private key (WIF), alone or in a descriptor, but no number or public key in hex; an extended private key.
+const LOOKS_SECRET = [
+  /^\W*(?:\d+\W*)?[a-z]+[\s.,;-]\W*(?:\d+\W*)?[a-z]/i,
+  /(?:^|[(,{\]])(?![\da-f]+(?:$|[),}]))[59KLc][1-9A-HJ-NP-Za-km-z]{4,}(?:$|[),}])/,
+  /[tuvxyz]prv/i,
+];
+
+function holdsSecret(found: ReturnType<typeof recognizeWalletImport>): boolean {
+  return found.kind === 'unsupported' ? SECRET_REASONS.includes(found.reason) : SECRET_TARGETS.includes(found.kind);
+}
+
+function looksSecret(text: string): boolean {
+  return LOOKS_SECRET.some((pattern) => pattern.test(text));
+}
 
 // A descriptor wallet gets no name (CONTRIBUTING.md, the device never stores wallet data): the name of a watch-only
 // wallet would stay on this device (`dfx.wallet.labels.v1`), and the descriptor kind is new, so it adds no such datum.
@@ -1087,8 +1105,7 @@ export default function PasskeyWalletsSheet({
       const found = recognizeWalletImport(value.trim(), session.bitcoinNetwork);
       const recognised = value.trim() !== '' && found.kind !== 'unsupported' ? found.kind : undefined;
       // Words and private keys are masked like in the fields of their own kind; an address or a public key stays readable.
-      const secret =
-        LOOKS_SECRET.test(value.trim()) || (recognised !== undefined && SECRET_TARGETS.includes(recognised));
+      const secret = value.trim() !== '' && (holdsSecret(found) || looksSecret(value.trim()));
       return (
         <div className={step}>
           <p id="passkey-wallet-enter-hint" className="mb-4 text-base leading-[1.5]">
