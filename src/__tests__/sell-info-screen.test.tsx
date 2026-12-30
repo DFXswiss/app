@@ -152,12 +152,7 @@ import {
   PASSKEY_ERROR_SWAP_CHANGED,
 } from 'src/components/home/wallet/passkey-error-text';
 import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_REFUSED } from 'src/components/home/wallet/passkey-submit';
-import {
-  SALE_PREPARE_ENDED,
-  SALE_QUOTE_CHANGED,
-  SELL_FAILED_MANUAL,
-  WALLET_SELL_FAILED,
-} from 'src/util/sell-failure';
+import { SALE_PREPARE_ENDED, SALE_QUOTE_CHANGED, SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
 
 // An error of the wallet package with its code (the device's refusals before the signature, a failed submit).
 function coded(code: string, fields: Record<string, unknown> = {}): Error {

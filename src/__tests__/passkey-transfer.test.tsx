@@ -3117,7 +3117,10 @@ describe('PasskeySendPanel after a failed submit', () => {
 
     it('names the changed amount of a payment that sends everything', async () => {
       const less = { ...REVIEW, amount: 14_800, fee: 341 };
-      const { send } = await startRuns([{ review: REVIEW, end: coded('PrepareExpired', 410) }, { review: less }], 'max');
+      const { send } = await startRuns(
+        [{ review: REVIEW, end: coded('PrepareExpired', 410) }, { review: less }],
+        'max',
+      );
       confirmReview();
       const note = await screen.findByTestId('passkey-send-prepared-again');
       expect(note).toHaveTextContent('The amount changed from');

@@ -883,8 +883,14 @@ describe('Cancel payment on the transaction page', () => {
       ['wallet-api before the signature (410)', ended('PrepareExpired')],
       ['wallet-api before the signature (404)', ended('PrepareNotFound')],
       ['the wallet package on this device', ended('prepare-expired')],
-      ['the submit (410)', submitError('submit-refused', { statusCode: 410, code: 'PrepareExpired', retryable: false })],
-      ['the submit (404)', submitError('submit-refused', { statusCode: 404, code: 'PrepareNotFound', retryable: false })],
+      [
+        'the submit (410)',
+        submitError('submit-refused', { statusCode: 410, code: 'PrepareExpired', retryable: false }),
+      ],
+      [
+        'the submit (404)',
+        submitError('submit-refused', { statusCode: 404, code: 'PrepareNotFound', retryable: false }),
+      ],
     ])('is prepared again with its new fee and sent only after a new confirmation: %s', async (_source, failure) => {
       mockPrepare.mockResolvedValueOnce(PREPARED).mockResolvedValueOnce(AGAIN);
       mockSend.mockRejectedValueOnce(failure);
@@ -928,23 +934,26 @@ describe('Cancel payment on the transaction page', () => {
     it.each([
       [410, 'PrepareExpired'],
       [404, 'PrepareNotFound'],
-    ])('is prepared again when the outcome of a lost answer says it was never sent (%s %s)', async (statusCode, code) => {
-      const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
-      mockSend.mockRejectedValueOnce(submitError('submit-unknown', refused));
-      mockOutcome.mockRejectedValueOnce(Object.assign(new Error(code), { statusCode, code, retryable: false }));
-      await renderPage();
-      await openReview();
-      await confirmCancellation();
-      // The outcome is unknown: nothing is prepared again until wallet-api answered it.
-      expect(mockPrepare).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
-      await settle();
-      await settle();
-      expect(mockSubmit).not.toHaveBeenCalled();
-      expect(mockPrepare).toHaveBeenCalledTimes(2);
-      expect(screen.getByTestId('passkey-cancel-prepared-again')).toHaveTextContent(CANCEL_PREPARED_AGAIN);
-      expect(mockSend).toHaveBeenCalledTimes(1);
-    });
+    ])(
+      'is prepared again when the outcome of a lost answer says it was never sent (%s %s)',
+      async (statusCode, code) => {
+        const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
+        mockSend.mockRejectedValueOnce(submitError('submit-unknown', refused));
+        mockOutcome.mockRejectedValueOnce(Object.assign(new Error(code), { statusCode, code, retryable: false }));
+        await renderPage();
+        await openReview();
+        await confirmCancellation();
+        // The outcome is unknown: nothing is prepared again until wallet-api answered it.
+        expect(mockPrepare).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
+        await settle();
+        await settle();
+        expect(mockSubmit).not.toHaveBeenCalled();
+        expect(mockPrepare).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('passkey-cancel-prepared-again')).toHaveTextContent(CANCEL_PREPARED_AGAIN);
+        expect(mockSend).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it.each([
       ['in the past (an older wallet-api)', { expiresAt: '2020-01-01T00:00:00.000Z' }],

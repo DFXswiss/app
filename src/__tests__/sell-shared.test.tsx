@@ -340,7 +340,7 @@ describe('useSellPayment', () => {
     return { ...hook, setErrorMessage, onBusy, onRequote };
   }
 
-  it("asks the DFX API for the quote again at the confirmation and pays the newest order that holds", async () => {
+  it('asks the DFX API for the quote again at the confirmation and pays the newest order that holds', async () => {
     const newest = { ...QUOTE, id: 816, estimatedAmount: 81 };
     mockReceiveFor.mockResolvedValue(newest);
     const { result, onRequote } = pay();
@@ -441,7 +441,9 @@ describe('useSellPayment', () => {
   });
 
   it('works without a Back to hold', async () => {
-    const { result } = renderHook(() => useSellPayment({ wallet: false, setErrorMessage: jest.fn(), onRequote: jest.fn() }));
+    const { result } = renderHook(() =>
+      useSellPayment({ wallet: false, setErrorMessage: jest.fn(), onRequote: jest.fn() }),
+    );
     await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
   });
 
