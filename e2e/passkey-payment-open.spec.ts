@@ -44,7 +44,16 @@ for (const viewport of [
     await expect(done.getByRole('alert')).toContainText('please do not pay again');
     await expect(done.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
     await expect(done.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
+    // No line of the facts is cut off, also on the narrowest phone.
+    const facts = done.locator('.passkey-send-facts');
+    await expect(facts).toContainText('Last attempt refused');
+    const cutOff = () => facts.evaluate((list) => list.scrollWidth - list.clientWidth);
+    await expect.poll(cutOff).toBeLessThanOrEqual(0);
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot(`passkey-${viewport.tag}-send-not-final.png`, { fullPage: false });
+    if (viewport.tag === 'phone') {
+      await page.setViewportSize({ width: 320, height: viewport.height });
+      await expect.poll(cutOff).toBeLessThanOrEqual(0);
+    }
   });
 }

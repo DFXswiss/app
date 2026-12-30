@@ -654,7 +654,7 @@ describe('review and result', () => {
     await again({});
     expect(within(done).getByRole('heading', { name: 'Payment sent, outcome open' })).toBeInTheDocument();
     expect(within(done).getByRole('alert')).toHaveTextContent(/It can still be confirmed, so please do not pay again/);
-    expect(within(done).getByText('Last attempt to send refused, can still be confirmed')).toBeInTheDocument();
+    expect(within(done).getByText('Last attempt refused')).toBeInTheDocument();
     expect(within(done).queryByText('Refused by the Bitcoin network')).not.toBeInTheDocument();
     expect(done.querySelector('.wtk-done-check')).toBeNull();
     expect(done).not.toHaveTextContent(/already submitted|Waiting for confirmation|Nothing left your wallet/);

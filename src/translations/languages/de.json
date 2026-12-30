@@ -1443,7 +1443,7 @@
     "The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.": "Das Bitcoin-Netzwerk hat diese Zahlung abgelehnt. Nichts hat Deine Wallet verlassen. Bitte starte eine neue Zahlung.",
     "Payment sent, outcome open": "Zahlung gesendet, Ausgang offen",
     "Sale sent, outcome open": "Verkauf gesendet, Ausgang offen",
-    "Last attempt to send refused, can still be confirmed": "Letzter Sendeversuch abgelehnt, kann noch bestätigt werden",
+    "Last attempt refused": "Letzter Versuch abgelehnt",
     "The Bitcoin network accepted this payment and refused it when it was sent again. It can still be confirmed, so please do not pay again. If it is confirmed, the history of this wallet lists it when you open the wallet again.": "Das Bitcoin-Netzwerk hat diese Zahlung angenommen und beim erneuten Senden abgelehnt. Sie kann noch bestätigt werden, bitte zahle deshalb nicht noch einmal. Wird sie bestätigt, steht sie im Verlauf dieser Wallet, wenn Du die Wallet erneut öffnest.",
     "The Bitcoin network accepted this payment and refused it when it was sent again. It can still be confirmed, so please do not pay again. The history of your wallet shows its state.": "Das Bitcoin-Netzwerk hat diese Zahlung angenommen und beim erneuten Senden abgelehnt. Sie kann noch bestätigt werden, bitte zahle deshalb nicht noch einmal. Der Verlauf Deiner Wallet zeigt ihren Stand.",
     "This payment could not be sent within 24 hours. Nothing left your wallet. Please start a new payment.": "Diese Zahlung konnte nicht innerhalb von 24 Stunden gesendet werden. Nichts hat Deine Wallet verlassen. Bitte starte eine neue Zahlung.",
