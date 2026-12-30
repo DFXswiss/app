@@ -140,6 +140,9 @@ function useNewest(): () => () => boolean {
   };
 }
 
+// The column of every view, as wide as the wallet's own subpages whatever a view holds.
+const COLUMN = 'mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800';
+
 export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwarePageProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -460,12 +463,14 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
 
   if (!online || offered !== 'on') {
     return (
-      <PasskeyWalletPage title={t('Hardware wallets')} onBack={() => navigate('/wallet')}>
-        {ended !== undefined && note(ended, 'alert')}
-        {!online
-          ? note(HARDWARE_OFFLINE, 'status')
-          : note(offered === 'loading' ? 'Loading…' : HARDWARE_NOT_AVAILABLE, 'status')}
-      </PasskeyWalletPage>
+      <main className={COLUMN}>
+        <PasskeyWalletPage title={t('Hardware wallets')} onBack={() => navigate('/wallet')}>
+          {ended !== undefined && note(ended, 'alert')}
+          {!online
+            ? note(HARDWARE_OFFLINE, 'status')
+            : note(offered === 'loading' ? 'Loading…' : HARDWARE_NOT_AVAILABLE, 'status')}
+        </PasskeyWalletPage>
+      </main>
     );
   }
 
@@ -481,7 +486,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       holdsAccount(device.signer, wallet.descriptor);
     if (view === 'send') {
       return (
-        <main className="relative mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)]">
+        <main className={`relative ${COLUMN} max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)]`}>
           <PasskeyWalletPage key="send" title={t('Send')} onBack={overview}>
             {connectingLine && <div className="px-4 pb-3">{connectingLine}</div>}
             <PasskeyHardwareSend
@@ -514,226 +519,236 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     if (view === 'receive') {
       const name = device ? device.device : bound ? 'bitbox02' : undefined;
       return (
-        <PasskeyWalletPage
-          key="receive"
-          title={t('Receive')}
-          busy={busy && !asked}
-          onBack={() => {
-            giveUp();
-            overview();
-          }}
-        >
-          <PasskeyHardwareReceive
-            receive={receive}
-            busy={busy}
-            action={
-              name === undefined
-                ? { line: CONNECT_TO_CHECK }
-                : !device && !bitbox.supported
-                  ? { line: UNSUPPORTED_TEXT[bitbox.reason] }
-                  : { label: name === 'bitbox02' ? CHECK_ON_BITBOX : CHECK_ON_DEVICE }
-            }
-            onCheck={(address, index) => checkAddress(open, wallet, address, index)}
-          />
-          {connectingLine}
-          {reloadButton}
-        </PasskeyWalletPage>
+        <main className={COLUMN}>
+          <PasskeyWalletPage
+            key="receive"
+            title={t('Receive')}
+            busy={busy && !asked}
+            onBack={() => {
+              giveUp();
+              overview();
+            }}
+          >
+            <PasskeyHardwareReceive
+              receive={receive}
+              busy={busy}
+              action={
+                name === undefined
+                  ? { line: CONNECT_TO_CHECK }
+                  : !device && !bitbox.supported
+                    ? { line: UNSUPPORTED_TEXT[bitbox.reason] }
+                    : { label: name === 'bitbox02' ? CHECK_ON_BITBOX : CHECK_ON_DEVICE }
+              }
+              onCheck={(address, index) => checkAddress(open, wallet, address, index)}
+            />
+            {connectingLine}
+            {reloadButton}
+          </PasskeyWalletPage>
+        </main>
       );
     }
     if (view === 'remove') {
       return (
-        <PasskeyWalletPage key="remove" title={t('Remove wallet')} busy={busy} onBack={overview}>
-          <p className="mt-2 text-base">{t('Remove {{name}} from this account?', { name: accountName(wallet) })}</p>
-          <p className={`mt-3 ${HARDWARE_TEXT}`}>{t('Its coins stay on the blockchain. Only this view is removed.')}</p>
-          {alertLine}
-          <button
-            type="button"
-            className={`${HARDWARE_PRIMARY} mt-4`}
-            disabled={busy}
-            onClick={() => void act(open, () => removeAccount(open, wallet))}
-          >
-            {t(busy ? 'Removing…' : 'Remove')}
-          </button>
-          <button type="button" className={`${HARDWARE_SECONDARY} mt-3`} disabled={busy} onClick={overview}>
-            {t('Cancel')}
-          </button>
-        </PasskeyWalletPage>
+        <main className={COLUMN}>
+          <PasskeyWalletPage key="remove" title={t('Remove wallet')} busy={busy} onBack={overview}>
+            <p className="mt-2 text-base">{t('Remove {{name}} from this account?', { name: accountName(wallet) })}</p>
+            <p className={`mt-3 ${HARDWARE_TEXT}`}>
+              {t('Its coins stay on the blockchain. Only this view is removed.')}
+            </p>
+            {alertLine}
+            <button
+              type="button"
+              className={`${HARDWARE_PRIMARY} mt-4`}
+              disabled={busy}
+              onClick={() => void act(open, () => removeAccount(open, wallet))}
+            >
+              {t(busy ? 'Removing…' : 'Remove')}
+            </button>
+            <button type="button" className={`${HARDWARE_SECONDARY} mt-3`} disabled={busy} onClick={overview}>
+              {t('Cancel')}
+            </button>
+          </PasskeyWalletPage>
+        </main>
       );
     }
     return (
-      <PasskeyWalletPage
-        key="account"
-        title={accountName(wallet)}
-        busy={busy && !asked}
-        onBack={() => {
-          giveUp();
-          setAlert(undefined);
-          setOpened(undefined);
-        }}
-      >
-        <div data-hardware-account={wallet.id}>
-          {device && (
-            <p role="status" className="mt-2 text-sm leading-[1.43]">
-              {t('Your {{device}} is connected. Check the address on the device before you use it.', {
-                device: DEVICE_NAMES[device.device],
-              })}
-            </p>
-          )}
-          {asked && (
-            <p role="status" className="mt-2 text-sm font-semibold leading-[1.43]">
-              {t(DEVICE_WAITING)}
-            </p>
-          )}
-          {alertLine}
-          <PasskeyHardwareAccount
-            wallet={wallet}
-            view={account?.id === wallet.id ? account : {}}
-            busy={busy}
-            onReceive={() => show(wallet.id, 'receive')}
-            onSend={deviceAccounts && bound && bitbox.supported ? () => show(wallet.id, 'send') : undefined}
-            onConfirm={canConfirm ? () => void act(open, () => confirmKey(open, wallet, device)) : undefined}
-            onRemove={() => show(wallet.id, 'remove')}
-          />
-          {bound && !bitbox.supported && (
-            <p className={`mt-3 ${HARDWARE_TEXT}`}>{t(UNSUPPORTED_TEXT[bitbox.reason])}</p>
-          )}
-          {reloadButton}
-        </div>
-      </PasskeyWalletPage>
+      <main className={COLUMN}>
+        <PasskeyWalletPage
+          key="account"
+          title={accountName(wallet)}
+          busy={busy && !asked}
+          onBack={() => {
+            giveUp();
+            setAlert(undefined);
+            setOpened(undefined);
+          }}
+        >
+          <div data-hardware-account={wallet.id}>
+            {device && (
+              <p role="status" className="mt-2 text-sm leading-[1.43]">
+                {t('Your {{device}} is connected. Check the address on the device before you use it.', {
+                  device: DEVICE_NAMES[device.device],
+                })}
+              </p>
+            )}
+            {asked && (
+              <p role="status" className="mt-2 text-sm font-semibold leading-[1.43]">
+                {t(DEVICE_WAITING)}
+              </p>
+            )}
+            {alertLine}
+            <PasskeyHardwareAccount
+              wallet={wallet}
+              view={account?.id === wallet.id ? account : {}}
+              busy={busy}
+              onReceive={() => show(wallet.id, 'receive')}
+              onSend={deviceAccounts && bound && bitbox.supported ? () => show(wallet.id, 'send') : undefined}
+              onConfirm={canConfirm ? () => void act(open, () => confirmKey(open, wallet, device)) : undefined}
+              onRemove={() => show(wallet.id, 'remove')}
+            />
+            {bound && !bitbox.supported && (
+              <p className={`mt-3 ${HARDWARE_TEXT}`}>{t(UNSUPPORTED_TEXT[bitbox.reason])}</p>
+            )}
+            {reloadButton}
+          </div>
+        </PasskeyWalletPage>
+      </main>
     );
   }
 
   const guide = chosen ? support.find((entry) => entry.device === chosen) : undefined;
   return (
-    <PasskeyWalletPage
-      key="devices"
-      title={t('Hardware wallets')}
-      busy={busy}
-      onBack={guide ? () => choose(undefined) : () => navigate('/wallet')}
-    >
-      <p className={`mt-2 ${HARDWARE_TEXT}`}>
-        {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
-      </p>
-      {!open && (
-        <>
-          {ended !== undefined && note(ended, 'alert')}
-          <div className="mt-4 rounded-[16px] bg-dfxGray-300 p-4">
-            <p className="text-base leading-[1.5]">{t('Open your wallet first to add a hardware wallet.')}</p>
-            <button type="button" className={`${HARDWARE_PRIMARY} mt-4`} onClick={() => navigate('/wallet')}>
-              {t('Open wallet')}
-            </button>
-          </div>
-        </>
-      )}
-      {/* Which device this browser can reach is shown also before the wallet is open; connecting needs it open. */}
-      {!guide ? (
-        <section aria-labelledby="hardware-choice-title" className="mt-6">
-          <h2
-            id="hardware-choice-title"
-            ref={stepHeading}
-            tabIndex={-1}
-            className="text-base font-bold focus:outline-none"
-          >
-            {t('Choose your hardware wallet')}
-          </h2>
-          <div ref={choices} role="group" aria-label={t('Devices')} className="dfx-wallet-auth-choices mt-3">
-            {support.map((entry) => (
-              <WalletChoice
-                key={entry.device}
-                data-hardware-device={entry.device}
-                icon={<DeviceLogo device={entry.device} />}
-                label={DEVICE_NAMES[entry.device]}
-                note={entry.supported ? undefined : t('Not available in this browser')}
-                onClick={() => choose(entry.device)}
-              />
-            ))}
-          </div>
-        </section>
-      ) : (
-        <section
-          aria-labelledby="hardware-guide-title"
-          className="mt-6 rounded-[16px] bg-dfxGray-300 p-4"
-          data-hardware-device={guide.device}
-        >
-          <div className="flex items-center gap-3">
-            <span className="dfx-wallet-auth-choice-icon" aria-hidden="true">
-              <DeviceLogo device={guide.device} />
-            </span>
+    <main className={COLUMN}>
+      <PasskeyWalletPage
+        key="devices"
+        title={t('Hardware wallets')}
+        busy={busy}
+        onBack={guide ? () => choose(undefined) : () => navigate('/wallet')}
+      >
+        <p className={`mt-2 ${HARDWARE_TEXT}`}>
+          {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
+        </p>
+        {!open && (
+          <>
+            {ended !== undefined && note(ended, 'alert')}
+            <div className="mt-4 rounded-[16px] bg-dfxGray-300 p-4">
+              <p className="text-base leading-[1.5]">{t('Open your wallet first to add a hardware wallet.')}</p>
+              <button type="button" className={`${HARDWARE_PRIMARY} mt-4`} onClick={() => navigate('/wallet')}>
+                {t('Open wallet')}
+              </button>
+            </div>
+          </>
+        )}
+        {/* Which device this browser can reach is shown also before the wallet is open; connecting needs it open. */}
+        {!guide ? (
+          <section aria-labelledby="hardware-choice-title" className="mt-6">
             <h2
-              id="hardware-guide-title"
+              id="hardware-choice-title"
               ref={stepHeading}
               tabIndex={-1}
               className="text-base font-bold focus:outline-none"
             >
-              {t('Connect your {{device}}', { device: DEVICE_NAMES[guide.device] })}
+              {t('Choose your hardware wallet')}
             </h2>
-          </div>
-          {!guide.supported ? (
-            <p className={`mt-3 ${HARDWARE_TEXT}`}>{t(UNSUPPORTED_TEXT[guide.reason])}</p>
-          ) : (
-            <>
-              {/* The step list of the connect screens (ConnectInstructions of connect-shared.tsx). */}
-              <ol aria-label={t('Steps')} className="mt-3 ml-6 list-decimal text-left font-bold text-dfxBlue-800">
-                {guideSteps(guide.device, guide.transport, !!connecting?.pairingCode).map((step) => (
-                  <li key={step} className="mt-1">
-                    {t(step, {
-                      device: DEVICE_NAMES[guide.device],
-                      app: 'Bitcoin',
-                      action: t(TRANSPORT_TEXT[guide.transport]),
-                    })}
-                  </li>
-                ))}
-              </ol>
-              {connectingLine}
-              {alertLine}
-              {open && (
-                <button
-                  type="button"
-                  className={`${HARDWARE_PRIMARY} mt-4`}
-                  disabled={busy}
-                  onClick={() => void act(open, () => connectDevice(guide, open))}
-                >
-                  {t(TRANSPORT_TEXT[guide.transport])}
-                </button>
-              )}
-            </>
-          )}
-        </section>
-      )}
-      {open && !guide && (
-        <>
-          {list.failed && (
-            <p role="alert" className={`mt-4 ${HARDWARE_ALERT}`}>
-              {t('Your hardware wallet accounts could not be loaded. Try again later.')}
-            </p>
-          )}
-          {!!list.items?.length && (
-            <section aria-labelledby="hardware-accounts-title" className="mt-6">
-              <h2 id="hardware-accounts-title" className="text-base font-bold">
-                {t('Your hardware wallet accounts')}
+            <div ref={choices} role="group" aria-label={t('Devices')} className="dfx-wallet-auth-choices mt-3">
+              {support.map((entry) => (
+                <WalletChoice
+                  key={entry.device}
+                  data-hardware-device={entry.device}
+                  icon={<DeviceLogo device={entry.device} />}
+                  label={DEVICE_NAMES[entry.device]}
+                  note={entry.supported ? undefined : t('Not available in this browser')}
+                  onClick={() => choose(entry.device)}
+                />
+              ))}
+            </div>
+          </section>
+        ) : (
+          <section
+            aria-labelledby="hardware-guide-title"
+            className="mt-6 rounded-[16px] bg-dfxGray-300 p-4"
+            data-hardware-device={guide.device}
+          >
+            <div className="flex items-center gap-3">
+              <span className="dfx-wallet-auth-choice-icon" aria-hidden="true">
+                <DeviceLogo device={guide.device} />
+              </span>
+              <h2
+                id="hardware-guide-title"
+                ref={stepHeading}
+                tabIndex={-1}
+                className="text-base font-bold focus:outline-none"
+              >
+                {t('Connect your {{device}}', { device: DEVICE_NAMES[guide.device] })}
               </h2>
-              <ul className="mt-2 flex flex-col gap-2">
-                {list.items.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className="w-full rounded-[16px] bg-dfxGray-300 p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
-                      data-hardware-account={item.id}
-                      onClick={() => show(item.id, 'overview')}
-                    >
-                      <span className="block text-base font-bold">{accountName(item)}</span>
-                      <span className="block text-sm text-dfxGray-800">
-                        {t(item.syncState === 'synced' ? 'Up to date' : 'Still loading this account')}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {reloadButton}
-        </>
-      )}
-    </PasskeyWalletPage>
+            </div>
+            {!guide.supported ? (
+              <p className={`mt-3 ${HARDWARE_TEXT}`}>{t(UNSUPPORTED_TEXT[guide.reason])}</p>
+            ) : (
+              <>
+                {/* The step list of the connect screens (ConnectInstructions of connect-shared.tsx). */}
+                <ol aria-label={t('Steps')} className="mt-3 ml-6 list-decimal text-left font-bold text-dfxBlue-800">
+                  {guideSteps(guide.device, guide.transport, !!connecting?.pairingCode).map((step) => (
+                    <li key={step} className="mt-1">
+                      {t(step, {
+                        device: DEVICE_NAMES[guide.device],
+                        app: 'Bitcoin',
+                        action: t(TRANSPORT_TEXT[guide.transport]),
+                      })}
+                    </li>
+                  ))}
+                </ol>
+                {connectingLine}
+                {alertLine}
+                {open && (
+                  <button
+                    type="button"
+                    className={`${HARDWARE_PRIMARY} mt-4`}
+                    disabled={busy}
+                    onClick={() => void act(open, () => connectDevice(guide, open))}
+                  >
+                    {t(TRANSPORT_TEXT[guide.transport])}
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+        )}
+        {open && !guide && (
+          <>
+            {list.failed && (
+              <p role="alert" className={`mt-4 ${HARDWARE_ALERT}`}>
+                {t('Your hardware wallet accounts could not be loaded. Try again later.')}
+              </p>
+            )}
+            {!!list.items?.length && (
+              <section aria-labelledby="hardware-accounts-title" className="mt-6">
+                <h2 id="hardware-accounts-title" className="text-base font-bold">
+                  {t('Your hardware wallet accounts')}
+                </h2>
+                <ul className="mt-2 flex flex-col gap-2">
+                  {list.items.map((item) => (
+                    <li key={item.id} className="rounded-[16px] bg-dfxGray-300">
+                      <button
+                        type="button"
+                        className="w-full rounded-[16px] p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+                        data-hardware-account={item.id}
+                        onClick={() => show(item.id, 'overview')}
+                      >
+                        <span className="block text-base font-bold">{accountName(item)}</span>
+                        <span className="block text-sm text-dfxGray-800">
+                          {t(item.syncState === 'synced' ? 'Up to date' : 'Still loading this account')}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {reloadButton}
+          </>
+        )}
+      </PasskeyWalletPage>
+    </main>
   );
 }

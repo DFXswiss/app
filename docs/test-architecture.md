@@ -2678,9 +2678,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   harness (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do by themselves, as
   `docs/own-key-wallets.md`, section 8.2, asks.
   - _Library._ `/wallet/hardware` uses `@bitboxswiss/bitbox-api` 0.4.0, and the page of the harness runs the proofs on
-    the same version, bundled in the test process. The BitBox02 sign-in of the main app uses `bitbox-api` 0.13.0. One case, "limit of bitbox-api
-    0.13.0", loads the older library there: it shows that a page cannot close the connection while a request waits, and
-    turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has passed; the results,
+    the same version, bundled in the test process. The BitBox02 sign-in of the main app uses `bitbox-api`
+    0.13.0. One case, "limit of bitbox-api 0.13.0", loads the older library there: it shows that a page cannot close the
+    connection while a request waits, and turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has passed; the results,
     apart for the two libraries, are in `docs/own-key-wallets.md`, section 8.2.
   - _Simulators._ A simulator is the device's firmware with a TCP socket in place of USB, published by the maker for
     linux/amd64; `e2e-stack/compose.yml` pins each by address and SHA-256. Four instances (`bitbox02-a` to `-d`) run
@@ -3798,7 +3798,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   WebSocket that Trezor Connect 10 opens to Suite desktop (`ws://127.0.0.1:21335/connect-ws`) inside the page with
   `page.routeWebSocket`, so no socket leaves the browser: it answers the handshake and pings, leaves a cancel
   (`core-call-cancel`) unanswered as Suite desktop does, and derives the addresses and signs the login message with the
-  keys of the public development seed (`test … junk`), as native SegWit mainnet addresses with BIP-137 compact
+  keys of the public development seed (`test … junk`), as native SegWit addresses of the path's network (mainnet for
+  the main app, regtest for `/wallet/hardware` of the harness) with BIP-137 compact
   signatures for Bitcoin and as `personal_sign` signatures without `0x` for EVM; in one case it answers the first call
   like a closed Suite dialog (`Method_Interrupted`, "Popup closed"), in another it leaves the first call open and
   answers each later call only after 25 seconds, longer than the 20 seconds Connect waits for the answer to a message

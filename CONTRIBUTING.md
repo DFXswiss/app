@@ -1149,6 +1149,16 @@ cover API data with and without the feature.
     for confirmation." for both, and the speed-up review "The speed-up was not sent. Nothing changed for this
     transaction.". After an earlier attempt of the payment lost its answer, no page shows these
     sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
+  - The payment of a device account confirms before the BitBox02 is asked to sign, as above. When that confirmation has
+    expired by the submit, or wallet-api refuses it, the send asks for it a second time, before the submit and with the
+    signature kept in the tab's memory only. A second confirmation that is declined or fails releases nothing: the page
+    shows its sentence with "Confirm again" and "Cancel", and "Cancel" releases the prepared payment. A lock, a sign-out
+    or an offline browser ends the send at once (`deviceSend` of `wallet-client.ts`): while the BitBox02 holds the
+    request the page does not wait for it, closes its connection and drops whatever it answers later; while the second
+    confirmation is open the signed payment is dropped. The page then shows the sentence of `sign-check-refused` or the
+    offline sentence, and nothing was sent.
+  - wallet-api's `PrepareExpired` at the begin of a confirmation is no failed ceremony: the passkey was not asked, and
+    the page shows the sentence of an expired payment, for every payment of the wallet.
   - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
     absent switch and the config that is not loaded or cannot be loaded, and `src/__tests__/wallet-client-confirm.test.ts`
     the same for an e-mail session and that it never reaches the passkey ceremony; `src/__tests__/passkey-payment.test.ts` and
