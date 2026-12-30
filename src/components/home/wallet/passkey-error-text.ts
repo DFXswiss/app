@@ -290,6 +290,16 @@ export const PASSKEY_ERROR_LOOKUP_FAILED =
   'This payment request cannot be paid. Nothing left your wallet. Please scan it again.';
 export const PASSKEY_ERROR_LOOKUP_CONFLICT =
   'This payment names a destination and a payment request. Please start the payment again.';
+// OpenCryptoPay (wallet-api `/v1/wallet/open-crypto-pay`): the offer of the merchant ran out before anything was signed,
+// a method that cannot be used now, an earlier payment of the same link that has not ended, and a payment whose coins
+// cannot be taken back (yet).
+export const PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED = 'This offer has run out. Nothing was paid.';
+export const PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD =
+  'This way to pay is not available right now. Nothing was paid. Please choose another one.';
+export const PASSKEY_ERROR_OPEN_CRYPTO_PAY_UNRESOLVED =
+  'An earlier payment of this link has not ended yet. Please wait and do not pay again.';
+export const PASSKEY_ERROR_OPEN_CRYPTO_PAY_NOT_RECOVERABLE =
+  'The bitcoin of this payment cannot be taken back right now.';
 
 // wallet-api's `errorCode` of a Lightning send that ended without a payment because its leaf swap did not go as the
 // user confirmed it, or because the device was handed nothing it signs. Which codes these are is the package's answer
@@ -647,6 +657,14 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
+  // OpenCryptoPay (wallet-api `/v1/wallet/open-crypto-pay`, DFXswiss/packages#446).
+  OpenCryptoPayNotFound: PASSKEY_ERROR_LOOKUP_NOT_FOUND,
+  OpenCryptoPayNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
+  OpenCryptoPayMethodUnavailable: PASSKEY_ERROR_OPEN_CRYPTO_PAY_METHOD,
+  OpenCryptoPayUnresolved: PASSKEY_ERROR_OPEN_CRYPTO_PAY_UNRESOLVED,
+  OpenCryptoPayNotRecoverable: PASSKEY_ERROR_OPEN_CRYPTO_PAY_NOT_RECOVERABLE,
+  OpenCryptoPayExpired: PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED,
+  OpenCryptoPayRateLimited: PASSKEY_ERROR_LOOKUP_RATE_LIMITED,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
@@ -864,6 +882,11 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // seed of another length. Only the Waystone network reaches it, through WaystoneTripleWallet, and shows its own
   // sentence; here it is the general one.
   'invalid-seed': null,
+  // The device's checks of an OpenCryptoPay payment (DFXswiss/packages#446): not ready to be paid, a prepared
+  // transaction or submit answer of another payment, and a payment whose outcome is unknown.
+  'open-crypto-pay-not-ready': PASSKEY_ERROR_LOOKUP_NOT_READY,
+  'open-crypto-pay-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'open-crypto-pay-outcome': PASSKEY_ERROR_OUTCOME_UNKNOWN,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

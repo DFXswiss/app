@@ -294,8 +294,19 @@ interface SparkSendProps {
   fiat?: SendFiat;
   // The networks wallet-api offers now (`networks`): the unfinished payments take up a send only on its own network.
   networks: SparkSendNetworks;
+  // The lookup wallet-api already made for this destination (OpenCryptoPay): its invoice is paid, and a new one comes
+  // from a new offer of that payment (`onRenew`), never from the lookup itself.
+  lookup?: { id: string; onRenew: () => void };
   onBack: () => void;
   onDone: () => void;
+}
+
+// Starts the send of a lookup that is already there, once.
+function SparkGivenLookup({ onStart, children }: { onStart: () => void; children: JSX.Element }): JSX.Element {
+  useEffect(() => {
+    onStart();
+  }, []);
+  return children;
 }
 
 // The leaf swap of a prepared payment: its value in sats and, while wallet-api names one, in the display currency (the
@@ -582,6 +593,7 @@ function SparkSendFlow({
   currency,
   fiat,
   networks,
+  lookup: given,
   onBack,
   onDone,
   wallet,
@@ -740,11 +752,17 @@ function SparkSendFlow({
   useEffect(() => {
     if (renewing === undefined || (sending.stage !== 'done' && sending.stage !== 'failed')) return;
     // An invoice the device fetched itself (no lookup): the device fetches a new one.
-    if (renewing === '') setDeviceRound((round) => round + 1);
-    else setRenewOf(renewing);
     setRenewing(undefined);
-    resetSend();
+    renewInvoice(renewing);
   }, [renewing, sending.stage, resetSend]);
+  // A new invoice of the same target for a send that is closed: of the payment the lookup came with (OpenCryptoPay), of
+  // the device's own requests (`''`), or of wallet-api's lookup.
+  function renewInvoice(lookupId: string): void {
+    resetSend();
+    if (given) given.onRenew();
+    else if (lookupId === '') setDeviceRound((round) => round + 1);
+    else setRenewOf(lookupId);
+  }
 
   // The sentence of a failed send. An e-mail session reads the words of its password confirmation for every code whose
   // own text speaks of the passkey, also in place of wallet-api's sentence of such a code (passwordConfirmationText).
@@ -1091,6 +1109,20 @@ function SparkSendFlow({
             onInvoice={(lnurlInvoice) => startSend(() => wallet.send({ lnurlInvoice }))}
             onBack={leave}
           />
+        );
+      }
+      if (given) {
+        return (
+          <SparkGivenLookup
+            key={given.id}
+            onStart={() => startSend(() => wallet.send({ lookupId: given.id, scanned }))}
+          >
+            {pendingPayment({
+              text: SPARK_LOOKUP_LOOKING,
+              testId: 'passkey-spark-send-starting',
+              nothingSent: true,
+            })}
+          </SparkGivenLookup>
         );
       }
       return (
@@ -1489,11 +1521,7 @@ function SparkSendFlow({
           <button
             type="button"
             className={PRIMARY}
-            onClick={() => {
-              if (renewLookup === '') setDeviceRound((round) => round + 1);
-              else setRenewOf(renewLookup);
-              wallet.resetSend();
-            }}
+            onClick={() => renewInvoice(renewLookup)}
           >
             {t(SPARK_LOOKUP_RENEW)}
           </button>

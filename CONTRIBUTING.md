@@ -967,6 +967,19 @@ build with the switch off has it.
   path. While it is off, or the config names no features, the send page takes the text as the Bitcoin destination
   unchanged, as before, and sends no request to that route. `src/__tests__/passkey-send-destination.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- OpenCryptoPay has no switch in these files: it follows wallet-api's feature `openCryptoPay` (`features.openCryptoPay`
+  of `GET /v1/wallet/config`), and it needs the destination check above, whose answer names such a link
+  (`openCryptoPay: true`). While both are on, the send page opens its own view for the link
+  (`passkey-open-crypto-pay.tsx`): merchant, amount, time left and every way to pay the link offers and this wallet
+  serves, Lightning and Bitcoin on-chain. The view asks wallet-api only (`/v1/wallet/open-crypto-pay/*`). Lightning is
+  the Lightning send of the page on the lookup wallet-api made, with the device's own check of the invoice (D1)
+  unchanged. Bitcoin on-chain is signed as every Bitcoin payment (`gatedSend`), and the provider of the link broadcasts
+  it, never this device; the device cannot compare its address and amount with the DFX API, since the wallet client rule
+  names no exception for it. While the feature is off, nothing of it shows, no request goes to its routes and a payment
+  link is paid over Lightning as before. A PRF, a password and an e-mail account pay alike; only the confirmation of the
+  gate differs. `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-send-destination.test.tsx` test both
+  positions, `src/__tests__/passkey-open-crypto-pay-send.test.ts` and `src/__tests__/wallet-client-before-sign.test.ts`
+  the kinds of account.
 - `walletReferral` (the referral link and the invitations of the account page in the DFX Web Wallet): when it is on, the
   DFX Web Wallet settings show the row Recommendations right below the passkey tile, for every kind of account, and it
   opens `/wallet/referral`, which signs in to the DFX API the way the trade pages do and shows the referral and
