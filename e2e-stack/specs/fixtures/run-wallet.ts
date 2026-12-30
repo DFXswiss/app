@@ -220,18 +220,27 @@ export function errorCodeOf(body: string | undefined): string | undefined {
 
 /**
  * Whether wallet-api syncs a Bitcoin chain, from its answer to GET /v1/wallet/esplora/<blockchain>/blocks/tip/height:
- * the height (200) when it holds a tip, however old, and 503 `ChainNotSynced` when it holds none: its sync service has
- * never synced that chain, as where the deployment names none (SYNC_BITCOIN_BLOCKCHAINS). Any other answer says neither
- * and throws.
+ * the height (200) when it holds a tip, however old, and 503 with the `code` ChainNotSynced when it holds none, as where
+ * the deployment names no chain to sync (SYNC_BITCOIN_BLOCKCHAINS). Any other answer says neither and throws, also a 503
+ * that has the word only in its message.
  */
 export function syncsChain(status: number, body: string | undefined): boolean {
   if (status === 200 && /^\d+$/.test((body ?? '').trim())) return true;
-  const code = errorCodeOf(body);
-  if (status === 503 && code === 'ChainNotSynced') return false;
+  if (status === 503 && codeFieldOf(body) === 'ChainNotSynced') return false;
+  const said = errorCodeOf(body);
   throw new Error(
     `wallet-api did not say whether it syncs the wallet's Bitcoin chain: the height of its tip answered ${status}` +
-      `${code ? ` ${code}` : ''}, neither a height nor 503 ChainNotSynced.`,
+      `${said ? ` ${said}` : ''}, neither a height nor 503 with the code ChainNotSynced.`,
   );
+}
+
+/** The field `code` of a JSON body as it stands there; undefined for a body that is no JSON object. */
+function codeFieldOf(body: string | undefined): unknown {
+  try {
+    return (JSON.parse(body ?? '') as { code?: unknown } | null)?.code;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
