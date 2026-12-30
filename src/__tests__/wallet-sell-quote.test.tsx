@@ -175,8 +175,10 @@ describe('useWalletSellQuote', () => {
     expect(result.current.currency).toBe(EUR);
     expect(result.current.listsLoaded).toBe(true);
     expect(result.current.state).toEqual({ kind: 'loading' });
+    expect(result.current.balanceLoading).toBe(true);
     await settle();
     expect(result.current.balance).toBe(0.0123);
+    expect(result.current.balanceLoading).toBe(false);
     expect(mockGetBalances).toHaveBeenCalledWith([BTC], undefined);
     expect(mockReceiveFor).toHaveBeenNthCalledWith(1, { amount: 0.001, currency: EUR, asset: BTC, iban: MAIN.iban });
     expect(mockReceiveFor).toHaveBeenNthCalledWith(2, {
@@ -265,6 +267,7 @@ describe('useWalletSellQuote', () => {
     await settle();
     act(() => result.current.setAmount('5'));
     expect(result.current.balance).toBeUndefined();
+    expect(result.current.balanceLoading).toBe(false);
     expect(result.current.overBalance).toBe(false);
   });
 

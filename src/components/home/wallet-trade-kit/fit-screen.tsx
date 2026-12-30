@@ -65,6 +65,19 @@ export function releaseFrame(root: HTMLElement): void {
   frame?.style.removeProperty('transform');
 }
 
+// The layers of the sliding selection (passkey-glass-motion.ts), laid over a segment while it moves: they are no part of
+// the layout, so they neither count as overflow nor ask for a fit.
+const LENS_LAYER = '[data-glass-lens-layer]';
+
+// Whether a change of the content touches the layout: anything but the layers of the sliding selection.
+export function changesLayout(records: readonly MutationRecord[]): boolean {
+  const inLens = (node: Node) => node instanceof Element && node.closest(LENS_LAYER) !== null;
+  return !records.every(({ target, addedNodes, removedNodes }) => {
+    const nodes = [...Array.from(addedNodes), ...Array.from(removedNodes)];
+    return inLens(target) || (nodes.length > 0 && nodes.every(inLens));
+  });
+}
+
 // By how many pixels the screen overflows: the page itself, and every shown element of the screen that reaches below
 // or right of it or of the visible area. 0 or less fits.
 export function overflowOf(root: HTMLElement): number {
@@ -79,7 +92,7 @@ export function overflowOf(root: HTMLElement): number {
   );
   // An open menu lies over the screen and turns upwards where it lacks room (UnitMenu); it is no part of the layout.
   root.querySelectorAll<HTMLElement>('*').forEach((element) => {
-    if (element.closest('.wtk-menu')) return;
+    if (element.closest(`.wtk-menu, ${LENS_LAYER}`)) return;
     const box = element.getBoundingClientRect();
     if (box.width === 0 && box.height === 0) return;
     worst = Math.max(worst, box.bottom - frame.bottom, box.right - frame.right);
@@ -226,7 +239,9 @@ export function FitScreen({ main, side, actions, qr = false, top = false, testId
     observer?.observe(element);
     watchParts(element, observer, watched.current);
     // A part that renders on its own (the details that open, a notice that comes) changes the content, not the size.
-    const content = new MutationObserver(refit);
+    const content = new MutationObserver((records) => {
+      if (changesLayout(records)) refit();
+    });
     content.observe(element, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', refit);
     // The on-screen keyboard changes the visible area, not the window (bindSendStageFrame of passkey-transfer.tsx).

@@ -12,12 +12,16 @@
  * so the file's name sorts after every other file of the run's wallet (`wallet-z-`, after wallet-unlock.spec.ts and
  * the sale): a red total takes no check of the other tiles with it.
  *
+ * In the glass design (switch walletGlassDesign) an empty wallet shows its welcome view instead of a total, and only once
+ * every source of its balance answered that it holds nothing, wallet-api's portfolio included; the test checks that
+ * answer and then the welcome view.
+ *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"); its line of
  * e2e-stack/test-environments.json says where it runs. Owns no route. What the test plants: nothing.
  */
 
 import type { Page, Response } from '@playwright/test';
-import { expect, test } from '../fixtures/environment';
+import { expect, featureSwitch, test } from '../fixtures/environment';
 
 /** How long an answer 503 PricesNotSynced of wallet-api's portfolio is asked again. */
 const PRICES_MS = 30_000;
@@ -33,7 +37,10 @@ test.describe('DFX Web Wallet: the total balance', () => {
     },
     async ({ runWallet }) => {
       const { page } = runWallet;
-      const total = page.getByRole('button', { name: /^Total balance\b/ });
+      const glass = featureSwitch('walletGlassDesign');
+      const total = glass
+        ? page.getByRole('button', { name: /^Total balance\b/ }).or(page.getByTestId('passkey-welcome'))
+        : page.getByRole('button', { name: /^Total balance\b/ });
       await expect(total).toBeVisible({ timeout: 30_000 });
       // The two states of the desk in which the card never shows a total, each said on the page: Mainnet without a
       // network offered by wallet-api, and a hosted build on a test chain (passkey-desk.tsx, balanceShown).
@@ -63,6 +70,11 @@ test.describe('DFX Web Wallet: the total balance', () => {
             ? `GET /v1/wallet/portfolio still answered 503 PricesNotSynced after ${Date.now() - started} ms: this environment's wallet-api has no price, so the desk shows no total.`
             : `GET /v1/wallet/portfolio answered ${answer.status} ${String(answer.code)}: the desk got no total from wallet-api.`,
         );
+      }
+      if (glass) {
+        await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole('button', { name: /^Total balance\b/ })).toHaveCount(0);
+        return;
       }
       // The amount with two decimals and the symbol of the display currency (CHF, € or $): zero for the new wallet.
       await expect(total).toHaveText(/^\s*Total balance\s+0\s*[.,]\s*00\s*(CHF|€|\$)/, { timeout: 30_000 });

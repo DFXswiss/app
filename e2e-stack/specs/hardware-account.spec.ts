@@ -21,6 +21,7 @@ import { BitBox02Page } from './fixtures/bitbox02-page';
 import { simulator, type SimulatorName } from './fixtures/bitbox02-simulators';
 import {
   ADDRESS_MOVED,
+  connectWithUsb,
   DeviceDesk,
   FOREIGN_DEVICE,
   mine,
@@ -198,8 +199,7 @@ test.describe('A BitBox02 as a device account', () => {
       // Paid while the page is closed.
       await desk.back();
       await desk.back();
-      await desk.back();
-      await expectDesk(page);
+      await desk.leave();
       await payTo(second, 40_000);
       await mine();
       await desk.openPage();
@@ -253,7 +253,7 @@ test.describe('A BitBox02 as a device account', () => {
       if (!desk) return;
       desk.plugIn('old');
       const guide = await desk.choose('BitBox02');
-      await guide.getByRole('button', { name: 'Connect with USB' }).click();
+      await guide.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
       await expect(guide.getByRole('alert')).toHaveText('Update the firmware of your BitBox02 in the BitBoxApp.', {
         timeout: 60_000,
       });
@@ -293,8 +293,7 @@ test.describe('A BitBox02 as a device account', () => {
       const desk = await DeviceDesk.open(page, session);
       if (!desk) return;
       if (!followAppSwitch('walletManagement')) return;
-      await desk.back();
-      await expectDesk(page);
+      await desk.leave();
       const keys: Record<string, { type: RegExp; descriptor: RegExp }> = {
         pkh: { type: /^Legacy/, descriptor: /^pkh\(/ },
         'sh-wpkh': { type: /^Nested SegWit/, descriptor: /^sh\(wpkh\(/ },

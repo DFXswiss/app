@@ -44,6 +44,7 @@ jest.mock('../hardware/device-transport', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyHardwarePage, {
   DEVICE_WAITING,
   REMOVE_PENDING,
@@ -62,7 +63,9 @@ import {
   resetRequestGivenUp,
   type ConnectedDevice,
 } from '../components/home/wallet/passkey-hardware-devices';
+import { sendGlassCode } from '../components/home/wallet/passkey-send-views';
 import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { takeSettingsAsk } from '../components/home/wallet/passkey-settings-return';
 import { DEVICE_ERROR_TEXT, DeviceTransportError } from '../hardware/device-transport';
 import type { DeviceSigner } from '../hardware/hardware-signer';
 import type { PlatformNavigator } from '../hardware/platform-support';
@@ -1231,6 +1234,118 @@ describe('PasskeyHardwarePage', () => {
       await act(async () => setOpenPasskey(undefined));
       await act(async () => removing.reject(Object.assign(new Error('x'), { code: 'WalletPaymentPending' })));
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('in the glass design', () => {
+    const inGlass = (platform = CHROME) => (
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyHardwarePage platform={platform} />
+      </GlassDesignContext.Provider>
+    );
+    const frame = () => screen.getByRole('main');
+    const canSend = () => wallet({ device: { bound: true } });
+
+    it('returns to the settings from the selection, and without the glass design only to the wallet', async () => {
+      setOpenPasskey(session());
+      const glass = render(inGlass());
+      await waitFor(() => expect(getWallets).toHaveBeenCalled());
+      expect(frame()).toHaveClass('passkey-step-main');
+      back();
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+      expect(takeSettingsAsk()).toBe(true);
+      expect(takeSettingsAsk()).toBe(false);
+      glass.unmount();
+
+      render(<PasskeyHardwarePage platform={CHROME} />);
+      await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(2));
+      expect(frame()).not.toHaveClass('passkey-step-main');
+      back();
+      expect(takeSettingsAsk()).toBe(false);
+    });
+
+    it('returns to the settings also where wallet-api offers no hardware wallets', () => {
+      mockManagement = 'off';
+      setOpenPasskey(session());
+      render(inGlass());
+      expect(screen.getByRole('status')).toHaveTextContent(HARDWARE_NOT_AVAILABLE);
+      back();
+      expect(takeSettingsAsk()).toBe(true);
+    });
+
+    it('asks for no settings while no wallet is open', () => {
+      render(inGlass());
+      back();
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+      expect(takeSettingsAsk()).toBe(false);
+    });
+
+    it('names a connect button by its way alone, and the device in its label and its way in the steps', async () => {
+      getWallets.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [wallet()] });
+      setOpenPasskey(session());
+      render(inGlass());
+      await waitFor(() => expect(getWallets).toHaveBeenCalled());
+      const guide = choose('Ledger');
+      expect(steps(guide)).toContain('Click on "USB" and choose your Ledger in the browser window');
+      const connect = within(guide).getByRole('button', { name: 'Connect Ledger with USB' });
+      expect(connect).toHaveTextContent(/^USB$/);
+      await act(async () => fireEvent.click(connect));
+      expect(screen.getByRole('heading', { name: ACCOUNT_NAME })).toBeInTheDocument();
+    });
+
+    it('stays at the selection when the list after a connect arrives after Back', async () => {
+      const late = deferred<{ items: HardwareWalletEntry[] }>();
+      getWallets.mockResolvedValueOnce({ items: [] }).mockReturnValue(late.promise);
+      setOpenPasskey(session());
+      render(inGlass());
+      await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
+      const connect = within(choose('Ledger')).getByRole('button', { name: 'Connect Ledger with USB' });
+      await act(async () => fireEvent.click(connect));
+      back();
+      await act(async () => late.resolve({ items: [wallet()] }));
+      expect(devices()).toBeInTheDocument();
+      expect(accounts()).toBeInTheDocument();
+    });
+
+    it('has the frame of the settings pages for the account, its address and its removal', async () => {
+      getWallets.mockResolvedValue({ items: [wallet()] });
+      setOpenPasskey(session());
+      render(inGlass());
+      await openAccount();
+      expect(frame()).toHaveClass('passkey-step-main');
+      await click('Receive');
+      expect(frame()).toHaveClass('passkey-step-main');
+      back();
+      await click('Remove wallet');
+      expect(frame()).toHaveClass('passkey-step-main');
+    });
+
+    it('loads the code of the send only for an account that can send', async () => {
+      const load = jest.spyOn(sendGlassCode, 'load');
+      getWallets.mockResolvedValue({ items: [wallet(), wallet({ id: 'w2', device: { bound: true } })] });
+      setOpenPasskey(session());
+      render(inGlass());
+      await openAccount();
+      expect(load).not.toHaveBeenCalled();
+      back();
+      await act(async () => fireEvent.click(within(accounts()).getAllByRole('button')[1]));
+      expect(load).toHaveBeenCalledTimes(1);
+      load.mockRestore();
+    });
+
+    it('gives a screen of the send that fits the viewport the frame for it, and any other one the column', async () => {
+      getWallets.mockResolvedValue({ items: [canSend()] });
+      setOpenPasskey(session());
+      render(inGlass());
+      await openAccount();
+      await click('Send');
+      expect(frame()).not.toHaveClass('passkey-fit-main');
+      const onFit = mockSendProps.onFit as (fit: boolean) => void;
+      act(() => onFit(true));
+      expect(frame()).toHaveClass('passkey-fit-main');
+      expect(frame()).not.toHaveClass('max-w-[560px]');
+      act(() => onFit(false));
+      expect(frame()).toHaveClass('max-w-[560px]');
     });
   });
 

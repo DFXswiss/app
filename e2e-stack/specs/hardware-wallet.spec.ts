@@ -40,6 +40,7 @@ import { mnemonicFingerprint, regtestAccountTpub } from './fixtures/bip84';
 import { PUBLISHED_TEST_MNEMONIC } from './fixtures/bitbox02-simulators';
 import {
   ADDRESS_MOVED,
+  connectWithUsb,
   DEVICE_FAILED,
   DeviceDesk,
   NOT_AVAILABLE,
@@ -52,6 +53,7 @@ import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { WALLET_PASSWORD } from './fixtures/passkey-send-flow';
 import {
+  closeReopenedSettings,
   expectDesk,
   expectNoSettingsEntry,
   installPrfAuthenticator,
@@ -142,6 +144,8 @@ test.describe('Hardware wallets with wallet-api', () => {
       }
       await expect(page.getByRole('alert')).toHaveCount(0);
       await page.getByRole('button', { name: 'Back' }).click();
+      // The glass design opens the settings again, which are closed.
+      await closeReopenedSettings(page);
       await expectDesk(page);
       // Opening the page reads the wallet list at most; without the feature it asks for nothing at all.
       expect(new Set(requests)).toEqual(new Set(management ? ['GET /v1/wallet/wallets'] : []));
@@ -157,7 +161,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     for (const device of DEVICES) {
       await expect(devices.getByRole('button', { name: device, exact: true })).toBeVisible();
     }
-    await expect(page.getByRole('button', { name: 'Connect with USB' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: connectWithUsb() })).toHaveCount(0);
     // Chromium reaches every device over USB (WebHID, WebUSB): each guide has the connect button, and Back returns.
     for (const device of DEVICES) {
       await desk.choose(device);
@@ -165,8 +169,7 @@ test.describe('Hardware wallets with wallet-api', () => {
       await expect(devices).toBeVisible();
     }
     await expect(page.getByText('Open your wallet first to add a hardware wallet.')).toHaveCount(0);
-    await desk.back();
-    await expectDesk(page);
+    await desk.leave();
     // Opening the page reads the wallet list and registers nothing.
     expect(new Set(desk.requests)).toEqual(new Set(['GET /v1/wallet/wallets']));
   });
@@ -237,14 +240,14 @@ test.describe('Hardware wallets with wallet-api', () => {
     if (!desk) return;
 
     const trezor = await desk.choose('Trezor');
-    await trezor.getByRole('button', { name: 'Connect with USB' }).click();
+    await trezor.getByRole('button', { name: connectWithUsb('Trezor') }).click();
 
     await expect(trezor.getByRole('alert')).toHaveText(DEVICE_FAILED, { timeout: 60_000 });
     expect(requested.some((url) => url.startsWith('https://suite.trezor.io/web/connect-popup/bootstrap.html'))).toBe(
       true,
     );
     // The device connects again after the error: the button is back.
-    await expect(trezor.getByRole('button', { name: 'Connect with USB' })).toBeEnabled();
+    await expect(trezor.getByRole('button', { name: connectWithUsb('Trezor') })).toBeEnabled();
     expect(desk.requests.filter((request) => request.startsWith('POST '))).toEqual([]);
   });
 

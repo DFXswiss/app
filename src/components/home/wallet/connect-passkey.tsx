@@ -49,6 +49,7 @@ import PasskeyPassword, {
   passkeyPasswordRateLimited,
 } from './passkey-password';
 import PasskeyTxDetail from './passkey-tx-detail';
+import type { KnownTransaction } from './passkey-tx-pending';
 import { PasskeyMainnetOnly } from './passkey-network-receive';
 import { usePasskeyLiveUpdates } from './passkey-live';
 import type { ReceiveFamily, SendPayment } from './passkey-transfer';
@@ -406,6 +407,13 @@ export default function ConnectPasskey(
   useEffect(() => {
     if (paymentTxid !== undefined && paymentTxid !== txid) setPaymentTxid(undefined);
   }, [paymentTxid, txid]);
+  // What the history row a transaction page was opened from showed of it (passkey-tx-pending.tsx), in memory only. The
+  // desk sets it before it opens the page; it is dropped when that page is left, so a later visit shows no older state.
+  const [opened, setOpened] = useState<{ token: string; id: string; known?: KnownTransaction }>();
+  useEffect(() => {
+    if (!txid) return;
+    return () => setOpened(undefined);
+  }, [txid]);
   // The automatic start of the passkey sign-in on /wallet (owner decision of 2026-12-26, no switch): where the login
   // card would show, the passkey prompt opens instead, without a click (loginCardStart below). Decided once when this
   // screen mounts, at most one prompt per opening of /wallet: a mount on a history entry whose start is over already
@@ -1460,10 +1468,13 @@ export default function ConnectPasskey(
   }
 
   if (open && txid) {
+    // Only for the page the row opened, in the wallet it was opened in.
+    const known = opened?.id === txid && opened.token === open.token ? opened.known : undefined;
     const bitcoinPage = (
       <PasskeyTxDetail
         key={txid}
         id={txid}
+        known={known}
         onBack={() => navigate(WALLET_ROOT)}
         onUnknown={() => navigate(WALLET_ROOT, { replace: true })}
       />
@@ -1480,7 +1491,13 @@ export default function ConnectPasskey(
           {payment || paymentTxid === txid ? (
             bitcoinPage
           ) : (
-            <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
+            <PasskeyBusinessDetail
+              key={txid}
+              id={txid}
+              known={known}
+              onBack={() => navigate(WALLET_ROOT)}
+              fallback={bitcoinPage}
+            />
           )}
         </PasskeyMainnetOnly>
       </StyledVerticalStack>
@@ -1520,6 +1537,7 @@ export default function ConnectPasskey(
           supportCode={supportCode}
           kyc={kyc}
           kycCode={kycCode}
+          onOpenTransaction={(id, known) => setOpened({ token: open.token, id, known })}
           onCancel={onCancel}
           onRevoked={() => setNotice('The DFX Web Wallet was revoked.')}
         />

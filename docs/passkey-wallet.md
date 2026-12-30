@@ -4,25 +4,41 @@
 
 The `walletGlassDesign` switch in `src/config/features/` controls the standalone wallet, including sign-in and the payment
 confirmation sheet. With the switch off, Receive and Send open their pages directly, history previews five rows with
-titles and Show more, and Display has no Glass effect setting.
+titles and Show more, the entries of the settings open as sheets, and Display has no Glass effect setting.
 
-With the switch on, the dock holds Receive, Scan and Send. Scan opens Send directly. Send shows the camera on networks
-that support sending and a notice otherwise. Back returns focus to Scan.
-Where a bank trade is available, Receive opens a sheet with Receive Bitcoin and Buy, and Send opens one with Send
-Bitcoin, Sell and the disabled Send to a contact. Without that trade the corresponding button opens its page directly.
-Receive Bitcoin opens the Receive page with Bitcoin selected. The other available networks stay selectable.
+With the switch on, the dock holds Receive, Scan and Send. Scan opens the camera on networks that support sending and a
+notice otherwise. Back returns focus to Scan.
+Where a bank trade is available, Receive and Send open a page with a choice first. Without that trade the button opens
+its page directly.
+
+- `/wallet/receive/choice`: Receive (address and QR code) and Buy (by bank transfer).
+- `/wallet/send/choice`: Send (the form for amount and address), Sell (to the bank account), Scan QR code (the camera)
+  and Send to a contact, which is disabled.
+
+Receive opens with the first network of the wallet. The other available networks stay selectable. Send has one form for
+the amount and the address. Continue to review stays disabled until both can be used. A wallet that is known to be empty
+and unused shows a welcome view instead of the dock, the balance and the assets.
 History previews two entries, with the kind below the date or in its place when the date is missing, then the status and
 the amounts on the right. Show all expands the list and Show less folds it back. The plot comes first in the balance
-chart. Where the wallet offers Show wallet, the control sits at the bottom of the card.
+chart, and a drawn plot has no second line with the total below it. Where the wallet offers Show wallet, the control sits at the bottom of the card.
 The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
 referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
+Speed up and Cancel payment open their review as a full page over the transaction.
+
+The settings stay a sheet; their entries open as pages: `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and
+`/wallet/block-passkey`, besides the pages of the recommendations, support, DFX Ultra and hardware wallets. Back returns
+to the settings. A page this wallet does not have leads to the wallet home. Add wallet starts with a choice (scan, paste,
+enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account is a page of its
+own.
 
 Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
-opaque controls and no optical effects. Without a choice the effect follows reduced transparency and increased contrast,
-either of which turns it off. A saved choice takes precedence across tabs and on the next visit before sign-in.
+opaque surfaces and no optical effects; sizes, edges and shadows stay the same.
+Without a choice the effect follows reduced transparency and increased contrast, either of which turns it off. A saved
+choice takes precedence across tabs and on the next visit before sign-in.
 If the browser refuses the write, the next sync (a change in reduced transparency, increased contrast or forced colours,
 a return from the browser cache or a change in another tab) or reload restores the last saved choice or, if none exists,
-the system preference.
+the system preference. A blocked read counts as no choice: the system preference applies, and the switch still changes
+the effect until the next read.
 Forced colours or a browser without backdrop filters always give opaque controls. Reduced motion skips the switch travel.
 
 ## Wallet öffnen
@@ -282,20 +298,27 @@ Die Startseite zeigt das Gesamtguthaben mit der Guthabengrafik, deine Vermögens
 Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Nur ein Vermögenswert auf einem Netzwerk, auf dem
 die Wallet eine Adresse hat, lässt sich aufklappen. Tippst du auf ihn, erscheint darunter diese Adresse mit dem
 Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu. Guthaben in Euro oder Franken und
-Vermögenswerte auf anderen Netzwerken klappen nicht auf.
+Vermögenswerte auf anderen Netzwerken klappen nicht auf. Mit `walletGlassDesign` stehen zuerst zwei Vermögenswerte da,
+**Show all** zeigt alle.
 Name und Wert einer Zeile teilen sich ihre Breite auf jedem Bildschirm ab 320 px, auch mit den längeren deutschen
 Texten: Der Name wird nie schmaler als sein längstes Wort und läuft nie in den Wert, der Wert bekommt den Rest bis zu
 seiner ganzen Breite, sodass Betrag und Einheit auf einer Zeile bleiben, wo sie passen. Erst dann bricht der Wert in
 seiner eigenen Spalte um (ein Satz wie „… is not available for this wallet right now.“ an seinen Leerzeichen).
 Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`) zeigt jede Zeile links das Symbol
 des Vermögenswerts, etwa das Bitcoin-Symbol. Das Netzwerk steht nur noch darunter, wenn es etwas anderes sagt als der
-Name (zum Beispiel **Testnet4**). In der aufgeklappten Bitcoin-Zeile steht das Bitcoin-Symbol statt des
+Name (zum Beispiel **Testnet4**). Ohne `walletGlassDesign` steht in der aufgeklappten Bitcoin-Zeile das Bitcoin-Symbol statt des
 Netzwerknamens über der Adresse; andere Zeilen behalten dort den Namen ihrer Adresse, etwa **Ethereum & EVM** für einen
 Token auf Ethereum.
 Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
 Wallet-Zeilen mit den Adressen. In den Einstellungen kannst du die Anzeige zwischen CHF, EUR und USD umstellen.
 
-![Wallet-Startseite mit Gesamtguthaben, Transaktionsverlauf und den Aktionen Receive und Send](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-chromium-linux.png)
+Mit `walletGlassDesign` begrüsst dich eine Wallet, die sicher leer und unbenutzt ist und in der keine Zahlung unterwegs
+ist, mit **Welcome**, **Your wallet is ready** und **Only you have access to your Bitcoin**. Darunter fragt sie **How
+would you like to start?**: **Buy Bitcoin** (**With CHF or EUR by bank**, nur wo der Bankkauf angeboten wird) öffnet den
+Kauf, **Transfer to your wallet** (**From another wallet or an exchange**) die Empfangsseite. Gesamtguthaben, Grafik,
+Vermögenswerte und die untere Leiste fehlen in dieser Ansicht.
+
+![Wallet-Startseite mit Gesamtguthaben, Transaktionsverlauf und den Aktionen Receive, Scan und Send](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-chromium-linux.png)
 
 ![Wallet-Startseite mit Gesamtguthaben in Euro](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-eur-chromium-linux.png)
 
@@ -318,11 +341,13 @@ Bei Bankeinzahlungen (auch ohne Zuordnung), Bankauszahlungen, Empfehlungsprämie
 Wechselgeld und Startguthaben auf Waystone siehst du mit `walletGlassDesign` den Titel als Art des Vorgangs.
 
 Unter **Settings** → **Display** wählst du mit **Glass effect** (**Glaseffekt**) zwischen **Off** (**Aus**) und **On**
-(**An**). Aus macht die Flächen deckend. Die untere Leiste, die Auswahlfenster und der Verlauf bleiben erhalten.
+(**An**). Aus macht die Flächen deckend; Grössen, Kanten und Schatten bleiben gleich. Die untere Leiste,
+die Auswahlseiten und der Verlauf bleiben erhalten.
 Die gespeicherte Wahl gilt für diesen Browser, auch auf der Anmeldeseite. Lehnt der Browser das Speichern ab, gilt beim
 nächsten Abgleich (Änderung bei reduzierter Transparenz, erhöhtem Kontrast oder erzwungenen Farben, Rückkehr aus dem
 Browser-Cache oder Änderung in einem anderen Tab) oder Neuladen wieder die zuletzt gespeicherte Wahl oder, falls keine
-vorliegt, die Geräteeinstellung.
+vorliegt, die Geräteeinstellung. Sperrt der Browser das Lesen, zählt das als keine Wahl: Es gilt die Geräteeinstellung,
+und der Schalter ändert den Effekt trotzdem bis zum nächsten Lesen.
 Ohne eigene Wahl folgt die Wallet dem Gerät. Weniger Transparenz oder mehr Kontrast schalten den Effekt aus.
 Bei erzwungenen Farben oder fehlender Browserunterstützung bleiben die Flächen immer deckend. Bei ausgeschaltetem
 `walletGlassDesign` fehlt die Einstellung.
@@ -339,9 +364,9 @@ Bei erzwungenen Farben oder fehlender Browserunterstützung bleiben die Flächen
 
 ![Wallet mit deckenden Bedienelementen auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-off-desk-chromium-linux.png)
 
-![Auswahl zwischen Bitcoin-Empfang und Kauf ohne Glaseffekt auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-choice-off-chromium-linux.png)
+![Auswahl zwischen Receive und Buy ohne Glaseffekt auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-choice-off-chromium-linux.png)
 
-![Auswahl zwischen Bitcoin-Empfang und Kauf ohne Glaseffekt auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-choice-off-desk-chromium-linux.png)
+![Auswahl zwischen Receive und Buy ohne Glaseffekt auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-choice-off-desk-chromium-linux.png)
 
 ![Gesperrter Glaseffekt bei erzwungenen Farben auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-settings-forced-chromium-linux.png)
 
@@ -358,8 +383,8 @@ Bei erzwungenen Farben oder fehlender Browserunterstützung bleiben die Flächen
 Mit dem Schalter `walletOnchainIcon` (sein Wert je Umgebung steht in `src/config/features/`) markiert ein kleines
 Kettensymbol, was direkt auf der Blockchain liegt (Tooltip **On-chain**): die Empfangsadresse einer aufgeklappten
 Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen Blockchain-Transaktionen im Verlauf
-neben dem Datum (mit `walletGlassDesign`) oder neben dem Titel (ohne diesen Schalter) und die Zeile **Network** auf
-der Transaktionsseite.
+neben dem Titel und die Zeile **Network** auf der Transaktionsseite. Mit `walletGlassDesign` steht es nur auf der
+Transaktionsseite.
 
 ![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
 
@@ -375,6 +400,11 @@ Beispiel statt **Unconfirmed** oder **Pending**; sonst steht die Zahlung als eig
 kommt aus der Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem Neuladen
 oder einer neuen Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht mit ihrer eigenen
 Zeile im Verlauf. Ein Tippen auf die Zeile öffnet die Transaktionsseite der Zahlung mit demselben Status.
+Mit `walletGlassDesign` zeigt eine aus dem Verlauf geöffnete Transaktionsseite Titel, Betrag, Status und Datum der Zeile
+sofort (ohne den Schalter bis zur Antwort nur **Loading transaction…**); der Rest steht
+bis zur Antwort als Platzhalter, und die Antwort ersetzt auch die schon gezeigten Werte. Über einen Link geöffnet
+zeigt sie bis dahin nur Platzhalter, ebenso bei einer beschleunigten Zahlung und einer Stornierung, deren Seite andere
+Beträge nennen kann als die Zeile. Die App reicht die Werte nur im Arbeitsspeicher weiter.
 Lädt der zusammengeführte Verlauf noch oder konnte er nicht laden, stehen diese Zahlungen trotzdem als Zeilen über
 **Loading transactions…** bzw. **Could not load transactions.**
 
@@ -409,7 +439,10 @@ Ob eine Zahlung storniert werden kann, entscheidet wallet-api: nur dann steht au
 Verlauf, dann öffnet sich ihre Transaktionsseite. wallet-api baut die Ersatz-Transaktion und berechnet ihre
 Gebühr; das Gerät prüft, dass sie ausschliesslich an diese Wallet zurückzahlt und ihre Gebühr die Grenze unten nicht
 übersteigt, und signiert sie erst dann.
-**Cancel this payment?** zeigt zuerst **Preparing the cancellation…**, dann **Refund to your wallet** (was
+Mit `walletGlassDesign` ist die Prüfung eine eigene Ansicht mit dem Titel **Cancel payment** (bei einem Verkauf **Cancel
+sale**), oben mit Betrag und Empfänger der Zahlung (ein Verkauf nennt keinen); **Back** behält die Zahlung.
+Ohne diesen Schalter ist sie der Bereich **Cancel this payment?** der Transaktionsseite. Sie zeigt zuerst **Preparing the
+cancellation…**, dann **Refund to your wallet** (was
 zurückkommt), **New network fee** und, wenn das Gerät sie nachgewiesen hat, **Network fee paid so far**. Nachgewiesen
 ist die Gebühr der ursprünglichen Zahlung, wenn wallet-api deren signierte Transaktion mitschickt und das Paket
 `@dfx.swiss/wallet` sie auf dem Gerät prüft: ihr Hash ist die Transaktions-ID der gewählten Zahlung, sie gibt genau die
@@ -544,7 +577,7 @@ Grund der Zeile folgt ohnehin der neuesten Antwort. Ist eine signierte Beschleun
 den Knopf zeigt (nicht offline, nicht während sie neu liest und nicht, wenn die neueste Antwort ihn nicht mehr anbietet).
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
-**Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
+**Speed up**, zusammen mit **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
 werden, steht der Grund statt des Knopfs (ausser die Seite sagt ihn schon selbst: bestätigt, storniert, eine Stornierung
 oder die Zahlung selbst ist unterwegs), zum Beispiel **This transaction cannot be sped up.**, **Another payment already
 spends part of this transaction, so it cannot be sped up now.** für eine Zahlung, deren Betrag eine andere Zahlung schon
@@ -561,7 +594,16 @@ sped up: it sent everything, and the wallet has no further confirmed coins worth
 rate.** Nur der Klick öffnet die Prüfung;
 kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon bleibt auf dem Gerät.
 
-**Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
+Mit `walletGlassDesign` ist die Prüfung eine eigene Ansicht mit dem Titel **Speed up payment** (oder **Speed up incoming
+payment**). Betrag, Gegenwert und Empfänger (ein Verkauf nennt keinen) stehen oben, **Speed up** und **Keep as it is** unten. **Back** behält die
+Zahlung, wie sie ist. Die neue Rate steht in einer Zeile **Fee rate**, darunter die bisherige (**previously … sat/vB**).
+Das Feld der Rate öffnest du mit **Adjust the fee**; offen ist es von selbst, wenn die Rate noch nicht übernommen oder
+abgelehnt ist. Ohne diesen Schalter ist die Prüfung der Bereich **Speed up this payment?** (oder **Speed up this
+incoming payment?**) der Transaktionsseite mit den Zeilen **Current fee rate** und **New fee rate**, und Empfänger und
+Betrag stehen in der Liste. Die folgenden Regeln gelten in beiden Darstellungen;
+**Current fee rate** und **New fee rate** heissen die beiden Raten nur ohne diesen Schalter.
+
+Die Prüfung zeigt zuerst **Preparing the speed-up…**, dann
 **Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt sie oder eine Rate, die du eingibst,
 unter dem, was ein Ersatz mindestens zahlen muss, steht die nächste Rate, die wallet-api nennt (`min` von
 `FeeRateTooLow`: auf wallet-api develop seit wallet-api#204 die erste mögliche Rate von der gewählten an aufwärts, eine
@@ -652,7 +694,7 @@ wallet-api lehnt das Einreichen dann ab, solange `bitcoinSpeedUp` aus ist (`Wall
 es steht **The speed-up was not sent. Nothing changed for this transaction.** Eine schon signierte und eingereichte
 Beschleunigung behält **Try again**.
 
-![Transaktionsseite mit Speed up neben Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
+![Transaktionsseite mit Speed up und Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
 
 ![Prüfung der Beschleunigung einer ausgehenden Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-review-chromium-linux.png)
 
@@ -692,7 +734,8 @@ Seite der Stornierung (im Verlauf eine Überweisung an dich selbst) dieselben zw
 zuerst die schnellere Version, die wartet oder bestätigt wurde, mit ihrer eigenen Gebühr, dann die Stornierung.
 
 Ein Verkauf an DFX bleibt auch beschleunigt ein Verkauf (wallet-api gibt der schnelleren Transaktion denselben Verkauf
-mit): die Seite heisst in jedem Stand **Sale of Bitcoin**, die Prüfung **Speed up this sale?** ohne Empfänger, solange die
+mit): die Seite heisst in jedem Stand **Sale of Bitcoin**, die Prüfung **Speed up sale** (ohne `walletGlassDesign`
+**Speed up this sale?**) ohne Empfänger, solange die
 schnellere Transaktion wartet, steht **Sale is being sped up…** (auch im Verlauf, als eine Zeile **Sold**), danach **Sale
 confirmed, DFX is processing it** (oder **Sale confirmed without the speed-up, DFX is processing it**), und die Sätze
 und die beiden Transaktionen sprechen vom Verkauf. Einen Verkauf beschleunigt keine Überweisung an dich selbst: die gibt
@@ -770,14 +813,18 @@ den Betrag, der an den Absender zurückging, mit dem DFX-Status und seinem Grund
 
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
-Wähle **Receive**. Mit `walletGlassDesign` und verfügbarem Bankkauf öffnet sich die Auswahl. **Receive Bitcoin** öffnet
-die Empfangsseite mit ausgewähltem Bitcoin, **Buy** nach der DFX-Anmeldung direkt den Kauf. Andernfalls öffnet
-**Receive** die Empfangsseite direkt. Wähle dort gegebenenfalls Bitcoin. Mit **Copy** kopierst du die
-vollständige Adresse. Die Kachel sagt danach vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie
-**Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder **Clipboard is not available.** Eine
-Zeile unter den Kacheln gibt es nicht, weil die Seite genau in den Bildschirm passt. Zeigt die Seite eine andere
+Wähle **Receive**. Mit `walletGlassDesign` und verfügbarem Bankkauf öffnet sich die Auswahlseite
+`/wallet/receive/choice`: **Receive** (**Show address and QR code**) öffnet die Empfangsseite, **Buy** (**By bank
+transfer**) nach der DFX-Anmeldung den Kauf. Andernfalls öffnet **Receive** die Empfangsseite direkt. Hat die Wallet
+mehrere Netze, wählst du dort **On-Chain**, **Spark** oder **Lightning**; geöffnet ist das erste.
+
+Unter dem QR-Code steht die Adresse auf einer Zeile, gekürzt auf ihre ersten und letzten acht Zeichen. Ein Tipp darauf
+zeigt sie ganz in Vierergruppen. Darunter stehen **Copy** und, wenn dein Browser das Teilen unterstützt, **Share**. Mit
+**Copy** kopierst du immer die vollständige Adresse. Die Schaltfläche sagt danach vier Sekunden lang **Copied**; lehnt
+der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder
+**Clipboard is not available.** Zeigt die Seite eine andere
 Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
-ist nicht kopiert. **Share** erscheint, wenn dein Browser das Teilen unterstützt.
+ist nicht kopiert. Ohne `walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
 
 ![Empfangen: die Adresse ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-copied-chromium-linux.png)
 
@@ -792,36 +839,28 @@ Wallet noch synchronisiert, fragt die App bis zu zwölfmal im Abstand von fünf 
 
 ![Empfangsseite, bevor wallet-api einen Empfangsindex genannt hat](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-pending-chromium-linux.png)
 
-Auf der Empfangsseite führt **Bank purchase** beim angebotenen Bankkauf nach der DFX-Anmeldung zu **Buy**.
-Mit `walletTradePages` öffnet sich /wallet/buy. **Back** führt zum Ausgangspunkt zurück, je nach Einstieg zur
-Empfangsseite oder zur Startseite. Ohne diesen Schalter übernimmt /buy. Während die Adresse lädt oder wenn sie fehlt,
-blendet die Wallet mit `walletGlassDesign` die Leiste unter der Adresskarte aus. Ohne `walletGlassDesign` bleibt
-**Bank purchase** dann sichtbar und deaktiviert.
+**Buy** öffnet mit `walletTradePages` die Seite /wallet/buy; **Back** führt von dort zur Auswahl zurück. Ohne diesen
+Schalter übernimmt /buy. Schlägt die DFX-Anmeldung fehl, steht auf der Auswahlseite **DFX could not be reached** mit
+**Your wallet is fine. Try again in a moment.**, und du kannst **Buy** erneut wählen.
+Ohne `walletGlassDesign` führt stattdessen die Kachel **Bank purchase** auf der Empfangsseite zum Kauf. Sie ist
+deaktiviert, während die Adresse lädt oder fehlt und während die DFX-Anmeldung läuft; schlägt die Anmeldung fehl, steht
+der Hinweis unter der Adresskarte.
 
-![Empfangsseite mit QR-Code, gruppierter Bitcoin-Adresse und den Kacheln Copy und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-chromium-linux.png)
+![Auswahl zwischen Receive und Buy am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-choice-receive-desk-chromium-linux.png)
 
-![Empfangsseite am Desktop mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-share-chromium-linux.png)
+![Auswahl zwischen Receive und Buy auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-choice-receive-phone-chromium-linux.png)
 
-![Mobile Empfangsseite mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-chromium-linux.png)
+![Empfangsseite mit QR-Code, gekürzter Bitcoin-Adresse und der Schaltfläche Copy](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-chromium-linux.png)
 
-Während die DFX-Anmeldung läuft, bleibt **Bank purchase** auf derselben Seite deaktiviert.
+![Empfangsseite am Desktop mit QR-Code und den Schaltflächen Copy und Share](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-share-chromium-linux.png)
 
-![Empfangsseite am Desktop mit deaktivierter Kachel Bank purchase während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bank-pending-chromium-linux.png)
-
-![Mobile Empfangsseite mit deaktivierter Kachel Bank purchase während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bank-pending-chromium-linux.png)
-
-Schlägt die Anmeldung fehl, steht unter der Adresskarte **DFX could not be reached** mit **Your wallet is fine.
-Try again in a moment.** **Bank purchase** bleibt sichtbar und ist danach wieder aktiv.
-
-![Empfangsseite am Desktop mit dem Hinweis DFX could not be reached](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bank-error-chromium-linux.png)
-
-![Mobile Empfangsseite mit dem Hinweis DFX could not be reached](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bank-error-chromium-linux.png)
+![Mobile Empfangsseite mit QR-Code und den Schaltflächen Copy und Share](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-chromium-linux.png)
 
 Dieselbe Empfangsseite mit Teilen bei 390×667 und 390×560:
 
-![Empfangsseite bei 390×667 mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h667-chromium-linux.png)
+![Empfangsseite bei 390×667 mit QR-Code und den Schaltflächen Copy und Share](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h667-chromium-linux.png)
 
-![Empfangsseite bei 390×560 mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h560-chromium-linux.png)
+![Empfangsseite bei 390×560 mit QR-Code und den Schaltflächen Copy und Share](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h560-chromium-linux.png)
 
 ## Lightning (Spark) empfangen
 
@@ -854,13 +893,16 @@ Nennt wallet-api ein Netz (`sparkNetwork` in `GET /v1/wallet/config`; ohne das F
 kennt oder in diesem Build nicht zulässt, baut die Wallet keine Spark-Sitzung auf, schickt nichts und zeigt
 **Lightning could not be started for this wallet.**
 
-Ohne Expertenmodus steht auf **Receive** neben Bitcoin die Wahl **Lightning**. Mit dem Schalter `walletExpertMode` (auf
+Mit `walletGlassDesign` zeigt **Receive** unter **Spark** die Spark-Adresse und unter **Lightning** die
+Lightning-Adresse der Wallet, beide mit QR-Code, **Copy** und **Share**; eine Lightning-Rechnung erstellt die Wallet
+dort nicht. Der QR-Code der Lightning-Adresse enthält ihren Zahlungslink (Abschnitt Expertenmodus). Eine Wallet mit einer
+EVM-Adresse behält die Wahl der Familien und zeigt dort unter **Spark** die Spark-Adresse.
+
+Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**. Mit dem Schalter
+`walletExpertMode` (auf
 DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
-unter der Wahl **Spark**. Das Gerät leitet dafür nie eine Spark-Adresse aus dem Schlüsselbund ab. Das visuelle Gate
-und der Harness zeigen die Wallet mit dem Schalter aus (`e2e/visual/fixtures.ts`,
-`e2e-stack/specs/fixtures/expert-mode.ts`); ihre Lightning-Fälle gehen über Receive ohne Expertenmodus, und die Wahl
-**Spark** der Netzseite zeigt `e2e/passkey-expert-mode.spec.ts`. Die Ansicht bietet **Lightning invoice** und **Spark
-address**:
+unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schlüsselbund ab. Diese Ansicht bietet
+**Lightning invoice** und **Spark address**:
 
 - **Lightning invoice**: Betrag in Sats und Beschreibung sind freiwillig. **Create invoice** bleibt deaktiviert,
   solange der Betrag keine ganze Zahl ist; ob ein Betrag empfangen werden kann, entscheidet wallet-api. Hat wallet-api
@@ -883,7 +925,8 @@ address**:
   als QR-Code mit **Copy** und **Share**. Das Gerät leitet keine Spark-Adresse mehr selbst ab; unter **Addresses**
   der aufgeklappten Wallet steht deshalb keine Lightning-Zeile.
 
-Über beiden steht die Zeile **Lightning (Spark)** mit dem Guthaben. Die Wallet liest es alle 15 Sekunden neu: eine
+Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf der
+Startseite. Die Wallet liest es alle 15 Sekunden neu: eine
 eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im Guthaben führt; eine Zahlung an die Spark-Adresse
 zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Läuft die Sitzung nicht, zeigt die Wahl
 **Lightning** nur diese Zeile mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
@@ -923,59 +966,86 @@ entstehen mit einer festen Spark-Sitzung des Handbuchs, nicht mit einer Sitzung 
 
 ## Bitcoin senden oder auf das Bankkonto verkaufen
 
-Mit `walletGlassDesign` öffnet **Scan** direkt die Sendeseite. Unterstützt das Netzwerk das Senden, zeigt die Seite
-die Kamera, sonst einen Hinweis. **Back** führt zur Startseite und setzt den Fokus wieder auf **Scan**.
-Bietet die Wallet den Bankverkauf an, öffnet **Send** die Auswahl mit **Send Bitcoin** für die Sendeseite,
-**Sell** für den Verkauf und **Send to a contact** (deaktiviert). Sonst öffnet **Send** direkt die Sendeseite.
-Ohne `walletGlassDesign` öffnen **Receive** und **Send** ihre Seiten direkt. Die Kamera zeigt je nach Netzwerk
-**Paste**, **Enter**, gegebenenfalls **Contacts** (deaktiviert) und bei angebotenem Bankverkauf **To bank**.
+Mit `walletGlassDesign` öffnet **Scan** direkt die Kamera. Unterstützt das Netzwerk das Senden nicht, steht dort ein
+Hinweis. **Back** führt zur Startseite und setzt den Fokus wieder auf **Scan**.
+Bietet die Wallet den Bankverkauf an, öffnet **Send** die Auswahlseite `/wallet/send/choice`:
 
-**Sell** und **To bank** öffnen nach der DFX-Anmeldung mit `walletTradePages` die Wallet-Seite **Sell** (/wallet/sell).
-Ohne diesen Schalter gilt die Weiterleitung der Bankkachel. Für **To bank** gilt Folgendes.
+- **Send** (**Enter amount and address**) öffnet das Formular mit Betrag und Adresse.
+- **Sell** (**To your bank account**) öffnet nach der DFX-Anmeldung den Verkauf.
+- **Scan QR code** (**With the camera**) öffnet die Kamera.
+- **Send to a contact** (**Available soon**) ist deaktiviert.
+
+Sonst öffnet **Send** die Sendeseite direkt. Ist die Kamera aus, führt **Enter address** von dort zum Formular; bei
+laufender Kamera führen **Back** und **Send** dorthin.
+
+![Auswahl zwischen Send, Sell, Scan QR code und Send to a contact am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-choice-send-desk-chromium-linux.png)
+
+![Auswahl zwischen Send, Sell, Scan QR code und Send to a contact auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-choice-send-phone-chromium-linux.png)
+
+**Sell** öffnet mit `walletTradePages` die Wallet-Seite /wallet/sell, ohne diesen Schalter die Verkaufsseite der App.
+Schlägt die DFX-Anmeldung fehl, steht auf der Auswahlseite **DFX could not be reached** mit **Your wallet is fine. Try
+again in a moment.**
 Der Verkauf wird aus der Wallet bezahlt.
 Einen Tausch bietet
 die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort stehen die Einzahlungsadresse und,
-wenn die DFX API eine Zahlungsanforderung liefert, deren QR-Code für die manuelle Überweisung. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, ist beschäftigt markiert
-und deaktiviert. Solange sind auch **Paste** und **Enter** deaktiviert, und ein gescannter QR-Code wird nicht
-übernommen. Danach steht sie wieder auf **To bank**.
+wenn die DFX API eine Zahlungsanforderung liefert, deren QR-Code für die manuelle Überweisung.
 
-![Sendeseite am Desktop mit der Kachel Opening… während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-bank-pending-chromium-linux.png)
-
-![Mobile Sendeseite mit der Kachel Opening… während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-bank-pending-chromium-linux.png)
-
-Schlägt die Anmeldung fehl, steht zwischen Kamera und Kacheln **DFX could not be reached** mit **Your wallet is
-fine. Try again in a moment.** **To bank** bleibt im Bild und ist danach wieder aktiv.
-
-![Sendeseite am Desktop mit dem Hinweis DFX could not be reached zwischen Kamera und Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-bank-error-chromium-linux.png)
-
-![Mobile Sendeseite mit dem Hinweis DFX could not be reached zwischen Kamera und Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-bank-error-chromium-linux.png)
+Ohne `walletGlassDesign` öffnet **Send** die Kamera mit den Kacheln **Paste**, **Enter**, gegebenenfalls **Contacts**
+(deaktiviert) und bei angebotenem Bankverkauf **To bank**. Nach dem Empfänger folgt der Betrag als eigener Schritt.
+**To bank** öffnet den Verkauf. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, **Paste** und **Enter**
+sind deaktiviert, und ein gescannter QR-Code wird nicht übernommen. Schlägt die Anmeldung fehl, steht der Hinweis
+zwischen Kamera und Kacheln.
 
 ### Empfänger wählen
 
-Du kannst einen QR-Code scannen, eine Adresse einfügen oder sie von Hand eingeben. Die App prüft das Format
-einer Bitcoin-Adresse nicht. wallet-api entscheidet beim Vorbereiten der Zahlung, ob das Ziel gilt.
+Im Formular steht der Empfänger in der Karte **To** mit dem Feld **Bitcoin address** und den Schaltflächen **Paste** und
+**Scan**. Du kannst eine Adresse eintippen, einfügen oder scannen. Sobald sie erkannt ist, steht ein Häkchen
+(**Address recognised** für Screenreader) mit den ersten und letzten acht Zeichen da, und **Change** leert die Wahl.
+Das Gerät erkennt eine Bitcoin-Adresse des eigenen Netzes und einen BIP-21-Link. Nimmt es einen Text nicht an, steht der
+Grund in der Karte, etwa **This address belongs to another Bitcoin network.** oder **This is a Lightning payment request.
+This wallet sends Bitcoin on-chain only.** Mit der Zielprüfung von wallet-api (nächster Abschnitt) entscheidet deren
+Antwort.
 
-![Aktive Kamera am Desktop mit den Kacheln Paste, Enter, Contacts und To bank](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-camera-chromium-linux.png)
+![Leeres Formular am Desktop: Betrag, Adresse und deaktiviertes Continue to review](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-empty-chromium-linux.png)
 
-![Aktive Handykamera mit den Kacheln Paste, Enter, Contacts und To bank](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-chromium-linux.png)
+![Leeres Formular auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-empty-chromium-linux.png)
 
-![Aktive Kamera bei 390×667](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-h667-chromium-linux.png)
+**Paste** übernimmt den Text der Zwischenablage. Ist sie leer, steht **Clipboard is empty** in der Karte. Gibt der
+Browser die Zwischenablage nicht frei, steht dort **Press and hold the field and choose Paste**, und das Feld hat den
+Fokus.
 
-![Aktive Kamera bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-h560-chromium-linux.png)
+![Formular am Desktop mit dem Hinweis Press and hold the field and choose Paste](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-paste-chromium-linux.png)
+
+![Formular auf dem Telefon mit dem Hinweis Press and hold the field and choose Paste](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-paste-chromium-linux.png)
+
+![Formular am Desktop mit dem Hinweis Clipboard is empty](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-paste-empty-chromium-linux.png)
+
+![Formular auf dem Telefon mit dem Hinweis Clipboard is empty](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-paste-empty-chromium-linux.png)
+
+**Scan** öffnet die Seite **Scan** mit der Kamera, ohne Kacheln. Ein gescannter Empfänger öffnet das Formular.
+
+![Seite Scan mit aktiver Kamera am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-camera-chromium-linux.png)
+
+![Seite Scan mit aktiver Handykamera](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-chromium-linux.png)
+
+![Seite Scan bei 390×667](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-h667-chromium-linux.png)
+
+![Seite Scan bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-h560-chromium-linux.png)
 
 Ist die Kamera abgelehnt, steht in der Fläche **Camera access is off** mit **Allow the camera to scan a QR code,
-or paste or enter the address below.** und der Schaltfläche **Allow camera**. Die vier Kacheln bleiben darunter.
+or paste or enter the address below.** und der Schaltfläche **Allow camera**. Darunter führt **Enter address** zum
+Formular.
 
-![Desktop bei abgelehnter Kamera mit Allow camera und den vier Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-denied-chromium-linux.png)
+![Desktop bei abgelehnter Kamera mit Allow camera und Enter address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-denied-chromium-linux.png)
 
-![Telefon bei abgelehnter Kamera mit Allow camera und den vier Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-denied-chromium-linux.png)
+![Telefon bei abgelehnter Kamera mit Allow camera und Enter address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-denied-chromium-linux.png)
 
 Jeder Browser mit Kamera scannt: mit seinem eigenen `BarcodeDetector`, wo dieser QR-Codes liest (Chromium auf
 Android, ChromeOS und macOS), sonst mit dem QR-Decoder der App (jsQR; Safari, Firefox, Chrome unter Windows und
 Linux, Webviews). Beide lesen die Bilder der Kamera nur auf dem Gerät.
 
-Kann die Seite gar keine Kamera öffnen, sagt die Fläche warum, ohne Schaltfläche **Allow camera**; die vier Kacheln
-bleiben darunter:
+Kann die Seite gar keine Kamera öffnen, sagt die Fläche warum, ohne Schaltfläche **Allow camera**; **Enter address**
+bleibt darunter:
 
 - Die Seite läuft ohne sichere Verbindung (HTTP): **QR scanning needs a secure connection (HTTPS). Paste or enter
   the address below.**
@@ -983,58 +1053,37 @@ bleiben darunter:
 - Der Browser oder die Webview gibt Seiten keinen Zugriff auf die Kamera: **QR scanning is not available in this
   browser.**
 
-![Desktop ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-scan-unsupported-chromium-linux.png)
+![Desktop ohne QR-Scannen im Browser, mit Enter address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-scan-unsupported-chromium-linux.png)
 
-![Telefon ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-scan-unsupported-chromium-linux.png)
+![Telefon ohne QR-Scannen im Browser, mit Enter address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-scan-unsupported-chromium-linux.png)
 
-**Paste** übernimmt jeden nicht leeren Text der Zwischenablage und öffnet die Betragsseite; das Format der
-Adresse prüft die App nicht. Ist die Zwischenablage leer oder enthält nur Leerzeichen, steht **No Bitcoin
-address to paste** mit **Copy a Bitcoin address first, or enter it by hand.** Es wird nichts zum Empfänger. Fehlt der Zugriff auf die Zwischenablage, steht an derselben Stelle
-dieselbe Hinweiskarte mit **Paste is not available in this browser.**, ohne zweiten Satz.
-
-![Desktop mit dem Hinweis Paste is not available in this browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-paste-chromium-linux.png)
-
-![Telefon mit dem Hinweis Paste is not available in this browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-paste-chromium-linux.png)
-
-![Desktop mit dem Hinweis No Bitcoin address to paste](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-paste-empty-chromium-linux.png)
-
-![Telefon mit dem Hinweis No Bitcoin address to paste](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-paste-empty-chromium-linux.png)
-
-**Enter** öffnet das Blatt **Enter address** mit dem Feld **Bitcoin address**. Der Hinweis nennt das Netz der
-Wallet. Auf diesem Regtest-Host lautet er **Starts with bcrt1.** **Continue** bleibt deaktiviert, solange das
-Feld leer ist, und wird aktiv, sobald etwas darin steht. Einen Satz, die Eingabe sei keine Bitcoin-Adresse,
-gibt es nicht.
-
-![Leeres Blatt Enter address am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-manual-empty-chromium-linux.png)
-
-![Blatt Enter address am Desktop mit eingetragener Adresse und aktivem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-manual-chromium-linux.png)
-
-![Leeres Blatt Enter address auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-manual-empty-chromium-linux.png)
-
-![Blatt Enter address auf dem Telefon mit eingetragener Adresse und aktivem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-manual-chromium-linux.png)
+Ohne `walletGlassDesign` stehen **Paste** und **Enter** als Kacheln unter der Kamera. **Enter** öffnet das Blatt **Enter
+address**. Eine leere Zwischenablage zeigt **No Bitcoin address to paste**, eine nicht erreichbare **Paste is not
+available in this browser.**
 
 ### Zielprüfung und Lightning
 
 Meldet wallet-api in seiner Konfiguration den Schalter `features.destinationCheck` (sein Wert je Umgebung steht in
 der Konfiguration von wallet-api), nimmt die Sendeseite den gescannten, eingefügten oder eingegebenen Text nicht mehr
 unbesehen: Sie schickt ihn an
-`POST /v1/wallet/destination` und zeigt solange **Checking the destination…**; **Paste** und **Enter** sind dann
-deaktiviert. Die App liest dabei weder ein Präfix noch eine Rechnung oder eine BIP-21-Adresse aus; die Antwort von
-wallet-api entscheidet den Weg. Ist die Prüfung aus, bleibt alles wie oben beschrieben, und die Seite schickt keine
+`POST /v1/wallet/destination` und zeigt solange **Checking the destination…**; Feld, **Paste** und **Scan** (ohne
+`walletGlassDesign` **Paste** und **Enter**) sind dann
+deaktiviert. Welchen Weg die Zahlung nimmt, entscheidet die Antwort von
+wallet-api. Ist die Prüfung aus, bleibt alles wie oben beschrieben, und die Seite schickt keine
 Anfrage an diese Route.
 
 - Lehnt wallet-api den Text ab (nicht erkannt, nicht unterstützt, anderes Netz, abgelaufen, zu viele Anfragen), steht
-  auf der Kameraseite **This destination cannot be used** mit dem Satz von wallet-api (`userMessage`); einen Code
-  zeigt die Seite nie. Die Kamera startet wieder.
+  auf der Kameraseite **This destination cannot be used** mit dem Satz von wallet-api (`userMessage`), im Formular steht
+  der Satz in der Karte **To**; einen Code zeigt die Seite nie. Die Kamera startet wieder.
 - Nennt wallet-api eine Bitcoin-Adresse, läuft das Senden wie oben, mit der Adresse in der Form von wallet-api
-  (`normalized`). Nennt die Antwort einen Betrag (ein BIP-21-Betrag), steht er im Betragsfeld, darunter **The amount
+  (`normalized`). Nennt die Antwort einen Betrag (ein BIP-21-Betrag), steht er im Betragsfeld, dazu **The amount
   comes from the scanned or pasted code.**, bis du den Betrag änderst. Kann die Wallet auch Lightning bezahlen, steht
-  unter der Adresse **Bitcoin (on-chain)** mit **This payment goes to the Bitcoin network, not over Lightning.**, damit
+  ohne `walletGlassDesign` unter der Adresse **Bitcoin (on-chain)** mit **This payment goes to the Bitcoin network, not over Lightning.**, damit
   niemand eine Bitcoin-Zahlung für eine Lightning-Zahlung hält; eine Wallet ohne Lightning zahlt ohnehin nur so.
 - Hat ein BIP-21-Link einen `lightning=`-Teil, den die Wallet nicht bezahlt (abgelaufene Rechnung, anderes Netz, ein
   Server, der nicht auf der Liste steht, ein nicht unterstützter oder nicht lesbarer Teil), nennt wallet-api die
   Bitcoin-Adresse des Links als Ersatz (`fallback` mit dem Grund, Entscheid G1 vom 17.12.2026). Die Wallet zahlt dann
-  nie stillschweigend on-chain: Statt **Bitcoin (on-chain)** steht beim Betrag **On-chain, not Lightning** mit dem
+  nie stillschweigend on-chain: Beim Betrag steht **On-chain, not Lightning** mit dem
   Grund (etwa **The Lightning invoice of this code has expired.**) und **This payment goes to the Bitcoin address of the
   code, on-chain. Check the on-chain network fee before you confirm.**; die Prüfung zeigt die On-Chain-Netzwerkgebühr
   und noch einmal **On-chain, not Lightning** mit dem Grund. Einen Grund, den die App nicht kennt, zeigt sie als
@@ -1051,9 +1100,9 @@ Anfrage an diese Route.
   die Familie `spark` von wallet-api und eine laufende Spark-Sitzung; sonst steht **This destination
   cannot be paid from this wallet.**, und die App versucht nichts.
 
-Können beide Familien bezahlt werden, nennen die Texte der Kameraseite kein Netz mehr: **Point the camera at a QR
-code**, im Blatt **Enter address** das Feld **Address or invoice** ohne den Hinweis auf das Bitcoin-Präfix, und bei
-leerer Zwischenablage **Nothing to paste**.
+Können beide Familien bezahlt werden, nennt die Kameraseite kein Netz mehr: **Point the camera at a QR
+code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
+auf das Bitcoin-Präfix, und bei leerer Zwischenablage steht **Nothing to paste**.
 
 Die Lightning-Zahlung zeigt zuerst **Payment** (Lightning invoice oder Spark address), **To**, bei einer Rechnung
 mit Betrag den Betrag in Sats und **Expires** mit dem Ablauf aus der Antwort von wallet-api. Eine Rechnung ohne
@@ -1079,10 +1128,71 @@ Danach steht **Preparing the payment…**, dann die vorbereitete Zahlung: der Ge
 dem Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Nennt die vorbereitete Zahlung Betrag,
 Gebühr oder Gesamtbetrag nicht, bleibt **Confirm and send** deaktiviert, und es steht **This payment cannot be
 confirmed: its amount, fee or total is missing.** **Confirm and send** lässt das Gerät genau die gezeigten Sats
-signieren und nichts darüber, **Refresh the offer** holt ein aktuelles Angebot, **Back** lehnt ab und führt zur Kamera
-zurück. Ist ein Angebot abgelaufen, erneuert das Paket es selbst und fragt nur dann noch einmal, wenn sich Betrag
+signieren und nichts darüber, **Refresh the offer** holt ein aktuelles Angebot, **Back** lehnt ab und führt zum Anfang
+des Sendens zurück. Ist ein Angebot abgelaufen, erneuert das Paket es selbst und fragt nur dann noch einmal, wenn sich Betrag
 oder Gebühr geändert haben; dann steht **The amount or the fee has changed. Please check the payment again.**
 Während das Gerät signiert und die Zahlung verfolgt wird, steht **Sending…**
+
+Die Zahlung steht dabei auf einer ruhigen Seite, vom ersten bekannten Wert bis zum Ende: Gesamtbetrag gross, darunter
+**To**, **Amount**, **Network fee**, **Total** und die übrigen Zeilen der Bestätigung behalten ihren Platz beim Prüfen
+und Vorbereiten, bei der Bestätigung, bei Passkey oder Passwort, beim Tausch, beim Signieren, beim Verfolgen und im
+Endstatus. Was noch nicht bekannt ist (während der Vorbereitung Gebühr, Gesamtbetrag und Angebotsdauer), steht als
+grauer Balken in der Höhe des Werts, ohne Ziffer; ein Screenreader liest **Not known yet**. Gezeigt wird nur, was das
+Gerät gelesen oder wallet-api geantwortet hat: während der Vorbereitung der Empfänger der Anfrage (sonst der, den das
+Gerät im gescannten Text las), der Betrag einer Rechnung, die ihn nennt, oder der in Sats eingegebene Betrag, und ein
+in Fiat eingegebener Betrag unter **Amount you entered** so, wie du ihn eingegeben hast (seine Sats und **Price of 1
+BTC** bleiben graue Balken, bis wallet-api sie nennt); nach der Bestätigung die bestätigten
+Werte, die das Gerät genau so signiert; im Endstatus Betrag und Gebühr, wie wallet-api sie zur Zahlung gespeichert
+hat, und den bestätigten Gesamtbetrag nur, solange beide gleich den bestätigten sind. Die App rechnet nichts um. Den
+Fortschritt zeigt die Seite an der Stelle von **Confirm and send**: ein Drehsymbol mit dem Text der Stufe
+(**Preparing the payment…**, **Confirm with your passkey…**, **Exchanging sats with the service provider…**,
+**Sending…**), als Status angesagt. Die Sätze, die erst der Schritt der Bestätigung über der Schaltfläche zeigt (Passkey,
+Wallet-Passwort, Tausch), können die Schaltfläche gegenüber dem Fortschritt der Vorbereitung noch nach unten
+verschieben; nach deiner Bestätigung behalten sie ihren Platz. Ein E-Mail-Konto bekommt dieselbe Seite; an der Stelle von **Confirm with your
+passkey…** steht dort **Enter the password of your wallet to confirm this payment.**, während der Passwortdialog
+offen ist. Die Schaltfläche selbst erscheint im Schritt der Bestätigung und bleibt deaktiviert,
+solange Betrag, Gebühr oder Gesamtbetrag fehlt oder, bei einer Abfrage oder einer vom Gerät geholten Rechnung, das Gerät
+sie nicht geprüft hat. Dauert eine Stufe etwa 10 Sekunden, steht darunter **This is taking longer than usual.**, vor
+deiner Bestätigung zusätzlich **Nothing has been sent.**; nach der Bestätigung nie. Endet die Zahlung, steht an
+derselben Stelle **Payment sent** (nur für den Endstatus `published`) oder der Satz, warum nicht bezahlt wurde. Ist
+das Ergebnis noch offen, ausstehend oder nicht bekannt, bleiben Empfänger und die von wallet-api gespeicherten Werte
+stehen, mit dem Stand der Zahlung an derselben Stelle; eine offene Zahlung, die dieses Gerät nur ablehnen kann oder schon
+signiert hat, zeigt nur ihre Warnung mit **Scan the code again**, **Decline this payment** und **Done**.
+Scheitert eine Zahlung nach der Bestätigung des Angebots, das du eben angenommen hast, bleiben Empfänger und bestätigte
+Werte stehen, mit dem Hinweis an der Stelle des Fortschritts. Ein erneuerter Bestätigungsschritt verwirft die früher
+bestätigten Werte vor dem nächsten Ja, auch wenn das Aktualisieren danach scheitert; ebenso **Try again**, das das neue
+Angebot zur Prüfung zeigt, bevor es bestätigt wird.
+
+![Lightning-Zahlung während der Vorbereitung: Empfänger und Betrag der Rechnung als Werte, nur Gebühr, Gesamtbetrag und Angebotsdauer als graue Balken, der Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-preparing-chromium-linux.png)
+
+![Dieselbe Vorbereitung nach etwa 10 Sekunden: «This is taking longer than usual. Nothing has been sent.»](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-preparing-long-chromium-linux.png)
+
+![Die bestätigte Zahlung auf dem Weg: dieselben Werte an derselben Stelle, «Sending…» an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-sending-chromium-linux.png)
+
+![Die bestätigte Zahlung nach etwa 10 Sekunden: «This is taking longer than usual.» ohne Satz, dass nichts gesendet wurde](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-sending-long-chromium-linux.png)
+
+Bei Scan to pay gilt dasselbe auf der Seite der Händlerbestätigung: Während wallet-api oder das Gerät die
+Zahlungsanforderung abfragt (**Looking up the payment request…**) und die Zahlung vorbereitet wird, stehen Empfänger,
+Gesamtbetrag, **Amount (sats)**, **Network fee** und **Total** als graue Balken und **To** mit dem Link oder der
+Lightning-Adresse, wie das Gerät sie las; wird die Zahlung einer Rechnung vorbereitet, die das Gerät selbst geholt und
+geprüft hat, steht unter **Amount (sats)** schon deren Betrag; nach der Eingabe eines Betrags steht dort während der
+Abfrage und der Vorbereitung der eingegebene Betrag, und holt das Gerät die Rechnung einer Zahlungsanforderung mit genau einem Betrag, steht
+dort dieser Betrag schon vor der Prüfung der Rechnung. Zwischen den Zeilen und dem Fortschritt bleibt der Platz von **Valid for …** und des
+Satzes zur geprüften Rechnung frei; Zeilen, die erst die geprüfte Rechnung nennt (Fiat-Betrag des Rechnungstexts,
+Server), und die Sätze unter der Bestätigung können den Fortschritt noch verschieben. Nach der Bestätigung stehen die geprüfte Beschreibung, die bestätigten Werte,
+der Fiat-Betrag des Rechnungstexts und der Server an ihrem Platz, mit **Paying …** an der Stelle der Schaltfläche und
+am Ende **Paid to …**; scheitert sie nach der Bestätigung, bleiben Beschreibung und bestätigte Werte stehen, mit dem
+Hinweis an der Stelle des Fortschritts. Endet sie unbezahlt, steht unter **To** der geprüfte Empfänger mit Betrag und
+Gebühr, die wallet-api speicherte, und an der Stelle der Schaltfläche der Satz, warum nicht bezahlt wurde. Wartet die Ansicht eines neuen Codes darauf, dass eine frühere Zahlung geschlossen wird (**The
+earlier payment is being closed.**) oder endet (**The earlier payment is on its way.**), steht das als Karte mit
+Fortschritt und dem Satz, wie es weitergeht (**Then you can go on with this payment.** bzw. **Its result is shown here
+first. Then you can go on with this payment.**).
+
+![Scan to pay während der Abfrage: Empfänger und Werte als graue Balken, der Link wie gescannt, der Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-scan-looking-chromium-linux.png)
+
+![Scan to pay einer Lightning-Adresse eines fremden Servers, während das Gerät die Zahlungsanforderung selbst holt: dieselbe Seite mit grauen Balken und dem Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-scan-address-fetching-chromium-linux.png)
+
+![Scan to pay nach der Bestätigung: die geprüfte Beschreibung und die bestätigten Werte an ihrem Platz, «Paying …» an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-scan-paying-chromium-linux.png)
 
 Unter der vorbereiteten Zahlung steht **This fee is binding: if the payment would cost more after you confirm,
 nothing is sent.** Die gezeigte Gebühr ist verbindlich (Entscheid Q5 vom 14.12.2026): Das Paket signiert nur genau
@@ -1108,7 +1218,12 @@ Am Ende steht der Status von wallet-api: **Payment sent** für eine bezahlte Zah
 was sent.**, **The payment was refused. Nothing was sent.** oder **The payment expired. Nothing was sent.** mit **New
 payment**; oder **The result of this payment is not known yet. Do not pay it again.** mit **Check again**, solange
 wallet-api den Ausgang nicht kennt oder die Zahlung noch unterwegs ist. In diesem Fall bietet die Seite keine neue
-Zahlung an. Endet eine Zahlung ohne Zahlung mit einem Code von wallet-api, steht unter dem Status sein Satz, nie der
+Zahlung an. Während **Check again** läuft, bleibt der Empfänger stehen (bei Scan to Pay die geprüften Angaben des
+Händlers). Hat wallet-api genau den bestätigten Betrag und die bestätigte Gebühr gespeichert, bleiben auch diese und das
+Total; sonst stehen Betrag und Gebühr, wie wallet-api sie gespeichert hat, und ein nicht gespeicherter Wert und das Total
+als grauer Balken; die Ablaufzeilen des bestätigten Angebots bleiben an ihrem Platz. Eine Zahlung, die nicht in dieser
+Ansicht bestätigt wurde, zeigt Empfänger und alle Beträge als
+grauen Balken. Endet eine Zahlung ohne Zahlung mit einem Code von wallet-api, steht unter dem Status sein Satz, nie der
 Code: für den Tausch über der Grenze (`swap-cap`) der Satz der Grenze oben; **The exchange with the service provider
 was larger than this payment needs. …** (`swap-not-minimal`); **The payment no longer matches what you confirmed. …**
 (`swap-changed`); **After the exchange with the service provider your balance still did not fit this payment. …**
@@ -1161,70 +1276,69 @@ offen, steht **No Lightning payment is unfinished.**
 
 ### Betrag
 
-**Back** in der Kopfzeile führt zur Kamera zurück, nicht zur Startseite. Die Zeile **To** zeigt die kurze
-Adresse und **Change**. Ohne den Schalter `walletBtcAmount` (sein Wert je Umgebung steht in `src/config/features/`) steht der Betrag in
-Sats. Darunter steht keine Fiat-Zeile, ausser mit dem Schalter `walletFiatValues` (unten). Ist das Bitcoin-Guthaben von wallet-api bekannt, steht **Available … sats**,
-derselbe Wert wie auf der Startseite. Die Zahl im Feld beginnt bei 48 px und wird in Zweierschritten verkleinert,
-bis die Ziffern in das Feld passen, mindestens auf 16 px. Die Einheit **sats** liegt rechts im Feld.
+Im Formular steht der Betrag in der Karte **You send**. **Back** in der Kopfzeile führt dorthin zurück, wo du das
+Formular geöffnet hast: zur Auswahl oder zur Kamera. **Continue to review** bleibt deaktiviert, bis ein gültiger Betrag
+und eine erkannte Adresse da sind.
 
-Mit dem Schalter `walletBtcAmount` (auf den Bildern: die Bilder entstehen mit dem Testschaltersatz `src/config/features/test.json`, in dem jeder Schalter an ist) gibst du den Betrag in BTC oder
-in Sats ein. Rechts im Feld steht eine Schaltfläche mit der aktiven Einheit, **BTC** oder **sats**; für Screenreader
-heisst sie **BTC, switch to sats** bzw. **sats, switch to BTC**. Zu Beginn gilt BTC, die Tastatur des Telefons zeigt
-dann Ziffern mit Dezimaltrennzeichen, bei Sats nur Ziffern. Das Feld heisst **Amount (BTC)** bzw. **Amount
-(sats)**. In BTC gelten Ziffern mit höchstens einem Dezimaltrennzeichen und höchstens 8 Nachkommastellen, auch
+Rechts vom Betrag steht seine Einheit, darunter der Gegenwert, soweit wallet-api ihn nennt, und **Available …**, das
+Guthaben, das auch die Startseite zeigt. Mit dem Schalter `walletFiatAmount` wählst du unter dem Betrag zwischen **BTC**
+und der Anzeigewährung. Passt der Betrag nicht, steht der Grund neben **You send**:
+
+- **Enter an amount**, wenn im Feld kein gültiger Betrag oder 0 steht;
+- **You don't have that much available**, wenn der Betrag über dem Guthaben liegt (nur mit `walletFiatAmount`; ohne ihn
+  antwortet wallet-api beim Vorbereiten);
+- der kleinste mögliche Betrag, wenn deiner unter der Staubgrenze der Empfängeradresse liegt;
+- **You have no balance yet** mit dem Link **Receive or buy**, wenn die Wallet leer ist.
+
+**Send everything** setzt das ganze Guthaben ins Feld und bleibt gedrückt. Über dem Hauptknopf steht dann **The network
+fee is taken from the amount.** Änderst du den Betrag, ist der Modus wieder aus. Eine Summe aus Betrag und Gebühr rechnet
+die App nicht aus.
+
+![Formular am Desktop mit 0.00015 BTC und erkannter Adresse](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-chromium-linux.png)
+
+![Formular auf dem Telefon mit 0.00015 BTC und erkannter Adresse](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-chromium-linux.png)
+
+![Formular bei 390×667 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h667-chromium-linux.png)
+
+![Formular bei 390×560 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h560-chromium-linux.png)
+
+![Betragsfeld am Desktop mit 21 Ziffern](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-21-chromium-linux.png)
+
+![Betragsfeld auf dem Telefon mit 21 Ziffern](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-21-chromium-linux.png)
+
+![Formular am Desktop mit Send everything und The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-all-chromium-linux.png)
+
+![Formular auf dem Telefon mit Send everything](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-all-chromium-linux.png)
+
+Ohne den Schalter `walletBtcAmount` (sein Wert je Umgebung steht in `src/config/features/`) gibst du den Betrag in Sats
+ein, mit ihm in BTC (die Bilder entstehen mit dem Testschaltersatz `src/config/features/test.json`, in dem jeder Schalter
+an ist). Das Feld heisst **Amount (BTC)** bzw. **Amount (sats)**. Bei BTC zeigt die Tastatur des Telefons Ziffern mit
+Dezimaltrennzeichen, bei Sats nur Ziffern. In BTC gelten Ziffern mit höchstens einem Dezimaltrennzeichen und höchstens 8
+Nachkommastellen, auch
 `.5`. Der Punkt gilt immer, das Komma nur als Dezimaltrennzeichen und nur, wenn die Sprache der App oder eine der
 Sprachen des Browsers (`navigator.languages`) es so schreibt (etwa Deutsch, Französisch, Italienisch): die Tastatur
 eines Telefons zeigt das Trennzeichen der Region des Geräts, nicht das der App, so dass eine App auf Englisch auf
 einem deutsch eingestellten iPhone nur `,` anbietet. Die App selbst schreibt umgerechnete und angezeigte Beträge mit
-dem Trennzeichen ihrer Sprache. Tausendertrennzeichen, Vorzeichen, Exponenten und Buchstaben sind kein Betrag; dann bleibt
-**Continue** deaktiviert. Die App rundet und kürzt nichts: `0.123456789` bleibt im Feld und bleibt ungültig. Die
+dem Trennzeichen ihrer Sprache. Tausendertrennzeichen, Vorzeichen, Exponenten und Buchstaben sind kein Betrag; dann
+bleibt der Hauptknopf deaktiviert. Die App rundet und kürzt nichts: `0.123456789` bleibt im Feld und bleibt ungültig. Die
 Umrechnung in Sats rechnet nur mit den Ziffern, nie mit Gleitkommazahlen (`0.0015` BTC sind `150000` Sats,
-`0.00000001` ist `1`). Ein Wechsel der Einheit rechnet den Text genau um (Sats in BTC ohne Nullen am Ende, BTC in
-ganze Sats); ein leeres Feld bleibt leer, ein Text, der in der alten Einheit kein Betrag ist, wird geleert, weil er in
-der neuen Einheit einen anderen Betrag meinen würde. **Available …** steht in der aktiven Einheit, in BTC genau, etwa
-**Available 0.0015 BTC**, mit dem Dezimaltrennzeichen der Sprache. Die Zahl im Feld lässt links und rechts den Platz
-der Schaltfläche frei und wird wie oben verkleinert, bevor sie die Schaltfläche erreicht. Passt sie auch mit 16 px
-nicht (etwa 21 Ziffern auf einem Telefon), gibt das Feld den Platz links auf: die Ziffern reichen dann vom linken
-Rand (12 px wie ohne Schaltfläche) bis vor die Schaltfläche und laufen nie unter sie. Bei **Send everything** steht
-statt des Felds der Satz unten, ohne Schaltfläche; die Einheit bleibt für **Available …**, die Prüfung und den
-Abschluss. wallet-api bekommt in beiden Einheiten nur die ganzen Sats (oder `max`), nie die Einheit; die App sammelt
-damit nur deine Eingabe, und ob der Betrag bezahlt werden kann, entscheidet weiter wallet-api.
+`0.00000001` ist `1`). wallet-api bekommt in jeder Einheit nur die ganzen Sats (oder `max`), nie die Einheit. Ob die
+Zahlung samt Gebühr bezahlt werden kann, entscheidet wallet-api.
 
-**Send everything** ist eine einfache Schaltfläche. Sie setzt den Modus und zeigt **The network fee is taken
-from the amount.** statt einer Zahl, in einem Kasten von der Grösse des Betragsfelds und auf höchstens zwei
-Zeilen. **Continue** bleibt deaktiviert, bis der Betrag eine ganze Zahl ist (in BTC: ein Betrag wie oben)
-oder alles gesendet wird. Ob ein Betrag bezahlt werden kann (0, Staub, mehr als das Guthaben), entscheidet
-wallet-api: die App prüft das nicht selbst und zeigt die Antwort von wallet-api.
+Ohne `walletGlassDesign` folgt der Betrag als eigener Schritt nach dem Empfänger, mit der Zeile **To**, **Change** und
+dem Hauptknopf **Continue**. Rechts im Feld wechselt dort eine Schaltfläche die Einheit (für Screenreader **BTC, switch
+to sats** bzw. **sats, switch to BTC**); ein Wechsel rechnet den Text genau um, ein ungültiger Text wird geleert. Bei
+**Send everything** steht der Satz zur Netzwerkgebühr statt einer Zahl.
 
-![Leere Betragsseite am Desktop mit Available und deaktiviertem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-empty-chromium-linux.png)
-
-![Leere Betragsseite auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-empty-chromium-linux.png)
-
-![Betragsseite am Desktop mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-chromium-linux.png)
-
-![Betragsseite auf dem Telefon mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-chromium-linux.png)
-
-![Betragsseite bei 390×667 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h667-chromium-linux.png)
-
-![Betragsseite bei 390×560 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h560-chromium-linux.png)
-
-![Betragsfeld am Desktop mit 21 Ziffern in Sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-21-chromium-linux.png)
-
-![Betragsfeld auf dem Telefon mit 21 Ziffern in Sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-21-chromium-linux.png)
-
-![Betragsseite am Desktop mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-all-chromium-linux.png)
-
-![Betragsseite auf dem Telefon mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-all-chromium-linux.png)
-
-Mit dem Schalter `walletFiatValues` (sein Wert je Umgebung steht in `src/config/features/`) steht unter dem Feld
-der Wert des Betrags in der Anzeigewährung (Settings → Display: CHF, EUR oder USD), etwa **≈ CHF 108.77**, im
+Mit dem Schalter `walletFiatValues` (sein Wert je Umgebung steht in `src/config/features/`) steht unter dem Betrag
+sein Wert in der Anzeigewährung (Settings → Display: CHF, EUR oder USD), etwa **≈ CHF 108.77**, im
 selben Format wie die übrigen Geldbeträge der Wallet. Den Wert berechnet wallet-api aus den Sats und ihrem
 gespeicherten Kurs (`GET /v1/wallet/prices/btc/value`, ihre Funktion `fiatValues`); die App rechnet nichts um.
 Sie fragt erst 300 ms nach der letzten Eingabe und nur für einen gültigen Betrag, immer mit seinen ganzen Sats (ein
 Betrag in BTC genau umgerechnet, wie oben); welche Beträge wallet-api
 bewertet (etwa höchstens 21 Millionen BTC), entscheidet wallet-api. Eine Antwort zu einem älteren Betrag zeigt sie
-nicht. Die Zeile steht zentriert unter dem Feld, der Testwert-Hinweis darunter. Bei leerem oder ungültigem Betrag,
-mit **Send everything** und wenn wallet-api keinen Wert liefert (Funktion aus, kein Kurs, Ablehnung, Fehler), steht
+nicht. Der Testwert-Hinweis steht darunter. Bei **Send everything** zeigt das Formular den Wert des ganzen Guthabens
+(ohne `walletGlassDesign` keinen). Liefert wallet-api keinen Wert (Funktion aus, kein Kurs, Ablehnung, Fehler), steht
 dort nichts, auch keine Fehlermeldung. Ist der gespeicherte Kurs älter als die Frist von wallet-api (60 Sekunden),
 antwortet wallet-api mit `stale`; dann steht unter dem Wert derselbe Hinweis wie im Kursverlauf der Wallet-Karte:
 **Prices are not current.** (DFXswiss/app#2106). Bezahlt wird trotzdem in Sats. Ohne den Schalter sieht der Schritt
@@ -1243,7 +1357,7 @@ Testwert ist, entscheidet wallet-api, nicht die App nach dem Namen der Blockchai
 Vorbereitung (der älteste der verwendeten Kurse) den Hinweis **Prices are not current.** auf **Check the payment**
 unter den Werten von Betrag und Gebühr und auf **Payment sent** unter dem Wert des Betrags.
 
-![Betragsseite mit dem Wert in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-amount-fiat-chromium-linux.png)
+![Formular mit dem Wert in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-amount-fiat-chromium-linux.png)
 
 Lehnt wallet-api den Betrag ab (zum Beispiel `InsufficientFunds` oder `AmountInvalid`), zeigt **Check the
 payment** den Hinweis **The payment could not be prepared** mit dem Satz von wallet-api (`userMessage`), etwa
@@ -1265,9 +1379,9 @@ es auf der Prüfung, etwa **Fast is not possible for this amount, so Normal is s
 markiert; der nächste Betrag beginnt wieder mit der vorgewählten Gebühr.
 
 Nennt wallet-api eine andere Ablehnung endgültig (`retryable: false`), stehen dort weder **Nothing was sent. Try
-again.** noch **Try again**, nur **Back**: dieselbe Anfrage kann nicht gelingen, der Satz von wallet-api sagt, was zu
-tun ist. **Back** und **Change amount** führen zum Betrag zurück, der eingegebene Betrag bleibt im Feld, in der
-Einheit, in der du ihn eingegeben hast. Eine Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
+again.** noch **Try again**: dieselbe Anfrage kann nicht gelingen, der Satz von wallet-api sagt, was zu
+tun ist. **Back** in der Kopfzeile und **Change amount** führen zum Betrag zurück, der eingegebene Betrag bleibt im
+Feld, in der Einheit, in der du ihn eingegeben hast. Eine Höchstzahl gibt es nicht.
 
 ![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-linux.png)
 
@@ -1279,19 +1393,20 @@ Einheit, in der du ihn eingegeben hast. Eine Prüfung gegen das Guthaben im Clie
 
 ### Zahlung prüfen
 
-**Check the payment**. **Back** in der Kopfzeile und die Schaltfläche **Back** führen zum Betrag zurück, mit
-deinem Text und deiner Einheit. Der Betrag ist die grosse Zahl, ohne Fiat (mit dem Schalter `walletFiatValues` siehe
-unten): in Sats, mit dem Schalter
+**Check the payment** zeigt oben die Karten **You send** mit dem Betrag und **To** mit der ganzen Adresse in
+Vierergruppen, darunter die Wahl der Netzwerkgebühr, die Zeile **Network fee** und **Confirm and send**. **Back** in der
+Kopfzeile führt zum Betrag zurück, mit deinem Text und deiner Einheit; eine zweite Schaltfläche **Back** gibt es nur ohne
+`walletGlassDesign`. Betrag und Gebühr stehen in Sats, mit dem Schalter
 `walletBtcAmount` in der Einheit, die du beim Betrag gewählt hast (in BTC genau aus den Sats von wallet-api, etwa
-**0.00015 BTC**; nennt wallet-api keine ganze Zahl von Sats, steht ihr Wert in Sats). **Network fee** ist die Wahl **Fast**, **Normal** und **Slow**
+**0.00015 BTC**; nennt wallet-api keine ganze Zahl von Sats, steht ihr Wert in Sats). Die Wahl ist **Fast**, **Normal** und **Slow**
 mit dem sat/vB von wallet-api, mit dem Schalter `walletUltraFee` **Ultra**, **Fast**, **Normal** und **Custom** (siehe
-unten). Darunter stehen **To** (die gruppierte volle Adresse; bei einer
-Viewport-Höhe von 700 px oder weniger ersetzt die Kurzform sie; der zugängliche Name bleibt die volle
-Adresse) und **Network fee** in Sats, so wie wallet-api sie zurückgibt; eine Summe rechnet die App nicht selbst aus.
-Die Schaltflächen sind **Back** und **Confirm and send**.
+unten). Die Netzwerkgebühr steht so da, wie wallet-api sie zurückgibt; eine Summe rechnet die App nicht selbst aus.
+Ohne `walletGlassDesign` ist der Betrag die grosse Zahl, und **To** und **Network fee** stehen in einer Liste darunter;
+bei einer Viewport-Höhe von 700 px oder weniger ersetzt dort die Kurzform die Adresse, der zugängliche Name bleibt die
+volle.
 
-Mit dem Schalter `walletFiatValues` steht unter dem grossen Betrag sein Wert in der Anzeigewährung, und unter der
-Netzwerkgebühr in Sats deren Wert, etwa **≈ CHF 108.77** und **≈ CHF 0.32**. Beide Werte kommen aus `fiat` der
+Mit dem Schalter `walletFiatValues` steht unter dem Betrag sein Wert in der Anzeigewährung, und unter der
+Netzwerkgebühr deren Wert, etwa **≈ CHF 108.77** und **≈ CHF 0.32**. Beide Werte kommen aus `fiat` der
 Antwort von wallet-api auf die Vorbereitung; die App fragt dafür nichts nach. Fehlt `fiat` oder darin die
 Anzeigewährung, steht die Prüfung ohne Werte da, wie ohne den Schalter. Die Werte sind nur Anzeige: geprüft und
 signiert werden die Sats der PSBT. Meldet wallet-api `testValue`, steht unter dem Wert des Betrags **Test value at the
@@ -1333,7 +1448,7 @@ mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der B
 **1 to 500 sat/vB** in den visuellen Tests (die Grenzen aus `custom` von `GET fees`, nur wenn wallet-api sie nennt; mit
 ihrem Feature `nextBlockFee` reichen sie bis 1000 sat/vB).
 **Apply** bereitet die Zahlung mit dieser Rate neu vor,
-wie ein Wechsel der Gebühr; danach steht die Rate unter **Custom** und **Network fee** in Sats, so wie wallet-api und
+wie ein Wechsel der Gebühr; danach steht die Rate unter **Custom** und die Gebühr unter **Network fee**, so wie wallet-api und
 das SDK sie zurückgeben. Solange **Custom** offen ist und die Zahlung die Zahl im Feld noch nicht hat (noch kein
 **Apply**, oder eine andere Zahl als die übernommene), zeigt die Prüfung noch die Zahlung der vorigen Rate: dann ist
 **Confirm and send** deaktiviert, und unter dem Feld steht **Apply the fee rate to update the payment.** (die
@@ -1385,7 +1500,8 @@ darunter als eigener verständlicher Satz (der Satz von wallet-api oder der Satz
 ![Vorbereitung fehlgeschlagen auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-error-chromium-linux.png)
 
 Schlägt es nach der Bestätigung fehl, bevor die signierte Zahlung eingereicht ist, ist der Satz zum Fehler der
-Titel, nie die technische Meldung. Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurück.
+Titel, nie die technische Meldung. Es gibt keinen Hinweis und kein **Try again**. **Back** in der Kopfzeile führt zum
+Betrag zurück.
 
 ![Fehler nach der Bestätigung am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-confirmed-error-chromium-linux.png)
 
@@ -1405,8 +1521,8 @@ kehrst du über den Browserverlauf zur Seite zurück, steht nur noch die Meldung
 oder nach einem Neuladen ist auch sie weg: **Send** verwirft das festgehaltene Ergebnis, und die App hält es nur im
 Speicher des Tabs, nicht im Browserspeicher. Ob eine zweite Zahlung abgelehnt
 wird, solange eine eingereichte offen ist, entscheidet nicht die App, sondern wallet-api (CONTRIBUTING.md, «Where
-the logic lives»): sie antwortet dann mit ihrem Satz, und die Startseite zeigt die offene Zahlung unter **Outgoing
-payments**. Nach einer fehlgeschlagenen Zahlung lädt die Startseite die Kontoantwort neu.
+the logic lives»): sie antwortet dann mit ihrem Satz, und die offene Zahlung steht im Verlauf der Startseite. Nach einer
+fehlgeschlagenen Zahlung lädt die Startseite die Kontoantwort neu.
 
 ![submit-unknown am Desktop mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-unknown-chromium-linux.png)
 
@@ -1422,9 +1538,11 @@ payments**. Nach einer fehlgeschlagenen Zahlung lädt die Startseite die Kontoan
 
 ### Zahlungsbestätigung
 
-**Payment sent**, der Betrag in Sats (mit dem Schalter `walletBtcAmount` in der Einheit, die du beim Betrag gewählt
-hast, wie auf der Prüfung), **To** mit der ganzen Adresse in Vierergruppen, **Status** **Waiting for confirmation**,
-**Transaction** mit der ganzen Kennung und dem Kopier-Symbol, in derselben grauen Gruppe wie die Fakten der
+**Payment sent** mit einem Häkchen, der Betrag in Sats (mit dem Schalter `walletBtcAmount` in der Einheit, die du beim
+Betrag gewählt
+hast, wie auf der Prüfung), **To** mit der ganzen Adresse in Vierergruppen, **Network fee**, **Status** **Waiting for
+confirmation**, **Transaction** (mit `walletGlassDesign` **Transaction ID**) mit der ganzen Kennung und dem Kopier-Symbol; mit `walletGlassDesign` hat auch die
+Adresse ein Kopier-Symbol. Ohne diesen Schalter fehlt die Zeile **Network fee**. Alles steht in derselben Gruppe wie die Fakten der
 Zahlungsprüfung. Adresse und Kennung werden nie gekürzt: sie brechen in ihrer Spalte um, die Adresse zwischen den
 Gruppen, die Kennung an jeder Stelle. Jedes Netz zeigt sein Ergebnis so (auch Waystone im Testnet des Expertenmodus,
 dort mit dem Namen des Netzes über dem Haken, mit dem Abstand zum oberen Rand, den sonst die Kopfzeile gibt). Das Symbol heisst für Screenreader **Copy transaction ID**. Nach dem Kopieren wird es vier Sekunden
@@ -1452,7 +1570,8 @@ Vorbereitung wie bei **Check the payment**, bei einem Testwert mit **Test value 
 ![Payment sent mit dem Wert in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-fiat-chromium-linux.png)
 
 Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bleiben auf der Startseite **Settings**,
-**Receive** und **Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert; ein Verkauf an
+**Receive** und **Send** gesperrt, ebenso die Zeilen der Auswahlseiten (ohne `walletGlassDesign` die Kacheln **Bank
+purchase** und **To bank**); ein Verkauf an
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 DFX Web Wallet nicht bezahlt.
 
@@ -1627,11 +1746,13 @@ CONTRIBUTING.md in dieser Änderung anzupassen; massgeblich für Waystone ist de
 ## Kaufen und Verkaufen in der Wallet
 
 Diese Seiten stehen hinter dem Schalter `walletTradePages` (sein Wert je Umgebung steht in `src/config/features/`).
-Solange er aus ist, führen **Bank purchase** und **To bank** wie bisher nach der DFX-Anmeldung auf /buy bzw. /sell der
+Solange er aus ist, führen **Buy** und **Sell** (ohne `walletGlassDesign` die Kacheln **Bank purchase** und **To bank**)
+nach der DFX-Anmeldung auf /buy bzw. /sell der
 App, und /wallet/buy und /wallet/sell ersetzen sich nach ihrer Anmeldung durch diese Seiten.
 
 **Buy** (/wallet/buy) und **Sell** (/wallet/sell) sind eigene Seiten der Wallet, mit der Kopfzeile der Wallet und
-**Back** zur Startseite bei einem Einstieg über die Auswahl oder zu **Receive** bzw. **Send** bei einem Einstieg von dort.
+**Back** dorthin, wo du sie geöffnet hast: zur Auswahlseite, zur Startseite oder, ohne `walletGlassDesign`, zu **Receive**
+bzw. **Send**.
 Kauf und Verkauf selbst führen nicht in die DFX-App. Ausnahmen sind die Wege,
 die das Formular der App auch hat: Hinweise auf eine nötige Identifizierung (KYC) und fehlende Personendaten führen
 auf die KYC- bzw. Profilseite der App, ebenso die persönliche IBAN beim Kauf, eine abgelaufene DFX-Anmeldung,
@@ -1675,16 +1796,21 @@ Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
 - **Schritt 1, der Betrag:** der Betrag in einer der Währungen, die die DFX API für den Kauf anbietet (Auswahl unter
   dem Betrag, zum Beispiel CHF, EUR und GBP), darunter die geschätzte Menge
   Bitcoin und die Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. **Continue to
-  transfer** ist erst frei, wenn das Angebot gültig ist. Unter dem Minimum oder über dem Maximum nennt die Seite die
-  Grenze. Braucht der Kauf eine Identifizierung, Personendaten, ein höheres Limit oder Ähnliches, erklärt ein Hinweis
+  transfer** führt nur mit einem gültigen Angebot weiter. Mit `walletGlassDesign` steht neben **You spend**, was am Betrag
+  nicht passt: **At least …**, **At most …**, **At most 2 decimals**, **Digits only, for example 1000.50** oder **Enter an
+  amount**; **Continue to transfer** bleibt dann bedienbar, nennt den Grund und setzt den Fokus ins Betragsfeld. Ohne
+  diesen Schalter nennt die Seite die Grenze unter dem Betrag, und der Knopf ist gesperrt.
+  Braucht der Kauf eine Identifizierung, Personendaten, ein höheres Limit oder Ähnliches, erklärt ein Hinweis
   das ohne Knopf, und **Continue to transfer** bleibt gesperrt. Antwortet DFX auf eine Anfrage nach einem Angebot nicht
   innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**. Die eine Ausnahme ist die Schätzung,
   die ein Angebot zeigt, das erst nach einer Identifizierung möglich ist: kommt sie nicht innert dieser Frist, bleibt der
   Hinweis zur Identifizierung ohne Kurs und Gebühren stehen, ohne **DFX could not be reached**. Ohne Betrag steht in der
-  Kurszeile **Enter an amount**, und **Continue to transfer** bleibt gesperrt.
+  Kurszeile **Enter an amount**.
 - **Schritt 2, die Überweisung:** Betrag, Verwendungszweck, IBAN und BIC und der Empfänger in fünf Zeilen (Name,
-  Strasse und Nummer, Postleitzahl, Ort, Land), jede Zeile einzeln kopierbar. Die Zeile **Remittance info** und der
-  Hinweis **The remittance info is important.** stehen nur, wenn das Angebot einen Verwendungszweck nennt. Eine
+  Strasse und Nummer, Postleitzahl, Ort, Land), jede Zeile einzeln kopierbar. Mit `walletGlassDesign` stehen sie unter
+  **Payment** und **Recipient**, und vor den Angaben steht **Transfer the amount with these details through your bank. The
+  remittance info is important!** Ohne diesen Schalter heisst der Hinweis **The remittance info is important.** Er und die
+  Zeile **Remittance info** stehen nur, wenn das Angebot einen Verwendungszweck nennt. Eine
   Überweisung auf eine persönliche IBAN kann ohne Verwendungszweck kommen, weil die IBAN die Zahlung selbst zuordnet;
   dann fehlt diese Zeile, und der Hinweis sagt, dass für diese IBAN kein Verwendungszweck nötig ist (**This IBAN is
   unique to this asset, no remittance info is required.**). Ohne Verwendungszweck zahlbar ist ein Angebot nur, wenn die
@@ -1693,7 +1819,8 @@ Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
   der App (`personalIbanCurrencies`). Lehnt die API das trotzdem ab, fragt der Kauf einmal ohne persönliche IBAN; der Hinweis **Your personal IBAN cannot be used for this purchase
   right now** steht nur, wenn diese Antwort keine persönliche IBAN ist. Statt
   der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR und jede andere Währung) mit dem Betrag, so wie die DFX API
-  ihn zum Angebot liefert. **I have
+  ihn zum Angebot liefert, mit `walletGlassDesign` dazu **Scan the code with your banking app. Check the remittance info,
+  it is important!** **I have
   transferred** bestätigt den Kauf. Kommt darauf keine eindeutige Antwort (keine Antwort in der Frist, die Antwort eines
   Gateways oder die Antwort der API, dass sie nichts geändert hat), steht dort **Result unknown** mit **Check again**, bis
   DFX für dieses Angebot eindeutig antwortet. Bis dahin zeigt Schritt 1 nach Zurück genau diese Überweisung: ihren
@@ -1705,17 +1832,25 @@ Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
   confirmed** bzw. **Purchase confirmed before**, auf Schritt 2 wie auf Schritt 1 nach Zurück; ein nicht mehr gültiges
   Angebot zeigt auf Schritt 2 seinen Hinweis mit **New offer** und gibt auf Schritt 1 den gewöhnlichen Schritt 1 frei.
   Läuft gerade **Check again**, wartet die Seite dessen Ende ab und zeigt dann die zuerst eingegangene eindeutige
-  Antwort; **To the wallet** erscheint nie, solange eine Bestätigung läuft. Ein Angebot mit eindeutigem Ergebnis öffnet
+  Antwort; die Bestätigung mit **Done** erscheint nie, solange eine Anfrage läuft. Ein Angebot mit eindeutigem Ergebnis öffnet
   nie wieder eine Überweisung.
-- **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang) bzw. **Purchase confirmed
-  before**.
+- **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang; mit `walletGlassDesign` steht dort
+  **Transfer on its way** mit einer Uhr) bzw. **Purchase confirmed before**. **Done** (ohne `walletGlassDesign` **To the wallet**) führt zur Wallet-Startseite.
 
 Der Ablauf scrollt nicht. Nur wo selbst die dichteste Darstellung nicht passt, scrollt der Inhaltsbereich, bei jeder
 Fenstergrösse und Ausrichtung; Kopfzeile und Hauptknopf bleiben sichtbar, die Seite selbst scrollt nie.
 
 Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die DFX Web Wallet mit
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
-Entsperren selbst bei DFX an und bleibt auf derselben Adresse; bis dahin steht dort **Connecting to your DFX account…**.
+Entsperren selbst bei DFX an und bleibt auf derselben Adresse. Ohne `walletGlassDesign` zeigt sie bis dahin eine
+Ladeanzeige, ebenso beim Wechsel auf eine andere IBAN. Mit dem Schalter steht das Formular schon an seinem Platz: die
+Überschriften stehen, jeder Wert (Betrag, Kurs, Guthaben, Auszahlungskonto) ist ein ruhiger Platzhalter gleicher Höhe,
+der Hauptknopf ist gesperrt, und ein Screenreader hört **Connecting to your DFX account…** bzw. **Loading offer**.
+Eingeben lässt sich der Betrag erst mit der DFX-Sitzung, weil er zum Angebot gehört. Beim Eintreffen der Werte
+verschiebt sich nichts. Fordert der Kunde auf Schritt 2 eine andere IBAN an, bleiben Betrag, Ansicht und
+Beschriftungen stehen; IBAN, Empfänger, Zahlungsreferenz und QR-Code der alten sind sofort aus der Seite entfernt, und
+bis die neuen da sind, lässt sich nichts kopieren und nichts bestätigen (**Updating the bank details…** für
+Screenreader). Hat die neue IBAN andere Zeilen (etwa keine Zahlungsreferenz), ändern sich die Zeilen erst dann.
 Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **Your wallet is fine. Try again in a
 moment.** und **Try again**. Konnte die Wallet ihre Konfiguration nicht laden, steht im selben Rahmen **This wallet
 could not be loaded. Please try again.** mit **Try again** als Hauptknopf. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
@@ -1735,8 +1870,11 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
   Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. Ohne verkaufbaren Betrag steht in
   der Kurszeile **Enter an amount**. Das Betragsfeld nimmt nur Ziffern mit
   einem Dezimalpunkt oder Komma und höchstens acht Nachkommastellen. Unter dem Betrag steht das verfügbare Guthaben
-  (**Available … BTC**); ein Betrag über dem Guthaben (**More than your balance of … BTC**) oder unter dem Minimum
-  sperrt **Continue to review**. Das Auszahlungskonto (**Payout to**) wählt eine Liste an Ort und Stelle (**Payout
+  (**Available … BTC**). Liegt der Betrag darüber oder ausserhalb der Grenzen, steht mit `walletGlassDesign` neben **You
+  sell** **You don't have that much available**, **At least …** oder **At most …**, ohne Betrag **Enter an amount**;
+  **Continue to review** bleibt dafür bedienbar, nennt den Grund und setzt den Fokus ins Betragsfeld. Ohne diesen Schalter
+  steht der Grund unter dem Betrag (**More than your balance of … BTC**), und **Continue to review** ist gesperrt. Das
+  Auszahlungskonto (**Payout to**) wählt eine Liste an Ort und Stelle (**Payout
   account**), die ein Klick daneben oder Escape schliesst; sie zeigt nur die Bankkonten des eigenen DFX-Kontos der
   Wallet. **Add bank account** fügt eine IBAN hinzu, ohne die Seite zu verlassen. Ohne Bankkonto steht dort **No bank
   account yet** mit **Add bank account**. Braucht der Verkauf eine Identifizierung, Personendaten, ein höheres Limit
@@ -1753,10 +1891,11 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
   das genau diese Zahlung erneut einreicht; das gilt auch nach dem Verlassen und erneuten Öffnen der Seite, solange
   die Wallet offen bleibt.
 - **Bestätigung:** der Titel nennt den Stand der Zahlung bei wallet-api, darunter der geschätzte Erlös, **Payout in
-  preparation** und der Satz, dass DFX nach dem Eingang auf das gewählte Konto auszahlt. Der Hinweis auf eine
+  preparation** und der Satz, dass DFX nach dem Eingang auf das gewählte Konto auszahlt. Mit `walletGlassDesign` stehen
+  gleich nach dem Senden **Bitcoin sent to DFX** und **Waiting for the Bitcoin network**. Der Hinweis auf eine
   Benachrichtigung per E-Mail steht nur, wenn das Konto eine E-Mail-Adresse hat. Meldet wallet-api die Zahlung als
-  abgelehnt, nicht gesendet oder storniert, steht nur dieser Stand dort, ohne Haken, Erlös und Auszahlungssatz. **To
-  the wallet** führt zurück zur Wallet-Startseite.
+  abgelehnt, nicht gesendet oder storniert, steht nur dieser Stand dort, ohne Haken, Erlös und Auszahlungssatz.
+  **Done** (ohne `walletGlassDesign` **To the wallet**) führt zurück zur Wallet-Startseite.
 
 Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Verkaufen an, steht dort wie ohne den Schalter **Selling
 from this wallet is not available yet.** Für das Scrollen, die Anmeldung bei DFX beim direkten Öffnen der Seite und
@@ -1764,13 +1903,6 @@ eine nicht geladene Konfiguration gilt dasselbe wie beim Kauf.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.
-Der rechte Innenabstand von 52 px (`padding: 0 52px 0 12px`) ist der Platz für die Einheit **sats**; mit dem
-Schalter `walletBtcAmount` lässt das Feld auf beiden Seiten 76 px für die Schaltfläche der Einheit frei, links nur
-12 px, wenn die Zahl sonst auch mit 16 px nicht passt. Auf einem
-Telefon (Viewport höchstens 639 px breit), auf einem Host unter 720 px Höhe und auf dem Abschluss wird ein
-Sende-Schritt, der höher ist als der freie Platz, abgeschnitten statt in der Fläche gescrollt. Auf einem
-Desktop mit einer Scrollfläche von mindestens 720 px Höhe werden Betrag und Prüfung nicht abgeschnitten,
-solange das sichtbare Fenster den Layout-Viewport nicht beschneidet.
 
 ## Einstellungen und Wiederherstellung
 
@@ -1781,12 +1913,20 @@ Mit **Off** bleiben die Bedienelemente deckend, mit **On** erscheint der Glaseff
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-linux.png)
 
-**Export** und **Danger zone** sind bei jedem Öffnen der Einstellungen geschlossen: Tippe auf ihre Überschrift, um sie
-zu öffnen, und noch einmal, um sie zu schließen. Mit dem Schalter `walletSettingsGroups` (Werte je Umgebung in
-`src/config/features/`) sind auch **Security** und **Help** so geschlossen; ohne den Schalter sind sie offen. Mit dem
-Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) steht direkt unter **Display** und **Wallets**
-in beiden Stellungen von `walletSettingsGroups` die Gruppe **Support** mit **Contact support** (**Write us a ticket**):
-sie öffnet die Support-Tickets der Wallet unter `/wallet/support`. Ohne `walletSupport` öffnet dort, nur mit
+Mit `walletGlassDesign` stehen die Einträge in diesen Gruppen:
+
+- **Display**: Währung, Sprache und **Glass effect**.
+- **Advanced**: **Expert mode** und, solange er an ist, **Network** (Schalter `walletExpertMode`).
+- **Wallet and support**: **Manage wallets** (**Add addresses and keys**) und **Contact support**.
+- **Security and help**: die Zeilen **Security**, **Export** und **Help**, die du einzeln aufklappst. Unter jeder steht,
+  was sie enthält.
+- **Danger zone**: eine eigene Karte mit **Block passkey**. Eine Wallet mit E-Mail und Passwort hat sie nicht.
+
+**Security**, **Export**, **Help** und **Danger zone** sind bei jedem Öffnen der Einstellungen zu. Ohne
+`walletGlassDesign` sind sie Gruppen mit eigener Überschrift; **Security** und **Help** sind dann nur mit dem Schalter
+`walletSettingsGroups` (Werte je Umgebung in `src/config/features/`) zu, sonst offen. Mit dem
+Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) öffnet **Contact support** (**Write us a ticket**)
+die Support-Tickets der Wallet unter `/wallet/support`. Ohne `walletSupport` öffnet dort, nur mit
 `walletSettingsGroups`, **Support for your questions** die FAQ von DFX auf docs.dfx.swiss in deiner Sprache, in einem
 neuen Tab; ohne beide Schalter gibt es keine Support-Zeile. **Security** zeigt
 sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
@@ -1795,31 +1935,104 @@ Ultra** oder **Hardware wallets**.
 Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
 Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
 
-**Sign out** ist eine eigene Kachel ganz unten in den Einstellungen, außerhalb jeder Gruppe, und sperrt die Wallet.
+**Sign out** steht ganz unten in den Einstellungen, ausserhalb jeder Gruppe, und sperrt die Wallet.
 
-Unter **Export** liegt alles, was die Daten deiner Wallet nach außen bringt: **Export recovery phrase**, **Open your
-wallet outside DFX** und, wenn die Wallet den Geschäftsverlauf zeigt, die beiden CSV-Exporte für CoinTracking.
+Unter **Export** liegt alles, was die Daten deiner Wallet nach aussen bringt: **Recovery words**, **Open in another
+app** (**With your 12 words, also without DFX**) und, wenn die Wallet den Geschäftsverlauf zeigt, die beiden CSV-Exporte
+für CoinTracking. Ohne `walletGlassDesign` heissen die beiden ersten Zeilen **Export recovery phrase** und **Open your
+wallet outside DFX**.
 
-Öffne **Export** und wähle **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
-Über **Show recovery phrase** bestätigst du anschließend mit deinem Passkey. Die App zeigt dir die zwölf Wörter
-in ihrer Reihenfolge. Schreibe sie auf Papier, bewahre sie sicher auf und schließe die Ansicht mit **Done**.
-Wer die Wörter kennt, kann über das Guthaben verfügen.
+### Wiederherstellungswörter
 
-![Sicherheitshinweise vor der Anzeige der Wiederherstellungswörter](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-recovery-warnings-chromium-linux.png)
+Öffne **Export** und wähle **Recovery words**. Mit `walletGlassDesign` öffnet sich die Seite dieses Namens
+(`/wallet/words`): **These 12 words are the master key to your wallet. Confirm each point.** Hake die fünf Zeilen
+einzeln an; der Pfeil einer Zeile (**More about this**) klappt ihre Erklärung auf:
 
-![Sicherheitshinweise und Bestätigungsfelder auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-words-warnings-chromium-linux.png)
+- **Who has them has my Bitcoin**
+- **I give them to nobody**
+- **I never enter them online**
+- **Nobody is watching right now**
+- **DFX cannot replace them**
 
-Ebenfalls unter **Export** liegt **Open your wallet outside DFX**: die Angaben, mit denen du dieselbe Wallet in einer
-Standard-Wallet oder nur zum Ansehen öffnest. Ohne diesen Eintrag (Schalter `walletExit` aus) enthält **Export** nur
-die Wiederherstellungsphrase und gegebenenfalls die CSV-Exporte.
+**Show words** ist erst frei, wenn alle fünf angehakt sind und bei einer Wallet mit Passwort das Passwort eingegeben ist.
+Eine Wallet ohne Passwort bestätigst du danach mit deinem Passkey. Die Wörter liegen zuerst unter der Abdeckung **Tap to show**. Schreibe sie in ihrer
+Reihenfolge auf Papier (**Write the words on paper in this order. No photo, no copy.**). **Check my words** fragt drei
+Wörter ab, **Show the words again** und **Back** zeigen sie wieder, **Done** schliesst die Seite. **Back** von der ersten
+Ansicht führt zu den Einstellungen oder, wenn du von dort kommst, zu **Block passkey**.
 
-Die **Danger zone** ist die letzte Gruppe und bei jedem Öffnen der Einstellungen geschlossen: zu sehen ist nur ihre
-Überschrift. Tippe darauf, um sie zu öffnen. Dort kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
-das Kontrollkästchen und wähle **Block**. Dafür bestätigst du ein letztes Mal mit deinem Passkey. Danach steht
+Ohne `walletGlassDesign` öffnet **Export recovery phrase** einen Dialog mit sechs Hinweisen und **Show recovery phrase**.
+
+![Seite Recovery words am Desktop mit den fünf Zeilen vor der Anzeige der Wörter](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-recovery-warnings-chromium-linux.png)
+
+![Seite Recovery words mit den fünf Zeilen auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-words-warnings-chromium-linux.png)
+
+### Wallet in einer anderen App öffnen
+
+**Open in another app** (nur mit dem Schalter `walletExit`) öffnet mit `walletGlassDesign` die Seite
+`/wallet/other-app`: **Your Bitcoin does not depend on DFX. With your 12 words you can also open your wallet in another
+app.** **How it works** nennt drei Schritte:
+
+1. **Have your words ready**. **You can show them here** führt zu den Wörtern.
+2. **Enter them in the other app**, etwa in Sparrow, BlueWallet, Electrum oder der Blockstream App, nie auf einer
+   Website.
+3. **Compare the first address**. Die Seite zeigt sie mit Kopier-Symbol; sie muss in beiden Apps gleich sein.
+
+**Technical details** klappt den Typ der Wallet (Native SegWit, BIP84), den Ableitungspfad und die Passphrase (keine) auf,
+**Only view the balance** die öffentlichen Daten für eine Wallet nur zum Ansehen, je mit **Copy** und **Show QR code** (**Master fingerprint** nur
+mit **Copy**).
+**Open the guide** öffnet die Anleitung in einem neuen Tab. Ein Geheimnis zeigt die Seite nicht. Ohne
+`walletGlassDesign` stehen dieselben Angaben im Dialog **Open your wallet outside DFX**.
+
+### Passkey sperren
+
+Klappe **Danger zone** auf und wähle **Block passkey**. Mit `walletGlassDesign` öffnet sich die Seite
+`/wallet/block-passkey`, sonst ein Dialog. Lies **This passkey will no longer open the wallet. This cannot be undone.**,
+hake **I understand that this cannot be undone.** an und wähle **Block passkey** (im Dialog **Block**). Dafür bestätigst
+du ein letztes Mal mit deinem Passkey. Ist es dein letzter, steht darüber ein Hinweis mit **Show recovery words now**.
+**Cancel** lässt den Passkey, wie er ist. Danach steht
 wieder die Passkey-Anmeldung mit **The DFX Web Wallet was revoked.**
-Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.
+Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen sichtbar.
 
-![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)
+![Block passkey mit angehakter Bestätigung und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)
+
+### Weitere Wallets verwalten
+
+**Manage wallets** (nur mit dem Schalter `walletManagement`) öffnet mit `walletGlassDesign` die Seite `/wallet/wallets`
+mit der Liste **Wallets**. Jede Zeile nennt Name, Art und Guthaben. Eine Zeile öffnet die Wallet; dort kannst du sie
+umbenennen oder entfernen.
+
+![Liste der Wallets mit Art und Guthaben](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-wallets-list-chromium-linux.png)
+
+**Add wallet** öffnet **Add a wallet you already have.** Die Kamera startet erst mit **Scan QR code**. **Paste** nimmt den
+Text der Zwischenablage, **Enter** öffnet das Eingabefeld, und unter **By kind** wählst du die Art selbst: **Recovery
+words** oder **Private key** (voller Zugriff), **Extended public key**, **Descriptor** oder **Addresses** (nur ansehen).
+
+![Add wallet mit Scan QR code, Paste, Enter und der Wahl nach Art](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-wallets-add-chromium-linux.png)
+
+Beim Eingeben erkennt das Gerät die Art, während du tippst, und zeigt **Recognised** mit **Full access** oder
+**Watch-only**. **Continue** ist erst frei, wenn der Text erkannt ist. Danach prüfst du die Angaben und fügst die Wallet
+hinzu. Schlüssel und Wörter verlassen das Gerät nie unverschlüsselt.
+
+![Eingabe einer Wallet mit dem Feld Words, key or address](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-wallets-add-enter-chromium-linux.png)
+
+### Hardware-Wallets
+
+**Hardware wallets** unter **Security** (nur mit dem Schalter `hardwareWallets`) öffnet `/wallet/hardware`. Wähle unter
+**Choose your hardware wallet** Ledger, Trezor oder BitBox02 und folge den Schritten. Kann der Browser ein Gerät nicht
+verbinden, steht dort **Not available in this browser**. Ein Konto unter **Your hardware wallet accounts** öffnet seine
+Übersicht mit Guthaben und Verlauf. **Receive** zeigt die nächste Empfangsadresse; **Check the address on the device**
+(beim BitBox02 **Check on BitBox02**) zeigt sie auf dem Gerät zum Vergleich. **Send** gibt es für ein BitBox02-Konto, dessen
+Schlüssel für diese Wallet bestätigt ist: Mit `walletGlassDesign` stehen Betrag und Adresse auf einem Formular, und das
+Gerät zeigt Empfänger, Betrag und Gebühr vor der Signatur. **Remove wallet** entfernt nur die Ansicht. **Back** führt von
+der Geräteauswahl zu den Einstellungen, wenn eine Wallet offen ist.
+
+![Wahl der Hardware-Wallet und Konten](../screenshots/baseline/passkey-hardware.spec.ts-passkey-hardware-open-chromium-linux.png)
+
+![Anleitung für Ledger](../screenshots/baseline/passkey-hardware.spec.ts-passkey-hardware-guide-ledger-chromium-linux.png)
+
+![Übersicht eines Kontos der Hardware-Wallet](../screenshots/baseline/passkey-hardware.spec.ts-passkey-hardware-account-chromium-linux.png)
+
+![Adresse eines Kontos der Hardware-Wallet](../screenshots/baseline/passkey-hardware.spec.ts-passkey-hardware-receive-chromium-linux.png)
 
 ### Passkey-Bestätigung einer Lightning-Zahlung
 
@@ -1882,24 +2095,27 @@ Oben steht **Referral** mit dem Ref-Code und Kopieren des Referral-Links, der Pr
 Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann der Knopf **Create Invitation** und
 darunter **Your Invitations** mit dem Status jeder Einladung als Farbfeld; eine Einladung klappt mit E-Mail, Code, Link
 und Ablaufdatum auf. Der Knopf steht über den Einladungen, damit er auch bei vielen Einladungen ohne Scrollen erreichbar
-bleibt. **Create Invitation** öffnet ein Fenster mit Name und freiwilliger E-Mail; es hat keinen Abbrechen-Knopf und
-schliesst mit dem X oben links, mit Escape oder einem Tipp neben das Fenster, ausser während die Einladung erstellt
-wird: dann bleibt es offen, damit eine Ablehnung darin erscheint. Eine Ablehnung der DFX API steht darin,
+bleibt. **Create Invitation** öffnet mit `walletGlassDesign` eine eigene Seite mit **Back** oben und dem Hauptknopf unten,
+sonst ein Fenster, mit der Frage **Who would you like to invite?** und den Feldern **Name**
+und **Email (optional)** (ohne `walletGlassDesign` heisst es **Email**); der Knopf ist erst frei, wenn die Angaben
+gültig sind. Einen Abbrechen-Knopf gibt es nicht. Das Fenster
+schliesst mit dem X, mit Escape oder einem Tipp daneben, ausser während die Einladung erstellt
+wird: dann bleibt es offen, damit eine Ablehnung darin erscheint. Eine Ablehnung der DFX API steht bei den Feldern,
 bei einem «Confirm» oder «Reject» bei der Anfrage: eine bekannte übersetzt, jede andere so, wie die DFX API sie sendet.
 Nach einer neuen Einladung steht sie in der Liste, und der Fokus liegt wieder auf dem Knopf. Hat das
 Konto noch keinen Ref-Code und KYC-Stufe 50 nicht erreicht, steht nur der Hinweis, dass Einladungen und Referral-Link
 nach der Verifizierung kommen. Lädt etwas nicht, steht **DFX could not be reached** mit **Try again**. **Back** führt
-zur Wallet zurück, wie bei DFX Ultra. Auf dem Telefon hält die Titelleiste in jedem Zustand der Seite Abstand zum
+mit `walletGlassDesign` zu den Einstellungen zurück, sonst zur Wallet, wie bei DFX Ultra. Auf dem Telefon hält die Titelleiste in jedem Zustand der Seite Abstand zum
 oberen Rand, wie die Banküberweisung beim Kauf. Die Seite speichert nichts auf dem Gerät.
 
 ![Empfehlungen in der Wallet auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-referral-page-chromium-linux.png)
 
 ### Support-Tickets
 
-Mit dem Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) öffnet **Contact support** in der Gruppe
-**Support** der Einstellungen (Bild `passkey-support-settings`) die Support-Tickets des DFX-Kontos der Wallet, auf drei
+Mit dem Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) öffnet **Contact support** in den
+Einstellungen (Bild `passkey-support-settings`) die Support-Tickets des DFX-Kontos der Wallet, auf drei
 Seiten der Wallet. Ohne den Schalter gibt es die drei Seiten nicht (sie antworten wie ein unbekannter Pfad), und mit
-`walletSettingsGroups` steht in der Gruppe **Support** wieder die FAQ-Zeile (Bild `passkey-support-off-settings`). Jede
+`walletSettingsGroups` steht an ihrer Stelle wieder die FAQ-Zeile (Bild `passkey-support-off-settings`). Jede
 Support-Seite meldet sich beim Öffnen wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an: solange
 steht **Connecting to your DFX account…** (Bild `passkey-support-connecting`), scheitert sie, **DFX could not be
 reached** mit **Try again** (Bild `passkey-support-dfx-error`), und über der DFX-Sitzung eines anderen Kontos fragt sie
@@ -1969,8 +2185,9 @@ die nichts hält, macht der Offline-Ansicht Platz.
 
 ## Expertenmodus: Mainnet und Testnet
 
-Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Display**
-die Wahl **Expert mode** (deutsch **Expertenmodus**) mit **Off** und **On**. Nur solange der Expertenmodus an ist,
+Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Advanced**
+den Schalter **Expert mode** (deutsch **Expertenmodus**), ohne `walletGlassDesign` unter **Display** als Wahl mit **Off**
+und **On**. Nur solange der Expertenmodus an ist,
 folgt darunter **Network** mit **Mainnet** und **Testnet**. Ohne Expertenmodus wählt das Konto Mainnet; wer ihn
 ausschaltet, wählt wieder Mainnet, und die Netzwahl verschwindet. Gezeigt wird der gewählte Modus, ausser wallet-api
 bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
@@ -1990,7 +2207,9 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
 - **Netze je Modus:** Mainnet kann **Bitcoin Onchain**, **Spark** und **Lightning** (die Lightning-Adresse der Wallet)
   enthalten, Testnet **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als gleichwertige Wahl in dieser Reihenfolge;
   welche davon angeboten werden, sagt wallet-api (nächster Punkt). Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
-  available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. **Spark** und **Lightning** zeigen auf Receive den Lightning-Empfang von
+  available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. Mit `walletGlassDesign` heissen die drei
+  Netze von Mainnet in der Wahl auf Receive **On-Chain**, **Spark** und **Lightning**, das erste ist gleich geöffnet, und
+  Spark und Lightning zeigen nur ihre Adresse. Ohne diesen Schalter zeigen **Spark** und **Lightning** auf Receive den Lightning-Empfang von
   wallet-api (Abschnitt Lightning (Spark) empfangen) über die eine Spark-Sitzung, die beide Netze bedient: eine
   **Lightning invoice** nur, wo wallet-api das Netz `Lightning` anbietet, die **Spark address** nur, wo es `Spark`
   anbietet; bietet es nur eines davon an, zeigt die Seite diese eine Art ohne Wahl (die Spark-Adresse wird dann gleich
@@ -2045,7 +2264,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den
   **Copy** und **Share** weitergeben (bei einer Lightning-Adresse stattdessen der https-Zahlungslink ihrer LNURL,
   `https://<App-Host>/pl?lightning=LNURL1…`, während Text, Copy und Share die Adresse selbst behalten), dieser Text
-  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Ein
+  (eine Adresse mit `walletGlassDesign` gekürzt und nach einem Tipp ganz in Vierergruppen, eine Lightning-Adresse am
+  Stück), Copy, Share und der Weg zurück oben links. Ein
   Lightning-Wallet liest aus diesem Link den Parameter `lightning`; eine gewöhnliche Handykamera öffnet die Seite `/pl`,
   die dann die Adresse `name@domain` zeigt, mit **Open in a Lightning wallet** (die URI `lightning:` der LNURL),
   **Copy address** und dem Satz, die Adresse in einem Lightning-Wallet zu öffnen oder einzufügen, wo der Betrag
@@ -2058,10 +2278,11 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   Jeder andere fremde oder fehlerhafte Link und jeder solche Link auf einem Build ohne Adress-Domain (STG, lokal) endet
   wie bisher in «Invalid payment link», ohne geladen zu werden (`isDfxPaymentUrl` bleibt unverändert). Betrag,
   Rechnung und Bezahlen aus der DFX Web Wallet gibt es auf dieser Seite nicht. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
-  gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
+  gleich aus. Mainnet bietet zusätzlich den Kauf per Bank (**Buy** auf der Auswahlseite, ohne `walletGlassDesign` die Kachel
+  **Bank purchase**), wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
   Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**
-  zeigt keine Wahl, sondern das Netz, das im Modus sendet: auf Mainnet Bitcoin Onchain mit seinem Sendefenster (bietet
+  zeigt keine Wahl der Netze, sondern das Netz, das im Modus sendet: auf Mainnet Bitcoin Onchain mit seinem Sendefenster (bietet
   wallet-api Bitcoin Onchain nicht an, steht **Bitcoin Onchain is not available for this wallet right now.**), das auch eine Lightning-Rechnung, einen Zahlungscode oder eine Spark-Adresse annimmt und über die
   Spark-Sitzung bezahlt, solange wallet-api die Familie `spark` und das Netz des Ziels anbietet (eine Spark-Adresse
   braucht `Spark`, eine Rechnung, LNURL oder Lightning-Adresse `Lightning`; sonst sagt die Seite, dass dieses Netz

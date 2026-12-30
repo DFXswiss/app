@@ -110,6 +110,11 @@ BitBox02 pairing steps while the device shows its code, the connect button and t
 photo: the photos of the connect screens are on `dfx.swiss`, and the wallet client rule lets a wallet file load images
 only from the app itself.
 
+With `walletGlassDesign` on, every view of the page stands in the frame of the wallet's own settings pages, and Send in
+the one of the desk's Send: it opens on the form that takes amount and recipient together. The connect button then names
+only the way ("USB"), with "Connect Ledger with USB" as its accessible name, and Back from the device selection opens
+the wallet with its settings, from which the page was opened.
+
 The device transport module is not wallet code. The wallet client rule allows the wallet files exactly its named
 exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the module loads only the hardware signers of
 `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`, `trezor`, `bitbox02`) and

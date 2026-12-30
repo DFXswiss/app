@@ -93,7 +93,8 @@ describe('PasskeyConfirmPassword', () => {
     act(() => {
       answer = requestConfirmationPassword();
     });
-    expect(screen.getByRole('dialog', { name: 'Confirm the payment' })).toBeInTheDocument();
+    // wallet-glass.css finds this sheet, which opens beside the wallet's own frame, by the class.
+    expect(screen.getByRole('dialog', { name: 'Confirm the payment' })).toHaveClass('passkey-confirm-sheet');
     expect(screen.getByText('Enter the password of your wallet to confirm this payment.')).toBeInTheDocument();
     expect(screen.queryByLabelText('E-mail address')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));

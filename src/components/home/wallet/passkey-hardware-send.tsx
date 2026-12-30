@@ -39,6 +39,8 @@ interface PasskeyHardwareSendProps {
   // Whether this view holds a payment that is being sent, or whose outcome it shows: only this view says how that payment
   // ended and submits it again (Try again), so the page keeps it on the screen, as the desk keeps its send page.
   onHeld: (held: boolean) => void;
+  // Glass design: whether the screen of the send that shows now fits the viewport, for the page's frame.
+  onFit: (fit: boolean) => void;
   // A payment was handed to wallet-api, or may have been.
   onSubmitted: () => void;
   onDone: () => void;
@@ -55,6 +57,7 @@ export default function PasskeyHardwareSend({
   loadWallet,
   onEnded,
   onHeld,
+  onFit,
   onSubmitted,
   onDone,
 }: PasskeyHardwareSendProps): JSX.Element {
@@ -188,6 +191,8 @@ export default function PasskeyHardwareSend({
       send={payment}
       resubmit={resubmit}
       onDone={onDone}
+      form
+      onFit={onFit}
       sellDisabled
       network={network}
       availableSats={availableSats}

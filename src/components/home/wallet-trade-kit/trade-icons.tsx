@@ -49,6 +49,15 @@ export function CheckIcon({ size = 20, strokeWidth = 2 }: { size?: number; strok
   );
 }
 
+export function ClockIcon(): JSX.Element {
+  return (
+    <svg aria-hidden="true" width={24} height={24} viewBox="0 0 24 24" {...STROKE} strokeWidth={2}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
 export function InfoIcon(): JSX.Element {
   return (
     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" {...STROKE} stroke="#124370" strokeWidth="1.75">

@@ -2,6 +2,7 @@ import type { WalletLnurlCreateLookupRequest, WalletLnurlLookup } from '@dfx.swi
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { parseSats } from './passkey-bitcoin';
+import { SparkMerchantPending } from './passkey-spark-merchant';
 import { FIELD, LABEL, PRIMARY, QUIET } from './passkey-spark-receive';
 import { DangerNotice, paymentErrorText } from './passkey-transfer';
 
@@ -88,17 +89,21 @@ type View =
 interface SparkLookupProps {
   // The text that was scanned, pasted or typed, as wallet-api's destination check took it.
   input: string;
+  // The receiver as the device read it from that text (the link or the Lightning address), shown while it is looked up.
+  receiver?: string;
   // A new lookup of the target of an earlier one instead (POST …/:id/renew, the invoice ran out before the
   // signature): wallet-api compares the new amount with the one seen before (`amountChanged`).
   renew?: string;
   lookups: SparkLookups;
-  // A lookup that ended with an invoice: the payment goes on with it (`lookupId` of the Spark send).
-  onInvoice: (lookup: WalletLnurlLookup) => void;
+  // A lookup that ended with an invoice: the payment goes on with it (`lookupId` of the Spark send), with the sats that
+  // lookup asked for (the amount the visitor entered), shown while the payment is prepared.
+  onInvoice: (lookup: WalletLnurlLookup, requestedSats?: number) => void;
   onBack: () => void;
 }
 
 export default function PasskeySparkLookup({
   input,
+  receiver,
   renew,
   lookups,
   onInvoice,
@@ -108,6 +113,14 @@ export default function PasskeySparkLookup({
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
   const [view, setView] = useState<View>({ step: 'looking' });
   const [amount, setAmount] = useState('');
+  // The sats the newest lookup asks for (the amount the visitor entered), shown while it is looked up; none for a lookup
+  // without an amount and for a renewal, whose amount is not known before its answer.
+  const [requested, setRequested] = useState<number>();
+  const requestedRef = useRef<number | undefined>(undefined);
+  const request = (sats: number | undefined): void => {
+    requestedRef.current = sats;
+    setRequested(sats);
+  };
   // Only the newest lookup changes the view; a view that is gone changes nothing.
   const generation = useRef(0);
 
@@ -119,7 +132,7 @@ export default function PasskeySparkLookup({
     }
     if (lookup.status === 'invoice') {
       setView({ step: 'found' });
-      onInvoice(lookup);
+      onInvoice(lookup, requestedRef.current);
     } else if (lookup.status === 'amountRequired') {
       setAmount('');
       setView({ step: 'amount', lookup });
@@ -144,13 +157,16 @@ export default function PasskeySparkLookup({
     }
   }
 
-  function lookUp(request: WalletLnurlCreateLookupRequest): void {
-    void run(() => lookups.createLnurlLookup(request));
+  function lookUp(create: WalletLnurlCreateLookupRequest): void {
+    request(create.amountSats);
+    void run(() => lookups.createLnurlLookup(create));
   }
 
   function begin(): void {
-    if (renew !== undefined) void run(() => lookups.renewLnurlLookup(renew));
-    else lookUp({ input });
+    if (renew !== undefined) {
+      request(undefined);
+      void run(() => lookups.renewLnurlLookup(renew));
+    } else lookUp({ input });
   }
 
   useEffect(() => {
@@ -167,14 +183,21 @@ export default function PasskeySparkLookup({
   );
 
   if (view.step === 'looking' || view.step === 'found') {
+    // The screen of the merchant confirmation it leads to, with what is not known yet as such; nothing is paid before
+    // the confirmation.
     return (
-      <div className="grid gap-3" data-testid="passkey-spark-lookup-looking">
-        <p role="status" className="pt-6 text-center text-dfxBlue-800">
-          {t(SPARK_LOOKUP_LOOKING)}
-        </p>
-        <p className="text-center text-sm leading-[1.43] text-dfxGray-800">{t(SPARK_LOOKUP_LOOKING_HINT)}</p>
-        {back}
-      </div>
+      <SparkMerchantPending
+        testId="passkey-spark-lookup-looking"
+        receiver={receiver}
+        amountSat={requested}
+        progress={{ text: SPARK_LOOKUP_LOOKING, testId: 'passkey-spark-lookup-progress', nothingSent: true }}
+        actions={
+          <>
+            <p className="text-center text-sm leading-[1.43] text-dfxGray-800">{t(SPARK_LOOKUP_LOOKING_HINT)}</p>
+            {back}
+          </>
+        }
+      />
     );
   }
 

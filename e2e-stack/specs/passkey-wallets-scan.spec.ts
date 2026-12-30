@@ -27,6 +27,7 @@ import { expect, test } from './fixtures';
 import { regtestAccountVpub, regtestReceiveAddress } from './fixtures/bip84';
 import {
   accountWallets,
+  expectRecognised,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
   newWallet,
@@ -34,7 +35,9 @@ import {
   submitAdd,
   walletAddresses,
   walletRow,
+  walletsStep,
 } from './fixtures/further-wallets';
+import { glassOn } from './fixtures/passkey-wallet';
 import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import { setPriceMockMode, setWalletApiReachable, waitFor } from './fixtures/wallet-api';
 
@@ -51,7 +54,8 @@ test.use({
   },
 });
 
-// Add wallet opens the camera at once: the first code it reads is recognised on the device and confirmed.
+// Add wallet opens the camera at once, in the glass design through its row «Scan QR code»: the first code it reads is
+// recognised on the device and confirmed.
 test.describe('Passkey wallet: a further wallet read with the camera', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
@@ -63,13 +67,12 @@ test.describe('Passkey wallet: a further wallet read with the camera', () => {
     const { walletAccountId, on } = await newWallet(page, 'E2E wallets scan');
     if (!on) return;
     await openWallets(page);
-    await page.getByRole('button', { name: 'Add wallet' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+    await walletsStep(page, 'Wallets').getByRole('button', { name: 'Add wallet' }).click();
+    const sheet = walletsStep(page, 'Add wallet');
+    if (glassOn()) await sheet.getByRole('button', { name: /^Scan QR code / }).click();
 
     // The vpub tells its script type (BIP-84): no question to wallet-api, the confirmation comes at once.
-    await expect(sheet.getByText('Recognised')).toBeVisible({ timeout: 30_000 });
-    await expect(sheet.getByText('Extended public key', { exact: true })).toBeVisible();
-    await expect(sheet.getByText('Watch-only', { exact: true })).toBeVisible();
+    await expectRecognised(sheet, 'Extended public key', 'Watch-only');
     await sheet.getByLabel('Name').fill('Scanned account');
     await submitAdd(page);
     await expect(walletRow(page, 'Scanned account')).toContainText('Watch-only');

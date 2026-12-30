@@ -34,6 +34,9 @@ import {
   openSendAmount,
   registerPasswordWallet,
   registerWallet,
+  reviewFeeFiat,
+  reviewFeeSats,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -94,7 +97,7 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
 
       const amount = await openSendAmount(page, await receiverAddress(), ENV);
       await amount.getByLabel('Amount (BTC)').fill('0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await sendContinue(amount).click();
       const review = page.getByTestId('passkey-send-review');
       await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
       const confirm = review.getByRole('button', { name: 'Confirm and send' });
@@ -112,14 +115,12 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
 
       // The verified sats of the review: the amount typed and the fee of the PSBT.
       await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
-      const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-      const feeSats = Number(/(\d+) sats/.exec((await feeRow.locator('dd').textContent()) ?? '')?.[1]);
-      expect(Number.isInteger(feeSats) && feeSats > 0, `network fee ${feeSats}`).toBe(true);
+      const feeSats = await reviewFeeSats(review);
 
       // Both values show, and they are the verified sats at one price: the fee's value is the fee's share of the
       // amount's value, within the rounding of both to the cent.
       const amountLine = review.getByTestId('passkey-review-fiat');
-      const feeLine = review.getByTestId('passkey-review-fee-fiat');
+      const feeLine = reviewFeeFiat(review);
       await expect(amountLine).toContainText('≈ CHF');
       await expect(feeLine).toContainText('≈ CHF');
       const amountCents = await chfCents(amountLine);

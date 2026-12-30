@@ -45,12 +45,17 @@ import {
   livePrepares,
   oneOf,
   openIncoming,
+  newRateLabel,
   openSpeedUpReview,
   outbox,
   outboxRow,
   paceForPrepares,
   receiveAddress,
   reopenIncoming,
+  expectNoReviewedRecipient,
+  rateField,
+  rateFieldOrFold,
+  reviewTitle,
   reviewValue,
   satsOfShown,
   sendAtRate,
@@ -129,7 +134,6 @@ async function expectRefused(
   const review = page.getByTestId('passkey-speed-up');
   const end = page.getByTestId('passkey-speed-up-end');
   const refusal = review.getByText(text);
-  const field = review.getByLabel('Fee rate (sat/vB)');
   // A refusal that ends the review shows in `end` as well. clickSpeedUp clicks once: while wallet-api asks to wait for
   // the sync of the account, the review shows its sentence above the kept field and the visitor applies again, so the
   // sync sentence is never the answer. The review
@@ -137,10 +141,10 @@ async function expectRefused(
   // is answered ParentFeeSufficient at that rate (it is not above the parent's current rate; the suggested rate follows the node's estimate, 1 to 20 sat/vB in the
   // harness). Then the rate asked for is applied. (No `role="alert"` shows in the review right after the click: a rate
   // refusal is a status note, `refusal` here.)
-  await clickSpeedUp(page, field.or(refusal));
+  await clickSpeedUp(page, rateFieldOrFold(review).or(refusal).first());
   if (rate !== undefined && !(await end.isVisible()) && !(await refusal.isVisible())) {
     await paceForPrepares(page, 1);
-    await field.fill(String(rate));
+    await (await rateField(review)).fill(String(rate));
     await review.getByRole('button', { name: 'Apply' }).click();
   }
   await expect(end.or(refusal)).toHaveText(text, { timeout: 30_000 });
@@ -216,13 +220,13 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await openIncoming(page);
 
       const review = await openSpeedUpReview(page, reopenIncoming);
-      await expect(review.getByRole('heading', { name: TEXT.titleIncoming })).toBeVisible();
+      await expect(review.getByRole('heading', { name: reviewTitle('incoming') })).toBeVisible();
       // The suggested fast rate follows the node's estimate, which in the harness moves between 1 and 20 sat/vB; at 1 the
       // rate is not above the parent's (ParentFeeSufficient: the rate field without figures). The hint belongs to the figures, so
       // it is checked once the chosen rate is prepared.
       await applyReviewRate(review, 6);
       await expect(review.getByTestId('passkey-speed-up-hint')).toHaveText(TEXT.hint);
-      await expect(reviewValue(review, 'Recipient')).toHaveCount(0);
+      await expectNoReviewedRecipient(review);
       const fee = satsOfShown(await reviewValue(review, 'New total network fee').textContent());
       expect(satsOfShown(await reviewValue(review, 'Stays in your wallet').textContent())).toBe(INCOMING - fee);
       await confirmSpeedUp(page, review);
@@ -322,8 +326,9 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // nothing is prepared.
       const review = await openSpeedUpReview(page, reopenIncoming);
       const field = review.getByLabel('Fee rate (sat/vB)');
+      const figures = newRateLabel(review);
       const note = review.getByText(atAnyRate(TEXT.ratePaidNote));
-      await expect(note.or(review.getByText('New fee rate', { exact: true }))).toBeVisible({ timeout: 30_000 });
+      await expect(note.or(figures)).toBeVisible({ timeout: 30_000 });
       // The review opened with figures: a child was prepared at the suggested rate (above the parent's 10 sat/vB). The
       // first answer is settled here (the review shows neither the note nor figures while it prepares), and Apply below
       // releases that child before it asks for 5 sat/vB.
@@ -336,18 +341,18 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       }
       // Another rate not above the parent's: the same answer for that rate.
       await paceForPrepares(page, 1);
-      await field.fill('5');
+      await (await rateField(review)).fill('5');
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(note).toHaveText(TEXT.ratePaidNote('5'), { timeout: 30_000 });
       // The rate-only step, without figures: the hint stands only when a child was prepared in this review before
       // (passkey-speed-up.tsx: from the first prepared child on, in every step).
-      await expect(review.getByText('New fee rate', { exact: true })).toHaveCount(0);
+      await expect(figures).toHaveCount(0);
       if (proven) await expect(review.getByTestId('passkey-speed-up-hint')).toHaveText(TEXT.hint);
       else await expect(review.getByTestId('passkey-speed-up-hint')).toHaveCount(0);
       expect(await livePrepares(accountId, parent)).toBe(0);
       // A higher rate prepares the child with its figures, and with them the hint.
       await applyReviewRate(review, 20);
-      await expect(review.getByText('New fee rate', { exact: true })).toBeVisible();
+      await expect(figures).toBeVisible();
       await expect(review.getByTestId('passkey-speed-up-hint')).toHaveText(TEXT.hint);
       await expect(note).toHaveCount(0);
       expect(await livePrepares(accountId, parent)).toBe(1);

@@ -40,7 +40,17 @@ interface TradeUnitProps {
   changeLabel: (option: UnitOption) => string;
 }
 
-// The unit right of an amount: the round symbol and the short name, as text. With several options it becomes a
+// The unit right of an amount without a choice: the round symbol and the short name, as text.
+export function FixedUnit({ symbol, name }: { symbol: string; name: string }): JSX.Element {
+  return (
+    <span className="wtk-unit" role="img" aria-label={name} data-testid="wallet-trade-unit">
+      <UnitIcon symbol={symbol} />
+      <span aria-hidden="true">{symbol}</span>
+    </span>
+  );
+}
+
+// The unit right of an amount. With several options it becomes a
 // button with an arrow whose menu opens at the field, not as a sheet from below. The anchor is the card around it.
 export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: TradeUnitProps): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -69,14 +79,7 @@ export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: 
     };
   }, [open]);
 
-  if (options.length < 2 || !onChange) {
-    return (
-      <span className="wtk-unit" role="img" aria-label={current.name} data-testid="wallet-trade-unit">
-        <UnitIcon symbol={current.symbol} />
-        <span aria-hidden="true">{current.symbol}</span>
-      </span>
-    );
-  }
+  if (options.length < 2 || !onChange) return <FixedUnit {...current} />;
 
   return (
     <span ref={anchor} className="contents">
@@ -263,26 +266,53 @@ export function Segment({
   );
 }
 
-// A card of an amount: its label on top, then the amount with its unit, then what belongs to it.
+// A card of an amount: its label on top, then the amount with its unit, then what belongs to it. `note` stands right of
+// the label.
 export function AmountCard({
   label,
   labelId,
+  note,
   children,
   testId,
 }: {
   label: string;
   labelId?: string;
+  note?: ReactNode;
   children: ReactNode;
   testId?: string;
 }): JSX.Element {
+  const heading = (
+    <h2 id={labelId} className="wtk-card-label">
+      {label}
+    </h2>
+  );
   return (
     <section className="wtk-card wtk-anchor" aria-labelledby={labelId} data-testid={testId}>
-      <h2 id={labelId} className="wtk-card-label">
-        {label}
-      </h2>
+      {note === undefined ? (
+        heading
+      ) : (
+        <div className="wtk-card-head">
+          {heading}
+          {note}
+        </div>
+      )}
       {children}
     </section>
   );
+}
+
+// The `note` of a card: why its value cannot be taken, or what to do.
+export function CardNote({ id, text }: { id: string; text?: string }): JSX.Element {
+  return (
+    <span id={id} role="alert" className="wtk-danger-line" data-testid={id}>
+      {text}
+    </span>
+  );
+}
+
+// The place of a value the server has not answered yet: a quiet bar in the line of the value, which keeps its height.
+export function Placeholder({ width }: { width: string }): JSX.Element {
+  return <span className="wtk-placeholder" aria-hidden="true" style={{ width }} />;
 }
 
 // The arrow between the two amount cards.

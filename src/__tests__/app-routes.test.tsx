@@ -344,6 +344,45 @@ describe('App routes', () => {
     });
   });
 
+  describe('selection and settings pages of the glass wallet (switch walletGlassDesign)', () => {
+    const original = FeatureFlags.walletGlassDesign;
+    const PATHS = [
+      'wallet/receive/choice',
+      'wallet/send/choice',
+      'wallet/wallets',
+      'wallet/words',
+      'wallet/other-app',
+      'wallet/block-passkey',
+    ];
+
+    afterEach(() => {
+      FeatureFlags.walletGlassDesign = original;
+    });
+
+    const load = (path: string): unknown => (findRoute(Routes as RouteObject[], path).loader as () => unknown)();
+
+    it.each(PATHS)('opens /%s on the wallet desk while the switch is on', (path) => {
+      FeatureFlags.walletGlassDesign = true;
+      expect(load(path)).toBeNull();
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+      expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
+        (wallet.element as JSX.Element).type,
+      );
+    });
+
+    it.each(PATHS)('answers /%s like an unknown path while the switch is off', (path) => {
+      FeatureFlags.walletGlassDesign = false;
+      let thrown: unknown;
+      try {
+        load(path);
+      } catch (caught) {
+        thrown = caught;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('DFX Ultra route', () => {
     const original = FeatureFlags.ultra;
 

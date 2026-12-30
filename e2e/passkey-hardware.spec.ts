@@ -1,4 +1,4 @@
-import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
+import { expect, imagesLoaded, test, type Locator, type Page, type Route } from './visual/fixtures';
 import { waitForGlassRest } from './helpers/passkey-spec';
 import {
   BITCOIN_ONLY,
@@ -162,16 +162,15 @@ async function expectAddress(page: Page, shown: string): Promise<void> {
   await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', shown);
 }
 
-// Send of the account up to its amount.
-async function openSendAmount(page: Page): Promise<void> {
+// Send of the account with its recipient: the glass design opens on one form with the amount and the address.
+async function openSendAmount(page: Page): Promise<Locator> {
   await openAccount(page);
   await expect(page.getByTestId('hardware-balance')).toBeVisible();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Enter', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Enter address' });
-  await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(SEND_DESTINATION);
-  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(page.getByTestId('passkey-send-amount')).toBeVisible();
+  const form = page.getByTestId('passkey-send-form');
+  await form.getByRole('textbox', { name: 'Bitcoin address', exact: true }).fill(SEND_DESTINATION);
+  await expect(form.getByTestId('passkey-send-recipient')).toBeVisible();
+  return form;
 }
 
 // The browser's device chooser: one nobody answers, or one the visitor closes.
@@ -245,7 +244,7 @@ test.describe('Hardware wallets', () => {
       await expect(guide.getByRole('list', { name: 'Steps' }).getByRole('listitem').first()).toHaveText(
         `Connect your ${device} with your computer`,
       );
-      await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+      await expect(guide.getByRole('button', { name: `Connect ${device} with USB` })).toBeVisible();
       if (device === 'Ledger') {
         await shotBoth(page, file);
         await page.setViewportSize(MOBILE);
@@ -253,9 +252,10 @@ test.describe('Hardware wallets', () => {
       await page.getByRole('button', { name: 'Back' }).click();
       await expect(page.getByRole('group', { name: 'Devices' })).toBeVisible();
     }
-    // Back from the selection leaves the page for the wallet.
+    // Back from the selection leaves the page for the settings of the wallet.
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/);
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
   });
 
   test('says when the device accounts cannot be loaded', async ({ page }) => {
@@ -272,7 +272,7 @@ test.describe('Hardware wallets', () => {
     await replaceDeviceChooser(page, 'open');
     await openHardware(page);
     await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: 'BitBox02' }).click();
-    await page.getByRole('button', { name: 'Connect with USB' }).click();
+    await page.getByRole('button', { name: 'Connect BitBox02 with USB' }).click();
     await expect(
       page.getByText('Unlock your device, open the Bitcoin app and confirm on the device.', { exact: true }),
     ).toBeVisible();
@@ -283,9 +283,9 @@ test.describe('Hardware wallets', () => {
     await replaceDeviceChooser(page, 'closed');
     await openHardware(page);
     await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: 'BitBox02' }).click();
-    await page.getByRole('button', { name: 'Connect with USB' }).click();
+    await page.getByRole('button', { name: 'Connect BitBox02 with USB' }).click();
     await expect(page.getByRole('region', { name: 'Connect your BitBox02' }).getByRole('alert')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Connect with USB' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Connect BitBox02 with USB' })).toBeEnabled();
     await shot(page, 'passkey-hardware-connect-error.png');
   });
 
@@ -409,10 +409,9 @@ test.describe('Hardware wallets', () => {
 
   test('waits for the BitBox02 of the account before it prepares the payment', async ({ page }) => {
     await replaceDeviceChooser(page, 'open');
-    await openSendAmount(page);
-    const amount = page.getByTestId('passkey-send-amount');
-    await amount.getByRole('button', { name: 'Send everything' }).click();
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const form = await openSendAmount(page);
+    await form.getByRole('button', { name: 'Send everything' }).click();
+    await form.getByRole('button', { name: 'Continue to review' }).click();
     await expect(
       page.getByText('Unlock your device, open the Bitcoin app and confirm on the device.', { exact: true }),
     ).toBeVisible();

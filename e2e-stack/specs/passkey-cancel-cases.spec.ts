@@ -51,7 +51,6 @@ import type { Locator, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
-  amountInSats,
   broadcastPayments,
   cancelOn,
   confirmAndSend,
@@ -61,6 +60,7 @@ import {
   customFeeOn,
   ENV,
   fillAmount,
+  fillSats,
   followAppSwitch,
   fund,
   fundedCoinRow,
@@ -72,20 +72,23 @@ import {
   passwordWalletOn,
   preparedPayments,
   preparedReview,
-  type Prepared,
   recordRequests,
   reopenPayment,
   reviewPayment,
   WALLET_PASSWORD,
   walletApiFeatureOn,
+  type Prepared,
 } from './fixtures/passkey-send-flow';
 import {
+  backToAmount,
   backToDesk,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
   reloadUntilShown,
+  sendContinue,
   SIGN_IN,
   type StoredPasskey,
 } from './fixtures/passkey-wallet';
@@ -125,8 +128,8 @@ async function sendPayment(
 ): Promise<string> {
   const before = (await outbox(accountId)).length;
   const step = await openSendAmount(page, destination, ENV);
-  await (await amountInSats(step)).fill(options.sats);
-  await step.getByRole('button', { name: 'Continue', exact: true }).click();
+  await fillSats(step, Number(options.sats));
+  await sendContinue(step).click();
   const review = await preparedReview(page, accountId);
   if (options.custom !== undefined) {
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
@@ -251,16 +254,35 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
 
       // The payment's row opens its Bitcoin page; Cancel payment there opens the review on the same page.
       const review = await openCancelPayment(page);
-      await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible();
-      await expect(review.getByRole('heading', { name: 'Cancel this payment?' })).toBeVisible();
+      if (glassOn()) {
+        // A page of its own, whose Back keeps the payment: it leads to the payment's page, which offers Cancel again.
+        const sent = page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true });
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText('Cancel payment');
+        await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+        await review.getByRole('button', { name: 'Back', exact: true }).click();
+        await expect(sent).toBeVisible();
+        await expect(review).toHaveCount(0);
+        await waitFor(
+          'the kept cancellation to be released',
+          () => cancellationsOf(accountId, txid),
+          (rows) => rows.every((row) => !row.live),
+        );
+        expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
+        await page.getByRole('button', { name: 'Cancel payment' }).click();
+      } else {
+        await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible();
+        await expect(review.getByRole('heading', { name: 'Cancel this payment?' })).toBeVisible();
+      }
       await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
 
       // The figures of wallet-api's prepared replacement: it spends the payment's inputs and pays all but its fee back.
-      const [prepared] = await waitFor(
-        'the cancellation to be prepared',
-        () => cancellationsOf(accountId, txid),
-        (rows) => rows.length === 1,
-      );
+      const [prepared] = (
+        await waitFor(
+          'the cancellation to be prepared',
+          () => cancellationsOf(accountId, txid),
+          (rows) => rows.length === (glassOn() ? 2 : 1),
+        )
+      ).slice(-1);
       expect(prepared.live).toBe(true);
       await expect(listValue(review, 'Refund to your wallet')).toHaveText(btc(prepared.amount));
       await expect(listValue(review, 'New network fee')).toHaveText(btc(prepared.fee));
@@ -564,7 +586,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     const destination = await receiverAddress();
     const step = await openSendAmount(page, destination, ENV);
     await fillAmount(step, 50_000);
-    await step.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(step).click();
     const review = await preparedReview(page, accountId);
     // The switch walletCustomFee and wallet-api's customFeeRate: without either the rate of the payment cannot be set
     // below the preselected one, which this coin cannot pay (customFeeOn proves the off position); the case ends there.
@@ -578,13 +600,13 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
     await review.getByRole('button', { name: 'Apply' }).click();
     await expect(review.getByRole('button', { name: /^Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
-    await review.getByRole('button', { name: 'Back' }).click();
+    await backToAmount(page, review);
 
     // The payment of 300 sats at 1 sat/vB: the confirmed coin alone pays it (450 ≥ 300 + 110 for 110 vB without
     // change). A change output would be 450 − 300 − 141 (its 141 vB with change) = 9 sats, under the dust limit, so it
     // is not created and the fee is the whole remainder, 450 − 300 = 150 (110 plus 40 added to the fee).
     const shown = await fillAmount(step, amount);
-    await step.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(step).click();
     const payment = await preparedReview(page, accountId);
     await expect(payment.getByText(shown, { exact: true })).toBeVisible();
     await expect(payment.getByRole('button', { name: /^Custom/ })).toContainText(`${rate} sat/vB`);

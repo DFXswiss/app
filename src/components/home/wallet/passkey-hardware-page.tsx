@@ -1,11 +1,12 @@
 import { useWalletApi } from '@dfx.swiss/react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { DEVICE_ERROR_TEXT, DeviceTransportError, deviceError } from '../../../hardware/device-transport';
 import { accountKey, holdsAccount } from '../../../hardware/hardware-signer';
 import {
   DEVICE_NAMES,
   HARDWARE_DEVICES,
+  TRANSPORT_NAME,
   TRANSPORT_TEXT,
   UNSUPPORTED_TEXT,
   deviceSupport,
@@ -33,6 +34,7 @@ import {
   registrationErrorText,
   type HardwareWalletEntry,
 } from './passkey-hardware-api';
+import { GlassDesignContext } from './passkey-glass/context';
 import { useHardwareDevices, type ConnectedDevice } from './passkey-hardware-devices';
 import PasskeyHardwareReceive, {
   CHECK_ON_BITBOX,
@@ -45,7 +47,9 @@ import { HARDWARE_ALERT, HARDWARE_PRIMARY, HARDWARE_SECONDARY, HARDWARE_TEXT } f
 import { passkeyMessage } from './passkey-host';
 import { useLiveVersion, usePasskeyLiveUpdates } from './passkey-live';
 import { useOnline } from './passkey-offline';
+import { preloadSendGlass } from './passkey-send-views';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
+import { askSettings } from './passkey-settings-return';
 import { WalletChoice } from './passkey-wallet-choice';
 import { useWalletFeature, useWalletFeatureState } from './passkey-wallet-features';
 import PasskeyWalletPage from './passkey-wallet-page';
@@ -142,8 +146,14 @@ function useNewest(): () => () => boolean {
 
 // The column of every view, as wide as the wallet's own subpages whatever a view holds.
 const COLUMN = 'mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800';
+// The glass design has frames for them, as the desk uses them (passkey-desk.tsx): the one of the wallet's settings pages,
+// and the one of a screen of the send that fits the viewport and brings its own padding.
+const PULL_UP = 'max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)]';
+const GLASS_MAIN = `relative mx-auto w-full max-w-[560px] text-left text-dfxBlue-800 passkey-step-main ${PULL_UP} [font-family:var(--passkey-font)]`;
+const GLASS_SEND_FIT = `relative text-left text-dfxBlue-800 passkey-fit-main ${PULL_UP}`;
 
 export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwarePageProps): JSX.Element {
+  const glass = useContext(GlassDesignContext) !== null;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
@@ -179,6 +189,9 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const [ended, setEnded] = useState<string>();
   // The send view holds a payment that is being sent, or shows its outcome.
   const [held, setHeld] = useState(false);
+  // Glass design: the screen of the send that shows now fits the viewport.
+  const [sendFit, setSendFit] = useState(false);
+  const column = glass ? GLASS_MAIN : COLUMN;
   const newestList = useNewest();
   const newestAccount = useNewest();
   const stepHeading = useRef<HTMLHeadingElement>(null);
@@ -259,6 +272,12 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     return () => clearTimeout(timer);
   }, [scanning, loads, list]);
 
+  // Glass design: the code of the send pages comes with an account that can send, so Send opens without waiting for it.
+  const sends = deviceAccounts && wallet?.device?.bound === true && bitbox.supported;
+  useEffect(() => {
+    if (glass && sends) void preloadSendGlass();
+  }, [glass, sends]);
+
   // A guide focuses its heading; Back to the selection focuses the device the visitor left, where the keyboard was.
   useEffect(() => {
     if (!focusStep.current) return;
@@ -273,6 +292,12 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     leftDevice.current = chosen;
     setAlert(undefined);
     setChosen(device);
+  }
+
+  // Back leads to the settings, which opened this page, in the glass design. Without an open wallet there are none.
+  function leave(): void {
+    if (glass && open) askSettings();
+    navigate('/wallet');
   }
 
   function show(id: string, view: View): void {
@@ -475,8 +500,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
 
   if ((!online || offered !== 'on') && !paying) {
     return (
-      <main className={COLUMN}>
-        <PasskeyWalletPage title={t('Hardware wallets')} onBack={() => navigate('/wallet')}>
+      <main className={column}>
+        <PasskeyWalletPage title={t('Hardware wallets')} onBack={leave}>
           {ended !== undefined && note(ended, 'alert')}
           {!online
             ? note(HARDWARE_OFFLINE, 'status')
@@ -498,8 +523,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       holdsAccount(device.signer, wallet.descriptor);
     if (view === 'send') {
       return (
-        <main className={`relative ${COLUMN} max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)]`}>
-          <PasskeyWalletPage key="send" title={t('Send')} onBack={overview}>
+        <main className={sendFit ? GLASS_SEND_FIT : `relative ${COLUMN} ${PULL_UP}`}>
+          <PasskeyWalletPage key="send" title={t('Send')} fit={sendFit} onBack={overview}>
             {connectingLine && <div className="px-4 pb-3">{connectingLine}</div>}
             <PasskeyHardwareSend
               session={open}
@@ -522,6 +547,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
               }}
               onEnded={setEnded}
               onHeld={setHeld}
+              onFit={setSendFit}
               onSubmitted={reload}
               onDone={overview}
             />
@@ -532,7 +558,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     if (view === 'receive') {
       const name = device ? device.device : bound ? 'bitbox02' : undefined;
       return (
-        <main className={COLUMN}>
+        <main className={column}>
           <PasskeyWalletPage
             key="receive"
             title={t('Receive')}
@@ -562,7 +588,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     }
     if (view === 'remove') {
       return (
-        <main className={COLUMN}>
+        <main className={column}>
           <PasskeyWalletPage key="remove" title={t('Remove wallet')} busy={busy} onBack={overview}>
             <p className="mt-2 text-base">{t('Remove {{name}} from this account?', { name: accountName(wallet) })}</p>
             <p className={`mt-3 ${HARDWARE_TEXT}`}>
@@ -585,7 +611,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       );
     }
     return (
-      <main className={COLUMN}>
+      <main className={column}>
         <PasskeyWalletPage
           key="account"
           title={accountName(wallet)}
@@ -615,7 +641,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
               view={account?.id === wallet.id ? account : {}}
               busy={busy}
               onReceive={() => show(wallet.id, 'receive')}
-              onSend={deviceAccounts && bound && bitbox.supported ? () => show(wallet.id, 'send') : undefined}
+              onSend={sends ? () => show(wallet.id, 'send') : undefined}
               onConfirm={canConfirm ? () => void act(open, () => confirmKey(open, wallet, device)) : undefined}
               onRemove={() => show(wallet.id, 'remove')}
             />
@@ -630,15 +656,17 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   }
 
   const guide = chosen ? support.find((entry) => entry.device === chosen) : undefined;
+  const action = guide?.supported ? (glass ? TRANSPORT_NAME : TRANSPORT_TEXT)[guide.transport] : '';
+
   return (
-    <main className={COLUMN}>
+    <main className={column}>
       <PasskeyWalletPage
         key="devices"
         title={t('Hardware wallets')}
         busy={busy}
-        onBack={guide ? () => choose(undefined) : () => navigate('/wallet')}
+        onBack={guide ? () => choose(undefined) : leave}
       >
-        <p className={`mt-2 ${HARDWARE_TEXT}`}>
+        <p className={glass ? 'passkey-lead' : `mt-2 ${HARDWARE_TEXT}`}>
           {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
         </p>
         {!open && (
@@ -706,7 +734,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                       {t(step, {
                         device: DEVICE_NAMES[guide.device],
                         app: 'Bitcoin',
-                        action: t(TRANSPORT_TEXT[guide.transport]),
+                        action: t(action),
                       })}
                     </li>
                   ))}
@@ -719,8 +747,16 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                     className={`${HARDWARE_PRIMARY} mt-4`}
                     disabled={busy}
                     onClick={() => void act(open, () => connectDevice(guide, open))}
+                    aria-label={
+                      glass
+                        ? t('Connect {{device}} with {{transport}}', {
+                            device: DEVICE_NAMES[guide.device],
+                            transport: action,
+                          })
+                        : undefined
+                    }
                   >
-                    {t(TRANSPORT_TEXT[guide.transport])}
+                    {t(action)}
                   </button>
                 )}
               </>

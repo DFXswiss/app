@@ -88,6 +88,7 @@ const props = {
   loadWallet: jest.fn(),
   onEnded: jest.fn(),
   onHeld: jest.fn(),
+  onFit: jest.fn(),
   onSubmitted: jest.fn(),
   onDone: jest.fn(),
 };
@@ -133,6 +134,10 @@ describe('the send of a device account', () => {
     expect(panel()).toMatchObject({ network: 'regtest', availableSats: '200000', sellDisabled: true });
     expect(panel().fiat).toEqual({ currency: 'CHF', load: mockWalletApi.getBtcValue, blockchain: 'BitcoinRegtest' });
     expect(panel().checkDestination).toBeUndefined();
+    // The glass design opens on the form with the amount and the address, in the frame for it. No way to buy or receive
+    // is offered there: both are of the open wallet, not of this account.
+    expect(panel()).toMatchObject({ form: true, onFit: props.onFit });
+    expect(panel().onReceive).toBeUndefined();
     void panel().loadFees();
     expect(mockWalletApi.getBitcoinFees).toHaveBeenCalledWith('BitcoinRegtest');
     // The currency the account keeps at wallet-api replaces CHF once it is in.

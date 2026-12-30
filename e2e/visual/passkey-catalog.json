@@ -19,11 +19,17 @@
     "/wallet": "desk-home",
     "/wallet/receive": "receive-bitcoin",
     "/wallet/receive/address": "receive-bitcoin",
+    "/wallet/receive/choice": "choice-receive-phone",
     "/wallet/buy": "trade-buy-connecting",
     "/wallet/send": "send-camera",
-    "/wallet/send/address": "send-camera",
+    "/wallet/send/address": "desk-send-manual-empty",
+    "/wallet/send/choice": "choice-send-phone",
     "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
+    "/wallet/wallets": "wallets-list",
+    "/wallet/words": "words-warnings",
+    "/wallet/other-app": "exit",
+    "/wallet/block-passkey": "revoke",
     "/wallet/new": "new-entry-welcome",
     "/wallet/tx/:txid": "tx-received",
     "/wallet/referral": "referral-page",
@@ -517,7 +523,7 @@
       "id": "words-password",
       "source": "src/components/home/wallet/passkey-words-sheet.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-words",
-      "description": "Recovery words of a password wallet: every warning confirmed, the password field before the reveal"
+      "description": "Recovery words of a password wallet: every point confirmed, the password field before the words"
     },
     {
       "id": "password-unlock-failed",
@@ -721,13 +727,13 @@
       "id": "choice-receive-phone",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-choice-receive-phone",
-      "description": "Receive Bitcoin and Buy sheet (phone)"
+      "description": "Selection of Receive with Buy (phone)"
     },
     {
       "id": "choice-send-phone",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-choice-send-phone",
-      "description": "Send Bitcoin, Sell and disabled contact entry (phone)"
+      "description": "Selection of Send with Sell and the disabled contact entry (phone)"
     },
     {
       "id": "dock-bank-desk",
@@ -739,13 +745,13 @@
       "id": "choice-receive-desk",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-choice-receive-desk",
-      "description": "Receive Bitcoin and Buy sheet (desk)"
+      "description": "Selection of Receive with Buy (desk)"
     },
     {
       "id": "choice-send-desk",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-choice-send-desk",
-      "description": "Send Bitcoin, Sell and disabled contact entry (desk)"
+      "description": "Selection of Send with Sell and the disabled contact entry (desk)"
     },
     {
       "id": "dock-direct-desk",
@@ -817,13 +823,13 @@
       "id": "desk-home-period",
       "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-period",
-      "description": "Another chart period chosen"
+      "description": "Another chart period chosen; the drawn chart does not repeat the total balance"
     },
     {
       "id": "portfolio-drawn",
       "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-start",
-      "description": "Portfolio chart on the collapsed card"
+      "description": "Portfolio chart on the collapsed card, without a second line of the total balance"
     },
     {
       "id": "portfolio-syncing",
@@ -1135,7 +1141,7 @@
       "id": "send-fees-failed",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-fees-failed",
-      "description": "No fee estimates"
+      "description": "No fee estimates: with an amount and an address the form still leads on to the review"
     },
     {
       "id": "send-preparing",
@@ -1273,13 +1279,19 @@
       "id": "glass-choice-off",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off",
-      "description": "Receive Bitcoin and Buy sheet with the glass effect off"
+      "description": "Selection of Receive with Buy with the glass effect off"
+    },
+    {
+      "id": "glass-send-choice-off",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-send-choice-off",
+      "description": "Selection of Send with Sell and the disabled contact entry with the glass effect off"
     },
     {
       "id": "glass-home-dfx-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error",
-      "description": "Wallet home after the DFX sign-in for Sell failed"
+      "description": "Selection of Send after the DFX sign-in for Sell failed"
     },
     {
       "id": "glass-settings-off-desk",
@@ -1309,13 +1321,25 @@
       "id": "glass-choice-off-desk",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off-desk",
-      "description": "Receive Bitcoin and Buy sheet with the glass effect off (1280 × 720)"
+      "description": "Selection of Receive with Buy with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "glass-send-choice-off-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-send-choice-off-desk",
+      "description": "Selection of Send with Sell and the disabled contact entry with the glass effect off (1280 × 720)"
     },
     {
       "id": "glass-home-dfx-error-desk",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error-desk",
-      "description": "Wallet home after the DFX sign-in for Sell failed (1280 × 720)"
+      "description": "Selection of Send after the DFX sign-in for Sell failed (1280 × 720)"
+    },
+    {
+      "id": "send-code-failed",
+      "source": "src/components/home/wallet/passkey-send-views.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-code-failed",
+      "description": "The code of the send pages did not load: DFX could not be reached, with Try again"
     },
     {
       "id": "send-prepare-expired",
@@ -1387,7 +1411,7 @@
       "id": "settings-export",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-export",
-      "description": "Export opened: Export recovery phrase and Open your wallet outside DFX"
+      "description": "Export opened: Recovery words and Open in another app"
     },
     {
       "id": "settings-reload",
@@ -1433,21 +1457,39 @@
     },
     {
       "id": "words-warnings",
-      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-words-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-warnings",
-      "description": "Six warnings, none confirmed"
+      "description": "Five points, none confirmed: Show words disabled"
     },
     {
       "id": "words-warnings-mobile",
-      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-words-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-warnings",
-      "description": "Warnings, mobile"
+      "description": "The five points, mobile"
     },
     {
       "id": "words-confirmed",
-      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-words-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-confirmed",
-      "description": "All warnings confirmed"
+      "description": "All points confirmed: Show words enabled"
+    },
+    {
+      "id": "words-point-open",
+      "source": "src/components/home/wallet/passkey-words-page.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-point",
+      "description": "A point with its explanation open, not confirmed by it (phone)"
+    },
+    {
+      "id": "words-covered",
+      "source": "src/components/home/wallet/passkey-words-page.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-covered",
+      "description": "After the passkey: the words under their cover, Tap to show"
+    },
+    {
+      "id": "words-covered-mobile",
+      "source": "src/components/home/wallet/passkey-words-page.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-covered",
+      "description": "The covered words, mobile"
     },
     {
       "id": "words-busy",
@@ -1463,13 +1505,13 @@
     },
     {
       "id": "words-shown",
-      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-words-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery",
-      "description": "The 12 words and the reminder"
+      "description": "The 12 words after the tap, with Check my words and Done"
     },
     {
       "id": "words-shown-mobile",
-      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-words-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-words",
       "description": "The words, mobile"
     },
@@ -1541,57 +1583,63 @@
     },
     {
       "id": "exit",
-      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-exit-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit",
-      "description": "Open your wallet outside DFX: guide link, warning and restore settings"
+      "description": "Open in another app: three steps with the first address, both folds closed, the guide"
+    },
+    {
+      "id": "exit-technical",
+      "source": "src/components/home/wallet/passkey-exit-page.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-technical",
+      "description": "Open in another app: the fold Technical details open, with wallet type, derivation path and passphrase"
     },
     {
       "id": "exit-desktop",
-      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-exit-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-desktop",
-      "description": "Open your wallet outside DFX as the centred dialog of a wide screen"
+      "description": "Open in another app on a wide screen"
     },
     {
       "id": "exit-watch",
-      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-exit-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-watch",
-      "description": "Watch-only section: hint, fingerprint and descriptors"
+      "description": "The fold Only view the balance: hint, fingerprint and descriptors"
     },
     {
       "id": "exit-segwit",
-      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-exit-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-segwit",
       "description": "Change descriptor, SegWit account key and account key"
     },
     {
       "id": "exit-qr",
-      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-exit-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-qr",
-      "description": "QR code of the descriptor"
+      "description": "QR code of the descriptor below its value"
     },
     {
       "id": "exit-qr-segwit",
-      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-exit-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-qr-segwit",
-      "description": "QR code after choosing the SegWit account key"
+      "description": "QR code of the SegWit account key in place of the one before"
     },
     {
       "id": "exit-evm",
-      "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
+      "source": "src/components/home/wallet/passkey-exit-page.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-evm",
-      "description": "MetaMask path while the EVM family is enabled"
+      "description": "MetaMask path among the technical details while the EVM family is enabled"
     },
     {
       "id": "exit-copied",
       "source": "src/components/home/wallet/passkey-exit-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-exit-copied",
-      "description": "Copied toast over the sheet"
+      "description": "Copied toast over the page"
     },
     {
       "id": "revoke",
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-revoke",
-      "description": "Block sheet"
+      "description": "Block page"
     },
     {
       "id": "revoke-confirmed",
@@ -1615,7 +1663,7 @@
       "id": "revoke-other-active",
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-revoke-other-active",
-      "description": "Block sheet without the last-passkey warning: another passkey stays active"
+      "description": "Block page without the last-passkey warning: another passkey stays active"
     },
     {
       "id": "revoke-now-last",
@@ -1632,14 +1680,20 @@
     {
       "id": "revoke-last-no-words",
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
-      "description": "Block sheet with the last-passkey warning but without the words button: the session has no keys",
+      "description": "Block page with the last-passkey warning but without the words button: the session has no keys",
       "unreachable": "The block sheet of an open passkey session without keys: no visitor can open the wallet desk without its keys (the unlock always yields the key ring); passkey-desk.test.tsx ('keeps the warning without the words button for a session that cannot show them') covers the warning without the button."
     },
     {
       "id": "tx-loading",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-loading",
-      "description": "Transaction loading"
+      "description": "Transaction loading after a link: placeholders for every value"
+    },
+    {
+      "id": "tx-known",
+      "source": "src/components/home/wallet/passkey-tx-pending.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-known",
+      "description": "Transaction loading after its history row was opened: title, amount, status and date at once in the card of the loaded page, placeholders for the rest"
     },
     {
       "id": "tx-error",
@@ -1675,7 +1729,7 @@
       "id": "tx-unconfirmed",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-unconfirmed",
-      "description": "Unconfirmed transaction"
+      "description": "Incoming transaction that waits for its first block"
     },
     {
       "id": "home-sale",
@@ -1705,7 +1759,7 @@
       "id": "tx-sale-cancel-review",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancel-review",
-      "description": "The review of the cancellation of a sale: Cancel this sale?, Cancel sale and Keep sale"
+      "description": "The page to cancel a sale: what comes back, Cancel sale and Keep sale"
     },
     {
       "id": "tx-sale-cancel-refused",
@@ -1807,7 +1861,7 @@
       "id": "business-detail-loading",
       "source": "src/components/home/wallet/passkey-business-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-loading",
-      "description": "History entry loading"
+      "description": "History entry loading after a link: placeholders for every value"
     },
     {
       "id": "business-detail-error",
@@ -1885,13 +1939,13 @@
       "id": "receive-bitcoin",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bitcoin",
-      "description": "Receive: QR code and Bitcoin address with Copy and Bank purchase (desktop)"
+      "description": "Receive: QR code and Bitcoin address with Copy (desktop)"
     },
     {
       "id": "send-camera",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-camera",
-      "description": "Send: camera with Paste, Enter, Contacts and To bank (desktop)"
+      "description": "Send: the camera with its hint below the frame (desktop)"
     },
     {
       "id": "login-choice-phone",
@@ -1945,13 +1999,13 @@
       "id": "desk-receive-bank-pending",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bank-pending",
-      "description": "Receive: Bank purchase while the DFX sign-in runs (desktop)"
+      "description": "Selection of Receive while the DFX sign-in for Buy runs (desktop)"
     },
     {
       "id": "desk-receive-bitcoin-share",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-receive-code.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-share",
-      "description": "Receive with Copy, Share and Bank purchase (desktop)"
+      "description": "Receive with Copy and Share (desktop)"
     },
     {
       "id": "desk-send-all",
@@ -1961,7 +2015,7 @@
     },
     {
       "id": "desk-send-amount",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-send-glass.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount",
       "description": "Amount in BTC with the available BTC, walletBtcAmount on (desktop)"
     },
@@ -1973,9 +2027,9 @@
     },
     {
       "id": "desk-send-amount-empty",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-send-glass.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-empty",
-      "description": "Amount without a value (desktop)"
+      "description": "Address without an amount: Continue to review disabled (desktop)"
     },
     {
       "id": "desk-send-amount-dust",
@@ -1987,19 +2041,13 @@
       "id": "desk-send-manual-invalid",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual-invalid",
-      "description": "Enter address sheet with a refused address and its reason at the field (desktop)"
+      "description": "The form of Send with a refused address and its reason at the field (desktop)"
     },
     {
       "id": "desk-send-recipient-invalid",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-recipient-invalid",
-      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (desktop)"
-    },
-    {
-      "id": "desk-send-amount-sats",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-sats",
-      "description": "Amount in sats after the unit button, walletBtcAmount on (desktop)"
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason at the address field of the form (desktop)"
     },
     {
       "id": "desk-send-bank-error",
@@ -2011,7 +2059,7 @@
       "id": "desk-send-bank-pending",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-bank-pending",
-      "description": "Send: To bank while the DFX sign-in runs (Opening…) (desktop)"
+      "description": "Selection of Send while the DFX sign-in for Sell runs (desktop)"
     },
     {
       "id": "desk-send-confirmed-error",
@@ -2030,12 +2078,6 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-done",
       "description": "Payment sent (desktop)"
-    },
-    {
-      "id": "desk-send-done-sats",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-done-sats",
-      "description": "Payment sent with the amount in sats, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-error",
@@ -2059,13 +2101,13 @@
       "id": "desk-send-manual",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual",
-      "description": "Enter address sheet, filled (desktop)"
+      "description": "The form of Send with a recognised address (desktop)"
     },
     {
       "id": "desk-send-manual-empty",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual-empty",
-      "description": "Enter address sheet, empty (desktop)"
+      "description": "The form of Send, empty (desktop)"
     },
     {
       "id": "desk-send-paste",
@@ -2114,12 +2156,6 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-normal",
       "description": "Review with the Normal fee (desktop)"
-    },
-    {
-      "id": "desk-send-review-sats",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-sats",
-      "description": "Check the payment with the amount in sats, walletBtcAmount on (desktop)"
     },
     {
       "id": "desk-send-review-sending",
@@ -2197,13 +2233,13 @@
       "id": "phone-receive-bank-pending",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bank-pending",
-      "description": "Receive: Bank purchase while the DFX sign-in runs (phone)"
+      "description": "Selection of Receive while the DFX sign-in for Buy runs (phone)"
     },
     {
       "id": "phone-receive-bitcoin-share",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-receive-code.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share",
-      "description": "Receive with Copy, Share and Bank purchase (phone)"
+      "description": "Receive with Copy and Share (phone)"
     },
     {
       "id": "phone-receive-bitcoin-share-h560",
@@ -2225,7 +2261,7 @@
     },
     {
       "id": "phone-send-amount",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-send-glass.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount",
       "description": "Amount in BTC with the available BTC, walletBtcAmount on (phone)"
     },
@@ -2237,9 +2273,9 @@
     },
     {
       "id": "phone-send-amount-empty",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-send-glass.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-empty",
-      "description": "Amount without a value (phone)"
+      "description": "Address without an amount: Continue to review disabled (phone)"
     },
     {
       "id": "phone-send-amount-dust",
@@ -2251,19 +2287,13 @@
       "id": "phone-send-manual-invalid",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual-invalid",
-      "description": "Enter address sheet with a refused address and its reason at the field (phone)"
+      "description": "The form of Send with a refused address and its reason at the field (phone)"
     },
     {
       "id": "phone-send-recipient-invalid",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-recipient-invalid",
-      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (phone)"
-    },
-    {
-      "id": "phone-send-amount-sats",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-sats",
-      "description": "Amount in sats after the unit button, walletBtcAmount on (phone)"
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason at the address field of the form (phone)"
     },
     {
       "id": "phone-send-amount-h560",
@@ -2287,13 +2317,13 @@
       "id": "phone-send-bank-pending",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-bank-pending",
-      "description": "Send: To bank while the DFX sign-in runs (Opening…) (phone)"
+      "description": "Selection of Send while the DFX sign-in for Sell runs (phone)"
     },
     {
       "id": "phone-send-camera",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-camera",
-      "description": "Send camera with the four tiles (phone)"
+      "description": "Send: the camera with its hint below the frame (phone)"
     },
     {
       "id": "phone-send-camera-h560",
@@ -2326,12 +2356,6 @@
       "description": "Payment sent (phone)"
     },
     {
-      "id": "phone-send-done-sats",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done-sats",
-      "description": "Payment sent with the amount in sats, walletBtcAmount on (phone)"
-    },
-    {
       "id": "phone-send-done-h560",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done-h560",
@@ -2347,13 +2371,13 @@
       "id": "phone-send-manual",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual",
-      "description": "Enter address sheet, filled (phone)"
+      "description": "The form of Send with a recognised address (phone)"
     },
     {
       "id": "phone-send-manual-empty",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual-empty",
-      "description": "Enter address sheet, empty (phone)"
+      "description": "The form of Send, empty (phone)"
     },
     {
       "id": "phone-send-paste",
@@ -2414,12 +2438,6 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-h667",
       "description": "Review, 667 px high (phone)"
-    },
-    {
-      "id": "phone-send-review-sats",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-sats",
-      "description": "Check the payment with the amount in sats, walletBtcAmount on (phone)"
     },
     {
       "id": "phone-send-review-sending",
@@ -2779,13 +2797,25 @@
       "id": "tx-speed-up-offer",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer",
-      "description": "An unconfirmed payment wallet-api can speed up: Speed up next to Cancel payment on its transaction page (wallet-api's bitcoinSpeedUp)"
+      "description": "A payment just sent, unconfirmed, that wallet-api can speed up: Speed up above Cancel payment on its transaction page (wallet-api's bitcoinSpeedUp)"
     },
     {
       "id": "tx-speed-up-review",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-review",
-      "description": "The review of a speed-up: the rate paid now, the new rate and fee, recipient and amount unchanged, what stays"
+      "description": "The page Speed up payment: that the payment is sent again with a higher fee, amount and recipient, the new rate with the one paid now, the fees and what stays; the fee adjustment is folded"
+    },
+    {
+      "id": "tx-speed-up-fee",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-fee",
+      "description": "The page Speed up payment with the fold Adjust the fee open: the rate field, its bounds and Apply"
+    },
+    {
+      "id": "tx-speed-up-incoming-offer",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-offer",
+      "description": "An unconfirmed incoming payment wallet-api can speed up: Speed up, no Cancel payment"
     },
     {
       "id": "tx-speed-up-preparing",
@@ -2845,7 +2875,7 @@
       "id": "tx-speed-up-error",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-error",
-      "description": "wallet-api refused the speed-up at the rate asked (InsufficientFunds): the review keeps the rate field with the refusal for that rate"
+      "description": "wallet-api refused the speed-up at the rate asked (InsufficientFunds): the fold stays open with the rate field and the refusal for that rate"
     },
     {
       "id": "tx-speed-up-incoming-review",
@@ -2857,13 +2887,13 @@
       "id": "tx-speed-up-incoming-rate",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate",
-      "description": "The review of an incoming payment whose current rate the suggested rate is not above (ParentFeeSufficient): the rate field without figures and without the hint, which shows only once a child is prepared"
+      "description": "The review of an incoming payment whose current rate the suggested rate is not above (ParentFeeSufficient): the rate field in its open fold without figures and without the hint, which shows only once a child is prepared"
     },
     {
       "id": "tx-speed-up-sent",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-sent",
-      "description": "The transaction page after the speed-up was submitted: the speed-up's sentence, both transactions and the note that it was sent"
+      "description": "The transaction page after the speed-up was submitted: the speed-up's sentence and both transactions"
     },
     {
       "id": "tx-speed-up-reason",
@@ -2939,9 +2969,9 @@
     },
     {
       "id": "tx-cancel-review",
-      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "source": "src/components/home/wallet/passkey-tx-review.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",
-      "description": "The review of a cancellation: what comes back and the new network fee; no fee paid so far while wallet-api sends no signed payment to prove it"
+      "description": "The page Cancel payment: until when it works, amount and recipient, what comes back and the new network fee; no fee paid so far while wallet-api sends no signed payment to prove it"
     },
     {
       "id": "tx-cancel-review-proven",
@@ -3055,7 +3085,7 @@
       "id": "trade-buy-connecting",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-trade-buy-connecting",
-      "description": "/wallet/buy while the wallet signs in to DFX: Connecting to your DFX account…, Back held"
+      "description": "/wallet/buy while the wallet signs in to DFX: the form in its place with placeholders, the main button busy, Back held"
     },
     {
       "id": "replace-session",
@@ -3104,6 +3134,12 @@
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-passkey-prompt",
       "description": "Lightning payment after Confirm and send while the passkey is asked (stage verifying)"
+    },
+    {
+      "id": "lightning-passkey-prompt-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-passkey-prompt-long",
+      "description": "The passkey prompt after about ten seconds: This is taking longer than usual., never that nothing was sent"
     },
     {
       "id": "lightning-passkey-declined",
@@ -3187,7 +3223,7 @@
       "id": "send-manual-any",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-manual-any",
-      "description": "Enter address sheet while both families can be paid: Address or invoice, no Bitcoin hint"
+      "description": "The form of Send while both families can be paid: the field Address or invoice"
     },
     {
       "id": "lightning-invoice",
@@ -3232,10 +3268,28 @@
       "description": "Lightning payment to a Spark address: amount required, sats only while wallet-api names no price"
     },
     {
+      "id": "lightning-address-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address-preparing",
+      "description": "A payment to a Spark address while it is prepared: the address and the entered sats as values, fee, total and offer time as grey bars, no expiry row, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-address-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address-preparing-long",
+      "description": "The same after about ten seconds of preparing: This is taking longer than usual. Nothing has been sent."
+    },
+    {
       "id": "lightning-preparing",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing",
-      "description": "Preparing the payment…"
+      "description": "The steady payment screen while it is prepared: the receiver and the amount of the invoice shown as values, only fee, total and offer time as grey bars, Preparing the payment… with a spinner in the place of the confirm button"
+    },
+    {
+      "id": "lightning-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing-long",
+      "description": "The same after about ten seconds of preparing: This is taking longer than usual. Nothing has been sent."
     },
     {
       "id": "lightning-confirm",
@@ -3256,6 +3310,12 @@
       "description": "After the confirmation the leaf swap runs: Exchanging sats with the service provider…"
     },
     {
+      "id": "lightning-swapping-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-swapping-long",
+      "description": "The leaf swap after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
       "id": "lightning-earlier",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier",
@@ -3268,6 +3328,18 @@
       "description": "The view of the next code while the earlier payment the user confirmed is on its way: The earlier payment is on its way."
     },
     {
+      "id": "lightning-earlier-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-long",
+      "description": "The card of the earlier payment that is being closed after about ten seconds: This is taking longer than usual. Nothing has been sent."
+    },
+    {
+      "id": "lightning-earlier-on-way-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-on-way-long",
+      "description": "The card of the earlier payment the user confirmed after about ten seconds: only This is taking longer than usual."
+    },
+    {
       "id": "lightning-email-confirm",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-lightning-confirm",
@@ -3278,6 +3350,12 @@
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-lightning-verifying",
       "description": "A Lightning payment of an e-mail account after Confirm and send, the view behind the password prompt: Enter the password of your wallet to confirm this payment."
+    },
+    {
+      "id": "lightning-email-verifying-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-lightning-verifying-long",
+      "description": "The view behind the password prompt after about ten seconds: This is taking longer than usual., never that nothing was sent, no passkey named"
     },
     {
       "id": "lightning-email-restart",
@@ -3346,6 +3424,18 @@
       "description": "The prepared payment of an amount entered in fiat: the fiat amount and wallet-api's price"
     },
     {
+      "id": "lightning-preparing-fiat",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing-fiat",
+      "description": "The steady payment screen of an amount entered in fiat while it is prepared: Amount you entered as typed, the converted sats, fee, total, Price of 1 BTC and offer time as grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-preparing-fiat-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing-fiat-long",
+      "description": "The same after about ten seconds of preparing: This is taking longer than usual. Nothing has been sent."
+    },
+    {
       "id": "lightning-confirm-renewed",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-confirm-renewed",
@@ -3355,7 +3445,139 @@
       "id": "lightning-sending",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-sending",
-      "description": "Sending… while the device signs and the payment is followed"
+      "description": "The confirmed payment keeps its place while the device signs and the payment is followed: Sending… with a spinner in the place of the confirm button"
+    },
+    {
+      "id": "lightning-sending-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-sending-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "lightning-check-stored",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-check-stored",
+      "description": "Check again follows a confirmed payment whose stored fee differs from the confirmed one: the receiver and the stored amount and fee, the total as a grey bar, the expiry rows of the confirmed offer in their place, Sending… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-check-stored-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-check-stored-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-check-stored",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-check-stored",
+      "description": "Check again follows a confirmed scan to pay whose stored fee differs from the confirmed one: the checked merchant details, the stored amount and fee, the total as a grey bar, Paying … in the place of the confirm button"
+    },
+    {
+      "id": "scan-check-stored-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-check-stored-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-result-unknown",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-result-unknown",
+      "description": "A confirmed scan to pay whose result is not known yet, before Check again: the checked receiver under To, the amount and the fee wallet-api stored, no total, the state where the progress was"
+    },
+    {
+      "id": "scan-result-failed",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-result-failed",
+      "description": "A confirmed scan to pay that failed: the checked receiver under To, the amount and the fee wallet-api stored, no total, the failure where the progress was"
+    },
+    {
+      "id": "scan-result-refused",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-result-refused",
+      "description": "A confirmed scan to pay the receiver refused: the checked receiver under To, the amount and the fee wallet-api stored, no total, the refusal where the progress was"
+    },
+    {
+      "id": "scan-result-expired",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-result-expired",
+      "description": "A confirmed scan to pay whose invoice ran out: the checked receiver under To, the amount and the fee wallet-api stored, no total, the end where the progress was"
+    },
+    {
+      "id": "lightning-check-following",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-check-following",
+      "description": "A signed payment this view did not confirm, checked from the unfinished list: receiver, amount, fee and total as grey bars, Sending… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-check-following-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-check-following-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "lightning-restart-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing",
+      "description": "The confirmed payment wallet-api closed for a new confirmation, started again at once: the steady payment screen with Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-restart-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "lightning-address-restart-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address-restart-preparing",
+      "description": "A confirmed payment to a Spark address, closed by wallet-api for a new confirmation and started again at once: the address and the entered sats as values, fee, total and offer time as grey bars, no expiry row, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-address-restart-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address-restart-preparing-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "lightning-restart-preparing-fiat",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing-fiat",
+      "description": "A confirmed payment of an amount entered in fiat, closed by wallet-api for a new confirmation and started again at once: Amount you entered as typed, Price of 1 BTC and the other unknown facts as grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-restart-preparing-fiat-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing-fiat-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-restart-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-restart-preparing",
+      "description": "Scan to pay: the confirmed payment closed by wallet-api for a new confirmation and started again at once: the merchant layout with grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "scan-restart-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-restart-preparing-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "lightning-restart-wait",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "unreachable": "The restart line (passkey-spark-send-restart) renders only while the send stays failed after the view called retrySend; the package's runSend sets the stage checking in that same call (@dfx.swiss/react spark-wallet.store.js), so the next render is the preparing screen of the payment (lightning-restart-preparing, lightning-restart-preparing-fiat, scan-restart-preparing); a second such end is shown as the failure from its first render",
+      "description": "The payment being started again after wallet-api asked for the passkey, as a progress line"
+    },
+    {
+      "id": "lightning-email-restart-wait",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "unreachable": "The same restart line in the words of an e-mail account; unreachable for the same reason as lightning-restart-wait, and its preparing screen names neither passkey nor password",
+      "description": "The payment being started again after wallet-api asked for the wallet password, as a progress line"
+    },
+    {
+      "id": "lightning-sending-renewed",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-sending-renewed",
+      "description": "The confirmed renewed payment while it is sent: the place of the renewal's notice kept empty above the figures, Sending… in the place of the confirm button"
     },
     {
       "id": "lightning-paid",
@@ -3415,7 +3637,25 @@
       "id": "scan-looking",
       "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking",
-      "description": "Scan to pay: a payment link while wallet-api's lookup asks the merchant's server for the invoice"
+      "description": "Scan to pay: a payment link while wallet-api's lookup asks the merchant's server for the invoice, on the screen of the merchant confirmation with receiver and figures as grey bars and the link as read"
+    },
+    {
+      "id": "scan-looking-long",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking-long",
+      "description": "Scan to pay: the same after about ten seconds: This is taking longer than usual. Nothing has been sent."
+    },
+    {
+      "id": "scan-looking-amount",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking-amount",
+      "description": "Scan to pay: after Continue, while wallet-api's lookup asks for the invoice of the entered amount: the entered sats under Amount (sats), receiver, fee and total as grey bars"
+    },
+    {
+      "id": "scan-looking-amount-long",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking-amount-long",
+      "description": "The same lookup of the entered amount after about ten seconds: the entered sats stay, This is taking longer than usual. Nothing has been sent."
     },
     {
       "id": "scan-slow",
@@ -3484,10 +3724,58 @@
       "description": "Scan to pay: the merchant confirmation after its invoice ran out, with Get a new invoice only"
     },
     {
+      "id": "scan-passkey",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-passkey",
+      "description": "Scan to pay after the yes while the passkey is asked: the merchant layout with the confirmed figures, Confirm with your passkey… in the place of the confirm button"
+    },
+    {
+      "id": "scan-passkey-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-passkey-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-swapping",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-swapping",
+      "description": "Scan to pay after the yes while the leaf swap runs: the merchant layout with the confirmed figures, Exchanging sats with the service provider… in the place of the confirm button"
+    },
+    {
+      "id": "scan-swapping-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-swapping-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-preparing-amount",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-preparing-amount",
+      "description": "Scan to pay of an invoice the device fetched and checked itself while its payment is prepared: the merchant layout with the checked sats as a value, the other unknown facts as grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "scan-preparing-amount-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-preparing-amount-long",
+      "description": "The same after about ten seconds: This is taking longer than usual. Nothing has been sent."
+    },
+    {
+      "id": "scan-renewing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-renewing",
+      "description": "Scan to pay: after Get a new invoice, while the declined send closes: the merchant layout with Looking up the payment request… in the place of the confirm button, no lookup hint and no Back"
+    },
+    {
+      "id": "scan-renewing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-renewing-long",
+      "description": "The same after about ten seconds: This is taking longer than usual. Nothing has been sent."
+    },
+    {
       "id": "scan-paying",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-paying",
-      "description": "Scan to pay: the confirmed payment on its way, with the receiver the user confirmed and the fiat amount of the bound invoice text"
+      "description": "Scan to pay: the confirmed payment on its way on the screen of its confirmation, with the receiver the user confirmed, the confirmed figures, the fiat amount of the bound invoice text and Paying … in the place of the confirm button"
     },
     {
       "id": "scan-paid",
@@ -3496,10 +3784,64 @@
       "description": "Scan to pay: the paid state with the receiver, the sats, the fee and the fiat amount of the bound invoice text"
     },
     {
+      "id": "scan-paying-long",
+      "source": "src/components/home/wallet/passkey-spark-merchant.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-paying-long",
+      "description": "Scan to pay: the confirmed payment after about ten seconds: the checked description and the confirmed figures in place, This is taking longer than usual. without a sentence that nothing was sent"
+    },
+    {
+      "id": "scan-paying-renewed",
+      "source": "src/components/home/wallet/passkey-spark-merchant.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-paying-renewed",
+      "description": "Scan to pay: the confirmed renewed payment while it is paid: the place of the renewal's notice kept empty above the checked description and the confirmed figures, Paying … in the place of the confirm button"
+    },
+    {
+      "id": "scan-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-preparing",
+      "description": "Scan to pay: the found invoice while the payment is prepared: the merchant layout with the receiver as read and the facts the device has not checked yet as grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "scan-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-preparing-long",
+      "description": "Scan to pay: the same after about ten seconds of preparing: This is taking longer than usual. Nothing has been sent."
+    },
+    {
       "id": "scan-unreachable",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-unreachable",
-      "description": "Scan to pay: the device could not ask the server of the payment request itself (owner decision D1), nothing signed"
+      "description": "Scan to pay: the device could not ask the server of the payment request itself (owner decision D1), nothing signed; the checked description and the confirmed figures stay, with the notice where the progress was"
+    },
+    {
+      "id": "scan-address-fetching",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching",
+      "description": "Scan to pay: a Lightning address of a third-party server while the device fetches its pay request itself (owner decision D2), on the screen of the merchant confirmation with receiver and figures as grey bars"
+    },
+    {
+      "id": "scan-address-fetching-long",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-long",
+      "description": "Scan to pay: the same after about ten seconds: This is taking longer than usual. Nothing has been sent."
+    },
+    {
+      "id": "scan-address-fetching-amount",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-amount",
+      "description": "Scan to pay: a Lightning address of a third-party server after Continue, while the device fetches the invoice of the entered amount: the entered sats under Amount (sats), receiver, fee and total as grey bars"
+    },
+    {
+      "id": "scan-address-fetching-amount-long",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-amount-long",
+      "description": "The same device fetch of the entered amount after about ten seconds: the entered sats stay, This is taking longer than usual. Nothing has been sent."
+    },
+    {
+      "id": "scan-address-fetching-single",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-single",
+      "description": "Scan to pay: a pay request of exactly one amount while the device fetches its invoice, without an entry: that amount under Amount (sats), receiver, fee and total as grey bars"
     },
     {
       "id": "scan-address-amount",
@@ -3566,6 +3908,12 @@
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-send-refused-desktop",
       "description": "A Lightning payment taken up from the unfinished list that stayed open, after wallet-api switched Lightning off and the wallet read its config again: Lightning is not available, Check again, no Continue (desktop)"
+    },
+    {
+      "id": "lightning-open-send-figures",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-open-send-figures-desktop",
+      "description": "A Lightning payment taken up from the unfinished list that stayed open, with the amount and fee wallet-api stored next to its state and Continue this payment (desktop)"
     },
     {
       "id": "lightning-empty",
@@ -3706,30 +4054,6 @@
       "description": "Home with the Lightning wallet in wallet-api's total and as the asset BTC on Spark of Your assets"
     },
     {
-      "id": "spark-receive-form",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-form",
-      "description": "Receive, family Lightning: the invoice form with optional amount and description, below the Lightning balance"
-    },
-    {
-      "id": "spark-receive-amount-invalid",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-amount-invalid",
-      "description": "Invoice form with an amount that is not a whole number of sats: Create invoice disabled"
-    },
-    {
-      "id": "spark-receive-form-fiat",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-form-fiat",
-      "description": "Invoice form with the amount in the display currency (offered while wallet-api has a price of it)"
-    },
-    {
-      "id": "spark-receive-invoice-fiat-ready",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-fiat-ready",
-      "description": "Invoice asked for in fiat: QR code with wallet-api's converted sats, the amount as entered and the price"
-    },
-    {
       "id": "business-history-lightning",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-lightning",
@@ -3740,42 +4064,6 @@
       "source": "src/components/home/wallet/passkey-business-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-lightning",
       "description": "Detail of a Lightning payment of the merged history: Payment, Description and Lightning invoice as wallet-api names them"
-    },
-    {
-      "id": "spark-receive-invoice-pending",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-pending",
-      "description": "Creating the invoice…"
-    },
-    {
-      "id": "spark-receive-invoice-ready",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-ready",
-      "description": "The Lightning invoice of wallet-api: QR code, amount, description, its expiry, Copy and New invoice"
-    },
-    {
-      "id": "spark-receive-invoice-paid",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-paid",
-      "description": "The invoice wallet-api reports as paid: Payment received with amount, description and the time of the payment, no QR code, New invoice"
-    },
-    {
-      "id": "spark-receive-invoice-expired",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-expired",
-      "description": "The invoice that ran out unpaid: This invoice has expired., no QR code, New invoice"
-    },
-    {
-      "id": "spark-receive-invoice-failed",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-failed",
-      "description": "Invoice refused with wallet-api's sentence, Try again and Back"
-    },
-    {
-      "id": "spark-receive-invoice-refused",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-invoice-refused",
-      "description": "Invoice refused for good (retryable false): wallet-api's sentence and Back, no Try again"
     },
     {
       "id": "spark-receive-address-pending",
@@ -3808,16 +4096,16 @@
       "description": "Receive, family Spark, where wallet-api offers Spark without Lightning: the Spark address at once, no choice of method (desktop)"
     },
     {
-      "id": "spark-receive-lightning-only",
-      "source": "src/components/home/wallet/passkey-spark-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-receive-lightning-only-desktop",
-      "description": "Receive, family Lightning, where wallet-api offers Lightning without Spark: the invoice form at once, no choice of method (desktop)"
+      "id": "receive-lightning-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-lightning-unavailable-desktop",
+      "description": "Receive, network Lightning, opened by its link where wallet-api offers Lightning without Spark beside Bitcoin: Lightning is not available, no invoice form; the fixture does not turn on wallet-api's feature lightningAddress (desktop)"
     },
     {
-      "id": "network-lightning-invoice",
+      "id": "network-lightning-unavailable",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-network-lightning-invoice-desktop",
-      "description": "Receive with Lightning the only offered network: the Lightning page with the invoice form, no choice; no Lightning address beside it, because the fixture does not turn on wallet-api's feature lightningAddress (desktop)"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-network-lightning-unavailable-desktop",
+      "description": "Receive with Lightning the only offered network: Lightning is not available, no choice of a network and no invoice form (desktop)"
     },
     {
       "id": "network-spark-address",
@@ -3835,7 +4123,7 @@
       "id": "wallets-list",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list",
-      "description": "The wallets of the account with kinds, watch-only marks and balances, one still syncing"
+      "description": "The wallets of the account: the kind as the title, below it Watch-only and the balance, one still syncing"
     },
     {
       "id": "wallets-list-states",
@@ -3907,7 +4195,13 @@
       "id": "wallets-add",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add",
-      "description": "Add wallet: the recipient field of Send (camera, Paste, Enter) with Choose type, the camera reading"
+      "description": "Add wallet: Scan QR code, Paste, Enter and the kinds"
+    },
+    {
+      "id": "wallets-add-enter-empty",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add-enter-empty",
+      "description": "Enter a wallet: the empty field with Paste and Scan, Continue disabled"
     },
     {
       "id": "wallets-input-address",
@@ -3971,15 +4265,15 @@
     },
     {
       "id": "wallets-add-enter",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add-enter",
-      "description": "Add wallet: Enter shows its field of several lines in place of the camera"
+      "description": "Enter a wallet: the text is recognised while it is typed, Continue enabled"
     },
     {
       "id": "wallets-add-unrecognised",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add-unrecognised",
-      "description": "Add wallet: a text the package does not recognise, with the reason above the tiles"
+      "description": "Enter a wallet: a text the package does not recognise, with the reason, Continue disabled"
     },
     {
       "id": "wallets-add-denied",
@@ -4495,7 +4789,7 @@
       "id": "wallet-buy-loading-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-390",
-      "description": "Step 1 while the offer loads: Loading offer, the main button off"
+      "description": "Step 1 while the offer loads: placeholders for the received amount and the rate, the main button busy"
     },
     {
       "id": "wallet-buy-min-390",
@@ -4549,13 +4843,13 @@
       "id": "wallet-buy-transfer-qr-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-390",
-      "description": "Step 2 as the QR code: the Swiss QR bill of a CHF quote as the API sends it"
+      "description": "Step 2 as the QR code: the Swiss QR bill of a CHF quote as the API sends it, with the note to scan it and to check the remittance info"
     },
     {
       "id": "wallet-buy-transfer-qr-eur-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-eur-390",
-      "description": "Step 2 as the QR code of a EUR quote: the GiroCode the app draws"
+      "description": "Step 2 as the QR code of a EUR quote: the GiroCode the app draws, with the same note"
     },
     {
       "id": "wallet-buy-transfer-provisional-390",
@@ -4603,7 +4897,7 @@
       "id": "wallet-buy-done-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-390",
-      "description": "The confirmation: purchase confirmed, waiting for the payment"
+      "description": "The confirmation: Transfer on its way, waiting for the payment"
     },
     {
       "id": "wallet-buy-done-320",
@@ -4663,7 +4957,7 @@
       "id": "wallet-buy-signin-pending-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-signin-pending-390",
-      "description": "/wallet/buy while its DFX sign-in waits, in the fitted screen of the buy"
+      "description": "/wallet/buy while its DFX sign-in waits: the form in its final place, every value a placeholder, the main button busy"
     },
     {
       "id": "wallet-buy-signin-failed-390",
@@ -4717,7 +5011,7 @@
       "id": "wallet-buy-updating-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-updating-390",
-      "description": "Step 2 while the provider switch of the customer asks for the new quote: no details, nothing to confirm"
+      "description": "Step 2 while the provider switch of the customer asks for the new quote: amount and labels stay, placeholders instead of the old details, nothing to copy or confirm"
     },
     {
       "id": "wallet-buy-unknown-390",
@@ -4744,10 +5038,172 @@
       "description": "Step 2 as the QR code held across (844×390): the card ends level with the main button, the amount on the right above the notice"
     },
     {
+      "id": "wallet-buy-form-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-off-390",
+      "description": "Step 1 of the wallet buy with an offer, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-form-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-1280",
+      "description": "Step 1 of the wallet buy with an offer, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-form-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-off-1280",
+      "description": "Step 1 of the wallet buy with an offer, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-form-fees-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-off-390",
+      "description": "Step 1 with the fee details open, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-form-fees-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-1280",
+      "description": "Step 1 with the fee details open, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-form-fees-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-off-1280",
+      "description": "Step 1 with the fee details open, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-loading-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-off-390",
+      "description": "Step 1 while the offer loads, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-loading-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-1280",
+      "description": "Step 1 while the offer loads, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-loading-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-off-1280",
+      "description": "Step 1 while the offer loads, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-min-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-min-off-390",
+      "description": "Step 1 below the minimum, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-min-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-min-1280",
+      "description": "Step 1 below the minimum, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-min-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-min-off-1280",
+      "description": "Step 1 below the minimum, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-kyc-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-kyc-off-390",
+      "description": "Step 1 when the identity must be verified first, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-kyc-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-kyc-1280",
+      "description": "Step 1 when the identity must be verified first, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-kyc-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-kyc-off-1280",
+      "description": "Step 1 when the identity must be verified first, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-transfer-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-off-390",
+      "description": "Step 2 with the transfer details, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-transfer-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-1280",
+      "description": "Step 2 with the transfer details, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-transfer-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-off-1280",
+      "description": "Step 2 with the transfer details, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-transfer-qr-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-off-390",
+      "description": "Step 2 with the QR code, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-transfer-qr-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-1280",
+      "description": "Step 2 with the QR code, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-transfer-qr-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-off-1280",
+      "description": "Step 2 with the QR code, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-done-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-off-390",
+      "description": "The confirmed purchase, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-done-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-1280",
+      "description": "The confirmed purchase, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-done-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-off-1280",
+      "description": "The confirmed purchase, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-confirm-error-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-error-off-390",
+      "description": "Step 2 after the confirmation failed, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-confirm-error-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-error-1280",
+      "description": "Step 2 after the confirmation failed, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-confirm-error-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-error-off-1280",
+      "description": "Step 2 after the confirmation failed, with the glass effect off (1280 × 720)"
+    },
+    {
       "id": "expert-desk-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-off",
-      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice"
+      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice"
     },
     {
       "id": "expert-desk-settings-testnet",
@@ -4765,7 +5221,7 @@
       "id": "expert-desk-receive-mainnet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mainnet",
-      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen"
+      "description": "/wallet/receive on Mainnet: the three equal choices On-Chain, Spark and Lightning, On-Chain chosen at once"
     },
     {
       "id": "expert-desk-receive-bitcoin",
@@ -4777,7 +5233,7 @@
       "id": "expert-desk-receive-spark",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-spark",
-      "description": "/wallet/receive on Mainnet: Spark is wallet-api's Lightning receive (passkey-spark-receive.tsx), the invoice form with the Spark address of wallet-api's receive answer as its other choice; the device derives no Spark address"
+      "description": "/wallet/receive on Mainnet: Spark is the Spark address of wallet-api's receive answer (passkey-spark-receive.tsx), without an invoice form; the device derives no Spark address"
     },
     {
       "id": "expert-desk-receive-lightning-unavailable",
@@ -4819,7 +5275,7 @@
       "id": "expert-phone-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-off",
-      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice (phone)"
+      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice (phone)"
     },
     {
       "id": "expert-phone-settings-testnet",
@@ -4837,7 +5293,7 @@
       "id": "expert-phone-receive-mainnet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mainnet",
-      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen (phone)"
+      "description": "/wallet/receive on Mainnet: the three equal choices On-Chain, Spark and Lightning, On-Chain chosen at once (phone)"
     },
     {
       "id": "expert-phone-receive-bitcoin",
@@ -4849,7 +5305,7 @@
       "id": "expert-phone-receive-spark",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-spark",
-      "description": "/wallet/receive on Mainnet: Spark is wallet-api's Lightning receive (passkey-spark-receive.tsx), the invoice form with the Spark address of wallet-api's receive answer as its other choice; the device derives no Spark address (phone)"
+      "description": "/wallet/receive on Mainnet: Spark is the Spark address of wallet-api's receive answer (passkey-spark-receive.tsx), without an invoice form; the device derives no Spark address (phone)"
     },
     {
       "id": "expert-phone-receive-lightning-unavailable",
@@ -5431,25 +5887,25 @@
       "id": "referral-invite",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite",
-      "description": "The sheet Create Invitation: name and e-mail, the X at the top left, no Cancel (390 px)"
+      "description": "The page Create Invitation: name and e-mail, Back at the top left, the main button at the bottom (390 px)"
     },
     {
       "id": "referral-invite-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-desktop",
-      "description": "The sheet Create Invitation: name and e-mail, the X at the top left, no Cancel (desktop)"
+      "description": "The page Create Invitation: name and e-mail, Back at the top left, the main button at the bottom (desktop)"
     },
     {
       "id": "referral-invite-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-error",
-      "description": "The sheet Create Invitation with a refusal of the DFX API, translated (Trade history required) (390 px)"
+      "description": "The page Create Invitation with a refusal of the DFX API, translated (Trade history required) (390 px)"
     },
     {
       "id": "referral-invite-error-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-error-desktop",
-      "description": "The sheet Create Invitation with a refusal of the DFX API, translated (Trade history required) (desktop)"
+      "description": "The page Create Invitation with a refusal of the DFX API, translated (Trade history required) (desktop)"
     },
     {
       "id": "referral-no-code",
@@ -5587,25 +6043,25 @@
       "id": "referral-invite-fields",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields",
-      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (390 px)"
+      "description": "The page Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (390 px)"
     },
     {
       "id": "referral-invite-fields-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields-desktop",
-      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (desktop)"
+      "description": "The page Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (desktop)"
     },
     {
       "id": "referral-invite-busy",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy",
-      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (390 px)"
+      "description": "The page Create Invitation while the DFX API creates the invitation: the button keeps its label, held with Back (390 px)"
     },
     {
       "id": "referral-invite-busy-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy-desktop",
-      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (desktop)"
+      "description": "The page Create Invitation while the DFX API creates the invitation: the button keeps its label, held with Back (desktop)"
     },
     {
       "id": "kyc-connecting",

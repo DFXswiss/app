@@ -56,7 +56,9 @@ import {
   openReceiveAddress,
   openSendAmount,
   openSettingsGroup,
+  recoveryWords,
   reloadUntilShown,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -161,24 +163,6 @@ async function receivedRow(page: Page, sats: number): Promise<{ row: Locator; me
   return { row, merged };
 }
 
-/** The recovery words of a password account: every warning ticked, the password, then the 12 words. */
-async function recoveryWordsWithPassword(page: Page, password: string): Promise<string> {
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await openSettingsGroup(page, 'Export');
-  await page.getByRole('button', { name: 'Export recovery phrase' }).click();
-  const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
-  for (const box of await warnings.all()) await box.check();
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-  const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
-  await expect(words).toHaveCount(12, { timeout: 60_000 });
-  const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
-  await page.getByRole('button', { name: 'Done' }).click();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
-  return mnemonic;
-}
-
 async function secondBrowserPage(browser: Browser): Promise<Page> {
   const context = await browser.newContext();
   return context.newPage();
@@ -271,14 +255,14 @@ test.describe('Wallet with e-mail and password', () => {
     await waitForAccountSynced(walletAccountId, 60_000, ENV);
 
     // The recovery words open with the password and derive the address the wallet showed.
-    const words = await recoveryWordsWithPassword(page, PASSWORD);
+    const words = await recoveryWords(page, PASSWORD);
     expect([0, 1, 2].map((index) => regtestReceiveAddress(words, index))).toContain(receive);
 
     // Send: wallet-api prepares, the device signs, the sync service broadcasts.
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination, ENV);
     await amount.getByLabel('Amount (BTC)').fill('0.0001');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
     // wallet-api's switch transactionPasskeyConfirmation decides the confirmation (wallet-api#176): on, the e-mail wallet

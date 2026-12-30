@@ -24,10 +24,14 @@ import {
   type Prepared,
 } from './passkey-send-flow';
 import {
+  closeReopenedSettings,
   expectDesk,
   expectNoSettingsEntry,
+  glassOn,
   openSettingsGroup,
   SEND_RECIPIENT_LABEL,
+  sendAmountStep,
+  sendContinue,
   walletPage,
   type VirtualPasskeyDevice,
 } from './passkey-wallet';
@@ -81,6 +85,15 @@ export const SCANNING = 'This account has no address yet. Try again in a moment.
 export const CONFIRMATION_LIFETIME_MS = 60_000;
 /** The request of a key proof lives this long (WALLET_KEY_PROOF_LIFETIME_SECONDS, compose.yml). */
 export const PROOF_LIFETIME_MS = 120_000;
+
+/**
+ * The name of the button that connects a device over USB. The glass design shows "USB" and names the device in it;
+ * without a device this answers the name of any of them, for the page before one is chosen.
+ */
+export function connectWithUsb(device?: string): string | RegExp {
+  if (!glassOn()) return 'Connect with USB';
+  return device ? `Connect ${device} with USB` : /^Connect .+ with USB$/;
+}
 
 export const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -322,7 +335,7 @@ export class DeviceDesk {
   async choose(device: 'Ledger' | 'Trezor' | 'BitBox02'): Promise<Locator> {
     await this.page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: device, exact: true }).click();
     const guide = this.page.getByRole('region', { name: `Connect your ${device}` });
-    await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+    await expect(guide.getByRole('button', { name: connectWithUsb(device) })).toBeVisible();
     return guide;
   }
 
@@ -330,7 +343,7 @@ export class DeviceDesk {
   async register(device: 'Trezor' | 'BitBox02'): Promise<RegisteredWallet> {
     const guide = await this.choose(device);
     const answered = this.page.waitForResponse(isRegistration, { timeout: 60_000 });
-    await guide.getByRole('button', { name: 'Connect with USB' }).click();
+    await guide.getByRole('button', { name: connectWithUsb(device) }).click();
     const answer = await answered;
     expect(answer.ok(), `wallet-api registers the account of the ${device}`).toBe(true);
     const wallet = (await answer.json()) as RegisteredWallet;
@@ -431,6 +444,13 @@ export class DeviceDesk {
     await this.page.getByRole('button', { name: 'Back', exact: true }).first().click();
   }
 
+  /** Back from the device selection to the desk: the glass design opens the settings again, which are closed. */
+  async leave(): Promise<void> {
+    await this.back();
+    await closeReopenedSettings(this.page);
+    await expectDesk(this.page);
+  }
+
   async openReceive(): Promise<void> {
     await this.page.getByRole('button', { name: 'Receive', exact: true }).click();
     await expect(this.page.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
@@ -509,19 +529,28 @@ export class DeviceDesk {
     await this.expectBalance(node);
   }
 
-  /** Enters the recipient and the amount on the Send view, which this opens where the account is shown. */
+  /**
+   * Enters the recipient and the amount on the Send view, which this opens where the account is shown. In the glass
+   * design it opens on one form with both; without it on the camera, whose sheet takes the address.
+   */
   async enterPayment(recipient: string, amount: number | 'max'): Promise<void> {
     const { page } = this;
     const send = page.getByRole('button', { name: 'Send', exact: true });
+    const step = sendAmountStep(page);
     const enter = page.getByRole('button', { name: 'Enter', exact: true });
-    await expect(send.or(enter)).toBeVisible({ timeout: 30_000 });
+    await expect(send.or(glassOn() ? step : enter)).toBeVisible({ timeout: 30_000 });
     if (await send.isVisible()) await send.click();
-    await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Enter address' });
     // A device account pays on the chain only, so the field takes a Bitcoin address whatever wallet-api's families are.
-    await dialog.getByRole('textbox', { name: SEND_RECIPIENT_LABEL.bitcoin, exact: true }).fill(recipient);
-    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-    const step = page.getByTestId('passkey-send-amount');
+    const address = { name: SEND_RECIPIENT_LABEL.bitcoin, exact: true };
+    if (glassOn()) {
+      await step.getByRole('textbox', address).fill(recipient);
+      await expect(step.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', recipient);
+    } else {
+      await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Enter address' });
+      await dialog.getByRole('textbox', address).fill(recipient);
+      await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    }
     await expect(step).toBeVisible({ timeout: 30_000 });
     if (amount === 'max') await step.getByRole('button', { name: 'Send everything' }).click();
     else await fillAmount(step, amount);
@@ -529,7 +558,7 @@ export class DeviceDesk {
 
   /** Continue of the amount step: the page connects the device where it holds none, and has the payment prepared. */
   async continuePayment(): Promise<void> {
-    await this.page.getByTestId('passkey-send-amount').getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(sendAmountStep(this.page)).click();
   }
 
   /** The prepared review; while wallet-api still reads the coins of a payment, the visitor tries again. */
@@ -651,7 +680,8 @@ export class DeviceDesk {
   async send(recipient: string, amount: number | 'max', display: Display, node: NodeAccount): Promise<SentPayment> {
     const review = await this.prepare(recipient, amount);
     const payment = await this.prepared();
-    expect(withoutSpaces((await listValue(review, 'To').textContent()) ?? '')).toBe(recipient);
+    const to = glassOn() ? review.getByTestId('passkey-review-to') : listValue(review, 'To');
+    expect(withoutSpaces((await to.textContent()) ?? '')).toBe(recipient);
     const shown = followAppSwitch('walletBtcAmount')
       ? `${btcOf(BigInt(payment.amount))} BTC`
       : `${payment.amount} sats`;

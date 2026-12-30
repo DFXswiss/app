@@ -3,6 +3,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -18,6 +19,7 @@ import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { Lnurl } from '../../../util/lnurl';
 import {
+  addressGroups,
   amountSats,
   amountText,
   bitcoinAddressHint,
@@ -45,7 +47,9 @@ import {
   recipientDustLimit,
   recipientOf,
 } from './passkey-send-recipient';
+import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
+import PasskeyReceiveCode from './passkey-receive-code';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
 import {
   LightningAddressNote,
@@ -64,6 +68,14 @@ import {
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { LightningBackContext } from './passkey-send-back';
+import {
+  OVER_BALANCE,
+  PasskeySendForm,
+  SendDoneScreen,
+  SendFacts,
+  SendReviewCards,
+  SendReviewScreen,
+} from './passkey-send-views';
 import { useSendPageStep } from './passkey-wallet-page';
 import {
   formatFiatValue,
@@ -499,7 +511,7 @@ const CAMERA_CONTAINED = 'h-[min(560px,70dvh)] rounded-[20px]';
 // so the panel lines up with them. A phone stays full-bleed.
 const CAMERA_STAGE =
   'passkey-camera-stage relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#04121f] text-white [container-type:size] sm:mx-4 sm:w-auto sm:rounded-[20px]';
-const CAMERA_FINDER_LAYER = 'pointer-events-none absolute inset-0 z-[1] overflow-hidden';
+const CAMERA_FINDER_LAYER = 'passkey-camera-finder pointer-events-none absolute inset-0 z-[1] overflow-hidden';
 const CAMERA_FINDER =
   'absolute left-1/2 top-1/2 aspect-square w-[min(236px,64cqh,64cqw)] -translate-x-1/2 -translate-y-1/2 rounded-[22px] sm:w-[min(220px,40cqh)]';
 const CAMERA_HINT =
@@ -839,10 +851,6 @@ function CameraSurface({
   );
 }
 
-function addressGroups(address: string): string[] {
-  return address.match(/.{1,4}/g) ?? [];
-}
-
 export function PasskeyReceivePanel({
   scrollRef,
   families,
@@ -871,7 +879,8 @@ export function PasskeyReceivePanel({
   onBuy?: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
-  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address.
+  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address; null: nothing but
+  // the Lightning address.
   spark?: ReactNode;
   // The name of the Spark family's choice: Lightning where wallet-api offers the network Lightning, Spark where it
   // offers only Spark.
@@ -924,7 +933,7 @@ export function PasskeyReceivePanel({
     setLightningChosen(false);
   }, [family]);
   const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
-  const shownLightning = lightningChosen && lightningAddress !== undefined;
+  const shownLightning = (lightningChosen || spark === null) && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
 
   const familyLabel: Record<ReceiveFamily, string> = {
@@ -962,7 +971,7 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
-      {lightningAddress !== undefined && family === 'spark' ? (
+      {lightningAddress !== undefined && family === 'spark' && spark !== null ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
       <ReceiveDeposit
@@ -1042,6 +1051,36 @@ export function ReceiveDeposit({
     resetCopiedRef.current();
   }, [shown]);
   const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
+  const glass = useContext(GlassDesignContext);
+  // The whole sentence for screen readers, without taking room from the fitted page (the button shows it).
+  const status = (
+    <CopyStatus
+      feedback={copied}
+      text={(key) => translate('screens/home', key)}
+      testId="passkey-receive-copy-status"
+      className="sr-only"
+    />
+  );
+  // The glass design buys from the selection behind Receive, so it has no Bank purchase here.
+  if (glass) {
+    return (
+      <div className="passkey-receive-fit">
+        {lead}
+        {shown !== undefined ? (
+          <PasskeyReceiveCode
+            address={shown}
+            whole={whole}
+            copied={copied}
+            onCopy={() => void copy(shown, ADDRESS_COPIED)}
+            notice={notice}
+          />
+        ) : (
+          notice
+        )}
+        {status}
+      </div>
+    );
+  }
   return (
     <div className="passkey-receive-fit">
       {lead}
@@ -1127,13 +1166,7 @@ export function ReceiveDeposit({
           </button>
         ) : null}
       </div>
-      {/* The whole sentence for screen readers, without taking room from the fitted page (the tile shows it). */}
-      <CopyStatus
-        feedback={copied}
-        text={(key) => translate('screens/home', key)}
-        testId="passkey-receive-copy-status"
-        className="sr-only"
-      />
+      {status}
     </div>
   );
 }
@@ -1332,7 +1365,9 @@ export function SendAmount({
   tight?: boolean;
 }): JSX.Element {
   return (
-    <div className={`grid justify-items-center gap-1 text-center ${tight ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}>
+    <div
+      className={`passkey-review-amount grid justify-items-center gap-1 text-center ${tight ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}
+    >
       <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">{value}</p>
       {extra}
     </div>
@@ -1368,6 +1403,22 @@ export function SendReviewFrame({
         {back}
       </div>
     </SendStageFrame>
+  );
+}
+
+// The review of Bitcoin's send: the frame above, or the screen of the glass design with its cards on top, where the page
+// bar holds the one way back.
+function ReviewFrame({
+  glass,
+  cards,
+  ...frame
+}: Parameters<typeof SendReviewFrame>[0] & { glass: boolean; cards: ReactNode }): JSX.Element {
+  return glass ? (
+    <SendReviewScreen heading={frame.heading} cards={cards} actions={frame.actions}>
+      {frame.children}
+    </SendReviewScreen>
+  ) : (
+    <SendReviewFrame {...frame} />
   );
 }
 
@@ -1556,6 +1607,7 @@ export function PasskeyRecipientCapture({
   manualHint,
   multiline = false,
   check,
+  onManual,
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   onSelect: (value: string) => void;
@@ -1569,6 +1621,9 @@ export function PasskeyRecipientCapture({
   multiline?: boolean;
   // The host's reason why a value cannot be taken (a text of the catalog), or undefined to take it.
   check?: (value: string) => string | undefined;
+  // A host with a form of its own for pasting and typing: the camera shows no tiles, and one that cannot scan leads to
+  // that form.
+  onManual?: () => void;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
@@ -1868,7 +1923,7 @@ export function PasskeyRecipientCapture({
             autoPlay
             muted
             playsInline
-            className="absolute inset-0 z-0 h-full w-full object-cover"
+            className="passkey-camera-video absolute inset-0 z-0 h-full w-full object-cover"
           />
         ) : null}
         {cameraOff ? (
@@ -1893,6 +1948,15 @@ export function PasskeyRecipientCapture({
                 </button>
               </>
             )}
+            {onManual ? (
+              <button
+                type="button"
+                className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800"
+                onClick={onManual}
+              >
+                {t(texts.manualTitle)}
+              </button>
+            ) : null}
           </div>
         ) : (
           <p className={CAMERA_HINT}>{t(texts.hint)}</p>
@@ -1927,50 +1991,52 @@ export function PasskeyRecipientCapture({
         ) : null}
         {rejected !== undefined ? <DangerNotice testId="passkey-send-recipient-invalid" title={t(rejected)} /> : null}
       </div>
-      <div className={tileColumns === 3 ? SEND_TILES_3 : SEND_TILES} lang={locale}>
-        <button
-          type="button"
-          onClick={() => void onPaste()}
-          disabled={busy}
-          className={`${RECEIVE_TILE} passkey-send-tile`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className={TILE_ICON}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+      {onManual ? null : (
+        <div className={tileColumns === 3 ? SEND_TILES_3 : SEND_TILES} lang={locale}>
+          <button
+            type="button"
+            onClick={() => void onPaste()}
+            disabled={busy}
+            className={`${RECEIVE_TILE} passkey-send-tile`}
           >
-            <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
-          </svg>
-          {t('Paste')}
-        </button>
-        <button
-          ref={enterButtonRef}
-          type="button"
-          onClick={openManual}
-          disabled={busy}
-          className={`${RECEIVE_TILE} passkey-send-tile`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className={TILE_ICON}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
+            </svg>
+            {t('Paste')}
+          </button>
+          <button
+            ref={enterButtonRef}
+            type="button"
+            onClick={openManual}
+            disabled={busy}
+            className={`${RECEIVE_TILE} passkey-send-tile`}
           >
-            <path d="M3 7a1 1 0 011-1h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1zM7 10h.01M11 10h.01M15 10h.01M7 14h10" />
-          </svg>
-          {t('Enter')}
-        </button>
-        {tiles}
-      </div>
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 7a1 1 0 011-1h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1zM7 10h.01M11 10h.01M15 10h.01M7 14h10" />
+            </svg>
+            {t('Enter')}
+          </button>
+          {tiles}
+        </div>
+      )}
       {manualOpen ? (
         <div className="passkey-camera-sheet">
           <PasskeySheet title={t(texts.manualTitle)} onClose={closeManual} returnFocus={enterButtonRef.current}>
@@ -2001,11 +2067,20 @@ export function PasskeySendPanel({
   lightningResume = false,
   lightningOpen,
   signing,
+  form = false,
+  onFit,
+  onReceive,
 }: {
   // A payment a hardware wallet signs: what the review shows while the payment is confirmed, signed and sent, and the
   // Back of that step, which ends the payment instead of leaving it to run behind the page. `onForm`: Back led from the
   // review, or from the outcome of the payment, to the amount form.
   signing?: { note: ReactNode; onBack: () => void; onForm: () => void };
+  // Glass design: the page opens on the form with the amount and the address, not on the camera.
+  form?: boolean;
+  // Glass design: told whether the shown step fills the screen (the frame of Buy and Sell).
+  onFit?: (fit: boolean) => void;
+  // Glass design, only while the wallet holds nothing: leads to Receive.
+  onReceive?: () => void;
   // With wallet-api's destination check on: asks wallet-api what the text is. Absent, the text is taken as the
   // Bitcoin destination unchanged and no request is made, as before.
   checkDestination?: (input: string) => Promise<WalletDestination>;
@@ -2032,6 +2107,8 @@ export function PasskeySendPanel({
   // Switch walletFiatValues: the display currency and wallet-api's value route. Without it no fiat value shows.
   fiat?: SendFiat;
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext) !== null;
+  const formFirst = glass && form;
   const { translate, locale } = useSettingsContext();
   const { copy, feedback: copied } = useCopyFeedback();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -2104,7 +2181,7 @@ export function PasskeySendPanel({
     if (progress?.status === 'submitting') return 'submitting';
     if (progress?.status === 'done') return 'done';
     if (progress?.status === 'failed') return 'send-failed';
-    return lightningResume && lightning ? 'lightning' : 'camera';
+    return lightningResume && lightning ? 'lightning' : formFirst ? 'amount' : 'camera';
   });
   // What wallet-api answered for the text that is paid over Lightning; undefined for a payment of before.
   const [handover, setHandover] = useState<WalletDestination>();
@@ -2143,6 +2220,10 @@ export function PasskeySendPanel({
   const confirmedRef = useRef(false);
   const sendGenerationRef = useRef(0);
   const amountInputRef = useRef<HTMLInputElement>(null);
+  // The same field of the glass form, which fits its text by itself.
+  const glassAmountRef = useRef<HTMLInputElement>(null);
+  // Another step than the form with the amount was shown.
+  const formLeft = useRef(false);
   const feeHelpId = useId();
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -2234,15 +2315,18 @@ export function PasskeySendPanel({
     return btc === undefined ? `${sats} ${t('sats')}` : `${btc} BTC`;
   }
 
+  function enterIn(to: EntryUnit): void {
+    const kept = keptSats !== undefined && keptSats.text === amount ? keptSats.sats : undefined;
+    const switched = switchEntryUnit(amount, entryUnit, to, priceOf, separator, typed, kept);
+    setAmount(switched.text);
+    setKeptSats(switched.sats === undefined ? undefined : { text: switched.text, sats: switched.sats });
+    setFiatUnit(isFiatUnit(to) ? to : undefined);
+    setUnit(isFiatUnit(to) ? 'btc' : to);
+  }
+
   function switchUnit(): void {
     if (fiatAmount) {
-      const to = nextEntryUnit(entryUnit, units);
-      const kept = keptSats !== undefined && keptSats.text === amount ? keptSats.sats : undefined;
-      const switched = switchEntryUnit(amount, entryUnit, to, priceOf, separator, typed, kept);
-      setAmount(switched.text);
-      setKeptSats(switched.sats === undefined ? undefined : { text: switched.text, sats: switched.sats });
-      setFiatUnit(isFiatUnit(to) ? to : undefined);
-      setUnit(isFiatUnit(to) ? 'btc' : to);
+      enterIn(nextEntryUnit(entryUnit, units));
       return;
     }
     const next: AmountUnit = unit === 'btc' ? 'sats' : 'btc';
@@ -2251,6 +2335,7 @@ export function PasskeySendPanel({
   }
 
   const goToScanRef = useRef(goToScan);
+  const leaveLightningRef = useRef(leaveLightning);
   const backToAmountRef = useRef(backToAmount);
   const signingBackRef = useRef(signing?.onBack);
   // The Back of the Lightning view while it shows (passkey-send-back.ts): it ends a payment the view holds open before
@@ -2261,16 +2346,27 @@ export function PasskeySendPanel({
   }, []);
 
   useEffect(() => {
-    if (stage === 'amount' || stage === 'preparing') amountInputRef.current?.focus();
-    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed')
-      reviewHeadingRef.current?.focus();
+    if (stage === 'amount' || stage === 'preparing') {
+      // The glass form opens without the keyboard; a return to it leads to the amount.
+      if (!glass) amountInputRef.current?.focus();
+      else if (formLeft.current) glassAmountRef.current?.focus();
+      return;
+    }
+    formLeft.current = true;
+    if (stage === 'review' || stage === 'review-error' || stage === 'send-failed') reviewHeadingRef.current?.focus();
     else if (stage === 'done') doneHeadingRef.current?.focus();
-  }, [stage]);
+  }, [stage, glass]);
 
   useLayoutEffect(() => {
     const next = sendStepHeading(stage);
-    reportSendStep?.(next.heading, { inset: next.inset });
-  }, [stage, reportSendStep]);
+    reportSendStep?.(glass && stage === 'camera' ? 'Scan' : next.heading, { inset: next.inset });
+  }, [stage, reportSendStep, glass]);
+
+  // The pages of the glass design fill the screen like Buy and Sell; the camera and Lightning keep their own frame.
+  useLayoutEffect(() => {
+    onFit?.(glass && stage !== 'camera' && stage !== 'lightning');
+  }, [stage, glass]);
+  useLayoutEffect(() => () => onFit?.(false), []);
 
   useLayoutEffect(() => {
     if (!reportSendStep) return undefined;
@@ -2278,13 +2374,36 @@ export function PasskeySendPanel({
   }, [reportSendStep]);
 
   // The value of the typed amount in the display currency (switch walletFiatValues), asked only on the amount step:
-  // none while the amount is empty or no whole number, or Send everything is on (`max` is no amount of sats). Which
-  // amounts wallet-api values is its decision; a refusal shows nothing.
+  // none while the amount is empty or no whole number, or Send everything is on (`max` is no amount of sats; the glass
+  // design asks for the value of the balance then). Which amounts wallet-api values is its decision; a refusal shows
+  // nothing.
   const amountFiat = useFiatValue(
     fiat,
-    (stage === 'amount' || stage === 'preparing') && satsAmount !== 'max' && fiatUnit === undefined
-      ? satsAmount
+    (stage === 'amount' || stage === 'preparing') && fiatUnit === undefined
+      ? satsAmount !== 'max'
+        ? satsAmount
+        : glass
+          ? availableSats
+          : undefined
       : undefined,
+  );
+  // Glass design: Send everything shows the balance in the field, in the unit the amount is typed in.
+  const maxText =
+    (availableSats === undefined || !/^\d+$/.test(availableSats)
+      ? undefined
+      : fiatUnit
+        ? satsToFiat(availableSats, priceOf(fiatUnit), separator, 'down')
+        : amountText(availableSats, unit, separator)) ?? '';
+  // wallet-api's value of the fee below it (glass design), marked like every value whose price is not current.
+  const feeFiat = (shown: { fee: string; stale: boolean }) => (
+    <small className="passkey-send-fee-fiat" data-testid="passkey-send-fee-fiat">
+      {formatFiatValue(shown.fee, (fiat as SendFiat).currency, locale)}
+      {shown.stale ? (
+        <span className="block" data-testid="passkey-review-fee-fiat-stale">
+          {t(PRICES_NOT_CURRENT)}
+        </span>
+      ) : null}
+    </small>
   );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
   // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
@@ -2309,16 +2428,20 @@ export function PasskeySendPanel({
     if (!setSendBack) return undefined;
     const handler =
       stage === 'lightning'
-        ? () => (lightningBackRef.current ?? goToScanRef.current)()
-        : stage === 'amount' || stage === 'preparing'
-          ? () => goToScanRef.current()
-          : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
-            ? () =>
-                stage === 'submitting' && signingBackRef.current ? signingBackRef.current() : backToAmountRef.current()
-            : undefined;
+        ? () => (lightningBackRef.current ?? leaveLightningRef.current)()
+        : formFirst && stage === 'camera'
+          ? leaveScan
+          : (stage === 'amount' || stage === 'preparing') && !formFirst
+            ? () => goToScanRef.current()
+            : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
+              ? () =>
+                  stage === 'submitting' && signingBackRef.current
+                    ? signingBackRef.current()
+                    : backToAmountRef.current()
+              : undefined;
     setSendBack(handler);
     return () => setSendBack(undefined);
-  }, [stage, setSendBack]);
+  }, [stage, setSendBack, formFirst]);
 
   useEffect(() => {
     if (!reportSendStep || (stage !== 'review' && stage !== 'review-error' && stage !== 'send-failed')) return;
@@ -2490,6 +2613,11 @@ export function PasskeySendPanel({
     const preset = defaultFeeChoice(ultraFeeOn);
     setFeeRate(preset);
     return preset;
+  }
+
+  function continueToReview(): void {
+    if (fiatAmount) setFrozenSats(satsAmount as string);
+    void prepareSend(startFeeRate(), satsAmount as string);
   }
 
   function decide(accepted: boolean): void {
@@ -2694,6 +2822,14 @@ export function PasskeySendPanel({
     }
   }
 
+  // From the camera to the form without a scanned code: a check that is still on its way no longer changes the page.
+  function leaveScan(): void {
+    destinationGenRef.current += 1;
+    setChecking(false);
+    setDestinationError(undefined);
+    setStage('amount');
+  }
+
   // From the hint of the camera page: the Lightning view without a destination. A check that is still on its way
   // no longer changes the page.
   function showLightning(): void {
@@ -2711,7 +2847,7 @@ export function PasskeySendPanel({
   useEffect(() => {
     if (!lightningResume || !lightningOn || resumedRef.current) return;
     resumedRef.current = true;
-    if (stage === 'camera') showLightning();
+    if (stage === 'camera' || (formFirst && stage === 'amount')) showLightning();
   }, [lightningResume, lightningOn]);
 
   useEffect(() => {
@@ -2732,12 +2868,20 @@ export function PasskeySendPanel({
     setStage('camera');
   }
 
+  // The way back of the Lightning view: to the camera, or to the form the page opened on.
+  function leaveLightning(): void {
+    goToScan();
+    if (formFirst) setStage('amount');
+  }
+
   goToScanRef.current = goToScan;
+  leaveLightningRef.current = leaveLightning;
   backToAmountRef.current = backToAmount;
   signingBackRef.current = signing?.onBack;
 
-  const primary =
-    'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+  const primary = glass
+    ? 'wtk-primary'
+    : 'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
   const quiet =
     'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
   const flow = 'mx-auto flex w-full max-w-[520px] flex-col';
@@ -2749,11 +2893,57 @@ export function PasskeySendPanel({
     const result = done.result;
     const review = done.review;
     const doneFiat = fiatOf(review);
+    const headingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
+    if (glass) {
+      const copyOf = (value: string, label: string, done: string) => ({
+        label: t(label),
+        copied: copied?.ok === true && copied.text === done,
+        onCopy: () => void copy(value, done),
+      });
+      return (
+        <SendDoneScreen
+          headingRef={doneHeadingRef}
+          headingId={headingId}
+          amount={shownAmount(review.amount)}
+          counter={
+            doneFiat
+              ? fiatLine(doneFiat.amount, doneFiat.testValue, '', 'passkey-send-done-fiat', doneFiat.stale)
+              : null
+          }
+          notice={result.alreadySubmitted ? <p>{t('This payment was already submitted.')}</p> : null}
+          facts={[
+            {
+              label: t('To'),
+              value: review.destination,
+              copy: {
+                ...copyOf(review.destination, 'Copy address', ADDRESS_COPIED),
+                shown: addressGroups(review.destination).join(' '),
+              },
+              testId: 'passkey-send-done-to',
+            },
+            {
+              label: t('Network fee'),
+              value: shownAmount(review.fee),
+              sub: doneFiat && feeFiat(doneFiat),
+            },
+            { label: t('Status'), value: t('Waiting for confirmation') },
+            {
+              label: t('Transaction ID'),
+              value: result.txid,
+              copy: copyOf(result.txid, 'Copy transaction ID', TXID_COPIED),
+              testId: 'passkey-send-txid',
+            },
+          ]}
+          status={<CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />}
+          onDone={onDone}
+        />
+      );
+    }
     return (
       <SendDoneFrame
         scrollRef={scrollRef}
         headingRef={doneHeadingRef}
-        headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
+        headingId={headingId}
         title={t('Payment sent')}
         amount={shownAmount(review.amount)}
         extra={
@@ -2857,8 +3047,37 @@ export function PasskeySendPanel({
           ],
         ]
       : [];
+    // Glass design: the cards stand on top, also those of a payment that could not be prepared.
+    const cards = review ? (
+      <SendReviewCards
+        amount={shownAmount(review.amount)}
+        counter={
+          shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, '', 'passkey-review-fiat', shownFiat.stale) : null
+        }
+        address={review.destination}
+      />
+    ) : (
+      <SendReviewCards
+        amount={satsAmount !== undefined && satsAmount !== 'max' ? shownAmount(satsAmount) : undefined}
+        address={destination.trim()}
+      />
+    );
+    const changeAmount = (
+      // The amount step with the amount kept, as Back does; named for what it is for on this screen.
+      <button
+        type="button"
+        className={quiet}
+        disabled={refreshingReview}
+        data-testid="passkey-send-change-amount"
+        onClick={backToAmount}
+      >
+        {t(CHANGE_AMOUNT)}
+      </button>
+    );
     return (
-      <SendReviewFrame
+      <ReviewFrame
+        glass={glass}
+        cards={cards}
         scrollRef={scrollRef}
         heading={
           sendPageStep ? null : (
@@ -2968,7 +3187,7 @@ export function PasskeySendPanel({
         ) : null}
         {review || customRetry || feeRetry ? (
           <>
-            {review ? (
+            {review && !glass ? (
               // With the line that asks for Apply the amount takes less room, so the review still fits 1280×720.
               <SendAmount
                 tight={customPending}
@@ -3094,7 +3313,11 @@ export function PasskeySendPanel({
                     disabled={!hasCustomFeeEntry(customEntry)}
                     onClick={applyCustom}
                     className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
-                      hasCustomFeeEntry(customEntry) ? 'bg-dfxBlue-800 text-white' : 'bg-dfxGray-400 text-dfxGray-800'
+                      glass
+                        ? 'border border-dfxGray-500 bg-white'
+                        : hasCustomFeeEntry(customEntry)
+                          ? 'bg-dfxBlue-800 text-white'
+                          : 'bg-dfxGray-400 text-dfxGray-800'
                     }`}
                   >
                     {t('Apply')}
@@ -3121,7 +3344,8 @@ export function PasskeySendPanel({
             ) : null}
           </>
         ) : null}
-        {stage === 'review-error' && !review ? (
+        {glass && amountRetry ? changeAmount : null}
+        {stage === 'review-error' && !review && !glass ? (
           // A refused prepare (for example InsufficientFunds) keeps what the person asked for on the screen, so the
           // page is never empty: the requested amount (not for Send everything) and the recipient.
           <div className="grid gap-4" data-testid="passkey-send-review-request">
@@ -3130,18 +3354,7 @@ export function PasskeySendPanel({
                 {shownAmount(satsAmount)}
               </p>
             ) : null}
-            {amountRetry ? (
-              // The amount step with the amount kept, as Back does; named for what it is for on this screen.
-              <button
-                type="button"
-                className={quiet}
-                disabled={refreshingReview}
-                data-testid="passkey-send-change-amount"
-                onClick={backToAmount}
-              >
-                {t(CHANGE_AMOUNT)}
-              </button>
-            ) : null}
+            {amountRetry ? changeAmount : null}
             <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
               <div className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-2">
                 <dt className="text-base text-dfxBlue-400">{t('To')}</dt>
@@ -3154,7 +3367,20 @@ export function PasskeySendPanel({
         ) : null}
         {review ? (
           <>
-            <SendLines lines={rows.map(([label, value]) => ({ label, value }))} />
+            {glass ? (
+              <SendFacts
+                facts={[
+                  {
+                    label: t('Network fee'),
+                    value: shownAmount(review.fee),
+                    sub: shownFiat && feeFiat(shownFiat),
+                    testId: 'passkey-review-fee',
+                  },
+                ]}
+              />
+            ) : (
+              <SendLines lines={rows.map(([label, value]) => ({ label, value }))} />
+            )}
             {highFee.length > 0 ? (
               // A warning, not a refusal: the payment can be sent once the user confirms the fee explicitly.
               <div
@@ -3179,7 +3405,7 @@ export function PasskeySendPanel({
             ) : null}
           </>
         ) : null}
-      </SendReviewFrame>
+      </ReviewFrame>
     );
   }
 
@@ -3188,9 +3414,117 @@ export function PasskeySendPanel({
       <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-lightning">
         {/* The stage is only entered with the view (see the initial stage and resolveDestination). */}
         <LightningBackContext.Provider value={registerLightningBack}>
-          {(lightning as NonNullable<typeof lightning>)(handover, goToScan)}
+          {(lightning as NonNullable<typeof lightning>)(handover, leaveLightning)}
         </LightningBackContext.Provider>
       </SendStageFrame>
+    );
+  }
+
+  if (glass && (stage === 'amount' || stage === 'preparing')) {
+    const display = fiatAmount ? (fiat as SendFiat).currency : undefined;
+    const enteredFiat = fiatUnit ? prices[fiatUnit] : undefined;
+    const counterSats = liveSats === 'max' ? availableSats : liveSats;
+    // Send everything without a known balance: no figure, and never a zero.
+    const maxUnknown = sendMax && availableSats === undefined;
+    const enteredBtc = btcText(counterSats ?? 0, separator);
+    const availableFiat =
+      fiatUnit && availableSats !== undefined ? satsToFiat(availableSats, priceOf(fiatUnit), '.', 'down') : undefined;
+    return (
+      <PasskeySendForm
+        busy={stage === 'preparing'}
+        amount={{
+          inputRef: glassAmountRef,
+          value: sendMax ? maxText : amount,
+          onChange: (next) => {
+            setSendMax(false);
+            setAmountFromCode(false);
+            setAmount(next);
+          },
+          label: fiatUnit
+            ? t('Amount ({{currency}})', { currency: fiatUnit })
+            : t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)'),
+          unit: fiatUnit ?? (unit === 'btc' ? 'BTC' : t('sats')),
+          units: display
+            ? [
+                { value: 'BTC', label: 'BTC', ready: true },
+                { value: display, label: display, ready: priceOf(display) !== undefined },
+              ]
+            : [],
+          onUnit: (next) => enterIn(next === 'BTC' ? 'btc' : (next as WalletCurrency)),
+          error:
+            dust && satsAmount !== '0'
+              ? t(AMOUNT_BELOW_DUST, { amount: shownAmount(dustLimit as number) })
+              : overBalance
+                ? t(OVER_BALANCE)
+                : undefined,
+          missing: satsAmount === undefined || satsAmount === '0',
+          counter: fiatUnit ? (
+            <p data-testid="passkey-amount-btc">
+              {maxUnknown ? '\u00a0' : `≈ ${enteredBtc} BTC`}
+              {enteredFiat?.testValue ? <span className="block">{t(TEST_VALUE_HINT)}</span> : null}
+              {enteredFiat?.stale ? <span className="block">{t(PRICES_NOT_CURRENT)}</span> : null}
+            </p>
+          ) : fiat === undefined ? null : amountFiat !== undefined ? (
+            fiatLine(amountFiat.value, amountFiat.testValue, '', 'passkey-amount-fiat', amountFiat.stale)
+          ) : (
+            // The line keeps its height while wallet-api answers; the value of no amount is known.
+            <p>{counterSats === undefined && !maxUnknown ? formatFiatValue('0', fiat.currency, locale) : '\u00a0'}</p>
+          ),
+          available:
+            availableSats === undefined || availableSats === ''
+              ? undefined
+              : fiatUnit && availableFiat !== undefined
+                ? t('Available {{amount}}', { amount: formatFiatValue(availableFiat, fiatUnit, locale) })
+                : unit === 'btc'
+                  ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
+                  : t('Available {{amount}} sats', { amount: availableSats }),
+          max: sendMax,
+          onMax: () => setSendMax((on) => !on),
+          onReceive,
+        }}
+        address={{
+          label: t(lightning ? SEND_RECIPIENT_TEXTS_ANY.manualLabel : 'Bitcoin address'),
+          recognised: destination,
+          // Not a BIP21 URI, which may go on after its address.
+          isAddress: (value) => !value.includes(':') && recipientReason(value) === undefined,
+          onEnter: (value) => {
+            const reason = checkDestination ? undefined : recipientReason(value);
+            setDestinationError(reason);
+            if (reason === undefined) selectDestination(value);
+          },
+          error: destinationError === undefined ? undefined : t(destinationError),
+          checking,
+          onChange: () => {
+            setDestination('');
+            setOnChainFallback(undefined);
+            setAmountFromCode(false);
+          },
+          onScan: () => {
+            setDestinationError(undefined);
+            goToScan();
+          },
+        }}
+        notices={
+          <>
+            {onChainFallback !== undefined ? (
+              <p role="note" className="wtk-notice" data-testid="passkey-send-fallback" data-reason={onChainFallback}>
+                <span>
+                  <b className="font-semibold">{t(SEND_FALLBACK_TITLE)}</b> {t(SEND_FALLBACK_REASONS[onChainFallback])}{' '}
+                  {t(SEND_FALLBACK_HINT)}
+                </span>
+              </p>
+            ) : null}
+            {checking ? (
+              <p role="status" className="wtk-micro" data-testid="passkey-send-checking">
+                {t(DESTINATION_CHECKING)}
+              </p>
+            ) : null}
+            {lightning && lightningOpen ? lightningOpen(showLightning) : null}
+          </>
+        }
+        hint={sendMax ? t(SEND_ALL_NOTE) : amountFromCode ? t(AMOUNT_FROM_CODE) : undefined}
+        onContinue={continueToReview}
+      />
     );
   }
 
@@ -3385,10 +3719,7 @@ export function PasskeySendPanel({
             className={`${primary} passkey-amount-continue`}
             disabled={stage === 'preparing' || !canContinue}
             aria-busy={stage === 'preparing' || undefined}
-            onClick={() => {
-              if (fiatAmount) setFrozenSats(satsAmount as string);
-              void prepareSend(startFeeRate(), satsAmount as string);
-            }}
+            onClick={continueToReview}
           >
             {t('Continue')}
           </button>
@@ -3403,6 +3734,7 @@ export function PasskeySendPanel({
       scrollRef={scrollRef}
       busy={sellBusy || checking}
       onSelect={selectDestination}
+      onManual={glass ? leaveScan : undefined}
       // wallet-api's destination check decides what a text is; without it the field takes Bitcoin recipients only.
       check={checkDestination ? undefined : recipientReason}
       texts={lightning ? SEND_RECIPIENT_TEXTS_ANY : undefined}

@@ -31,10 +31,12 @@ import {
 } from './passkey-business';
 import { useBusinessClient } from './passkey-business-history';
 import { GlassDesignContext } from './passkey-glass/context';
+import { CopyGlyph } from './passkey-glass/copy-glyph';
 import { useLiveVersion } from './passkey-live';
 import { fiatKey, isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { SALE_PAYOUT_ACCOUNT, SALE_PROCEEDS, SALE_PROCEEDS_ABOUT } from './passkey-sale';
 import { getOpenPasskey } from './passkey-session';
+import PasskeyTxPending, { TX_CARD, type KnownTransaction } from './passkey-tx-pending';
 import { createWalletClient } from './wallet-client';
 
 export const ENTRY_LOAD_ERROR = 'Could not load the transaction.';
@@ -81,10 +83,13 @@ const TONES: Record<NonNullable<Fact['tone']>, string> = {
 // payment, also when the history resolves its opaque id. No id is parsed or stored.
 export default function PasskeyBusinessDetail({
   id,
+  known,
   onBack,
   fallback,
 }: {
   id: string;
+  // What the history row that opened the page showed of the entry: shown until the answer is in; none for a link.
+  known?: KnownTransaction;
   onBack: () => void;
   fallback: JSX.Element;
 }): JSX.Element {
@@ -176,10 +181,20 @@ export default function PasskeyBusinessDetail({
   const title =
     view.status === 'found'
       ? t(view.entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[view.entry.kind])
-      : t('Transaction');
+      : (view.status === 'loading' && known?.title) || t('Transaction');
+
+  const name = (
+    <h1
+      ref={heading}
+      tabIndex={-1}
+      className={`${glass ? 'min-w-0 text-[20px] leading-[1.3]' : 'mt-2 text-2xl'} font-bold focus:outline-none`}
+    >
+      {title}
+    </h1>
+  );
 
   return (
-    <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+    <main className={`mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800${glass ? ' passkey-tx-main' : ''}`}>
       <div className="flex items-center gap-2 pt-2">
         {glass ? (
           <button
@@ -208,15 +223,18 @@ export default function PasskeyBusinessDetail({
             {t('Back')}
           </button>
         )}
+        {/* In the glass design the title stands beside the back button, as on every other wallet page. */}
+        {glass && name}
       </div>
-      <h1 ref={heading} tabIndex={-1} className="mt-2 text-2xl font-bold focus:outline-none">
-        {title}
-      </h1>
-      {view.status === 'loading' && (
-        <p role="status" className="py-5 text-dfxGray-700">
-          {t('Loading transaction…')}
-        </p>
-      )}
+      {!glass && name}
+      {view.status === 'loading' &&
+        (glass ? (
+          <PasskeyTxPending known={known} dateLabel={t('Created')} t={t} />
+        ) : (
+          <p role="status" className="py-5 text-dfxGray-700">
+            {t('Loading transaction…')}
+          </p>
+        ))}
       {view.status === 'error' && (
         <div className="py-5 text-dfxRed-150">
           <p role="alert">{t(ENTRY_LOAD_ERROR)}</p>
@@ -293,6 +311,7 @@ function EntryFacts({
   receiptError?: string;
   onReceipt: () => void;
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   // A failed or returned entry shows what it paid, and what came back as a fact of its own.
   const split = entryLegs(entry);
   const crypto = legsText(split.legs);
@@ -363,13 +382,15 @@ function EntryFacts({
   return (
     <>
       <p className={`mt-4 break-words text-3xl font-bold ${pending ? TONES.pending : ''}`}>{crypto || fiat}</p>
-      <dl className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300">
+      <dl className={glass ? TX_CARD : 'mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300'}>
         {facts.map((fact, index) => (
           <div
             key={`${fact.label}:${index}`}
-            className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3"
+            className={
+              glass ? undefined : 'flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3'
+            }
           >
-            <dt className="text-dfxGray-800">{fact.label}</dt>
+            <dt className={glass ? undefined : 'text-dfxGray-800'}>{fact.label}</dt>
             <dd className={`break-all text-right font-semibold ${fact.tone ? TONES[fact.tone] : ''}`}>{fact.value}</dd>
           </div>
         ))}
@@ -422,7 +443,7 @@ function EntryFacts({
                     aria-label={t('Copy transaction ID')}
                     onClick={() => onCopy(chain.txId)}
                   >
-                    ⧉
+                    <CopyGlyph />
                   </button>
                 </div>
                 <ChainExplorerLink chain={chain} button={button} t={t} />

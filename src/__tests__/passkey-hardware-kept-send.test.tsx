@@ -66,9 +66,11 @@ jest.mock('../hardware/device-transport', () => ({
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { PASSKEY_ERROR_EXPIRED } from '../components/home/wallet/passkey-error-text';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { HARDWARE_NOT_AVAILABLE, HARDWARE_OFFLINE } from '../components/home/wallet/passkey-hardware-api';
 import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
 import { CONFIRM_AGAIN } from '../components/home/wallet/passkey-hardware-send';
+import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { PAYMENT_MAY_HAVE_BEEN_SENT } from '../components/home/wallet/passkey-submit';
 import { FeatureFlags } from '../config/feature-flags';
@@ -130,7 +132,30 @@ async function connection(online: boolean): Promise<void> {
 
 const press = (name: string | RegExp) =>
   act(async () => fireEvent.click(screen.getAllByRole('button', { name }).at(-1) as HTMLElement));
-const page = () => render(<PasskeyHardwarePage platform={CHROME} />);
+// The glass design (walletGlassDesign) shows other screens of the same send panel; whatever holds for a payment holds in
+// both designs.
+let glass = false;
+function inBothDesigns(name: string, cases: () => void): void {
+  describe.each([
+    ['without the glass design', false],
+    ['in the glass design', true],
+  ])(`${name}, %s`, (_design, on) => {
+    beforeAll(async () => {
+      glass = on;
+      await preloadSendGlass();
+    });
+    cases();
+  });
+}
+const tree = () => {
+  const hardware = <PasskeyHardwarePage platform={CHROME} />;
+  return glass ? (
+    <GlassDesignContext.Provider value={{ current: new Set<string>() }}>{hardware}</GlassDesignContext.Provider>
+  ) : (
+    hardware
+  );
+};
+const page = () => render(tree());
 
 async function openAccount(): Promise<void> {
   const account = await screen.findByRole('button', { name: /Bitcoin account/ });
@@ -141,17 +166,25 @@ const form = () => screen.queryByRole('button', { name: 'Enter' }) ?? screen.que
 
 // From the empty form to the confirmed payment.
 async function pay(): Promise<void> {
-  await press('Enter');
-  const dialog = screen.getByRole('dialog', { name: 'Enter address' });
-  fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: TO } });
-  await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
+  if (glass) {
+    await act(async () => fireEvent.change(screen.getByLabelText('Bitcoin address'), { target: { value: TO } }));
+  } else {
+    await press('Enter');
+    const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+    fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: TO } });
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
+  }
   await confirmAmount();
 }
 
-async function confirmAmount(): Promise<void> {
+async function review(): Promise<void> {
   fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
-  await press('Continue');
+  await press(glass ? 'Continue to review' : 'Continue');
   await screen.findByRole('button', { name: 'Confirm and send' });
+}
+
+async function confirmAmount(): Promise<void> {
+  await review();
   await press('Confirm and send');
 }
 
@@ -195,7 +228,7 @@ function listed(): void {
   });
 }
 
-describe('a payment whose submit runs when the internet is lost', () => {
+inBothDesigns('a payment whose submit runs when the internet is lost', () => {
   const outcomes: [string, (submit: Submit) => void, string][] = [
     ['was sent', (submit) => submit.sent(), 'Payment sent'],
     ['may have been sent', (submit) => submit.fails(failed('submit-unknown')), PAYMENT_MAY_HAVE_BEEN_SENT],
@@ -306,7 +339,7 @@ describe('a payment whose submit runs when the internet is lost', () => {
 });
 
 // The page holds the view for an outcome that is still to be seen, and for nothing else: the form shows the balance.
-describe('the page once the outcome of a payment was seen', () => {
+inBothDesigns('the page once the outcome of a payment was seen', () => {
   let view: ReturnType<typeof page>;
 
   beforeEach(async () => {
@@ -322,7 +355,7 @@ describe('the page once the outcome of a payment was seen', () => {
       HARDWARE_NOT_AVAILABLE,
       async () => {
         mockOffered = 'off';
-        await act(async () => view.rerender(<PasskeyHardwarePage platform={CHROME} />));
+        await act(async () => view.rerender(tree()));
       },
     ],
   ];
@@ -391,9 +424,7 @@ describe('the page once the outcome of a payment was seen', () => {
       async () => {
         await unknown();
         await press('Back');
-        fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
-        await press('Continue');
-        await screen.findByRole('button', { name: 'Confirm and send' });
+        await review();
       },
     ],
     [
@@ -481,7 +512,7 @@ describe('the page once the outcome of a payment was seen', () => {
 
 // The view goes with its session and with the tab, and nothing of the payment is kept on the device. The way to Send
 // leads through the account, and wallet-api lists there what it holds.
-describe('a payment whose submit runs when its view is lost', () => {
+inBothDesigns('a payment whose submit runs when its view is lost', () => {
   it.each<[string, (view: ReturnType<typeof page>) => Promise<void>]>([
     [
       'another session takes over',
@@ -520,7 +551,7 @@ describe('a payment whose submit runs when its view is lost', () => {
   });
 });
 
-describe('a signed payment that expires before it is confirmed again', () => {
+inBothDesigns('a signed payment that expires before it is confirmed again', () => {
   it('shows that it has expired and does not ask for another confirmation', async () => {
     page();
     await openAccount();
