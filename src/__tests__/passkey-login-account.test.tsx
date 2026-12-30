@@ -28,8 +28,8 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   DfxReplaceNotConfirmed: class extends Error {},
   DfxAddRefused: class extends Error {
-    constructor(readonly notice: string) {
-      super(notice);
+    get notice(): string {
+      return this.message;
     }
   },
   usePasskeyDfxAccount: (invitation?: boolean) => {
