@@ -688,7 +688,7 @@ test.describe('allowed-requests.json', () => {
         if (!WRITING_ENVIRONMENTS.includes(environment)) expect(read, at).toBe(true);
         else if (!read) {
           expect(entry.why, at).toMatch(
-            /a write \((owner decision of 2026-12-27|owner order of 2026-12-28), dev only\)/,
+            /a write \((owner decision of 2026-12-(27|29)|owner order of 2026-12-28), dev only\)/,
           );
         }
         const named = `${entry.host}${entry.path.endsWith('/*') ? entry.path.slice(0, -1) + 'x' : entry.path}`;

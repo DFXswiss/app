@@ -154,7 +154,7 @@
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/ultra/Bitcoin/account",
-      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write by its method only (owner decision of 2026-12-29, dev only): the page of DFX Ultra reads the multisig wallets of the run's wallet, which holds none; nothing is stored"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-29, dev only) by its method only: the page of DFX Ultra reads the multisig wallets of the run's wallet, which holds none; nothing is stored"
     },
     {
       "method": "POST",
