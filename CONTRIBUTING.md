@@ -3314,9 +3314,9 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
   DFXswiss/backend; agent, wallet-api and front-api keep the rule fully strict. The decision record is section 4 of
   `docs/100-ms-rule.md`.
 - **No exemption without the owner.** A call that cannot answer within 100 ms by its nature (a held wait, a live
-  channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it. For the event
-  stream of wallet-api only the measure and the bound of its response time are open: the
-  [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) requires the stream.
+  channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it. The
+  [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) requires the open event
+  stream of wallet-api; its response time is bound as the response-time rule of this repository defines it.
 
 ## Testing
 
