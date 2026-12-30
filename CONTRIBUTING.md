@@ -187,8 +187,8 @@ this repository:
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
   skipped check is no green evidence (see the [CI start rule](#ci-start-rule)). GitHub counts a skipped check as
   passing;
-- for a pull request into `develop`: which reviews it needs, and when the Hub merges it, says [A38](#a38); the light
-  checks of the final head must have run and ended with `success`, and the Hub's check run `agent/approval` on that head is green. The release
+- for a pull request into `develop`: which reviews it needs says [A38](#a38); the light checks of the final head
+  must have run and ended with `success`, and the Hub's check run `agent/approval` on that head is green. The release
   pull request into `staging` carries only commits that passed this in their own pull requests into `develop`; A38
   does not apply to it (`.github/pr-guard.json` excludes `staging`), and it is merged with a merge commit only after
   the changes it carries passed their tests on Develop;
