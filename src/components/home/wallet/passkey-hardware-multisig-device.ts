@@ -43,7 +43,7 @@ export interface MultisigDevice {
   connected: boolean;
   /** The BitBox02 that is connected already, else the one the visitor chooses now. */
   connect(network: PasskeyBitcoinNetwork): Promise<MultisigDeviceSigner>;
-  /** One request to the connected device; a {@link GivenUpError} once it was closed here meanwhile. */
+  /** One request to the connected device; a {@link GivenUpError} once it was closed here, a device error once unplugged. */
   ask<T>(request: (signer: MultisigDeviceSigner) => Promise<T>): Promise<T>;
   /** The key of `wallet` the connected device holds; a device that is none of the three is closed and refused. */
   member(wallet: MultisigWallet): Promise<MultisigDeviceKey>;
@@ -59,6 +59,8 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
   const actions = useMemo(() => {
     let held: MultisigDeviceSigner | undefined;
     let asking = false;
+    // The device went away by itself, and nobody has closed it here or connected another one since.
+    let lost = false;
     // Every close takes the turn from the connect and the request before it.
     let turn = 0;
 
@@ -73,6 +75,7 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
       turn += 1;
       const before = held;
       if (asking) requestGivenUp = true;
+      lost = false;
       drop();
       setConnecting(undefined);
       if (before) await closeMultisigTransport(before);
@@ -94,9 +97,12 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
           onPairingCode: (pairingCode) => {
             if (!left()) setConnecting({ pairingCode });
           },
-          // Unplugged: the request on it has failed by itself, and the next one connects again.
+          // Unplugged: the request on it has failed by itself, the next step of the same action fails with it (`ask`), and
+          // the next action connects again.
           onClose: () => {
-            if (held === opened) drop();
+            if (!held || held !== opened) return;
+            lost = true;
+            drop();
           },
         });
       } catch (error) {
@@ -111,12 +117,13 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
         throw new GivenUpError();
       }
       held = opened;
+      lost = false;
       setConnected(true);
       return opened;
     }
 
     async function ask<T>(request: (signer: MultisigDeviceSigner) => Promise<T>): Promise<T> {
-      if (!held) throw new GivenUpError();
+      if (!held) throw lost ? coded('hardware-device-error') : new GivenUpError();
       const own = turn;
       asking = true;
       setAsked(true);
@@ -155,8 +162,11 @@ export interface MultisigRun {
   run(action: (check: () => void) => Promise<void>): Promise<void>;
 }
 
-/** One action of the visitor at a time, for a view of these pages; leaving the view ends it. */
-export function useMultisigRun(network: PasskeyBitcoinNetwork): MultisigRun {
+/**
+ * One action of the visitor at a time, for a view of these pages; leaving the view ends it. `text` names the sentence of a
+ * failure: a view whose first key has signed already takes the one of the second signer.
+ */
+export function useMultisigRun(network: PasskeyBitcoinNetwork, text = multisigErrorText): MultisigRun {
   const [busy, setBusy] = useState(false);
   const [alert, setAlert] = useState<string>();
   const turn = useRef(0);
@@ -176,7 +186,7 @@ export function useMultisigRun(network: PasskeyBitcoinNetwork): MultisigRun {
         if (turn.current !== own) throw new GivenUpError();
       });
     } catch (error) {
-      if (turn.current === own && !(error instanceof GivenUpError)) setAlert(multisigErrorText(error, network));
+      if (turn.current === own && !(error instanceof GivenUpError)) setAlert(text(error, network));
     } finally {
       if (turn.current === own) setBusy(false);
     }

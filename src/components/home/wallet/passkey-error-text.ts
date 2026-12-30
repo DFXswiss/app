@@ -339,7 +339,7 @@ export const PASSKEY_ERROR_PROOF_INVALID =
 export const PASSKEY_ERROR_PROOF_REQUIRED =
   'This wallet is not confirmed for this account. Confirm it with its key to send.';
 export const PASSKEY_ERROR_WALLET_NOT_LOADED = 'This wallet could not be loaded. Please try again.';
-// The sentences of the 2-of-3 multisig wallets of own keys (/wallet/ultra, docs/hardware-wallets.md).
+// The sentences of the 2-of-3 multisig wallets of own keys (/wallet/ultra, docs/multisig-wallets.md).
 export const PASSKEY_ERROR_NOT_IN_WALLET = 'This BitBox02 is not part of this wallet.';
 export const PASSKEY_ERROR_DEVICE_REPEATED =
   'This BitBox02 is already part of the wallet. Unplug it and connect another one.';

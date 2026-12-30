@@ -120,6 +120,28 @@ describe('the BitBox02 of the own-key views', () => {
     expect(view.result.current.connected).toBe(true);
   });
 
+  it('fails the next request of an action whose device was unplugged, until it is closed or another one connects', async () => {
+    const second = bitbox(1);
+    mockOpen.mockResolvedValueOnce(bitbox(0)).mockResolvedValueOnce(second).mockResolvedValueOnce(bitbox(2));
+    const view = setup();
+    await connect(view);
+    act(() => options().onClose());
+    // A second report of the same device changes nothing.
+    act(() => options().onClose());
+    await expect(view.result.current.ask(async () => 'x')).rejects.toMatchObject({ code: 'hardware-device-error' });
+    await connect(view);
+    await act(async () => {
+      await expect(view.result.current.ask(async (signer) => signer)).resolves.toBe(second);
+    });
+    await act(async () => view.result.current.close());
+    act(() => options(1).onClose());
+    await expect(view.result.current.ask(async () => 'x')).rejects.toBeInstanceOf(GivenUpError);
+    await connect(view);
+    act(() => options(2).onClose());
+    await act(async () => view.result.current.close());
+    await expect(view.result.current.ask(async () => 'x')).rejects.toBeInstanceOf(GivenUpError);
+  });
+
   it('says that the device has a request while one runs, and hands on its failure', async () => {
     mockOpen.mockResolvedValue(bitbox(0));
     const view = setup();

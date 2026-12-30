@@ -2,9 +2,10 @@ import type { WalletUltraAccount } from '@dfx.swiss/core';
 import BigNumber from 'bignumber.js';
 import { PASSKEY_ERROR_PAYMENT_NOT_ENTERED } from './passkey-error-text';
 import { sendAmount } from './passkey-payment';
+import type { OpenPasskey } from './passkey-session';
 import { submitFailureCode } from './passkey-submit';
 import type { SendInput, SendResult, SendReview } from './passkey-transfer';
-import type { MultisigPayment, WalletMultisigSend } from './wallet-client';
+import { createWalletClient, type MultisigPayment, type WalletMultisigSend } from './wallet-client';
 import { DEVICE_ERROR_TEXT, deviceError } from '../../../hardware/device-transport';
 import { coded, errorCode, type KeySet } from './passkey-hardware-multisig-api';
 
@@ -29,6 +30,15 @@ function whileOpen<T>(send: { ended: AbortSignal }, answer: Promise<T>): Promise
     send.ended.addEventListener('abort', refuse, { once: true });
     answer.then(resolve, reject).finally(() => send.ended.removeEventListener('abort', refuse));
   });
+}
+
+/** Releases a prepared payment at wallet-api; one that is over already holds no coins and needs no release. */
+export async function discardPrepared(session: OpenPasskey, preparedId: string): Promise<void> {
+  try {
+    await createWalletClient().ultraDiscard(session, preparedId);
+  } catch (error) {
+    if (!['PrepareNotFound', 'PrepareExpired'].includes(errorCode(error) ?? '')) throw error;
+  }
 }
 
 /** The fee the visitor chose, as a send of the package takes it. */

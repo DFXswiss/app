@@ -58,7 +58,7 @@ import {
   walletRing,
 } from '../test-utils/multisig';
 import { OwnKeysPage, click, openSession, ownKeys } from '../test-utils/multisig-view';
-import { originKey } from '../components/home/wallet/passkey-hardware-multisig-api';
+import { SECOND_DECLINED, originKey } from '../components/home/wallet/passkey-hardware-multisig-api';
 import { CHECK_WALLET_KEY, SHEET_WHY } from '../components/home/wallet/passkey-hardware-multisig-parts';
 import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
 
@@ -316,7 +316,7 @@ describe('a new wallet of three BitBox02', () => {
   });
 
   it('shows nothing of a step that was left', async () => {
-    const { view } = open('three-devices');
+    const { view, keys } = open('three-devices');
     await readAll();
     let resolve!: (answer: unknown) => void;
     mockClient.ultraRegister.mockReturnValueOnce(new Promise((done) => (resolve = done)));
@@ -324,6 +324,38 @@ describe('a new wallet of three BitBox02', () => {
     view.unmount();
     await act(async () => resolve({ id: 'set-1' }));
     expect(mockClient.ultraChallenge).not.toHaveBeenCalled();
+    // The account holds it all the same: the list is read again.
+    expect(keys.load).toHaveBeenCalledTimes(1);
+  });
+
+  it('says no longer that the wallet is not confirmed when its proof counts after Not now', async () => {
+    const { keys } = open('three-devices');
+    await readAll();
+    let resolve!: (answer: unknown) => void;
+    mockClient.ultraRegister
+      .mockResolvedValueOnce({ id: 'set-1' })
+      .mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    await registerAll();
+    await click('Not now');
+    expect(screen.getByRole('note')).toHaveTextContent(NOT_CONFIRMED);
+    await act(async () => resolve({ id: 'set-1' }));
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    expect(keys.load).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that the first signature stays when the second BitBox02 declines the proof', async () => {
+    mockClient.ultraRegister
+      .mockRejectedValueOnce(coded('DescriptorRegisteredElsewhere', { statusCode: 409 }))
+      .mockRejectedValueOnce(coded('SecondProofRequired', { statusCode: 409 }));
+    open('three-devices');
+    await readAll();
+    await registerAll();
+    const second = bitbox(0);
+    second.signKeyProof.mockRejectedValueOnce(coded('hardware-cancelled', { device: 'bitbox02' }));
+    mockOpen.mockResolvedValueOnce(second);
+    await click(PROOF_WITH_BITBOX);
+    expect(alert()).toHaveTextContent(SECOND_DECLINED);
+    expect(alert()).not.toHaveTextContent('Nothing was signed');
   });
 
   it('says why this browser reaches no BitBox02 in place of the button', () => {
@@ -434,6 +466,17 @@ describe('an existing wallet', () => {
     await click('Add wallet');
     expect(mockClient.ultraRegister).not.toHaveBeenCalled();
     expect(screen.getByTestId('multisig-wallet')).toBeInTheDocument();
+  });
+
+  it('reads the list again for a wallet that was stored after the page was left', async () => {
+    const { view, keys } = open('existing');
+    await paste(THREE_DEVICES.descriptor);
+    let resolve!: (answer: unknown) => void;
+    mockClient.ultraRegister.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+    await click('Add wallet');
+    view.unmount();
+    await act(async () => resolve({ id: 'set-1' }));
+    expect(keys.load).toHaveBeenCalledTimes(1);
   });
 
   it('leaves it unconfirmed on Not now and opens it', async () => {

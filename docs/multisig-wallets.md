@@ -104,6 +104,8 @@ Every refusal of wallet-api is read by its code (`passkey-error-text.ts`); the d
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Firmware below PLT-2                                                                | Update the firmware of your BitBox02 in the BitBoxApp.                                                        |
 | A prompt is refused on the BitBox02 (PKG-3)                                         | You declined on the BitBox02. Nothing was signed or stored.                                                   |
+| The same after another key has signed (MS-6, MS-13)                                 | You declined on the BitBox02. The first signature stays.                                                      |
+| The second BitBox02 refuses the message or the payment itself (MS-6, MS-13)         | This BitBox02 did not sign. The first signature stays.                                                        |
 | The BitBox02 is not a key of the wallet                                             | This BitBox02 is not part of this wallet.                                                                     |
 | The same BitBox02 again in a setup                                                  | This BitBox02 is already part of the wallet. Unplug it and connect another one.                               |
 | The same BitBox02 again while signing                                               | This BitBox02 has already signed. Unplug it and connect another one.                                          |

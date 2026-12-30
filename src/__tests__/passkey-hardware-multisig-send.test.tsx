@@ -66,6 +66,7 @@ import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/pass
 import { paymentErrorText } from '../components/home/wallet/passkey-transfer';
 import { SendPageStepContext, type SendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { FeatureFlags } from '../config/feature-flags';
+import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
 import {
   DEVICE_KEYS,
   THREE_DEVICES,
@@ -384,6 +385,30 @@ describe('a payment signed by two BitBox02', () => {
     expect(await second.done()).toBe(SENT);
   });
 
+  // The device declines before it is asked to sign: also then the page never says that nothing was signed.
+  it('says after the first signature that it stays, also when the next device names no key', async () => {
+    await open(THREE_DEVICES);
+    await pay();
+    await plug(0);
+    const device = bitbox(1);
+    device.multisigKey.mockRejectedValueOnce(coded('hardware-cancelled', { device: 'bitbox02' }));
+    mockOpen.mockResolvedValueOnce(device);
+    await click(CONNECT);
+    expect(signatures()).toHaveTextContent(SECOND_DECLINED);
+    expect(signatures()).not.toHaveTextContent('Nothing was signed');
+  });
+
+  it('says why when the first BitBox02 is unplugged between two of its requests', async () => {
+    await open(THREE_DEVICES);
+    const { done } = await pay();
+    const device = bitbox(0);
+    device.register.mockImplementationOnce(async () => mockOpen.mock.calls[0][0].onClose());
+    mockOpen.mockResolvedValueOnce(device);
+    await click(CONNECT);
+    expect(paymentErrorText(await done())).toBe(DEVICE_ERROR_TEXT.failed);
+    expect(device.signPsbt).not.toHaveBeenCalled();
+  });
+
   it('is not prepared for a wallet that is no longer in the account', async () => {
     await open(THREE_DEVICES);
     load.mockResolvedValueOnce(accountView([]));
@@ -665,6 +690,16 @@ describe('one payment after the other', () => {
     await plug(0);
     await plug(1);
     expect(await second.done()).toBe(SENT);
+  });
+
+  it('is not prepared when wallet-api does not release the earlier one of this view', async () => {
+    const { wallet } = await open(THREE_DEVICES);
+    await pay();
+    load.mockResolvedValueOnce(accountView([{ ...wallet, prepared: [{ preparedId: 'prep-1' } as never] }]));
+    mockClient.ultraDiscard.mockRejectedValueOnce(coded('PreparePending'));
+    const second = await pay();
+    expect(((await second.done()) as Failure).code).toBe('PreparePending');
+    expect(sends).toHaveLength(1);
   });
 
   it('counts no signature a device gives for the earlier one after the new one started', async () => {

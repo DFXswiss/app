@@ -37,6 +37,7 @@ import {
   HARDWARE_TEXT,
 } from './passkey-hardware-multisig-parts';
 import {
+  discardPrepared,
   keySetReview,
   type KeySetSend,
   type KeySetSigners,
@@ -121,8 +122,8 @@ export default function PasskeyHardwareMultisigSend({
   const [currency, setCurrency] = useState<WalletCurrency>(() =>
     FeatureFlags.walletDataCentral ? 'CHF' : readWalletCurrency(),
   );
-  const { busy, alert, run } = useMultisigRun(network);
   const [signing, setSigning] = useState<Signing>();
+  const { busy, alert, run } = useMultisigRun(network, signing?.signatures ? secondSignerText : undefined);
   const [again, setAgain] = useState<{ reason: string; answer: (yes: boolean) => void }>();
   const holdsWalletKey = walletKey !== undefined && keySet.position(walletKey) >= 0;
   const [withWallet, setWithWallet] = useState(holdsWalletKey);
@@ -173,8 +174,8 @@ export default function PasskeyHardwareMultisigSend({
     if (prepared.some(({ preparedId }) => !mine.current.has(preparedId))) {
       throw new Error(PASSKEY_ERROR_PAYMENT_PREPARED);
     }
-    const client = createWalletClient();
-    for (const { preparedId } of prepared) await client.ultraDiscard(session, preparedId).catch(() => undefined);
+    // One that is not released ends the new payment here, with the reason wallet-api gives.
+    for (const { preparedId } of prepared) await discardPrepared(session, preparedId);
   }
 
   const payment: SendPayment = async (input, confirm) => {

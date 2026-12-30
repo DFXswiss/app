@@ -87,8 +87,9 @@ export default function PasskeyHardwareMultisigAdd({
       } catch (error) {
         if (errorCode(error) !== 'DescriptorRegisteredElsewhere') throw error;
       }
-      check();
+      // The account holds it now, also when this view was left meanwhile.
       if (stored.current !== undefined) onStored();
+      check();
       setProof(true);
     });
 
@@ -153,8 +154,8 @@ export default function PasskeyHardwareMultisigAdd({
         device={device}
         unsupported={unsupported}
         auto
+        onStored={onStored}
         onBound={(id) => {
-          onStored();
           void device.close();
           onDone(id);
         }}

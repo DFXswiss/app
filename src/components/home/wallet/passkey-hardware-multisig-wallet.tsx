@@ -5,6 +5,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc } from './passkey-bitcoin';
 import { formatTime } from './passkey-business';
 import type { OwnKeys } from './passkey-hardware-multisig-account';
+import { discardPrepared } from './passkey-hardware-multisig-payment';
 import PasskeyHardwareMultisigProof from './passkey-hardware-multisig-proof';
 import KeySetReceive, { CHECK_ON_BITBOX, type AddressCheck } from './passkey-hardware-multisig-receive';
 import type { OpenPasskey } from './passkey-session';
@@ -100,14 +101,9 @@ function Overview({ session, wallet, keySet, walletKey, device, unsupported, key
   );
 
   const discard = (preparedId: string) =>
-    run(async (check) => {
-      try {
-        await createWalletClient().ultraDiscard(session, preparedId);
-      } catch (error) {
-        // It is over already: wallet-api holds no coins for it.
-        if (!['PrepareNotFound', 'PrepareExpired'].includes(errorCode(error) ?? '')) throw error;
-      }
-      check();
+    run(async () => {
+      await discardPrepared(session, preparedId);
+      // The list is read again also when this view was left meanwhile.
       await keys.load().catch(() => undefined);
     });
 
@@ -152,7 +148,7 @@ function Overview({ session, wallet, keySet, walletKey, device, unsupported, key
           walletKey={walletKey}
           device={device}
           unsupported={unsupported}
-          onBound={reload}
+          onStored={reload}
         />
       )}
       <div className="mt-3 grid gap-2">
@@ -259,7 +255,7 @@ function Remove({ session, wallet, keySet, keys, onShow, onRemoved }: KeySetProp
         // Removed on another device already.
         if (code !== 'DescriptorNotRegistered') throw error;
       }
-      check();
+      // The list is read again also when this view was left meanwhile.
       await keys.load().catch(() => undefined);
       check();
       onRemoved();

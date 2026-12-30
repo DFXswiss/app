@@ -98,8 +98,9 @@ export default function PasskeyHardwareMultisigSetup({
       // Another wallet account holds this key set: only the proof brings it here.
       if (errorCode(error) !== 'DescriptorRegisteredElsewhere') throw error;
     }
-    check();
+    // The account holds it now, also when this view was left meanwhile.
     if (stored.current !== undefined) onStored();
+    check();
     setStep('proof');
   }
 
@@ -198,11 +199,14 @@ export default function PasskeyHardwareMultisigSetup({
           device={device}
           unsupported={unsupported}
           auto
-          onBound={(id) => {
+          // Also after Not now: the sheet then says no longer that the wallet is not confirmed.
+          onStored={(id) => {
             stored.current = id;
-            onStored();
-            void device.close();
             setBound(true);
+            onStored();
+          }}
+          onBound={() => {
+            void device.close();
             setStep('sheet');
           }}
         />

@@ -6,7 +6,7 @@ import { PASSKEY_ERROR_SECOND_PROOF } from './passkey-error-text';
 import type { OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
-import { coded, errorCode } from './passkey-hardware-multisig-api';
+import { coded, errorCode, secondSignerText } from './passkey-hardware-multisig-api';
 import { type MultisigDevice, useMultisigRun } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
@@ -30,8 +30,10 @@ interface MultisigProofProps {
   unsupported: string | undefined;
   // Asks for the proof by itself when it opens: with the key of this wallet, else with the BitBox02 that is connected.
   auto?: boolean;
-  // The key set is bound to this account.
-  onBound: (id: string) => void;
+  // The key set is bound to this account, also when this view was left while its proof was on its way.
+  onStored: (id: string) => void;
+  // The same, while this view still shows: what comes after it.
+  onBound?: (id: string) => void;
 }
 
 // The proof that binds a key set to this wallet account: one of its keys signs a request of wallet-api. For a key set
@@ -43,15 +45,16 @@ export default function PasskeyHardwareMultisigProof({
   device,
   unsupported,
   auto = false,
+  onStored,
   onBound,
 }: MultisigProofProps): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const network = session.bitcoinNetwork;
-  const { busy, alert, run } = useMultisigRun(network);
   // An account holds at most five open requests: one a key did not sign yet is used again.
   const challenge = useRef<WalletUltraDescriptorChallenge | undefined>(undefined);
   const [first, setFirst] = useState<WalletUltraDescriptorProof>();
+  const { busy, alert, run } = useMultisigRun(network, first && secondSignerText);
   const holdsWalletKey = walletKey !== undefined && wallet.position(walletKey) >= 0;
   const withWallet = holdsWalletKey && first?.fingerprint !== walletKey.fingerprint;
 
@@ -70,8 +73,9 @@ export default function PasskeyHardwareMultisigProof({
         challengeId,
         proofs: first ? [first, proof] : [proof],
       });
+      onStored(id);
       check();
-      onBound(id);
+      onBound?.(id);
     } catch (error) {
       const code = errorCode(error);
       if (code === 'SecondProofRequired') setFirst(proof);

@@ -404,6 +404,8 @@ describe('a wallet of own keys', () => {
       opened.view.unmount();
       await act(async () => resolve());
       expect(onLeave).not.toHaveBeenCalled();
+      // It is out of the account: the list is read again.
+      expect(opened.keys.load).toHaveBeenCalledTimes(1);
     });
   });
 });
