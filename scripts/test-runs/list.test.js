@@ -57,6 +57,7 @@ function repository(t, runs) {
     'concurrency:\n  group: heavy:visual:x\n    container:\n      image: play@sha256:1\n',
   );
   write('.github/workflows/full-stack-e2e.yml', 'concurrency:\n  group: heavy:full-stack-e2e:x\n');
+  write('.github/workflows/image.yml', 'concurrency:\n  group: heavy:image:x\n');
   write('.github/workflows/codeql.yml', 'concurrency:\n  group: heavy:codeql:x\n');
   write('.github/workflows/visual-update.yml', 'concurrency:\n  group: heavy:visual-update:x\n');
   write('.github/workflows/heavy-cancel-codeql.yml', 'concurrency:\n  group: heavy:codeql:x\n');
@@ -80,7 +81,7 @@ function repository(t, runs) {
 const RUNS = [
   { name: 'visual/home', files: ['home.spec.ts'] },
   { name: 'e2e/buy', topics: ['shop', 'trade'], files: ['buy.spec.ts'] },
-  { name: 'codeql', workflow: '.github/workflows/codeql.yml', command: 'start codeql' },
+  { name: 'image', workflow: '.github/workflows/image.yml', command: 'start image' },
   { name: 'a', command: 'make a' },
   { name: 'b', command: 'make b' },
   { name: 'light', command: 'node scripts/test-runs/light-checks.js' },
@@ -108,9 +109,7 @@ test('every kind of heavy part is found in the repository', () => {
     'e2e-stack/specs/buy.spec.ts',
     'e2e-stack/specs/shared/login.spec.ts',
     'e2e/passkey-wallet.spec.ts',
-    '.github/workflows/codeql.yml',
     '.github/workflows/handbook-check.yaml',
-    '.github/workflows/pr-review-bot.yml',
     'src/__tests__/passkey-desk.test.tsx',
     'src/util/__tests__/country.util.test.ts',
     'bash scripts/deploy-prd-by-hand.test.sh',
@@ -125,20 +124,18 @@ test('every kind of heavy part is found in the repository', () => {
   // Every step of the full run is one of them, also one with another layout.
   const prCi = fs.readFileSync(path.join(ROOT, '.github/workflows/pr.yml'), 'utf8');
   const steps = prCi.match(/if: steps\.mode\.outputs\.full == 'true'/g).length;
-  // The light checks and the setup of the stack are two parts more, and the update of the baselines tests nothing.
+  // The light checks and the setup of the stack are two parts more.
   assert.equal(parts.filter((part) => !/^(e2e|src|\.github)/.test(part)).length, steps + 2);
-  assert.ok(!parts.includes('.github/workflows/visual-update.yml'));
+  // The update of the baselines tests nothing, and the other two end green whatever they find.
+  for (const file of ['visual-update.yml', 'codeql.yml', 'pr-review-bot.yml']) {
+    assert.ok(fs.existsSync(path.join(ROOT, '.github/workflows', file)), file);
+    assert.ok(!parts.includes(`.github/workflows/${file}`), file);
+  }
 });
 
-test('a command that starts a workflow starts the one the run names', () => {
-  const onGithub = loadDefinition(ROOT).runs.filter(({ command }) => command?.startsWith('gh '));
-  assert.deepEqual(
-    onGithub.map(({ name }) => name),
-    ['codeql', 'pr review bot'],
-  );
-  for (const { name, workflow, command } of onGithub) {
-    assert.ok(command.startsWith(`gh workflow run ${path.basename(workflow)} `), name);
-  }
+test('no run needs GitHub, so the nightly measuring run can start each in a VM', () => {
+  const { commands, runs } = loadDefinition(ROOT);
+  for (const entry of runs) assert.doesNotMatch(commandOf(entry, commands, ROOT), /(^|[\s;&|(])gh\s/, entry.name);
 });
 
 test('writes a row for every run, keeps a result and drops the row of a run that is gone', (t) => {
@@ -148,9 +145,9 @@ test('writes a row for every run, keeps a result and drops the row of a run that
   const names = [
     'a',
     'b',
-    'codeql',
     'e2e/buy',
     'e2e/stack setup',
+    'image',
     'jest/buy info',
     'jest/trade',
     'light',
@@ -160,10 +157,10 @@ test('writes a row for every run, keeps a result and drops the row of a run that
   assert.equal(listOf(file), `${[HEADER, ...rows].join('\n')}\n`);
   assert.equal(run(['--check'], { root }).code, 0);
 
-  fs.writeFileSync(file, `${HEADER}\ngone,0,0,0,\ncodeql,${RAN}\n`);
+  fs.writeFileSync(file, `${HEADER}\ngone,0,0,0,\nimage,${RAN}\n`);
   assert.match(run(['--check'], { root }).lines[1], /is not current/);
   run([], { root });
-  assert.equal(listOf(file), `${[HEADER, ...rows].join('\n')}\n`.replace('codeql,0,0,0,,', `codeql,${RAN},`));
+  assert.equal(listOf(file), `${[HEADER, ...rows].join('\n')}\n`.replace('image,0,0,0,,', `image,${RAN},`));
 });
 
 test('names what no run holds, what a run holds in vain, and what two runs hold', (t) => {
@@ -199,7 +196,7 @@ test('prints the command that starts each run alone', (t) => {
   assert.deepEqual(run(['--commands'], { root }).lines.slice(0, 3), [
     'visual/home: docker play@sha256:1 e2e/home.spec.ts',
     'e2e/buy: stack specs/buy.spec.ts',
-    'codeql: start codeql',
+    'image: start image',
   ]);
   assert.deepEqual(run(['--commands'], { root }).lines.slice(6), [
     'jest/trade: jest src/__tests__/buy.test.ts src/__tests__/sell.test.ts',
@@ -282,10 +279,10 @@ test('a row is ignored until a time at most 30 days ahead', () => {
 test('--ignore and --unignore change the last column of one row alone', (t) => {
   const { root, file } = repository(t, RUNS);
   const call = (...args) => run(args, { root, now: NOW });
-  fs.writeFileSync(file, `${HEADER}\ncodeql,${RAN},\n`);
-  assert.deepEqual(call('--ignore', 'codeql', '2027-01-24T12:00:00Z'), {
+  fs.writeFileSync(file, `${HEADER}\nimage,${RAN},\n`);
+  assert.deepEqual(call('--ignore', 'image', '2027-01-24T12:00:00Z'), {
     code: 0,
-    lines: ['9 runs, 1 ignored', '- codeql: ignored until 2027-01-24T12:00:00Z, pass on 2026-12-24T08:00:00Z'],
+    lines: ['9 runs, 1 ignored', '- image: ignored until 2027-01-24T12:00:00Z, pass on 2026-12-24T08:00:00Z'],
   });
   // A run without a row gets one.
   assert.equal(
@@ -293,7 +290,7 @@ test('--ignore and --unignore change the last column of one row alone', (t) => {
     '- a: ignored until 2027-01-10T00:00:00Z, never run',
   );
   const text = listOf(file);
-  assert.ok(text.includes(`\ncodeql,${RAN},2027-01-24T12:00:00Z\n`));
+  assert.ok(text.includes(`\nimage,${RAN},2027-01-24T12:00:00Z\n`));
   assert.ok(text.includes('\na,0,0,0,,2027-01-10T00:00:00Z\n'));
   assert.equal(call('--check').code, 0);
 
@@ -309,8 +306,8 @@ test('--ignore and --unignore change the last column of one row alone', (t) => {
   assert.equal(call('--unignore', 'gone').code, 2);
   assert.equal(listOf(file), text);
 
-  assert.deepEqual(call('--unignore', 'codeql').lines.length, 2);
-  assert.ok(listOf(file).includes(`\ncodeql,${RAN},\n`));
+  assert.deepEqual(call('--unignore', 'image').lines.length, 2);
+  assert.ok(listOf(file).includes(`\nimage,${RAN},\n`));
 });
 
 test('--check names a wrong time and is red, and takes a list from before the column', (t) => {
