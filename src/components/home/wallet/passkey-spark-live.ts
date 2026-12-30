@@ -171,10 +171,7 @@ export function singleFlight(read: () => Promise<unknown>): () => void {
 export function useSparkLink(session: SparkWalletSession | undefined, offered: boolean): SparkLink | undefined {
   const offeredRef = useRef(offered);
   offeredRef.current = offered;
-  return useMemo(
-    () => session && linkSparkSession(session, () => offeredRef.current && isLiveStreamOpen()),
-    [session],
-  );
+  return useMemo(() => session && linkSparkSession(session, () => offeredRef.current && isLiveStreamOpen()), [session]);
 }
 
 export interface SparkLive {
