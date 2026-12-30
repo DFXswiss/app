@@ -209,11 +209,19 @@ import {
   walletReferral,
   walletSupport,
   walletSupportCode,
+  walletSwap,
+  walletSwapCode,
   walletTrade,
 } from '../components/home/connect-wrapper';
 import { WalletKyc } from '../components/home/wallet-kyc';
 import { WalletSupport } from '../components/home/wallet-support';
-import { WalletTrade, walletTradeFits, walletTradeFrame } from '../components/home/wallet-trade';
+import {
+  WalletSwap,
+  walletSwapPageCode,
+  WalletTrade,
+  walletTradeFits,
+  walletTradeFrame,
+} from '../components/home/wallet-trade';
 import { setInviteSwitches } from '../util/invite-switches';
 import { WalletType } from '../contexts/wallet.context';
 import { appOrigin } from '../util/app-origin';
@@ -482,6 +490,33 @@ require(path);`,
     const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
     expect(form.type).toBe(WalletTrade);
     expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
+  });
+
+  it('hands the swap page and the request of its code to the passkey connector for /wallet/swap', async () => {
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ swap: walletSwap, swapCode: walletSwapCode }),
+    );
+    const actions = { pairs: [], order: jest.fn(), onDone: jest.fn(), onBusy: jest.fn(), onVerify: jest.fn() };
+    const swapPage = walletSwap(actions);
+    expect(swapPage.type).toBe(WalletSwap);
+    expect(swapPage.props).toEqual(actions);
+
+    // A failed chunk request is handled: no unhandled rejection reloads the app, the page asks for the code again.
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    const load = jest.spyOn(walletSwapPageCode, 'load').mockRejectedValue(new Error('Loading chunk 42 failed.'));
+    try {
+      expect(walletSwapCode()).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(1);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      load.mockRestore();
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(unhandled).not.toHaveBeenCalled();
   });
 
   it('hands the support pages to the passkey connector for /wallet/support and below', async () => {

@@ -25,22 +25,16 @@ jest.mock('../contexts/settings.context', () => ({}));
 jest.mock('../contexts/wallet-design.context', () => ({}));
 
 import {
-  checkPreparedDeposit,
+  checkBeforeSigning,
+  depositDestination,
   depositOf,
   isOrderExpired,
   orderExpiresAt,
-  payCheckedDeposit,
   SwapDepositMismatchError,
   SwapOrderExpiredError,
 } from '../components/home/wallet-swap/wallet-swap-deposit';
-import {
-  choosePair,
-  depositMethod,
-  offeredPairs,
-  sourcesOf,
-  targetsOf,
-} from '../components/home/wallet-swap/wallet-swap-pairs';
-import { isSameReference, judgeSwapOrder, swapRequestFailure } from '../components/home/wallet-swap/wallet-swap-quote';
+import { choosePair, sourcesOf, targetsOf } from '../components/home/wallet-swap/wallet-swap-pairs';
+import { isOrderOf, judgeSwapOrder, swapRequestFailure } from '../components/home/wallet-swap/wallet-swap-quote';
 import {
   swapAmount,
   swapAmountInput,
@@ -50,43 +44,42 @@ import {
   swapRateText,
   swapUnit,
 } from '../components/home/wallet-swap/wallet-swap-texts';
-import type { SwapAsset, SwapDeposit, SwapOrder } from '../components/home/wallet-swap/wallet-swap-types';
+import type { SwapAsset, SwapDeposit, SwapOrder, SwapPair } from '../components/home/wallet-swap/wallet-swap-types';
 
 const NOW = Date.parse('2026-12-30T12:00:00.000Z');
 const LATER = '2026-12-30T12:30:00.000Z';
 
 const BITCOIN: SwapAsset = {
-  id: 'Bitcoin:BTC',
+  id: 'Bitcoin:BTC@Bitcoin',
   symbol: 'BTC',
   network: 'Bitcoin',
   decimals: 8,
-  dfx: { blockchain: 'Bitcoin' },
+  dfxAssetId: 1,
 };
 const LIGHTNING: SwapAsset = {
-  id: 'Spark:BTC',
+  id: 'Spark:BTC@Lightning',
   symbol: 'BTC',
   network: 'Lightning',
   decimals: 8,
-  dfx: { blockchain: 'Lightning' },
+  dfxAssetId: 2,
 };
 const TOKEN: SwapAsset = {
-  id: 'Ethereum:USDT',
+  id: 'Ethereum:USDT@Ethereum',
   symbol: 'USDT',
   network: 'Ethereum',
   decimals: 6,
-  dfx: { blockchain: 'Ethereum', chainId: '0xAb' },
+  dfxAssetId: 3,
 };
-const TO_BITCOIN = { source: LIGHTNING, target: BITCOIN };
-const TO_LIGHTNING = { source: BITCOIN, target: LIGHTNING };
-const TO_TOKEN = { source: BITCOIN, target: TOKEN };
-const FROM_TOKEN = { source: TOKEN, target: BITCOIN };
+const TO_BITCOIN: SwapPair = { source: LIGHTNING, target: BITCOIN, payment: 'lightning' };
+const TO_LIGHTNING: SwapPair = { source: BITCOIN, target: LIGHTNING, payment: 'bitcoin' };
+const TO_TOKEN: SwapPair = { source: BITCOIN, target: TOKEN, payment: 'bitcoin' };
 const FEES = { rate: 0.005, fixed: 0, min: 0, dfx: 0.00005, bank: 0, network: 0.00001, total: 0.00006, platform: 0 };
 
 function swapOrder(overrides: Partial<SwapOrder> = {}): SwapOrder {
   return {
     id: 7,
-    sourceAsset: { blockchain: 'Lightning', chainId: null },
-    targetAsset: { blockchain: 'Bitcoin' },
+    sourceAsset: { id: 2 },
+    targetAsset: { id: 1 },
     amount: 0.01,
     estimatedAmount: 0.00994,
     exchangeRate: 1,
@@ -104,31 +97,6 @@ const REQUEST = { ...TO_BITCOIN, amount: 0.01 };
 const judge = (overrides: Partial<SwapOrder> = {}, now = NOW) => judgeSwapOrder(swapOrder(overrides), REQUEST, now);
 
 describe('the pairs of a swap', () => {
-  const ids = [BITCOIN.id, LIGHTNING.id];
-
-  it('offers the pairs whose assets the wallet serves and whose source it can pay, each once', () => {
-    const answer = [
-      TO_BITCOIN,
-      TO_TOKEN,
-      FROM_TOKEN,
-      { source: BITCOIN, target: BITCOIN },
-      TO_LIGHTNING,
-      { ...TO_BITCOIN },
-    ];
-    expect(offeredPairs(answer, ids)).toEqual([TO_BITCOIN, TO_LIGHTNING]);
-    // With EVM assets served a token can be bought; the wallet has no way to pay from one yet.
-    expect(offeredPairs(answer, [...ids, TOKEN.id])).toEqual([TO_BITCOIN, TO_TOKEN, TO_LIGHTNING]);
-    expect(offeredPairs(answer, [BITCOIN.id])).toEqual([]);
-    expect(offeredPairs([], ids)).toEqual([]);
-  });
-
-  it('knows the payment way of a chain by its own name only', () => {
-    expect(depositMethod({ blockchain: 'BitcoinRegtest' })).toBe('bitcoin');
-    expect(depositMethod({ blockchain: 'Lightning' })).toBe('lightning');
-    expect(depositMethod({ blockchain: 'Monero' })).toBeUndefined();
-    expect(depositMethod({ blockchain: 'constructor' })).toBeUndefined();
-  });
-
   it('names the sources and the targets of a source', () => {
     const pairs = [TO_LIGHTNING, TO_TOKEN, TO_BITCOIN];
     expect(sourcesOf(pairs)).toEqual([BITCOIN, LIGHTNING]);
@@ -181,9 +149,9 @@ describe('the answer of the DFX API', () => {
   it('refuses an order for another amount or other assets', () => {
     const mismatch = { kind: 'fault', fault: 'mismatch' };
     expect(judge({ amount: 0.02 })).toEqual(mismatch);
-    expect(judge({ sourceAsset: { blockchain: 'Bitcoin' } })).toEqual(mismatch);
-    expect(judge({ targetAsset: { blockchain: 'Lightning' } })).toEqual(mismatch);
-    expect(judge({ targetAsset: { blockchain: 'Bitcoin', chainId: '0xab' } })).toEqual(mismatch);
+    expect(judge({ sourceAsset: { id: 1 } })).toEqual(mismatch);
+    expect(judge({ targetAsset: { id: 2 } })).toEqual(mismatch);
+    expect(judge({ targetAsset: undefined })).toEqual(mismatch);
   });
 
   it('checks the limits the order names itself', () => {
@@ -201,10 +169,10 @@ describe('the answer of the DFX API', () => {
     expect(judge({}, Date.parse(LATER))).toEqual(invalid);
   });
 
-  it('compares a contract without regard to case', () => {
-    expect(isSameReference(TOKEN.dfx, { blockchain: 'Ethereum', chainId: '0xaB' })).toBe(true);
-    expect(isSameReference(TOKEN.dfx, { blockchain: 'Polygon', chainId: '0xAb' })).toBe(false);
-    expect(isSameReference(TOKEN.dfx, { blockchain: 'Ethereum' })).toBe(false);
+  it('names an order by the ids of both assets', () => {
+    expect(isOrderOf(swapOrder(), TO_BITCOIN)).toBe(true);
+    expect(isOrderOf(swapOrder(), TO_LIGHTNING)).toBe(false);
+    expect(isOrderOf(swapOrder({ sourceAsset: undefined }), TO_BITCOIN)).toBe(false);
   });
 
   it.each([
@@ -225,24 +193,27 @@ describe('the answer of the DFX API', () => {
 describe('the payment of an order', () => {
   const DEPOSIT: SwapDeposit = { method: 'lightning', destination: 'lnbc10m1order', sats: 1_000_000 };
 
-  it('pays the address of a Bitcoin order and the invoice of a Lightning order', () => {
-    expect(depositOf(swapOrder())).toEqual(DEPOSIT);
-    expect(
-      depositOf(
-        swapOrder({ sourceAsset: BITCOIN.dfx, depositAddress: 'bc1qorder', paymentRequest: 'bitcoin:bc1qother' }),
-      ),
-    ).toEqual({ method: 'bitcoin', destination: 'bc1qorder', sats: 1_000_000 });
+  it('pays the address of a Bitcoin or Spark order and the invoice of a Lightning order', () => {
+    const order = swapOrder({ depositAddress: 'bc1qOrder', paymentRequest: 'lightning:LNBC10M1ORDER ' });
+    expect(depositOf(order, 'lightning')).toEqual(DEPOSIT);
+    expect(depositOf(order, 'bitcoin')).toEqual({ method: 'bitcoin', destination: 'bc1qOrder', sats: 1_000_000 });
+    expect(depositOf(order, 'spark')).toEqual({ method: 'spark', destination: 'bc1qorder', sats: 1_000_000 });
   });
 
-  it('names no payment for an unknown chain, a missing destination or an amount that is no whole sat', () => {
-    expect(depositOf(swapOrder({ sourceAsset: { blockchain: 'Monero' } }))).toBeUndefined();
-    expect(depositOf(swapOrder({ paymentRequest: undefined }))).toBeUndefined();
-    expect(depositOf(swapOrder({ sourceAsset: BITCOIN.dfx, depositAddress: '' }))).toBeUndefined();
-    expect(depositOf(swapOrder({ amount: 0.000000015 }))).toBeUndefined();
-    expect(depositOf(swapOrder({ amount: 0 }))).toBeUndefined();
-    expect(depositOf(swapOrder({ amount: NaN }))).toBeUndefined();
+  it('writes a Bitcoin address as it is and every other destination in one form', () => {
+    expect(depositDestination('bitcoin', ' 1AbC')).toBe(' 1AbC');
+    expect(depositDestination('lightning', ' LIGHTNING:LNBC1 ')).toBe('lnbc1');
+    expect(depositDestination('spark', 'SP1Q')).toBe('sp1q');
+  });
+
+  it('names no payment for a missing destination or an amount that is no whole sat', () => {
+    expect(depositOf(swapOrder({ paymentRequest: undefined }), 'lightning')).toBeUndefined();
+    expect(depositOf(swapOrder({ depositAddress: '' }), 'bitcoin')).toBeUndefined();
+    expect(depositOf(swapOrder({ amount: 0.000000015 }), 'lightning')).toBeUndefined();
+    expect(depositOf(swapOrder({ amount: 0 }), 'lightning')).toBeUndefined();
+    expect(depositOf(swapOrder({ amount: NaN }), 'lightning')).toBeUndefined();
     // 0.1 + 0.2 in floating point is no amount of sats either: it is refused, never rounded.
-    expect(depositOf(swapOrder({ amount: 0.1 + 0.2 }))).toBeUndefined();
+    expect(depositOf(swapOrder({ amount: 0.1 + 0.2 }), 'lightning')).toBeUndefined();
   });
 
   it('reads when an order runs out, and takes one without a readable time as expired', () => {
@@ -255,64 +226,20 @@ describe('the payment of an order', () => {
     expect(isOrderExpired({}, NOW)).toBe(true);
   });
 
-  it('accepts only the exact payment', () => {
-    expect(() => checkPreparedDeposit({ ...DEPOSIT }, DEPOSIT)).not.toThrow();
-    expect(() => checkPreparedDeposit({ ...DEPOSIT, method: 'bitcoin' }, DEPOSIT)).toThrow('method');
-    expect(() => checkPreparedDeposit({ ...DEPOSIT, destination: 'lnbc10m1other' }, DEPOSIT)).toThrow('destination');
-    expect(() => checkPreparedDeposit({ ...DEPOSIT, sats: DEPOSIT.sats + 1 }, DEPOSIT)).toThrow('amount');
+  it('accepts only the exact payment of an order that still runs', () => {
+    expect(() => checkBeforeSigning(swapOrder(), { ...DEPOSIT }, NOW)).not.toThrow();
+    for (const read of [{ destination: 'lnbc10m1other' }, { sats: 1_000_001 }, { sats: NaN }]) {
+      expect(() => checkBeforeSigning(swapOrder(), { ...DEPOSIT, ...read }, NOW)).toThrow(SwapDepositMismatchError);
+    }
+    // An order without a destination for this way is not the one that was prepared.
+    expect(() => checkBeforeSigning(swapOrder({ paymentRequest: undefined }), DEPOSIT, NOW)).toThrow('method');
+    expect(() => checkBeforeSigning(swapOrder(), DEPOSIT, Date.parse(LATER))).toThrow(SwapOrderExpiredError);
   });
 
-  function payer(read: Partial<SwapDeposit> = {}) {
-    return {
-      prepare: jest.fn(async (deposit: SwapDeposit) => ({ payment: 'prepared', read: { ...deposit, ...read } })),
-      send: jest.fn(async () => 'payment-1'),
-    };
-  }
-
-  it('prepares, checks and sends the payment of the order', async () => {
-    const way = payer();
-    await expect(payCheckedDeposit(swapOrder(), way, () => NOW)).resolves.toBe('payment-1');
-    expect(way.prepare).toHaveBeenCalledWith(DEPOSIT);
-    expect(way.send).toHaveBeenCalledWith('prepared');
-  });
-
-  it.each([{ destination: 'lnbc10m1other' }, { sats: 1_000_001 }, { method: 'bitcoin' as const }])(
-    'signs nothing when the prepared payment differs: %p',
-    async (read) => {
-      const way = payer(read);
-      await expect(payCheckedDeposit(swapOrder(), way, () => NOW)).rejects.toBeInstanceOf(SwapDepositMismatchError);
-      expect(way.send).not.toHaveBeenCalled();
-    },
-  );
-
-  it('prepares nothing for an order without a payment', async () => {
-    const way = payer();
-    await expect(
-      payCheckedDeposit(swapOrder({ paymentRequest: undefined }), way, () => NOW),
-    ).rejects.toBeInstanceOf(SwapDepositMismatchError);
-    expect(way.prepare).not.toHaveBeenCalled();
-  });
-
-  it('signs nothing for an order that ran out before or while the payment was prepared', async () => {
-    const before = payer();
-    await expect(payCheckedDeposit(swapOrder(), before, () => Date.parse(LATER))).rejects.toBeInstanceOf(
-      SwapOrderExpiredError,
-    );
-    expect(before.prepare).not.toHaveBeenCalled();
-
-    const during = payer();
-    const times = [NOW, Date.parse(LATER)];
-    await expect(payCheckedDeposit(swapOrder(), during, () => times.shift() as number)).rejects.toBeInstanceOf(
-      SwapOrderExpiredError,
-    );
-    expect(during.prepare).toHaveBeenCalledTimes(1);
-    expect(during.send).not.toHaveBeenCalled();
-  });
-
-  it('takes the clock of the device where none is given', async () => {
-    await expect(
-      payCheckedDeposit(swapOrder({ expiryDate: new Date(Date.now() + 60_000) }), payer()),
-    ).resolves.toBe('payment-1');
+  it('takes the clock of the device where none is given', () => {
+    const order = (ms: number) => swapOrder({ expiryDate: new Date(Date.now() + ms) });
+    expect(() => checkBeforeSigning(order(60_000), DEPOSIT)).not.toThrow();
+    expect(() => checkBeforeSigning(order(-1), DEPOSIT)).toThrow(SwapOrderExpiredError);
   });
 });
 

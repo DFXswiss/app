@@ -59,11 +59,13 @@ import { renderHook } from '@testing-library/react';
 import {
   DFX_LOGIN_INDEX,
   DFX_LOGIN_MISMATCH,
+  DFX_SESSION_MISMATCH,
   DfxReplaceNotConfirmed,
   dfxLoginAddress,
   HISTORY_GRANT_INVALID,
   HISTORY_GRANT_PATH,
   HISTORY_GRANT_SESSION_CHANGED,
+  SWAP_ORDER_PATH,
   usePasskeyDfxAccount,
 } from '../components/home/wallet/passkey-dfx-account';
 
@@ -80,6 +82,7 @@ const loginAddressOf = (chain: number, index: number) => ({ address: `bcrt1qlogi
 const bitcoinAddress = jest.fn(loginAddressOf);
 const keys = { bitcoinAddress } as never;
 const LOGIN_ADDRESS = 'bcrt1qlogin0-0';
+const SWAP_REQUEST = { sourceAssetId: 2, targetAssetId: 1, amount: 0.01 };
 // Stand-in for the server text; the signer is a stub, so its content is never checked here.
 const LOGIN_TEXT = 'login text from the DFX API';
 // The mocked class; the cast keeps the test independent of the SDK's constructor signature.
@@ -110,6 +113,51 @@ describe('usePasskeyDfxAccount', () => {
     mockAuthToken = DFX_TOKEN;
     mockReplacesStored.mockReset();
     mockReplacesStored.mockReturnValue(false);
+  });
+
+  // The one swap route of the DFX API the wallet calls (PUT /v1/swap/paymentInfos), without `includeTx`.
+  it('orders a swap over its own DFX session with exactly one call', async () => {
+    mockLoggedIn = true;
+    mockActiveWallet = 'Passkey';
+    mockSessionAddress = LOGIN_ADDRESS;
+    const order = { id: 5 };
+    mockCall.mockResolvedValue(order);
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+
+    await expect(result.current.swapOrder(keys, SWAP_REQUEST)).resolves.toBe(order);
+    expect(SWAP_ORDER_PATH).toBe('swap/paymentInfos');
+    expect(mockCall.mock.calls).toEqual([
+      [
+        {
+          url: 'swap/paymentInfos',
+          method: 'PUT',
+          data: { sourceAsset: { id: 2 }, targetAsset: { id: 1 }, amount: 0.01, exactPrice: true },
+        },
+      ],
+    ]);
+
+    // The answer of the DFX API reaches the page as it is.
+    const refused = Object.assign(new Error('KycRequired'), { statusCode: 403 });
+    mockCall.mockRejectedValue(refused);
+    await expect(result.current.swapOrder(keys, SWAP_REQUEST)).rejects.toBe(refused);
+  });
+
+  // DFX pays out to the address of the session: over another one the received asset would not reach this wallet.
+  it.each([
+    ['another wallet', true, 'MetaMask', LOGIN_ADDRESS],
+    ['another address', true, 'Passkey', 'bcrt1qother'],
+    ['no session', false, 'Passkey', LOGIN_ADDRESS],
+  ])('orders no swap over %s', async (_name, loggedIn, wallet, address) => {
+    mockLoggedIn = loggedIn;
+    mockActiveWallet = wallet;
+    mockSessionAddress = address;
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+
+    await expect(result.current.swapOrder(keys, SWAP_REQUEST)).rejects.toMatchObject({
+      message: DFX_SESSION_MISMATCH,
+      statusCode: 401,
+    });
+    expect(mockCall).not.toHaveBeenCalled();
   });
 
   it('uses receive chain 0 index 0 of the ring as the DFX login address', () => {

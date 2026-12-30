@@ -1,9 +1,12 @@
 import {
   clearDeskSendProgress,
   dropKeptSellPayment,
+  dropKeptSwapPayment,
   getDeskSend,
   keepSellPayment,
+  keepSwapPayment,
   keptSellPayment,
+  keptSwapPayment,
   getOpenPasskey,
   installHandbookSessionHook,
   keepReplacedImports,
@@ -120,6 +123,29 @@ it('keeps a failed sell payment for its own session only, until it is dropped', 
   expect(keptSellPayment(own)).toBeUndefined();
   dropKeptSellPayment(own);
   expect(keptSellPayment(own)).toBeUndefined();
+});
+
+it('keeps a failed swap payment for its own session only, beside a kept sell payment', () => {
+  const own: OpenPasskey = { token: 'swap-a', bitcoinNetwork: 'regtest' };
+  const other: OpenPasskey = { token: 'swap-b', bitcoinNetwork: 'regtest' };
+  const kept = { failure: { code: 'submit-unknown' } };
+  const sell = { failure: { code: 'submit-rejected' } };
+  expect(keptSwapPayment(own)).toBeUndefined();
+  keepSwapPayment(own, kept);
+  keepSellPayment(own, sell);
+  expect(keptSwapPayment({ ...own })).toBe(kept);
+  expect(keptSellPayment(own)).toBe(sell);
+  expect(keptSwapPayment(other)).toBeUndefined();
+  expect(keptSwapPayment(undefined)).toBeUndefined();
+  // Another session or none drops nothing.
+  dropKeptSwapPayment(other);
+  dropKeptSwapPayment(undefined);
+  expect(keptSwapPayment(own)).toBe(kept);
+  dropKeptSwapPayment(own);
+  expect(keptSwapPayment(own)).toBeUndefined();
+  dropKeptSwapPayment(own);
+  expect(keptSellPayment(own)).toBe(sell);
+  dropKeptSellPayment(own);
 });
 
 describe('replaced imported seeds', () => {

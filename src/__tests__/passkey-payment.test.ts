@@ -210,6 +210,41 @@ describe('passkey payment', () => {
     expect(mockSend.mock.calls[1][0]).not.toHaveProperty('sale');
   });
 
+  // The further check of a caller (the deposit of a swap): it reads what the device read from the PSBT, before the slot
+  // is taken; when it throws, nothing is confirmed, so nothing is signed or submitted.
+  it.each([
+    ['a PRF session', session],
+    ['a password session', { ...session, password: {} as NonNullable<OpenPasskey['password']> }],
+  ])('hands the check what the payment pays, and signs nothing when it throws, with %s', async (_, open) => {
+    setOpenPasskey(open);
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    const signed = jest.fn();
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(prepared([20000], 141, 3));
+      signed(getDeskSend()?.kind);
+      return { txid: 'txid-checked' };
+    });
+    const check = jest.fn(() => expect(getDeskSend()).toBeUndefined());
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, undefined, check)).resolves.toBe('txid-checked');
+    expect(check).toHaveBeenCalledTimes(1);
+    const [read] = check.mock.calls[0] as unknown as [{ destination: string; amount: unknown }];
+    expect(read.destination).toBe(DEPOSIT);
+    expect(Number(read.amount)).toBe(12345);
+    expect(signed).toHaveBeenCalledWith('sell');
+    // The check stays on the device: it is no part of the request.
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('check');
+
+    signed.mockClear();
+    const refused = new Error('not the order');
+    const refuse = () => {
+      throw refused;
+    };
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, undefined, refuse)).rejects.toBe(refused);
+    expect(signed).not.toHaveBeenCalled();
+    expect(mockHold).toHaveBeenCalledTimes(1);
+    expect(getDeskSend()).toBeUndefined();
+  });
+
   it('signs a sell that pays for an unconfirmed parent within the fast rate, and refuses more', async () => {
     setOpenPasskey(session);
     const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
