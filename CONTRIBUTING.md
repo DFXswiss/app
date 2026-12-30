@@ -51,7 +51,8 @@ alone. In this repository:
   has a newer row that passed or is ignored, and it holds Ready and the merge through the Hub of agent.dfx.swiss. A list
   that cannot be judged turns `Lint and Markdown format` red.
 - `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
-  CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
+  CodeQL and the review bot have no row: they end green whatever they find, so the release gate judges only that both
+  ran, as `release gate / security analyses` (**Limits** in [Test and review protocol](#test-and-review-protocol)).
 - A test of the software and the measurement of the response times are kept apart. No test of a test run, light or
   heavy, and no shared setup, fixture or helper fails because a request, a page, a statement or other work took longer
   than a time bound, so no row of `docs/test-results.csv` is red for a time. The 100 ms rule is judged only by the
@@ -74,8 +75,8 @@ alone. In this repository:
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.
 - `.agent/measuring.json` tells the nightly measuring run of agent.dfx.swiss how to renew both lists. It names only the
   commands above, with `--into-file`, because that run alone writes the CSV files; a change of their output or of what
-  they need changes it and `scripts/measuring-setup.sh` as well.
-  CodeQL and the review bot run on GitHub only, so that run leaves their rows as they are.
+  they need changes it and `scripts/measuring-setup.sh` as well. Every run of `runs.json` therefore starts in a VM with
+  its own command; what runs only on GitHub gets no row.
 
 ## Complete test coverage is mandatory
 
@@ -1395,7 +1396,7 @@ How the workflows of this repository keep it:
    its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).
 2. A draft is treated like any other pull request. The label `ci` is no condition of the gate.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
-   agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. No suite is deleted.
+   agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says; only the two security analyses of `develop` below also start once a day by themselves. No suite is deleted.
 4. That a newer commit cancels the runs of the older one says the A38 method,
    [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
    On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running
@@ -1406,15 +1407,28 @@ How the workflows of this repository keep it:
 5. The deploy workflows keep their serialization.
 
 The exceptions from this rule are in the A38 method,
-[Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
+[Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks),
+but for one of this repository, the two security analyses of `develop` below.
 
-**Release pull requests** are the exception the workflows of this repository keep.
+**Release pull requests** are the exception of the A38 method that the workflows of this repository keep.
 Here it holds for the release pull requests `develop` -> `staging` and `staging` -> `main` that
 `auto-release-pr.yaml` opens from this repository's own branches. They get no review records in this repository and
 keep these checks automatically: the checks of the push runs of their head (DEV CI/CD and PR CI for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate runs
 when that pull request opens or gets a commit, and when a person re-runs it, for seconds and without a checkout, and its
 job checks through the API that the pull request is the release pull request before it sets anything (see
 [Test and review protocol](#test-and-review-protocol)).
+
+**The two security analyses of `develop`**, CodeQL (`codeql.yml`) and the PR review bot (`pr-review-bot.yml`), are the
+one exception this repository makes for a heavy suite: each also starts once a day by a `schedule`, which GitHub runs on
+`develop` only. No pull request, push, label or comment starts them. Only these daily runs count for
+the release gate, no run by hand, and none of them may write to a pull request. They are no runs of the list of the heavy test
+runs and take no test VM: they run on GitHub's runners and look in unchanged code for advisories and rules that are new,
+which no change of this repository announces and no review of a diff can see. The release gate needs a successful daily run of each within 72 hours (`release gate / security analyses`, see [Test and review protocol](#test-and-review-protocol)); a run by hand does not count, because it can be of an older state whose success proves no `npm audit`, and because
+every release would wait for a person. The job `audit` of the bot, all that the
+schedule starts, reads the lock file, installs nothing and restores no cache, and CodeQL restores none either: other
+jobs of `develop` run code of dependencies and could have written one. The job `review`, which installs the
+dependencies, runs by hand only and only reads the code; the job `comment`, which posts the comment of a run by hand and installs nothing, is the only one that may write to a
+pull request.
 
 **Pull requests of measuring runs** exist for this repository as well (`.agent/measuring.json`). The Hub of
 agent.dfx.swiss starts their light checks, and those of a pull request no task leads, without a Review 1 as the A38
@@ -1574,7 +1588,7 @@ other.
 | `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                            |
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                              |
 | `release-gate-main.yml` (`release gate`)                                                                          | control   | only the release pull request into `main`, when it opens or gets a commit; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds)                       |
-| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                         |
+| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand, the first two also once a day on `develop` (`schedule`)                                                                                                                     |
 | `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                    |
 | `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                                             |
 | `prd.yml`, `handbook-deploy.yaml`                                                                                 | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                 |
@@ -1624,9 +1638,9 @@ head branch,
 (a release pull request run is keyed by its number, so it never cancels the push run of `develop` or `staging`). Every
 heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch (not of
 `develop`, `staging` or `main`) or closing its pull request cancels the running heavy run of that branch. A push of
-`develop`, `staging` or `main` cancels no heavy run: a heavy run of those branches only ever starts by hand, and a merge
-into them must not cancel it. A newer run by hand in the same group still cancels the older one. Its group is
-`heavy:<suite>:${{ github.ref_name }}`, for the full-stack E2E `heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}`
+`develop`, `staging` or `main` cancels no heavy run: a heavy run of those branches only ever starts by hand or as a daily
+analysis of `develop`, and a merge into them must not cancel it. A newer run by hand in the same group still cancels the older one, but never a daily analysis, whose group is
+`heavy:<suite>:daily:develop`. The group of a run by hand is `heavy:<suite>:${{ github.ref_name }}`, for the full-stack E2E `heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}`
 (start it with the branch name as `app` so that a newer commit cancels it; a run for a pull request number, a tag or a
 SHA is not cancelled by a push).
 
@@ -1642,7 +1656,7 @@ its own (`light-<run id>-<job>`), so the light checks run side by side.
 
 A canceller (`light-cancel-pr-ci.yml` for the light checks, `heavy-cancel-<suite>.yml` for each heavy suite) runs on a
 push of every branch but `develop`, `staging` and `main` (light: their push runs share the group; heavy: a run of those
-branches starts only by hand) and on a closed pull request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
+branches starts only by hand or as a daily analysis of `develop`) and on a closed pull request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
 request into `develop` from another branch of this repository is keyed by its head branch (the Hub dispatches only for
 those). Every other closed pull request (into `staging` or `main`, a release pull request, a head `develop`, `staging`
 or `main`, a fork) is keyed by its number (`pr:<number>`): closing it cancels its own runs, which use that key (a
@@ -1685,9 +1699,10 @@ The runs that are no pull-request runs go on:
   to `develop` also the light checks of PR CI; on a push to `main`: PR CI for that commit, which tests and builds nothing again and passes only with evidence
   ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
   handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
-- a push of a branch and a closed pull request start the cancellers, which take no runner.
+- a push of a branch and a closed pull request start the cancellers, which take no runner;
+- once a day on `develop`: CodeQL and the PR review bot ([CI start rule](#ci-start-rule)).
 
-**Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand)): full-stack E2E (`full-stack-e2e.yml`),
+**Heavy suites**, by hand only but for the two daily analyses above (see [Tests on demand](#tests-on-demand)): full-stack E2E (`full-stack-e2e.yml`),
 visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL (`codeql.yml`), PR Review Bot
 (`pr-review-bot.yml`) and the handbook image build with its container smoke (`handbook-check.yaml`). None of them is a
 required check.
@@ -1742,12 +1757,17 @@ person started by hand.
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
   trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of
   the pin in the test; the light workflow `pr.yml` keeps its structural checks;
+- a daily security analysis (`codeql.yml`, `pr-review-bot.yml`) has other jobs than its pinned ones, other permissions
+  or another condition on one of them, a job with a write permission that runs a command, or `continue-on-error` on a
+  job; or a job the
+  schedule starts installs something, uses another action than its pinned ones or may restore a cache; or the job
+  `audit` of the bot does not end with exactly the step that fails a run without a usable `npm audit` report;
 - any job condition, or the condition of a light job's first step, contains `${{` without being exactly one `${{ … }}`
   with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);
 - this file lacks a pinned sentence: the rule items 1 to 5 (which runs the rule covers, the label
-  `ci` does not lift it, `ci` is no condition, heavy suites only by hand, a newer commit
-  cancels the older one but never a running release gate, deploys keep their serialization), the release exception, the bot rule (a bot's association
+  `ci` does not lift it, `ci` is no condition, heavy suites only by hand but for the daily security analyses, a newer commit
+  cancels the older one but never a running release gate, deploys keep their serialization), the release exception, the daily security analyses, the bot rule (a bot's association
   counts for nothing), the draft rule (no label `ci` needed by the gate), the sentences on branches
   from before this rule and their remedy, on fork pull requests, on the runs on comments of the review process before
   Review 1, on the Review 1 record in clear, on the heavy groups and their cancellers, on the Hub and the release pull
@@ -1761,12 +1781,13 @@ person started by hand.
   job is not exactly the release pull request `staging` -> `main` of this repository, it starts on anything but
   `pull_request` into `main` (`opened`, `synchronize`, `reopened`), it has a workflow-level concurrency group, `evaluate`
   has another group than the one of all release pull requests or `cancel-in-progress: true`, its permissions are not exactly
-  `permissions: {}`, and on `evaluate` `contents`, `issues` and `pull-requests`
-  read and `statuses: write` (no right on runs, `actions`), it takes its recorders from
+  `permissions: {}`, and on `evaluate` `actions`, `contents`, `issues` and `pull-requests`
+  read and `statuses: write` (no right to change runs), it takes its recorders from
   anything but the repository variable `A38_RELEASE_RECORDERS`, it does not read its run number or the number of its event, it is not named
   `release gate` or a name of it or of its job or statuses holds the protocol's code name, it does not set exactly the
   status `release gate`, or it does not judge both lists
-  (`release gate / test runs`, `release gate / response times`); or anything but the release gate and the two status jobs of PR CI, each pinned as a whole, can write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named like a status of
+  (`release gate / test runs`, `release gate / response times`) and both security analyses
+  (`release gate / security analyses`); or anything but the release gate and the two status jobs of PR CI, each pinned as a whole, can write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named like a status of
   the gate (`release gate`, or `release gate / <item>`, in any case);
 - in a workflow that a pull request or a comment starts (`pull_request`, `pull_request_target`, `issue_comment`), the
   `timeout-minutes` of the jobs along a chain of `needs` sum to more than 9 (a job without them counts GitHub's 360);
@@ -1789,12 +1810,12 @@ person started by hand.
   evaluating both for branches, forks and release pull requests), it lacks `cancel-in-progress: true`, its triggers are
   not exactly a push and `pull_request` `closed`, its job is not skipped by exactly that condition (or `if: false`), or
   a job of a canceller or any job with `if: false` carries a required check name;
-- a heavy job can start automatically; a light job uses a service container, a job container, Docker (also a
+- a heavy job can start automatically, but for the `schedule` of the two daily analyses; a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
   ownership gate `--project=coverage-gate --no-deps` alone); a light job uses any action but exactly
   `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
-  `$GITHUB_PATH`, or start a container); a workflow outside the control list has `schedule` or
+  `$GITHUB_PATH`, or start a container); another workflow outside the control list has `schedule` or
   `workflow_run`; a condition reacts to a label other than `ci`; a deploy or serialized control workflow changes its
   pinned group or `cancel-in-progress`; a control step runs npm, npx, node, yarn, pnpm, make or Docker or uses an action
   outside its pinned list.
@@ -1950,9 +1971,9 @@ repository. What goes to `main` still goes through the release pull request and 
 ### npm audit findings
 
 The PR review bot (`.github/workflows/pr-review-bot.yml`) runs `npm audit` for
-the pull request into `develop` or `main` it is started for (a heavy suite,
-started by hand only; see [CI start rule](#ci-start-rule) and [Tests on
-demand](#tests-on-demand)) and reports its high and critical findings: the
+the pull request into `develop` or `main` it is started for by hand, and once a
+day for `develop` (see [CI start rule](#ci-start-rule) and [Tests on
+demand](#tests-on-demand)); a run without a usable report fails. It reports its high and critical findings: the
 count, and a table of the packages that carry the advisories (the first 60
 packages, then the number of the rest), with their advisory ids, followed by the
 direct dependencies that pull them in. A package counts when it has such an
@@ -1961,7 +1982,9 @@ advisory or depends on a package that has one, never above the severity
 column "In dependencies" says whether a high advisory of the package is also in
 `npm audit --omit=dev`, the `dependencies` tree of `package.json`. That tree
 includes build tooling such as `react-scripts`; it is not the browser bundle.
-The section goes into the bot's comment and into the job summary. A comment
+The section goes into the log, into the job summary and, on a run by hand, into
+the bot's comment; the daily run has no pull request to comment on. Log and
+summary say so when there is no high or critical finding. The audit runs in a job of its own that installs nothing, with an empty cache. A comment
 longer than GitHub allows is cut at 60,000 characters with a note at its top;
 the job summary keeps the full security section. Advisory titles, reasons and
 commit subjects show without HTML, markdown formatting or @-mentions (issue
@@ -3310,8 +3333,9 @@ lifecycle: `.github/pr-guard.json`, whose lifecycle sets no automatic Ready (`au
 any more since the guard is gone; `workflow_approval.workflows` keeps its list.
 
 This is a **public** repository. GitHub-hosted runners execute PR CI (Jest; `build:dev`
-and `widget:dev` in the full run) and, on demand only, the heavy suites (handbook
-smoke, full-stack E2E, visual regression and CodeQL).
+and `widget:dev` in the full run) and, on demand, the heavy suites (handbook
+smoke, full-stack E2E, visual regression and CodeQL); CodeQL and the PR review
+bot also run once a day on `develop` ([CI start rule](#ci-start-rule)).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no `local_ci`
 record: the gate records the reason `public repository`, and the required
@@ -3357,7 +3381,7 @@ This is this repository's row of the
   PR CI) and `Release source branch` ([Default CI budget](#default-ci-budget)).
 - **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the list of the test
   runs and the list of the response times pass ([Heavy tests and response times](#heavy-tests-and-response-times));
-  the release review (one review run of the diff between `main` and the head, posted on the release pull request
+  the newest daily run of CodeQL and of the PR review bot on `develop` succeeded within 72 hours; the release review (one review run of the diff between `main` and the head, posted on the release pull request
   without the A38 review marker, so it is no Review 1 or Review 2 comment); and the Cloudflare security review of the
   released range. A new head needs both again, and its lists are judged again.
 
@@ -3399,6 +3423,14 @@ This is this repository's row of the
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
   - `release gate / response times`: `success` or `failure` with the counts of `scripts/response-times/check.js`
     ([Heavy tests and response times](#heavy-tests-and-response-times)); the whole report is in the log of the run.
+  - `release gate / security analyses`: `success` when the newest daily run of CodeQL and of the PR review bot on `develop` each ended with success and was created within the last 72 hours; `pending` while
+    the newest one is not completed, a re-run too, so no older run counts in its place; `failure` naming the analysis with
+    "no daily run", "newest daily run not successful" (a cancelled one too) or "older than 72 h". Both start every day
+    ([CI start rule](#ci-start-rule)). Only a run of the event `schedule` counts: GitHub starts it only from the workflow
+    file on the default branch, so no other branch, no fork and no start by hand makes one. After a red daily run a person
+    re-runs that run, or the next day brings a new one. A re-run counts with the result of its newest attempt: it analyses
+    the same commit with the same workflow file against the advisories of today, and its 72 hours still count from the
+    first start.
   - `release gate`, the required status: `success` only when every item is `success`,
     `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
     otherwise, and `error` when a run stops on an error while it judges.
@@ -3411,8 +3443,8 @@ This is this repository's row of the
   is the status `release gate` alone, never the result of a run of the workflow: a green run says only that it judged
   without a failure or an error. While the gate is pending a run publishes the pending statuses (the overall one and
   one per item) and ends normally: it does not cancel itself, wait or fail, so a pending gate shows no
-  red check on the release pull request, and the pending required status keeps the merge out. The job has no right
-  on runs (`actions`). The run fails when the gate fails, when the head moved since the
+  red check on the release pull request, and the pending required status keeps the merge out. The job only
+  reads runs (`actions: read`, for the security analyses). The run fails when the gate fails, when the head moved since the
   event, and when the pull request is closed, not into `main` or no release pull request by a case-sensitive
   comparison; a run that stops on an error sets `error` and fails. It takes at most 4 minutes and waits for at most one other run, so both together stay at 8 minutes or less.
 
@@ -3462,12 +3494,12 @@ This is this repository's row of the
   itself: a person approves the held run, or closes the pull request and opens it again (event `reopened`). A commit that a
   person merges into `staging` afterwards starts the run of the new head by itself.
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
-  scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
-  them as a comment. A green row of either shows that it ran within the age the list allows, on a commit that may be
-  older than the head, not that the head is clean, and the gate cannot tell more. The release review therefore reads the
-  output of the run behind the row (the code scanning alerts of its commit, the bot's comment on the pull request it
-  reviewed), covers itself what changed since that commit, and names both in the release-review record comment; this repository does not
-  change what those suites fail on. Changes to workflow files need a person's review (see [The gate](#the-gate)).
+  scanning and does not fail on them, and `pr-review-bot.yml` only reports them and fails when `npm audit` gave no usable
+  report. So neither has a row in the list of the heavy test runs: the gate judges only that both analyses of `develop`
+  were made and are fresh (`release gate / security analyses`), not what they found. Without a daily run, with a failed newest one or with one older than 72 hours that item fails, so no release goes on without them. The release review reads what
+  the newest daily run of each found (the code scanning alerts of `develop`, the log or job summary of the bot's run), covers itself
+  what changed since their commits, and names both in the release-review record comment. GitHub stops a `schedule` in a
+  repository without activity for 60 days and may start one late; the item then fails until a daily run succeeds. Changes to workflow files need a person's review (see [The gate](#the-gate)).
 
 ### Test architecture
 
@@ -3546,7 +3578,8 @@ is two jobs, `Lint and Markdown format` and `Build and test` (9 each; `Build and
 whose whole Jest suite and two builds run in sequence and whose two jobs run one after the other), each with one
 install; both are required checks, so there is no summary job. Two jobs of seconds (2 each) set their commit statuses on
 a dispatch into `develop`. The heavy
-suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows of
+suites run only on demand (see [Tests on demand](#tests-on-demand)), CodeQL and the review bot also once a day on
+`develop`. The deploy workflows of
 DEV and STG lint and build in one job `Lint and build` (9), then the deploy job publishes both builds (3; on STG it
 also runs the smoke test, which waits at most 75 seconds). `prd.yml` keeps lint and test, the app build and the widget
 build side by side (6 each), then its deploy (3). `prd.yml` is disabled on GitHub and starts on no
@@ -4725,8 +4758,9 @@ Pull request CI runs only the light checks (lint, Markdown format, the type chec
 and Jest in its scope; the app and widget builds only in the full run `PR CI full`,
 see [Default CI budget](#default-ci-budget)), each job with a limit of 9 minutes or less
 (`Build and test` 15 in the full run started by hand; see [CI start rule](#ci-start-rule)). The heavy suites run only when started by
-hand (`workflow_dispatch`). They never start on a pull request, a push, a label,
-ready for review, `workflow_run` or a schedule. They create no required check on
+hand (`workflow_dispatch`); CodeQL and the PR review bot also run once a day on
+`develop` ([CI start rule](#ci-start-rule)). They never start on a pull request,
+a push, a label, ready for review or `workflow_run`. They create no required check on
 a pull request, no commit status and no deployment. Start them on the branch you
 want to test (GitHub: Actions -> the workflow -> Run workflow, or
 `gh workflow run`).
