@@ -2137,6 +2137,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
+  Case 12 replaces `window.setInterval` on the page of the receiving wallet, so that loads repeating every 15 seconds or
+  more do nothing once its desk is open; the live events come from the real wallet-api. A green run proves that a received
+  payment reaches the Lightning balance and the listed payments through a live event; it does not prove the 15 s timer
+  (`src/__tests__/passkey-spark-live.test.tsx` covers it).
 - **`e2e-stack/specs/pl-lightning-address.spec.ts`: `/pl` with the Lightning address of a DFX Web Wallet, the
   Lightning wallet of the device a stand-in.** The cases open `/pl?lightning=` on the DEV and the STG build of the
   harness, served on http://localhost (`ensureLocalBuildPage`), with the LNURL of

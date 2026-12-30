@@ -49,7 +49,10 @@
  *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed total and fee stay without a
  *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
  *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
- *    prepared send and of the signature reach the page only after the visitor waited.
+ *    prepared send and of the signature reach the page only after the visitor waited;
+ * 12. a payment to the Spark address of an open wallet shows on its desk, balance and payment, with a live event
+ *    (switch `walletLiveUpdates`, wallet-api features `liveUpdates` and `portfolioHistory`): the loads that repeat every
+ *    15 seconds or more are held back on that page, so the Lightning timer cannot bring it.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -70,7 +73,9 @@ import {
   chooseDeskAction,
   expectDesk,
   glassOn,
+  installPrfAuthenticator,
   loginWallet,
+  registerWallet,
   reloadUntilShown,
   sendAmountStep,
 } from './fixtures/passkey-wallet';
@@ -101,6 +106,7 @@ import {
   sparkConfig,
   sparkLookupsOn,
   sparkOrigin,
+  sparkPage,
   sparkPayments,
   sparkSendEnd,
   sparkSends,
@@ -325,8 +331,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
 
     // The Spark address of R: R's balance grows by exactly the amount, A's falls by the total of the offer. A desk reads
-    // its balance only every few seconds, so both first show the two payments above, and only the desk shows it: A leaves
-    // the send page before its balance is read.
+    // its balance with a live event while the Spark session runs, else every 15 seconds, so both first show the two
+    // payments above, and only the desk shows it: A leaves the send page before its balance is read.
     const sparkAddress = await openSparkAddress(r.page);
     expect(sparkAddress).toMatch(/^spark1/);
     await leaveReceive(r.page);
@@ -765,6 +771,55 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
     const sends = await sparkSendsSince(a.accountId, sendsBefore);
     expect(sends.map((send) => [send.status, send.amount_sat])).toEqual([['published', '1200']]);
+  });
+
+  test('12. a received payment shows on the open desk with a live event, without the 15 s timer', async () => {
+    test.setTimeout(900_000);
+    await followDestinationCheck();
+    // wallet-api sends no event for its Spark tables: the portfolio, which holds the Lightning balance, sends it.
+    await followFeature('liveUpdates');
+    await followFeature('portfolioHistory');
+    test.skip(!followAppSwitch('walletLiveUpdates'), 'the app build has walletLiveUpdates off');
+    if ((await sparkBalance(a.page)) < 10_000) await receiveFromFaucet(a, 10_000);
+
+    // A wallet of its own, whose loads that repeat every 15 seconds or more (the Lightning timer, the safety poll of the
+    // live updates) do nothing once `holdTimers` is set.
+    const { context, page, requests } = await sparkPage(browser);
+    extra.push(context);
+    await page.addInitScript(() => {
+      const scope = window as Window & { holdTimers?: boolean };
+      const start = window.setInterval.bind(window) as (handler: () => void, delay?: number) => number;
+      window.setInterval = ((handler: (...args: unknown[]) => void, delay = 0, ...args: unknown[]) =>
+        start(() => {
+          if (delay < 15_000 || !scope.holdTimers) handler(...args);
+        }, delay)) as typeof window.setInterval;
+    });
+    await installPrfAuthenticator(page);
+    await openSparkWallet(page);
+    await registerWallet(page, 'Lightning live');
+    await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
+    const address = await openSparkAddress(page);
+    await leaveReceive(page);
+    await expectSparkBalance(page, 0);
+    await page.evaluate(() => {
+      (window as Window & { holdTimers?: boolean }).holdTimers = true;
+    });
+
+    const since = requests.length;
+    expect((await payScanned(a, address, 1_500)).end.outcome).toBe('published');
+    await backToDesk(a.page);
+    await expectSparkBalance(page, 1_500);
+    // The live event read the payments with the balance, and the desk lists the payment.
+    expect(statuses(requests, since, /^\/v1\/wallet\/spark\/payments$/)).toContain(200);
+    const payment = (await followMergedHistory())
+      ? historyRegion(page)
+          .getByRole('button')
+          .filter({ hasText: 'Received' })
+          .filter({ hasText: `+${btc(1_500)} BTC` })
+      : page.getByTestId('passkey-spark-history').getByTestId('passkey-spark-payment');
+    await expect(payment).toHaveCount(1, { timeout: 180_000 });
+    // A Spark session that starts again reads by itself, so the open one must have brought the balance.
+    expect(statuses(requests, since, /^\/v1\/wallet\/spark\/session$/)).toEqual([]);
   });
 });
 
