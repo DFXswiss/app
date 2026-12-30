@@ -7,15 +7,17 @@
 //   3. the release pull requests develop -> staging and staging -> main of this repository are an exception: they
 //      keep the light checks (and their control workflow) automatically; the pull requests of measuring runs are
 //      another exception of the A38 method, whose light checks the Hub starts, no workflow of this repository;
-//   4. a heavy suite has only the trigger workflow_dispatch, or workflow_call from such a run;
+//   4. no heavy check runs in the CI, neither automatically nor by hand: the heavy test runs take place outside it (the
+//      nightly measuring run and scripts/test-runs/start.js), and a check here may only judge whether their result rows
+//      meet the criteria;
 //   5. closing the pull request cancels its CI run as a newer commit does (a canceller per light
-//      workflow and per heavy suite, without a runner), within the limits that CONTRIBUTING.md lists: skip
+//      workflow and per workflow of HEAVY, without a runner), within the limits that CONTRIBUTING.md lists: skip
 //      instructions in a commit message (the trailer skip-checks: true included), the close of a conflicted pull
 //      request, a release pull request that a newer commit leaves conflicted (GitHub starts no pull_request run then,
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
 //      deploy workflows keep their serialization, and a running release gate is never cancelled.
 // Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t) to (w) and (z) below fail the light
-// checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
+// checks when a change breaks the rule: (a) no heavy check in any workflow, whatever starts it, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
 // request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
 // and dispatch inputs of a light workflow, (g) the pinned concurrency of deploy and serialized control workflows, (h)
@@ -24,8 +26,8 @@
 // gate's, a canceller's or `if: false`, (k) the same, evaluated: no job condition is true for any simulated event of an
 // ordinary pull request before Review 1, (l) the release gate as pinned, and no skipped or canceller job carries a
 // required check name, (m) CONTRIBUTING.md keeps the pinned sentences of the rule, lists their topics and names no
-// decision date in the rule's sections, (n) the jobs of all heavy workflows and of the full run of PR CI of one branch
-// take one runner at a time, in order, (q) every job condition and every light first-step condition is, on its raw
+// decision date in the rule's sections, (n) the jobs of the workflows of HEAVY of one branch
+// take one runner at a time, in order, and the light checks run side by side, (q) every job condition and every light first-step condition is, on its raw
 // value, at most exactly one `${{ … }}`, (r) Release source branch is no required check of the lifecycle or A38, (t)
 // every workflow has exactly its allowlisted triggers, none starts on status, check_suite, check_run or merge_group,
 // and no retired workflow comes back, (u) every canceller is ignored by pr-guard.json and excluded by a38.json, (v)
@@ -128,35 +130,28 @@ export const RETIRED_WORKFLOWS = {
 };
 export const RETIRED_NAMES = Object.values(RETIRED_WORKFLOWS);
 
-// Heavy suites, started by hand only. Each has one concurrency group per branch (`heavy:<name>:<branch>`; full-stack
-// E2E per app target, the input app or else the input branch) and a canceller.
+// The long workflows that are no check of a pull request or a branch, started by hand only: the security scan and the
+// review bot, which only GitHub can run, and the update of the baselines, which makes files. No heavy check may join them:
+// it runs outside the CI, and the CI judges its row alone. Each has one concurrency group per branch
+// (`heavy:<name>:<branch>`) and a canceller.
 export const HEAVY = {
   'codeql.yml': 'heavy:codeql:${{ github.ref_name }}',
   'pr-review-bot.yml': 'heavy:pr-review-bot:${{ github.ref_name }}',
-  'visual.yml': 'heavy:visual:${{ github.ref_name }}',
   'visual-update.yml': 'heavy:visual-update:${{ github.ref_name }}',
-  'handbook-check.yaml': 'heavy:handbook-check:${{ github.ref_name }}',
-  'full-stack-e2e.yml': 'heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}',
 };
-// The job-level concurrency of every job that takes a runner in a heavy workflow or in PR CI, (n): one group per
-// branch, shared by all of them, in which the jobs wait in order (`queue: max`; the default keeps one waiting job and
-// cancels the others).
-// The jobs of the full-stack E2E after `heads` take the branch `heads` found for a pull request number or a SHA; without
-// it (`heads` failed) they fall back to the inputs, never to one group for all branches. PR CI is heavy only as the
-// full run (a dispatch without base); in every other run each of its jobs has a group of its own, so they run side by
-// side.
-export const heavyRunner = (name, id) => {
-  if (name in LIGHT) {
-    const full = "github.event_name == 'workflow_dispatch' && inputs.base == ''";
-    const own = `format('light-{0}-${id}', github.run_id)`;
-    return { group: `\${{ ${full} && format('heavy-runner-{0}', github.ref_name) || ${own} }}`, queue: 'max' };
-  }
-  let branch = 'github.head_ref || github.ref_name';
-  if (name === 'full-stack-e2e.yml') {
-    branch = `${id === 'heads' ? '' : 'needs.heads.outputs.app_branch || '}inputs.app || inputs.branch`;
-  }
-  return { group: `heavy-runner-\${{ ${branch} }}`, queue: 'max' };
+// The heavy checks that ran in the CI, by file and name. None of them may come back.
+export const REMOVED_HEAVY = {
+  'full-stack-e2e.yml': 'full-stack e2e',
+  'visual.yml': 'visual regression',
+  'handbook-check.yaml': 'handbook build check',
 };
+// The job-level concurrency of every job that takes a runner in a workflow of HEAVY or in PR CI, (n): one group per
+// branch, shared by all of HEAVY, in which the jobs wait in order (`queue: max`; the default keeps one waiting job and
+// cancels the others). Each job of PR CI has a group of its own, so they run side by side.
+export const heavyRunner = (name, id) => ({
+  group: name in LIGHT ? `light-\${{ github.run_id }}-${id}` : 'heavy-runner-${{ github.head_ref || github.ref_name }}',
+  queue: 'max',
+});
 
 // The cancellers: on a push of a branch and when a pull request is closed, each enters the concurrency group of its
 // target workflow for that branch and cancels the older run; its only job is skipped by CANCEL_IF, false on both of its
@@ -169,10 +164,7 @@ export const CANCELLERS = {
   'light-cancel-pr-ci.yml': { target: 'pr.yml', jobs: ['cancel'] },
   'heavy-cancel-codeql.yml': { target: 'codeql.yml', jobs: ['cancel'] },
   'heavy-cancel-pr-review-bot.yml': { target: 'pr-review-bot.yml', jobs: ['cancel'] },
-  'heavy-cancel-visual.yml': { target: 'visual.yml', jobs: ['cancel'] },
   'heavy-cancel-visual-update.yml': { target: 'visual-update.yml', jobs: ['cancel'] },
-  'heavy-cancel-handbook-check.yml': { target: 'handbook-check.yaml', jobs: ['cancel'] },
-  'heavy-cancel-full-stack-e2e.yml': { target: 'full-stack-e2e.yml', jobs: ['cancel'] },
 };
 // The group a canceller of a target must have.
 export const cancelGroupOf = (target) =>
@@ -433,11 +425,8 @@ export const normalize = (expression) =>
 // pr.yml keeps its structural checks instead.
 export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-codeql.yml': '17f90cb9545dbd0714e73bbc9d087928a41e62b8a6f9dedcea3ff8181fd917ff',
-  'heavy-cancel-full-stack-e2e.yml': '34a8368b25a74c16b692a5e1be5c423e62a40cb080e7a6ad1e2b3d75b26c1edd',
-  'heavy-cancel-handbook-check.yml': '5f812d3568b2120aaee7d3ac3fc695c42407709aff03ae9f78e6e89f85721a71',
   'heavy-cancel-pr-review-bot.yml': '875b2825a773c5cbeb4a6f67c25bcda452363c1c6c16f509fc231fa844da19fe',
   'heavy-cancel-visual-update.yml': '8bd5e68e84db457934493e3ae6488a6a2d66d8faf4c6e5076ab94fc282c9f933',
-  'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': '0884401d926e8b2b023fb3d94b99a55b228446f91a393957683291b6cfbecd7a',
   'release-gate-main.yml': 'f4408bdf60f76b4188efcff5cb26e83d48e96f2b5f2e510ae6ab17a5f7639b9c',
@@ -1077,10 +1066,20 @@ export function runsBrowser(run, scripts = PACKAGE_SCRIPTS, depth = 0) {
   });
 }
 
-// A heavy command or the start of another workflow, which no automatically started job may run (the Hub starts the
-// light checks after Review 1, from outside GitHub Actions).
+// A heavy command or the start of another workflow, which no job may run (the Hub starts the light checks after Review 1,
+// from outside GitHub Actions). The heavy commands are those of scripts/test-runs/runs.json but the Jest runs, whose tests
+// the light checks run in the scope of a change, and the two builds, which the deploy workflows need.
 const WORKFLOW_START = /gh\s+workflow\s+run|\/dispatches\b|gh\s+run\s+rerun/i;
-const HEAVY_COMMAND = /npm\s+run\s+(?:test:e2e|e2e:stack|test:all)|e2e-stack\/scripts\/|scripts\/e2e-test\.sh/i;
+const HEAVY_COMMAND =
+  /npm\s+run\s+(?:test:e2e|e2e:stack|test:all)|e2e-stack\/scripts\/|scripts\/e2e-test\.sh|scripts\/test-runs\/start\.js|scripts\/response-times\/measure\.js|scripts\/handbook\/image-smoke\.sh|scripts\/deploy-prd-by-hand\.test\.sh|scripts\/checks\/release-gate\.test\.mjs/i;
+// The Playwright commands of the update of the baselines: one renders them anew, one keeps those that still match.
+const MAKES_BASELINES = /--update-snapshots=all\b|--config scripts\/visual\/keep-matching\.config\.ts$/;
+// Whether a step compares or tests with Playwright.
+const comparesInBrowser = (run) =>
+  run
+    .replace(/\\\r?\n/g, ' ')
+    .split(/&&|\|\||;|\||\n/)
+    .some((command) => /playwright\s+test\b/i.test(command) && !MAKES_BASELINES.test(command.trim()));
 
 // Control steps do control work only: no package manager, Node, make or Docker, and only these actions per file.
 const CONTROL_TOOL = /(?:^|[\s;&|(`])(?:npm|npx|node|yarn|pnpm|make|docker|docker-compose)(?=\s|$)/m;
@@ -1115,7 +1114,6 @@ export const ALLOWED_TRIGGERS = {
         'Dockerfile.handbook',
         'handbook.nginx.conf',
         '.github/workflows/handbook-deploy.yaml',
-        '.github/workflows/handbook-check.yaml',
       ],
     },
     workflow_dispatch: true,
@@ -1132,19 +1130,7 @@ export const ALLOWED_TRIGGERS = {
     push: { 'branches-ignore': ['develop', 'staging', 'main'] },
     pull_request: { types: ['closed'] },
   },
-  'heavy-cancel-visual.yml': {
-    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
-    pull_request: { types: ['closed'] },
-  },
   'heavy-cancel-visual-update.yml': {
-    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
-    pull_request: { types: ['closed'] },
-  },
-  'heavy-cancel-handbook-check.yml': {
-    push: { 'branches-ignore': ['develop', 'staging', 'main'] },
-    pull_request: { types: ['closed'] },
-  },
-  'heavy-cancel-full-stack-e2e.yml': {
     push: { 'branches-ignore': ['develop', 'staging', 'main'] },
     pull_request: { types: ['closed'] },
   },
@@ -1267,7 +1253,7 @@ export const FORK_AND_REMEDY_SENTENCES = [
   'A person with write access takes the change into a branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow or script change of the fork is taken over unreviewed.',
   'No workflow of this repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the `local_ci` record without a runner of this repository.',
   'The Review 1 record carries its facts in clear, so nothing in this repository parses the JSON of a review.',
-  'Every heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch (not of `develop`, `staging` or `main`) or closing its pull request cancels the running heavy run of that branch.',
+  'Each of the three has one concurrency group per branch and a canceller that takes no runner: a push of that branch (not of `develop`, `staging` or `main`) or closing its pull request cancels its running run on that branch.',
 ];
 // The exceptions, where the workflows run from, the race cost and the known limits of the cancellers, stated in
 // CONTRIBUTING.md.
@@ -1304,7 +1290,7 @@ export const RULE_ITEM_SENTENCES = [
   'The label `ci` does not lift this.',
   'A draft is treated like any other pull request.',
   'The label `ci` is no condition of the gate.',
-  'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says.',
+  'No heavy check runs in the CI: no workflow of this repository runs one for a pull request or a branch, neither automatically nor by hand. A check of the CI may only judge whether the result rows of the heavy test runs meet the criteria.',
   'That a newer commit cancels the runs of the older one says the A38 method, [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks). On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running release gate (`release-gate-main.yml`): that runs to its end (see [What runs where](#what-runs-where)).',
   'The limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
@@ -1418,14 +1404,29 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   const canceller = CANCELLERS[name];
   const cancellerJobs = canceller?.jobs ?? [];
 
-  // (a) A job outside the allowlists (a heavy suite) starts only by hand.
-  if (automatic.length > 0) {
-    for (const [id] of jobs) {
-      if (![...light, ...control, ...deploy, ...cancellerJobs].includes(id)) {
-        fail(
-          'a',
-          `job ${id} is not light, control, canceller or deploy but starts on ${automatic.join(', ')}; a heavy suite runs on workflow_dispatch only`,
-        );
+  // (a) No heavy check in the CI: every job is light, control, canceller or deploy, or one of a workflow of HEAVY, which
+  // starts by hand only, runs no heavy command and compares nothing.
+  const listed = [...light, ...control, ...deploy, ...cancellerJobs];
+  if (name in REMOVED_HEAVY) fail('a', `${name} was removed: a heavy check runs only outside the CI`);
+  const removedName = String(workflow?.name ?? '').toLowerCase();
+  if (Object.values(REMOVED_HEAVY).includes(removedName)) {
+    fail('a', `the workflow name ${removedName} is that of a removed heavy check`);
+  }
+  for (const [id, job] of jobs) {
+    if (listed.includes(id)) continue;
+    if (!(name in HEAVY)) {
+      fail(
+        'a',
+        `job ${id} is not light, control, canceller or deploy; a heavy check runs only outside the CI, also not by hand`,
+      );
+      continue;
+    }
+    if (automatic.length > 0) fail('a', `job ${id} starts on ${automatic.join(', ')}; it may start by hand only`);
+    if (typeof job.uses === 'string') fail('a', `job ${id} calls the workflow ${job.uses}`);
+    for (const step of job.steps ?? []) {
+      const run = String(step.run ?? '');
+      if (HEAVY_COMMAND.test(run) || comparesInBrowser(run)) {
+        fail('a', `job ${id} runs a heavy check in step "${step.name ?? run.split('\n')[0]}"`);
       }
     }
   }
@@ -1542,14 +1543,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
         fail('d', `canceller job ${id} must be skipped by if: ${CANCEL_IF} (or false)`);
       }
     }
-  } else if (
-    !(name in HEAVY) &&
-    automatic.length === 0 &&
-    jobs.some(([id]) => ![...light, ...control, ...deploy].includes(id))
-  ) {
-    fail('d', 'a heavy suite outside the HEAVY list: give it a group per branch and a canceller');
   } else if (name in HEAVY) {
-    // A heavy suite: one group per branch with cancel-in-progress, and a canceller.
+    // A workflow of HEAVY: one group per branch with cancel-in-progress, and a canceller.
     const { group, cancel } = concurrencyOf(workflow);
     if (typeof group !== 'string' || normalize(group) !== normalize(HEAVY[name])) {
       fail('d', `the concurrency group must be exactly ${HEAVY[name]}`);
@@ -1584,8 +1579,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     }
   }
 
-  // (n) Every job of a heavy workflow or of the full run of PR CI that takes a runner is in the shared group of its
-  // branch, and a matrix starts one job at a time. A job that calls another workflow has no group: it would hold the
+  // (n) Every job of a workflow of HEAVY that takes a runner is in the shared group of its branch, every light job in a
+  // group of its own, and a matrix starts one job at a time. A job that calls another workflow has no group: it would hold the
   // group its called jobs wait for.
   if (name in HEAVY || name in LIGHT) {
     for (const [id, job] of jobs) {
@@ -1618,7 +1613,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   });
 
   // (f) A light workflow starts only on a release pull request, a push of develop, staging or main, or by hand with the
-  // inputs pr, head (required) and base; pull_request_target runs outside the control allowlist nowhere.
+  // inputs pr, head and base (both required: without base there is no scope, and a full run is no light check);
+  // pull_request_target runs outside the control allowlist nowhere.
   if (light.length > 0) {
     for (const event of events) {
       if (!LIGHT_EVENTS.includes(event)) {
@@ -1634,6 +1630,9 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
         fail('f', `workflow_dispatch must have exactly the inputs ${DISPATCH_INPUTS.join(', ')}`);
       }
       if (inputs.head?.required !== true) fail('f', 'the dispatch input head must be required');
+      if (inputs.base?.required !== true) {
+        fail('f', 'the dispatch input base must be required; the CI has no full run without it');
+      }
     }
     if (!('push' in on)) fail('f', 'light workflow lacks push of develop, staging or main');
     if ('push' in on) {
@@ -1995,7 +1994,8 @@ test('the allowlists name only existing workflows and jobs', () => {
   for (const [file, ids] of Object.entries(SUMMARY_JOBS)) {
     for (const id of ids) assert.ok(LIGHT[file]?.includes(id), `${file} summary job ${id} is a light job`);
   }
-  // Every heavy suite exists and has its canceller.
+  // Every workflow of HEAVY exists and has its canceller; every removed heavy check stays gone.
+  for (const file of Object.keys(REMOVED_HEAVY)) assert.ok(!files.has(file), `${file} was removed`);
   for (const file of Object.keys(HEAVY)) {
     assert.ok(files.has(file), `${file} exists`);
     assert.ok(
@@ -2233,14 +2233,10 @@ test('every canceller enters exactly the group of its target for a pushed branch
   for (const [file, { target }] of Object.entries(CANCELLERS)) {
     const targetWorkflow = parse(readWorkflow(target));
     const canceller = parse(readWorkflow(file));
-    // A run of the target on a branch: a dispatch on that branch (full-stack E2E: the branch as input app).
+    // A run of the target on a branch: a dispatch on that branch.
     const runOn = (branch) =>
       interpolate(targetWorkflow.concurrency.group, {
         ...dispatchContext(SHA, branch),
-        inputs:
-          target === 'full-stack-e2e.yml'
-            ? { app: branch, branch: 'develop' }
-            : { pr: '7', head: SHA, base: 'develop' },
       });
     for (const branch of ['feature/x', '01a25f9c-ci-after-review-1', 'fix_1.2']) {
       const run = runOn(branch);
@@ -2473,7 +2469,7 @@ test('(v) pr-guard.json lists exactly the light workflows for the Hub to dispatc
   // Mutations: the key missing, a heavy or control workflow added, the light workflow removed.
   for (const mutate of [
     (guard) => delete guard.lifecycle.light_workflows,
-    (guard) => guard.lifecycle.light_workflows.push('.github/workflows/visual.yml'),
+    (guard) => guard.lifecycle.light_workflows.push('.github/workflows/visual-update.yml'),
     (guard) => guard.lifecycle.light_workflows.push('.github/workflows/release-source-branch.yml'),
     (guard) => (guard.lifecycle.light_workflows = []),
     (guard) => (guard.lifecycle.light_workflows = '.github/workflows/pr.yml'),
@@ -2698,17 +2694,10 @@ export const MUTATIONS = [
     ['d'],
   ],
   [
-    'H02 Visual regression without cancel-in-progress',
-    'visual.yml',
+    'H02 the update of the baselines without cancel-in-progress',
+    'visual-update.yml',
     'cancel-in-progress: true',
     'cancel-in-progress: false',
-    ['d'],
-  ],
-  [
-    'H03 full-stack E2E group per input set',
-    'full-stack-e2e.yml',
-    'group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}',
-    'group: full-stack-e2e-${{ inputs.branch }}-${{ inputs.app }}',
     ['d'],
   ],
   [
@@ -2720,8 +2709,8 @@ export const MUTATIONS = [
   ],
   [
     'H05 heavy canceller in another group',
-    'heavy-cancel-visual.yml',
-    'group: heavy:visual:',
+    'heavy-cancel-visual-update.yml',
+    'group: heavy:visual-update:',
     'group: heavy:visual-x:',
     ['d'],
   ],
@@ -2734,14 +2723,14 @@ export const MUTATIONS = [
   ],
   [
     'H07 heavy canceller only on some branches',
-    'heavy-cancel-handbook-check.yml',
+    'heavy-cancel-pr-review-bot.yml',
     '  push:\n    branches-ignore: [develop, staging, main]\n  pull_request:',
     '  push:\n    branches: [develop]\n  pull_request:',
     ['d', 't'],
   ],
   [
     'H08 heavy canceller job runs on close',
-    'heavy-cancel-full-stack-e2e.yml',
+    'heavy-cancel-visual-update.yml',
     `    if: ${CANCEL_IF}\n`,
     "    if: github.event_name != 'push'\n",
     ['d', 'j', 'k'],
@@ -2774,10 +2763,10 @@ export const MUTATIONS = [
     '',
     ['d'],
   ],
-  // (n) At most one runner at a time for the heavy workflows of a branch.
+  // (n) At most one runner at a time for the workflows of HEAVY of a branch.
   [
     'H16 a heavy job without the shared runner group',
-    'handbook-check.yaml',
+    'codeql.yml',
     '    concurrency:\n      group: heavy-runner-${{ github.head_ref || github.ref_name }}\n      queue: max\n',
     '',
     ['n'],
@@ -2791,51 +2780,71 @@ export const MUTATIONS = [
     ['n'],
   ],
   [
-    'H19 a heavy job in a group of its suite',
-    'visual.yml',
+    'H19 a heavy job in a group of its workflow',
+    'pr-review-bot.yml',
     'group: heavy-runner-',
-    'group: heavy-runner-visual-',
+    'group: heavy-runner-review-',
     ['n'],
   ],
   ['H20 a heavy matrix without max-parallel', 'visual-update.yml', '      max-parallel: 1\n', '', ['n']],
-  ['H21 a heavy matrix of two at a time', 'full-stack-e2e.yml', 'max-parallel: 1', 'max-parallel: 2', ['n']],
-  [
-    'H22 full-stack E2E grouped by the branch it is started on',
-    'full-stack-e2e.yml',
-    'heavy-runner-${{ inputs.app || inputs.branch }}',
-    'heavy-runner-${{ github.head_ref || github.ref_name }}',
-    ['n'],
-  ],
-  [
-    'H23 a later full-stack E2E job without the branch heads found',
-    'full-stack-e2e.yml',
-    'heavy-runner-${{ needs.heads.outputs.app_branch || ',
-    'heavy-runner-${{ ',
-    ['n'],
-  ],
-  [
-    'H24 a later full-stack E2E job in one group for all branches when heads failed',
-    'full-stack-e2e.yml',
-    'needs.heads.outputs.app_branch || inputs.app || inputs.branch',
-    'needs.heads.outputs.app_branch',
-    ['n'],
-  ],
+  ['H21 a heavy matrix of two at a time', 'visual-update.yml', 'max-parallel: 1', 'max-parallel: 2', ['n']],
   ...['lint', 'build'].map((id) => [
-    `H25 PR CI ${id} without a group: the full run takes two runners`,
+    `H25 PR CI ${id} without a group of its own`,
     'pr.yml',
     `    concurrency:\n      group: ${heavyRunner('pr.yml', id).group}\n      queue: max\n`,
     '',
     ['n'],
   ]),
-  ['H26 the full run of PR CI without queue: max', 'pr.yml', '      queue: max\n', '', ['n']],
+  ['H26 PR CI without queue: max', 'pr.yml', '      queue: max\n', '', ['n']],
   [
     'H27 the light checks in the group of the heavy runs',
     'pr.yml',
-    "inputs.base == '' && format('heavy-runner-",
-    "format('heavy-runner-",
+    'group: light-${{ github.run_id }}-lint',
+    'group: heavy-runner-${{ github.ref_name }}',
     ['n'],
   ],
-  ['H28 the light checks one after another', 'pr.yml', "'light-{0}-build'", "'light-{0}-lint'", ['n']],
+  [
+    'H28 the light checks one after another',
+    'pr.yml',
+    'light-${{ github.run_id }}-build',
+    'light-${{ github.run_id }}-lint',
+    ['n'],
+  ],
+  // (a) No heavy check comes back into the CI, neither automatically nor by hand.
+  [
+    'H29 PR CI with a full run by hand again',
+    'pr.yml',
+    '        description: Base branch of the pull request\n        required: true',
+    '        description: Base branch of the pull request (empty = the full run)\n        required: false',
+    ['f'],
+  ],
+  ...[
+    'node --test scripts/checks/release-gate.test.mjs',
+    'bash scripts/deploy-prd-by-hand.test.sh',
+    'bash scripts/handbook/image-smoke.sh',
+    'node scripts/test-runs/start.js "e2e/stack setup"',
+    'bash e2e-stack/scripts/run.sh',
+  ].map((command) => [
+    `H30 PR CI runs ${command}`,
+    'pr.yml',
+    '      - name: Run linter\n        run: npm run lint\n',
+    `      - name: Heavy\n        if: github.event_name == 'workflow_dispatch'\n        run: ${command}\n`,
+    ['i'],
+  ]),
+  [
+    'H31 the update of the baselines compares instead',
+    'visual-update.yml',
+    '--shard=${{ matrix.shard }}/18 --update-snapshots=all',
+    '--shard=${{ matrix.shard }}/18',
+    ['a'],
+  ],
+  [
+    'H32 CodeQL also runs the full stack',
+    'codeql.yml',
+    '    steps:\n',
+    '    steps:\n      - run: node scripts/test-runs/start.js\n',
+    ['a'],
+  ],
   // Bypasses of the fail-closed first step.
   [
     'B01 stale step with continue-on-error',
@@ -3343,7 +3352,7 @@ export const MUTATIONS = [
   ],
   [
     'M43b heavy canceller also on develop',
-    'heavy-cancel-full-stack-e2e.yml',
+    'heavy-cancel-pr-review-bot.yml',
     'branches-ignore: [develop, staging, main]',
     'branches-ignore: [staging, main]',
     ['d'],
@@ -3552,7 +3561,7 @@ export const MUTATIONS = [
     'G24 release gate starts a heavy suite',
     'release-gate-main.yml',
     '          judge_list test-runs',
-    '          gh workflow run visual.yml --ref staging\n          judge_list test-runs',
+    '          gh workflow run visual-update.yml --ref staging\n          judge_list test-runs',
     ['i', 'z'],
   ],
   [
@@ -3605,8 +3614,8 @@ export const MUTATIONS = [
     ['g', 'z'],
   ],
   [
-    'G13 a heavy suite writes commit statuses',
-    'visual.yml',
+    'G13 the update of the baselines writes commit statuses',
+    'visual-update.yml',
     'permissions:\n  contents: read\n',
     'permissions:\n  contents: read\n  statuses: write\n',
     ['l'],
@@ -3645,6 +3654,24 @@ export const NEW_WORKFLOWS = [
     'on:\n  pull_request:\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  x:\n    name: Build and test\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n',
     ['a', 'l'],
   ],
+  ...Object.keys(REMOVED_HEAVY).map((file) => [
+    `N6 the removed heavy check ${file} by hand`,
+    file,
+    'on:\n  workflow_dispatch:\njobs:\n  run:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n',
+    ['a'],
+  ]),
+  ...Object.values(REMOVED_HEAVY).map((name) => [
+    `N7 the name of a removed heavy check, ${name}, in another file`,
+    'codeql.yml',
+    `name: ${name.toUpperCase()}\non:\n  workflow_dispatch:\njobs: {}\n`,
+    ['a'],
+  ]),
+  ...['workflow_dispatch', 'workflow_call', 'push', 'schedule'].map((event) => [
+    `N8 a new heavy suite on ${event}`,
+    'suite.yml',
+    `on:\n  ${event}:\njobs:\n  suite:\n    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres\n    steps:\n      - run: npm test\n`,
+    ['a'],
+  ]),
 ];
 
 const rulesOf = (found) => [...new Set(found.map((line) => /: \(([a-z])\) /.exec(line)?.[1]))].sort();
@@ -3688,6 +3715,7 @@ const lightGood = [
   '        required: true',
   '        type: string',
   '      base:',
+  '        required: true',
   '        type: string',
   'env:',
   "  NODE_VERSION: '24.x'",
@@ -3707,93 +3735,48 @@ test('a compliant light workflow has no problem', () => {
   );
 });
 
-test('(a) a heavy job on an automatic trigger fails; on workflow_dispatch it passes', () => {
-  const heavy =
-    'on:\n  push:\n    branches: [develop]\nconcurrency:\n  group: x-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx playwright test\n';
-  assert.match(problems('e2e.yml', heavy).join('\n'), /\(a\) job e2e/);
-  // By hand it passes (a); as a heavy suite outside the HEAVY list it still lacks its group and canceller (d).
-  assert.deepEqual(
-    rulesOf(problems('e2e.yml', heavy.replace('on:\n  push:\n    branches: [develop]', 'on:\n  workflow_dispatch:'))),
-    ['d'],
-  );
-  assert.match(
-    problems(
-      'e2e.yml',
-      heavy.replace('on:\n  push:\n    branches: [develop]', 'on: [workflow_dispatch, schedule]'),
-    ).join('\n'),
-    /\(a\) job e2e/,
-  );
+test('(a) a heavy job fails whatever starts it: automatically, by hand or called by another workflow', () => {
+  const heavy = (on) =>
+    `on: ${on}\nconcurrency:\n  group: x-\${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  e2e:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx playwright test\n`;
+  for (const on of ['push', 'pull_request', 'schedule', 'workflow_dispatch', 'workflow_call', '[workflow_dispatch]']) {
+    assert.match(problems('e2e.yml', heavy(on)).join('\n'), /\(a\) job e2e is not light/, on);
+  }
+  assert.deepEqual(rulesOf(problems('e2e.yml', heavy('workflow_dispatch'))), ['a']);
 });
 
-test('(n) the jobs of every heavy workflow share one runner group per branch; a job that calls a workflow has none', () => {
+test('(n) the jobs of every workflow of HEAVY share one runner group per branch; a job that calls a workflow has none', () => {
   const groupsOn = (branch) =>
     Object.keys(HEAVY).flatMap((file) =>
       Object.values(parse(readWorkflow(file)).jobs).map((job) =>
-        interpolate(job.concurrency.group, {
-          ...dispatchContext(SHA, file === 'full-stack-e2e.yml' ? 'develop' : branch),
-          inputs: { app: branch, branch: 'develop' },
-          needs: { heads: { outputs: { app_branch: branch } } },
-        }),
+        interpolate(job.concurrency.group, dispatchContext(SHA, branch)),
       ),
     );
   assert.deepEqual([...new Set(groupsOn('feature/x'))], ['heavy-runner-feature/x']);
   assert.deepEqual([...new Set(groupsOn('develop'))], ['heavy-runner-develop']);
 
   const caller = (extra) =>
-    problems('visual.yml', `on:\n  workflow_dispatch:\njobs:\n  call:\n    uses: ./.github/workflows/x.yml\n${extra}`);
+    problems(
+      'visual-update.yml',
+      `on:\n  workflow_dispatch:\njobs:\n  call:\n    uses: ./.github/workflows/x.yml\n${extra}`,
+    );
   assert.ok(!rulesOf(caller('')).includes('n'));
-  const { group, queue } = heavyRunner('visual.yml');
+  const { group, queue } = heavyRunner('visual-update.yml', 'call');
   assert.match(
     caller(`    concurrency:\n      group: ${group}\n      queue: ${queue}\n`).join('\n'),
     /\(n\) job call calls a workflow and must have no concurrency group/,
   );
 });
 
-test('(n) the full run of PR CI takes one runner at a time; the light checks run side by side', () => {
+test('(n) the light checks run side by side, however PR CI starts', () => {
   const jobs = checkedJobs('pr.yml', parse(readWorkflow('pr.yml'))).map(([, job]) => job);
   const groupsOf = (context, runId) =>
     jobs.map(({ concurrency }) =>
       interpolate(concurrency.group, { ...context, github: { ...context.github, run_id: runId } }),
     );
-  // The dispatch without base, as an empty and as a missing input.
-  for (const inputs of [{ head: SHA, base: '' }, { head: SHA }]) {
-    const groups = groupsOf({ ...dispatchContext(SHA), inputs }, 5);
-    assert.deepEqual(groups, ['heavy-runner-feature/x', 'heavy-runner-feature/x']);
-  }
-  // The dispatch of the Hub and a push of develop or main: a group of its own for each job of each run.
   for (const context of [dispatchContext(SHA), pushContext('develop'), pushContext('main')]) {
     assert.deepEqual(groupsOf(context, 5), ['light-5-lint', 'light-5-build']);
     assert.deepEqual(groupsOf(context, 6), ['light-6-lint', 'light-6-build']);
   }
-});
-
-test('(n) the full-stack E2E of a pull request number or a SHA waits in the group of its branch', () => {
-  const { heads, ...later } = parse(readWorkflow('full-stack-e2e.yml')).jobs;
-  const { id, run } = heads.steps.find((step) => step.name === 'Resolve the four commits');
-  assert.equal(heads.outputs.app_branch, `\${{ steps.${id}.outputs.app_branch }}`);
-  assert.ok(run.includes('echo "app_branch=$app_branch"'));
-
-  // The lines of the step that find the branch, with an answer of GitHub and of git in place of both programs.
-  const [from, to] = [run.indexOf('app_branch="${APP'), run.indexOf('shards="$(seq')];
-  assert.ok(from > 0 && to > from);
-  const script = `set -euo pipefail
-gh() { [ "$*" = 'api repos/DFXswiss/app/pulls/1816 --jq .head.ref' ] && echo feature/x; }
-git() { printf '%s\\trefs/heads/%s\\n' ${OTHER_SHA} other ${SHA} feature/x ${SHA} feature/y; }
-${run.slice(from, to)}
-echo "$app_branch"`;
-  const groupsFor = (app) => {
-    const step = spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH, APP: app }, encoding: 'utf8' });
-    assert.equal(step.status, 0, step.stderr);
-    const needs = { heads: { outputs: { app_branch: step.stdout.trim() } } };
-    const context = { inputs: { app, branch: 'develop' }, needs };
-    return [...new Set(Object.values(later).map((job) => interpolate(job.concurrency.group, context)))];
-  };
-  for (const app of ['1816', '#1816', SHA, 'feature/x', 'refs/heads/feature/x']) {
-    assert.deepEqual(groupsFor(app), ['heavy-runner-feature/x'], app);
-  }
-  assert.deepEqual(groupsFor(''), ['heavy-runner-develop']);
-  // The tip of no branch, for example of a tag: a group of its own, not one for all.
-  assert.deepEqual(groupsFor('c'.repeat(40)), [`heavy-runner-${'c'.repeat(40)}`]);
 });
 
 test('(b) a light job with services, a container or Docker fails', () => {
@@ -3976,8 +3959,12 @@ test('(f) a light workflow starts only on a push of develop or main and by hand'
     /\(f\) push has tags/,
   );
   assert.match(
-    light(lightGood.replace('      base:\n        type: string\n', '')).join('\n'),
+    light(lightGood.replace('      base:\n        required: true\n        type: string\n', '')).join('\n'),
     /\(f\) workflow_dispatch must have exactly the inputs/,
+  );
+  assert.match(
+    light(lightGood.replace('      base:\n        required: true\n', '      base:\n')).join('\n'),
+    /\(f\) the dispatch input base must be required; the CI has no full run without it/,
   );
   assert.match(
     light(lightGood.replace('  push:\n', '  pull_request_target:\n    types: [opened]\n  push:\n')).join('\n'),
@@ -4064,7 +4051,7 @@ test('(i) no automatically started job starts a workflow, a heavy suite, service
     /\(i\) job deploy starts automatically and has services/,
   );
   assert.match(
-    problems('dev.yml', deploy('    uses: ./.github/workflows/full-stack-e2e.yml\n')).join('\n'),
+    problems('dev.yml', deploy('    uses: ./.github/workflows/visual-update.yml\n')).join('\n'),
     /\(i\) job deploy starts automatically and calls the workflow/,
   );
   for (const step of ['gh api -X POST repos/x/y/actions/workflows/e2e.yml/dispatches', 'gh run rerun 123']) {

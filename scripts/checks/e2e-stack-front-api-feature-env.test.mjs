@@ -233,15 +233,11 @@ test('every wallet-api process of the harness runs loc; the STG and DEV ones wit
   assert.match(up, /\n {2}prd\)\n {4}E2E_WALLET_API_LOC_PROFILE=stg\n/, "the switch set prd gives it STG's profile");
 });
 
-test('the wallet-api image of the harness is built with the test-only target e2e, locally and in CI', () => {
+test('the wallet-api image of the harness is built with the test-only target e2e', () => {
   const up = read('e2e-stack/scripts/up.sh');
   const builds = up.match(/^\s*docker build .*"dfx-wallet-api:\$\{E2E_PROJECT\}".*$/gm) ?? [];
   assert.equal(builds.length, 1, 'up.sh builds the wallet-api image once');
   assert.match(builds[0], /\s--target e2e\s/);
-
-  const workflow = read('.github/workflows/full-stack-e2e.yml');
-  assert.match(workflow, /\n {10}- image: wallet-api\n(?: {12}.*\n)*? {12}target: e2e\n/);
-  assert.match(workflow, /\n {10}target: \$\{\{ matrix\.target \|\| '' \}\}\n/);
 
   // A pre-built image must be the same target: the README says so where it offers E2E_WALLET_API_IMAGE.
   const readme = read('e2e-stack/README.md');

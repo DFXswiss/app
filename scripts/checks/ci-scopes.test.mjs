@@ -1,10 +1,10 @@
 // The scripts of the Default CI budget (CONTRIBUTING.md, "Default CI budget"), run in bash on real git histories (a
 // bare origin with staging and main) and with stubs of `gh api` and `npx`:
-// - scripts/checks/light-mode.sh: the Hub's dispatch (with base) is light, only a dispatch without base is full, a
-//   push of main is never full: evidence=true with evidence, else evidence=missing (the job then fails);
-// - scripts/checks/release-evidence.sh: evidence for a successful `PR CI full` run on HEAD, or for a release merge
-//   whose tree equals its second parent on staging that has a passing release gate (newest status by GitHub Actions)
-//   or a successful `PR CI full` run; every other case, an error included, none;
+// - scripts/checks/light-mode.sh: the Hub's dispatch (with base) and a push of develop are tested, a push of main only
+//   with evidence; anything else, a dispatch without base included, is evidence=missing (the job then fails);
+// - scripts/checks/release-evidence.sh: evidence for a release merge whose tree equals its second parent on staging that
+//   has a passing release gate (newest status by GitHub Actions); every other case, an error included, none, also when
+//   the commit has a run of PR CI by hand;
 // - scripts/checks/last-tested.sh: the newest earlier commit of develop whose Build and test passed, else none;
 // - scripts/checks/type-check.sh: a type error outside test files fails, one in a test file does not (as in the app
 //   build), a failure of tsc without a file error fails, and so does a tsc that did not finish (a signal, a heap
@@ -54,22 +54,13 @@ function run(name, cwd, env) {
 }
 
 // A stub of `gh api`: for the statuses of a commit it prints `gate` (the newest state of `release gate`, or fails when
-// gate is null); for the PR CI full runs of a commit it prints 1 when that commit is in `full`, else 0 (or fails when
-// full is null).
-function api(gate, full = []) {
+// gate is null). Every other question answers 1, as a passed run would: the scripts must not take it for evidence.
+function api(gate) {
   const stub = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gh-')), 'gh-api');
-  const runs =
-    full === null
-      ? '    exit 1 ;;'
-      : `    for sha in ${full.join(' ')}; do case "$1" in *head_sha=$sha*) echo 1; exit 0 ;; esac; done\n    echo 0 ;;`;
   const statuses = gate === null ? '    exit 1 ;;' : `    echo '${gate}' ;;`;
-  fs.writeFileSync(
-    stub,
-    `#!/bin/sh\ncase "$1" in\n  */statuses*)\n${statuses}\n  */runs*)\n${runs}\n  *)\n    exit 1 ;;\nesac\n`,
-    {
-      mode: 0o755,
-    },
-  );
+  fs.writeFileSync(stub, `#!/bin/sh\ncase "$1" in\n  */statuses*)\n${statuses}\n  *)\n    echo 1 ;;\nesac\n`, {
+    mode: 0o755,
+  });
   return stub;
 }
 
@@ -106,37 +97,23 @@ function release({ divergeTree = false, onStaging = true, merge = true } = {}) {
   git(work, 'checkout', '--quiet', 'FETCH_HEAD');
   return { cwd: work, head, staged };
 }
-const evidence = (work, gate, full) =>
-  run('release-evidence.sh', work.cwd, { REPO: 'o/r', GH_API: api(gate, full) }).outputs;
+const evidence = (work, gate) => run('release-evidence.sh', work.cwd, { REPO: 'o/r', GH_API: api(gate) }).outputs;
 
 test('release-evidence: a release merge of a staging commit whose release gate passed is evidence', () => {
   assert.equal(evidence(release(), 'success').evidence, 'true');
-});
-
-test('release-evidence: a successful PR CI full run on the staging parent or on HEAD itself is evidence', () => {
-  const work = release();
-  assert.equal(evidence(work, 'pending', [work.staged]).evidence, 'true');
-  assert.equal(evidence(work, null, [work.head]).evidence, 'true');
-  // The first release, or a push of main that is no release merge: a full run by hand on that commit proves it.
-  const direct = release({ merge: false });
-  assert.equal(evidence(direct, 'success', [direct.head]).evidence, 'true');
 });
 
 test('release-evidence: another gate state, a foreign or missing status, or an unreadable API is no evidence', () => {
   const work = release();
   for (const gate of ['pending', 'failure', 'error', 'foreign', 'none', '', null]) {
     assert.equal(evidence(work, gate).evidence, 'false', String(gate));
-    assert.equal(evidence(work, gate, null).evidence, 'false', String(gate));
   }
 });
 
-test('release-evidence: another tree, a parent off staging or no merge is no evidence without a full run on HEAD', () => {
-  const diverged = release({ divergeTree: true });
-  assert.equal(evidence(diverged, 'success', [diverged.staged]).evidence, 'false');
-  const off = release({ onStaging: false });
-  assert.equal(evidence(off, 'success', [off.staged]).evidence, 'false');
+test('release-evidence: another tree, a parent off staging or no merge is no evidence', () => {
+  assert.equal(evidence(release({ divergeTree: true }), 'success').evidence, 'false');
+  assert.equal(evidence(release({ onStaging: false }), 'success').evidence, 'false');
   assert.equal(evidence(release({ merge: false }), 'success').evidence, 'false');
-  assert.equal(evidence(release(), 'success', []).evidence, 'true');
   const work = release();
   assert.equal(
     run('release-evidence.sh', work.cwd, { REPO: 'bad repo', GH_API: api('success') }).outputs.evidence,
@@ -144,26 +121,26 @@ test('release-evidence: another tree, a parent off staging or no merge is no evi
   );
 });
 
-test('light-mode: the Hub dispatch is light, only a dispatch without base is full', () => {
+test('light-mode: the Hub dispatch and a push of develop are tested; a dispatch without base is no full run', () => {
   const work = release();
   const mode = (env) => run('light-mode.sh', work.cwd, env).outputs;
-  assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: 'develop' }), { full: 'false', evidence: 'false' });
-  assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: '' }), { full: 'true', evidence: 'false' });
-  // A push of develop is light as well; any other push but one of main proves nothing.
-  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/develop' }), { full: 'false', evidence: 'false' });
-  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/staging' }), { full: 'false', evidence: 'missing' });
-  assert.deepEqual(mode({ EVENT_NAME: 'schedule' }), { full: 'false', evidence: 'missing' });
+  assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: 'develop' }), { evidence: 'false' });
+  assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: '' }), { evidence: 'missing' });
+  // Any other push but one of main proves nothing.
+  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/develop' }), { evidence: 'false' });
+  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/staging' }), { evidence: 'missing' });
+  assert.deepEqual(mode({ EVENT_NAME: 'schedule' }), { evidence: 'missing' });
 });
 
-test('light-mode: a push of main is never full; without evidence it is missing', () => {
+test('light-mode: a push of main needs evidence; without it the message names the release gate, no run', () => {
   const work = release();
-  const push = (gate, full) =>
-    run('light-mode.sh', work.cwd, { EVENT_NAME: 'push', REF: 'refs/heads/main', REPO: 'o/r', GH_API: api(gate, full) })
-      .outputs;
-  assert.deepEqual(push('success'), { full: 'false', evidence: 'true' });
-  assert.deepEqual(push('pending', [work.head]), { full: 'false', evidence: 'true' });
-  assert.deepEqual(push('pending'), { full: 'false', evidence: 'missing' });
-  assert.deepEqual(push(null, null), { full: 'false', evidence: 'missing' });
+  const push = (gate) =>
+    run('light-mode.sh', work.cwd, { EVENT_NAME: 'push', REF: 'refs/heads/main', REPO: 'o/r', GH_API: api(gate) });
+  assert.deepEqual(push('success').outputs, { evidence: 'true' });
+  assert.deepEqual(push('pending').outputs, { evidence: 'missing' });
+  assert.deepEqual(push(null).outputs, { evidence: 'missing' });
+  assert.match(push('pending').text, /let the release gate pass on the head of staging/);
+  assert.doesNotMatch(push('pending').text, /gh workflow run/);
 });
 
 // The commit last-tested.sh finds on develop with `count` commits, whose stub of `gh api` answers what `passed` names for

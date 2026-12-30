@@ -2,7 +2,7 @@
 
 ## What this is and what it's for
 
-This harness runs the full product in one pass: the frontend, the real DFX API with a real Postgres database, front-api as the public entry in front of the backends, and wallet-api. A change is checked against the real interplay of those parts, not only against unit-test mocks, in a run started on demand. The goal is confidence that screens, API contracts, and persistence still work together after a change.
+This harness runs the full product in one pass: the frontend, the real DFX API with a real Postgres database, front-api as the public entry in front of the backends, and wallet-api. A change is checked against the real interplay of those parts, not only against unit-test mocks, in a run outside the CI. The goal is confidence that screens, API contracts, and persistence still work together after a change.
 
 ## What is real and what is mocked
 
@@ -300,11 +300,9 @@ start once electrs has indexed the chain.
 **Which wallet-api.** `scripts/up.sh` builds wallet-api and electrs from the checkout in
 `E2E_WALLET_API_REPO` (default `../wallet-api`), or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. A
 pre-built `E2E_WALLET_API_IMAGE` must be built with `docker build --target e2e` from a wallet-api with
-DFXswiss/wallet-api#227 or later, as `scripts/up.sh` and CI build it: `wallet-sync-dev` starts it with the test-only
+DFXswiss/wallet-api#227 or later, as `scripts/up.sh` builds it: `wallet-sync-dev` starts it with the test-only
 command `sync-hermetic`, which a released image does not have (it passes the command to its API start, and
-`wallet-sync-dev` fails to become healthy). The first electrs build compiles Rust for several minutes; Docker's layer cache keeps it afterwards. In CI
-(`.github/workflows/full-stack-e2e.yml`) the commit is the current head of the branch the run was started for,
-or the override given for wallet-api; the images are built once per run with the GitHub Actions cache.
+`wallet-sync-dev` fails to become healthy). The first electrs build compiles Rust for several minutes; Docker's layer cache keeps it afterwards.
 
 **What is switched off, and why that is not a gap of the harness.** wallet-api's `loc` environment, like
 STG and PRD, offers Bitcoin only (DEV switches Spark and the Lightning address on, see **Spark in DEV** below): Spark,
@@ -386,8 +384,8 @@ and no code is confirmed.
 `src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Every deployed DFX
 server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK wherever its environment switches Spark on;
 the simulator is not a backend of any deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
-Spark simulator, which exists for isolated automated tests only: `scripts/up.sh` and the CI build
-(`.github/workflows/full-stack-e2e.yml`) build the wallet-api image with `--target e2e`, and `wallet-sync-dev` starts
+Spark simulator, which exists for isolated automated tests only: `scripts/up.sh` builds
+the wallet-api image with `--target e2e`, and `wallet-sync-dev` starts
 it with the test-only command `sync-hermetic` instead of the deployed `sync`. `compose.yml` gives it a ledger directory
 below the container's `/tmp` (`SPARK_STORAGE`) and no Breez key; no service of the harness sets `SPARK_BACKEND` or
 `SPARK_BREEZ_API_KEY`. The Lightning address domain is `dev.dfx.swiss`, the one the DEV build accepts as the device's
@@ -513,7 +511,7 @@ GET /v1/wallet/config from the answer the app loads and check the desk, Receive,
 a wallet-api that serves `networks` (DFXswiss/wallet-api#233).
 
 The cases "Isolated wallet-api network profile" of the first spec (zero networks, Waystone as the only network, and
-Bitcoin with Lightning alone or with Spark alone, on the Spark simulator of `wallet-sync-dev`) run only by hand, never in `full-stack-e2e.yml`, from a full-stack checkout with a wallet-api checkout at the revision
+Bitcoin with Lightning alone or with Spark alone, on the Spark simulator of `wallet-sync-dev`) run only by hand, never in a run of `scripts/test-runs/runs.json`, from a full-stack checkout with a wallet-api checkout at the revision
 to test:
 
 ```
@@ -1152,65 +1150,30 @@ address before any ceremony; they run in `ci` itself and on dev.
 
 ## Relation to the existing suite under `e2e/`
 
-The suite under `e2e/` is visual-regression testing (screenshot baselines). Its gate specs run on demand in `.github/workflows/visual.yml`, in one pinned Playwright image, and answer the API themselves; see "Visual regression tests (Playwright)" in CONTRIBUTING.md.
+The suite under `e2e/` is visual-regression testing (screenshot baselines). Its gate specs run outside the CI (the runs `visual/...` of `scripts/test-runs/runs.json`), in one pinned Playwright image, and answer the API themselves; see "Visual regression tests (Playwright)" in CONTRIBUTING.md.
 
 This harness checks function, not appearance. Both suites exist side by side and serve different purposes.
 
-## In CI: the on-demand Full-stack E2E workflow
+## Never in the CI
 
-`.github/workflows/full-stack-e2e.yml` runs this harness only when someone starts it (see "Tests on demand" in
-CONTRIBUTING.md); nothing starts it on a pull request, a push or a schedule.
-
-```
-gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop
-```
-
-In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `branch` (`develop`, `staging` or
-`main`) selects the branch whose heads run in all four repositories; `app`, `wallet_api`, `front_api` and
-`backend` run one repository at a pull request number, a branch, a tag or a commit SHA instead.
-
-1. `Resolve heads` fixes one commit per repository for the whole run.
-2. `Build the API image` builds the API from the private API repository with the read-only deploy key
-   `E2E_API_CHECKOUT_KEY` and hands it to the shards encrypted with that key. `Build image <name>` builds
-   the frontend, the widget, wallet-api, electrs and front-api one after another, one job each, with the GitHub
-   Actions cache.
-3. Each `Shard <n>` loads the images, brings the stack up with `scripts/up.sh`, checks through front-api's
-   `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
-   (`--shard=<n>/<total>`).
-4. `Full-stack E2E` merges the shard reports into one HTML report (artifact `full-stack-e2e-report`), runs the
-   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), runs the switch report over the merged JSON
-   report (`scripts/switch-report.mjs`), writes the commit table into the job summary and passes only when every part
-   passed.
-
-No job of it uses an `environment:`, creates a deployment or posts a commit status.
-
-A partial run names spec files in the input `specs` (bare file names of `specs/`, or `shared/<name>` for a file of
-`specs/shared/`, separated by spaces or commas):
+No workflow runs this harness, neither on an event nor by hand: the CI only judges the result rows of its runs
+(CONTRIBUTING.md, "CI start rule" and "Tests on demand"). The runs `e2e/...` of `scripts/test-runs/runs.json` hold the
+spec files. The nightly measuring run of agent.dfx.swiss renews their rows, and
+`node scripts/test-runs/start.js "e2e/<name>"` runs one and enters its row. Without a row, for a spec file while you
+work on it:
 
 ```
-gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
-gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy.spec.ts shared/bank-transfer.spec.ts'
+npm run e2e:stack -- specs/buy-payment-chain.spec.ts specs/sell-payment-chain.spec.ts
 ```
 
-`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the workflow's own commit (`github.workflow_sha`)
-against the spec files of the resolved app commit (a bare `*.spec.ts` name or `shared/` and such a name, no other
-folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`, no symlink; a spec of the `chromium`
-project) and fails before any image is built otherwise. Then one job `Partial run (<files>)` brings one stack up and
-runs only these files (`--project=chromium specs/<file>...`) within 75 minutes; no shard runs. After the tests it runs
-the route gate of each file against the navigations the job recorded (`E2E_ROUTES_OF=<file>`, as `scripts/tests.sh`
-checks it after a run of whole spec files), within the time of the tests. Its run name starts with
-`Full-stack E2E (partial: `, the job `Full-stack E2E` with the route gate over the whole suite is skipped, its report is
-the artifact `full-stack-e2e-partial-report`, and its job summary says that it is partial. It is no evidence of a full
-run: `scripts/test-runs/start.js` never reads a partial run as a run of the suite. The job prints one line `test-run …`
-for each run of `scripts/test-runs/runs.json` whose files all ran completely in it by Playwright's json report and whose
-route gates ran: fail when a test of its own files or the route gate of one of them failed, else pass. The line is
-entered with `start.js --record` (CONTRIBUTING.md, "Tests on demand").
+After whole spec files `scripts/tests.sh` runs the route gate of these files against the navigations it recorded
+(`E2E_ROUTES_OF`), so all runs of the list together check every claimed route.
 
 ## Relationship with the other repositories
 
-The harness, the specs and the workflow live here. The three backends come in as checkouts or images
+The harness and the specs live here. The three backends come in as checkouts or images
 (`E2E_API_REPO` / `E2E_API_IMAGE`, `E2E_WALLET_API_REPO` / `E2E_WALLET_API_IMAGE`, `E2E_FRONT_API_REPO` /
-`E2E_FRONT_API_IMAGE`). The other three repositories hold no copy of it and no workflow for it.
+`E2E_FRONT_API_IMAGE`). The other three repositories hold no copy of it, and no repository has a workflow for it.
 
 ## Troubleshooting
 
@@ -1218,7 +1181,7 @@ The harness, the specs and the workflow live here. The three backends come in as
 
 `up.sh` rebuilds the `tests` image on every stack start. Compose never rebuilds an existing
 image on its own, and the image `COPY`s specs at build time with no bind mounts — so without
-that step a reused Compose project (including a CI path that starts the stack with `up.sh`
+that step a reused Compose project (including one that starts the stack with `up.sh`
 and runs tests from a separate shell) silently keeps the old specs. `npm run e2e:stack` /
 `e2e:stack:up` go through `up.sh`, so they are covered. If you start tests by hand with
 `docker compose ... run --rm tests` and skip `up.sh`, rebuild explicitly first:
@@ -1264,8 +1227,6 @@ project=dfx-e2e-stack   # or $E2E_PROJECT, if overridden
 docker run --rm -v "${project}_e2e-test-results:/vol" -v "$(pwd)/test-results:/dest" alpine cp -a /vol/. /dest/
 docker run --rm -v "${project}_e2e-playwright-report:/vol" -v "$(pwd)/playwright-report:/dest" alpine cp -a /vol/. /dest/
 ```
-
-In CI every shard copies its results out of the container and uploads them (`e2e-shard-<n>`), and the last job uploads the merged report as `full-stack-e2e-report`.
 
 **Stack does not become healthy**
 

@@ -23,7 +23,7 @@ Every test exists once. `e2e-stack/test-environments.json` has one line per spec
 "new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
 ```
 
-`ci` is the test stack in Docker, run by the Full-stack E2E workflow; `dev`, `stg` and `prd` are the running
+`ci` is the test stack in Docker, run outside the CI by the full-stack runs; `dev`, `stg` and `prd` are the running
 development, staging and production systems. The light check requires a line for every spec file and names the line
 to add. A run treats a spec file without its line as `ci` only (never dev, stg or prd) and prints a notice naming it.
 A line without its file, a missing or unknown value, a duplicate line or lines out of order stop every run and name

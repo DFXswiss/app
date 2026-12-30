@@ -37,7 +37,7 @@
     {
       "workflow": ".github/workflows/pr.yml",
       "job": "build",
-      "reason": "GitHub-hosted Build and test of the PR suite on public runners: the type check and Jest in its scope (light), or the whole Jest suite and build:dev and widget:dev (the full run PR CI full). This public repository does not measure that work locally."
+      "reason": "GitHub-hosted Build and test of the PR suite on public runners: the type check and Jest in its scope. This public repository does not measure that work locally."
     },
     {
       "workflow": ".github/workflows/pr.yml",
@@ -48,41 +48,6 @@
       "workflow": ".github/workflows/pr.yml",
       "job": "report",
       "reason": "Sets the commit statuses of the light checks on the head of a dispatch into develop to the results of the two light jobs, and heavy test rows, no light check, to the verdict of the job lint on the rows of the touched test runs. Checks out nothing; not a code or test suite."
-    },
-    {
-      "workflow": ".github/workflows/full-stack-e2e.yml",
-      "job": "heads",
-      "reason": "On-demand full-stack E2E (workflow_dispatch only): resolves the commits of the four repositories (git ls-remote). GitHub-hosted, needs the API deploy key; not a local author-measured job."
-    },
-    {
-      "workflow": ".github/workflows/full-stack-e2e.yml",
-      "job": "api-image",
-      "reason": "Builds the API image of the full-stack E2E run from the private API repository with its deploy key. GitHub-hosted; not a local author-measured job."
-    },
-    {
-      "workflow": ".github/workflows/full-stack-e2e.yml",
-      "job": "images",
-      "reason": "Builds one public image (frontend, widget, wallet-api, electrs or front-api) per matrix job for the full-stack E2E run on GitHub-hosted runners. Not a local author-measured job."
-    },
-    {
-      "workflow": ".github/workflows/full-stack-e2e.yml",
-      "job": "shard",
-      "reason": "GitHub-hosted full-stack E2E shards (Docker stack and Playwright) on public runners. Not a local author-measured job."
-    },
-    {
-      "workflow": ".github/workflows/full-stack-e2e.yml",
-      "job": "result",
-      "reason": "Summary of the full-stack E2E shards: merged report, route coverage gate over all shards, commit table. Passes only when every part succeeded; not a local author-measured job."
-    },
-    {
-      "workflow": ".github/workflows/visual.yml",
-      "job": "compare",
-      "reason": "On-demand (workflow_dispatch only) visual regression shards in the pinned Playwright image on ubuntu-24.04-arm. The baselines exist only for that image, so the comparison is not a local author-measured job."
-    },
-    {
-      "workflow": ".github/workflows/visual.yml",
-      "job": "result",
-      "reason": "Summary of the visual shards (passes only when every shard succeeded). Not a code or test suite of its own."
     },
     {
       "workflow": ".github/workflows/visual-update.yml",
@@ -130,24 +95,9 @@
       "reason": "Canceller of the CI start rule for the PR review bot: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
     },
     {
-      "workflow": ".github/workflows/heavy-cancel-visual.yml",
-      "job": "cancel",
-      "reason": "Canceller of the CI start rule for visual regression: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
-    },
-    {
       "workflow": ".github/workflows/heavy-cancel-visual-update.yml",
       "job": "cancel",
       "reason": "Canceller of the CI start rule for the visual baselines update: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
-    },
-    {
-      "workflow": ".github/workflows/heavy-cancel-handbook-check.yml",
-      "job": "cancel",
-      "reason": "Canceller of the CI start rule for the handbook image check: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
-    },
-    {
-      "workflow": ".github/workflows/heavy-cancel-full-stack-e2e.yml",
-      "job": "cancel",
-      "reason": "Canceller of the CI start rule for the full-stack E2E: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
     },
     {
       "workflow": ".github/workflows/release-source-branch.yml",
@@ -205,14 +155,9 @@
       "reason": "Deploy to PRD (Cloudflare Pages). Production/credentials path; not local author CI."
     },
     {
-      "workflow": ".github/workflows/handbook-check.yaml",
-      "job": "build-and-smoke",
-      "reason": "GitHub-hosted handbook image build and container smoke on public runners. Not a local author-measured job."
-    },
-    {
       "workflow": ".github/workflows/handbook-deploy.yaml",
       "job": "build-and-deploy",
-      "reason": "Handbook deploy. Deploy path; GitHub-hosted equivalent is handbook-check.yaml / build-and-smoke."
+      "reason": "Handbook deploy. Deploy path; the test run `handbook image` builds and starts the same image outside the CI."
     }
   ]
 }

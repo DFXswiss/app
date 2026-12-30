@@ -115,7 +115,6 @@
     {
       "name": "handbook image",
       "topics": ["handbook image"],
-      "workflow": ".github/workflows/handbook-check.yaml",
       "command": "bash scripts/handbook/image-smoke.sh"
     },
     {

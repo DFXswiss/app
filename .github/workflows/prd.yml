@@ -68,7 +68,7 @@ jobs:
           cache: 'npm'
 
       # No install scripts: a browser build uses none of the native modules they compile, and the
-      # install is about a fifth faster (as in visual.yml and e2e-stack/images).
+      # install is about a fifth faster (as in visual-update.yml and e2e-stack/images).
       - name: Install packages
         run: npm ci --ignore-scripts --no-audit --no-fund
 
