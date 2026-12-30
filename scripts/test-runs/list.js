@@ -19,9 +19,9 @@
  * a run belongs to (touched.js).
  *
  * No heavy run takes place in the CI of a pull request or a branch: they run in the nightly measuring run
- * (.agent/measuring.json) and with start.js, and the CI judges their rows alone. No workflow is a run: those that stay
- * judge nothing (visual-update.yml renders new baselines, codeql.yml and pr-review-bot.yml only report what they find),
- * and scripts/checks/ci-start-rule.test.mjs refuses any other. What is started by hand against live services or real
+ * (.agent/measuring.json) and with start.js, and the CI judges their rows alone. No workflow is a run: the long one that
+ * stays judges nothing (visual-update.yml renders new baselines), and scripts/checks/ci-start-rule.test.mjs refuses any
+ * other. What is started by hand against live services or real
  * wallets is no part of the list: the project `local` of e2e/, e2e/synpress, e2e/wallet-login, a run of the harness on
  * dev, stg or prd, and the Waystone acceptance. What is heavy is read from the code, so nothing heavy is without a run
  * and no run is about something that is gone:
@@ -34,7 +34,8 @@
  *   e2e run holds the time of its tests alone;
  * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
  * - `jest`: every Jest test file, so no run is the whole suite;
- * - the commands of OTHER_COMMANDS: the long tests of the CI tooling, the two builds and the handbook image;
+ * - the commands of OTHER_COMMANDS: the long tests of the CI tooling, the two builds, the handbook image and the two
+ *   security scans, which are green when the scan ended, whatever it found;
  * - the light checks of PR CI together (light-checks.js): a pull request runs them before its merge, a release has only
  *   this run of them.
  *
@@ -77,6 +78,8 @@ const OTHER_COMMANDS = [
   'npm run build:dev',
   'npm run widget:dev',
   'bash scripts/handbook/image-smoke.sh',
+  'bash scripts/checks/codeql-scan.sh',
+  'bash scripts/checks/npm-audit.sh',
 ];
 // Renders the baselines in the pinned image, the one the visual runs compare in.
 const BASELINES = '.github/workflows/visual-update.yml';

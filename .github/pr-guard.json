@@ -12,11 +12,7 @@
   },
   "workflow_approval": {
     "enabled": false,
-    "workflows": [
-      ".github/workflows/pr.yml",
-      ".github/workflows/pr-review-bot.yml",
-      ".github/workflows/release-source-branch.yml"
-    ]
+    "workflows": [".github/workflows/pr.yml", ".github/workflows/release-source-branch.yml"]
   },
   "lifecycle": {
     "enabled": true,
@@ -25,8 +21,6 @@
     "light_workflows": [".github/workflows/pr.yml"],
     "ignored_workflows": [
       ".github/workflows/light-cancel-pr-ci.yml",
-      ".github/workflows/heavy-cancel-codeql.yml",
-      ".github/workflows/heavy-cancel-pr-review-bot.yml",
       ".github/workflows/heavy-cancel-visual-update.yml",
       ".github/workflows/visual-update.yml",
       ".github/workflows/release-gate-main.yml"

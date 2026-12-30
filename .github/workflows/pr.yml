@@ -179,12 +179,12 @@ jobs:
             node scripts/checks/frontend-authority.mjs
           fi
 
-      # The review bot (pr-review-bot.yml) builds its comment with pr-review-bot-comment.mjs and
-      # reports high and critical npm audit findings with npm-audit-report.mjs, minus the accepted
-      # exceptions of .github/npm-audit-exceptions.json. See CONTRIBUTING.md, "npm audit findings".
-      - name: Check the npm audit report of the review bot
+      # The heavy test run `security/npm audit` (scripts/checks/npm-audit.sh) reports high and critical findings with
+      # npm-audit-report.mjs, minus the accepted exceptions of .github/npm-audit-exceptions.json. Here only its report and
+      # the exceptions file are tested; no audit runs. See CONTRIBUTING.md, "npm audit findings".
+      - name: Check the npm audit report
         run: |
-          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/npm-audit-report.mjs' --test-coverage-include='scripts/checks/pr-review-bot-comment.mjs' scripts/checks/npm-audit-report.test.mjs scripts/checks/pr-review-bot-comment.test.mjs
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/npm-audit-report.mjs' scripts/checks/npm-audit-report.test.mjs
           node scripts/checks/npm-audit-report.mjs --check-exceptions .github/npm-audit-exceptions.json
 
       # The visual runs compare in one pinned Playwright image, and every passkey wallet

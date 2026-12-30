@@ -85,6 +85,8 @@ const OTHERS = [
   { name: 'deploy by hand', command: 'bash scripts/deploy-prd-by-hand.test.sh' },
   { name: 'gate', command: 'node --test scripts/checks/release-gate.test.mjs' },
   { name: 'image', command: 'bash scripts/handbook/image-smoke.sh' },
+  { name: 'scan', command: 'bash scripts/checks/codeql-scan.sh' },
+  { name: 'audit', command: 'bash scripts/checks/npm-audit.sh' },
 ];
 RUNS.push(...OTHERS);
 
@@ -112,12 +114,14 @@ test('every kind of heavy part is found in the repository', () => {
     'npm run build:dev',
     'npm run widget:dev',
     'bash scripts/handbook/image-smoke.sh',
+    'bash scripts/checks/codeql-scan.sh',
+    'bash scripts/checks/npm-audit.sh',
     'node scripts/test-runs/light-checks.js',
     'node scripts/test-runs/start.js "e2e/stack setup"',
   ]) {
     assert.ok(parts.includes(part), part);
   }
-  // No workflow is one: those that stay judge nothing, and the CI start rule refuses any other.
+  // No workflow is one: the long one that stays judges nothing, and the CI start rule refuses any other.
   assert.deepEqual(
     parts.filter((part) => part.startsWith('.github/')),
     [],
@@ -132,9 +136,10 @@ test('no run needs GitHub, so the nightly measuring run can start each in a VM',
 test('writes a row for every run, keeps a result and drops the row of a run that is gone', (t) => {
   const { root, file } = repository(t, RUNS);
   assert.equal(run(['--check'], { root }).code, 1);
-  assert.deepEqual(run([], { root }), { code: 0, lines: ['11 runs, 0 ignored'] });
+  assert.deepEqual(run([], { root }), { code: 0, lines: ['13 runs, 0 ignored'] });
   const names = [
     'a',
+    'audit',
     'b',
     'deploy by hand',
     'e2e/buy',
@@ -144,6 +149,7 @@ test('writes a row for every run, keeps a result and drops the row of a run that
     'jest/buy info',
     'jest/trade',
     'light',
+    'scan',
     'visual/home',
   ];
   const rows = names.map((name) => `${name},0,0,0,,`);
@@ -276,7 +282,7 @@ test('--ignore and --unignore change the last column of one row alone', (t) => {
   fs.writeFileSync(file, `${HEADER}\nimage,${RAN},\n`);
   assert.deepEqual(call('--ignore', 'image', '2027-01-24T12:00:00Z'), {
     code: 0,
-    lines: ['11 runs, 1 ignored', '- image: ignored until 2027-01-24T12:00:00Z, pass on 2026-12-24T08:00:00Z'],
+    lines: ['13 runs, 1 ignored', '- image: ignored until 2027-01-24T12:00:00Z, pass on 2026-12-24T08:00:00Z'],
   });
   // A run without a row gets one.
   assert.equal(
@@ -318,7 +324,7 @@ test('--check names a wrong time and is red, and takes a list from before the co
   ]) {
     assert.deepEqual(check(text.replace('\na,0,0,0,,', `$&${until}`)), {
       code: 1,
-      lines: ['11 runs, 0 ignored', `- a: ${reason}`],
+      lines: ['13 runs, 0 ignored', `- a: ${reason}`],
     });
   }
   assert.equal(run(['--unignore', 'a'], { root, now: NOW }).code, 0);
@@ -327,7 +333,7 @@ test('--check names a wrong time and is red, and takes a list from before the co
   // Every row without the column, with the header of then or of now, and one alone.
   const old = text.replaceAll(',,\n', ',\n');
   for (const content of [old.replace(HEADER, OLD_HEADER), old, text.replace('\na,0,0,0,,', '\na,0,0,0,')]) {
-    assert.deepEqual(check(content), { code: 0, lines: ['11 runs, 0 ignored'] });
+    assert.deepEqual(check(content), { code: 0, lines: ['13 runs, 0 ignored'] });
     run([], { root });
     assert.equal(listOf(file), text);
   }
