@@ -3115,6 +3115,69 @@ describe('PasskeySendPanel after a failed submit', () => {
       expect(send).toHaveBeenCalledTimes(2);
     });
 
+    it.each<[string, unknown, string]>([
+      [
+        'a newer payment, before the signature',
+        Object.assign(coded('PrepareExpired', 410), { reason: 'superseded' }),
+        'A newer payment was prepared in this wallet, for example on another device.',
+      ],
+      [
+        'spent Bitcoin, by the wallet package',
+        Object.assign(coded('prepare-expired'), {
+          cause: Object.assign(coded('PrepareExpired', 410), { reason: 'inputsSpent' }),
+        }),
+        'Another payment already used the Bitcoin chosen for it.',
+      ],
+      [
+        'a fee the node refused at the first submit',
+        submitError('submit-refused', {
+          code: 'BroadcastRejected',
+          userMessage: 'x',
+          retryable: false,
+          reason: 'feeTooLow',
+        }),
+        'The Bitcoin network no longer accepts the previous network fee.',
+      ],
+    ])('names the cause beside the new fee: %s', async (_cause, end, sentence) => {
+      const { send, confirmed } = await startRuns([{ review: REVIEW, end }, { review: { ...REVIEW, fee: 300 } }]);
+      confirmReview();
+      const note = await screen.findByTestId('passkey-send-prepared-again');
+      expect(note).toHaveTextContent(`Check it and confirm again. ${sentence} The network fee changed from`);
+      await settled();
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(confirmed).toEqual([REVIEW]);
+    });
+
+    it('is not prepared again when the node refuses the fee of a payment that was submitted again', async () => {
+      const refused = submitError('submit-refused', {
+        code: 'BroadcastRejected',
+        userMessage: 'The Bitcoin network refused this payment.',
+        retryable: false,
+        reason: 'feeTooLow',
+      });
+      const resubmit: Resubmit = jest.fn().mockRejectedValueOnce(refused);
+      const { send } = await startRuns([{ review: REVIEW, end: submitError('submit-unknown') }], '15000', resubmit);
+      confirmReview();
+      await screen.findByTestId('passkey-send-confirmed-error');
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent(
+          'The Bitcoin network refused this payment.',
+        ),
+      );
+      await settled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
+    });
+
+    it('is not prepared again while an earlier payment is still being sent', async () => {
+      const { send } = await startRuns([{ review: REVIEW, end: coded('PaymentUnresolved', 409) }]);
+      confirmReview();
+      await screen.findByTestId('passkey-send-confirmed-error');
+      await settled();
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
     it('names the changed amount of a payment that sends everything', async () => {
       const less = { ...REVIEW, amount: 14_800, fee: 341 };
       const { send } = await startRuns(

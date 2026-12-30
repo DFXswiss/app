@@ -38,6 +38,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
 import {
+  endedNote,
   paymentCause,
   paymentFailure,
   prepareEnded,
@@ -45,8 +46,8 @@ import {
 } from 'src/components/home/wallet/passkey-submit';
 import { WalletType, useWalletContext } from 'src/contexts/wallet.context';
 import {
-  SALE_PREPARE_ENDED,
   SALE_QUOTE_CHANGED,
+  salePrepareEnded,
   saleQuoteHolds,
   SELL_FAILED_MANUAL,
   WALLET_SELL_FAILED,
@@ -301,7 +302,7 @@ export default function SellInfoScreen(): JSX.Element {
       return;
     }
     if (prepareEnded(error)) {
-      setPaymentError(translate('screens/sell', SALE_PREPARE_ENDED));
+      setPaymentError(salePrepareEnded(translate, endedNote(error)));
       return;
     }
     if (submitFailureCode(error)) {

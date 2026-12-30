@@ -2,6 +2,10 @@
 jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import {
+  ENDED_FEE_TOO_LOW_NOTE,
+  ENDED_INPUTS_SPENT_NOTE,
+  ENDED_SUPERSEDED_NOTE,
+  endedNote,
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   paymentCause,
@@ -10,6 +14,7 @@ import {
   prepareEnded,
   refusalDetail,
   retryKeptPayment,
+  sendEnded,
   submitFailureCode,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
@@ -95,6 +100,55 @@ describe('passkey submit failure', () => {
     expect(prepareEnded({ code: 410 })).toBe(false);
     expect(prepareEnded(new Error('PrepareExpired'))).toBe(false);
     for (const none of [undefined, null, 'PrepareExpired']) expect(prepareEnded(none)).toBe(false);
+  });
+
+  it.each<[string | undefined, string | undefined]>([
+    ['superseded', ENDED_SUPERSEDED_NOTE],
+    ['inputsSpent', ENDED_INPUTS_SPENT_NOTE],
+    ['feeTooLow', ENDED_FEE_TOO_LOW_NOTE],
+    ['released', undefined],
+    ['constructor', undefined],
+    [undefined, undefined],
+  ])('names what ended the payment by the reason %s, wherever the refusal carries it', (reason, note) => {
+    const answer = apiAnswer({ statusCode: 410, code: 'PrepareExpired', reason });
+    // wallet-api's answer itself, the package's own error around it, the refusal of a submit and a failed confirmation.
+    for (const error of [
+      answer,
+      Object.assign(new Error('x'), { code: 'prepare-expired', cause: answer }),
+      submitError('submit-refused', { code: 'PrepareExpired', userMessage: 'x', retryable: false, reason }),
+      Object.assign(submitError('submit-refused'), { cause: answer }),
+      { code: 'confirmation-failed', cause: answer },
+    ]) {
+      expect(prepareEnded(error)).toBe(true);
+      expect(endedNote(error)).toBe(note);
+    }
+  });
+
+  it('names no cause for an error without fields', () => {
+    for (const none of [undefined, null, 'superseded', { reason: 5 }, { cause: null, refusal: null }]) {
+      expect(endedNote(none)).toBeUndefined();
+    }
+  });
+
+  it('reads the refusal of the fee by the node as the end of a payment only for its first submit', () => {
+    const rejected = (code: string, reason?: string) =>
+      submitError(code, { code: 'BroadcastRejected', userMessage: 'x', retryable: false, reason });
+    expect(sendEnded(rejected('submit-refused', 'feeTooLow'))).toBe(true);
+    // Try again reads prepareEnded: the network may have had the payment before.
+    expect(prepareEnded(rejected('submit-refused', 'feeTooLow'))).toBe(false);
+    // Any other refusal of the node, and an unknown outcome.
+    expect(sendEnded(rejected('submit-refused'))).toBe(false);
+    expect(sendEnded(rejected('submit-refused', 'inputsSpent'))).toBe(false);
+    expect(sendEnded(rejected('submit-unknown', 'feeTooLow'))).toBe(false);
+    expect(sendEnded(apiAnswer({ statusCode: 410, code: 'PrepareExpired' }))).toBe(true);
+  });
+
+  it('never reads an earlier payment that is still being sent as the end of this one', () => {
+    const unresolved = { statusCode: 409, code: 'PaymentUnresolved', userMessage: 'Wait.', retryable: true };
+    for (const error of [apiAnswer(unresolved), submitError('submit-refused', unresolved)]) {
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+    }
   });
 
   it("reads wallet-api's refusal from a submit error or from a refused request, only with both fields", () => {

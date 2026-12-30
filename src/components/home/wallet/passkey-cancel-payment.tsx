@@ -15,7 +15,7 @@ import {
   SALE_CANCEL_REVIEW_TITLE,
 } from './passkey-sale';
 import { speedUpReadAsOff } from './passkey-speed-up-state';
-import { FEE_CHANGED_NOTE, prepareEnded, retryKeptPayment } from './passkey-submit';
+import { endedNote, FEE_CHANGED_NOTE, prepareEnded, retryKeptPayment, sendEnded } from './passkey-submit';
 import TxReviewPage, { REVIEW_ACTIONS, type ReviewedTx } from './passkey-tx-review';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
@@ -137,10 +137,13 @@ function submitFailure(error: unknown): SubmitFailure | undefined {
     : undefined;
 }
 
+// A confirmed cancellation that could no longer be sent, and what ended it (endedNote).
+type EndedCancel = { prepared: PreparedBitcoinCancel; note?: string };
+
 type Step =
   | { status: 'preparing' }
-  // `ended`: the confirmed cancellation that could no longer be sent, while the one prepared again for it shows.
-  | { status: 'review'; prepared: PreparedBitcoinCancel; paidFee?: bigint; ended?: PreparedBitcoinCancel }
+  // `ended`: while the cancellation prepared again for it shows.
+  | { status: 'review'; prepared: PreparedBitcoinCancel; paidFee?: bigint; ended?: EndedCancel }
   | { status: 'sending'; prepared: PreparedBitcoinCancel; paidFee?: bigint }
   | { status: 'submit-failed'; failure: SubmitFailure; message: string; retry: boolean }
   | { status: 'error'; message: string };
@@ -191,7 +194,7 @@ export default function PasskeyCancelPayment({
   // The answer to the SDK's confirm callback while the review is shown.
   const decision = useRef<((confirmed: boolean) => void) | undefined>(undefined);
   // Prepares the cancellation (again) while this step is open; set by the effect below.
-  const prepareRef = useRef<(ended?: PreparedBitcoinCancel) => void>(() => undefined);
+  const prepareRef = useRef<(ended?: EndedCancel) => void>(() => undefined);
 
   function failed(error: unknown): void {
     const code = passkeyErrorCode(error);
@@ -219,7 +222,7 @@ export default function PasskeyCancelPayment({
   useEffect(() => {
     let alive = true;
     // `ended`: the confirmed cancellation that could no longer be sent; its new one is shown for a new confirmation.
-    const prepare = (ended?: PreparedBitcoinCancel): void => {
+    const prepare = (ended?: EndedCancel): void => {
       let shown: PreparedBitcoinCancel | undefined;
       setStep({ status: 'preparing' });
       sendRef.current
@@ -243,7 +246,9 @@ export default function PasskeyCancelPayment({
           if (!alive || (error as { code?: string } | null)?.code === 'send-cancelled') return;
           // The confirmed cancellation can no longer be sent and nothing was sent: it is prepared again, once. When the
           // new one ends the same way, the failure is shown.
-          if (shown !== undefined && ended === undefined && prepareEnded(error)) return prepare(shown);
+          if (shown !== undefined && ended === undefined && sendEnded(error)) {
+            return prepare({ prepared: shown, note: endedNote(error) });
+          }
           failed(error);
         });
     };
@@ -288,7 +293,7 @@ export default function PasskeyCancelPayment({
       onSentRef.current();
     } catch (error) {
       // wallet-api's final answer that the cancellation was never sent and no longer can be: it is prepared again.
-      if (prepareEnded(error)) prepareRef.current(failure.prepared);
+      if (prepareEnded(error)) prepareRef.current({ prepared: failure.prepared, note: endedNote(error) });
       else failed(error);
     }
   }
@@ -332,11 +337,12 @@ export default function PasskeyCancelPayment({
             <p role="status" className="pt-3 text-dfxGray-800" data-testid="passkey-cancel-prepared-again">
               {[
                 t(CANCEL_PREPARED_AGAIN),
-                ...(prepared.prepare.fee === step.ended.prepare.fee
+                ...(step.ended.note ? [t(step.ended.note)] : []),
+                ...(prepared.prepare.fee === step.ended.prepared.prepare.fee
                   ? []
                   : [
                       t(FEE_CHANGED_NOTE, {
-                        from: formatBtc(step.ended.prepare.fee),
+                        from: formatBtc(step.ended.prepared.prepare.fee),
                         to: formatBtc(prepared.prepare.fee),
                       }),
                     ]),

@@ -122,10 +122,15 @@ export async function confirmTransactionWithPasskey(
 function gateError(error: unknown): Error {
   const code = passkeyErrorCode(error) ?? (error as { name?: unknown } | null)?.name;
   if (code === 'credential-required') return new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
-  // wallet-api's check before the signature: the prepared payment can no longer be sent. The code goes on, so the page
-  // prepares the payment again (prepareEnded of passkey-submit.ts) instead of blaming the passkey.
+  // wallet-api's check before the signature: the prepared payment can no longer be sent. The code and wallet-api's reason
+  // go on, so the page prepares the payment again (prepareEnded of passkey-submit.ts) and says why (endedNote) instead
+  // of blaming the passkey.
   if (code === 'PrepareExpired' || code === 'PrepareNotFound') {
-    return Object.assign(new Error(PASSKEY_ERROR_PREPARE_ENDED), { code });
+    const reason = (error as { reason?: unknown }).reason;
+    return Object.assign(new Error(PASSKEY_ERROR_PREPARE_ENDED), {
+      code,
+      ...(typeof reason === 'string' ? { reason } : {}),
+    });
   }
   return new Error(
     typeof code === 'string' && CANCELLED.has(code) ? PASSKEY_CONFIRMATION_CANCELLED : PASSKEY_CONFIRMATION_FAILED,

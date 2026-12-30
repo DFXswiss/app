@@ -22,6 +22,7 @@ import {
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
 import {
+  endedNote,
   paymentCause,
   paymentFailure,
   prepareEnded,
@@ -31,7 +32,7 @@ import { CloseType, useAppHandlingContext } from '../contexts/app-handling.conte
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext, WalletType } from '../contexts/wallet.context';
-import { SALE_PREPARE_ENDED, saleQuoteHolds, SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
+import { salePrepareEnded, saleQuoteHolds, SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
 import { useTxHelper } from './tx-helper.hook';
 import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from './wallets/injected-provider';
 
@@ -342,7 +343,7 @@ export function useSellPayment({
   // A payment wallet-api refused for good: its sentence on the wallet's page (walletError), the manual transfer on the
   // app's /sell.
   function showFinalFailure(error: unknown): void {
-    if (wallet && prepareEnded(error)) setWalletError(translate('screens/sell', SALE_PREPARE_ENDED));
+    if (wallet && prepareEnded(error)) setWalletError(salePrepareEnded(translate, endedNote(error)));
     else if (wallet) setWalletError(translate('screens/home', paymentFailure(error).text));
     else setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
   }
@@ -353,7 +354,7 @@ export function useSellPayment({
   // payment again. The app's /sell offers the manual transfer.
   function showPaymentFailure(error: unknown): void {
     if (wallet && prepareEnded(error)) {
-      setWalletError(translate('screens/sell', SALE_PREPARE_ENDED));
+      setWalletError(salePrepareEnded(translate, endedNote(error)));
       return;
     }
     const cause = wallet ? paymentCause(error) : undefined;

@@ -1601,7 +1601,10 @@ eine neuere Zahlung (auch auf einem zweiten Gerät) sie abgelöst hat, ihr Betra
 nicht mehr reicht. Dann wurde nichts gesendet, und die Seite bereitet dieselbe Zahlung einmal neu vor, mit demselben
 Betrag, Empfänger und derselben Wahl der Gebühr, und zeigt sie zur neuen Bestätigung: **This payment had to be prepared
 again. Nothing was sent. Check it and confirm again.**, mit der alten und der neuen Gebühr und dem Betrag, wo sie sich
-geändert haben. Gesendet wird sie erst nach dieser neuen Bestätigung. Endet auch sie sofort wieder so, steht **This
+geändert haben. Nennt wallet-api die Ursache, steht sie dabei: **A newer payment was prepared in this wallet, for example
+on another device.**, **Another payment already used the Bitcoin chosen for it.** oder **The Bitcoin network no longer
+accepts the previous network fee.** Diese Sätze stehen auch bei einer Stornierung, einer Beschleunigung, einer Zahlung
+aus einer importierten Wallet und einem Verkauf. Gesendet wird sie erst nach dieser neuen Bestätigung. Endet auch sie sofort wieder so, steht **This
 payment can no longer be sent. Nothing was sent. Please start it again.** Ist unklar, ob eine Zahlung gesendet wurde,
 wird nie eine neue vorbereitet. Bis die App ein `@dfx.swiss/wallet` ohne eigene Zeitprüfung verwendet, kann das Gerät
 eine Zahlung noch nach seiner Uhr ablehnen (`prepare-expired`); auch dann bereitet die Seite sie so neu vor.

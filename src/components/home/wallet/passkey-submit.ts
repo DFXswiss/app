@@ -64,20 +64,57 @@ export const PREPARED_AGAIN = 'This payment had to be prepared again. Nothing wa
 export const FEE_CHANGED_NOTE = 'The network fee changed from {{from}} to {{to}}.';
 export const AMOUNT_CHANGED_NOTE = 'The amount changed from {{from}} to {{to}}.';
 
+// What ended the prepared payment, by wallet-api's `reason` beside its refusal (DFXswiss/wallet-api#430). The sentences
+// hold for a payment, a cancellation, a speed-up and a sale. `released`, a reason this app does not know and an answer
+// without one (an older wallet-api, or a wallet package that does not pass it on) add no sentence.
+export const ENDED_SUPERSEDED_NOTE = 'A newer payment was prepared in this wallet, for example on another device.';
+export const ENDED_INPUTS_SPENT_NOTE = 'Another payment already used the Bitcoin chosen for it.';
+export const ENDED_FEE_TOO_LOW_NOTE = 'The Bitcoin network no longer accepts the previous network fee.';
+const ENDED_NOTES = new Map<unknown, string>([
+  ['superseded', ENDED_SUPERSEDED_NOTE],
+  ['inputsSpent', ENDED_INPUTS_SPENT_NOTE],
+  ['feeTooLow', ENDED_FEE_TOO_LOW_NOTE],
+]);
+
+// The reason on the refusal itself, on the refusal of a submit, or on the cause (the package's `prepare-expired`, a
+// confirmation that failed).
+function endReason(error: unknown): unknown {
+  type Reasoned = { reason?: unknown } | null | undefined;
+  const parts = error as (Reasoned & { refusal?: Reasoned; cause?: Reasoned }) | null | undefined;
+  return [parts, parts?.refusal, parts?.cause].map((part) => part?.reason).find((reason) => typeof reason === 'string');
+}
+
+/** The sentence on what ended the prepared payment, for a payment of which prepareEnded or sendEnded is true. */
+export function endedNote(error: unknown): string | undefined {
+  return ENDED_NOTES.get(endReason(error));
+}
+
+// The code that ended a payment: the error's own, that of the refusal of a submit, or that of the cause of a
+// confirmation that failed after the signature (`confirmation-failed`). None for an unknown outcome.
+function endCode(error: unknown): unknown {
+  const failure = submitFailureCode(error);
+  if (failure === 'submit-unknown' || typeof error !== 'object' || error === null) return undefined;
+  const own = (error as { code?: unknown }).code;
+  return failure === 'submit-refused' || own === 'confirmation-failed'
+    ? (refusalCode(error) ?? (error as { cause?: { code?: unknown } | null }).cause?.code)
+    : own;
+}
+
 // Whether a payment failed only because its prepared payment can no longer be sent, so that nothing was sent and it can
 // be prepared again: before the signature, or as wallet-api's final refusal of the submit (`submit-refused`). An unknown
 // outcome (`submit-unknown`) is never that, whatever refusal it carries: that payment may be on its way, so it is asked
 // for its outcome and never prepared again. The app reads no clock for this; only the answer decides.
 export function prepareEnded(error: unknown): boolean {
-  const failure = submitFailureCode(error);
-  if (failure === 'submit-unknown' || typeof error !== 'object' || error === null) return false;
-  const own = (error as { code?: unknown }).code;
-  // The refusal of a submit, or the cause of a confirmation that failed after the signature (`confirmation-failed`).
-  const carried =
-    failure === 'submit-refused' || own === 'confirmation-failed'
-      ? (refusalCode(error) ?? (error as { cause?: { code?: unknown } | null }).cause?.code)
-      : own;
-  return typeof carried === 'string' && PREPARE_ENDED.has(carried);
+  const code = endCode(error);
+  return typeof code === 'string' && PREPARE_ENDED.has(code);
+}
+
+// The same for the first submit of a payment, where the node's refusal of the fee (422 BroadcastRejected with the reason
+// `feeTooLow`) also means that nothing was sent. Never for Try again of a kept payment: wallet-api sends a payment that
+// dropped out of the mempool again and gives the same answer when the node refuses it then, although the network had it
+// before and may still confirm it. Preparing that one again could pay twice.
+export function sendEnded(error: unknown): boolean {
+  return prepareEnded(error) || (endCode(error) === 'BroadcastRejected' && endReason(error) === 'feeTooLow');
 }
 
 // What the wallet shows for a failed payment request and whether it offers to send the same request again. wallet-api

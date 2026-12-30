@@ -1133,7 +1133,11 @@ cover API data with and without the feature.
   `passkey-submit.ts`: 410 `PrepareExpired`, 404 `PrepareNotFound`, the package's `prepare-expired`). Nothing was sent
   then, and the page prepares the same payment again, once, and shows it with what changed for a new confirmation; it
   never sends the new one without that, and never prepares again while the outcome of a submit is unknown
-  (`submit-unknown`).
+  (`submit-unknown`) or for 409 `PaymentUnresolved`. wallet-api's `reason` (`superseded`, `inputsSpent`, `feeTooLow`)
+  adds a sentence on the cause (`endedNote`); without one, or for a reason the app does not know, the page says only
+  that the payment was prepared again. The first submit of a payment also reads 422 `BroadcastRejected` with
+  `feeTooLow` that way (`sendEnded`); Try again of a kept payment never does, because the network may already have had
+  that payment.
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate

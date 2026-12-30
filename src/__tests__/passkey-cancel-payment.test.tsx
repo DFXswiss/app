@@ -911,6 +911,29 @@ describe('Cancel payment on the transaction page', () => {
       expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
     });
 
+    it.each<[string, unknown, string]>([
+      [
+        'superseded, before the signature',
+        Object.assign(ended('PrepareExpired'), { reason: 'superseded' }),
+        'A newer payment was prepared in this wallet, for example on another device.',
+      ],
+      [
+        'feeTooLow, by the node at the submit',
+        submitError('submit-refused', { code: 'BroadcastRejected', retryable: false, reason: 'feeTooLow' }),
+        'The Bitcoin network no longer accepts the previous network fee.',
+      ],
+    ])('names the cause beside the new fee (%s)', async (_cause, failure, sentence) => {
+      mockPrepare.mockResolvedValueOnce(PREPARED).mockResolvedValueOnce(AGAIN);
+      mockSend.mockRejectedValueOnce(failure);
+      await renderPage();
+      await openReview();
+      await confirmCancellation();
+      expect(screen.getByTestId('passkey-cancel-prepared-again').textContent).toBe(
+        `${CANCEL_PREPARED_AGAIN} ${sentence} The network fee changed from 0.00000392 BTC to 0.000004 BTC.`,
+      );
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    });
+
     it('names no change of the fee when the new one has the same', async () => {
       mockSend.mockRejectedValueOnce(ended('PrepareExpired'));
       await renderPage();

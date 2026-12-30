@@ -73,7 +73,7 @@ import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
-import { prepareEnded, walletAnswerText } from './passkey-submit';
+import { prepareEnded, sendEnded, walletAnswerText } from './passkey-submit';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   FEATURE_DISABLED,
@@ -2009,7 +2009,7 @@ export default function PasskeyDesk({
           review: held.review,
           error: paymentErrorText(caught),
           // The panel that confirmed it prepares the payment again (PasskeySendPanel).
-          ...(prepareEnded(caught) ? { ended: true } : {}),
+          ...(sendEnded(caught) ? { ended: true } : {}),
         });
         // wallet-api may hold the payment although the answer was lost: its account answer says so at once.
         reloadOpenWallet();

@@ -17,7 +17,7 @@ import { holdWalletLock } from './passkey-guard';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { SALE_SPEED_UP_RATE_EVERYTHING, SALE_SPEED_UP_REVIEW_BODY, SALE_SPEED_UP_REVIEW_TITLE } from './passkey-sale';
 import { getOpenPasskey } from './passkey-session';
-import { FEE_CHANGED_NOTE, prepareEnded, retryKeptPayment } from './passkey-submit';
+import { endedNote, FEE_CHANGED_NOTE, prepareEnded, retryKeptPayment, sendEnded } from './passkey-submit';
 import {
   applicableCustomFeeRate,
   CUSTOM_APPLY_HINT,
@@ -420,8 +420,8 @@ export function speedUpFiat(
   return reviewFiat(withPrepareFiat({ amount, fee: p.fee }, p).fiat, currency);
 }
 
-// A sentence above the figures, with the values of its placeholders. `next`: a second sentence after it.
-type Note = { text: string; values?: Record<string, string | number>; next?: Omit<Note, 'next'> };
+// A sentence above the figures, with the values of its placeholders. `next`: the sentences after it.
+type Note = { text: string; values?: Record<string, string | number>; next?: Omit<Note, 'next'>[] };
 
 type Step =
   | { status: 'preparing' }
@@ -763,10 +763,13 @@ export default function PasskeySpeedUp({
         shownNote && ended && ended.prepare.fee !== prepared.prepare.fee
           ? {
               ...shownNote,
-              next: {
-                text: FEE_CHANGED_NOTE,
-                values: { from: formatBtc(ended.prepare.fee), to: formatBtc(prepared.prepare.fee) },
-              },
+              next: [
+                ...(shownNote.next ?? []),
+                {
+                  text: FEE_CHANGED_NOTE,
+                  values: { from: formatBtc(ended.prepare.fee), to: formatBtc(prepared.prepare.fee) },
+                },
+              ],
             }
           : shownNote,
       );
@@ -880,15 +883,16 @@ export default function PasskeySpeedUp({
     void prepare(rate);
   }
 
-  // A confirmed speed-up can no longer be sent and nothing was sent (prepareEnded): the same speed-up is prepared again
-  // and shown for a new confirmation. Once; when that one ends the same way, the review ends with the sentence.
-  async function prepareAgain(ended: PreparedBitcoinSpeedUp, rate: number): Promise<void> {
+  // A confirmed speed-up can no longer be sent and nothing was sent (`error`, sendEnded): the same speed-up is prepared
+  // again and shown for a new confirmation. Once; when that one ends the same way, the review ends with the sentence.
+  async function prepareAgain(ended: PreparedBitcoinSpeedUp, rate: number, error: unknown): Promise<void> {
     if (preparedAgain.current) {
       onEndedRef.current(SPEED_UP_EXPIRED);
       return;
     }
     preparedAgain.current = true;
-    await prepare(rate, { text: SPEED_UP_PREPARED_AGAIN }, ended);
+    const why = endedNote(error);
+    await prepare(rate, { text: SPEED_UP_PREPARED_AGAIN, ...(why ? { next: [{ text: why }] } : {}) }, ended);
   }
 
   async function confirm(shown: PreparedBitcoinSpeedUp, rate: number): Promise<void> {
@@ -954,8 +958,8 @@ export default function PasskeySpeedUp({
         await prepare(rate, { text: SPEED_UP_CHANGED });
         return;
       }
-      if (prepareEnded(error)) {
-        await prepareAgain(shown, rate);
+      if (sendEnded(error)) {
+        await prepareAgain(shown, rate, error);
         return;
       }
       // The app's check after the ceremony refused before the signature (@dfx.swiss/wallet 2.0.0-beta.10): the wallet was
@@ -993,7 +997,7 @@ export default function PasskeySpeedUp({
     } catch (error) {
       if (!alive.current) return;
       // wallet-api's final answer that the speed-up was never sent and no longer can be: it is prepared again.
-      if (prepareEnded(error)) await prepareAgain(failure.prepared, failure.prepared.feeRate);
+      if (prepareEnded(error)) await prepareAgain(failure.prepared, failure.prepared.feeRate, error);
       else failed(error);
     } finally {
       hold();
@@ -1011,8 +1015,7 @@ export default function PasskeySpeedUp({
     <>
       {note && (
         <p role="status" className="pt-3 text-dfxGray-800">
-          {t(note.text, note.values)}
-          {note.next ? ` ${t(note.next.text, note.next.values)}` : null}
+          {[note, ...(note.next ?? [])].map(({ text, values }) => t(text, values)).join(' ')}
         </p>
       )}
       {/* The owner's hint stands in the steps of the incoming review from its first prepared child on, while it is true:

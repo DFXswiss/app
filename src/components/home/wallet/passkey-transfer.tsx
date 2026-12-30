@@ -60,6 +60,7 @@ import {
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
   AMOUNT_CHANGED_NOTE,
+  endedNote,
   FEE_CHANGED_NOTE,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
@@ -68,6 +69,7 @@ import {
   PREPARED_AGAIN,
   prepareEnded,
   refusalDetail,
+  sendEnded,
   submitFailureCode,
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
@@ -2217,8 +2219,9 @@ export function PasskeySendPanel({
   // Whether the person chose the fee (a fee option, Custom, or a restored payment): only the preselected fee falls back.
   const feeChosenRef = useRef(progress !== undefined);
   const [refreshingReview, setRefreshingReview] = useState(false);
-  // The review the person confirmed before the payment had to be prepared again (prepareEnded), while its new one shows.
-  const [endedReview, setEndedReview] = useState<SendReview>();
+  // The review the person confirmed before the payment had to be prepared again (sendEnded) and what ended it
+  // (endedNote), while its new one shows.
+  const [endedPayment, setEndedPayment] = useState<{ review: SendReview; note?: string }>();
   // This panel confirmed the payment whose progress the desk reports, so it shows the outcome itself.
   const ownRunRef = useRef(false);
   const decideRef = useRef<((accepted: boolean) => void) | undefined>(undefined);
@@ -2524,14 +2527,14 @@ export function PasskeySendPanel({
 
   // `previous` is the rate of the shown review when a change of the fee prepares again (changeFee). `fallbackFrom` is the
   // preselected option this prepare falls back from (lowerFeeChoice). `ended` is the confirmed review of the payment that
-  // could no longer be sent (prepareEnded): the same payment is prepared again and its new review is confirmed anew.
+  // could no longer be sent (sendEnded): the same payment is prepared again and its new review is confirmed anew.
   async function prepareSend(
     choice: SendFeeRate,
     requested: string,
     keepReview = false,
     previous?: SendFeeRate,
     fallbackFrom?: FeeChoice,
-    ended?: SendReview,
+    ended?: { review: SendReview; note?: string },
   ): Promise<void> {
     const generation = ++sendGenerationRef.current;
     let shown: SendReview | undefined;
@@ -2539,7 +2542,7 @@ export function PasskeySendPanel({
     setSendError(undefined);
     setSubmitFailure(undefined);
     setFeeFallback(undefined);
-    setEndedReview(ended);
+    setEndedPayment(ended);
     if (ended !== undefined) setStage('review');
     // A custom rate that is no multiple of 0.1 from 0.1 to CUSTOM_FEE_RATE_MAX (customFeeRate) is refused here, in
     // wallet-api's words; no prepare request is sent. Nothing else can be confirmed until another rate is applied.
@@ -2608,9 +2611,10 @@ export function PasskeySendPanel({
       // The confirmed payment can no longer be sent and nothing was sent: the same payment is prepared again, and only a
       // new confirmation of the new review sends it. Once: when that payment ends the same way, the failure is shown and
       // Try again is the person's own choice.
-      const confirmedEnded = confirmedRef.current && prepareEnded(caught);
+      const confirmedEnded = confirmedRef.current && sendEnded(caught);
       if (confirmedEnded && ended === undefined && shown !== undefined) {
-        void prepareSend(choice, requested, true, undefined, fallbackFrom, shown);
+        const again = { review: shown, note: endedNote(caught) };
+        void prepareSend(choice, requested, true, undefined, fallbackFrom, again);
         return;
       }
       setSendError(paymentErrorText(caught));
@@ -2690,7 +2694,8 @@ export function PasskeySendPanel({
       if (generation !== sendGenerationRef.current) return;
       // wallet-api's final answer that the payment was never sent and no longer can be: it is prepared again.
       if (prepareEnded(caught)) {
-        void prepareSend(feeRate, satsAmount as string, true, undefined, undefined, failed);
+        const again = { review: failed, note: endedNote(caught) };
+        void prepareSend(feeRate, satsAmount as string, true, undefined, undefined, again);
         return;
       }
       setSendError(paymentErrorText(caught));
@@ -3198,7 +3203,7 @@ export function PasskeySendPanel({
             {t(FEE_FALLBACK_NOTE, { from: t(FEE_LABELS[feeFallback.from]), to: t(FEE_LABELS[feeFallback.to]) })}
           </p>
         ) : null}
-        {stage === 'review' && endedReview && review ? (
+        {stage === 'review' && endedPayment && review ? (
           <p
             role="status"
             data-testid="passkey-send-prepared-again"
@@ -3206,16 +3211,17 @@ export function PasskeySendPanel({
           >
             {[
               t(PREPARED_AGAIN),
-              ...(String(review.amount) !== String(endedReview.amount)
+              ...(endedPayment.note ? [t(endedPayment.note)] : []),
+              ...(String(review.amount) !== String(endedPayment.review.amount)
                 ? [
                     t(AMOUNT_CHANGED_NOTE, {
-                      from: shownAmount(endedReview.amount),
+                      from: shownAmount(endedPayment.review.amount),
                       to: shownAmount(review.amount),
                     }),
                   ]
                 : []),
-              ...(String(review.fee) !== String(endedReview.fee)
-                ? [t(FEE_CHANGED_NOTE, { from: shownAmount(endedReview.fee), to: shownAmount(review.fee) })]
+              ...(String(review.fee) !== String(endedPayment.review.fee)
+                ? [t(FEE_CHANGED_NOTE, { from: shownAmount(endedPayment.review.fee), to: shownAmount(review.fee) })]
                 : []),
             ].join(' ')}
           </p>

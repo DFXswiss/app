@@ -794,7 +794,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
 
   it('prepares a payment that can no longer be sent again once and sends it only after a new confirmation', async () => {
     const risen = { ...PREPARED, summary: { ...PREPARED.summary, fee: BigInt(500) } };
-    const ended = Object.assign(new Error('gone'), { code: 'PrepareExpired' });
+    const ended = Object.assign(new Error('gone'), { code: 'PrepareExpired', reason: 'superseded' });
     const run = (prepared: unknown, end?: unknown) =>
       mockSend.mockImplementationOnce(async (_params, confirm) => {
         if (!(await confirm(prepared))) throw Object.assign(new Error('no'), { code: 'send-cancelled' });
@@ -811,7 +811,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
     await reviewPayment();
     await confirm();
     expect(await screen.findByText(/This payment had to be prepared again\. Nothing was sent\./)).toHaveTextContent(
-      'The network fee changed from 0.00000200 BTC to 0.00000500 BTC.',
+      'A newer payment was prepared in this wallet, for example on another device. The network fee changed from 0.00000200 BTC to 0.00000500 BTC.',
     );
     expect(mockSend).toHaveBeenCalledTimes(2);
     expect(mockSend.mock.calls[1][0]).toEqual(mockSend.mock.calls[0][0]);

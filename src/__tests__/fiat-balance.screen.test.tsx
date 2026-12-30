@@ -364,6 +364,9 @@ describe('parsers', () => {
       expect(walletPaymentText(ended, translate)).toBe(
         'screens/sell:The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.',
       );
+      expect(walletPaymentText(Object.assign(ended, { reason: 'inputsSpent' }), translate)).toBe(
+        'screens/sell:The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again. screens/home:Another payment already used the Bitcoin chosen for it.',
+      );
     },
   );
 

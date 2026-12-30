@@ -5,7 +5,7 @@ import {
   PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   passkeyErrorText,
 } from '../components/home/wallet/passkey-error-text';
-import { prepareEnded } from '../components/home/wallet/passkey-submit';
+import { ENDED_SUPERSEDED_NOTE, endedNote, prepareEnded } from '../components/home/wallet/passkey-submit';
 import {
   PASSKEY_CONFIRMATION_CANCELLED,
   PASSKEY_CONFIRMATION_FAILED,
@@ -113,7 +113,17 @@ describe('confirmTransactionWithPasskey', () => {
     const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
     expect(failure).toMatchObject({ code });
     expect(prepareEnded(failure)).toBe(true);
+    expect(failure).not.toHaveProperty('reason');
     expect(auth.forgetFeature).not.toHaveBeenCalled();
+  });
+
+  it("hands on wallet-api's reason for it, which the page names", async () => {
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject({ statusCode: 410, code: 'PrepareExpired', reason: 'superseded' })),
+    );
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(endedNote(failure)).toBe(ENDED_SUPERSEDED_NOTE);
   });
 
   it('shows the gate’s texts as they are, and wallet-api’s refusals of a submit without a valid confirmation', () => {

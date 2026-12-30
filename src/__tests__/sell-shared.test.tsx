@@ -74,6 +74,7 @@ jest.mock('../components/home/wallet/passkey-session', () => ({
   dropKeptSellPayment: (...args: unknown[]) => mockDrop(...args),
 }));
 jest.mock('../components/home/wallet/passkey-submit', () => ({
+  endedNote: () => undefined,
   prepareEnded: (error: { ended?: boolean }) => !!error?.ended,
   submitFailureCode: (error: { code?: string }) => error?.code,
   paymentFailure: (error: { retry?: boolean; text?: string }) => ({

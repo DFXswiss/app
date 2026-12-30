@@ -37,14 +37,15 @@ import {
   type OpenPasskey,
 } from './passkey-session';
 import {
+  endedNote,
   FEE_CHANGED_NOTE,
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
   PREPARED_AGAIN,
-  prepareEnded,
   retryKeptPayment,
+  sendEnded,
   submitFailureCode,
 } from './passkey-submit';
 import {
@@ -678,6 +679,9 @@ interface Review {
   fee: number;
 }
 
+// A confirmed payment that could no longer be sent, and what ended it (endedNote).
+type EndedReview = Review & { note?: string };
+
 // What the confirmation shows: the payment as the SDK decoded and checked it from the PSBT on this device (the
 // outputs that are not own change, and the fee), never wallet-api's own figures.
 function reviewOf(prepared: PreparedBitcoinSend): Review {
@@ -769,7 +773,7 @@ function ImportDetail(props: {
   const [destination, setDestination] = useState('');
   const [amount, setAmount] = useState('');
   // `ended`: the confirmed payment that could no longer be sent, while the one prepared again for it shows.
-  const [review, setReview] = useState<Review & { resolve: (ok: boolean) => void; ended?: Review }>();
+  const [review, setReview] = useState<Review & { resolve: (ok: boolean) => void; ended?: EndedReview }>();
   const [payment, setPayment] = useState<StoredPayment | undefined>(() => paymentsOf(imports).get(props.id));
   const [busy, setBusy] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
@@ -909,7 +913,7 @@ function ImportDetail(props: {
     throw outcome.error;
   };
 
-  // A confirmed payment that can no longer be sent (prepareEnded: nothing was sent) is prepared again once, with the
+  // A confirmed payment that can no longer be sent (sendEnded: nothing was sent) is prepared again once, with the
   // same destination and amount, and its new review is confirmed anew.
   const send = () =>
     act(async () => {
@@ -922,8 +926,8 @@ function ImportDetail(props: {
   // again; `ended` is that review on the second attempt, whose failure is final.
   const attempt = async (
     typed: { destination: string; amount: number },
-    ended?: Review,
-  ): Promise<Review | undefined> => {
+    ended?: EndedReview,
+  ): Promise<EndedReview | undefined> => {
     const wallet = opened as OpenedImportedWallet;
     const sender = createWalletClient().importSend(session, wallet);
     let shown: Review | undefined;
@@ -965,9 +969,9 @@ function ImportDetail(props: {
       finish({ txid: result.txid }, sender, shown as Review);
     } catch (caught) {
       if (!confirmed.settle) throw caught;
-      if (!ended && !closed.current && prepareEnded(caught)) {
+      if (!ended && !closed.current && sendEnded(caught)) {
         record(undefined);
-        return shown;
+        return { ...(shown as Review), note: endedNote(caught) };
       }
       finish({ error: caught }, sender, shown as Review);
     } finally {
@@ -1091,6 +1095,7 @@ function ImportDetail(props: {
           {review?.ended && (
             <p role="status" className="mb-3">
               {t(PREPARED_AGAIN)}
+              {review.ended.note && ` ${t(review.ended.note)}`}
               {review.fee !== review.ended.fee &&
                 ` ${t(FEE_CHANGED_NOTE, { from: sats(review.ended.fee), to: sats(review.fee) })}`}
             </p>

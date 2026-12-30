@@ -13,6 +13,15 @@ export const SELL_FAILED_MANUAL = 'Transaction failed. Click Retry to see the de
 export const SALE_PREPARE_ENDED =
   'The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.';
 
+// That sentence, with the one on what ended the payment when wallet-api names it (`why`, endedNote of passkey-submit.ts).
+export function salePrepareEnded(
+  translate: (namespace: string, key: string) => string,
+  why: string | undefined,
+): string {
+  const text = translate('screens/sell', SALE_PREPARE_ENDED);
+  return why ? `${text} ${translate('screens/home', why)}` : text;
+}
+
 // Shown with the new quote of a sale whose confirmed quote no longer holds (saleQuoteHolds).
 export const SALE_QUOTE_CHANGED = 'The offer for this sale changed. Nothing was sent. Check it and confirm again.';
 

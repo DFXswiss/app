@@ -101,6 +101,15 @@ describe('a sale the device refused before the signature', () => {
     },
   );
 
+  it('names what ended the payment when wallet-api says it', async () => {
+    mockSend.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'PrepareExpired', reason: 'superseded' }));
+    const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage: jest.fn(), onRequote }));
+    await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('failed'));
+    expect(result.current.walletError).toBe(
+      `screens/sell:${SALE_PREPARE_ENDED} screens/home:A newer payment was prepared in this wallet, for example on another device.`,
+    );
+  });
+
   it("offers the manual transfer on the app's /sell, without the wallet's sentence", async () => {
     mockSend.mockRejectedValueOnce(Object.assign(new Error('internal detail'), { code: 'prepare-expired' }));
     const setErrorMessage = jest.fn();

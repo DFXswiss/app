@@ -27,6 +27,7 @@ import {
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
 import {
+  endedNote,
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
   prepareEnded,
@@ -47,7 +48,7 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { mapWalletErrorMessage, PENDING_WALLET_REQUEST_HINT } from '../util/pending-wallet-request';
-import { SALE_PREPARE_ENDED, SALE_QUOTE_CHANGED, saleQuoteHolds } from '../util/sell-failure';
+import { SALE_QUOTE_CHANGED, salePrepareEnded, saleQuoteHolds } from '../util/sell-failure';
 
 // The DFX order pages of the EUR and CHF balances (/wallet/fiat-balance?action=…&currency=…). The passkey wallet shows
 // the balances from wallet-api and opens this page after the DFX login. Each action is one order on the DFX API; the API
@@ -207,7 +208,7 @@ const DEVICE_SIGN_REFUSALS: ReadonlySet<string> = new Set(['prepare-changed', 's
 // error without a message this page's fallback.
 export function walletPaymentText(error: unknown, translate: (namespace: string, key: string) => string): string {
   // The prepared payment can no longer be sent and nothing was sent; the next click prepares it again.
-  if (prepareEnded(error)) return translate('screens/sell', SALE_PREPARE_ENDED);
+  if (prepareEnded(error)) return salePrepareEnded(translate, endedNote(error));
   if (submitFailureCode(error)) return translate('screens/home', paymentFailure(error).text);
   if (fiatErrorCode(error) === WALLET_INSUFFICIENT_FUNDS) {
     return translate(SCREEN, 'Your wallet does not hold enough for this payment and its network fee.');

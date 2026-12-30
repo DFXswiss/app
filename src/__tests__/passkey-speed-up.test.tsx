@@ -1339,12 +1339,13 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
           userMessage: 'x',
           retryable: false,
           statusCode: 410,
+          reason: 'inputsSpent',
         }),
       );
       fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
       await settle();
       expect(screen.getByText(new RegExp(`^${SPEED_UP_PREPARED_AGAIN}`))).toHaveTextContent(
-        /The network fee changed from 0\.\d+ BTC to 0\.000022 BTC\.$/,
+        /confirm again\. Another payment already used the Bitcoin chosen for it\. The network fee changed from 0\.\d+ BTC to 0\.000022 BTC\.$/,
       );
       expect(mockSign).toHaveBeenCalledTimes(1);
 
