@@ -136,6 +136,45 @@ interface WaitingCheck {
   reject: (failure: unknown) => void;
 }
 
+// What one refresh() of the package reads together; each part names the failure of its last load in `errorCode`.
+const LOADED_PARTS = ['balance', 'payments', 'sends'] as const;
+type LoadedPart = (typeof LOADED_PARTS)[number];
+
+// The load a live event starts is a background load: when it fails, the screens keep what they show and name no failure
+// (CONTRIBUTING.md, `walletLiveUpdates`). The package keeps the values and names the code whoever asked, so `shown()`
+// leaves out the code of a load marked with `start()`. A failure that already shows stays, and the failure of any other
+// load (the 15 s timer, Try again, Show more) shows as before. A load that overtakes a marked one counts as marked.
+function quietLiveLoads(): { start: () => void; shown: (wallet: SparkWalletInterface) => SparkWalletInterface } {
+  const seen = new Map<LoadedPart, { errorCode?: string }>();
+  const quiet = new Set<LoadedPart>();
+  let live = false;
+  return {
+    start: () => {
+      live = true;
+    },
+    shown: (wallet) => {
+      let ended = false;
+      for (const name of LOADED_PARTS) {
+        const part = wallet[name];
+        const before = seen.get(name);
+        // The package replaces a part only when a load of it starts or ends.
+        if (part === before) continue;
+        seen.set(name, part);
+        if (part.loading) continue;
+        ended = true;
+        const failureShown = before?.errorCode !== undefined && !quiet.has(name);
+        if (live && part.errorCode !== undefined && !failureShown) quiet.add(name);
+        else quiet.delete(name);
+      }
+      if (ended) live = false;
+      if (quiet.size === 0) return wallet;
+      const calm = { ...wallet };
+      quiet.forEach((name) => Object.assign(calm, { [name]: { ...wallet[name], errorCode: undefined } }));
+      return calm;
+    },
+  };
+}
+
 // Opens the Spark session of the unlocked wallet and closes it when the wallet locks, signs out or the desk unmounts
 // (each of them unmounts this component). It renders nothing; the state goes to the scope below.
 function SparkLink({
@@ -196,17 +235,6 @@ function SparkLink({
     blockchain: bitcoinBlockchain(open.bitcoinNetwork),
   });
 
-  // A live event of wallet-api (passkey-live.ts) reads balance, payments and sends again together with the desk; the
-  // wallet's own timer (15 s) stays the fallback, and what is shown stays until the answer is in. Only while the session
-  // runs, as that timer: a session that runs again reads by itself, so an event it missed is not kept for later.
-  const live = useLiveVersion();
-  const liveSeen = useRef(live);
-  useEffect(() => {
-    if (liveSeen.current === live) return;
-    liveSeen.current = live;
-    if (wallet.session.status === 'running') void wallet.refresh();
-  }, [live]);
-
   // The send page's destination check through this wallet: the answer arrives as the wallet's `destination` state.
   const waiting = useRef<WaitingCheck | undefined>(undefined);
   const { checkDestination, destination } = wallet;
@@ -235,13 +263,14 @@ function SparkLink({
   const { createLnurlLookup, getLnurlLookup, renewLnurlLookup } = useWalletApi(token);
   const confirmation = sparkConfirmationOf(open);
 
+  const [liveLoads] = useState(quietLiveLoads);
   useEffect(() => {
     onChange(
       unavailable
         ? { status: 'unavailable' }
         : {
             status: 'open',
-            wallet,
+            wallet: liveLoads.shown(wallet),
             lookups: { createLnurlLookup, getLnurlLookup, renewLnurlLookup },
             ...(deviceLnurl ? { deviceLnurl } : {}),
             confirmation,
@@ -249,6 +278,20 @@ function SparkLink({
     );
   }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);
   useEffect(() => () => onChange(undefined), []);
+
+  // A live event of wallet-api (passkey-live.ts) reads balance, payments and sends again together with the desk; the
+  // wallet's own timer (15 s) stays the fallback, and what is shown stays until the answer is in. Only while the session
+  // runs, as that timer: a session that runs again reads by itself, so an event it missed is not kept for later. After
+  // the effect that shows the wallet, so an answer that came with the event is not taken for the answer of this load.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+  useEffect(() => {
+    if (liveSeen.current === live) return;
+    liveSeen.current = live;
+    if (wallet.session.status !== 'running') return;
+    liveLoads.start();
+    void wallet.refresh();
+  }, [live]);
 
   return null;
 }

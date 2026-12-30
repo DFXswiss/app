@@ -28,6 +28,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, render, screen } from '@testing-library/react';
+import type { JSX } from 'react';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';

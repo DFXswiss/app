@@ -928,7 +928,8 @@ unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schl�
 Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf der
 Startseite. Solange die Lightning-Sitzung läuft, liest die Wallet das Guthaben und die Lightning-Zahlungen bei jedem
 Live-Ereignis neu, gleichzeitig mit Total, Diagramm und Verlauf, und unabhängig davon alle 15 Sekunden. Bis die neue
-Antwort da ist, bleibt stehen, was die Seite zeigt. Eine eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im
+Antwort da ist, bleibt stehen, was die Seite zeigt, auch wenn das Lesen nach einem Live-Ereignis fehlschlägt: das meldet
+sie nicht. Eine eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im
 Guthaben führt; eine Zahlung an die Spark-Adresse zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Läuft die Sitzung nicht, zeigt die Wahl
 **Lightning** nur diese Zeile mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
 

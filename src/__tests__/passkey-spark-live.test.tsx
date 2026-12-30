@@ -11,6 +11,7 @@ import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
   PasskeySparkBalance,
   PasskeySparkScope,
+  SPARK_BALANCE_FAILED,
   usePasskeySpark,
   type PasskeySpark,
 } from '../components/home/wallet/passkey-spark';
@@ -37,6 +38,15 @@ const open: OpenPasskey = {
   keys: { wipe: () => undefined } as unknown as NonNullable<OpenPasskey['keys']>,
 };
 
+// The sessions of the three account kinds: a passkey with PRF, a passkey without PRF (its wallet opens with a password)
+// and an e-mail address with a password.
+const password = {} as NonNullable<OpenPasskey['password']>;
+const SESSIONS: [string, OpenPasskey][] = [
+  ['PRF session', open],
+  ['password session', { ...open, password }],
+  ['password session of an e-mail account', { ...open, password, email: { address: 'user@example.com' } }],
+];
+
 interface SendRun {
   confirm: (prepared: unknown, approval: unknown) => Promise<unknown>;
   progress: (stage: string) => void;
@@ -50,8 +60,13 @@ function sparkSession(status: Status) {
   let sats = 2100;
   let payments: string[] = ['payment-1'];
   let held: (() => void)[] | undefined;
+  let failing = false;
   const answer = <T,>(value: () => T): Promise<T> =>
-    new Promise((resolve) => (held ? held.push(() => resolve(value())) : resolve(value())));
+    new Promise((resolve, reject) => {
+      const settleRead = () => (failing ? reject({ code: 'ServiceUnavailable' }) : resolve(value()));
+      if (held) held.push(settleRead);
+      else settleRead();
+    });
   const sendRuns: SendRun[] = [];
   const session = {
     sessionState: { status, attempt: 0 },
@@ -89,6 +104,9 @@ function sparkSession(status: Status) {
     arrive: () => {
       sats = 3100;
       payments = ['payment-2', 'payment-1'];
+    },
+    fail: (on: boolean) => {
+      failing = on;
     },
     hold: () => {
       held = [];
@@ -128,12 +146,19 @@ async function liveEvent(): Promise<void> {
   await settle();
 }
 
-async function mount(status: Status = 'running'): Promise<ReturnType<typeof sparkSession>> {
+async function timerTick(): Promise<void> {
+  act(() => {
+    jest.advanceTimersByTime(PACKAGE_TIMER_MS);
+  });
+  await settle();
+}
+
+async function mount(status: Status = 'running', account = open): Promise<ReturnType<typeof sparkSession>> {
   const spark = sparkSession(status);
   window.__dfxHandbookSpark = spark.session;
   const desk: JSX.Element = (
     <DfxContextProvider api={{}} data={{}}>
-      <PasskeySparkScope open={open} config={SPARK_ON}>
+      <PasskeySparkScope open={account} config={SPARK_ON}>
         <Probe />
         <PasskeySparkBalance currency="CHF" />
       </PasskeySparkScope>
@@ -155,8 +180,8 @@ afterEach(() => {
 });
 
 describe('the Lightning card and the live version', () => {
-  it('reads balance, payments and sends once for a changed live version and keeps what it shows until the answer', async () => {
-    const spark = await mount();
+  it.each(SESSIONS)('reads once for a live event and keeps what it shows until the answer: %s', async (_kind, account) => {
+    const spark = await mount('running', account);
     spark.arrive();
     spark.hold();
 
@@ -199,11 +224,42 @@ describe('the Lightning card and the live version', () => {
 
   it("keeps the package's timer as the fallback without a live event", async () => {
     const spark = await mount();
-    act(() => {
-      jest.advanceTimersByTime(PACKAGE_TIMER_MS);
-    });
-    await settle();
+    await timerTick();
     expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
+  });
+
+  it('shows no failure of a live load and keeps what it shows; a failure of the timer shows and stays until a load succeeds', async () => {
+    const spark = await mount();
+    const codes = () => [wallet().balance.errorCode, wallet().payments.errorCode, wallet().sends.errorCode];
+    const none = [undefined, undefined, undefined];
+    const failed = ['ServiceUnavailable', 'ServiceUnavailable', 'ServiceUnavailable'];
+    spark.fail(true);
+
+    await liveEvent();
+    expect(spark.reads.state).toBe(2);
+    expect(codes()).toEqual(none);
+    expect(screen.getByRole('status')).not.toHaveTextContent(SPARK_BALANCE_FAILED);
+    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('2100 sats');
+    expect(paymentIds()).toEqual(['payment-1']);
+    // Another change of the wallet brings the failure no more than the next live event does.
+    act(() => wallet().resetReceive());
+    await liveEvent();
+    expect(codes()).toEqual(none);
+
+    // While the timer's load runs nothing changes; its own failure shows, and a failed live load does not remove it.
+    spark.hold();
+    await timerTick();
+    expect(codes()).toEqual(none);
+    act(() => spark.release());
+    await settle();
+    expect(codes()).toEqual(failed);
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
+    await liveEvent();
+    expect(codes()).toEqual(failed);
+
+    spark.fail(false);
+    await liveEvent();
+    expect(codes()).toEqual(none);
   });
 
   it('leaves a payment in progress as it is in every stage, up to its end', async () => {

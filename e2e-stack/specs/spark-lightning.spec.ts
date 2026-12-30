@@ -52,7 +52,9 @@
  *    prepared send and of the signature reach the page only after the visitor waited;
  * 12. a payment to the Spark address of an open wallet shows on its desk, balance and payment, with a live event
  *    (switch `walletLiveUpdates`, wallet-api features `liveUpdates` and `portfolioHistory`): the loads that repeat every
- *    15 seconds or more are held back on that page, so the Lightning timer cannot bring it.
+ *    15 seconds or more are held back on that page, so the Lightning timer cannot bring it. While one of them is off,
+ *    the timer brings the payment;
+ * 13. the same for a password session, an e-mail account.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -67,6 +69,8 @@ import type { Browser, Locator, Page, Route } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
+import { emailLoginOn, USE_EMAIL } from './fixtures/email-login';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, pageApiFetch } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import {
@@ -115,7 +119,7 @@ import {
   type SparkWalletPage,
 } from './fixtures/spark';
 import { lnurlEncode, MERCHANT_HOST, mainnetInvoice, standInLnurlServer } from './fixtures/third-party';
-import { walletApiFeature } from './fixtures/wallet-api';
+import { walletApiAsk, walletApiFeature, walletApiFeatures } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: sparkBrowserArgs() } });
 
@@ -775,16 +779,55 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('12. a received payment shows on the open desk with a live event, without the 15 s timer', async () => {
     test.setTimeout(900_000);
-    await followDestinationCheck();
-    // wallet-api sends no event for its Spark tables: the portfolio, which holds the Lightning balance, sends it.
-    await followFeature('liveUpdates');
-    await followFeature('portfolioHistory');
-    test.skip(!followAppSwitch('walletLiveUpdates'), 'the app build has walletLiveUpdates off');
-    if ((await sparkBalance(a.page)) < 10_000) await receiveFromFaucet(a, 10_000);
+    // A PRF session.
+    await showsReceivedPayment(async (page) => {
+      await installPrfAuthenticator(page);
+      await openSparkWallet(page);
+      await registerWallet(page, 'Lightning live');
+      return true;
+    });
+  });
 
-    // A wallet of its own, whose loads that repeat every 15 seconds or more (the Lightning timer, the safety poll of the
-    // live updates) do nothing once `holdTimers` is set.
-    const { context, page, requests } = await sparkPage(browser);
+  test('13. the same live payment for a password session (an e-mail account)', async () => {
+    test.setTimeout(900_000);
+    await showsReceivedPayment(async (page) => {
+      if (!(await emailLoginOn(page, SPARK_ENV))) return false;
+      const password = 'correct horse battery';
+      await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
+      await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Create a new wallet' }).click();
+      await page
+        .getByLabel('E-mail address')
+        .fill(`spark-live-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`);
+      await page.getByLabel('Password', { exact: true }).fill(password);
+      await page.getByLabel('Confirm password').fill(password);
+      await page.getByLabel('Wallet name').fill('Lightning live e-mail');
+      await page.getByRole('button', { name: 'Create wallet' }).click();
+      await expectDesk(page);
+      return true;
+    });
+  });
+
+  /**
+   * A payment to the wallet `openAccount` opens on a page of its own shows on its desk, balance and payment. wallet-api
+   * sends no event for its Spark tables: the portfolio, which holds the Lightning balance, sends it. While
+   * `walletLiveUpdates` and wallet-api's `liveUpdates`, `portfolioHistory` and `destinationCheck` are on, only a live
+   * event can bring the payment. While one of them is off, the wallet's 15 s timer brings it; without the first or the
+   * second the page never asks for the event stream, and without the second wallet-api refuses it. Without the
+   * destination check no wallet pays from a scan, so the simulator's faucet pays an invoice of the wallet instead.
+   * `openAccount` answers false where it proved that the build offers no such account: the case ends there.
+   */
+  async function showsReceivedPayment(openAccount: (page: Page) => Promise<boolean>): Promise<void> {
+    const features = await walletApiFeatures(SPARK_ENV);
+    const appLive = followSwitch('walletLiveUpdates');
+    const apiLive = followWalletApiFeature(features, 'liveUpdates');
+    const portfolio = followWalletApiFeature(features, 'portfolioHistory');
+    const scans = followWalletApiFeature(features, 'destinationCheck');
+    const live = appLive && apiLive && portfolio && scans;
+
+    // The loads of this page that repeat every 15 seconds or more (the Lightning timer, the safety poll of the live
+    // updates) do nothing once `holdTimers` is set. The form of the faucet's invoice is in the look without glass only.
+    const { context, page, requests } = await sparkPage(browser, !scans);
     extra.push(context);
     await page.addInitScript(() => {
       const scope = window as Window & { holdTimers?: boolean };
@@ -794,33 +837,49 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
           if (delay < 15_000 || !scope.holdTimers) handler(...args);
         }, delay)) as typeof window.setInterval;
     });
-    await installPrfAuthenticator(page);
-    await openSparkWallet(page);
-    await registerWallet(page, 'Lightning live');
+    if (!(await openAccount(page))) return;
     await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
-    const address = await openSparkAddress(page);
-    await leaveReceive(page);
-    await expectSparkBalance(page, 0);
-    await page.evaluate(() => {
-      (window as Window & { holdTimers?: boolean }).holdTimers = true;
-    });
+    if (scans) {
+      if ((await sparkBalance(a.page)) < 10_000) await receiveFromFaucet(a, 10_000);
+      const address = await openSparkAddress(page);
+      await leaveReceive(page);
+      await expectSparkBalance(page, 0);
+      if (live) {
+        await page.evaluate(() => {
+          (window as Window & { holdTimers?: boolean }).holdTimers = true;
+        });
+      }
+      const since = requests.length;
+      expect((await payScanned(a, address, 1_500)).end.outcome).toBe('published');
+      await backToDesk(a.page);
+      await expectSparkBalance(page, 1_500);
+      // The load that brought the balance read the payments with it.
+      expect(statuses(requests, since, /^\/v1\/wallet\/spark\/payments$/)).toContain(200);
+      // A Spark session that starts again reads by itself, so the open one must have brought the balance.
+      if (live) expect(statuses(requests, since, /^\/v1\/wallet\/spark\/session$/)).toEqual([]);
+    } else {
+      const { receive } = await createSparkInvoice(page, '1500', 'sats', FAUCET);
+      await expectReceivePaid(receive);
+      await leaveReceive(page);
+      await expectSparkBalance(page, 1_500);
+    }
 
-    const since = requests.length;
-    expect((await payScanned(a, address, 1_500)).end.outcome).toBe('published');
-    await backToDesk(a.page);
-    await expectSparkBalance(page, 1_500);
-    // The live event read the payments with the balance, and the desk lists the payment.
-    expect(statuses(requests, since, /^\/v1\/wallet\/spark\/payments$/)).toContain(200);
-    const payment = (await followMergedHistory())
+    // The desk lists the payment; the merged history loads by itself only with a live event.
+    const merged = await followMergedHistory();
+    const payment = merged
       ? historyRegion(page)
           .getByRole('button')
           .filter({ hasText: 'Received' })
           .filter({ hasText: `+${btc(1_500)} BTC` })
       : page.getByTestId('passkey-spark-history').getByTestId('passkey-spark-payment');
+    if (merged && !live) await reloadUntilShown(page, payment, 180_000);
     await expect(payment).toHaveCount(1, { timeout: 180_000 });
-    // A Spark session that starts again reads by itself, so the open one must have brought the balance.
-    expect(statuses(requests, since, /^\/v1\/wallet\/spark\/session$/)).toEqual([]);
-  });
+    if (!(appLive && apiLive)) expect(statuses(requests, 0, /^\/v1\/wallet\/events$/)).toEqual([]);
+    if (!apiLive) {
+      const refused = await walletApiAsk('GET', '/v1/wallet/events', SPARK_ENV);
+      expect(refused).toEqual({ status: 403, code: 'WalletFeatureDisabled' });
+    }
+  }
 });
 
 /**
