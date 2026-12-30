@@ -180,7 +180,7 @@ afterEach(() => {
 });
 
 describe('the Lightning card and the live version', () => {
-  it.each(SESSIONS)('reads once for a live event and keeps what it shows until the answer: %s', async (_kind, account) => {
+  it.each(SESSIONS)('reads once for a live event and shows the old values until then: %s', async (_kind, account) => {
     const spark = await mount('running', account);
     spark.arrive();
     spark.hold();
