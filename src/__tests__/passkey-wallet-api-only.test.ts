@@ -1324,10 +1324,12 @@ const DFX_API_CALLS = [
 /** The values the page of the swap may import from the DFX packages: pure formatting and the codes of an answer. */
 const SWAP_PAGE_IMPORTS = new Set(['Utils', 'TransactionError', 'TransactionType']);
 
-/** The only texts of the wallet that name a swap route: the order at the DFX API and wallet-api's list of the assets. */
+/**
+ * The only texts of the wallet that name a swap route: the order at the DFX API and the wallet's own page. wallet-api's
+ * list of the assets is a method of WalletApi (`swapAssets`), so the app names no route for it.
+ */
 const SWAP_ROUTE_TEXTS: Record<string, string> = {
   'passkey-dfx-account.ts': 'swap/paymentInfos',
-  'wallet-client.ts': 'wallet/swap/assets',
   // The wallet's own page.
   'passkey-wallet-routes.ts': '${WALLET_ROOT}/swap',
 };
@@ -1438,7 +1440,7 @@ describe('wallet client rule: the swap through DFX', () => {
   it('names no other swap route in the wallet files and in the page of the swap', () => {
     expect(walletFiles().flatMap((name) => swapRouteTexts(name, walletSource(name)))).toEqual([]);
     expect(swapFiles().flatMap((name) => swapRouteTexts(name, swapSource(name)))).toEqual([]);
-    // The three named texts are there: the check reads them where it allows them.
+    // The named texts are there: the check reads them where it allows them.
     for (const [name, text] of Object.entries(SWAP_ROUTE_TEXTS)) expect(walletSource(name)).toContain(text);
   });
 

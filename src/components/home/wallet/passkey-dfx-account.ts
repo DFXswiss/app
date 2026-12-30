@@ -2,9 +2,9 @@ import { Blockchain, useApi, useAuthContext, useSessionContext } from '@dfx.swis
 import { encodeSparkAddress, LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
 import { useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
+import { SWAP_ADDRESS_TAKEN } from './passkey-error-text';
 import { walletEnvForHost } from './passkey-host';
 import type { SwapLogin, SwapOrder, SwapOrderRequest } from './passkey-swap';
-import { SWAP_ADDRESS_TAKEN } from './passkey-swap-support';
 
 // The DFX login address of the passkey wallet: BIP-84 receive chain 0, index 0 on the ring's network
 // (bcrt1q… on DEV/STG). It is the only address LoginAutoSigner signs a DFX login text for. Buy pays out

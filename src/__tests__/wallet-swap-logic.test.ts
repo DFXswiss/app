@@ -30,6 +30,7 @@ import {
   depositOf,
   isOrderExpired,
   orderExpiresAt,
+  paymentSwap,
   SwapDepositMismatchError,
   SwapOrderExpiredError,
 } from '../components/home/wallet-swap/wallet-swap-deposit';
@@ -216,6 +217,15 @@ describe('the payment of an order', () => {
     expect(depositOf(swapOrder({ amount: NaN }), 'lightning')).toBeUndefined();
     // 0.1 + 0.2 in floating point is no amount of sats either: it is refused, never rounded.
     expect(depositOf(swapOrder({ amount: 0.1 + 0.2 }), 'lightning')).toBeUndefined();
+  });
+
+  it('names the order, the target asset of wallet-api and its amount as a decimal text', () => {
+    expect(paymentSwap(TO_BITCOIN, swapOrder({ uid: 'Q1', estimatedAmount: 0.00000099 }))).toEqual({
+      orderUid: 'Q1',
+      targetAssetId: 'Bitcoin:BTC',
+      targetAmount: '0.00000099',
+    });
+    expect(paymentSwap(TO_BITCOIN, swapOrder({ uid: undefined }))).toBeUndefined();
   });
 
   it('reads when an order runs out, and takes one without a readable time as expired', () => {

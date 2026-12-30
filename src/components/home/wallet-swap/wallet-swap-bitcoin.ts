@@ -4,9 +4,14 @@ import { resubmitSellPayment, sendPasskeyPayment } from '../wallet/passkey-payme
 import { dropKeptSwapPayment, getOpenPasskey, keepSwapPayment, type OpenPasskey } from '../wallet/passkey-session';
 import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
 import { paymentCause, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
-import { swapMark } from '../wallet/passkey-swap-support';
 import { createWalletApi } from '../wallet/wallet-client';
-import { checkBeforeSigning, depositOf, isOrderExpired, SwapOrderExpiredError } from './wallet-swap-deposit';
+import {
+  checkBeforeSigning,
+  depositOf,
+  isOrderExpired,
+  paymentSwap,
+  SwapOrderExpiredError,
+} from './wallet-swap-deposit';
 import type { KeptSwap, SwapOrder, SwapPair, SwapPaymentStatus, SwapPayResult } from './wallet-swap-types';
 
 // The payment of a swap from the wallet's Bitcoin, on the payment way of the wallet's sale (passkey-payment.ts):
@@ -58,7 +63,7 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
           throw error;
         }
       },
-      swapMark(pair, order),
+      paymentSwap(pair, order),
     );
     return { kind: 'sent', paymentId };
   } catch (error) {

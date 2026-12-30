@@ -7,6 +7,10 @@ import type { WalletSparkSendSwapErrorCode } from '@dfx.swiss/core';
 
 export const PASSKEY_ERROR_FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
 
+// The DFX API's code (409) for a sign-in address that belongs to another DFX account than the one it should join. The
+// page of the swap has a state of its own for it (swapRequestFailure), so it has no text here.
+export const SWAP_ADDRESS_TAKEN = 'ADDRESS_LINKED_TO_OTHER_ACCOUNT';
+
 export const PASSKEY_ERROR_UNREACHABLE =
   'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
 export const PASSKEY_ERROR_SYNCING = 'The data is being updated. Please try again in a minute.';
@@ -573,6 +577,17 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // wallet-api README "Sales": a `sale` of a prepare the app built wrongly (the Sell page never sends one); nothing was
   // stored, so the general sentence shows and the code goes to the diagnostic.
   SaleInvalid: null,
+  // The same for the `swap` of a payment to DFX (wallet-api feature dfxSwap): nothing was stored or sent. The page of the
+  // swap says that nothing was sent.
+  SwapInvalid: null,
+  // Listed by @dfx.swiss/core 2.0.0-beta.15 to beta.21: the details of one asset, and the proofs and the prepare of
+  // own-key wallets. The app does not offer these yet; their own texts come with those changes.
+  AssetNotFound: null,
+  KeyFingerprintRepeated: null,
+  ProofInvalid: null,
+  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  ProofRequired: null,
+  SecondProofRequired: null,
   // The e-mail routes of DFXswiss/wallet-api#183 (feature emailPasswordLogin), listed by @dfx.swiss/core of
   // DFXswiss/packages#356. The e-mail steps (passkey-email.tsx) read the retry time of the rate limit themselves.
   // wallet-api#176: no confirmation key of the e-mail account yet; the wallet client signs the account in again and
@@ -650,7 +665,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.14 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.32 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -923,6 +938,58 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'prepare-expired': PASSKEY_ERROR_EXPIRED,
   'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
   'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
+  // Added in @dfx.swiss/wallet 2.0.0-beta.28: the user's cancel of a Lightning send before its yes; nothing was signed.
+  'spark-send-cancelled': PASSKEY_ERROR_CANCELLED,
+  // Added in @dfx.swiss/wallet 2.0.0-beta.25 to beta.31, all of parts the app does not offer yet; their own texts come
+  // with those changes. Payments a device signs (`confirmation-failed` is the second confirmation of such a payment
+  // only) and the receive address of its account:
+  'account-mismatch': null,
+  'confirmation-failed': null,
+  'hardware-firmware-outdated': null,
+  'hardware-invalid-message': null,
+  'hardware-not-selected': null,
+  'receive-address-mismatch': null,
+  'receive-address-used': null,
+  // The 2-of-3 wallets of own keys:
+  'combine-mismatch': null,
+  'multisig-already-signed': null,
+  'multisig-key-origin-missing': null,
+  'multisig-key-repeated': null,
+  'multisig-not-supported': null,
+  'multisig-signer-unknown': null,
+  'multisig-wallet-key-missing': null,
+  // The EVM transfers:
+  'evm-access-list': null,
+  'evm-call-data-length': null,
+  'evm-contract-creation': null,
+  'evm-contract-not-pinned': null,
+  'evm-dirty-address': null,
+  'evm-fee-too-high': null,
+  'evm-invalid-address': null,
+  'evm-invalid-call-data': null,
+  'evm-invalid-gas-limit': null,
+  'evm-invalid-intent': null,
+  'evm-invalid-quantity': null,
+  'evm-invalid-recipient': null,
+  'evm-missing-nonce': null,
+  'evm-missing-replaced-nonce': null,
+  'evm-priority-fee-too-high': null,
+  'evm-signature-invalid': null,
+  'evm-type-not-allowed': null,
+  'evm-unexpected-call-data': null,
+  'evm-unexpected-field': null,
+  'evm-unexpected-value': null,
+  'evm-unknown-call': null,
+  'evm-unsupported-chain': null,
+  'evm-unsupported-type': null,
+  'evm-wrong-amount': null,
+  'evm-wrong-chain': null,
+  'evm-wrong-contract': null,
+  'evm-wrong-nonce': null,
+  'evm-wrong-recipient': null,
+  'evm-wrong-sender': null,
+  'invalid-evm-transaction': null,
+  'invalid-rlp': null,
 };
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example

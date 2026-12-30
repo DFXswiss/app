@@ -1,12 +1,15 @@
 import type { WalletAssetRegistry } from '@dfx.swiss/core';
 import type { Fees } from '@dfx.swiss/react';
 import { useEffect, useMemo, useState } from 'react';
-import { swapAssetRoutes } from './wallet-client';
+import { createWalletApi } from './wallet-client';
 
 // The swap through DFX (/wallet/swap): what it can swap comes from wallet-api alone (GET /v1/wallet/swap/assets and the
-// asset registry GET /v1/wallet/assets), only while wallet-api's config has the features `dfxSwap` and `assetList` on
-// (passkey-swap-support.ts). The app has no switch of its own for it. No pair: no entry, no page and no request to the
-// DFX API.
+// asset registry GET /v1/wallet/assets), only while wallet-api's config has the features below on. The app has no switch
+// of its own for it. No pair: no entry, no page and no request to the DFX API.
+
+// wallet-api's switches the swap needs: its own, and the one of the asset registry. Without the registry no asset of a
+// pair has a name or decimals, so while it is off there is no swap either, whatever `dfxSwap` says.
+export const SWAP_FEATURES = ['dfxSwap', 'assetList'] as const;
 
 // How the wallet pays an order, as wallet-api names it for a source. `evm` is no way of this wallet yet.
 export type SwapPayment = 'bitcoin' | 'lightning' | 'spark';
@@ -45,7 +48,7 @@ export interface SwapOrderRequest {
 // TransactionError.
 export interface SwapOrder {
   id: number;
-  // The public id of the order, which the payment names to wallet-api (passkey-swap-support.ts).
+  // The public id of the order, which the payment names to wallet-api (paymentSwap of wallet-swap-deposit.ts).
   uid?: string;
   sourceAsset: { id: number };
   targetAsset: { id: number };
@@ -148,8 +151,8 @@ export function useSwapPairs(
   useEffect(() => {
     if (!on || token === undefined) return;
     let current = true;
-    const routes = swapAssetRoutes();
-    Promise.all([routes.assets(), routes.registry()]).then(
+    const api = createWalletApi();
+    Promise.all([api.swapAssets(), api.assets()]).then(
       ([answer, registry]) => {
         if (current) setData({ token, answer, registry });
       },

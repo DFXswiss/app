@@ -660,7 +660,8 @@ the running stack has no route to the download.
   screens it showed.
 - `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, for what the app has no code for:
   `@bitboxswiss/bitbox-api`, which `esbuild` bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')`
-  the one the app uses. `package.json` pins both; the version of `bitbox-api` is the app's, so change these two together.
+  the older one. `package.json` pins both in the versions of the app: `/wallet/hardware` uses the first, the BitBox02
+  sign-in of the main app the second. Change each together with the app's.
 - `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1 exactly. npm lists the advisory GHSA-8vv3-6qpc-gpw6 for it,
   rated critical and fixed in 7.0.2: the check of the merkle root of a whole block can accept a forged list of
   transactions. It stays as published, without an `overrides` entry, because the proofs have to run the maker's library

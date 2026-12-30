@@ -1,28 +1,22 @@
 const mockAssets = jest.fn();
 const mockRegistry = jest.fn();
-const mockRoutes = jest.fn();
+const mockApi = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
-  swapAssetRoutes: () => {
-    mockRoutes();
-    return { assets: () => mockAssets(), registry: () => mockRegistry() };
+  createWalletApi: () => {
+    mockApi();
+    return { swapAssets: () => mockAssets(), assets: () => mockRegistry() };
   },
 }));
 
 import type { WalletAssetRegistry } from '@dfx.swiss/core';
 import { act, renderHook } from '@testing-library/react';
 import {
+  SWAP_FEATURES,
   swapPairs,
   useSwapPairs,
-  type SwapOrder,
   type SwapPair,
   type SwapServes,
 } from '../components/home/wallet/passkey-swap';
-import {
-  ASSET_LIST_FEATURE,
-  DFX_SWAP_FEATURE,
-  swapMark,
-  withSwapMark,
-} from '../components/home/wallet/passkey-swap-support';
 
 // The pairs of /wallet/swap: only what wallet-api names as swappable at DFX (GET /v1/wallet/swap/assets), its registry
 // describes and this wallet can pay and receive. The page has no list of its own.
@@ -132,26 +126,9 @@ describe('swapPairs', () => {
   });
 });
 
-describe('the mark of a payment', () => {
-  const order = (patch: Partial<SwapOrder> = {}) => ({ uid: 'Q1', estimatedAmount: 0.00000099, ...patch }) as SwapOrder;
-
-  it('names the order, the target asset of wallet-api and its amount as a decimal text', () => {
-    const mark = { orderUid: 'Q1', targetAssetId: 'Bitcoin:BTC', targetAmount: '0.00000099' };
-    expect(swapMark(LIGHTNING_PAIR, order())).toEqual(mark);
-    const request = { destination: 'x' };
-    expect(withSwapMark(request, mark)).toEqual({ destination: 'x', swap: mark });
-  });
-
-  it('is none for an order without a public id, and leaves such a request as it is', () => {
-    expect(swapMark(LIGHTNING_PAIR, order({ uid: undefined }))).toBeUndefined();
-    const request = { destination: 'x' };
-    expect(withSwapMark(request, undefined)).toBe(request);
-  });
-});
-
 describe('useSwapPairs', () => {
   beforeEach(() => {
-    mockRoutes.mockReset();
+    mockApi.mockReset();
     mockAssets.mockReset().mockResolvedValue(answer([FROM_LIGHTNING]));
     mockRegistry.mockReset().mockResolvedValue(REGISTRY);
   });
@@ -169,7 +146,7 @@ describe('useSwapPairs', () => {
     });
 
   it('reads the features wallet-api names', () => {
-    expect([DFX_SWAP_FEATURE, ASSET_LIST_FEATURE]).toEqual(['dfxSwap', 'assetList']);
+    expect(SWAP_FEATURES).toEqual(['dfxSwap', 'assetList']);
   });
 
   it.each([
@@ -195,7 +172,7 @@ describe('useSwapPairs', () => {
     view.rerender({ on: true, token: undefined });
     await settle();
     expect(view.result.current).toBeUndefined();
-    expect(mockRoutes).not.toHaveBeenCalled();
+    expect(mockApi).not.toHaveBeenCalled();
   });
 
   it('answers the pairs of the open wallet, and nothing of them for another session or after the feature went off', async () => {

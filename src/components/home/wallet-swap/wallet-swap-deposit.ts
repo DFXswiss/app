@@ -1,5 +1,6 @@
+import type { WalletPaymentSwap } from '@dfx.swiss/core';
 import BigNumber from 'bignumber.js';
-import type { SwapDeposit, SwapOrder, SwapPayment } from './wallet-swap-types';
+import type { SwapAsset, SwapDeposit, SwapOrder, SwapPair, SwapPayment } from './wallet-swap-types';
 
 // The prepared payment is not the payment of the order: nothing was signed.
 export class SwapDepositMismatchError extends Error {
@@ -50,6 +51,21 @@ export function depositOf(
   const sats = new BigNumber(order.amount).shiftedBy(8);
   if (!destination || !sats.isInteger() || !sats.isGreaterThan(0)) return undefined;
   return { method, destination: depositDestination(method, destination), sats: sats.toNumber() };
+}
+
+// wallet-api's id of an asset of the page, whose own id names the network too (swapPairs of passkey-swap.ts).
+const assetIdOf = ({ id }: SwapAsset): string => id.slice(0, id.lastIndexOf('@'));
+
+// What the payment to DFX names of its order (`swap` of wallet-api's Bitcoin prepare and Spark send): with it the payment
+// and what DFX pays out are one entry of the history. Undefined for an order without a public id: its payment is then one
+// like any other.
+export function paymentSwap({ target }: Pick<SwapPair, 'target'>, order: SwapOrder): WalletPaymentSwap | undefined {
+  if (!order.uid) return undefined;
+  return {
+    orderUid: order.uid,
+    targetAssetId: assetIdOf(target),
+    targetAmount: new BigNumber(order.estimatedAmount).toFixed(),
+  };
 }
 
 // The device check, called right before the signature: destination and amount of the prepared payment are exactly those

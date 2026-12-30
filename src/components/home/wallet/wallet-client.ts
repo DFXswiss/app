@@ -263,19 +263,6 @@ export function walletDataRoutes() {
   };
 }
 
-// What the swap through DFX can swap (wallet-api feature `dfxSwap`, DFXswiss/wallet-api#420). The pinned
-// @dfx.swiss/core has no WalletApi method for the first route yet, so it goes through the same DfxHttpClient on the same
-// versioned URL, below `wallet/` and without a token, as a public route (like walletDataRoutes); the asset registry is
-// WalletApi's own.
-//   GET wallet/swap/assets -> { updated, sources: [{ assetId, networkId, dfxAssetId, payment }],
-//       targets: [{ assetId, networkId, dfxAssetId, login }] }   403 WalletFeatureDisabled
-export function swapAssetRoutes() {
-  return {
-    assets: () => walletHttp().request<unknown>({ url: 'wallet/swap/assets', method: 'GET', token: false }),
-    registry: () => createWalletApi().assets(),
-  };
-}
-
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
 // the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
 // wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only, and until when a password

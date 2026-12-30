@@ -210,7 +210,7 @@ describe('passkey payment', () => {
     expect(mockSend.mock.calls[1][0]).not.toHaveProperty('sale');
   });
 
-  // The order of a swap goes into the request the same way; the pinned package takes only the fields it knows.
+  // The order of a swap goes into the request the same way.
   it('names the order of a swap in the payment request, and none without one', async () => {
     setOpenPasskey(session);
     const swap = { orderUid: 'Q1', targetAssetId: 'Spark:BTC', targetAmount: '0.0099' };

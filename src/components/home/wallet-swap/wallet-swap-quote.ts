@@ -1,5 +1,5 @@
 import { TransactionError } from '@dfx.swiss/react';
-import { SWAP_ADDRESS_TAKEN } from '../wallet/passkey-swap-support';
+import { SWAP_ADDRESS_TAKEN } from '../wallet/passkey-error-text';
 import { depositOf, isOrderExpired } from './wallet-swap-deposit';
 import type { SwapOrder, SwapPair, SwapRequest } from './wallet-swap-types';
 

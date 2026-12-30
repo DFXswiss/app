@@ -152,9 +152,9 @@ const mockSwapAssets = jest.fn();
 const mockSwapRegistry = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
-  swapAssetRoutes: () => {
+  createWalletApi: () => {
     mockSwapRoutes();
-    return { assets: () => mockSwapAssets(), registry: () => mockSwapRegistry() };
+    return { swapAssets: () => mockSwapAssets(), assets: () => mockSwapRegistry() };
   },
   forgetSparkPayments: () => mockForgetSparkPayments(),
 }));

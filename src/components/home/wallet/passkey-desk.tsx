@@ -139,8 +139,7 @@ import PasskeySparkHistory from './passkey-spark-history';
 import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './passkey-spark-open';
 import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receive';
 import PasskeySparkSend from './passkey-spark-send';
-import { useSwapPairs, type SwapOrder, type SwapOrderRequest, type SwapPair } from './passkey-swap';
-import { ASSET_LIST_FEATURE, DFX_SWAP_FEATURE } from './passkey-swap-support';
+import { SWAP_FEATURES, useSwapPairs, type SwapOrder, type SwapOrderRequest, type SwapPair } from './passkey-swap';
 import {
   DangerNotice,
   PasskeyReceivePanel,
@@ -1460,8 +1459,7 @@ export default function PasskeyDesk({
   // asset registry (`assetList`) no asset of a pair can be named, so there is no swap then.
   function swapFeature(): boolean | undefined {
     if (!open || walletConfig === undefined) return undefined;
-    const needed = [DFX_SWAP_FEATURE, ASSET_LIST_FEATURE];
-    if (!needed.every((name) => isWalletFeatureEnabled(walletConfig, name))) return false;
+    if (!SWAP_FEATURES.every((name) => isWalletFeatureEnabled(walletConfig, name))) return false;
     const shown = deskMode(open);
     return shown && shown === 'mainnet' && !hostedTestChain(open.bitcoinNetwork);
   }
