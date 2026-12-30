@@ -156,9 +156,7 @@ async function openReview(page: Page): Promise<Locator> {
   const form = page.getByTestId('passkey-send-form');
   await enterSendAddress(form, SEND_DESTINATION);
   await expect(form.getByTestId('passkey-send-recipient')).toBeVisible();
-  // The units of walletBtcAmount, on in test.json: the default is BTC.
-  await form.getByTestId('passkey-send-unit').getByText('sats', { exact: true }).click();
-  await form.getByRole('textbox', { name: 'Amount (sats)' }).fill(String(SEND_AMOUNT));
+  await form.getByRole('textbox', { name: 'Amount (BTC)' }).fill(String(SEND_AMOUNT / 1e8));
   await form.getByRole('button', { name: TO_REVIEW }).click();
   await expect(page.getByTestId('multisig-send-signatures')).toHaveText('0 of 2 signatures');
   return page.getByTestId('passkey-send-review');
