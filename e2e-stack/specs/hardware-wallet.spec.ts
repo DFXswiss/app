@@ -50,8 +50,10 @@ import { installBitBox02Hid } from './fixtures/bitbox02-hid';
 import { Display, PUBLISHED_TEST_MNEMONIC, simulator } from './fixtures/bitbox02-simulators';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import {
+  closeReopenedSettings,
   expectDesk,
   expectNoSettingsEntry,
+  glassOn,
   installPrfAuthenticator,
   openSettingsGroup,
   openWallet,
@@ -112,11 +114,20 @@ async function openHardwareWallets(page: Page): Promise<boolean> {
   return management;
 }
 
+/**
+ * The name of the button that connects a device over USB. The glass design shows "USB" and names the device in it;
+ * without a device this answers the name of any of them, for the page before one is chosen.
+ */
+function connectWithUsb(device?: string): string | RegExp {
+  if (!glassOn()) return 'Connect with USB';
+  return device ? `Connect ${device} with USB` : /^Connect .+ with USB$/;
+}
+
 /** Chooses a device in the selection; answers its guide, which holds the connect button and its answers. */
 async function chooseDevice(page: Page, device: 'Trezor' | 'BitBox02'): Promise<Locator> {
   await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: device, exact: true }).click();
   const guide = page.getByRole('region', { name: `Connect your ${device}` });
-  await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+  await expect(guide.getByRole('button', { name: connectWithUsb(device) })).toBeVisible();
   return guide;
 }
 
@@ -164,13 +175,13 @@ test.describe('Hardware wallets with wallet-api', () => {
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
       await expect(devices.getByRole('button', { name: device, exact: true })).toBeVisible();
     }
-    await expect(page.getByRole('button', { name: 'Connect with USB' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: connectWithUsb() })).toHaveCount(0);
     // Chromium reaches every device over USB (WebHID, WebUSB): each chosen device gets its guide with the connect
     // button, and Back returns to the selection.
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
       await devices.getByRole('button', { name: device, exact: true }).click();
       const guide = page.getByRole('region', { name: `Connect your ${device}` });
-      await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+      await expect(guide.getByRole('button', { name: connectWithUsb(device) })).toBeVisible();
       await page.getByRole('button', { name: 'Back' }).click();
       await expect(devices).toBeVisible();
     }
@@ -181,6 +192,8 @@ test.describe('Hardware wallets with wallet-api', () => {
     await expect(page.getByText('Open your wallet first to add a hardware wallet.')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Back' }).click();
+    // The glass design opens the settings again, which are closed.
+    await closeReopenedSettings(page);
     await expectDesk(page);
     expect(walletRequests.length).toBeGreaterThan(0);
     expect(new Set(walletRequests)).toEqual(new Set(['GET /v1/wallet/wallets']));
@@ -201,7 +214,7 @@ test.describe('Hardware wallets with wallet-api', () => {
 
     const trezor = await chooseDevice(page, 'Trezor');
     const answered = page.waitForResponse((response) => isXpubPost(response.request()), { timeout: 60_000 });
-    await trezor.getByRole('button', { name: 'Connect with USB' }).click();
+    await trezor.getByRole('button', { name: connectWithUsb('Trezor') }).click();
 
     // wallet-api's answer to the registration follows its feature walletManagement (read in openHardwareWallets):
     // while it is on it stores the xpub wallet and the page lists the account; while it is off it refuses it.
@@ -251,7 +264,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     const { sent } = recordWalletRequests(page);
 
     const trezor = await chooseDevice(page, 'Trezor');
-    await trezor.getByRole('button', { name: 'Connect with USB' }).click();
+    await trezor.getByRole('button', { name: connectWithUsb('Trezor') }).click();
 
     await expect(trezor.getByRole('alert')).toHaveText(
       'The device did not answer. Unlock it, open the Bitcoin app and try again.',
@@ -261,7 +274,7 @@ test.describe('Hardware wallets with wallet-api', () => {
       true,
     );
     // The device connects again after the error: the button is back.
-    await expect(trezor.getByRole('button', { name: 'Connect with USB' })).toBeEnabled();
+    await expect(trezor.getByRole('button', { name: connectWithUsb('Trezor') })).toBeEnabled();
     expect(sent.filter((request) => request.startsWith('POST '))).toEqual([]);
   });
 
@@ -282,7 +295,7 @@ test.describe('Hardware wallets with wallet-api', () => {
 
     const bitbox = await chooseDevice(page, 'BitBox02');
     const answered = page.waitForResponse((response) => isXpubPost(response.request()), { timeout: 60_000 });
-    await bitbox.getByRole('button', { name: 'Connect with USB' }).click();
+    await bitbox.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
 
     // wallet-api's answer follows its feature walletManagement, as for the Trezor above.
     const response = await answered;

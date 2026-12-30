@@ -2,7 +2,8 @@
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /login/key-pair, /wallet, /wallet/receive, /wallet/receive/address,
  *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/new, /wallet/tx/:txid,
- *   /wallet/hardware, /connect, /mail-login, /2fa, /account-merge
+ *   /wallet/receive/choice, /wallet/send/choice, /wallet/wallets, /wallet/words, /wallet/other-app,
+ *   /wallet/block-passkey, /wallet/hardware, /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
  *
@@ -2054,6 +2055,16 @@ test.describe('Auth area e2e', () => {
   // passkey-wallet.spec.ts.
   // ---------------------------------------------------------------------------
 
+  // The selections and the settings pages belong to the glass design (switch `walletGlassDesign`), which wallet-api
+  // knows nothing of.
+  const glassPages = [
+    '/wallet/receive/choice',
+    '/wallet/send/choice',
+    '/wallet/wallets',
+    '/wallet/words',
+    '/wallet/other-app',
+    '/wallet/block-passkey',
+  ];
   for (const subpage of [
     '/wallet/receive',
     '/wallet/receive/address',
@@ -2062,6 +2073,7 @@ test.describe('Auth area e2e', () => {
     '/wallet/send/address',
     '/wallet/sell',
     '/wallet/ultra',
+    ...glassPages,
   ]) {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
       await ensurePasskeyPage();
@@ -2072,6 +2084,11 @@ test.describe('Auth area e2e', () => {
         await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, subpage);
         await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
         await expectWalletApiSideOff('ultra', 'loc');
+        return;
+      }
+      if (glassPages.includes(subpage) && !followSwitch('walletGlassDesign')) {
+        await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, subpage);
+        await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
         return;
       }
       await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en&feature=Passkey`);

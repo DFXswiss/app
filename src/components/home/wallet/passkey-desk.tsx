@@ -14,6 +14,7 @@ import { useLocation } from 'react-router-dom';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
+import PasskeyActionChoice, { type ActionChoice } from './passkey-action-choice';
 import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
 import PasskeyBalanceChart from './passkey-balance-chart';
 import {
@@ -57,6 +58,7 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
+import { walletEmpty } from './passkey-empty-wallet';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
 import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
@@ -67,6 +69,7 @@ import PasskeyFiatBalances, {
   type ShownFiatBalances,
 } from './passkey-fiat-balances';
 import { GlassDesignContext } from './passkey-glass/context';
+import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
@@ -97,6 +100,7 @@ import {
   type WalletCurrency,
 } from './passkey-price';
 import { sendReview } from './passkey-send-review';
+import { preloadSendGlass } from './passkey-send-views';
 import { rememberWalletConfig } from './passkey-transaction-gate';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
@@ -149,9 +153,19 @@ import {
   type SendResult,
   type SendReview,
 } from './passkey-transfer';
+import { knownBitcoinTx } from './passkey-tx-detail';
+import type { KnownTransaction } from './passkey-tx-pending';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import { businessPending, type BusinessEntry } from './passkey-business';
+import {
+  GLASS_BANK_ICON,
+  GLASS_BUY_ICON,
+  GLASS_CONTACT_ICON,
+  GLASS_RECEIVE_ICON,
+  GLASS_SCAN_ICON,
+  GLASS_SEND_ICON,
+} from './passkey-wallet-icons';
+import { businessPending, knownEntry, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import {
   fiatAfterLinkSnapshot,
@@ -167,16 +181,21 @@ import {
   openedFromParent,
   walletKycReturn,
   walletPage,
+  walletParent,
   WALLET_FIAT_BALANCE,
   WALLET_KYC_RETURN,
-  WALLET_PARENT,
   WALLET_PATHS,
-  WALLET_TITLES,
   type WalletNavigationState,
   type WalletPage,
   type WalletSubpage,
   type WalletSwitchOn,
+  walletTitle,
+  isSettingsPage,
+  opensFromSettings,
+  type SettingsPage,
 } from './passkey-wallet-routes';
+import { SheetPageContext } from './passkey-sheet';
+import { takeSettingsAsk } from './passkey-settings-return';
 import PasskeyWalletsSheet from './passkey-wallets-sheet';
 import PasskeyWordsSheet from './passkey-words-sheet';
 import PasskeyImportsSheet, {
@@ -223,9 +242,11 @@ const walletSwitchOn: WalletSwitchOn = (name) => FeatureFlags[name] === true;
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
   receive: 'Receive',
   'receive-address': 'Receive',
+  'receive-choice': 'Receive',
   buy: 'Receive',
   send: 'Send',
   'send-address': 'Send',
+  'send-choice': 'Send',
   sell: 'Send',
 };
 
@@ -251,8 +272,11 @@ export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => 
 // frames them like its own screen, the content on top and Try again pinned as the main button at the bottom. It answers
 // undefined for a page it does not frame; the wallet then shows the states as they are.
 // `testId` names the framed state as a whole.
+// `waiting`: the page only waits (its text for a screen reader). The frame then shows the page's own form with
+// placeholders for the values instead of `content`, which stays for a page whose frame could not be loaded.
 export interface WalletTradeFrame {
   content: JSX.Element;
+  waiting?: string;
   action?: { label: string; disabled: boolean; onClick: () => void };
   testId?: string;
 }
@@ -471,6 +495,8 @@ export interface PasskeyDeskProps {
   // Requests the code of the KYC flow (connect-wrapper.tsx). The desk calls it as soon as the KYC page is shown, beside
   // the page's DFX sign-in, so the code is not requested only after the sign-in (docs/100-ms-rule.md).
   kycCode?: () => void;
+  // A history row opens the page of `id`: what the row shows of it (none where the page may show other figures).
+  onOpenTransaction?: (id: string, known?: KnownTransaction) => void;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -573,6 +599,7 @@ export default function PasskeyDesk({
   supportCode,
   kyc,
   kycCode,
+  onOpenTransaction,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -644,9 +671,9 @@ export default function PasskeyDesk({
   const [portfolioReload, setPortfolioReload] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words, the exit data, the wallet list, the imported wallets, the password change and revoke stay
-  // sheets over /wallet; Receive and Send are pages with routes.
+  // sheets over /wallet; Receive and Send are pages with routes. In the glass design the words, the exit data, the
+  // wallet list and revoke are pages too (isSettingsPage): the page opens the sheet of its name, whose content it shows.
   const [sheet, setSheet] = useState<'settings' | 'words' | 'exit' | 'revoke' | 'wallets' | 'imports' | 'password'>();
-  const [choiceOpen, setChoiceOpen] = useState(false);
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   // Names of the imported wallets only this passkey can open; the revoke sheet warns about them (M-03 part B).
@@ -726,6 +753,8 @@ export default function PasskeyDesk({
   const [tradeRun, setTradeRun] = useState<WalletPage>();
   // Back from the support list opened from the settings (supportFromSettings) carries that to the wallet home.
   const reopenSettings = useRef(false);
+  // A settings page this wallet does not have left for the wallet home: the settings stay closed.
+  const settingsRefused = useRef(false);
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
   // The question before the wallet's DFX sign-in replaces the live DFX session of another account (connectDfx,
@@ -878,6 +907,7 @@ export default function PasskeyDesk({
 
   useEffect(() => {
     if (shownPage.current === page) return;
+    const left = shownPage.current;
     shownPage.current = page;
     // Leaving a page ends what it was doing: an open sheet, its note, the question it asked and the result of a run it
     // started.
@@ -885,10 +915,25 @@ export default function PasskeyDesk({
     closeSheet();
     setTradeRun(undefined);
     if (!isSupportPage(page)) supportFromSettings = undefined;
+    if (glass && opensFromSettings(left)) reopenSettings.current = !settingsRefused.current;
+    settingsRefused.current = false;
     // Only a render past the early return without a passkey (below) has declared openSheet.
     if (page === 'home' && reopenSettings.current && open) openSheet('settings');
     reopenSettings.current = false;
   }, [page]);
+
+  // Back from the hardware wallets, a screen of its own, leads to the settings (passkey-settings-return.ts).
+  useEffect(() => {
+    if (takeSettingsAsk() && glass && open && page === 'home') openSheet('settings');
+  }, []);
+
+  // A settings page of the glass design opens its content once the wallet is there, and again for another session. What
+  // this wallet does not have leads to the wallet home.
+  useEffect(() => {
+    if (!open || !isSettingsPage(page) || sheet === page || openSettingsPage(page)) return;
+    settingsRefused.current = true;
+    navigate(WALLET_PATHS.home, { replace: true });
+  }, [page, open?.token, sheet]);
 
   function isLive(session: OpenPasskey): boolean {
     return mounted.current && sameSession(getOpenPasskey(), session);
@@ -1378,6 +1423,11 @@ export default function PasskeyDesk({
     if (page === 'kyc') kycCode?.();
   }, [page]);
 
+  // Glass design: the code of the send pages comes beside the desk's requests, so Send opens without waiting for it.
+  useEffect(() => {
+    if (glass) void preloadSendGlass();
+  }, []);
+
   // A trade page without the wallet's own DFX session signs in on arrival, again when another passkey takes over that
   // page, and again when the DFX session stops being the wallet's own. A tile click is not repeated for the new
   // passkey; its own run drops the stale answer. busy is a dependency so a page sign-in that ends while the passkey
@@ -1444,6 +1494,8 @@ export default function PasskeyDesk({
   // before. An answer for a key that is no longer shown is only cached, and only while its source is
   // the current one and its session is still open. While the portfolio is on, it is read only for the account's own
   // wallet row, and only while wallet-api has the registry off (403), because only then that row shows.
+  // The whole wallet renders again for each of these answers and those of the portfolio below: they render in the
+  // background (renderBehind), so the selection that was just tapped keeps its frames.
   const balanceChartRead = !portfolioOn || registry?.disabled === true;
   useEffect(() => {
     if (!chartSource || !balanceChartRead) return;
@@ -1457,15 +1509,15 @@ export default function PasskeyDesk({
     }
     const key = chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
     const keep = (shown: ChartState | undefined) => renewed && shown?.key === key && shown.data !== undefined;
-    setChart((shown) => (keep(shown) ? shown : { key, data: readChartCache(key) }));
+    renderBehind(() => setChart((shown) => (keep(shown) ? shown : { key, data: readChartCache(key) })));
     let current = true;
     loadWalletChart(walletApiRef.current, chartSource.blockchain, chartSource.addresses, currentSymbol, period)
       .then((data) => {
         if (cachedSource.current === chartSource && isLive(chartSource.session)) writeChartCache(key, data);
-        if (current) setChart({ key, data });
+        if (current) renderBehind(() => setChart({ key, data }));
       })
       .catch(() => {
-        if (current) setChart((shown) => (keep(shown) ? shown : { key, failed: true }));
+        if (current) renderBehind(() => setChart((shown) => (keep(shown) ? shown : { key, failed: true })));
       });
     return () => {
       current = false;
@@ -1502,14 +1554,14 @@ export default function PasskeyDesk({
     if (!portfolioOn || token === undefined) return;
     const key = currentSymbol;
     const cached = readPortfolioCache(key);
-    setPortfolio({ key, data: cached });
+    renderBehind(() => setPortfolio({ key, data: cached }));
     return followPortfolio(
       loadPortfolio(walletApiRef.current, key),
       token,
-      (data) => setPortfolio({ key, data }),
+      (data) => renderBehind(() => setPortfolio({ key, data })),
       (error) => {
         portfolioFailed(error);
-        setPortfolio({ key, data: cached, failed: true });
+        renderBehind(() => setPortfolio({ key, data: cached, failed: true }));
       },
       (data) => writePortfolioCache(key, data),
     );
@@ -1519,14 +1571,14 @@ export default function PasskeyDesk({
     if (!portfolioOn || token === undefined) return;
     const key = historyKey(currentSymbol, period);
     const cached = readHistoryCache(key);
-    setPortfolioHistory({ key, data: cached });
+    renderBehind(() => setPortfolioHistory({ key, data: cached }));
     return followPortfolio(
       loadPortfolioHistory(walletApiRef.current, currentSymbol, period),
       token,
-      (data) => setPortfolioHistory({ key, data }),
+      (data) => renderBehind(() => setPortfolioHistory({ key, data })),
       (error) => {
         portfolioFailed(error);
-        setPortfolioHistory({ key, data: cached, failed: true });
+        renderBehind(() => setPortfolioHistory({ key, data: cached, failed: true }));
       },
       (data) => writeHistoryCache(key, data),
     );
@@ -1696,9 +1748,13 @@ export default function PasskeyDesk({
   // purchase that holds a transfer (tradeHolding: its bank details are open, the customer may have paid already) keeps
   // its page too, so the transfer stays in sight and can be copied, and back online the same quote is confirmed.
   // Without a synced state the desk shows as before.
+  // A step of the glass send that fills the screen like Buy and Sell (PasskeySendPanel reports it).
+  const [sendFit, setSendFit] = useState(false);
   const sendPage = page === 'send' || page === 'send-address';
   const keptSell = open !== undefined && keptSellPayment(open) !== undefined;
-  const sendOutcomeShown = sendPage && (sendProgress !== undefined || (keptSell && online));
+  // In the glass design the way to it is the selection behind Send.
+  const sendOutcomeShown =
+    (sendPage && sendProgress !== undefined) || ((sendPage || page === 'send-choice') && keptSell && online);
   const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell) || (page === 'buy' && tradeHolding);
   const offlineDisplay =
     open &&
@@ -1720,7 +1776,7 @@ export default function PasskeyDesk({
   // Without a display copy an unreachable wallet-api keeps the normal home, and a pull there reloads like its button.
   // The scroll box of the page is the layout's (`.dfx-wallet-scroll`).
   const pull = usePullToRefresh(
-    homeReload && open !== undefined && page === 'home' && !sheet && !choiceOpen && online && !offlineDisplay,
+    homeReload && open !== undefined && page === 'home' && !sheet && online && !offlineDisplay,
     busy || submissionPending,
     refreshHome,
     scrollRef,
@@ -1761,10 +1817,13 @@ export default function PasskeyDesk({
   // marks no passkey of this account as the last active one (`lastActive`); the app never counts the list itself. A
   // failed list keeps the warning: it is the safe side. While the feature lastPasskeyWarning is off, the sheet is the
   // one of develop: no warning, no list request, no confirmLast.
-  const openRevoke = () => {
-    // The confirmation itself can revoke the session. Do not open it over an outstanding send, also not over a payment
-    // of an imported wallet.
-    if (busyRef.current || getDeskSend()?.operation || importPaymentInFlight(getOpenPasskey())) return;
+  // The confirmation itself can revoke the session. Do not open it over an outstanding send, also not over a payment
+  // of an imported wallet.
+  const revokeHeld = () =>
+    busyRef.current || getDeskSend()?.operation !== undefined || importPaymentInFlight(getOpenPasskey());
+  // False where it may not open now.
+  const openRevoke = (): boolean => {
+    if (revokeHeld()) return false;
     setRevokeAcknowledged(false);
     const warn = FeatureFlags.lastPasskeyWarning;
     setRevokeLast(warn);
@@ -1780,7 +1839,7 @@ export default function PasskeyDesk({
     }
     if (!warn) {
       revokeList.current = undefined;
-      return;
+      return true;
     }
     const generation = sheetGeneration.current;
     revokeList.current = generation;
@@ -1792,6 +1851,32 @@ export default function PasskeyDesk({
         setRevokeLast(rows.some((row) => row.lastActive === true));
       })
       .catch(() => undefined);
+    return true;
+  };
+  // Opens the content of a settings page (glass design); false for what this wallet does not have.
+  const openSettingsPage = (target: SettingsPage): boolean => {
+    if (target === 'wallets') {
+      if (!open.wallets) return false;
+      openSheet('wallets');
+      return true;
+    }
+    if (target === 'revoke') {
+      return open.email === undefined && openRevoke();
+    }
+    if (!canUseKeys(open)) return false;
+    if (target === 'words') {
+      openSheet('words');
+      return true;
+    }
+    if (!FeatureFlags.walletExit) return false;
+    try {
+      const details = exitDetails(open.keys);
+      openSheet('exit');
+      setExit(details);
+      return true;
+    } catch {
+      return false;
+    }
   };
   const revoke = () => {
     // A payment of an imported wallet runs on this session: no revoke until it ended.
@@ -1818,6 +1903,8 @@ export default function PasskeyDesk({
         if (sameSession(getOpenPasskey(), session)) {
           endSession();
           onRevoked();
+          // The page of a blocked passkey is no place to sign in again.
+          if (page !== 'home') navigate(WALLET_PATHS.home, { replace: true });
         }
       });
     });
@@ -2001,7 +2088,17 @@ export default function PasskeyDesk({
         { pathname: WALLET_PATHS[walletKycReturn(location.search, walletSwitchOn)] },
         { replace: true, clearParams: [WALLET_KYC_RETURN] },
       );
-    } else navigate(WALLET_PATHS[WALLET_PARENT[current]], { replace: true });
+    } else {
+      navigate(WALLET_PATHS[walletParent(current, location.search, walletSwitchOn, Boolean(glass))], { replace: true });
+    }
+  };
+  // An entry of the settings: its page in the glass design, else its sheet.
+  const openSettingsEntry = (target: SettingsPage): void => {
+    if (glass) {
+      closeSheet();
+      openPage(target);
+    } else if (target === 'revoke') openRevoke();
+    else openSheet(target);
   };
   // Support of the settings (switch walletSupport): the list of the support tickets, a page of the wallet. The settings
   // show only on the wallet home, and leaving the home closes them (the page change above).
@@ -2010,12 +2107,17 @@ export default function PasskeyDesk({
     supportFromSettings = getOpenPasskey()?.token;
   };
 
+  // `fromChoice`: from a selection or the welcome view of the glass design, whose Send opens the form with the amount and
+  // the address and whose Receive names Bitcoin. Testnet has its own networks: its pages open as from the dock.
   function onAction(action: WalletAction, fromChoice?: boolean): void {
     if (getDeskSend()?.operation) return;
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
+    const bitcoin = fromChoice && mainnetShown;
     if (action === 'Send') clearDeskSendProgress(openNow);
-    openPage(action === 'Send' ? 'send' : 'receive', fromChoice);
+    // The camera of the glass design leaves the linked network of the desk behind as well.
+    if (action === 'Send') openPage(bitcoin ? 'send-address' : 'send', glass !== null && mainnetShown);
+    else openPage('receive', bitcoin);
   }
 
   // Saves one field of the account's mode (passkey-network-mode.ts) for the open session. The settings disable the
@@ -2158,7 +2260,8 @@ export default function PasskeyDesk({
     if (ownDfx && open && canUseKeys(open) && isSupportPage(current)) return supportContent(current, open);
     // A support page reaches the screen edges (wallet-transfer.css) and keeps its content 20px from them, as the design;
     // buy and sell stay inside the page padding with 16px.
-    const inset = isSupportPage(current) ? 'px-5' : 'px-4';
+    // In the glass design the column of the referral page has the gutter itself.
+    const inset = glass ? (current === 'referral' ? '' : 'px-4') : isSupportPage(current) ? 'px-5' : 'px-4';
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
     if (ownDfx && open && isTradePage(current) && FeatureFlags.walletTradePages) {
       return trade ? (
@@ -2198,7 +2301,7 @@ export default function PasskeyDesk({
           <p className="text-base leading-[1.5] text-dfxGray-800">{t(DFX_CONNECTING)}</p>
         </div>
       );
-      return framed({ content: pending, testId: 'passkey-trade-pending-fit' }) ?? pending;
+      return framed({ content: pending, waiting: t(DFX_CONNECTING), testId: 'passkey-trade-pending-fit' }) ?? pending;
     }
     const notice = (
       <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
@@ -2237,9 +2340,12 @@ export default function PasskeyDesk({
   const localChain = build === 'loc' || build === 'test';
   // What the Spark session receives: a Lightning invoice where wallet-api offers the network Lightning, the Spark
   // address where it offers the network Spark.
-  const sparkMethods = sparkReceiveMethods(networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
+  // The glass design creates no invoice: Lightning is the wallet's Lightning address there.
+  const sparkMethods = sparkReceiveMethods(!glass && networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
+  // The glass design names the kinds On-Chain, Spark and Lightning only on Receive.
+  const bitcoinName = glass && page !== 'receive' && page !== 'receive-address' ? 'Bitcoin' : 'Bitcoin Onchain';
   const networkSources: NetworkSources = {
-    bitcoinLabel: network === 'mainnet' || !localChain ? 'Bitcoin Onchain' : bitcoinLabel(network),
+    bitcoinLabel: network === 'mainnet' || !localChain ? bitcoinName : bitcoinLabel(network),
     bitcoin:
       bitcoinEnabled && (network === 'mainnet' || localChain)
         ? { read: () => readReceive('bitcoin'), receiveIndex, reading: accountReading }
@@ -2331,19 +2437,76 @@ export default function PasskeyDesk({
   const sellFromBitcoin = () => onBank('sell');
   const bankSell =
     mainnetShown && bitcoinEnabled && (!networkPages || Boolean(networkSources.bitcoin)) ? sellFromBitcoin : undefined;
+  // The failed DFX sign-in of a bank row, on the page of that row.
+  const dfxNotice = glass && noteKind === 'dfx' && note !== undefined && fiatTarget === undefined && (
+    <div className="mt-4">
+      <DangerNotice title={t('DFX could not be reached')} hint={t('Your wallet is fine. Try again in a moment.')} />
+    </div>
+  );
+  // The selection behind Receive or Send, a page of its own in the glass design.
+  function choicePage(current: 'receive-choice' | 'send-choice'): JSX.Element {
+    if (mode === undefined || networkPolicy === undefined) return waitingView;
+    const free = !busy && !submissionPending;
+    const bank = (label: string, icon: string, subtitle: string, open?: () => void): ActionChoice[] =>
+      open ? [{ icon, label, subtitle, onChoose: free ? open : undefined }] : [];
+    const choices: ActionChoice[] =
+      current === 'receive-choice'
+        ? [
+            {
+              icon: GLASS_RECEIVE_ICON,
+              label: 'Receive',
+              subtitle: 'Show address and QR code',
+              onChoose: free ? () => onAction('Receive', true) : undefined,
+            },
+            ...bank('Buy', GLASS_BUY_ICON, 'By bank transfer', bankBuy),
+          ]
+        : [
+            {
+              icon: GLASS_SEND_ICON,
+              label: 'Send',
+              subtitle: 'Enter amount and address',
+              onChoose: free ? () => onAction('Send', true) : undefined,
+            },
+            ...bank('Sell', GLASS_BANK_ICON, 'To your bank account', bankSell),
+            {
+              icon: GLASS_SCAN_ICON,
+              label: 'Scan QR code',
+              subtitle: 'With the camera',
+              onChoose: free ? () => onAction('Send') : undefined,
+            },
+            { icon: GLASS_CONTACT_ICON, label: 'Send to a contact', subtitle: 'Available soon' },
+          ];
+    return (
+      <>
+        <PasskeyActionChoice choices={choices} />
+        {dfxNotice}
+      </>
+    );
+  }
   // Expert mode's network page (Receive or Send), new for each mode, so nothing of a form or an address of the other mode
   // stays; while the mode is read, the loading state.
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
     // Nothing of a network before wallet-api named the networks it offers.
     if (mode === undefined || networkPolicy === undefined) return waitingView;
-    const networks = modeNetworks(mode);
+    // Without Expert mode's pages the glass design shows Receive here too (receivePages): its choice then names Spark and
+    // Lightning only where this wallet has them, as the receive panel of the families does.
+    const receiving = current === 'receive' || current === 'receive-address';
+    const linked = linkedNetwork(current);
+    const networks = modeNetworks(mode).filter(
+      (item) =>
+        !glass ||
+        networkPages ||
+        !receiving ||
+        (item !== 'spark' && item !== 'lightning') ||
+        item === linked ||
+        networkSources[item] !== undefined,
+    );
     // A new page for each mode, each set of offered networks and each linked network: nothing of another mode or network
     // stays, and a link that changes on the same page (`?network=`) starts the page again: Receive never shows
     // another network than the one its link names, and Send shows the mode's sending network for an offered link and
     // the unavailable note for one that is not offered (PasskeyNetworkSend).
-    const linked = linkedNetwork(current);
     const pageKey = `${open?.token}:${mode}:${networks.join(',')}:${linked ?? ''}`;
-    return current === 'receive' || current === 'receive-address' ? (
+    return receiving ? (
       <PasskeyNetworkReceive
         key={pageKey}
         mode={mode}
@@ -2369,14 +2532,104 @@ export default function PasskeyDesk({
     );
   }
 
+  // The recovery words, the exit data, the wallets and blocking the passkey: a sheet over the wallet home, or the content
+  // of the page of that name (`current`), which Back and Cancel leave.
+  function settingsContent(shown: SettingsPage, session: OpenPasskey, current?: SettingsPage): JSX.Element {
+    const leave = () => {
+      if (current === undefined) requestCloseSheet();
+      else if (!busyRef.current) leavePage(current);
+    };
+    if (shown === 'words') {
+      return (
+        <PasskeyWordsSheet
+          words={words}
+          note={note}
+          busy={busy}
+          returnFocus={sheetOrigin.current}
+          askPassword={session.password !== undefined}
+          accountId={session.accountId}
+          onReveal={(password) => void showWords(password)}
+          onClose={leave}
+          onDone={current === undefined ? closeSheet : leave}
+        />
+      );
+    }
+    if (shown === 'exit') {
+      return (
+        <PasskeyExitSheet
+          details={exit as ExitDetails}
+          showEvm={shownFamilies.includes('evm')}
+          guideUrl={passkeyExitGuideUrl(language?.symbol)}
+          returnFocus={sheetOrigin.current}
+          onCopy={(value) => void copyText(value, 'Copied')}
+          onWords={() => !busyRef.current && openPage('words')}
+          onClose={leave}
+        />
+      );
+    }
+    if (shown === 'wallets') {
+      return (
+        <PasskeyWalletsSheet
+          session={session}
+          wallets={session.wallets as NonNullable<OpenPasskey['wallets']>}
+          returnFocus={sheetOrigin.current}
+          onClose={leave}
+        />
+      );
+    }
+    return (
+      <PasskeyRevokeSheet
+        importNames={revokeImports}
+        note={note}
+        acknowledged={revokeAcknowledged}
+        busy={busy || submissionPending || importSending}
+        last={revokeLast}
+        returnFocus={sheetOrigin.current}
+        onAcknowledged={setRevokeAcknowledged}
+        onClose={leave}
+        onRevoke={revoke}
+        // The words open on their own sheet; blocking stays possible without looking at them.
+        onWords={
+          canUseKeys(session)
+            ? () => {
+                if (busyRef.current) return;
+                setRevokeAcknowledged(false);
+                revokeList.current = undefined;
+                if (current === undefined) openSheet('words');
+                else openPage('words');
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
   function subpage(current: WalletSubpage): JSX.Element {
+    if (isSettingsPage(current)) {
+      return (
+        <SheetPageContext.Provider value>
+          {sheet === current && settingsContent(current, open as OpenPasskey, current)}
+        </SheetPageContext.Provider>
+      );
+    }
     if (current === 'ultra') return <PasskeyUltra />;
+    if (current === 'receive-choice' || current === 'send-choice') return choicePage(current);
     // The referral, support and KYC pages hold DFX account data, not the wallet's chain: they show in every mode.
     if (current === 'referral' || current === 'kyc') return dfxPage(current);
     if (isSupportPage(current)) return dfxPage(current);
     if (isTradePage(current)) {
+      // While the mode or the config is read, a framed page of the glass design shows its form with placeholders, as during
+      // its sign-in below.
+      const tradeWaiting = () =>
+        (glass &&
+          tradeFrame?.(current, {
+            content: modeLoadingView,
+            waiting: t(MODE_LOADING),
+            testId: 'passkey-trade-pending-fit',
+          })) ||
+        modeLoadingView;
       // Bank trades are available only on the effective Mainnet, after resolving the account preference.
-      if (mode === undefined) return modeLoadingView;
+      if (mode === undefined) return tradeWaiting();
       if (mode === 'testnet') {
         return (
           <p role="status" data-testid="passkey-trade-testnet" className="px-4 pt-4 text-base text-dfxGray-800">
@@ -2391,29 +2644,28 @@ export default function PasskeyDesk({
       // keeps its page (as offline): it was started on an offered chain, and its result or its resubmission must stay
       // reachable. Once a config answer says that Bitcoin Onchain is not offered, the page says so, held payment or not.
       if (families === undefined && !tradeBusy && !tradeOutcomeShown) {
+        if (!configFailedNow) return tradeWaiting();
         // A failed config read of the fitted bank purchase stands in its frame like its failed sign-in (tradeFrame, see
         // WalletTradeFrameSlot): the same notice box and text class as "DFX could not be reached" on top, without a
         // padding of its own, and Try again as the main button at the bottom.
-        const framedFailure = configFailedNow
-          ? tradeFrame?.(current, {
-              content: (
-                <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
-                  <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
-                    {t('This wallet could not be loaded. Please try again.')}
-                  </p>
-                </div>
-              ),
-              action: { label: t('Try again'), disabled: busy || refreshing, onClick: refreshHome },
-              testId: 'passkey-config-failed',
-            })
-          : undefined;
+        const framedFailure = tradeFrame?.(current, {
+          content: (
+            <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
+              <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
+                {t('This wallet could not be loaded. Please try again.')}
+              </p>
+            </div>
+          ),
+          action: { label: t('Try again'), disabled: busy || refreshing, onClick: refreshHome },
+          testId: 'passkey-config-failed',
+        });
         if (framedFailure) configFailureFramed = true;
-        return framedFailure ?? waitingView;
+        return framedFailure ?? configFailedView;
       }
       if (hostedChain || (families !== undefined && !bitcoinOn)) {
         return (
           <p role="status" data-testid="passkey-trade-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
-            {translate('screens/home', NETWORK_UNAVAILABLE, { network: t('Bitcoin Onchain') })}
+            {translate('screens/home', NETWORK_UNAVAILABLE, { network: t(bitcoinName) })}
           </p>
         );
       }
@@ -2423,7 +2675,9 @@ export default function PasskeyDesk({
     // Ethereum address for /wallet/receive/address). Use the same unavailable view as the network pages.
     const linked = linkedNetwork(current);
     const unavailableLink = linked && (!mode || !modeNetworks(mode).includes(linked));
-    if ((networkPages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
+    // The glass design always receives on the network page, but for a wallet with an EVM address, which has none.
+    const receivePages = networkPages || (glass && !shownFamilies.includes('evm'));
+    if ((receivePages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
           {pageAlert()}
@@ -2450,7 +2704,11 @@ export default function PasskeyDesk({
             onBuy={bankBuy}
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
-            spark={<PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />}
+            spark={
+              glass && sparkMethods.length === 0 ? null : (
+                <PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />
+              )
+            }
             sparkLabel={networkPolicy?.Lightning === true ? 'Lightning' : 'Spark'}
           />
           <div className="shrink-0">{reuseHint('passkey-receive-reuse')}</div>
@@ -2501,6 +2759,8 @@ export default function PasskeyDesk({
       : undefined;
     return (
       <PasskeySendPanel
+        form={page === 'send-address'}
+        onFit={setSendFit}
         scrollRef={scrollRef}
         loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
         send={handbookSend ?? sendPayment}
@@ -2511,6 +2771,12 @@ export default function PasskeyDesk({
         sellBusy={dfxPending}
         network={network}
         availableSats={account ? String(spendableSats(account)) : undefined}
+        // Only a wallet that is known to hold nothing: the Bitcoin account says nothing of Spark, nor while it syncs.
+        onReceive={
+          account?.balance.total === 0 && account.complete !== false && !sparkOn(walletConfig)
+            ? () => openPage('receive-choice')
+            : undefined
+        }
         dfxUnreachable={noteKind === 'dfx'}
         fiat={sendFiat}
         // The destination check runs only while wallet-api's config reports it (features.destinationCheck); off,
@@ -2609,7 +2875,11 @@ export default function PasskeyDesk({
     const supportStage = isSupportPage(current);
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
-    const pageFont = current === 'referral' ? ' passkey-page-top [font-family:var(--passkey-font)]' : '';
+    const choice = current === 'receive-choice' || current === 'send-choice';
+    const step = isSettingsPage(current) || (glass !== null && current === 'referral');
+    const pageFont = `${current === 'referral' && !glass ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
+      step ? ' passkey-step-main' : ''
+    }${current === 'referral' || choice || step ? ' [font-family:var(--passkey-font)]' : ''}`;
     // Rendered before the toast below, so it knows whether the failed config read stands in the frame.
     const content = subpage(current);
     return withSpark(
@@ -2619,17 +2889,17 @@ export default function PasskeyDesk({
             ? 'passkey-receive-main'
             : supportStage
               ? 'passkey-support-main'
-              : tradeFit
+              : tradeFit || sendFit
                 ? 'passkey-fit-main'
                 : 'mx-auto w-full max-w-[560px] pb-10'
         }${pageFont}`}
       >
         <PasskeyWalletPage
           key={current}
-          title={t(WALLET_TITLES[current])}
+          title={t(walletTitle(current, glass !== null))}
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
-          fit={receiveStage || supportStage || tradeFit}
+          fit={receiveStage || supportStage || tradeFit || sendFit}
           ringBack={tradeFit}
           onBack={() => leavePage(current)}
           onBusy={supportStage ? setTradeBusy : undefined}
@@ -2657,8 +2927,48 @@ export default function PasskeyDesk({
         ? [...(account.unresolvedPayment ? [account.unresolvedPayment] : []), ...(account.outgoing ?? [])]
         : [],
   };
+  // Glass design: a wallet that is known to be empty and unused opens on the welcome view. A payment on its way is a
+  // row of the history, so there is none of them either. The handbook's own balance and history never greet.
+  const welcome =
+    glass !== null &&
+    balanceShown &&
+    bitcoinValues &&
+    !balance &&
+    !history &&
+    paymentsShown.rows.length === 0 &&
+    walletEmpty({
+      account,
+      portfolio: portfolioOn ? shownPortfolio : 'off',
+      fiat: fiatOffered ? fiat : 'off',
+      history: historyShown?.token === open.token ? historyShown : undefined,
+      spark: sparkOn(walletConfig),
+    });
+  const free = !busy && !submissionPending;
+  const starts: ActionChoice[] = [
+    ...(bankBuy
+      ? [
+          {
+            icon: GLASS_BUY_ICON,
+            label: 'Buy Bitcoin',
+            subtitle: 'With CHF or EUR by bank',
+            primary: true,
+            focused: leftPage === 'buy',
+            onChoose: free ? bankBuy : undefined,
+          },
+        ]
+      : []),
+    {
+      icon: GLASS_RECEIVE_ICON,
+      label: 'Transfer to your wallet',
+      subtitle: 'From another wallet or an exchange',
+      focused: leftPage === 'receive',
+      onChoose: free ? () => onAction('Receive', true) : undefined,
+    },
+  ];
   // A row of the history that is such a payment (its own row, a row of the Bitcoin history, or a pending entry of the
   // merged history) opens that payment's Bitcoin page; every other row opens its own page.
+  const translateHome = (key: string, values?: Record<string, string | number>) =>
+    translate('screens/home', key, values);
   const openHistoryRow = (id: string, entry?: BusinessEntry) => {
     const payment =
       entry === undefined || businessPending(entry.state)
@@ -2680,6 +2990,13 @@ export default function PasskeyDesk({
         : undefined;
     const handed = payment ?? pending;
     const page = handed ? txPageId(handed, opaqueIds) : undefined;
+    const target = page ?? id;
+    // In the glass design the page shows what this row knows of the entry until its own answer is in.
+    const known = () =>
+      entry && !page
+        ? knownEntry(entry, translateHome, locale)
+        : account && knownBitcoinTx(account, target, opaqueIds, translateHome, locale);
+    onOpenTransaction?.(target, glass ? known() : undefined);
     if (page) openPayment(page);
     else navigate(walletTxPath(id));
   };
@@ -2721,30 +3038,36 @@ export default function PasskeyDesk({
             />
           ) : undefined
         }
+        welcome={welcome}
         expanded={expanded}
         onExpandedChange={setExpanded}
         // With the asset list there are no details to show: its rows hold the addresses, the chart shows anyway.
         collapsible={bitcoinHome && !assetListShown}
         onSettings={() => openSheet('settings')}
         // DFX Ultra and the referral page open from the settings; coming back from them focuses Settings again.
-        focusSettings={leftPage === 'ultra' || leftPage === 'referral'}
+        focusSettings={leftPage !== undefined && opensFromSettings(leftPage)}
         onReload={homeReload ? refreshHome : undefined}
         reloading={refreshing}
       />
-      <PasskeyWalletActions
-        busy={busy || submissionPending}
-        entryKey={location.key}
-        onChoiceOpen={setChoiceOpen}
-        onBuy={bankBuy}
-        onSell={bankSell}
-        focused={leftPage && PAGE_ACTION[leftPage]}
-        onAction={onAction}
-      />
-      {glass && noteKind === 'dfx' && note !== undefined && fiatTarget === undefined && (
-        <div className="mt-4">
-          <DangerNotice title={t('DFX could not be reached')} hint={t(note)} />
-        </div>
+      {welcome ? (
+        <section aria-labelledby="passkey-welcome-start">
+          <h2 id="passkey-welcome-start" className="mb-2 text-[20px] font-bold leading-[1.3]">
+            {t('How would you like to start?')}
+          </h2>
+          <PasskeyActionChoice choices={starts} />
+        </section>
+      ) : (
+        <PasskeyWalletActions
+          busy={busy || submissionPending}
+          entryKey={location.key}
+          onBuy={bankBuy}
+          onSell={bankSell}
+          focused={leftPage && PAGE_ACTION[leftPage]}
+          onAction={onAction}
+          onChoose={(action) => openPage(action === 'Receive' ? 'receive-choice' : 'send-choice')}
+        />
       )}
+      {dfxNotice}
       {(mode === undefined || (mode === 'testnet' && networkPolicy === undefined)) && waitingView}
       {mode === 'testnet' && networkPolicy !== undefined && (
         <PasskeyTestnetAssets
@@ -2764,16 +3087,16 @@ export default function PasskeyDesk({
       {mainnetShown && hostedChain && (
         <section data-testid="passkey-mainnet-unavailable" className="mt-6">
           <div className="flex min-h-[60px] items-center justify-between gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3">
-            <b className="font-semibold">{t('Bitcoin Onchain')}</b>
+            <b className="font-semibold">{t(bitcoinName)}</b>
             <span className="text-right text-sm leading-[1.43] text-dfxBlue-400">
-              {translate('screens/home', NETWORK_UNAVAILABLE, { network: t('Bitcoin Onchain') })}
+              {translate('screens/home', NETWORK_UNAVAILABLE, { network: t(bitcoinName) })}
             </span>
           </div>
         </section>
       )}
       {mainnetShown && (
         <>
-          {mainnetAssets && assetListShown && (
+          {!welcome && mainnetAssets && assetListShown && (
             <PasskeyAssetList
               rows={
                 shownPortfolio?.data && registry?.data && networkPolicy
@@ -2798,7 +3121,7 @@ export default function PasskeyDesk({
             />
           )}
           {/* Lightning (wallet-api's spark family, with the network Spark or Lightning) belongs to Mainnet. */}
-          <PasskeySparkBalance currency={currentSymbol} />
+          {!welcome && <PasskeySparkBalance currency={currentSymbol} />}
           <PasskeySparkOpenHint
             onShow={() => {
               askSparkOpenSends(true);
@@ -2806,7 +3129,7 @@ export default function PasskeyDesk({
             }}
           />
           {/* Waystone is only a network of Testnet (passkey-testnet-assets.tsx): Mainnet shows nothing of it. */}
-          {bitcoinHome && expanded && !assetListShown && (
+          {!welcome && bitcoinHome && expanded && !assetListShown && (
             <section id="passkey-wallet-details" className="mt-6">
               <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
               <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
@@ -2885,6 +3208,7 @@ export default function PasskeyDesk({
               reload={historyReload}
               onShown={setHistoryShown}
               payments={paymentsShown}
+              hidden={welcome}
               fallback={
                 <PasskeyWalletHistory
                   history={
@@ -2911,7 +3235,7 @@ export default function PasskeyDesk({
           )}
           {/* The Lightning payments wallet-api lists (spark family of wallet-api), a section of their own only while the
               History view shows no merged history: wallet-api's merged history lists them itself, in the one list. */}
-          {historyShown?.list === 'merged' ? null : <PasskeySparkHistory />}
+          {welcome || historyShown?.list === 'merged' ? null : <PasskeySparkHistory />}
         </>
       )}
       {toastView}
@@ -2938,7 +3262,7 @@ export default function PasskeyDesk({
             noteKind === 'refresh' || noteKind === 'status' || noteKind === 'diagnostics' ? noteKind : 'message'
           }
           onWords={() => {
-            if (canUseKeys(open)) openSheet('words');
+            if (canUseKeys(open)) openSettingsEntry('words');
           }}
           onImports={() => openSheet('imports')}
           // The CoinTracking exports belong to the merged history: only while the home page shows it for this session.
@@ -2958,12 +3282,12 @@ export default function PasskeyDesk({
                     setNote(passkeyMessage(caught));
                     return;
                   }
-                  openSheet('exit');
-                  setExit(details);
+                  openSettingsEntry('exit');
+                  if (!glass) setExit(details);
                 }
               : undefined
           }
-          onWallets={open.wallets ? () => openSheet('wallets') : undefined}
+          onWallets={open.wallets ? () => openSettingsEntry('wallets') : undefined}
           onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
@@ -3018,43 +3342,15 @@ export default function PasskeyDesk({
           }
           // The switch walletSupport decides whether the row exists at all; off, the support pages answer 404.
           onSupport={walletSupportEntryOn() ? openSupport : undefined}
-          onRevoke={openRevoke}
+          onRevoke={() => {
+            if (!revokeHeld()) openSettingsEntry('revoke');
+          }}
           // The X at the top left, Escape and a click beside the sheet close the sheet; they do not leave the wallet.
           onClose={requestCloseSheet}
         />
       )}
-      {sheet === 'words' && (
-        <PasskeyWordsSheet
-          words={words}
-          note={note}
-          busy={busy}
-          returnFocus={sheetOrigin.current}
-          askPassword={open.password !== undefined}
-          accountId={open.accountId}
-          onReveal={(password) => void showWords(password)}
-          onClose={requestCloseSheet}
-          onDone={closeSheet}
-        />
-      )}
       {sheet === 'imports' && <PasskeyImportsSheet session={open} onClose={requestCloseSheet} />}
-      {sheet === 'exit' && (
-        <PasskeyExitSheet
-          details={exit as ExitDetails}
-          showEvm={shownFamilies.includes('evm')}
-          guideUrl={passkeyExitGuideUrl(language?.symbol)}
-          returnFocus={sheetOrigin.current}
-          onCopy={(value) => void copyText(value, 'Copied')}
-          onClose={requestCloseSheet}
-        />
-      )}
-      {sheet === 'wallets' && open.wallets && (
-        <PasskeyWalletsSheet
-          session={open}
-          wallets={open.wallets}
-          returnFocus={sheetOrigin.current}
-          onClose={requestCloseSheet}
-        />
-      )}
+      {sheet !== undefined && isSettingsPage(sheet) && settingsContent(sheet, open)}
       {sheet === 'password' && (
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
@@ -3075,30 +3371,6 @@ export default function PasskeyDesk({
           loadDeviceUntil={() => createWalletClient().deviceUnlockUntil(open)}
           onForgetDevice={() => createWalletClient().forgetOnDevice(open)}
           onClose={closeSheet}
-        />
-      )}
-      {sheet === 'revoke' && (
-        <PasskeyRevokeSheet
-          importNames={revokeImports}
-          note={note}
-          acknowledged={revokeAcknowledged}
-          busy={busy || submissionPending || importSending}
-          last={revokeLast}
-          returnFocus={sheetOrigin.current}
-          onAcknowledged={setRevokeAcknowledged}
-          onClose={requestCloseSheet}
-          onRevoke={revoke}
-          // The words open on their own sheet; blocking stays possible without looking at them.
-          onWords={
-            canUseKeys(open)
-              ? () => {
-                  if (busyRef.current) return;
-                  setRevokeAcknowledged(false);
-                  revokeList.current = undefined;
-                  openSheet('words');
-                }
-              : undefined
-          }
         />
       )}
     </main>,

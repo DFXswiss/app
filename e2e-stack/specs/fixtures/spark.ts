@@ -9,21 +9,31 @@
  * wallets inside its ledger, any other BOLT11 invoice at once to a simulated external sink, and an invoice described
  * `faucet` (at most 100 000 sats) at the wallet's next sync from a simulated external payer. A receiver's payment counts
  * once its wallet's next sync claims it on its device, so a wallet that receives keeps its page open.
+ *
+ * In the glass design (switch walletGlassDesign) the wallet has no invoice form. It receives at its Spark address or its
+ * Lightning address, and the simulator pays neither from outside: its faucet pays only an invoice the wallet asked for
+ * itself, and nothing outside its process reaches its LNURL server. So the counterparts of a glass wallet, the one that
+ * pays it (`receiveFromFaucet`) and the one whose invoices it pays, show the same build in the look without glass
+ * (`sparkPage`), which has the form.
  */
 
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import QRCode from 'qrcode';
+import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED, HOSTED_RESOLVER_ARGS } from './hosted-wallet';
 import { isolateFromExternalHosts } from './index';
 import {
   chooseDeskAction,
   expectDesk,
+  leaveToDesk,
+  glassOn,
   installPrfAuthenticator,
+  markWithoutGlass,
   registerWallet,
   SIGN_IN,
   type VirtualPasskeyDevice,
@@ -206,14 +216,37 @@ export function recordApiAnswers(page: Page): SparkWalletPage['requests'] {
   return requests;
 }
 
-/** A page of a new browser context on the DEV build's hosts, with the third-party stand-in and the API recorded. */
+/**
+ * Serves the DEV build to `page` with its switch walletGlassDesign off: the scripts arrive as built but for that value.
+ * The context blocks service workers, so the app shell's worker does not answer with the scripts as built.
+ */
+async function serveWithoutGlass(page: Page): Promise<void> {
+  const origin = await sparkOrigin();
+  markWithoutGlass(page);
+  await page.route(
+    (url) => url.origin === origin && /^\/static\/js\/.*\.js$/.test(url.pathname),
+    async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/("?walletGlassDesign"?:)(?:true|!0)/g, '$1false');
+      await route.fulfill({ response, body });
+    },
+  );
+}
+
+/**
+ * A page of a new browser context on the DEV build's hosts, with the third-party stand-in and the API recorded; with
+ * `withoutGlass` in the look without glass, for the counterpart of a glass wallet (top of this file).
+ */
 export async function sparkPage(
   browser: Browser,
+  withoutGlass = false,
 ): Promise<{ context: BrowserContext; page: Page; requests: SparkWalletPage['requests']; lnurlServer: LnurlServer }> {
-  const context = await browser.newContext();
+  const switchOff = withoutGlass && testSwitch('walletGlassDesign');
+  const context = await browser.newContext(switchOff ? { serviceWorkers: 'block' } : {});
   const page = await context.newPage();
   await isolateFromExternalHosts(page);
   await allowHostedNames(page);
+  if (switchOff) await serveWithoutGlass(page);
   const lnurlServer = await standInLnurlServer(page);
   return { context, page, requests: recordApiAnswers(page), lnurlServer };
 }
@@ -226,14 +259,14 @@ export async function openSparkWallet(page: Page): Promise<void> {
 
 /**
  * A new passkey wallet of the DEV build in a browser context of its own, its Spark session open (the desk shows the
- * Lightning row). Two of them are two devices with two accounts.
+ * Lightning row). Two of them are two devices with two accounts. `withoutGlass`: `sparkPage`.
  */
-export async function newSparkWallet(browser: Browser, name: string): Promise<SparkWalletPage> {
-  const { context, page, requests, lnurlServer } = await sparkPage(browser);
+export async function newSparkWallet(browser: Browser, name: string, withoutGlass = false): Promise<SparkWalletPage> {
+  const { context, page, requests, lnurlServer } = await sparkPage(browser, withoutGlass);
   const device = await installPrfAuthenticator(page);
   await openSparkWallet(page);
   await registerWallet(page, name);
-  await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+  await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
   const [passkey] = await device.passkeys();
   const account = await walletAccountOfCredential(passkey.credentialId, SPARK_ENV);
   if (!account) throw new Error(`wallet-api ${SPARK_ENV} keeps no account for the passkey of the wallet ${name}`);
@@ -254,8 +287,18 @@ export function keepWalletAwake(page: Page): () => void {
   return () => clearInterval(timer);
 }
 
-/** The sats of the Lightning row of the desk. */
+/**
+ * The Lightning balance on the desk: its row or, in the glass design, the welcome view. That view shows only once the desk
+ * knows that the wallet holds nothing, its Lightning balance included.
+ */
+export function sparkBalanceShown(page: Page): Locator {
+  const row = page.getByTestId('passkey-spark-sats').first();
+  return glassOn(page) ? row.or(page.getByTestId('passkey-welcome')).first() : row;
+}
+
+/** The sats of the Lightning row of the desk; none on the welcome view of an empty wallet (sparkBalanceShown). */
 export async function sparkBalance(page: Page): Promise<number> {
+  if (glassOn(page) && (await page.getByTestId('passkey-welcome').isVisible())) return 0;
   return digits(await page.getByTestId('passkey-spark-sats').first().textContent());
 }
 
@@ -264,7 +307,7 @@ export async function sparkBalance(page: Page): Promise<number> {
  * desk has that row: on another page this fails by its name after 30 s, instead of a poll that never reads a value.
  */
 export async function expectSparkBalance(page: Page, expected: number, timeout = 180_000): Promise<void> {
-  await expect(page.getByTestId('passkey-spark-sats').first(), 'the desk shows the Lightning balance').toBeVisible({
+  await expect(sparkBalanceShown(page), 'the desk shows the Lightning balance').toBeVisible({
     timeout: 30_000,
   });
   await expect.poll(() => sparkBalance(page), { timeout, intervals: [1_000] }).toBe(expected);
@@ -277,15 +320,20 @@ export async function expectSparkBalance(page: Page, expected: number, timeout =
  * the page Lightning carries the invoice. wallet-api in DEV offers both since DFXswiss/wallet-api#233.
  */
 export async function openSparkReceive(page: Page): Promise<ReturnType<Page['getByTestId']>> {
+  await openSparkNetwork(page);
+  const receive = page.getByTestId('passkey-spark-receive');
+  await expect(receive).toBeVisible({ timeout: 30_000 });
+  return receive;
+}
+
+/** Receive -> the network Spark, or Lightning where wallet-api does not offer Spark (openSparkReceive). */
+async function openSparkNetwork(page: Page): Promise<void> {
   await chooseDeskAction(page, 'Receive');
   const choice = page.getByRole('group', { name: 'Network' });
   await expect(choice).toBeVisible({ timeout: 30_000 });
   const spark = choice.getByRole('button', { name: 'Spark', exact: true });
   const network = (await spark.count()) > 0 ? spark : choice.getByRole('button', { name: 'Lightning', exact: true });
   await network.click();
-  const receive = page.getByTestId('passkey-spark-receive');
-  await expect(receive).toBeVisible({ timeout: 30_000 });
-  return receive;
 }
 
 /**
@@ -322,9 +370,16 @@ export async function createSparkInvoice(
 
 /**
  * Receive -> the Spark session's receive (openSparkReceive) -> Spark address: the address wallet-api answered. Stays
- * there. Where wallet-api offers no Lightning, the page has no choice and asks for the address by itself.
+ * there. Where wallet-api offers no Lightning, the page has no choice and asks for the address by itself. The glass design
+ * always asks for it by itself and shows it in the code card, as every other address.
  */
 export async function openSparkAddress(page: Page): Promise<string> {
+  if (glassOn(page)) {
+    await openSparkNetwork(page);
+    const address = page.getByTestId('passkey-receive-card').getByTestId('passkey-receive-address');
+    await expect(address).toHaveAttribute('aria-label', /^spark1/, { timeout: 120_000 });
+    return (await address.getAttribute('aria-label')) ?? '';
+  }
   const receive = await openSparkReceive(page);
   const choice = receive.getByRole('button', { name: 'Spark address', exact: true });
   const request = receive.getByTestId('passkey-spark-receive-request');
@@ -337,8 +392,7 @@ export async function openSparkAddress(page: Page): Promise<string> {
 
 /** Leaves the receive page for the desk. */
 export async function leaveReceive(page: Page): Promise<void> {
-  await page.getByRole('region', { name: 'Receive' }).getByRole('button', { name: 'Back' }).click();
-  await expectDesk(page);
+  await leaveToDesk(page, page.getByRole('region', { name: 'Receive' }));
 }
 
 /** Waits until the receive page of `receive` says paid by itself. */
@@ -346,14 +400,56 @@ export async function expectReceivePaid(receive: ReturnType<Page['getByTestId']>
   await expect(receive.getByTestId('passkey-spark-receive-paid')).toBeVisible({ timeout });
 }
 
+/** The most sats of one faucet invoice (wallet-api `SPARK_SIMULATOR_FAUCET_MAX_SATS`): the money of the payer. */
+const FAUCET_MAX_SATS = 100_000;
+
+/** The wallet that pays the glass wallets of a browser, once the faucet paid it. */
+const payers = new WeakMap<Browser, Promise<SparkWalletPage>>();
+
+function sparkPayer(browser: Browser): Promise<SparkWalletPage> {
+  const known = payers.get(browser);
+  if (known) return known;
+  const payer = (async () => {
+    const wallet = await newSparkWallet(browser, 'Lightning payer', true);
+    wallet.context.once('close', keepWalletAwake(wallet.page));
+    await receiveFromFaucet(wallet, FAUCET_MAX_SATS);
+    return wallet;
+  })();
+  payers.set(browser, payer);
+  payer.catch(() => payers.delete(browser));
+  return payer;
+}
+
 /**
- * Play money: an invoice of the wallet of `page` over `sats` described `faucet`, which the simulator's faucet pays at
- * the wallet's next sync, until the receive page shows it paid; then back to the desk.
+ * Play money for `wallet`, then back to its desk. With the invoice form: an invoice over `sats` described `faucet`, which
+ * the simulator's faucet pays at the wallet's next sync, until the receive page shows it paid. In the glass design: the
+ * payer (`sparkPayer`) scans the wallet's Spark address and pays `sats` to it, until wallet-api stored them as received.
  */
-export async function receiveFromFaucet(page: Page, sats: number): Promise<void> {
-  const { receive } = await createSparkInvoice(page, String(sats), 'sats', FAUCET);
-  await expectReceivePaid(receive);
+export async function receiveFromFaucet(
+  wallet: Pick<SparkWalletPage, 'page' | 'accountId'>,
+  sats: number,
+): Promise<void> {
+  const { page, accountId } = wallet;
+  if (!glassOn(page)) {
+    const { receive } = await createSparkInvoice(page, String(sats), 'sats', FAUCET);
+    await expectReceivePaid(receive);
+    await leaveReceive(page);
+    return;
+  }
+  const address = await openSparkAddress(page);
   await leaveReceive(page);
+  const received = async (): Promise<number> =>
+    (await sparkPayments(accountId)).filter(
+      (row) => row.direction === 'receive' && row.status === 'completed' && row.amount_sats === String(sats),
+    ).length;
+  const before = await received();
+  const payer = await sparkPayer(page.context().browser() as Browser);
+  await showOnCamera(address);
+  await scan(payer.page);
+  expect((await scannedOffer(payer.page, sats)).amount).toBe(sats);
+  expect((await confirmOffer(payer.page)).outcome).toBe('published');
+  await backToDesk(payer.page);
+  await expect.poll(received, { timeout: 180_000, intervals: [1_000] }).toBe(before + 1);
 }
 
 /** Send from the desk: the camera opens by itself and reads the image the case put in front of it. */
@@ -443,6 +539,7 @@ export async function backToDesk(page: Page): Promise<void> {
       if (
         await page
           .getByRole('button', { name: /^Send( or sell)?$/ })
+          .or(page.getByTestId('passkey-welcome'))
           .isVisible()
           .catch(() => false)
       )

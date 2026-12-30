@@ -15,6 +15,11 @@
  * /wallet/fiat-balance, whose deposit details are no read the lists take (docs/test-environments.md, "The DFX Web
  * Wallet on dev").
  *
+ * In the glass design (switch walletGlassDesign) a wallet that is known to be empty opens on its welcome view instead:
+ * no actions, no total, no history and no cash balances, but the two ways to start, Buy Bitcoin where a bank purchase is
+ * offered and Transfer to your wallet. The first test checks that view; the tests of the history and of the cash balances
+ * check that it does not name them, and end there.
+ *
  * Not covered: a balance above zero, a history entry and its page /wallet/tx/:txid (a new wallet on Bitcoin mainnet holds nothing
  * and has no transaction), the portfolio chart over time (a new wallet has no points), pull to refresh (a touch gesture).
  *
@@ -23,23 +28,32 @@
  * What the tests plant: nothing.
  */
 
-import { expect, test } from '../fixtures/environment';
+import { expect, featureSwitch, test } from '../fixtures/environment';
 
 /** The states of the total on the card: an amount with two decimals and the display currency, or a waiting state. */
 const TOTAL_STATE = /^\s*Total balance\s+(\d[\d'’ ,.]*[.,]\s*\d{2}\s*(CHF|€|\$)|Syncing…|Not available yet)/;
 
 test.describe('DFX Web Wallet: the desk', () => {
   test(
-    'the open wallet shows its settings, its two actions and its total balance',
+    'a new wallet shows its settings with the actions and the total, in the glass design with the welcome view',
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Desk' },
-        { type: 'topic-label', description: 'Open wallet shows its balance and actions' },
+        { type: 'topic-label', description: 'New wallet shows its actions and total or the welcome view' },
       ],
     },
     async ({ runWallet }) => {
       const { page } = runWallet;
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+      if (featureSwitch('walletGlassDesign')) {
+        const welcome = page.getByTestId('passkey-welcome');
+        await expect(welcome).toContainText('Your wallet is ready', { timeout: 60_000 });
+        const start = page.getByRole('region', { name: 'How would you like to start?' });
+        await expect(start.getByRole('button', { name: /^Transfer to your wallet / })).toBeEnabled();
+        await expect(page.getByRole('navigation', { name: 'Actions' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: /^Total balance\b/ })).toHaveCount(0);
+        return;
+      }
       // With the glass design (switch walletGlassDesign) the two actions also name the bank business they lead to.
       const actions = page.getByRole('navigation', { name: 'Actions' });
       await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeEnabled();
@@ -54,30 +68,40 @@ test.describe('DFX Web Wallet: the desk', () => {
   );
 
   test(
-    'the history of a new wallet says that it has no transactions yet',
+    'the history of a new wallet is empty, in the glass design the welcome view shows none',
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Desk' },
-        { type: 'topic-label', description: 'History of a new wallet is empty' },
+        { type: 'topic-label', description: 'New wallet shows no transactions' },
       ],
     },
     async ({ runWallet }) => {
       const { page } = runWallet;
+      if (featureSwitch('walletGlassDesign')) {
+        await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByRole('heading', { name: 'History', exact: true })).toHaveCount(0);
+        return;
+      }
       await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText('No transactions yet.')).toBeVisible({ timeout: 30_000 });
     },
   );
 
   test(
-    'the cash balances show EUR and CHF with their actions where wallet-api offers them',
+    'the cash balances of a new wallet show EUR and CHF, in the glass design the welcome view shows none',
     {
       annotation: [
         { type: 'topic-group', description: 'Wallet / Desk' },
-        { type: 'topic-label', description: 'Cash balances show EUR and CHF' },
+        { type: 'topic-label', description: 'New wallet shows EUR and CHF or the welcome view' },
       ],
     },
     async ({ runWallet }) => {
       const { page } = runWallet;
+      if (featureSwitch('walletGlassDesign')) {
+        await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByRole('region', { name: 'Cash balances' })).toHaveCount(0);
+        return;
+      }
       // The section follows wallet-api's answer (features.fiatBalances of GET /v1/wallet/config), read on the desk the
       // config already loaded: Total balance shows once the desk has its data.
       await expect(page.getByText('Total balance').first()).toBeVisible({ timeout: 30_000 });

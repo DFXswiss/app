@@ -1,10 +1,11 @@
-import { expect, type CDPSession, type Locator, type Page } from '@playwright/test';
+import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test';
 import {
   ensurePasskeyPage,
   PASSKEY_PAGE_ORIGIN,
   refusePromptBeforeClick,
   SIGN_IN,
 } from '../passkey-virtual-authenticator';
+import { testSwitch } from './feature-switches';
 import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
 
 /**
@@ -18,6 +19,31 @@ import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
  */
 
 export { PASSKEY_PAGE_ORIGIN, SIGN_IN };
+
+/** The pages a case opened in the look without glass (`sparkPage` of fixtures/spark.ts). */
+const WITHOUT_GLASS = new WeakSet<Page>();
+
+/** Has the helpers below walk `page` the way of the look without glass. */
+export function markWithoutGlass(page: Page): void {
+  WITHOUT_GLASS.add(page);
+}
+
+/**
+ * Whether the builds of the run show /wallet in the glass design (switch walletGlassDesign, fixtures/feature-switches.ts),
+ * recorded once on the running case. The helpers below walk the way of each position: in the glass design the entries of
+ * the settings are pages of their own, an empty wallet greets with a welcome view, and Send is one form.
+ * With `page`, a page that shows the look without glass (`markWithoutGlass`) answers false whatever the builds show.
+ */
+export function glassOn(page?: Page): boolean {
+  if (page && WITHOUT_GLASS.has(page)) return false;
+  const on = testSwitch('walletGlassDesign');
+  const description = `walletGlassDesign=${on ? 'on' : 'off'}`;
+  const annotations = test.info().annotations;
+  if (!annotations.some((item) => item.type === 'switch' && item.description === description)) {
+    annotations.push({ type: 'switch', description });
+  }
+  return on;
+}
 
 export type StoredPasskey = {
   credentialId: string;
@@ -184,6 +210,44 @@ export async function clickOfflineAction(page: Page, action: 'Receive' | 'Send')
   await actions.getByRole('button', { name: action, exact: true }).click();
 }
 
+/** The heading of Send's camera page: a page of its own name in the glass design. */
+export function cameraTitle(action: 'Send' | 'Senden' = 'Send', page?: Page): string {
+  if (!glassOn(page)) return action;
+  return action === 'Senden' ? 'Scannen' : 'Scan';
+}
+
+/** Glass design: the row of the welcome view that opens Receive (an empty wallet has no Actions). */
+function welcomeTransfer(page: Page): Locator {
+  return page
+    .getByRole('region', { name: 'How would you like to start?' })
+    .getByRole('button', { name: /^Transfer to your wallet / });
+}
+
+/** Goes to a path inside the running app as a link of the app does: no page load, so the open wallet stays open. */
+async function followAppLink(page: Page, path: string): Promise<void> {
+  await page.evaluate((target) => {
+    window.history.pushState({}, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+
+/** The welcome view of an empty wallet offers no Send, so its page opens by its address, as a link inside the app. */
+async function openSendByAddress(page: Page, action: 'Send' | 'Senden'): Promise<void> {
+  await followAppLink(page, '/wallet/send');
+  await expect(walletPage(page, cameraTitle(action))).toBeVisible({ timeout: 60_000 });
+}
+
+/**
+ * The page of Send behind its selection: the camera, or the page itself where the wallet has no camera to show (Waystone
+ * alone, or no network at all).
+ */
+export function sendPage(page: Page, action: 'Send' | 'Senden' = 'Send'): Locator {
+  const camera = walletPage(page, cameraTitle(action, page));
+  if (!glassOn(page)) return camera;
+  const inline = page.getByTestId('waystone-send-inline').or(page.getByTestId('passkey-no-network'));
+  return camera.or(walletPage(page, action).filter({ has: inline }));
+}
+
 export async function chooseDeskAction(page: Page, action: 'Receive' | 'Send' | 'Senden'): Promise<void> {
   const actions = page.getByRole('navigation', { name: action === 'Senden' ? 'Aktionen' : 'Actions' });
   const name = {
@@ -191,27 +255,57 @@ export async function chooseDeskAction(page: Page, action: 'Receive' | 'Send' | 
     Send: /^Send( or sell)?$/,
     Senden: /^Senden( oder verkaufen)?$/,
   }[action];
-  await actions.getByRole('button', { name }).click();
-  const sheet = page.getByRole('dialog', { name: action, exact: true });
-  const destination = walletPage(page, action);
-  await expect(sheet.or(destination)).toBeVisible();
-  if (await sheet.isVisible()) {
-    const row = action === 'Senden' ? /^Bitcoin senden / : new RegExp(`^${action} Bitcoin `);
-    await sheet.getByRole('button', { name: row }).click();
-    await expect(sheet).not.toBeAttached();
+  const button = actions.getByRole('button', { name });
+  // Where Receive offers Buy or Send offers Sell, the action opens its selection first. Send then goes to the camera.
+  const choice = walletPage(page, action).locator('.passkey-action-choice');
+  const opened = action === 'Receive' ? walletPage(page, action) : sendPage(page, action);
+  if (glassOn(page)) {
+    // Once the desk knows that the wallet is empty, the welcome view takes the place of the Actions.
+    const welcome = page.getByTestId('passkey-welcome');
+    let byAddress = false;
+    await expect(async () => {
+      if (await choice.or(opened).first().isVisible()) return;
+      byAddress = action !== 'Receive' && (await welcome.isVisible());
+      if (byAddress) return;
+      await ((await welcome.isVisible()) ? welcomeTransfer(page) : button).click({ timeout: 2_000 });
+      await expect(choice.or(opened).first()).toBeVisible({ timeout: 5_000 });
+    }).toPass({ timeout: 30_000 });
+    if (byAddress) return openSendByAddress(page, action as 'Send' | 'Senden');
+  } else {
+    await button.click();
+    await expect(choice.or(opened).first()).toBeVisible();
   }
-  await expect(destination).toBeVisible();
+  if (await choice.isVisible()) {
+    const row = { Receive: /^Receive /, Send: /^Scan QR code /, Senden: /^QR-Code scannen / }[action];
+    await choice.getByRole('button', { name: row }).click();
+    await expect(choice).toHaveCount(0);
+  }
+  await expect(opened).toBeVisible();
 }
 
 /**
  * The unlocked wallet desk: Settings, and Receive and Send in the desk's own Actions (a section of the desk, such as
- * Waystone's on DEV, may have buttons of the same names).
+ * Waystone's on DEV, may have buttons of the same names). In the glass design a wallet known to be empty shows the
+ * welcome view with its way to Receive instead of the Actions.
  */
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
   const actions = page.getByRole('navigation', { name: 'Actions' });
-  await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeVisible();
-  await expect(actions.getByRole('button', { name: /^Send( or sell)?$/ })).toBeVisible();
+  const receive = actions.getByRole('button', { name: /^Receive( or buy)?$/ });
+  const send = actions.getByRole('button', { name: /^Send( or sell)?$/ });
+  if (!glassOn(page)) {
+    await expect(receive).toBeVisible();
+    await expect(send).toBeVisible();
+    return;
+  }
+  await expect(async () => {
+    if (await page.getByTestId('passkey-welcome').isVisible()) {
+      await expect(welcomeTransfer(page)).toBeVisible({ timeout: 1_000 });
+      return;
+    }
+    await expect(receive).toBeVisible({ timeout: 1_000 });
+    await expect(send).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
 }
 
 /**
@@ -342,7 +436,7 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
 export async function expectNoSettingsEntry(page: Page, absent: readonly (string | RegExp)[]): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   for (const group of SETTINGS_GROUPS) await openSettingsGroup(page, group);
-  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: wordsEntry() })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Reload data' })).toBeVisible();
   for (const name of absent) {
     await expect(page.getByRole('button', { name }), `Settings shows no entry ${String(name)}`).toHaveCount(0);
@@ -357,23 +451,119 @@ export function walletPage(page: Page, title: string): Locator {
 }
 
 /**
- * Reads the 12 recovery words of the open wallet as a visitor does (Settings › Export recovery phrase, every
- * warning ticked), closes the dialog and Settings again, and returns them as one mnemonic.
+ * After a step of the settings was left (Done, Cancel, or Back on its first step): in the glass design the settings stand
+ * open again over the desk and are closed, without it the desk shows at once.
  */
-export async function recoveryWords(page: Page): Promise<string> {
+export async function closeReopenedSettings(page: Page): Promise<void> {
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  if (glassOn()) {
+    await expect(settings).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+  }
+  await expect(settings).toHaveCount(0);
+}
+
+/**
+ * The step an entry of the settings opened, named by its heading: a page of its own in the glass design (`glass`), a
+ * dialog over the settings without it (`sheet`, the same name when it is left out).
+ */
+export function settingsStep(page: Page, glass: string, sheet = glass): Locator {
+  return glassOn()
+    ? page.getByRole('region', { name: glass, exact: true })
+    : page.getByRole('dialog', { name: sheet, exact: true });
+}
+
+/**
+ * Leaves the first step of such an entry (settingsStep) with its own way back, to the desk: Back of the page in the glass
+ * design, which opens the settings again, the Close at the top of the dialog without it.
+ */
+export async function leaveSettingsStep(page: Page, step: Locator): Promise<void> {
+  await step
+    .getByRole('button', { name: glassOn() ? 'Back' : 'Close', exact: true })
+    .first()
+    .click();
+  await expect(step).toHaveCount(0);
+  await closeReopenedSettings(page);
+}
+
+/** The step of Settings › Danger zone › Block passkey. */
+export function blockStep(page: Page): Locator {
+  return settingsStep(page, 'Block passkey');
+}
+
+/** The button of that step that blocks the passkey, once the visitor confirmed. */
+export function blockButton(step: Locator): Locator {
+  return step.getByRole('button', { name: glassOn() ? 'Block passkey' : 'Block', exact: true });
+}
+
+/** The entry of Settings › Export that opens the recovery words; the line of "Imported wallets" names them too. */
+export function wordsEntry(): string | RegExp {
+  return glassOn() ? /^Recovery words/ : 'Export recovery phrase';
+}
+
+/** The entry of Settings › Export that opens the data for other apps (switch `walletExit`). */
+export function exitEntry(): RegExp {
+  return glassOn() ? /^Open in another app/ : /^Open your wallet outside DFX/;
+}
+
+/** The step of the recovery words (Settings › Export › wordsEntry, or from the block step). */
+export function wordsStep(page: Page): Locator {
+  return settingsStep(page, 'Recovery words', 'Export recovery phrase');
+}
+
+/** The button of that step that shows the words, once every point is confirmed. */
+export function showWordsButton(step: Locator): Locator {
+  return step.getByRole('button', { name: glassOn() ? 'Show words' : 'Show recovery phrase', exact: true });
+}
+
+/**
+ * Confirms every point before the words, one by one: five in the glass design, six without it. The words can be asked
+ * for only after the last one (with a password wallet also not before its password).
+ */
+export async function confirmWordsPoints(step: Locator): Promise<void> {
+  const points = step.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
+  await expect(points).toHaveCount(glassOn() ? 5 : 6);
+  for (const point of await points.all()) {
+    await expect(showWordsButton(step)).toBeDisabled();
+    await point.check();
+  }
+}
+
+/** The 12 words of the step once they were asked for: in the glass design they show only after a tap on their cover. */
+export async function shownWords(step: Locator): Promise<Locator> {
+  const words = step.getByTestId('passkey-recovery-words').getByRole('listitem');
+  if (glassOn()) {
+    const cover = step.getByRole('button', { name: 'Tap to show' });
+    await expect(cover).toBeVisible({ timeout: 60_000 });
+    await expect(words).toHaveCount(0);
+    await cover.click();
+  }
+  await expect(words).toHaveCount(12, { timeout: 60_000 });
+  return words;
+}
+
+/** The words of the list as one mnemonic, without their numbers. */
+export async function mnemonicOf(words: Locator): Promise<string> {
+  return (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+}
+
+/**
+ * Reads the 12 recovery words of the open wallet as a visitor does (Settings › Export recovery phrase, every
+ * point confirmed), leaves the step and Settings again, and returns them as one mnemonic. `password`: the password of a
+ * password wallet, which the step asks for.
+ */
+export async function recoveryWords(page: Page, password?: string): Promise<string> {
   await page.getByRole('button', { name: 'Settings' }).click();
   await openSettingsGroup(page, 'Export');
-  await page.getByRole('button', { name: 'Export recovery phrase' }).click();
-  const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
-  await expect(warnings).toHaveCount(6);
-  for (const box of await warnings.all()) await box.check();
-  await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-  const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
-  await expect(words).toHaveCount(12, { timeout: 30_000 });
-  const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
-  await page.getByRole('button', { name: 'Done' }).click();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+  await page.getByRole('button', { name: wordsEntry() }).click();
+  const step = wordsStep(page);
+  await confirmWordsPoints(step);
+  if (password !== undefined) await step.getByLabel('Password', { exact: true }).fill(password);
+  await showWordsButton(step).click();
+  const mnemonic = await mnemonicOf(await shownWords(step));
+  await step.getByRole('button', { name: 'Done' }).click();
+  await expect(step).toHaveCount(0);
+  await closeReopenedSettings(page);
   return mnemonic;
 }
 
@@ -385,7 +575,7 @@ export async function recoveryWords(page: Page): Promise<string> {
  */
 export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
   const address = receive.getByTestId('passkey-receive-address');
-  const bitcoinChoice = receive.locator('button[aria-pressed]', { hasText: /^Bitcoin/ });
+  const bitcoinChoice = receive.locator('button[aria-pressed]', { hasText: /^(Bitcoin|On-Chain)/ });
   await expect(address.or(bitcoinChoice).first()).toBeVisible({ timeout: 30_000 });
   if ((await bitcoinChoice.count()) > 0) {
     await expect(async () => {
@@ -410,10 +600,125 @@ export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainn
   return (await address.getAttribute('aria-label')) ?? '';
 }
 
-/** Leaves a wallet subpage through its Back control. */
-export async function backToDesk(page: Page, title: string): Promise<void> {
-  await walletPage(page, title).getByRole('button', { name: 'Back' }).click();
+/** Back of a wallet page to the desk: in the glass design over the selection of Receive or Send it was opened from. */
+export async function leaveToDesk(page: Page, region: Locator): Promise<void> {
+  await region.getByRole('button', { name: 'Back' }).click();
+  if (glassOn(page)) {
+    const choice = page.locator('.passkey-action-choice');
+    // A selection still seen while it closes has no Back any more a moment later: look again instead of waiting for it.
+    await expect(async () => {
+      if (await choice.isVisible())
+        await page.getByRole('button', { name: 'Back', exact: true }).click({ timeout: 2_000 });
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+  }
   await expectDesk(page);
+}
+
+/** Leaves a wallet subpage through its Back control (`Send` is the page behind its selection, sendPage). */
+export async function backToDesk(page: Page, title: string): Promise<void> {
+  await leaveToDesk(page, title === 'Send' ? sendPage(page) : walletPage(page, title));
+}
+
+/** The selection the glass design shows behind Receive or Send. */
+export function deskChoice(page: Page, action: 'Receive' | 'Send'): Locator {
+  return walletPage(page, action).locator('.passkey-action-choice');
+}
+
+/**
+ * The balance on the card of the desk: the total or, in the glass design, the welcome view that an empty wallet shows in
+ * its place.
+ */
+export function deskBalance(page: Page): Locator {
+  const total = page.getByRole('button', { name: /^Total balance/ });
+  return glassOn() ? total.or(page.getByTestId('passkey-welcome')) : total;
+}
+
+/**
+ * The bank purchase from the open Receive page. Without the glass design it is a button of that page, for the Bitcoin
+ * address. The glass design buys from the desk instead: Receive or buy › Buy, or Buy Bitcoin of an empty wallet's welcome
+ * view; its Receive page has no such button.
+ */
+export async function openBankPurchase(page: Page): Promise<void> {
+  const receive = walletPage(page, 'Receive');
+  const purchase = receive.getByRole('button', { name: 'Bank purchase' });
+  if (!glassOn()) {
+    await bitcoinReceiveAddress(receive);
+    await purchase.click({ timeout: 30_000 });
+    return;
+  }
+  await expect(purchase).toHaveCount(0);
+  await backToDesk(page, 'Receive');
+  const start = page
+    .getByRole('region', { name: 'How would you like to start?' })
+    .getByRole('button', { name: /^Buy Bitcoin / });
+  const action = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive or buy' });
+  const buy = deskChoice(page, 'Receive').getByRole('button', { name: /^Buy / });
+  await expect(async () => {
+    if (await start.isVisible()) return start.click({ timeout: 2_000 });
+    if (!(await buy.isVisible())) await action.click({ timeout: 2_000 });
+    await buy.click({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
+}
+
+/**
+ * Leaves the buy page with `leave` (its Back, or the browser's Back from the app's own /buy) and ends on the Receive page
+ * openBankPurchase started from: Back leads there without the glass design, in it to the selection or the welcome view
+ * the purchase was opened from.
+ */
+export async function leaveBankPurchase(page: Page, leave: () => Promise<unknown>): Promise<void> {
+  await leave();
+  if (glassOn()) {
+    const choice = deskChoice(page, 'Receive');
+    await expect(choice.or(page.getByRole('button', { name: 'Settings' })).first()).toBeVisible({ timeout: 30_000 });
+    if (await choice.isVisible()) await backToDesk(page, 'Receive');
+    await chooseDeskAction(page, 'Receive');
+  }
+  await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+}
+
+/**
+ * The bank sale from the desk of a wallet that holds coins: Send or sell › Sell in the glass design, To bank of the Send
+ * page without it. A desk that still welcomes an empty wallet loads the payment it received first.
+ */
+export async function openSellFromDesk(page: Page): Promise<void> {
+  if (!glassOn()) {
+    await chooseDeskAction(page, 'Send');
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    return;
+  }
+  const action = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Send or sell' });
+  await expectDesk(page);
+  if (!(await action.isVisible())) await reloadUntilShown(page, action);
+  await action.click();
+  await deskChoice(page, 'Send')
+    .getByRole('button', { name: /^Sell / })
+    .click({ timeout: 30_000 });
+}
+
+/** The page a sale of openSellFromDesk was opened from: the selection in the glass design, the camera page without it. */
+export async function expectSellOrigin(page: Page): Promise<void> {
+  if (glassOn()) {
+    await expect(page).toHaveURL(/\/wallet\/send\/choice(\?|$)/, { timeout: 30_000 });
+    await expect(deskChoice(page, 'Send')).toBeVisible();
+  } else await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
+}
+
+/** From there (expectSellOrigin) back to the desk. */
+export async function leaveSellOrigin(page: Page): Promise<void> {
+  await expectSellOrigin(page);
+  if (!glassOn()) return backToDesk(page, 'Send');
+  await walletPage(page, 'Send').getByRole('button', { name: 'Back' }).click();
+  await expectDesk(page);
+}
+
+/** From there (expectSellOrigin) into the sale again. */
+export async function reopenSell(page: Page): Promise<void> {
+  await expectSellOrigin(page);
+  const sell = glassOn()
+    ? deskChoice(page, 'Send').getByRole('button', { name: /^Sell / })
+    : walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true });
+  await sell.click();
 }
 
 /**
@@ -447,15 +752,30 @@ export function sendRecipientLabel(config: unknown): string {
 }
 
 /**
- * On the open Send page: Enter opens the sheet «Enter address», whose one text field carries the label of the wallet-api
- * of `env` (sendRecipientLabel). Returns the sheet and that field.
+ * The way from the camera of Send to an address by hand: its tile Enter or, in the glass design, the button Enter address,
+ * which shows while there is no camera picture (the browsers of the harness have no camera, fixtures/qr-camera.ts aside).
+ */
+export function enterAddress(camera: Locator): Locator {
+  return camera.getByRole('button', { name: glassOn() ? 'Enter address' : 'Enter', exact: true });
+}
+
+/**
+ * On the open Send page (its camera): enterAddress opens the sheet «Enter address», in the glass design the form of Send.
+ * Its recipient field carries the label of the wallet-api of `env` (sendRecipientLabel). Returns the sheet or the form,
+ * and that field.
  */
 export async function openManualRecipient(
   page: Page,
   env: WalletApiConfigEnv,
 ): Promise<{ dialog: Locator; field: Locator }> {
+  await enterAddress(walletPage(page, cameraTitle())).click();
   const label = sendRecipientLabel(await walletApiConfig(env));
-  await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
+  if (glassOn()) {
+    const form = walletPage(page, 'Send').getByTestId('passkey-send-form');
+    const field = form.getByRole('textbox', { name: label, exact: true });
+    await expect(field).toBeVisible();
+    return { dialog: form, field };
+  }
   const dialog = page.getByRole('dialog', { name: 'Enter address' });
   const field = dialog.getByRole('textbox', { name: label, exact: true });
   await expect(field).toBeVisible();
@@ -463,13 +783,86 @@ export async function openManualRecipient(
   return { dialog, field };
 }
 
-/** Opens Send, enters the destination by hand (openManualRecipient) and returns the amount step. */
+/**
+ * Glass design, from the desk: the form of Send with the amount and the address, over the row Send of the selection. The
+ * welcome view of an empty wallet offers no Send, so there the form opens by its address.
+ */
+export async function openSendForm(page: Page): Promise<Locator> {
+  const form = walletPage(page, 'Send').getByTestId('passkey-send-form');
+  const row = page.locator('.passkey-action-choice').getByRole('button', { name: /^Send Enter/ });
+  const send = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: /^Send( or sell)?$/ });
+  await expect(async () => {
+    if (await form.or(row).first().isVisible()) return;
+    if (await page.getByTestId('passkey-welcome').isVisible()) await followAppLink(page, '/wallet/send/address');
+    else await send.click({ timeout: 2_000 });
+    await expect(form.or(row).first()).toBeVisible({ timeout: 10_000 });
+  }).toPass({ timeout: 60_000 });
+  if (await row.isVisible()) await row.click();
+  await expect(form).toBeVisible({ timeout: 30_000 });
+  return form;
+}
+
+/** The step of Send with the amount: in the glass design the form, which also holds the recipient. */
+export function sendAmountStep(page: Page): Locator {
+  return page.getByTestId(glassOn() ? 'passkey-send-form' : 'passkey-send-amount');
+}
+
+/** The button that leads from that step to «Check the payment»: disabled until amount and recipient can be sent. */
+export function sendContinue(step: Locator): Locator {
+  return step.getByRole('button', { name: glassOn() ? 'Continue to review' : 'Continue', exact: true });
+}
+
+/** Opens Send, enters the destination by hand (openManualRecipient) and returns the step with the amount. */
 export async function openSendAmount(page: Page, destination: string, env: WalletApiConfigEnv): Promise<Locator> {
   await chooseDeskAction(page, 'Send');
   const { dialog, field } = await openManualRecipient(page, env);
   await field.fill(destination);
+  if (glassOn()) {
+    // A whole address is taken over while it is typed, any other text (a payment link) with Enter.
+    const recipient = dialog.getByTestId('passkey-send-recipient');
+    if (/^bitcoin:/i.test(destination)) await field.press('Enter');
+    await expect(recipient).toBeVisible({ timeout: 30_000 });
+    // Nothing leads on without an amount.
+    await expect(sendContinue(dialog)).toBeDisabled();
+    return dialog;
+  }
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  const amount = page.getByTestId('passkey-send-amount');
+  const amount = sendAmountStep(page);
   await expect(amount).toBeVisible();
   return amount;
+}
+
+/** From «Check the payment» back to the step with the amount: the review's own Back, in the glass design the page's. */
+export async function backToAmount(page: Page, review: Locator): Promise<void> {
+  const scope = glassOn() ? walletPage(page, 'Check the payment') : review;
+  await scope.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(sendAmountStep(page)).toBeVisible({ timeout: 30_000 });
+}
+
+/** The value of the network fee in the display currency on «Check the payment» (none: no element). */
+export function reviewFeeFiat(review: Locator): Locator {
+  return glassOn() ? review.locator('.passkey-send-fee-fiat') : review.getByTestId('passkey-review-fee-fiat');
+}
+
+/** Whole sats as «Check the payment» writes the network fee: in sats, in the glass design in the unit of the amount. */
+export function shownFee(sats: number | string): string {
+  if (!glassOn() || !testSwitch('walletBtcAmount')) return `${sats} sats`;
+  const digits = String(sats).padStart(9, '0');
+  const fraction = digits.slice(-8).replace(/0+$/, '');
+  return `${digits.slice(0, -8)}${fraction ? `.${fraction}` : ''} BTC`;
+}
+
+/**
+ * The whole sats of «Network fee» on the review. With `exact` the row holds nothing else but wallet-api's value of the
+ * fee in the display currency, "≈ CHF 0.41" (walletFiatValues).
+ */
+export async function reviewFeeSats(review: Locator, options: { exact?: boolean } = {}): Promise<number> {
+  const row = review.locator('dl > div').filter({ has: review.page().locator('dt', { hasText: 'Network fee' }) });
+  const text = ((await row.locator('dd').textContent()) ?? '').trim();
+  const [, amount, unit, rest] = /^(\d+(?:\.\d{1,8})?) (sats|BTC)(.*)$/s.exec(text) ?? [];
+  const fee = unit === 'BTC' ? Math.round(Number(amount) * 100_000_000) : Number(amount);
+  expect(Number.isInteger(fee) && fee > 0, `network fee ${text}`).toBe(true);
+  expect(`${amount} ${unit}`, 'the network fee as the review writes it').toBe(shownFee(fee));
+  if (options.exact) expect(rest).toMatch(/^(?:≈ (?:CHF|€|\$)\s?\d+\.\d{2})?$/);
+  return fee;
 }

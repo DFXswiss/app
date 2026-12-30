@@ -15,6 +15,8 @@ interface GlassChoice {
   effect: boolean;
   available: boolean;
   toggle: () => void;
+  // The pill of the choice came to rest: only now does Off take the glass away.
+  settle: () => void;
 }
 
 export const GlassChoiceContext = createContext<GlassChoice | null>(null);
@@ -23,12 +25,10 @@ function glassDisplay() {
   const transparency = window.matchMedia?.('(prefers-reduced-transparency: reduce)');
   const contrast = window.matchMedia?.('(prefers-contrast: more)');
   const forced = window.matchMedia?.('(forced-colors: active)');
-  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const supported =
     window.CSS?.supports?.('backdrop-filter: blur(1px)') ||
     window.CSS?.supports?.('-webkit-backdrop-filter: blur(1px)');
   const preferences = [transparency, contrast, forced];
-  let timer: number | undefined;
   let notify: () => void;
 
   function read(): GlassChoice {
@@ -36,12 +36,11 @@ function glassDisplay() {
     const available = Boolean(supported && !forced?.matches);
     const checked =
       available && (choice === 'on' || (choice !== 'off' && !transparency?.matches && !contrast?.matches));
-    return { checked, effect: checked, available, toggle };
+    return { checked, effect: checked, available, toggle, settle };
   }
 
   let state = read();
   function sync() {
-    window.clearTimeout(timer);
     state = read();
     notify();
   }
@@ -49,23 +48,20 @@ function glassDisplay() {
     if (event.key === key || event.key === null) sync();
   }
   function toggle() {
-    window.clearTimeout(timer);
     const checked = !state.checked;
     try {
       localStorage.setItem(key, checked ? 'on' : 'off');
     } catch {
       // The control still works for this visit when the browser refuses the write.
     }
-    const lift = checked && !motion?.matches;
-    state = { ...state, checked, effect: checked && !lift };
+    // On brings the glass at once, so the pill travels into it. Off keeps it until the pill has arrived.
+    state = { ...state, checked, effect: checked || state.effect };
     notify();
-    // B5: 200 ms travel, 80 ms hold and 250 ms landing. Off takes effect before the return trip.
-    if (lift) {
-      timer = window.setTimeout(() => {
-        state = { ...state, effect: true };
-        notify();
-      }, 530);
-    }
+  }
+  function settle() {
+    if (state.effect === state.checked) return;
+    state = { ...state, effect: state.checked };
+    notify();
   }
 
   function subscribe(listener: () => void) {
@@ -74,7 +70,6 @@ function glassDisplay() {
     window.addEventListener('storage', storage);
     window.addEventListener('pageshow', sync);
     return () => {
-      window.clearTimeout(timer);
       preferences.forEach((query) => query?.removeEventListener?.('change', sync));
       window.removeEventListener('storage', storage);
       window.removeEventListener('pageshow', sync);

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   answerConfirmationPassword,
@@ -67,7 +67,11 @@ function ConfirmPasswordSheet({ request }: { request: ConfirmationRequest }): JS
   }
 
   return (
-    <PasskeySheet title={t(PASSKEY_CONFIRM_PASSWORD_TITLE)} onClose={cancelConfirmationPassword}>
+    <PasskeySheet
+      title={t(PASSKEY_CONFIRM_PASSWORD_TITLE)}
+      mark="passkey-confirm-sheet"
+      onClose={cancelConfirmationPassword}
+    >
       <div className="grid gap-4" data-testid="passkey-confirm-password">
         <p className="text-left text-base leading-[1.5] text-dfxGray-800">{t(PASSKEY_CONFIRM_PASSWORD_INTRO)}</p>
         {request.askAddress ? (

@@ -83,14 +83,14 @@ async function measure(page: Page): Promise<Fit> {
     });
     const root = document.querySelector('.wtk-fit') as HTMLElement | null;
     const density = root?.dataset.density ?? '-';
-    // The title bar keeps its distance from the top (no notch in the test): clamp(8px, 2.6dvh, 28px), 4px on the
-    // two densest steps, and its height clamp(44px, 6.5dvh, 60px).
+    // The title bar keeps its distance from the top (no notch in the test): 2.6dvh between 8px and 12px, 4px on the
+    // two densest steps, and the 44px of its back button (the glass design, wallet-glass.css).
     const bar = document.querySelector('main.passkey-fit-main > section > div:first-child');
     if (bar) {
       const box = bar.getBoundingClientRect();
-      const margin = density === '3' || density === '4' ? 4 : Math.min(28, Math.max(8, 0.026 * height));
+      const margin = density === '3' || density === '4' ? 4 : Math.min(12, Math.max(8, 0.026 * height));
       if (box.top < margin - 1) problems.push(`title bar at ${Math.round(box.top)}px, below its margin ${margin}px`);
-      if (box.height < Math.min(60, Math.max(44, 0.065 * height)) - 1) problems.push(`title bar ${box.height}px high`);
+      if (box.height < 43) problems.push(`title bar ${box.height}px high`);
     }
     return { fits: problems.length === 0, problems: problems.slice(0, 5), density };
   });
@@ -101,6 +101,37 @@ export async function settle(page: Page): Promise<void> {
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))),
   );
+}
+
+// The parts of a trade page whose place a waiting state must keep: their left, top and bottom edge. Their right edge
+// follows what stands beside them in the row (the switch of the IBAN, which waits with the bank details).
+const LAYOUT_PARTS = [
+  ...['.wtk-card', '.wtk-card-label', '.wtk-amount-row', '.wtk-seg', '.wtk-arrow', '.wtk-ratebox'],
+  ...['.wsf-amount-line', '.wsf-account', '.wtk-summary', '.wtk-list-row', '.wtk-list-row dt', '.wtk-qr-square'],
+  ...['.wtk-notice', '.wtk-primary'],
+];
+
+// Where every part of the page stands on each size, in whole pixels: compared between a waiting state and the state
+// that follows, it says whether anything moved when the values arrived (no layout shift).
+export async function layoutOf(page: Page, sizes: Size[]): Promise<Record<string, string[]>> {
+  const boxes: Record<string, string[]> = {};
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await settle(page);
+    boxes[`${size.width}x${size.height}`] = await page.evaluate(
+      (parts) =>
+        parts.flatMap((part) =>
+          Array.from(document.querySelectorAll(`.wtk-fit ${part}`)).map((element) => {
+            const { left, top, bottom } = element.getBoundingClientRect();
+            return `${part} ${[left, top, bottom].map(Math.round).join(',')}`;
+          }),
+        ),
+      LAYOUT_PARTS,
+    );
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page);
+  return boxes;
 }
 
 // Where even the compact step does not fit (any size, measured), the content area may scroll instead of cutting

@@ -278,17 +278,22 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
     const toggle = row.getByRole('button', { name: /^Bitcoin/ });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.getByTitle(receiving)).toHaveCount(0);
+    const panel = page.getByTestId('passkey-asset-address');
+    await expect(panel).toHaveCount(0);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(row.getByTitle(receiving)).toBeVisible();
+    // The glass design shows the whole address in groups of four, the other one shortens it and has it whole as title.
+    const shown = row.getByTestId('passkey-asset-address').locator('p').first();
+    await expect(shown).toBeVisible();
+    const address = (await shown.getAttribute('title')) ?? (await shown.innerText());
+    expect(address.replace(/\s/g, '')).toBe(receiving);
     // Copy puts that address on the clipboard.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await row.getByRole('button', { name: /^Copy address / }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(receiving);
     await toggle.click();
-    await expect(row.getByTitle(receiving)).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
 
     // Where the sync service left it: the holding and the total of the account in wallet-api's database.
     const holdings = await walletDb<{ asset_id: string; state: string; balance: string; value_chf: number }>(

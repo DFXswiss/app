@@ -6,16 +6,17 @@ import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-w
 import {
   chooseDeskAction,
   backToDesk,
-  bitcoinReceiveAddress,
   countPasskeySignIns,
   installPrfAuthenticator,
+  leaveBankPurchase,
+  openBankPurchase,
   openReceiveAddress,
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
   SIGN_IN,
-  type VirtualPasskeyDevice,
   walletPage,
+  type VirtualPasskeyDevice,
 } from './passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
 import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, walletDb } from './wallet-api';
@@ -530,16 +531,14 @@ export async function expectBuyOpen(page: Page, ownPages: boolean, timeoutMs = 6
 }
 
 /**
- * The DFX sign-in of a buy, as a visitor starts it: Receive › Bank purchase signs in to the DFX API with the wallet key
+ * The DFX sign-in of a buy, as a visitor starts it: the bank purchase (openBankPurchase) signs in to the DFX API with the wallet key
  * and opens the buy page `walletTradePages` selects (followTradePages, expectBuyOpen). Leaves the page open and returns
  * whether it is the wallet's own buy page.
  */
 export async function openBuy(page: Page): Promise<boolean> {
   const ownPages = followTradePages();
   await chooseDeskAction(page, 'Receive');
-  // With Spark also offered, choose Bitcoin only if Receive Bitcoin has not already selected it.
-  await bitcoinReceiveAddress(walletPage(page, 'Receive'));
-  await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+  await openBankPurchase(page);
   await expectBuyOpen(page, ownPages);
   return ownPages;
 }
@@ -549,9 +548,11 @@ export async function openBuy(page: Page): Promise<boolean> {
  * control; the hand-off to /buy, which the Receive tile pushed, through the browser's Back.
  */
 export async function leaveBuy(page: Page): Promise<void> {
-  if (testSwitch(TRADE_PAGES_SWITCH)) await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
-  else await page.goBack();
-  await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+  await leaveBankPurchase(page, () =>
+    testSwitch(TRADE_PAGES_SWITCH)
+      ? walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click()
+      : page.goBack(),
+  );
   await backToDesk(page, 'Receive');
 }
 

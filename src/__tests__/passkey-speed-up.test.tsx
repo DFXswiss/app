@@ -166,6 +166,11 @@ import PasskeySpeedUp, {
   SPEED_UP_EXPIRED_NEW,
   SPEED_UP_INCOMING_HINT,
   SPEED_UP_KEEP,
+  SPEED_UP_PAGE_INCOMING,
+  SPEED_UP_PAGE_OUTGOING,
+  SPEED_UP_PAGE_SALE,
+  SPEED_UP_PREVIOUS_RATE,
+  SPEED_UP_RATE,
   SPEED_UP_RATE_ABOVE_MAX,
   SPEED_UP_RATE_ANCESTORS,
   SPEED_UP_RATE_ANCESTORS_AT_MIN,
@@ -201,6 +206,7 @@ import PasskeySpeedUp, {
   speedUpRateBounds,
   SPEED_UP_BODY_INCOMING,
   SPEED_UP_BODY_OUTGOING,
+  SPEED_UP_PAGE_BODY,
 } from '../components/home/wallet/passkey-speed-up';
 import {
   CHILD_OWN_TEXTS,
@@ -231,6 +237,7 @@ import {
   HIGH_FEE_TITLE,
 } from '../components/home/wallet/passkey-transfer';
 import { PRICES_NOT_CURRENT } from '../components/home/wallet/passkey-fiat-value';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 import { createWalletClient } from '../components/home/wallet/wallet-client';
 import * as cancelTexts from '../components/home/wallet/passkey-cancel-payment';
@@ -5830,6 +5837,14 @@ describe('the helpers of the review', () => {
     };
     pin(SPEED_UP_TITLE_OUTGOING).toBe('Speed up this payment?');
     pin(SPEED_UP_TITLE_INCOMING).toBe('Speed up this incoming payment?');
+    pin(SPEED_UP_PAGE_OUTGOING).toBe('Speed up payment');
+    pin(SPEED_UP_PAGE_INCOMING).toBe('Speed up incoming payment');
+    pin(SPEED_UP_PAGE_SALE).toBe('Speed up sale');
+    pin(SPEED_UP_RATE).toBe('Fee rate');
+    pin(SPEED_UP_PREVIOUS_RATE).toBe('previously {{rate}} sat/vB');
+    pin(SPEED_UP_PAGE_BODY).toBe(
+      'The wallet sends the payment again with a higher fee. Amount and recipient stay the same, only one of the two is confirmed.',
+    );
     pin(SPEED_UP_BODY_OUTGOING).toBe(
       'The wallet sends this payment again with a higher network fee, so that it is confirmed sooner. Recipient and amount stay the same. Only one of the two transactions can be confirmed.',
     );
@@ -9768,4 +9783,144 @@ describe('one state per transaction on every page, for every combination of the 
     },
     600_000,
   );
+});
+
+describe('the review as a page of its own (glass design)', () => {
+  const onBack = jest.fn();
+  async function openPage(id = P, name = SPEED_UP): Promise<void> {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTxDetail id={id} onBack={onBack} onUnknown={jest.fn()} />
+      </GlassDesignContext.Provider>,
+    );
+    await settle();
+    await openReview(name);
+  }
+  const fold = () => screen.getByRole('button', { name: 'Adjust the fee' });
+  const title = () => screen.getByRole('heading', { level: 1 });
+
+  beforeEach(() => onBack.mockReset());
+
+  it('takes the place of the transaction and says what is paid to whom', async () => {
+    await openPage();
+    expect(title()).toHaveTextContent(SPEED_UP_PAGE_OUTGOING);
+    expect(title()).toHaveFocus();
+    expect(screen.queryByText('Transaction ID')).not.toBeInTheDocument();
+    const sum = screen.getByTestId('passkey-review-sum');
+    expect(sum).toHaveTextContent('0.0004 BTC');
+    expect(sum).toHaveTextContent((DEST.match(/.{1,4}/g) as string[]).join(' '));
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText('previously 2 sat/vB')).toBeInTheDocument();
+    expect(within(review).getByText('Stays in your wallet')).toBeInTheDocument();
+    expect(within(review).getByText(SPEED_UP_PAGE_BODY)).toBeInTheDocument();
+    expect(within(review).queryByText(SPEED_UP_RECIPIENT, { selector: 'dt' })).not.toBeInTheDocument();
+    const [confirm, keep] = [SPEED_UP_CONFIRM, SPEED_UP_KEEP].map((name) => screen.getByRole('button', { name }));
+    expect(confirm.compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('names a sale and an incoming payment for what they are, and no recipient of either', async () => {
+    const sale = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+    mockReceiveAccount.mockResolvedValue(
+      account([{ ...outRow(), sale }], [payment({ sale } as Partial<WalletBitcoinOutgoing>)]),
+    );
+    await openPage();
+    expect(title()).toHaveTextContent(SPEED_UP_PAGE_SALE);
+    expect(screen.getByTestId('passkey-review-sum')).toHaveTextContent(/^0\.0004 BTC$/);
+    cleanup();
+
+    const incoming = {
+      txid: PARENT,
+      confirmed: false,
+      height: null,
+      time: null,
+      netAmount: 60_000,
+      fee: null,
+      direction: 'incoming',
+      speedUp: { possible: true },
+    };
+    mockReceiveAccount.mockResolvedValue(account([incoming], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
+    await openPage(PARENT);
+    expect(title()).toHaveTextContent(SPEED_UP_PAGE_INCOMING);
+    expect(screen.getByTestId('passkey-review-sum')).toHaveTextContent('0.0006 BTC');
+    expect(screen.queryByText(SPEED_UP_RECIPIENT)).not.toBeInTheDocument();
+  });
+
+  it('has its buttons at the lower edge in the steps of an error, the main one first', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('AccountSyncPending'));
+    await openPage();
+    const keep = () => screen.getByRole('button', { name: SPEED_UP_KEEP });
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toBeVisible();
+    expect(keep().parentElement).toHaveClass('passkey-step-actions');
+
+    mockPrepareSpeedUp.mockResolvedValue(prepared({ rate: 5 }));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    mockSign.mockRejectedValueOnce(submitError('submit-unknown', prepared({ rate: 5 })));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(SPEED_UP_MAY_BE_SENT);
+    const retry = screen.getByRole('button', { name: SPEED_UP_RETRY });
+    expect(retry.parentElement).toHaveClass('passkey-step-actions');
+    expect(retry.compareDocumentPosition(keep()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('holds the fold of the fee open until a changed rate is applied', async () => {
+    await openPage();
+    expect(screen.queryByLabelText('Fee rate (sat/vB)')).not.toBeInTheDocument();
+    fireEvent.click(fold());
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '5' } });
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeDisabled();
+    fireEvent.click(fold());
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toBeVisible();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 5 }, 'su-2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
+  });
+
+  it('shows the value of the fee once with its sign', async () => {
+    flags.walletFiatValues = true;
+    flags.walletDataCentral = true;
+    mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared(fiatPair('29.01', '1.02')));
+    await openPage();
+    expect(screen.getByText('≈ CHF 1.02')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-review-sum')).toHaveTextContent('≈ CHF 29.01');
+    expect(document.body).not.toHaveTextContent('≈ ≈');
+    expect(document.body).not.toHaveTextContent(PRICES_NOT_CURRENT);
+  });
+
+  it('marks the value of the amount and that of the fee while the prices are not current', async () => {
+    flags.walletFiatValues = true;
+    flags.walletDataCentral = true;
+    mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockPrepareSpeedUp.mockResolvedValueOnce(
+      prepared({ fiat: { chf: { amount: '29.01', fee: '1.02' }, sourceTime: 't', stale: true } }),
+    );
+    await openPage();
+    const mark = within(screen.getByTestId('passkey-review-sum')).getByTestId('passkey-review-sum-stale');
+    expect(mark).toHaveTextContent(PRICES_NOT_CURRENT);
+    expect(mark.previousSibling).toHaveTextContent('≈ CHF 29.01');
+    expect(screen.getAllByText(PRICES_NOT_CURRENT)).toHaveLength(2);
+  });
+
+  it('keeps the payment with Back, and leaves the page with Back while it is sent', async () => {
+    await openPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await settle();
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(onBack).not.toHaveBeenCalled();
+    expect(screen.getByText('Transaction ID')).toBeInTheDocument();
+
+    mockPrepareSpeedUp.mockResolvedValue(prepared({}, 'su-2'));
+    mockSign.mockReturnValueOnce(new Promise(() => undefined));
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
 });

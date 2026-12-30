@@ -218,6 +218,34 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // The selections behind Receive and Send of the glass design. With the switch `walletGlassDesign` off they answer
+        // like an unknown path.
+        path: 'wallet/receive/choice',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        // The entries of the settings that are pages in the glass design, behind the same switch.
+        path: 'wallet/wallets',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/words',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/other-app',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/block-passkey',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
         path: 'wallet/buy',
         element: <HomeScreen />,
       },
@@ -227,6 +255,11 @@ export const Routes = [
       },
       {
         path: 'wallet/send/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send/choice',
+        loader: () => featureRoute('walletGlassDesign'),
         element: <HomeScreen />,
       },
       {

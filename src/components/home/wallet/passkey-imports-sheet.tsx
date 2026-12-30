@@ -9,7 +9,7 @@ import {
   type ImportedWallets,
   type OpenedImportedWallet,
 } from '@dfx.swiss/wallet';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
@@ -391,7 +391,7 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
   }
 
   return (
-    <PasskeySheet title={t('Imported wallets')} onClose={close} busy={blocked}>
+    <PasskeySheet title={t('Imported wallets')} onClose={close} busy={blocked} mark="passkey-imports-sheet">
       {error && (
         <p role="alert" className="mb-3 text-sm leading-[1.43] text-dfxRedBlue-400">
           {error}
@@ -767,8 +767,8 @@ function ImportDetail(props: {
   const [payment, setPayment] = useState<StoredPayment | undefined>(() => paymentsOf(imports).get(props.id));
   const [busy, setBusy] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
-  const openedRef = useRef<OpenedImportedWallet>();
-  const reviewRef = useRef<(ok: boolean) => void>();
+  const openedRef = useRef<OpenedImportedWallet | undefined>(undefined);
+  const reviewRef = useRef<((ok: boolean) => void) | undefined>(undefined);
   const busyRef = useRef(false);
   const closed = useRef(false);
   const removeConfirmation = useRef<HTMLDivElement>(null);
