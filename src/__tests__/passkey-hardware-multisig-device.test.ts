@@ -22,7 +22,7 @@ type Options = { onPairingCode: (code: string) => void; onClose: () => void };
 
 function setup(scope: string | undefined = 'a') {
   return renderHook(({ current }: { current: string | undefined }) => useMultisigDevice(current), {
-    initialProps: { current: scope },
+    initialProps: { current: scope } as { current: string | undefined },
   });
 }
 type View = ReturnType<typeof setup>;
