@@ -160,10 +160,11 @@ export default function PasskeyHardwareMultisigSend({
     return () => turn.current === own;
   }
 
-  // What this view keeps of the payment it runs.
+  // What this view keeps of the payment it runs, with the connect that is on its way for it.
   function forget(): void {
     busySend.current = false;
     waiter.current = undefined;
+    connection.end();
     setSigning(undefined);
     setAgain(undefined);
   }
@@ -192,7 +193,6 @@ export default function PasskeyHardwareMultisigSend({
     setEndedPayment(undefined);
     // Nothing of an earlier payment reaches this one: no connect on its way, no sentence and no choice of its signers.
     forget();
-    connection.end();
     setWithWallet(holdsWalletKey);
     const stay = () => {
       if (!current()) throw coded('sign-check-refused');
@@ -312,8 +312,9 @@ export default function PasskeyHardwareMultisigSend({
       await device.connect(network);
       check();
       const { fingerprint } = await device.member(keySet);
-      const waiting = waiter.current;
-      if (!waiting) return;
+      check();
+      // The payment waits for a signer as long as this run goes on: `forget` ends both.
+      const waiting = waiter.current as Waiter;
       if (waiting.signedBy.includes(fingerprint)) {
         await device.close();
         throw coded('multisig-already-signed');

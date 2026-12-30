@@ -801,6 +801,19 @@ describe('one payment after the other', () => {
     expect(signatures()).toHaveTextContent('0 of 2 signatures');
   });
 
+  it('counts no signature of the earlier one whose device was still closing when the new one started', async () => {
+    await open(THREE_DEVICES);
+    await pay();
+    let closed!: (value: undefined) => void;
+    mockClose.mockReturnValueOnce(new Promise((resolve) => (closed = resolve)));
+    const device = await plug(0);
+    expect(device.signPsbt).toHaveBeenCalledTimes(1);
+    await pay();
+    await act(async () => closed(undefined));
+    expect(signatures()).toHaveTextContent('0 of 2 signatures');
+    expect(signatures()).toHaveTextContent(CONNECT_TO_SIGN);
+  });
+
   it('is not prepared while a payment another tab prepared holds the coins', async () => {
     await open(THREE_DEVICES, { prepared: [{ preparedId: 'other' } as never] });
     const { done } = await pay();
