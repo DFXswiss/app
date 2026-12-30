@@ -2384,19 +2384,18 @@ a function strictly requires, each place with its reason.** This is binding:
 ### Balances by asset, never by blockchain
 
 **The portfolio overview of the DFX Web Wallet shows one row per asset, never a row, group, section or subtotal per
-blockchain.** This is binding, decided by the owner on 2026-12-30, for every asset and every network family, whatever
-the position of any feature switch. The app shows the balances and values as wallet-api answers them by asset; it never
-sums or groups holdings itself (see [Where the logic lives](#where-the-logic-lives)). The network is shown where the
-user acts or checks: in Send, in Receive, in the details of an asset and in a transaction. The full rule is in the
-[README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md) of DFXswiss/wallet-api, part "Portfolio",
-"Balances by asset, never by blockchain".
+blockchain.** This is binding for every asset and every network family, whatever the position of any feature switch. The
+app shows the balances and values as wallet-api answers them by asset; it never sums or groups holdings itself (see
+[Where the logic lives](#where-the-logic-lives)). The network is shown where the user acts or checks: in Send, in
+Receive, in the details of an asset and in a transaction. The full rule is in the
+[README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md#balances-by-asset-never-by-blockchain) of
+DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
 
 Known deviation: at app `develop` `6c7cf58` and wallet-api `develop` `7cd69a8`, `assetRows` in
 `src/components/home/wallet/passkey-portfolio.ts` makes one row per holding `<network>:<symbol>` that wallet-api
 answers, so `Bitcoin:BTC` and `Spark:BTC` are separate rows. Beside them the wallet home shows a separate row "Lightning
-(Spark)" with its own balance (`passkey-spark.tsx`, used in `passkey-desk.tsx`), and on Testnet of Expert mode the
-overview has one Bitcoin row with its own balance for each of Mutinynet and Waystone (`passkey-testnet-assets.tsx`). The
-correction is a separate order and is not built here.
+(Spark)" with its own balance (`passkey-spark.tsx`, used in `passkey-desk.tsx`). The correction is a separate order and
+is not built yet.
 
 ### Wallet client rule
 
