@@ -1102,6 +1102,7 @@
     "Belongs to a network that is not in use now.": "Gehört zu einem Netzwerk, das gerade nicht genutzt wird.",
     "Cannot be paid from this wallet at the moment.": "Kann aus dieser Wallet zurzeit nicht bezahlt werden.",
     "This contact no longer exists.": "Diesen Kontakt gibt es nicht mehr.",
+    "This name is too long or not valid. Enter another name.": "Dieser Name ist zu lang oder ungültig. Gib einen anderen Namen ein.",
     "Enter at least one address.": "Gib mindestens eine Adresse ein.",
     "This contact has too many addresses.": "Dieser Kontakt hat zu viele Adressen.",
     "This is not a Bitcoin, Spark or Lightning address.": "Das ist keine Bitcoin-, Spark- oder Lightning-Adresse.",

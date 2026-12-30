@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { shortMiddle } from './passkey-bitcoin';
+import type { ChosenContact } from './passkey-contact-choice';
 import {
   CONTACT_GONE,
   contactAnswerLost,
@@ -12,7 +13,6 @@ import {
   entryRefusal,
   loadContacts,
   updateContact,
-  type ChosenContact,
   type Contact,
   type ContactAddress,
   type ContactBook,

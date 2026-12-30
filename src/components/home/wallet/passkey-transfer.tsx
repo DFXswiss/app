@@ -48,7 +48,7 @@ import {
   recipientOf,
 } from './passkey-send-recipient';
 import { PasskeyContactName, PasskeySaveContact } from './passkey-contact-save';
-import type { ChosenContact } from './passkey-contacts-api';
+import type { ChosenContact } from './passkey-contact-choice';
 import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
 import PasskeyReceiveCode from './passkey-receive-code';

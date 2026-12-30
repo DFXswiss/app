@@ -57,16 +57,11 @@ import {
   type WalletChart,
   type WalletPeriod,
 } from './passkey-chart';
+import { chooseContact, chosenContact, forgetChosenContact, type ChosenContact } from './passkey-contact-choice';
 import { PasskeyContactSaving } from './passkey-contact-save';
 import PasskeySaveSparkContact from './passkey-contact-spark';
 import PasskeyContacts, { CONTACTS_MAINNET_ONLY } from './passkey-contacts';
-import {
-  chooseContact,
-  chosenContact,
-  CONTACTS_FEATURE,
-  forgetChosenContact,
-  type ChosenContact,
-} from './passkey-contacts-api';
+import { CONTACTS_FEATURE } from './passkey-contacts-api';
 import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { walletEmpty } from './passkey-empty-wallet';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';

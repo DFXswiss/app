@@ -71,7 +71,7 @@ export const CONTACT_GONE = 'This contact no longer exists.';
 
 // wallet-api's refusals, each with what the user can do. A code that is not here shows wallet-api's own sentence.
 const MESSAGES: Record<string, string> = {
-  ContactNameInvalid: 'Enter a name of 1 to 64 characters.',
+  ContactNameInvalid: 'This name is too long or not valid. Enter another name.',
   ContactAddressesInvalid: 'Enter at least one address.',
   ContactAddressLimit: 'This contact has too many addresses.',
   ContactAddressUnrecognized: 'This is not a Bitcoin, Spark or Lightning address.',
@@ -191,26 +191,4 @@ export async function deleteContact(token: string, id: string): Promise<void> {
 // Whether a request got no answer, so it may have arrived.
 export function contactAnswerLost(error: unknown): boolean {
   return (error as { statusCode?: unknown } | null)?.statusCode === 0;
-}
-
-// A contact chosen for a payment: only its name and the one address, in the memory of the page and only until the send
-// page is left. Never in a URL, the browser history or a store. The desk mounts anew with each page, so it is no state
-// of a component. It belongs to the session that chose it.
-export interface ChosenContact {
-  name: string;
-  address: string;
-}
-
-let chosen: { token: string; contact: ChosenContact } | undefined;
-
-export function chooseContact(token: string, contact: ChosenContact): void {
-  chosen = { token, contact };
-}
-
-export function chosenContact(token: string | undefined): ChosenContact | undefined {
-  return chosen !== undefined && chosen.token === token ? chosen.contact : undefined;
-}
-
-export function forgetChosenContact(): void {
-  chosen = undefined;
 }

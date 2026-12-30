@@ -269,6 +269,7 @@ describe.each([
 
     change.mockRejectedValueOnce(refusal('ContactNameInvalid'));
     await press('Save');
+    expect(screen.getByRole('alert')).toHaveTextContent('This name is too long or not valid. Enter another name.');
     expect(screen.getByLabelText('Name')).toBeInvalid();
     expect(screen.getByLabelText('Name')).toHaveFocus();
     expect(screen.getByLabelText('Address 2')).toBeValid();

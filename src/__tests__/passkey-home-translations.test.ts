@@ -710,6 +710,7 @@ const contactKeys = [
   'Cannot be paid from this wallet at the moment.',
   'Contacts can be paid on Mainnet only.',
   'This contact no longer exists.',
+  'This name is too long or not valid. Enter another name.',
   'Enter at least one address.',
   'This contact has too many addresses.',
   'This is not a Bitcoin, Spark or Lightning address.',

@@ -4,9 +4,8 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 }));
 
 import { ApiException } from '@dfx.swiss/core';
+import { chooseContact, chosenContact, forgetChosenContact } from '../components/home/wallet/passkey-contact-choice';
 import {
-  chooseContact,
-  chosenContact,
   CONTACT_GONE,
   CONTACT_OTHER_NETWORK,
   CONTACT_UNSUPPORTED,
@@ -18,7 +17,6 @@ import {
   createContact,
   deleteContact,
   entryRefusal,
-  forgetChosenContact,
   loadContacts,
   updateContact,
   type Contact,
@@ -123,6 +121,8 @@ describe('the texts', () => {
   ])('has a translated sentence of its own for %s', (code) => {
     const { text, name } = contactRefusal(refusal(code));
     expect(text).not.toContain('wallet-api');
+    // The caps are wallet-api's: no sentence names one.
+    expect(text).not.toMatch(/\d/);
     expect((de['screens/home'] as Record<string, string>)[text]).toBeTruthy();
     expect(name).toBe(code === 'ContactNameInvalid' ? true : undefined);
   });
