@@ -2481,9 +2481,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   replacement costs at least the fee plus 0.1 sat/vB of its size, so the refund is under the dust limit at any market
   rate, and the page refuses with nothing replaced) and a cancellation shown longer than wallet-api's 10 minutes. For
   the ended cancellation of two devices and the expired one it follows `transactionPasskeyConfirmation`: on, the begin
-  of the passkey confirmation answers 410 `PrepareExpired`, the review shows the gate's «Your passkey could not confirm
-  this. Nothing was sent. Please try again.» and nothing is submitted; off, wallet-api refuses the submit with 410
-  `PrepareExpired` and the review says that the cancellation has expired; either way the cancellation stays unsubmitted.
+  of the passkey confirmation answers 410 `PrepareExpired` and nothing is submitted; off, wallet-api refuses the submit
+  with 410 `PrepareExpired`; either way the review says that the cancellation has expired, and it stays unsubmitted.
   The expired one stays out of the mempool; the ended one of two devices can be the same transaction as the one the
   other device sent (same inputs, output and fee), so there the outbox holds that one replacement only. It asserts nothing
   of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a

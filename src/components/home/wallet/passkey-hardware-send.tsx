@@ -32,8 +32,9 @@ interface PasskeyHardwareSendProps {
   accountDevice: () => Promise<ConnectedDevice | undefined>;
   // The wallet as wallet-api lists it now: a payment takes its change only at an address that list names as unused.
   loadWallet: () => Promise<HardwareWalletEntry>;
-  // The send ended because the wallet was locked or the internet is gone: the page keeps the sentence, as this view goes.
-  onEnded: (sentence: string) => void;
+  // The payment ended because the wallet was locked or the internet is gone, before anything was submitted: the page keeps
+  // the sentence, as this view goes. undefined when a payment starts: a sentence of an earlier one does not speak of it.
+  onEnded: (sentence: string | undefined) => void;
   // A payment was handed to wallet-api, or may have been.
   onSubmitted: () => void;
   onDone: () => void;
@@ -66,6 +67,8 @@ export default function PasskeyHardwareSend({
   const [onDevice, setOnDevice] = useState(false);
   const [again, setAgain] = useState<{ reason: string; answer: (yes: boolean) => void }>();
   const running = useRef<DeviceSend | undefined>(undefined);
+  // The payment this view runs: the next one, or leaving the view, takes its turn away.
+  const turn = useRef(0);
 
   // The display currency the account keeps at wallet-api, as the desk reads it; CHF until it answers.
   useEffect(() => {
@@ -80,39 +83,44 @@ export default function PasskeyHardwareSend({
       );
   }, [session.token]);
 
-  function follow(next: DeviceSend | undefined): void {
+  // Ends the payment before, where it was not handed over yet, and answers whether the new turn is still the current one.
+  function takeTurn(): () => boolean {
+    const own = ++turn.current;
+    running.current?.end();
     running.current?.release();
-    running.current = next;
+    running.current = undefined;
+    return () => turn.current === own;
   }
 
-  // Leaving the view ends a payment that was not handed over yet.
-  useEffect(
-    () => () => {
-      running.current?.end();
-      follow(undefined);
-    },
-    [],
-  );
+  // Leaving the view ends its payment, also one that still waits for its device or the wallet list.
+  useEffect(() => () => void takeTurn(), []);
 
   const payment: SendPayment = async (input, confirm) => {
+    const current = takeTurn();
+    onEnded(undefined);
+    const left = () => Object.assign(new Error('left'), { code: 'sign-check-refused' });
     const device = await accountDevice();
     const account = device?.signer.account();
-    if (!device || !account) throw Object.assign(new Error('left'), { code: 'sign-check-refused' });
+    if (!current() || !device || !account) throw left();
     const wallet = await loadWallet();
+    if (!current()) throw left();
+    let asking = false;
     const send = createWalletClient().deviceSend(session, {
       account: account as BitcoinAccountKeys,
       signer: {
         signPsbt: async (psbt, context) => {
+          asking = true;
           setOnDevice(true);
           try {
             return await devices.ask(device, (signer) => signer.signPsbt(psbt, context));
           } finally {
-            setOnDevice(false);
+            asking = false;
+            if (current()) setOnDevice(false);
           }
         },
       },
     });
-    follow(send);
+    running.current = send;
     let confirmed = false;
     try {
       return await sendFromDevice(
@@ -127,15 +135,16 @@ export default function PasskeyHardwareSend({
         FeatureFlags.walletFiatValues,
       );
     } catch (error) {
-      if (send.ended.aborted) {
-        // What the device still shows is dropped with its connection, and the account counts as not connected.
-        await devices.close(device);
-        if (errorCode(error) === 'sign-check-refused') onEnded(paymentErrorText(error));
-      }
+      // Only this code says that nothing was sent; a payment whose submit had started keeps the answer of the submit.
+      if (send.closed && errorCode(error) === 'sign-check-refused') onEnded(paymentErrorText(error));
+      // What the device still shows is dropped with its connection, and the account counts as not connected.
+      if (send.ended.aborted && asking) await devices.close(device);
       throw error;
     } finally {
-      setOnDevice(false);
-      setAgain(undefined);
+      if (current()) {
+        setOnDevice(false);
+        setAgain(undefined);
+      }
       if (confirmed) onSubmitted();
     }
   };

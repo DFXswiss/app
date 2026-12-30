@@ -60,14 +60,28 @@ const devices = {
   close,
 } as unknown as HardwareDevices;
 
-let abort = new AbortController();
-const send = {
-  get ended() {
-    return abort.signal;
-  },
-  end: jest.fn(),
-  release: jest.fn(),
-};
+// One send of the wallet client. `close` is the lock or the lost internet, which it follows until it is released.
+function deviceSend() {
+  const abort = new AbortController();
+  let released = false;
+  const made = {
+    ended: abort.signal,
+    closed: false,
+    end: jest.fn(() => abort.abort()),
+    release: jest.fn(() => {
+      released = true;
+    }),
+    close: () => {
+      if (released) return;
+      if (!abort.signal.aborted) made.closed = true;
+      made.end();
+    },
+  };
+  return made;
+}
+let send = deviceSend();
+const untilEnded = (over: { ended: AbortSignal }) =>
+  new Promise((_, reject) => over.ended.addEventListener('abort', () => reject(coded('sign-check-refused'))));
 
 const props = {
   accountDevice: jest.fn(),
@@ -76,6 +90,9 @@ const props = {
   onSubmitted: jest.fn(),
   onDone: jest.fn(),
 };
+
+// The sentences handed to the page; the start of a payment clears the one before with undefined.
+const sentences = () => props.onEnded.mock.calls.map(([sentence]) => sentence).filter((sentence) => sentence);
 
 function show() {
   return render(<PasskeyHardwareSend session={SESSION} availableSats="200000" devices={devices} {...props} />);
@@ -93,8 +110,7 @@ const flags = { data: FeatureFlags.walletDataCentral, fiat: FeatureFlags.walletF
 
 beforeEach(() => {
   jest.resetAllMocks();
-  abort = new AbortController();
-  send.end.mockImplementation(() => abort.abort());
+  send = deviceSend();
   mockDeviceSend.mockReturnValue(send);
   mockSettings.mockResolvedValue({ currency: 'EUR' });
   props.accountDevice.mockResolvedValue(device);
@@ -187,7 +203,7 @@ describe('the send of a device account', () => {
     show();
     await expect(pay(async () => false)).resolves.toMatchObject({ code: 'send-cancelled' });
     expect(props.onSubmitted).not.toHaveBeenCalled();
-    expect(props.onEnded).not.toHaveBeenCalled();
+    expect(sentences()).toEqual([]);
     expect(close).not.toHaveBeenCalled();
   });
 
@@ -235,30 +251,145 @@ describe('the send of a device account', () => {
     expect(send.end).not.toHaveBeenCalled();
   });
 
+  // The device shows the payment and answers only when its connection is closed.
+  function deviceShows(): void {
+    let dropped!: (error: unknown) => void;
+    signPsbt.mockReturnValue(new Promise((_, reject) => (dropped = reject)));
+    close.mockImplementation(async () => dropped(coded('closed')));
+    mockSend.mockImplementation((over) => {
+      const { signer } = mockDeviceSend.mock.calls[0][1];
+      signer.signPsbt('psbt', 'context').catch(() => undefined);
+      return untilEnded(over);
+    });
+  }
+
+  // The visitor gave it up and stays on the page: the panel says so, and the page keeps no sentence for later.
   it('ends the payment with Back while the device shows it, and drops the connection with what it shows', async () => {
-    mockSend.mockImplementation(
-      () =>
-        new Promise((_, reject) => abort.signal.addEventListener('abort', () => reject(coded('sign-check-refused')))),
-    );
+    deviceShows();
     show();
     const outcome = pay();
-    await waitFor(() => expect(mockSend).toHaveBeenCalled());
+    await screen.findByText(CONFIRM_ON_BITBOX);
     await act(async () => panel().signing?.onBack());
     await expect(outcome).resolves.toMatchObject({ code: 'sign-check-refused' });
     expect(send.end).toHaveBeenCalledTimes(1);
-    expect(close).toHaveBeenCalledWith(device);
-    expect(props.onEnded).toHaveBeenCalledWith('text of sign-check-refused');
+    expect(close.mock.calls).toEqual([[device]]);
+    expect(sentences()).toEqual([]);
+    expect(screen.queryByText(CONFIRM_ON_BITBOX)).not.toBeInTheDocument();
   });
 
-  it('keeps no sentence of an ended payment that failed for its own reason', async () => {
-    mockSend.mockImplementation(async () => {
-      abort.abort();
-      throw coded('submit-unknown');
-    });
+  it('hands the page its sentence when the lock or the lost internet ended the payment', async () => {
+    deviceShows();
     show();
+    const outcome = pay();
+    await screen.findByText(CONFIRM_ON_BITBOX);
+    await act(async () => send.close());
+    await outcome;
+    expect(sentences()).toEqual(['text of sign-check-refused']);
+    expect(close.mock.calls).toEqual([[device]]);
+    // The next payment does not keep it.
+    mockSend.mockResolvedValue(SENT);
     await pay();
-    expect(close).toHaveBeenCalledWith(device);
-    expect(props.onEnded).not.toHaveBeenCalled();
+    expect(props.onEnded).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it.each(['submit-unknown', 'submit-refused'])(
+    'says nothing of its own when the payment is locked during its submit and ends with %s',
+    async (code) => {
+      mockSend.mockImplementation(async () => {
+        send.close();
+        throw coded(code);
+      });
+      show();
+      await pay();
+      expect(sentences()).toEqual([]);
+      // The device has answered already: its connection stays.
+      expect(close).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each<[string, () => unknown, () => void]>([
+    ['its device', () => device, () => expect(props.loadWallet).toHaveBeenCalledTimes(1)],
+    ['the wallet list', () => WALLET, () => expect(props.loadWallet).toHaveBeenCalledTimes(2)],
+  ])('starts nothing for a payment whose wait for %s ends after the next one runs', async (what, answer, reads) => {
+    let late!: (value: unknown) => void;
+    const waiting = new Promise((resolve) => (late = resolve));
+    (what === 'its device' ? props.accountDevice : props.loadWallet).mockReturnValueOnce(waiting);
+    mockSend.mockImplementation(untilEnded);
+    show();
+    const first = pay();
+    await act(async () => undefined);
+    const second = pay();
+    await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
+    await act(async () => late(answer()));
+    await expect(first).resolves.toMatchObject({ code: 'sign-check-refused' });
+    reads();
+    expect(mockDeviceSend).toHaveBeenCalledTimes(1);
+    expect(send.release).not.toHaveBeenCalled();
+    // A lock still reaches the payment that runs, and so does Back.
+    await act(async () => send.close());
+    await expect(second).resolves.toMatchObject({ code: 'sign-check-refused' });
+    expect(sentences()).toEqual(['text of sign-check-refused']);
+  });
+
+  it('starts nothing for a payment whose view was left while it waited', async () => {
+    let late!: (value: unknown) => void;
+    props.loadWallet.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    const { unmount } = show();
+    const outcome = pay();
+    await act(async () => undefined);
+    unmount();
+    late(WALLET);
+    await expect(outcome).resolves.toMatchObject({ code: 'sign-check-refused' });
+    expect(mockDeviceSend).not.toHaveBeenCalled();
+    expect(sentences()).toEqual([]);
+  });
+
+  // Back from "Preparing" leaves the first payment running: the next one ends it, and what it still ends with changes
+  // nothing of the next one.
+  it('ends a payment that still runs when the next one starts, and keeps the next one on the screen', async () => {
+    const [first, second] = [deviceSend(), deviceSend()];
+    mockDeviceSend.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    let settle!: (error: unknown) => void;
+    mockSend.mockReturnValueOnce(new Promise((_, reject) => (settle = reject)));
+    show();
+    const one = pay();
+    await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
+    signPsbt.mockReturnValue(new Promise(() => undefined));
+    mockSend.mockImplementation((over) => {
+      void mockDeviceSend.mock.calls[1][1].signer.signPsbt('psbt', 'context');
+      return untilEnded(over);
+    });
+    const two = pay();
+    expect(first.end).toHaveBeenCalledTimes(1);
+    expect(first.release).toHaveBeenCalledTimes(1);
+    await screen.findByText(CONFIRM_ON_BITBOX);
+    await act(async () => settle(coded('sign-check-refused')));
+    await one;
+    expect(screen.getByText(CONFIRM_ON_BITBOX)).toBeInTheDocument();
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => panel().signing?.onBack());
+    await two;
+    expect(second.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the screen of the next payment alone when the device answers a request of the one before late', async () => {
+    let signed!: (psbt: string) => void;
+    signPsbt.mockReturnValueOnce(new Promise((resolve) => (signed = resolve)));
+    mockSend.mockImplementation((over) => {
+      const { signer } = mockDeviceSend.mock.calls[mockDeviceSend.mock.calls.length - 1][1];
+      void signer.signPsbt('psbt', 'context');
+      return untilEnded(over);
+    });
+    const [first, second] = [deviceSend(), deviceSend()];
+    mockDeviceSend.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    show();
+    void pay();
+    await screen.findByText(CONFIRM_ON_BITBOX);
+    signPsbt.mockReturnValue(new Promise(() => undefined));
+    void pay();
+    await waitFor(() => expect(signPsbt).toHaveBeenCalledTimes(2));
+    await act(async () => signed('late'));
+    expect(screen.getByText(CONFIRM_ON_BITBOX)).toBeInTheDocument();
   });
 
   it('does nothing on Back before a payment runs', () => {
@@ -272,11 +403,14 @@ describe('the send of a device account', () => {
     const { unmount } = show();
     await pay();
     expect(send.release).not.toHaveBeenCalled();
+    const next = deviceSend();
+    mockDeviceSend.mockReturnValue(next);
     await pay();
     expect(send.release).toHaveBeenCalledTimes(1);
+    expect(next.end).not.toHaveBeenCalled();
     unmount();
-    expect(send.end).toHaveBeenCalledTimes(1);
-    expect(send.release).toHaveBeenCalledTimes(2);
+    expect(next.end).toHaveBeenCalledTimes(1);
+    expect(next.release).toHaveBeenCalledTimes(1);
   });
 
   it('submits a kept payment again on the send that signed it, and reloads also after a failure', async () => {

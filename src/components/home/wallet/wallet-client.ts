@@ -166,6 +166,8 @@ type SendGate = { confirmTransaction: TransactionConfirmer<WalletSubmitConfirmat
 export interface DeviceSend {
   sender: WalletBitcoinSend;
   ended: AbortSignal;
+  // Whether the lock, a sign-out or the lost internet ended this send, and not the view that called `end()`.
+  readonly closed: boolean;
   end(): void;
   release(): void;
 }
@@ -524,7 +526,10 @@ export function createWalletClient() {
       }),
     );
     const ended = new AbortController();
-    const end = () => {
+    let closed = false;
+    const end = (gone = false) => {
+      // The first end counts. A view that goes with the session can call it before this send heard of the lock.
+      if (!ended.signal.aborted) closed = gone || !open();
       ended.abort();
       sender.end();
     };
@@ -532,15 +537,19 @@ export function createWalletClient() {
       if (!open()) end();
     };
     const unsubscribe = subscribeOpenPasskey(follow);
-    window.addEventListener('offline', end);
+    const offline = () => end(true);
+    window.addEventListener('offline', offline);
     follow();
     return {
       sender,
       ended: ended.signal,
-      end,
+      get closed() {
+        return closed;
+      },
+      end: () => end(),
       release: () => {
         unsubscribe();
-        window.removeEventListener('offline', end);
+        window.removeEventListener('offline', offline);
       },
     };
   }

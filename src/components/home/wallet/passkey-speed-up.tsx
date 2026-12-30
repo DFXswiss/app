@@ -911,7 +911,9 @@ export default function PasskeySpeedUp({
       // review or during the passkey ceremony, or the app's check after the ceremony refused (the wallet was locked or
       // signed out). Nothing was signed and the package released it; the review ends with the speed-up's own sentence,
       // never the payment's, and offers no Try again (nothing signed is kept, a new click prepares a new speed-up).
-      if (code === 'prepare-expired') {
+      // wallet-api says the same at the begin of the confirmation (`PrepareExpired`); a failed submit with that code is
+      // read by `failed`, as an earlier attempt of it may have been sent.
+      if (code === 'prepare-expired' || (code === 'PrepareExpired' && !submitFailure(error))) {
         onEndedRef.current(SPEED_UP_EXPIRED);
         return;
       }

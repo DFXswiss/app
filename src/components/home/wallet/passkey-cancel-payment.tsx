@@ -107,11 +107,12 @@ function refusedText(error: unknown, sale: boolean): string {
 
 // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the prepared
 // cancellation expired or changed after its review, or the app's check after the passkey ceremony refused it (the wallet
-// was locked or another session opened). Nothing was signed and the package released the prepared cancellation. Their
+// was locked or another session opened). wallet-api's `PrepareExpired` at the begin of the confirmation says the same as
+// `prepare-expired`. Nothing was signed and the package released the prepared cancellation. Their
 // general texts speak of a payment and ask to start it again, which would be wrong here: the payment is sent and still
 // waits, and Cancel payment prepares a new cancellation.
 function deviceRefusalText(code: string | undefined, sale: boolean): string | undefined {
-  if (code === 'prepare-expired') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+  if (code === 'prepare-expired' || code === 'PrepareExpired') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
   if (code === 'prepare-changed') return sale ? SALE_CANCEL_CHANGED : CANCEL_CHANGED;
   if (code === 'sign-check-refused') return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
   return undefined;

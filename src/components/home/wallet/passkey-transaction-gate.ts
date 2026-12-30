@@ -123,8 +123,9 @@ function gateError(error: unknown): Error {
   const code = passkeyErrorCode(error) ?? (error as { name?: unknown } | null)?.name;
   if (code === 'credential-required') return new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
   // The prepared payment is over (its lifetime, or a device account that moved to another wallet account): the passkey
-  // was not asked, and another try cannot confirm it.
-  if (code === 'PrepareExpired') return new Error(PASSKEY_ERROR_EXPIRED);
+  // was not asked, and another try cannot confirm it. The code stays on the error: what is over can also be a cancellation
+  // or a speed-up of a payment that is sent, and their pages have sentences of their own for it.
+  if (code === 'PrepareExpired') return Object.assign(new Error(PASSKEY_ERROR_EXPIRED), { code });
   return new Error(
     typeof code === 'string' && CANCELLED.has(code) ? PASSKEY_CONFIRMATION_CANCELLED : PASSKEY_CONFIRMATION_FAILED,
   );

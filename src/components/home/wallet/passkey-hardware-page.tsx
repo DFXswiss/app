@@ -176,7 +176,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const [asked, setAsked] = useState<ConnectedDevice>();
   const givenUp = useRef<ConnectedDevice | undefined>(undefined);
   const [alert, setAlert] = useState<string>();
-  // Why the send ended with the session or the internet; it stays when both are gone.
+  // Why the last payment ended with the session or the internet. It stays while one of them is gone, as the send view is.
   const [ended, setEnded] = useState<string>();
   const newestList = useNewest();
   const newestAccount = useNewest();
@@ -205,8 +205,11 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     setBusy(false);
     setAsked(undefined);
     setAlert(undefined);
-    if (sessionKey !== undefined) setEnded(undefined);
   }, [sessionKey]);
+
+  useEffect(() => {
+    if (online && sessionKey !== undefined) setEnded(undefined);
+  }, [online, sessionKey]);
 
   // The device accounts wallet-api answers for the open blockchain (it filters by kind and blockchain): on opening the
   // page, on every change wallet-api reports (passkey-live.ts), on "Reload data" and while an account is scanned.

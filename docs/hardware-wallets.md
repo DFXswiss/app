@@ -47,7 +47,10 @@ The IDs are those `docs/own-key-wallets.md` refers to.
   the password, hands the payment to the BitBox02, which shows the recipient, the amount and the fee, and submits it.
   - A lock, a sign-out or a lost connection ends the send at once, also while the BitBox02 holds the request; what the
     device answers later is dropped. The payment is released, or left to the next prepare of the account where wallet-api
-    cannot be reached. Back while the BitBox02 signs does the same and disconnects the device.
+    cannot be reached. The page then says that nothing was sent, until a wallet is open and online again. A payment whose
+    submit had started keeps wallet-api's answer, and the page does not say that. Back while the BitBox02 signs ends the
+    send as well and disconnects the device. The next payment, or leaving the view, also ends one that still waits for
+    its device.
   - When the confirmation has expired before the submit, or wallet-api refuses it, the send asks for it once more. A
     second confirmation that is declined or fails releases nothing: the page shows its sentence with "Confirm again" and
     "Cancel", and Cancel releases the payment. A lock or a lost connection in that state drops the signed payment and

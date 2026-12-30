@@ -1073,6 +1073,21 @@ describe('PasskeyHardwarePage', () => {
         setOpenPasskey(session('mainnet', 'other'));
       });
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      // It spoke of that payment only: gone with the way back, it does not return when the wallet closes again.
+      await act(async () => setOpenPasskey(undefined));
+      expect(screen.getByText('Open your wallet first to add a hardware wallet.')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('drops the sentence of an ended payment when the next one starts', async () => {
+      render(<PasskeyHardwarePage platform={CHROME} />);
+      await openAccount();
+      await click('Send');
+      const onEnded = mockSendProps.onEnded as (sentence: string | undefined) => void;
+      act(() => onEnded('This payment can no longer be signed.'));
+      act(() => onEnded(undefined));
+      await act(async () => setOpenPasskey(undefined));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
 

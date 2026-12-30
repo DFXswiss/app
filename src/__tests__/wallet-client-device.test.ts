@@ -89,7 +89,7 @@ function session(token = 'token'): OpenPasskey {
 
 function build(open: OpenPasskey): DeviceSend & { options: Options } {
   const send = createWalletClient().deviceSend(open, { account: ACCOUNT, signer: SIGNER });
-  return { ...send, options: (send.sender as unknown as { options: Options }).options };
+  return Object.assign(send, { options: (send.sender as unknown as { options: Options }).options });
 }
 
 function online(value: boolean): void {
@@ -168,14 +168,16 @@ describe('the send of a device account', () => {
   ])('ends at once when %s', (_name, happen) => {
     const open = session();
     setOpenPasskey(open);
-    const { ended, release } = build(open);
+    const send = build(open);
     updateOpenPasskey(open, { receiveIndex: 1 });
-    expect(ended.aborted).toBe(false);
+    expect(send.ended.aborted).toBe(false);
+    expect(send.closed).toBe(false);
     expect(mockEnd).not.toHaveBeenCalled();
     happen();
-    expect(ended.aborted).toBe(true);
+    expect(send.ended.aborted).toBe(true);
+    expect(send.closed).toBe(true);
     expect(mockEnd).toHaveBeenCalledTimes(1);
-    release();
+    send.release();
   });
 
   it('is over before it starts when the session it is for is no longer open', () => {
@@ -188,11 +190,24 @@ describe('the send of a device account', () => {
   it('ends when the page asks for it', () => {
     const open = session();
     setOpenPasskey(open);
-    const { ended, end, release } = build(open);
-    end();
-    expect(ended.aborted).toBe(true);
+    const send = build(open);
+    send.end();
+    expect(send.ended.aborted).toBe(true);
     expect(mockEnd).toHaveBeenCalledTimes(1);
-    release();
+    // The page gave it up: a lock that comes later is not what ended it.
+    setOpenPasskey(undefined);
+    expect(send.closed).toBe(false);
+    send.release();
+  });
+
+  it('counts as ended by the lock when the page ends it because its view went with the session', () => {
+    const open = session();
+    setOpenPasskey(open);
+    const send = build(open);
+    send.release();
+    setOpenPasskey(undefined);
+    send.end();
+    expect(send.closed).toBe(true);
   });
 
   it('follows neither the session nor the connection once it is released', () => {

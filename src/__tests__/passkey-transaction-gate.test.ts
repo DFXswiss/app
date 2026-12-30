@@ -102,6 +102,17 @@ describe('confirmTransactionWithPasskey', () => {
     expect(auth.forgetFeature).toHaveBeenCalledTimes(forgets ? 1 : 0);
   });
 
+  // Cancel payment and the speed-up choose their own sentence by it.
+  it('keeps the code of a payment that is over', async () => {
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject({ statusCode: 410, code: 'PrepareExpired' })),
+    );
+    const error = await confirmTransactionWithPasskey(auth, payment).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'PrepareExpired', message: PASSKEY_ERROR_EXPIRED });
+    expect(passkeyErrorText(error)).toBe(PASSKEY_ERROR_EXPIRED);
+  });
+
   it('shows the gate’s texts as they are, and wallet-api’s refusals of a submit without a valid confirmation', () => {
     expect(PASSKEY_CONFIRMATION_CANCELLED).toBe(PASSKEY_ERROR_CONFIRMATION_CANCELLED);
     expect(PASSKEY_CONFIRMATION_FAILED).toBe(PASSKEY_ERROR_CONFIRMATION_FAILED);

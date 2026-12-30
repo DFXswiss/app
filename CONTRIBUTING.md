@@ -1156,9 +1156,12 @@ cover API data with and without the feature.
     or an offline browser ends the send at once (`deviceSend` of `wallet-client.ts`): while the BitBox02 holds the
     request the page does not wait for it, closes its connection and drops whatever it answers later; while the second
     confirmation is open the signed payment is dropped. The page then shows the sentence of `sign-check-refused` or the
-    offline sentence, and nothing was sent.
-  - wallet-api's `PrepareExpired` at the begin of a confirmation is no failed ceremony: the passkey was not asked, and
-    the page shows the sentence of an expired payment, for every payment of the wallet.
+    offline sentence, and nothing was sent. It keeps that sentence only for the payment the lock or the lost internet
+    ended (`closed` of `deviceSend`), and only until a wallet is open and online again or the next payment starts. A
+    payment given up with Back, and one whose submit had started, leave no such sentence.
+  - wallet-api's `PrepareExpired` at the begin of a confirmation is no failed ceremony: the passkey was not asked. The
+    gate keeps the code on its error. A payment shows the sentence of an expired payment; Cancel payment, the
+    cancellation of a sale and the speed-up show their own sentence, because the payment they replace is sent and waits.
   - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
     absent switch and the config that is not loaded or cannot be loaded, and `src/__tests__/wallet-client-confirm.test.ts`
     the same for an e-mail session and that it never reaches the passkey ceremony; `src/__tests__/passkey-payment.test.ts` and

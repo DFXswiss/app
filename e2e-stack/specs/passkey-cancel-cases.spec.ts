@@ -8,9 +8,9 @@
  * wallet-api keeps it. Every Cancel payment passes the app's passkey gate before the device signs
  * (src/components/home/wallet/passkey-transaction-gate.ts), whose only switch is wallet-api's feature
  * `transactionPasskeyConfirmation`: while it is on a ceremony of the virtual authenticator confirms the cancellation,
- * and one a newer cancellation ended is refused at the begin of that ceremony (410 PrepareExpired), so the review shows
- * the gate's text and nothing is signed or submitted; while it is off the device signs, wallet-api refuses the submit
- * (410 PrepareExpired) and the review says that the cancellation has expired. One whose validity ran out the device
+ * and one a newer cancellation ended is refused at the begin of that ceremony (410 PrepareExpired), so nothing is signed
+ * or submitted; while it is off the device signs and wallet-api refuses the submit (410 PrepareExpired). Either way the
+ * review says that the cancellation has expired. One whose validity ran out the device
  * refuses itself before the gate (prepare-expired), with the expired text either way (confirmEndedCancellation).
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest) on
@@ -97,8 +97,6 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60
 
 const CANCEL_SENT = 'The cancellation was sent. Its status is shown on this page.';
 const CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.';
-// The text of the passkey gate when the confirmation fails (passkey-transaction-gate.ts, PASSKEY_CONFIRMATION_FAILED).
-const PASSKEY_CONFIRMATION_FAILED = 'Your passkey could not confirm this. Nothing was sent. Please try again.';
 
 /** Sats as the cancel review writes them (formatBtc): BTC without trailing zeros. */
 function btc(sats: string): string {
@@ -167,9 +165,9 @@ function cancellationsOf(accountId: string, txid: string) {
  * says. `replaced`: a newer cancellation ended it before its time, which only wallet-api knows, so the case follows that
  * feature. On: the app's passkey gate runs before the device signs (passkey-transaction-gate.ts); wallet-api refuses
  * the begin of the confirmation of that prepared cancellation with 410 PrepareExpired (bitcoin-send.service.ts,
- * confirmationTarget: it is not live), the gate answers its own text, and nothing is signed or submitted. Off: the gate
- * begins nothing, the device signs, wallet-api refuses the submit with 410 PrepareExpired, and the review says that the
- * cancellation has expired. Either way the review offers no Try again and the ended cancellation stays unsubmitted.
+ * confirmationTarget: it is not live), and nothing is signed or submitted. Off: the gate begins nothing, the device signs
+ * and wallet-api refuses the submit with 410 PrepareExpired. Either way the review says that the cancellation has
+ * expired, never that the payment has, which is sent and waits; it offers no Try again and the ended cancellation stays unsubmitted.
  * wallet-api builds a cancellation of the same payment at the same fee as the same transaction, so when another device
  * sent one (`sentTxid`) the ended one may have its txid: then the proof is that the outbox holds that one replacement
  * only; otherwise the node never saw the ended cancellation.
@@ -208,7 +206,7 @@ async function confirmEndedCancellation(
         status: 410,
         code: 'PrepareExpired',
       });
-      await expect(review.getByRole('alert')).toHaveText(PASSKEY_CONFIRMATION_FAILED, { timeout: 60_000 });
+      await expect(review.getByRole('alert')).toHaveText(CANCEL_EXPIRED, { timeout: 60_000 });
       expect(submits, 'submits of a signed cancellation').toBe(0);
     } else {
       await expect(review.getByRole('alert')).toHaveText(CANCEL_EXPIRED, { timeout: 60_000 });
