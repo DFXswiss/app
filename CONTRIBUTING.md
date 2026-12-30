@@ -2215,9 +2215,9 @@ pull request that sends any of them, or that decrypts or encrypts a seed in this
 incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
-existing buy and sell flows, the existing KYC flow, the orders of the EUR and CHF balances, the invoice of a scanned DFX
-payment link (D1), and the support tickets of the signed-in DFX account with the first e-mail address that a ticket
-needs may use the DFX API (the exceptions below); swap and other banking are not part of it.
+existing buy and sell flows, the order of a swap through DFX, the existing KYC flow, the orders of the EUR and CHF
+balances, the invoice of a scanned DFX payment link (D1), and the support tickets of the signed-in DFX account with the
+first e-mail address that a ticket needs may use the DFX API (the exceptions below); other banking is not part of it.
 
 ### The device never stores wallet data
 
@@ -2381,6 +2381,22 @@ a function strictly requires, each place with its reason.** This is binding:
 8. Where another section of this file or a document of wallet-api says that the client keeps a wallet datum on the
    device, this rule comes first and that text is out of date.
 
+### Balances by asset, never by blockchain
+
+**The portfolio overview of the DFX Web Wallet shows one row per asset, never a row, group, section or subtotal per
+blockchain.** This is binding for every asset and every network family, whatever the position of any feature switch. The
+app shows the balances and values as wallet-api answers them by asset; it never sums or groups holdings itself (see
+[Where the logic lives](#where-the-logic-lives)). The network is shown where the user acts or checks: in Send, in
+Receive, in the details of an asset and in a transaction. The full rule is in the
+[README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md#balances-by-asset-never-by-blockchain) of
+DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
+
+Known deviation: at app `develop` `6c7cf58` and wallet-api `develop` `7cd69a8`, `assetRows` in
+`src/components/home/wallet/passkey-portfolio.ts` makes one row per holding `<network>:<symbol>` that wallet-api
+answers, so `Bitcoin:BTC` and `Spark:BTC` are separate rows. Beside them the wallet home shows a separate row "Lightning
+(Spark)" with its own balance (`passkey-spark.tsx`, used in `passkey-desk.tsx`). The correction is a separate order and
+is not built yet.
+
 ### Wallet client rule
 
 **The DFX Web Wallet talks to wallet-api only.** This is binding and comes before the other sections of this file.
@@ -2420,7 +2436,10 @@ The owner's decision of 2026-12-17 extends it, as narrowly, to the app's
 existing KYC flow on the wallet's own page `/wallet/kyc` (switch `walletKyc`): the wallet signs in the same way, and
 the flow (`src/screens/kyc.screen.tsx`, framed through `src/components/home/wallet-kyc.tsx` outside the wallet files)
 runs on the DFX API.
-Nothing else: not swap, no other banking, and wallet data (balances, history, prices, fees, the blocklist)
+The owner's decision of 2026-12-30 extends it, as narrowly, to the swap through DFX: only through the same DFX login,
+and only to place a swap order at the DFX API; the wallet pays the deposit through wallet-api. The architecture rule of
+DFXswiss/wallet-api (`docs/architecture-rule.md`) sets its exact extent.
+Nothing else: no other banking, and wallet data (balances, history, prices, fees, the blocklist)
 never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
 the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
