@@ -24,7 +24,7 @@ export const FEATURE_FLAG_NAMES = [
   'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
   'pwaAppShell', // installable app: service worker for the static app shell, no input zoom on iOS (src/pwa/)
   'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
-  'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
+  'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row, no sheet and no page
   'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
   'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
@@ -64,7 +64,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
   'complianceBankDataReReview', // compliance BankData Review: "Erneut prüfen" sends a rejected bank data row back to ManualReview; off means no list of rejected rows and no request
   'walletSupport', // passkey wallet: support tickets on /wallet/support (list, new ticket, chat) from Settings; off means 404, no entry and no request
-  'walletGlassDesign', // standalone passkey wallet: glass and pointer feedback on shared controls under /wallet; off keeps the existing design
+  'walletGlassDesign', // standalone passkey wallet: the glass design of /wallet with its own pages (selections, wallets, recovery words, other app, block passkey); off keeps the existing design, 404 for those pages
   'walletKyc', // passkey wallet: identity verification on the wallet's own page /wallet/kyc (the app's KYC flow); off means no route
   'sparPlaceDetails', // SPAR map on /pl: places by shopType with address and description; off means places by shopName with name and category only
 ] as const;

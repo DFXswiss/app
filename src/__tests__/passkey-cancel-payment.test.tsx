@@ -59,6 +59,7 @@ import {
   CANCEL_NEW_FEE_LABEL,
   CANCEL_NOT_SENT,
   CANCEL_PAID_FEE_LABEL,
+  CANCEL_PAGE_BODY,
   CANCEL_PREPARING,
   CANCEL_REFUND_LABEL,
   CANCEL_RETRY,
@@ -78,6 +79,7 @@ import {
   WALLET_API_ERROR_TEXTS,
   WALLET_PACKAGE_ERROR_TEXTS,
 } from '../components/home/wallet/passkey-error-text';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
 import { FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
@@ -1507,5 +1509,61 @@ describe('the texts of Cancel payment', () => {
     // French addresses the user with vous, like the rest of the wallet.
     for (const text of texts)
       expect((fr['screens/home'] as Record<string, string>)[text]).not.toMatch(/\b(ton|ta|tes|toi)\b/);
+  });
+});
+
+describe('the cancellation as a page of its own (glass design)', () => {
+  const onBack = jest.fn();
+  beforeEach(() => onBack.mockReset());
+
+  it('has its buttons at the lower edge after a submit without an answer, Try again first', async () => {
+    mockPrepare.mockResolvedValue(PREPARED);
+    open();
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTxDetail id={TXID} onBack={onBack} onUnknown={jest.fn()} />
+      </GlassDesignContext.Provider>,
+    );
+    await settle();
+    await openReview();
+    mockSend.mockRejectedValueOnce(submitError('submit-unknown'));
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    const retry = screen.getByRole('button', { name: CANCEL_RETRY });
+    expect(retry.parentElement).toHaveClass('passkey-step-actions');
+    expect(retry.parentElement?.firstElementChild).toBe(retry);
+  });
+
+  it('takes the place of the transaction, keeps the payment with Back and leaves while it is sent', async () => {
+    mockPrepare.mockResolvedValue(PREPARED);
+    open();
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTxDetail id={TXID} onBack={onBack} onUnknown={jest.fn()} />
+      </GlassDesignContext.Provider>,
+    );
+    await settle();
+    await openReview();
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent(CANCEL_CONFIRM);
+    expect(title).toHaveFocus();
+    expect(screen.queryByText('Transaction ID')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-review-sum')).toHaveTextContent('0.0004 BTC');
+    expect(screen.getByText(CANCEL_REFUND_LABEL)).toBeInTheDocument();
+    expect(screen.getByText(CANCEL_PAGE_BODY)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await settle();
+    expect(mockRelease).toHaveBeenCalledWith('cancel-prep');
+    expect(onBack).not.toHaveBeenCalled();
+    expect(screen.getByText('Transaction ID')).toBeInTheDocument();
+
+    mockSend.mockReturnValueOnce(new Promise(() => undefined));
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.getByText(CANCEL_SENDING)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

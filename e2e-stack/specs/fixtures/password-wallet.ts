@@ -10,6 +10,8 @@ import {
   showChoice,
   SIGN_IN,
   type VirtualPasskeyDevice,
+  exitEntry,
+  wordsEntry,
 } from './passkey-wallet';
 import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from './wallet-api';
 
@@ -457,11 +459,6 @@ export async function openSettingsEntry(
   await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name }).click();
 }
 
-/** Settings › Danger zone › Block passkey: opens the block dialog of the passkey. */
-export async function openBlockPasskey(page: Page): Promise<void> {
-  await openSettingsEntry(page, 'Danger zone', 'Block passkey');
-}
-
 /**
  * The open settings of a password account show what the switches of the build allow, as for a PRF account: the
  * password change (the factor, under Security), the words and the exit data (under Export, the exit data only while
@@ -474,10 +471,8 @@ export async function expectPasswordSettings(page: Page): Promise<void> {
   await openSettingsSection(page, 'Security');
   await expect(settings.getByRole('button', { name: 'Change password' })).toBeVisible();
   await openSettingsSection(page, 'Export');
-  await expect(settings.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
-  await expect(settings.getByRole('button', { name: /^Open your wallet outside DFX/ })).toHaveCount(
-    switchOn('walletExit') ? 1 : 0,
-  );
+  await expect(settings.getByRole('button', { name: wordsEntry() })).toBeVisible();
+  await expect(settings.getByRole('button', { name: exitEntry() })).toHaveCount(switchOn('walletExit') ? 1 : 0);
   await expect(settings.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(
     switchOn('walletManagement') ? 1 : 0,
   );

@@ -48,15 +48,18 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { fundedCoinRow } from './fixtures/passkey-send-flow';
+import { fillSats, fundedCoinRow, switchAmountUnit, unitButton } from './fixtures/passkey-send-flow';
 import {
   backToDesk,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
   openWallet,
   reloadUntilShown,
+  reviewFeeSats,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import {
   accountOfDevice,
@@ -151,9 +154,8 @@ async function preparedReview(page: Page, accountId: string): Promise<{ review: 
 /** Sends 15 000 sats to a receiver outside the wallet and waits until it is broadcast; returns its txid. */
 async function sendUnconfirmed(page: Page, accountId: string): Promise<string> {
   const amount = await openSendAmount(page, await receiverAddress(), ENV);
-  if (switchOn('walletBtcAmount')) await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-  await amount.getByLabel('Amount (sats)').fill('15000');
-  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await fillSats(amount, 15_000);
+  await sendContinue(amount).click();
   const { confirm } = await preparedReview(page, accountId);
   await confirm.click();
   const done = page.getByTestId('passkey-send-done');
@@ -391,28 +393,36 @@ test.describe('Every wallet function with a password account', () => {
     const amount = await openSendAmount(page, destination, ENV);
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
     if (btc) {
-      // The amount in BTC, the unit button to sats and back.
+      // The amount in BTC, the unit button to sats and back, in the glass design to CHF and back.
       await expect(amount.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
       await amount.getByLabel('Amount (BTC)').fill('0.00015');
-      await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-      await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
-      // walletFiatAmount (only with the values): the chip offers CHF, EUR and USD before BTC again.
-      const back =
-        fiat && switchOn('walletFiatAmount')
+      const fiatAmount = fiat && switchOn('walletFiatAmount');
+      if (!glassOn()) {
+        await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+        await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
+        // walletFiatAmount (only with the values): the chip offers CHF, EUR and USD before BTC again.
+        const back = fiatAmount
           ? ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
           : ['sats, switch to BTC'];
-      for (const name of back) await amount.getByRole('button', { name }).click();
+        for (const name of back) await amount.getByRole('button', { name }).click();
+      } else if (fiatAmount) {
+        await expect(await switchAmountUnit(amount, 'Amount (CHF)')).toHaveValue(CHF_15000);
+        await switchAmountUnit(amount, 'Amount (BTC)');
+      } else {
+        await expect(unitButton(amount, 'CHF')).toHaveCount(0);
+      }
       await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     } else {
       // walletBtcAmount off: the amount is typed in sats, with no BTC field and no unit button.
       await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
       await expect(amount.getByLabel('Amount (BTC)')).toHaveCount(0);
       await expect(amount.getByRole('button', { name: /, switch to / })).toHaveCount(0);
+      await expect(unitButton(amount, 'BTC')).toHaveCount(0);
       await amount.getByLabel('Amount (sats)').fill('15000');
     }
     if (fiat) await expect(amountFiat).toContainText(`CHF ${CHF_15000}`, { timeout: 30_000 });
     else await expect(amountFiat).toHaveCount(0);
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
 
     const { review, confirm } = await preparedReview(page, accountId);
     await expect(review.getByText(shownAmount, { exact: true })).toBeVisible();
@@ -456,9 +466,7 @@ test.describe('Every wallet function with a password account', () => {
       await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveCount(0);
     }
     await expect(confirm).toBeEnabled();
-    const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-    const fee = Number(/(\d+) sats/.exec((await feeRow.locator('dd').textContent()) ?? '')?.[1]);
-    expect(Number.isInteger(fee) && fee > 0, `network fee ${fee}`).toBe(true);
+    const fee = await reviewFeeSats(review);
     await confirm.click();
 
     // Payment sent: the amount, its value; the key on the device signed what wallet-api prepared.

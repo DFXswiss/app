@@ -9,8 +9,9 @@
  *
  * Owns no route: /wallet is claimed by auth.spec.ts and /wallet/fiat-balance by fiat-balance.spec.ts.
  *
- * What the tests plant: nothing. The starting state is a wallet the test registers through the screen; the outcome is
- * read on the screen first, then where it lands (wallet-api's tables, the DFX API's answer the page received).
+ * What the tests plant: nothing. The starting state is a wallet the test registers through the screen, empty, so in the glass
+ * design with its welcome view above the balances; the outcome is read on the screen first, then where it lands
+ * (wallet-api's tables, the DFX API's answer the page received).
  *
  * Runs only while wallet-api in the harness offers the balances (GET /v1/wallet/config reports features.fiatBalances);
  * otherwise each case is reported as skipped with that reason, never as passed. The hand-off case also needs the DFX API
@@ -58,7 +59,7 @@ import {
   type AccountKind,
 } from './fixtures/business-history';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import { glassOn, installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import {
   resetWalletLink,
@@ -69,6 +70,7 @@ import {
   walletDb,
   type WalletApiEnv,
 } from './fixtures/wallet-api';
+import type { Page } from '@playwright/test';
 
 // The link cases run on the isolated loc build, which calls its local API http://localhost:3015; the browser of the
 // file also resolves the hosted names to tls-edge.
@@ -81,6 +83,11 @@ const ACTIONS = ['Deposit', 'Buy', 'Sell', 'Pay out'];
 async function walletApiOffersFiatBalances(env: WalletApiEnv = 'loc'): Promise<boolean> {
   const config = await walletApiGet('/v1/wallet/config', env);
   return (config.body as { features?: { fiatBalances?: unknown } } | null)?.features?.fiatBalances === true;
+}
+
+/** In the glass design a new, empty wallet shows its welcome view, with the Cash balances below it. */
+async function expectWelcomeView(page: Page): Promise<void> {
+  if (glassOn()) await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 60_000 });
 }
 
 test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
@@ -97,6 +104,7 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E fiat wallet');
+    await expectWelcomeView(page);
 
     const section = page.getByRole('region', { name: 'Cash balances' });
     await expect(section.getByTestId('passkey-fiat-state')).toHaveText(NOT_LINKED, { timeout: 30_000 });
@@ -131,6 +139,7 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E fiat deposit wallet');
+    await expectWelcomeView(page);
 
     const section = page.getByRole('region', { name: 'Cash balances' });
     await expect(section.getByTestId('passkey-fiat-state')).toHaveText(NOT_LINKED, { timeout: 30_000 });
@@ -177,6 +186,7 @@ test.describe('Passkey wallet: EUR and CHF balances after the DFX link, with wal
       if (!(await followBusinessHistory(page, HISTORY))) return;
       if (kind === 'password' && !(await passwordWalletOn(page, 'E2E fiat link password wallet off'))) return;
       const { walletAccountId } = await newDevWallet(page, `E2E fiat link ${kind} wallet`, kind);
+      await expectWelcomeView(page);
       const section = page.getByRole('region', { name: 'Cash balances' });
       await expect(section.getByTestId('passkey-fiat-state')).toHaveText(NOT_LINKED, { timeout: 30_000 });
 

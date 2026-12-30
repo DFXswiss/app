@@ -1418,6 +1418,13 @@ describe('PasskeyDesk offline', () => {
     await navigateTo('/wallet/sell');
     expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    // In the glass design To bank is an entry of the selection behind Send, which stays as well.
+    await navigateTo('/wallet/send/choice');
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    setOnline(false);
+    expect(screen.getByTestId('passkey-offline')).toBeInTheDocument();
+    setOnline(true);
+    await act(async () => undefined);
 
     await navigateTo('/wallet');
     expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());

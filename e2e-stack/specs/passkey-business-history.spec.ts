@@ -125,8 +125,8 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     // The existing DFX login of a buy (signed with the wallet key on this device) also grants the history.
     await openBuy(page);
     await expectLinked(calls, walletAccountId);
-    // The buy page stays usable: the link has no screen and shows no error.
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    // The buy page stays usable: the link has no screen and shows no error (its amount card holds an empty alert).
+    await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
 
     // Once the link step is over (the buy page left, the desk's next history load): one grant, one link, no revocation.
     await leaveBuyAfterLink(page);

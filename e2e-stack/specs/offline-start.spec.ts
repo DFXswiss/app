@@ -38,6 +38,7 @@ import { followSwitch } from './fixtures/follow-switch';
 import { IF_APP_SHELL } from './fixtures/switch-positions';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
+  deskBalance,
   expectDesk,
   expectSignInUnreachable,
   installPrfAuthenticator,
@@ -202,7 +203,7 @@ test.describe('Offline start of the app', () => {
       const origin = await ensureLocalBuildPage(ENV);
       await openWalletAt(page, origin);
       await registerWallet(page, 'E2E offline start');
-      await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+      await expect(deskBalance(page)).toBeVisible({ timeout: 30_000 });
 
       // The next load runs under the worker, and the reload keeps the open wallet (walletReload).
       if (shell) await controlledByWorker(page, origin);
@@ -223,7 +224,7 @@ test.describe('Offline start of the app', () => {
             expect(await keptDisplayCopy(page)).toBeUndefined();
           }
           await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
-          await expect(page.getByRole('button', { name: /^Total balance/ })).toHaveCount(0);
+          await expect(deskBalance(page)).toHaveCount(0);
         } finally {
           await context.setOffline(false);
         }

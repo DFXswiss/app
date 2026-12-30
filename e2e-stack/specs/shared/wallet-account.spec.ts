@@ -11,7 +11,8 @@
  * - the support shows the list of the account's tickets, which is empty, and its link to the FAQ; Create ticket asks
  *   for the account's e-mail address first, which the test does not enter - no address is stored, no mail sent, no
  *   ticket created.
- * Back leads to the desk again (from the support list through the settings, which it opened from).
+ * Back leads to the desk again (from the support list, and in the glass design from Recommendations as well, through the
+ * settings, which it opened from).
  *
  * Not covered: invitations and the referral link of a verified account, a ticket, its chat and its files (each stores
  * data of a person or notifies the support), and the identity verification /wallet/kyc, which no screen of the wallet
@@ -43,9 +44,12 @@ async function openSupport(page: Page): Promise<Locator> {
   return support;
 }
 
-/** Back of the support list: the settings it opened from, closed with Escape, and the desk. */
-async function leaveSupport(page: Page, support: Locator): Promise<void> {
-  await support.getByRole('button', { name: 'Back' }).first().click();
+/**
+ * Back of a page the settings opened (Recommendations, the support list): the settings again, closed with Escape, or the
+ * desk at once.
+ */
+async function leavePage(page: Page, opened: Locator): Promise<void> {
+  await opened.getByRole('button', { name: 'Back' }).first().click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   const desk = page.getByRole('button', { name: 'Settings' });
   await expect(settings.or(desk).first()).toBeVisible({ timeout: 30_000 });
@@ -77,9 +81,8 @@ test.describe('DFX Web Wallet: the DFX account', () => {
       await expect(referral.getByText(hint)).toBeVisible({ timeout: 30_000 });
       await expect(referral.getByRole('button', { name: 'Create Invitation' })).toHaveCount(0);
 
-      await referral.getByRole('button', { name: 'Back' }).first().click();
+      await leavePage(page, referral);
       await expect(page).toHaveURL(/\/wallet(\?|$)/);
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
     },
   );
 
@@ -101,7 +104,7 @@ test.describe('DFX Web Wallet: the DFX account', () => {
       // It opens in a tab of its own; the pattern avoids a literal name that starts with an underscore, which the static
       // check of real environments refuses.
       await expect(faq).toHaveAttribute('target', /^\x5fblank$/);
-      await leaveSupport(page, support);
+      await leavePage(page, support);
     },
   );
 
@@ -128,7 +131,7 @@ test.describe('DFX Web Wallet: the DFX account', () => {
       await mailStep.getByRole('button', { name: 'Back' }).first().click();
       await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
       await expect(support.getByRole('heading', { name: 'Your tickets' })).toBeVisible({ timeout: 30_000 });
-      await leaveSupport(page, support);
+      await leavePage(page, support);
     },
   );
 });

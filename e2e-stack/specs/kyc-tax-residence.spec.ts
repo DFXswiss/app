@@ -85,9 +85,11 @@ import { ensurePersonalDataComplete } from './fixtures/factories';
 import { swapUnavailableResponse } from './fixtures/paused';
 import {
   backToDesk,
-  chooseDeskAction,
   installPrfAuthenticator,
+  leaveBankPurchase,
+  openBankPurchase,
   openReceiveAddress,
+  openSellFromDesk,
   openWallet,
   registerWallet,
   walletPage,
@@ -1721,11 +1723,10 @@ test.describe('KYC step TaxResidence', () => {
       if (!(await followLocChain(page))) return undefined;
       const address = await openReceiveAddress(page);
       // the tile signs in to the DFX API with the wallet's address, which creates the DFX account
-      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+      await openBankPurchase(page);
       await expectBuyOpen(page, ownPages);
       if (!ownPages) return undefined;
-      await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
-      await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+      await leaveBankPurchase(page, () => walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click());
 
       const user = await waitForRow<{ userDataId: number }>(
         `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
@@ -1765,7 +1766,7 @@ test.describe('KYC step TaxResidence', () => {
       if (!wallet) return;
 
       const answers = recordAnswers(page, 'PUT', (pathname) => pathname === '/v1/buy/paymentInfos');
-      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+      await openBankPurchase(page);
       await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
       await expect
         .poll(() => answers, {
@@ -1827,8 +1828,7 @@ test.describe('KYC step TaxResidence', () => {
 
       const answers = recordAnswers(page, 'PUT', (pathname) => pathname === '/v1/sell/paymentInfos');
       await backToDesk(page, 'Receive');
-      await chooseDeskAction(page, 'Send');
-      await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+      await openSellFromDesk(page);
       await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
       const sell = walletPage(page, 'Sell');
       // The wallet's own sale asks for an offer once it has an amount; the app's sell form asks with its own.

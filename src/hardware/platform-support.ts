@@ -120,3 +120,10 @@ export const TRANSPORT_TEXT: Record<DeviceTransport, string> = {
   webusb: 'Connect with USB',
   bluetooth: 'Connect with Bluetooth',
 };
+
+// The way alone, as the button of the glass design names it. Both are names, the same in every language.
+export const TRANSPORT_NAME: Record<DeviceTransport, string> = {
+  webhid: 'USB',
+  webusb: 'USB',
+  bluetooth: 'Bluetooth',
+};

@@ -30,6 +30,7 @@ import { expect, test } from './fixtures';
 import { runSwitchSet } from './fixtures/feature-switches';
 import {
   backToDesk,
+  deskBalance,
   expectDesk,
   installPrfAuthenticator,
   openReceiveAddress,
@@ -159,7 +160,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E unreachable read-only wallet');
-    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+    await expect(deskBalance(page)).toBeVisible({ timeout: 30_000 });
     await finishLoad(page);
 
     await setWalletApiReachable(false);

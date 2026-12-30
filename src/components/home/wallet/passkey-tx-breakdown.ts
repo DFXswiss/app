@@ -111,7 +111,7 @@ function seconds(at: string | null | undefined): number | null {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
-function sentAt(payment: WalletBitcoinOutgoing | undefined): number | null {
+export function sentAt(payment: WalletBitcoinOutgoing | undefined): number | null {
   return seconds(payment?.broadcastAt ?? payment?.createdAt);
 }
 

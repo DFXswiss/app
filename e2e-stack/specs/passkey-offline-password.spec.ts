@@ -45,6 +45,7 @@ import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   clickOfflineAction,
+  deskBalance,
   expectDesk,
   expectSignInUnreachable,
   installPrfAuthenticator,
@@ -206,7 +207,7 @@ test.describe('Offline view of a password wallet', () => {
     const reload = followAppSwitch('walletReload');
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password kept', true))) return;
-    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    await expect(deskBalance(page)).toBeVisible();
     // The desk shows before its first load has ended; the last state it can show offline is that of a finished load.
     await reloadData(page);
     if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
@@ -266,7 +267,7 @@ test.describe('Offline view of a password wallet', () => {
     test.setTimeout(300_000);
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password not kept', false))) return;
-    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    await expect(deskBalance(page)).toBeVisible();
     await reloadData(page);
     if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
     expect(await displayCopies(page)).toBe(0);
