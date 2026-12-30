@@ -496,9 +496,9 @@ export function blockButton(step: Locator): Locator {
   return step.getByRole('button', { name: glassOn() ? 'Block passkey' : 'Block', exact: true });
 }
 
-/** The entry of Settings › Export that opens the recovery words. */
-export function wordsEntry(): string {
-  return glassOn() ? 'Recovery words' : 'Export recovery phrase';
+/** The entry of Settings › Export that opens the recovery words; the line of "Imported wallets" names them too. */
+export function wordsEntry(): string | RegExp {
+  return glassOn() ? /^Recovery words/ : 'Export recovery phrase';
 }
 
 /** The entry of Settings › Export that opens the data for other apps (switch `walletExit`). */

@@ -116,7 +116,7 @@ test.describe('DFX Web Wallet: settings', () => {
       await expect(sheet.getByText('Unlocked', { exact: true })).toBeVisible();
       await expect(sheet.getByRole('heading', { name: 'Display' })).toBeVisible();
       await expect(sheet.getByRole('group', { name: 'Currency' })).toBeVisible();
-      const words = featureSwitch('walletGlassDesign') ? 'Recovery words' : 'Export recovery phrase';
+      const words = featureSwitch('walletGlassDesign') ? /^Recovery words/ : 'Export recovery phrase';
       // Export and the danger zone start closed on every opening.
       const exportGroup = sheet.getByRole('button', { name: 'Export', exact: true });
       await expect(exportGroup).toHaveAttribute('aria-expanded', 'false');

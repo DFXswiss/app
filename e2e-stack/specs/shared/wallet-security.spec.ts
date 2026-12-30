@@ -86,7 +86,7 @@ async function openWords(page: Page): Promise<Locator> {
   const glass = featureSwitch('walletGlassDesign');
   const settings = await openSettings(page);
   await openGroup(settings, 'Export');
-  await settings.getByRole('button', { name: glass ? 'Recovery words' : 'Export recovery phrase' }).click();
+  await settings.getByRole('button', { name: glass ? /^Recovery words/ : 'Export recovery phrase' }).click();
   const step = settingsStep(page, 'Recovery words', 'Export recovery phrase');
   const show = step.getByRole('button', { name: glass ? 'Show words' : 'Show recovery phrase', exact: true });
   const warnings = step.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
