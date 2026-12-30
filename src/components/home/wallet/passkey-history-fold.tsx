@@ -11,7 +11,7 @@ export interface HistoryFold {
 }
 
 // As long as the panel unfolds (--glass-fold-duration of wallet-glass.css), with a margin for the last frame.
-const FOLLOW_MS = 400;
+const FOLLOW_MS = 500;
 
 // The history of the glass home page: one centred line that unfolds the list below it. While the list opens the page
 // follows, only as far as the list would otherwise lie under the dock, and stops as soon as the customer scrolls.
