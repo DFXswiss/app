@@ -1,11 +1,16 @@
 name: PR Review Bot
-# The run name says which pull request and base the run reviewed.
-run-name: 'PR Review Bot #${{ inputs.pr_number }} into ${{ inputs.base_ref }}'
+# The run name says which pull request and base the run reviewed, or that it is the daily run of develop.
+run-name: "PR Review Bot ${{ inputs.pr_number && format('#{0} into {1}', inputs.pr_number, inputs.base_ref) || 'on develop' }}"
 
-# A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): it starts only by hand,
-# never on a pull request, push, label or ready for review. Start it on the branch of the pull request:
+# A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): it never starts on a pull request, push,
+# label or ready for review. Start it by hand on the branch of the pull request:
 # `gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <branch> -f pr_number=<number> -f base_ref=develop`.
+# It is also one of the two daily analyses of develop: that run has no pull request, so it skips the steps that need one
+# and leaves the npm audit in the job summary. The release gate into main needs a successful run of it on develop within
+# 72 hours (release-gate-main.yml, `release gate / security analyses`).
 on:
+  schedule:
+    - cron: '37 3 * * *'
   workflow_dispatch:
     inputs:
       pr_number:
@@ -65,6 +70,7 @@ jobs:
 
       - name: Check for unverified commits
         id: verify-commits
+        if: github.event_name != 'schedule'
         uses: actions/github-script@v9
         with:
           script: |
@@ -139,6 +145,7 @@ jobs:
 
       - name: Check for new TODOs/FIXMEs
         id: todos
+        if: github.event_name != 'schedule'
         run: |
           set -euo pipefail
           if [ -z "${BASE_REF:-}" ]; then
@@ -223,3 +230,11 @@ jobs:
                 body: plan.body
               });
             }
+
+      # Findings never fail the run, a missing report does: the release gate reads a successful run as an analysis that
+      # was made. After the comment, which names the failed audit.
+      - name: Fail without a usable npm audit report
+        if: steps.audit.outputs.status != 'ok'
+        run: |
+          echo "::error::npm audit gave no usable report, so this run analysed no dependency."
+          exit 1

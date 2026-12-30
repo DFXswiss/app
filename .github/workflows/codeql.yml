@@ -1,11 +1,13 @@
 name: "CodeQL Advanced"
 
-# On request only, as the A38 method says for a heavy suite
-# (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks):
-# no pull_request, push or schedule trigger. Start it by hand on the branch to analyse:
+# One of the two daily analyses of develop (CONTRIBUTING.md, "CI start rule"): the release gate into main needs a
+# successful run of it on develop within 72 hours (release-gate-main.yml, `release gate / security analyses`). It has no
+# pull_request or push trigger. Start it by hand on another branch to analyse:
 # `gh workflow run codeql.yml --repo DFXswiss/app --ref <branch>` (CONTRIBUTING.md,
 # "Tests on demand"). It is no required check of a pull request.
 on:
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 # Least privilege by default; the analyze job raises only what CodeQL needs.

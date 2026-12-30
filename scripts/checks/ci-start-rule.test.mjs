@@ -7,7 +7,8 @@
 //   3. the release pull requests develop -> staging and staging -> main of this repository are an exception: they
 //      keep the light checks (and their control workflow) automatically; the pull requests of measuring runs are
 //      another exception of the A38 method, whose light checks the Hub starts, no workflow of this repository;
-//   4. a heavy suite has only the trigger workflow_dispatch, or workflow_call from such a run;
+//   4. a heavy suite has only the trigger workflow_dispatch, or workflow_call from such a run; the two analyses of
+//      DAILY_ANALYSES also have a schedule;
 //   5. closing the pull request cancels its CI run as a newer commit does (a canceller per light
 //      workflow and per heavy suite, without a runner), within the limits that CONTRIBUTING.md lists: skip
 //      instructions in a commit message (the trailer skip-checks: true included), the close of a conflicted pull
@@ -17,7 +18,7 @@
 // Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t) to (w) and (z) below fail the light
 // checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
-// request or per ref otherwise), (e) no schedule or workflow_run outside control and no label but `ci`, (f) the triggers
+// request or per ref otherwise), (e) no schedule (but of DAILY_ANALYSES) or workflow_run outside control and no label but `ci`, (f) the triggers
 // and dispatch inputs of a light workflow, (g) the pinned concurrency of deploy and serialized control workflows, (h)
 // control jobs do control work only, (i) no automatically started job starts a workflow, a heavy suite command,
 // services or a container, (j) every job that a pull-request event can start is release-pull-request-only, the release
@@ -77,7 +78,7 @@ export const CONTROL = {
 
 // The release gate into main (stage 3 of the A38 test and review protocol, CONTRIBUTING.md "Test and review
 // protocol"): a control workflow `release gate` that sets the commit status `release gate` on the head of the release
-// pull request staging -> main, and one status `release gate / <item>` per review and list (the test runs, the response times; no name of the gate - its workflow, jobs and statuses - carries the protocol's code name). The required check
+// pull request staging -> main, and one status `release gate / <item>` per review and list (the test runs, the response times) and one for the security analyses (no name of the gate - its workflow, jobs and statuses - carries the protocol's code name). The required check
 // of main is the status `release gate`, never a job: a skipped job counts as passed, a status that was never set does
 // not, so no job of any workflow is named like one of its statuses. Its only trigger is pull_request into main (opened,
 // synchronize, reopened): no schedule, no comment and no start by hand; a person re-runs the newest run after the release
@@ -91,7 +92,15 @@ export const RELEASE_GATE = {
   context: 'release gate',
 };
 // The items of the release gate, each with a status of its own.
-export const RELEASE_GATE_ITEMS = ['test runs', 'release review', 'Cloudflare security review', 'response times'];
+export const RELEASE_GATE_ITEMS = [
+  'test runs',
+  'release review',
+  'Cloudflare security review',
+  'response times',
+  'security analyses',
+];
+// The line that names the security analyses the release gate reads: exactly DAILY_ANALYSES.
+export const RELEASE_GATE_ANALYSES = "for analysis in 'codeql.yml CodeQL' 'pr-review-bot.yml review bot'; do";
 // The calls that judge the two lists.
 export const RELEASE_GATE_LISTS = [
   'judge_list test-runs scripts/test-runs/check.js',
@@ -106,9 +115,10 @@ export const RELEASE_GATE_TOOL_LINES = [
 ];
 export const RELEASE_GATE_BASES = ['main'];
 export const RELEASE_GATE_GROUP = 'release-gate-main';
-// No right on runs (actions): the gate cancels, starts and re-runs no run, its own included; a pending gate ends its run
-// normally and the status `release gate` carries the verdict.
+// Runs (actions) are only read, for the security analyses: the gate cancels, starts and re-runs no run, its own included;
+// a pending gate ends its run normally and the status `release gate` carries the verdict.
 export const RELEASE_GATE_JOB_PERMISSIONS = {
+  actions: 'read',
   contents: 'read',
   issues: 'read',
   'pull-requests': 'read',
@@ -128,7 +138,12 @@ export const RETIRED_WORKFLOWS = {
 };
 export const RETIRED_NAMES = Object.values(RETIRED_WORKFLOWS);
 
-// Heavy suites, started by hand only. Each has one concurrency group per branch (`heavy:<name>:<branch>`; full-stack
+// The two heavy suites that also start once a day by a schedule, so on develop, the default branch: they judge develop
+// against new advisories and new rules, which no change of the repository announces, and the release gate needs a
+// successful run of each within 72 hours. Their only automatic trigger is the schedule of ALLOWED_TRIGGERS.
+export const DAILY_ANALYSES = ['codeql.yml', 'pr-review-bot.yml'];
+
+// Heavy suites, started by hand only (but DAILY_ANALYSES). Each has one concurrency group per branch (`heavy:<name>:<branch>`; full-stack
 // E2E per app target, the input app or else the input branch) and a canceller.
 export const HEAVY = {
   'codeql.yml': 'heavy:codeql:${{ github.ref_name }}',
@@ -440,7 +455,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': '0884401d926e8b2b023fb3d94b99a55b228446f91a393957683291b6cfbecd7a',
-  'release-gate-main.yml': 'f4408bdf60f76b4188efcff5cb26e83d48e96f2b5f2e510ae6ab17a5f7639b9c',
+  'release-gate-main.yml': '3b8f943338288387ce678ca2ea778440c8c02721714e05a98c82f474edd26220',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -1161,6 +1176,8 @@ export const ALLOWED_TRIGGERS = {
   'release-gate-main.yml': {
     pull_request: { branches: ['main'], types: ['opened', 'synchronize', 'reopened'] },
   },
+  'codeql.yml': { schedule: [{ cron: '17 3 * * *' }], workflow_dispatch: true },
+  'pr-review-bot.yml': { schedule: [{ cron: '37 3 * * *' }], workflow_dispatch: true },
 };
 export const REFUSED_EVENTS = ['status', 'check_suite', 'check_run', 'merge_group'];
 const FILTER_KEYS = [
@@ -1311,8 +1328,14 @@ export const RULE_ITEM_SENTENCES = [
   'They get no review records in this repository and keep these checks automatically: the checks of the push runs of their head (DEV CI/CD and PR CI for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
   "A bot's association counts for nothing: no comment counts as a Review 1, whatever its author, also not one of `dfx-agent[bot]`.",
 ];
+// The exception of DAILY_ANALYSES, stated in CONTRIBUTING.md.
+export const DAILY_ANALYSES_SENTENCES = [
+  '**The two security analyses of `develop`**, CodeQL (`codeql.yml`) and the PR review bot (`pr-review-bot.yml`), are the one exception this repository makes for a heavy suite: each also starts once a day by a `schedule`, which GitHub runs on `develop` only.',
+  'No pull request, push, label or comment starts them.',
+];
 export const DOC_SENTENCES = [
   ...RULE_ITEM_SENTENCES,
+  ...DAILY_ANALYSES_SENTENCES,
   ...DRAFT_ORDER_SENTENCES,
   ...OLD_BRANCH_SENTENCES,
   ...FORK_AND_REMEDY_SENTENCES,
@@ -1323,6 +1346,7 @@ export const DOC_SENTENCES = [
 export const DOC_TOPICS = [
   ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 8)],
   ['the release exception', RULE_ITEM_SENTENCES.slice(8, 9)],
+  ['the daily security analyses', DAILY_ANALYSES_SENTENCES],
   ['the bot rule', RULE_ITEM_SENTENCES.slice(9, 10)],
   ['the draft rule', DRAFT_ORDER_SENTENCES],
   [
@@ -1418,13 +1442,15 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
   const canceller = CANCELLERS[name];
   const cancellerJobs = canceller?.jobs ?? [];
 
-  // (a) A job outside the allowlists (a heavy suite) starts only by hand.
-  if (automatic.length > 0) {
+  // (a) A job outside the allowlists (a heavy suite) starts only by hand, one of DAILY_ANALYSES also on its schedule.
+  const daily = DAILY_ANALYSES.includes(name);
+  const refused = automatic.filter((event) => !(daily && event === 'schedule'));
+  if (refused.length > 0) {
     for (const [id] of jobs) {
       if (![...light, ...control, ...deploy, ...cancellerJobs].includes(id)) {
         fail(
           'a',
-          `job ${id} is not light, control, canceller or deploy but starts on ${automatic.join(', ')}; a heavy suite runs on workflow_dispatch only`,
+          `job ${id} is not light, control, canceller or deploy but starts on ${refused.join(', ')}; a heavy suite runs on workflow_dispatch only`,
         );
       }
     }
@@ -1600,8 +1626,9 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     }
   }
 
-  // (e) No schedule and no workflow_run outside control, and no label but `ci` in a condition.
+  // (e) No schedule (but of DAILY_ANALYSES) and no workflow_run outside control, and no label but `ci` in a condition.
   for (const event of ['schedule', 'workflow_run']) {
+    if (daily && event === 'schedule') continue;
     if (event in on && control.length === 0) fail('e', `${event} trigger outside the control allowlist`);
   }
   for (const [id, job] of jobs) {
@@ -1962,6 +1989,8 @@ function releaseGateProblems(workflow, fail) {
   for (const call of RELEASE_GATE_LISTS) {
     if (!run.split('\n').includes(call)) fail('l', `the release gate must judge its list with ${call}`);
   }
+  if (!run.split('\n').includes(RELEASE_GATE_ANALYSES))
+    fail('l', `the release gate must read the security analyses with ${RELEASE_GATE_ANALYSES}`);
 }
 
 const workflowFiles = () =>
@@ -3351,16 +3380,31 @@ export const MUTATIONS = [
   [
     'M44 CodeQL on pull requests',
     'codeql.yml',
-    'on:\n  workflow_dispatch:',
-    'on:\n  pull_request:\n  workflow_dispatch:',
+    'on:\n  schedule:',
+    'on:\n  pull_request:\n  schedule:',
     ['a', 'j', 'k'],
+  ],
+  ['M45b CodeQL without its daily start', 'codeql.yml', "  schedule:\n    - cron: '17 3 * * *'\n", '', ['t']],
+  [
+    'M45c the review bot every week',
+    'pr-review-bot.yml',
+    "    - cron: '37 3 * * *'\n",
+    "    - cron: '37 3 * * 1'\n",
+    ['t'],
+  ],
+  [
+    'M45d another heavy suite on a schedule',
+    'visual.yml',
+    'on:\n',
+    "on:\n  schedule:\n    - cron: '17 3 * * *'\n",
+    ['a', 'e', 't'],
   ],
   // The complete trigger set of every workflow.
   [
     'M60 CodeQL on push of every branch',
     'codeql.yml',
-    'on:\n  workflow_dispatch:',
-    "on:\n  push:\n    branches: ['**']\n  workflow_dispatch:",
+    'on:\n  schedule:',
+    "on:\n  push:\n    branches: ['**']\n  schedule:",
     ['a', 't'],
   ],
   [
@@ -3542,10 +3586,17 @@ export const MUTATIONS = [
     ['l', 'z'],
   ],
   [
-    'G22 release gate with a right on runs (a self-cancel)',
+    'G22 release gate with a right to change runs (a self-cancel)',
     'release-gate-main.yml',
-    '    permissions:\n      contents: read\n      issues: read',
-    '    permissions:\n      actions: write\n      contents: read\n      issues: read',
+    '    permissions:\n      actions: read\n',
+    '    permissions:\n      actions: write\n',
+    ['l', 'z'],
+  ],
+  [
+    'G28 release gate without one of the security analyses',
+    'release-gate-main.yml',
+    " 'pr-review-bot.yml review bot'; do",
+    '; do',
     ['l', 'z'],
   ],
   [

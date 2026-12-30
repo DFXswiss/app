@@ -137,7 +137,8 @@ automatic budget.
   PR opens or gets a commit and when a person re-runs it, and is separate from the step
   `Check the release gate` that the full PR CI run (`PR CI full`) runs in `Lint and Markdown format`.
 - A dash in a branch column means no automatic runner work for that branch. The six
-  [heavy workflows](../CONTRIBUTING.md#tests-on-demand) run on demand. PRD and handbook deployment are disabled
+  [heavy workflows](../CONTRIBUTING.md#tests-on-demand) run on demand; two of them, CodeQL and the PR review bot, also
+  once a day on `develop` (`schedule`), about 254 s together, which belong to no push. PRD and handbook deployment are disabled
   on GitHub. The seven cancellation workflows skip their only job and use no runner.
 - `Ø mm:ss` is the [sample mean](../scripts/checks/ci-workflows.mjs) of active time per successful first attempt
   (up to 20 samples per workflow, cutoff 2026-12-17 19:39 UTC, before #2298). It counts overlapping successful job
