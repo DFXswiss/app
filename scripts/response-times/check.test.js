@@ -11,8 +11,11 @@ const { MAX_AGE_HOURS, main } = require('./check');
 const NOW = Date.parse('2026-01-31T12:00:00.000Z');
 const HOUR_MS = 60 * 60 * 1000;
 const hoursAgo = (hours) => new Date(NOW - hours * HOUR_MS).toISOString();
-const HEADER = 'endpoint,duration_ms,measured_at,ignored_until';
-const csv = (...rows) => `${[HEADER, ...rows].join('\n')}\n`;
+const OLD_HEADER = 'endpoint,duration_ms,measured_at,ignored_until';
+const HEADER = `${OLD_HEADER},max_ms,max_reason`;
+// A row of a measurement alone gets no ignored time, and one without a maximum the default.
+const whole = (row) => row + ({ 3: ',,500,', 4: ',500,' }[row.split(',').length] ?? '');
+const csv = (...rows) => `${[HEADER, ...rows.map(whole)].join('\n')}\n`;
 const ROUTER = "export const Routes = [{ path: '/a', element: <A /> }, { path: '/b/:id', element: <B /> }];\n";
 const A = `/a,12.3,${hoursAgo(1)}`;
 
@@ -41,7 +44,7 @@ describe('the verdict on the file', () => {
     const { code, verdict } = run({ text: csv(A, `/b/{id},45.0,${hoursAgo(2)}`) });
 
     assert.equal(code, 0);
-    assert.equal(verdict, 'All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored');
+    assert.equal(verdict, 'All 2 pages measured within 72 h, 0 over their maximum, 0 ignored');
   });
 
   test('the limit is 72 hours without a margin: exactly 72 hours pass, a millisecond more does not', () => {
@@ -51,11 +54,11 @@ describe('the verdict on the file', () => {
     assert.equal(run({ text: csv(A, `/b/{id},45.0,${new Date(atLimit).toISOString()}`) }).code, 0);
     const { code, verdict, report } = run({ text: csv(A, `/b/{id},45.0,${new Date(atLimit - 1).toISOString()}`) });
     assert.equal(code, 1);
-    assert.equal(verdict, '2 pages: 1 older than 72 h; 0 over 100 ms, 0 ignored');
+    assert.equal(verdict, '2 pages: 1 older than 72 h; 0 over their maximum, 0 ignored');
     assert.match(report, /## Pages older than 72 h\n\n- \/b\/\{id\}\n/);
   });
 
-  test('a value over 100 ms is never red, and is named in a green and in a red report', () => {
+  test('a value over the maximum is never red, and is named in a green and in a red report', () => {
     const slow = `/b/{id},2345.6,${hoursAgo(2)}`;
     const passed = run({ text: csv(A, slow) });
     const failed = run({ text: csv('/a,0,0', slow) });
@@ -63,8 +66,8 @@ describe('the verdict on the file', () => {
     assert.equal(passed.code, 0);
     assert.equal(failed.code, 1);
     for (const { report, verdict } of [passed, failed]) {
-      assert.match(verdict, /1 over 100 ms/);
-      assert.ok(report.includes(`- /b/{id}: 2345.6 ms, ${hoursAgo(2)}`), report);
+      assert.match(verdict, /1 over their maximum/);
+      assert.ok(report.includes(`- /b/{id}: 2345.6 ms of 500 ms, ${hoursAgo(2)}`), report);
     }
   });
 
@@ -85,7 +88,7 @@ describe('the verdict on the file', () => {
       const { code, verdict, report } = run({ text: csv(...rows) });
 
       assert.equal(code, 1);
-      assert.equal(verdict, `2 pages: 1 ${reason}; 0 over 100 ms, 0 ignored`);
+      assert.equal(verdict, `2 pages: 1 ${reason}; 0 over their maximum, 0 ignored`);
       assert.match(report, new RegExp(`## Pages ${reason}\\n\\n- /b/\\{id\\}\\n`));
     });
   }
@@ -98,11 +101,11 @@ describe('the verdict on the file', () => {
   });
 
   test('another header, a line that is no row and a cut last line are red, named by their number only', () => {
-    const text = `endpoint,ms\n${A}\n##[error]::warning::forged\n/b/{id},45.0,${hoursAgo(1)}`;
+    const text = `endpoint,ms\n${whole(A)}\n##[error]::warning::forged\n/b/{id},45.0,${hoursAgo(1)}`;
     const { code, verdict, report } = run({ text });
 
     assert.equal(code, 1);
-    assert.equal(verdict, '2 pages: 1 without a row, 3 unreadable lines; 0 over 100 ms, 0 ignored');
+    assert.equal(verdict, '2 pages: 1 without a row, 3 unreadable lines; 0 over their maximum, 0 ignored');
     assert.match(report, /- line 1\n- line 3\n- line 4\n/);
     assert.doesNotMatch(report, /forged/);
   });
@@ -122,8 +125,8 @@ describe('the verdict on the file', () => {
         if (index < 100) return undefined;
         if (index < 200) return `${name},0,0`;
         if (index < 300) return `${name},x,x`;
-        if (index < 300 + wrong) return `${name},120.0,${hoursAgo(1)},soon`;
-        return `${name},120.0,${index < 600 ? hoursAgo(-1) : hoursAgo(80)}`;
+        if (index < 300 + wrong) return `${name},620.0,${hoursAgo(1)},soon`;
+        return `${name},620.0,${index < 600 ? hoursAgo(-1) : hoursAgo(80)}`;
       });
       return run({ router, text: csv(...rows.filter(Boolean)) }).verdict;
     };
@@ -132,11 +135,11 @@ describe('the verdict on the file', () => {
     assert.equal(
       verdict,
       '999 pages: 100 without a row, 100 not measured, 100 unreadable, 300 in the future, 399 older than 72 h; ' +
-        '699 over 100 ms, 0 ignored',
+        '699 over their maximum, 0 ignored',
     );
     assert.ok(verdict.length <= 140, String(verdict.length));
     // With one reason more it would be too long, so the counts by reason are in the report alone.
-    assert.equal(verdictWith(100), '999 pages: 999 not counted; 699 over 100 ms, 0 ignored');
+    assert.equal(verdictWith(100), '999 pages: 999 not counted; 699 over their maximum, 0 ignored');
   });
 });
 
@@ -151,7 +154,7 @@ describe('an ignored page', () => {
       const { code, verdict, report } = run({ text: csv(`${A},`, `/b/{id},${row},${UNTIL}`) });
 
       assert.equal(code, 0);
-      assert.match(verdict, /^1 of 2 pages measured within 72 h, \d over 100 ms, 1 ignored$/);
+      assert.match(verdict, /^1 of 2 pages measured within 72 h, \d over their maximum, 1 ignored$/);
       assert.ok(report.includes(`## Pages ignored\n\n- /b/{id}: ignored until ${UNTIL}, ${result}`), report);
     }
   });
@@ -160,7 +163,7 @@ describe('an ignored page', () => {
     const { code, verdict } = run({ text: csv(`/a,0,0,${UNTIL}`, `/b/{id},0,0,${UNTIL}`) });
 
     assert.equal(code, 0);
-    assert.equal(verdict, '0 of 2 pages measured within 72 h, 0 over 100 ms, 2 ignored');
+    assert.equal(verdict, '0 of 2 pages measured within 72 h, 0 over their maximum, 2 ignored');
   });
 
   test('is red beyond 30 days or without a time, and counts again once it expired', () => {
@@ -173,23 +176,66 @@ describe('an ignored page', () => {
     ]) {
       const { code, verdict, report } = until(time);
       assert.equal(code, 1);
-      assert.equal(verdict, '2 pages: 1 wrongly ignored; 0 over 100 ms, 0 ignored');
+      assert.equal(verdict, '2 pages: 1 wrongly ignored; 0 over their maximum, 0 ignored');
       assert.ok(report.includes(`## Pages wrongly ignored\n\n- /b/{id}: ${reason}\n`), report);
     }
     assert.match(until('2026-01-31T12:00:00Z').verdict, /^All 2 pages/);
-    assert.equal(until('2026-01-31T12:00:00Z', '0,0').verdict, '2 pages: 1 not measured; 0 over 100 ms, 0 ignored');
+    assert.equal(
+      until('2026-01-31T12:00:00Z', '0,0').verdict,
+      '2 pages: 1 not measured; 0 over their maximum, 0 ignored',
+    );
   });
 
   test('stays red when its row is broken', () => {
     const { verdict } = run({ text: csv(`${A},`, `/b/{id},1.0,${hoursAgo(-1)},${UNTIL}`) });
 
-    assert.equal(verdict, '2 pages: 1 in the future; 0 over 100 ms, 0 ignored');
+    assert.equal(verdict, '2 pages: 1 in the future; 0 over their maximum, 0 ignored');
   });
 
-  test('is none in a file from before the column', () => {
-    const { verdict } = run({ text: csv(A, `/b/{id},1.0,${hoursAgo(1)}`).replace(',ignored_until', '') });
+  test('is none in a row that ends before the column', () => {
+    const { verdict } = run({ text: `${[OLD_HEADER, A, `/b/{id},1.0,${hoursAgo(1)}`].join('\n')}\n` });
 
-    assert.match(verdict, /^All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored$/);
+    assert.match(verdict, /^All 2 pages measured within 72 h, 0 over their maximum, 0 ignored$/);
+  });
+});
+
+describe('the maximum of a page', () => {
+  const REASON = 'the answer is a whole file';
+  const slow = `/b/{id},1500.0,${hoursAgo(1)},`;
+
+  test('is that of its own row: a justified higher one passes, and a value over it is named with it', () => {
+    const passed = run({ text: csv(A, `${slow},1500,${REASON}`) });
+    assert.equal(passed.code, 0);
+    assert.equal(passed.verdict, 'All 2 pages measured within 72 h, 0 over their maximum, 0 ignored');
+
+    const { code, report } = run({ text: csv(`/a,300.0,${hoursAgo(1)},,200,`, `${slow},1400,${REASON}`) });
+    assert.equal(code, 0);
+    assert.ok(report.includes(`/a: 300.0 ms of 200 ms, ${hoursAgo(1)}\n- /b/{id}: 1500.0 ms of 1400 ms`), report);
+  });
+
+  test('is red when it is missing or above the default without a reason, for an ignored page too', () => {
+    for (const [end, label] of [
+      [',,', 'without a maximum'],
+      [`,,${REASON}`, 'without a maximum'],
+      ['', 'without a maximum'],
+      [',501,', 'above the default without a reason'],
+      [',501, ', 'above the default without a reason'],
+    ]) {
+      for (const until of ['', '2026-02-20T00:00:00Z']) {
+        const text = `${csv(A)}/b/{id},45.0,${hoursAgo(1)},${until}${end}\n`;
+        const { code, verdict, report } = run({ text });
+        assert.equal(code, 1, end);
+        assert.equal(verdict, `2 pages: 1 ${label}; 0 over their maximum, 0 ignored`);
+        assert.match(report, new RegExp(`## Pages ${label}\\n\\n- /b/\\{id\\}\\n`));
+      }
+    }
+  });
+
+  test('is the default in a file from before the column', () => {
+    const { code, verdict } = run({ text: `${[OLD_HEADER, `${A},`, slow].join('\n')}\n` });
+
+    assert.equal(code, 0);
+    assert.equal(verdict, 'All 2 pages measured within 72 h, 1 over their maximum, 0 ignored');
   });
 });
 
@@ -224,7 +270,7 @@ describe('a pull request', () => {
     const { code, output } = judgeChange(csv(A, old), csv(A, old));
 
     assert.equal(code, 0);
-    assert.equal(output[0], '2 pages: 1 older than 72 h; 0 over 100 ms, 0 ignored');
+    assert.equal(output[0], '2 pages: 1 older than 72 h; 0 over their maximum, 0 ignored');
     assert.equal(output.at(-1), 'Nothing of this comes from this change: it holds develop, not it.');
   });
 
@@ -236,6 +282,24 @@ describe('a pull request', () => {
     const { code, output } = judgeChange(csv(A, old), csv(A, old, '/c,0,0'), router);
     assert.equal(code, 1);
     assert.deepEqual(output.slice(-3), ['## Brought by this change', '', '- /c: unmeasured']);
+  });
+
+  test('is held by a maximum it removed or raised without a reason, not by one that was so before', () => {
+    const [none, raised] = [`${old},,,`, `${old},,900,`];
+
+    for (const [row, reason] of [
+      [none, 'unlimited'],
+      [raised, 'unreasoned'],
+    ]) {
+      const { code, output } = judgeChange(csv(A, old), csv(A, row));
+      assert.equal(code, 1);
+      assert.deepEqual(output.slice(-3), ['## Brought by this change', '', `- /b/{id}: ${reason}`]);
+      assert.equal(judgeChange(csv(A, row), csv(A, row)).code, 0);
+    }
+    assert.equal(judgeChange(csv(A, old), csv(A, `${old},,900,a whole file`)).code, 0);
+    const before = `${[OLD_HEADER, `${A},`, `${old},`].join('\n')}\n`;
+    assert.equal(judgeChange(before, csv(A, old)).code, 0);
+    assert.equal(judgeChange(before, csv(A, none)).code, 1);
   });
 
   test('is held by a new page without a row, not by one that had none before', () => {
@@ -258,7 +322,7 @@ describe('an entry beside the file', () => {
     const { code, verdict } = run({ text, entries: { [name]: line } });
 
     assert.equal(code, 0);
-    assert.equal(verdict, 'All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored');
+    assert.equal(verdict, 'All 2 pages measured within 72 h, 0 over their maximum, 0 ignored');
   });
 
   test('that cannot be read ends with exit code 2', () => {
