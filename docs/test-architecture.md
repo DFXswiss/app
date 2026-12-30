@@ -2089,6 +2089,14 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   and store the Spark address after the injection ends; it does not prove that wallet-api ever answers a challenge for
   another identity, or that a proof wallet-api itself refuses (400 `SparkIdentityProofRequired`, 403
   `SparkIdentityProofInvalid`) takes the same path.
+- **`e2e/passkey-spark-live.spec.ts`: a scripted event stream, Spark session and comparison.**
+  The page's `fetch` of `GET /v1/wallet/events` is answered by a `ReadableStream` the spec feeds, the Spark session is
+  the handbook's (`window.__dfxHandbookSpark`), whose reads answer at once from values the spec sets, and
+  `page.route` answers `POST /v1/wallet/spark/refresh`. A green run proves that each event, a stream opened again and the
+  end of a comparison reach the screen in less than a second within the app (every value is written to the output), that
+  no timer reads the Spark wallet while the stream works, that repeated reloads share one comparison, that limit and
+  failure are said, and that an older wallet-api works as before; it does not prove when wallet-api learns of a payment
+  or sends the event, the time its reads take, nor the device's own Spark session.
 - **`e2e-stack/specs/spark-lightning.spec.ts`: Lightning and Spark against wallet-api's Spark simulator, and a
   third-party LNURL server that is a route of the browser.**
   The cases run the DEV build of the app against wallet-api in DEV, whose sync service (`wallet-sync-dev`) runs

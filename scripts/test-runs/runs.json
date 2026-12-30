@@ -910,6 +910,7 @@
       "files": [
         "passkey-offline.spec.ts",
         "passkey-pull-refresh.spec.ts",
+        "passkey-spark-live.spec.ts",
         "passkey-wallet.spec.ts",
         "wallet-buy-flow.spec.ts",
         "wallet-cancel.spec.ts",

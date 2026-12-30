@@ -1,0 +1,542 @@
+import { expect, imagesLoaded, test, type Locator, type Page } from './visual/fixtures';
+import { chooseDeskAction, openSettingsAtRest, waitForGlassRest } from './helpers/passkey-spec';
+import {
+  fulfillJson,
+  openDesk,
+  openSettingsGroup,
+  registerThroughGuidance,
+  WALLET_NETWORK_IDS,
+  walletNetworks,
+  type DeskAccountOptions,
+} from './helpers/passkey-wallet';
+
+// The Spark wallet of the open DFX Web Wallet on wallet-api's live events (passkey-live.ts, passkey-spark-live.ts) and
+// its comparison with the Spark network (passkey-spark-refresh.ts). Each case that measures sends one event into the
+// page's own stream and takes the time until the screen shows the change, in the page, up to the next frame. Every
+// single value is written to the output of the run ("event to screen") and must stay below one second.
+//
+// What is real: the app with the stream reader, the hook of @dfx.swiss/react and the rendering. What is not: wallet-api.
+// The stream is a ReadableStream the spec feeds behind `fetch`, the session of the device is the handbook's
+// (window.__dfxHandbookSpark), whose reads answer at once, and the comparison is answered by page.route. A measured time
+// is therefore the app's share; the network and wallet-api come on top.
+
+test.describe.configure({ mode: 'parallel' });
+test.use({ viewport: { width: 390, height: 844 } });
+
+const LIMIT_MS = 1_000;
+const T0 = '2026-12-01T10:00:00.000Z';
+const NEW_API = { liveUpdates: true, sparkRefresh: true };
+
+interface Payment {
+  id: string;
+  direction: 'in' | 'out';
+  kind: 'lightning' | 'spark';
+  status: 'pending' | 'completed' | 'failed';
+  amountSats: number;
+  feeSats: number;
+  time: string;
+  invoice: string | null;
+  address: string | null;
+  description: string | null;
+}
+interface Refresh {
+  id: string;
+  status: 'running' | 'done' | 'failed';
+  requestedAt: string;
+  finishedAt: string | null;
+  errorCode: string | null;
+}
+// What wallet-api holds, as the reads of the page answer it.
+interface Held {
+  balanceSats: number;
+  incoming: { count: number; amountSats: number } | null;
+  payments: Payment[];
+  refresh: Refresh | null;
+}
+interface Live {
+  held: Held;
+  // Reads of the state so far, and the streams opened.
+  reads: number;
+  streams: number;
+  readyAt: number;
+  send: (event: string, data: object) => void;
+  close: () => void;
+}
+type LiveWindow = Window & { __sparkLive: Live };
+
+// What the screen must show: `text` in an element of this test id, or anywhere.
+interface Shown {
+  testId?: string;
+  text: string;
+}
+
+function payment(patch: Partial<Payment>): Payment {
+  return {
+    id: '0b7c2d1e-3a4f-4b5c-8d6e-7f8091a2b3c4',
+    direction: 'in',
+    kind: 'spark',
+    status: 'completed',
+    amountSats: 700,
+    feeSats: 0,
+    time: T0,
+    invoice: null,
+    address: null,
+    description: 'Coffee',
+    ...patch,
+  };
+}
+
+async function installWalletApi(page: Page, held: Held): Promise<void> {
+  await page.addInitScript((initial: Held) => {
+    const live: Live = {
+      held: initial,
+      reads: 0,
+      streams: 0,
+      readyAt: 0,
+      send: () => undefined,
+      close: () => undefined,
+    };
+    (window as unknown as LiveWindow).__sparkLive = live;
+    const original = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.endsWith('/v1/wallet/events')) return original(input, init);
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          live.streams += 1;
+          live.send = (event, data) =>
+            controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+          live.close = () => controller.close();
+          init?.signal?.addEventListener('abort', () => {
+            try {
+              controller.error(new DOMException('Aborted', 'AbortError'));
+            } catch {
+              // The stream had ended already.
+            }
+          });
+          live.readyAt = performance.now();
+          live.send('ready', {});
+        },
+      });
+      return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+    };
+    const session = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () => {
+        live.reads += 1;
+        const { balanceSats, incoming, refresh } = live.held;
+        return Promise.resolve({
+          session: null,
+          wallet: { status: 'idle', errorCode: null, balanceSats, syncedAt: '2026-12-01T10:00:00.000Z', incoming },
+          refresh,
+        });
+      },
+      payments: (query: { offset?: number } = {}) =>
+        Promise.resolve({ payments: query.offset ? [] : live.held.payments }),
+      sends: () => Promise.resolve({ sends: [] }),
+      receive: (request: { method: string }) =>
+        Promise.resolve({
+          id: '5d0c7a52-7a0f-4a0e-9c53-2f1d8e3b6a11',
+          method: request.method,
+          amountSats: null,
+          amountFiat: null,
+          rate: null,
+          description: null,
+          status: 'ready',
+          paymentRequest: `sparkrt1pgss${'9qxpqysgqumsaedlu'.repeat(3)}xk7sz8`,
+          errorCode: null,
+          invoiceExpiresAt: null,
+          paid: null,
+          paidAt: null,
+          paymentId: null,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-01T10:00:01.000Z',
+        }),
+    };
+    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = session;
+  }, held);
+}
+
+// The comparison route of wallet-api: what the next request answers, and how many arrived.
+interface Comparison {
+  requests: number;
+  // The newest comparison it named.
+  last: Refresh;
+  answer: 'running' | 'done' | { status: number; body: Record<string, unknown> };
+}
+
+async function openHome(
+  page: Page,
+  {
+    features = NEW_API,
+    held = {},
+    account,
+    answer = 'done',
+  }: {
+    features?: Record<string, boolean>;
+    held?: Partial<Held>;
+    account?: DeskAccountOptions;
+    answer?: Comparison['answer'];
+  } = {},
+): Promise<Comparison> {
+  await installWalletApi(page, { balanceSats: 21000, incoming: null, payments: [], refresh: null, ...held });
+  const comparison: Comparison = {
+    requests: 0,
+    last: { id: 'r0', status: 'done', requestedAt: T0, finishedAt: T0, errorCode: null },
+    answer,
+  };
+  let addresses = 0;
+  page.on('requestfinished', (request) => {
+    if (request.method() !== 'PUT' || !new URL(request.url()).pathname.endsWith('/wallet/addresses')) return;
+    if ((request.postData() ?? '').includes('"spark"')) addresses += 1;
+  });
+  await openDesk(page, 'unlocked', true, {
+    config: {
+      families: { bitcoin: true, evm: false, spark: true },
+      sparkNetwork: 'regtest',
+      networks: walletNetworks(...WALLET_NETWORK_IDS),
+      features,
+    },
+    sparkAccount: true,
+    account,
+  });
+  // After the routes of the desk, so that it answers before them.
+  await page.route('**/v1/wallet/spark/refresh', (route) => {
+    comparison.requests += 1;
+    if (typeof comparison.answer === 'object') {
+      return fulfillJson(route, comparison.answer.body, comparison.answer.status);
+    }
+    const requestedAt = new Date(Date.parse(T0) + comparison.requests * 1000).toISOString();
+    comparison.last = {
+      id: `r${comparison.requests}`,
+      status: comparison.answer,
+      requestedAt,
+      finishedAt: comparison.answer === 'done' ? requestedAt : null,
+      errorCode: null,
+    };
+    return fulfillJson(route, { refresh: comparison.last, joined: false }, 202);
+  });
+  await registerThroughGuidance(page);
+  // Once by the sign-in of the package, once by the desk's own address sync: no late answer reaches a picture.
+  await expect.poll(() => addresses, { timeout: 30000 }).toBeGreaterThanOrEqual(2);
+  return comparison;
+}
+
+const balance = (page: Page): Locator => page.getByTestId('passkey-spark-balance');
+const live = (page: Page): Promise<Pick<Live, 'reads' | 'streams'>> =>
+  page.evaluate(() => {
+    const { reads, streams } = (window as unknown as LiveWindow).__sparkLive;
+    return { reads, streams };
+  });
+
+// The wallet rests: its stream is open and it has shown the balance and the end of the first comparison.
+async function expectAtRest(page: Page, sats = 21000): Promise<void> {
+  await expect(balance(page).getByTestId('passkey-spark-sats')).toHaveText(`${sats} sats`);
+  await expect.poll(async () => (await live(page)).streams).toBe(1);
+  await expect(balance(page).getByRole('status').first()).toContainText('Updated');
+}
+
+/**
+ * Changes what wallet-api holds, tells it (`by`: one event of the kind `spark`, or the end of the stream, whose next one
+ * begins with `ready`) and measures until the screen shows it.
+ */
+async function measure(
+  page: Page,
+  name: string,
+  change: Partial<Held>,
+  expected: Shown,
+  by: 'event' | 'reconnect' = 'event',
+): Promise<{ total: number; afterReady: number }> {
+  const taken = await page.evaluate(
+    ({ change, expected, by }) =>
+      new Promise<{ total: number; afterReady: number }>((resolve, reject) => {
+        const { __sparkLive: spark } = window as unknown as LiveWindow;
+        const shown = (): boolean => {
+          const elements: Element[] = expected.testId
+            ? Array.from(document.querySelectorAll(`[data-testid="${expected.testId}"]`))
+            : [document.body];
+          return elements.some((element) => (element.textContent ?? '').includes(expected.text));
+        };
+        if (shown()) {
+          reject(new Error(`"${expected.text}" showed before the event`));
+          return;
+        }
+        const limit = setTimeout(() => {
+          observer.disconnect();
+          reject(new Error(`"${expected.text}" did not show within 15 s`));
+        }, 15_000);
+        const observer = new MutationObserver(() => {
+          if (!shown()) return;
+          observer.disconnect();
+          clearTimeout(limit);
+          requestAnimationFrame(() => {
+            const now = performance.now();
+            resolve({ total: now - started, afterReady: now - spark.readyAt });
+          });
+        });
+        observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+        Object.assign(spark.held, change);
+        const started = performance.now();
+        if (by === 'event') spark.send('changed', { kinds: ['spark'] });
+        else spark.close();
+      }),
+    { change, expected, by },
+  );
+  const text =
+    by === 'event'
+      ? `${taken.total.toFixed(1)} ms`
+      : `${taken.total.toFixed(1)} ms after the loss, ${taken.afterReady.toFixed(1)} ms after ready`;
+  console.log(`event to screen: ${name}: ${text}`);
+  test.info().annotations.push({ type: 'event to screen', description: `${name}: ${text}` });
+  return taken;
+}
+
+async function measureEvent(page: Page, name: string, change: Partial<Held>, expected: Shown): Promise<void> {
+  expect((await measure(page, name, change, expected)).total).toBeLessThan(LIMIT_MS);
+}
+
+async function reloadData(page: Page): Promise<Locator> {
+  await openSettingsAtRest(page);
+  await openSettingsGroup(page, 'Help');
+  await page.getByRole('button', { name: 'Reload data' }).click();
+  return page.getByRole('dialog', { name: 'Settings' });
+}
+
+test.describe('Spark wallet on live events', () => {
+  test('shows a received Spark transfer while it is incoming, and then in the balance and the payments', async ({
+    page,
+  }) => {
+    await openHome(page);
+    await expectAtRest(page);
+    await measureEvent(
+      page,
+      'received Spark transfer, incoming',
+      { incoming: { count: 1, amountSats: 700 } },
+      { testId: 'passkey-spark-incoming', text: '700 sats' },
+    );
+    await expect(balance(page).getByTestId('passkey-spark-sats')).toHaveText('21000 sats');
+    await imagesLoaded(page);
+    await waitForGlassRest(page);
+    await expect(balance(page)).toHaveScreenshot('passkey-spark-incoming.png');
+
+    await measureEvent(
+      page,
+      'received Spark transfer, credited',
+      { incoming: null, balanceSats: 21700, payments: [payment({})] },
+      { testId: 'passkey-spark-sats', text: '21700 sats' },
+    );
+    await expect(page.getByTestId('passkey-spark-incoming')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-spark-payment')).toHaveCount(1);
+  });
+
+  test('shows a Lightning payment and the change of its status', async ({ page }) => {
+    await openHome(page);
+    await expectAtRest(page);
+    const lightning = { kind: 'lightning', amountSats: 1500, invoice: 'lnbcrt15u1ptest', status: 'pending' } as const;
+    await measureEvent(
+      page,
+      'received Lightning payment',
+      { balanceSats: 22500, payments: [payment(lightning)] },
+      { testId: 'passkey-spark-payment', text: '1500 sats' },
+    );
+    await measureEvent(
+      page,
+      'status change of a payment',
+      { payments: [payment({ ...lightning, status: 'completed' })] },
+      { testId: 'passkey-spark-payment', text: 'Completed' },
+    );
+  });
+
+  test('shows a payment made elsewhere with the same seed', async ({ page }) => {
+    await openHome(page);
+    await expectAtRest(page);
+    await measureEvent(
+      page,
+      'payment made elsewhere with the same seed',
+      { balanceSats: 18990, payments: [payment({ direction: 'out', amountSats: 2000, feeSats: 10 })] },
+      { testId: 'passkey-spark-payment', text: '2000 sats' },
+    );
+    await expect(balance(page).getByTestId('passkey-spark-sats')).toHaveText('18990 sats');
+  });
+
+  test('reads nothing by a timer while the stream works', async ({ page }) => {
+    await openHome(page);
+    await expectAtRest(page);
+    await page.waitForTimeout(1_000);
+    const { reads } = await live(page);
+    // Longer than the 15 s after which the wallet reads without a stream.
+    await page.waitForTimeout(18_000);
+    expect(await live(page)).toEqual({ reads, streams: 1 });
+  });
+
+  test('opens a lost stream again and shows what it missed', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openHome(page);
+    await expectAtRest(page);
+    // A stream lost right after it opened waits its first delay, at most a second.
+    const short = await measure(
+      page,
+      'stream lost shortly after it opened',
+      { balanceSats: 21100 },
+      { testId: 'passkey-spark-sats', text: '21100 sats' },
+      'reconnect',
+    );
+    expect(short.afterReady).toBeLessThan(LIMIT_MS);
+    expect(short.total).toBeLessThan(2 * LIMIT_MS);
+    // One that worked for more than 30 s is opened again at once.
+    await page.waitForTimeout(31_000);
+    const stable = await measure(
+      page,
+      'stream lost after it had worked for 31 s',
+      { balanceSats: 21200 },
+      { testId: 'passkey-spark-sats', text: '21200 sats' },
+      'reconnect',
+    );
+    expect(stable.total).toBeLessThan(LIMIT_MS);
+  });
+});
+
+test.describe('Comparison of the Spark wallet with the Spark network', () => {
+  test('starts when the wallet opens and shows that it runs until its end arrives', async ({ page }) => {
+    const comparison = await openHome(page, { answer: 'running' });
+    const row = balance(page);
+    await expect(row.getByRole('status').first()).toHaveText('Comparing with the Spark network…');
+    expect(comparison.requests).toBe(1);
+    await imagesLoaded(page);
+    await waitForGlassRest(page);
+    await expect(row).toHaveScreenshot('passkey-spark-comparing.png');
+    await expect.poll(async () => (await live(page)).streams).toBe(1);
+    await measureEvent(
+      page,
+      'comparison done, started by opening the wallet',
+      { refresh: { ...comparison.last, status: 'done', finishedAt: T0 } },
+      { testId: 'passkey-spark-balance', text: 'Updated' },
+    );
+  });
+
+  test('runs for Reload data once however often it is asked, until its end arrives', async ({ page }) => {
+    const comparison = await openHome(page);
+    await expectAtRest(page);
+    comparison.answer = 'running';
+    const settings = await reloadData(page);
+    await expect(settings.getByText('Comparing with the Spark network…')).toBeVisible();
+    await waitForGlassRest(page);
+    await expect(page).toHaveScreenshot('passkey-settings-comparing.png');
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await expect(settings.getByText('Comparing with the Spark network…')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reload data' })).toBeEnabled();
+    // One when the wallet opened, one for both clicks.
+    expect(comparison.requests).toBe(2);
+    await measureEvent(
+      page,
+      'comparison done, asked for with Reload data',
+      { refresh: { ...comparison.last, status: 'done', finishedAt: T0 } },
+      { text: 'Data reloaded.' },
+    );
+  });
+
+  test('says that the limit of the account is reached, and that a comparison failed', async ({ page }) => {
+    const comparison = await openHome(page);
+    await expectAtRest(page);
+    comparison.answer = {
+      status: 429,
+      body: { statusCode: 429, code: 'SparkRefreshRateLimited', message: 'SparkRefreshRateLimited', retryAfter: 42 },
+    };
+    const settings = await reloadData(page);
+    await expect(
+      settings.getByText('The wallet was compared with the Spark network too often. Try again in 42 seconds.'),
+    ).toBeVisible();
+    await waitForGlassRest(page);
+    await expect(page).toHaveScreenshot('passkey-settings-compare-limit.png');
+
+    comparison.answer = 'running';
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await expect(settings.getByText('Comparing with the Spark network…')).toBeVisible();
+    await measureEvent(
+      page,
+      'comparison failed',
+      { refresh: { ...comparison.last, status: 'failed', finishedAt: T0, errorCode: 'no-session' } },
+      { text: 'The comparison with the Spark network failed. Please try again in a moment.' },
+    );
+    await waitForGlassRest(page);
+    await expect(page).toHaveScreenshot('passkey-settings-compare-failed.png');
+  });
+
+  test('shows a comparison another device of the account started', async ({ page }) => {
+    await openHome(page);
+    await expectAtRest(page);
+    const other: Refresh = { id: 'other', status: 'running', requestedAt: T0, finishedAt: null, errorCode: null };
+    const requestedAt = '2026-12-01T11:00:00.000Z';
+    await measureEvent(
+      page,
+      'comparison of another device, running',
+      { refresh: { ...other, requestedAt } },
+      { testId: 'passkey-spark-balance', text: 'Comparing with the Spark network…' },
+    );
+    await measureEvent(
+      page,
+      'comparison of another device, done',
+      { refresh: { ...other, requestedAt, status: 'done', finishedAt: requestedAt } },
+      { testId: 'passkey-spark-balance', text: 'Updated' },
+    );
+  });
+});
+
+test.describe('Spark wallet with an older wallet-api', () => {
+  test('reads every 15 s and reloads without a comparison, as before', async ({ page }) => {
+    const comparison = await openHome(page, { features: {} });
+    await expect(balance(page).getByTestId('passkey-spark-sats')).toHaveText('21000 sats');
+    const { reads } = await live(page);
+    await expect.poll(async () => (await live(page)).reads, { timeout: 20_000 }).toBeGreaterThan(reads);
+    const settings = await reloadData(page);
+    await expect(settings.getByText('Data reloaded.', { exact: true })).toBeVisible();
+    expect(comparison.requests).toBe(0);
+    expect((await live(page)).streams).toBe(0);
+  });
+
+  test('says nothing of a route that is missing', async ({ page }) => {
+    const comparison = await openHome(page, {
+      answer: { status: 404, body: { statusCode: 404, code: 'NotFound', message: 'Not found' } },
+    });
+    await expectAtRest(page);
+    const settings = await reloadData(page);
+    await expect(settings.getByText('Data reloaded.', { exact: true })).toBeVisible();
+    expect(comparison.requests).toBe(1);
+  });
+});
+
+test.describe('Incoming payments on the other views', () => {
+  const INCOMING = { incoming: { count: 1, amountSats: 700 } };
+
+  test('shows them on the welcome view of an empty wallet', async ({ page }) => {
+    await openHome(page, { held: { balanceSats: 0 }, account: { empty: true } });
+    await expect(page.getByTestId('passkey-welcome')).toBeVisible();
+    await expect.poll(async () => (await live(page)).streams).toBe(1);
+    await measureEvent(page, 'first payment on the welcome view', INCOMING, {
+      testId: 'passkey-spark-incoming',
+      text: '700 sats',
+    });
+    await imagesLoaded(page);
+    await waitForGlassRest(page);
+    await expect(page).toHaveScreenshot('passkey-welcome-spark-incoming.png', { fullPage: true });
+  });
+
+  test('shows them under the Spark address on Receive', async ({ page }) => {
+    await openHome(page);
+    await expectAtRest(page);
+    await chooseDeskAction(page, 'Receive');
+    const receive = page.getByRole('region', { name: 'Receive' });
+    await receive.getByRole('button', { name: 'Spark', exact: true }).click();
+    await expect(receive.getByTestId('passkey-network-spark')).toBeVisible();
+    await expect(receive.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^sparkrt1/);
+    await measureEvent(page, 'payment while its Spark address shows', INCOMING, {
+      testId: 'passkey-spark-incoming',
+      text: '700 sats',
+    });
+    await imagesLoaded(page);
+    await waitForGlassRest(page);
+    await expect(page).toHaveScreenshot('passkey-receive-spark-incoming.png', { fullPage: true });
+  });
+});

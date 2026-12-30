@@ -419,7 +419,9 @@ reload**, und nach dem Loslassen **Reloading…**, bis die Daten da sind. Ein Zu
 Fenster wie die Einstellungen offen ist, das Gerät offline ist oder die Wallet ihren zuletzt synchronisierten Stand
 offline zeigt, lädt nichts. Im Browser-Tab, der sein eigenes
 Neuladen hat, gibt es weder Knopf noch Zug; ist der Schalter aus, auch in der installierten App nicht, und die Daten
-lädt **Reload data** in den Einstellungen neu.
+lädt **Reload data** in den Einstellungen neu. Ist Lightning an, vergleicht jedes dieser Neuladen die Spark-Wallet
+zusätzlich mit dem Spark-Netzwerk (Abschnitt «Live-Ereignisse und Abgleich mit dem Spark-Netzwerk»); die Anzeige
+**Reloading…** und der Pfeil laufen, bis auch dieser Abgleich zu Ende ist.
 
 ![Startseite der installierten App, während nach unten gezogen wird](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-armed-chromium-linux.png)
 
@@ -926,10 +928,42 @@ unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schl�
   der aufgeklappten Wallet steht deshalb keine Lightning-Zeile.
 
 Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf der
-Startseite. Die Wallet liest es alle 15 Sekunden neu: eine
-eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im Guthaben führt; eine Zahlung an die Spark-Adresse
-zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Läuft die Sitzung nicht, zeigt die Wahl
-**Lightning** nur diese Zeile mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
+Startseite. Eine eingegangene Zahlung zeigt sich dort, sobald wallet-api sie meldet (nächster Abschnitt); eine Zahlung
+an die Spark-Adresse zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Läuft die Sitzung nicht, zeigt
+die Wahl **Lightning** nur diese Zeile mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und
+Lightning».
+
+### Live-Ereignisse und Abgleich mit dem Spark-Netzwerk
+
+wallet-api meldet jede Änderung der Spark-Wallet über den Ereignis-Stream der offenen Wallet
+(`GET /v1/wallet/events`, Schalter `walletLiveUpdates`, Art `spark`): eine eingetroffene oder gutgeschriebene
+Überweisung, das Guthaben, eine neue Zahlung oder ihren neuen Status, auch wenn sie an einem anderen Ort mit denselben
+12 Wörtern entstand, eine bezahlte Rechnung und einen Abgleich. Die Wallet liest darauf sofort die Spark-Daten neu, ohne
+Wartezeit und ohne die übrigen Daten der Wallet. Reisst der Stream ab, verbindet sie sich neu (nach einem Stream, der
+länger als 30 Sekunden lief, sofort) und liest beim ersten Ereignis des neuen Streams alles nach. Solange der Stream
+steht, liest kein Takt mit. Nur ohne Stream oder mit einer älteren wallet-api, die keine Spark-Ereignisse kennt, liest
+die Wallet alle 15 Sekunden und eine offene Rechnung alle 5 Sekunden.
+
+Eine eingetroffene Überweisung gehört erst zum Guthaben, wenn das Gerät ihre Gutschrift signiert hat. Bis dahin steht
+**Incoming: … sats, not part of the balance yet.** mit dem Betrag, den wallet-api nennt (`wallet.incoming`): unter der
+Zeile **Lightning (Spark)**, auf der Willkommensansicht einer leeren Wallet und mit `walletGlassDesign` unter der
+Adresse auf **Receive**.
+
+![Lightning-Zeile mit einer eingetroffenen, noch nicht gutgeschriebenen Überweisung](../screenshots/baseline/passkey-spark-live.spec.ts-passkey-spark-incoming-chromium-linux.png)
+
+Der Abgleich mit dem Spark-Netzwerk (`POST /v1/wallet/spark/refresh`) startet von selbst, sobald die Spark-Sitzung
+läuft, also beim Öffnen, beim Entsperren und bei der Rückkehr in den Vordergrund, und jederzeit auf Wunsch über
+**Reload data**, den Knopf **Reload wallet** oder den Zug nach unten. wallet-api führt ihn ausserhalb der Anfrage aus und
+meldet sein Ende als Ereignis. Solange er läuft, steht **Comparing with the Spark network…** in der Lightning-Zeile, bei
+**Reload data** auch in den Einstellungen; dort folgt **Data reloaded.** Weitere Klicks und andere Geräte des Kontos
+teilen den laufenden Abgleich. Scheitert ein gewünschter Abgleich, sagt die Wallet das: **The comparison with the Spark
+network failed. Please try again in a moment.**, nach zu langer Dauer **The comparison with the Spark network took too
+long. Please try again in a moment.** und beim Limit des Kontos **The wallet was compared with the Spark network too
+often. Try again in … seconds.** Ein Abgleich, der von selbst startete, meldet keinen Fehler. Ohne `sparkRefresh` in
+`features` der Konfiguration von wallet-api oder wenn die Route fehlt (404), lädt **Reload data** nur die gespeicherten
+Daten, ohne Meldung.
+
+![Einstellungen, während der Abgleich mit dem Spark-Netzwerk läuft](../screenshots/baseline/passkey-spark-live.spec.ts-passkey-settings-comparing-chromium-linux.png)
 
 ### Lightning-Zahlungen im Verlauf
 
@@ -1932,7 +1966,8 @@ neuen Tab; ohne beide Schalter gibt es keine Support-Zeile. **Security** zeigt
 sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
 Ultra** oder **Hardware wallets**.
 
-Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
+Unter **Help** lädt **Reload data** Guthaben und Verlauf neu und vergleicht, wenn Lightning an ist, die Spark-Wallet mit
+dem Spark-Netzwerk (Abschnitt «Live-Ereignisse und Abgleich mit dem Spark-Netzwerk»). Mit **Check passkey status** siehst du, wie viele
 Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
 
 **Sign out** steht ganz unten in den Einstellungen, ausserhalb jeder Gruppe, und sperrt die Wallet.

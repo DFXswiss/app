@@ -855,14 +855,20 @@ build with the switch off has it.
   `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
   and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
-  [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
+  [Wallet client rule](#wallet-client-rule)). A `changed` event that names only the kind `spark` reads only the Spark
+  data, at once and without the debounce of the other kinds (`passkey-spark-live.ts`); while the stream is open and
+  wallet-api answers `features.sparkRefresh: true`, no timer reads the Spark wallet, and without either it is read every
+  15 seconds as before. A stream that worked for more than 30 seconds is opened again at once when it ends. The
+  comparison with the Spark network (`POST /v1/wallet/spark/refresh`, `passkey-spark-refresh.ts`) does not depend on this
+  switch: it is there whenever the spark family is on and wallet-api offers it. A background load keeps what the screens show until its answer is in and
   shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
   so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
   it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
-  loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+  loads, `src/__tests__/passkey-spark-live.test.tsx` and `src/__tests__/passkey-spark-refresh.test.ts` the Spark part, and
+  `e2e/passkey-spark-live.spec.ts` measures it from the event to the screen. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and

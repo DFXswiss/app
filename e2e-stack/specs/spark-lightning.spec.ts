@@ -49,7 +49,10 @@
  *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed total and fee stay without a
  *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
  *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
- *    prepared send and of the signature reach the page only after the visitor waited.
+ *    prepared send and of the signature reach the page only after the visitor waited;
+ * 12. a payment that shows on the open desk without a visitor's action, then Settings › Help › Reload data, which asks
+ *    wallet-api for a comparison with the Spark network and says Data reloaded once that has ended (wallet-api's
+ *    constant `sparkRefresh`; skipped against a wallet-api without it).
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -71,6 +74,7 @@ import {
   expectDesk,
   glassOn,
   loginWallet,
+  openSettingsGroup,
   reloadUntilShown,
   sendAmountStep,
 } from './fixtures/passkey-wallet';
@@ -120,6 +124,7 @@ const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 const SIGNATURE = /^\/v1\/wallet\/spark\/send\/[^/]+\/signature$/;
 const CONFIRM = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm$/;
 const CONFIRM_BEGIN = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm\/begin$/;
+const REFRESH = /^\/v1\/wallet\/spark\/refresh$/;
 
 /** Standard base64 of a base64url text (the virtual authenticator takes credential ids in standard base64). */
 const base64 = (url: string): string => {
@@ -765,6 +770,30 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
     const sends = await sparkSendsSince(a.accountId, sendsBefore);
     expect(sends.map((send) => [send.status, send.amount_sat])).toEqual([['published', '1200']]);
+  });
+
+  test('12. a payment shows by itself on the open desk, and Reload data compares the wallet with the Spark network', async () => {
+    test.setTimeout(600_000);
+    const page = a.page;
+    await followFeature('sparkRefresh');
+    const before = await sparkBalance(page);
+    await receiveFromFaucet(a, 1_900);
+    await expectSparkBalance(page, before + 1_900);
+
+    const since = a.requests.length;
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('button', { name: 'Reload data' }).click();
+    // wallet-api ends every comparison after 90 s at the latest; one that failed says so instead.
+    await expect(settings.getByText('Data reloaded.', { exact: true })).toBeVisible({ timeout: 120_000 });
+    // One request at most: a comparison another reason started a moment before is shared without one.
+    const asked = statuses(a.requests, since, REFRESH);
+    expect(asked.length).toBeLessThanOrEqual(1);
+    expect(asked.every((status) => status === 202)).toBe(true);
+    expect(statuses(a.requests, 0, REFRESH)).toContain(202);
+    await page.keyboard.press('Escape');
+    await expectSparkBalance(page, before + 1_900);
   });
 });
 

@@ -11658,6 +11658,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
           expect(address).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
           await click('Spark', screen.getByRole('group', { name: 'Network' }));
           expect(screen.getByTestId('passkey-network-spark')).toBeInTheDocument();
+          // This page shows no balance: a transfer that arrives shows below its address.
+          expect(screen.getByTestId('spark-incoming')).toBeInTheDocument();
         } else {
           expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: path }, { state, clearParams: ['network'] });
         }
