@@ -1042,7 +1042,7 @@
     },
     {
       "id": "history-populated",
-      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "source": "src/components/home/wallet/passkey-history-fold.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-populated",
       "description": "The history folded behind its one line"
     },
@@ -1105,6 +1105,12 @@
       "source": "src/components/home/wallet/passkey-receive-code.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-asked",
       "description": "Receive with an amount: amount, value and note above the code of the payment link"
+    },
+    {
+      "id": "receive-code-mark",
+      "source": "src/components/home/wallet/passkey-qr-mark.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share",
+      "description": "The Bitcoin logo with the network's black sign in the middle of the code (phone)"
     },
     {
       "id": "receive-asked-lightning",

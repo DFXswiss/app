@@ -1895,8 +1895,9 @@ describe('PasskeyDesk', () => {
   // navigation.
   it('hands the page of a row what the row knows of it: a merged entry, and a Bitcoin payment', async () => {
     const onOpenTransaction = jest.fn();
-    open();
+    open(ring(), { token: 'known-row-token' });
     const plain = await renderDesk({ onOpenTransaction }, '/wallet', true);
+    await click('History');
     mockNavigate.mockClear();
     fireEvent.click(screen.getAllByRole('button', { name: /Received Bitcoin/ })[0]);
     expect(onOpenTransaction).toHaveBeenLastCalledWith(
@@ -1933,6 +1934,52 @@ describe('PasskeyDesk', () => {
     await renderDesk({ onOpenTransaction });
     fireEvent.click(await screen.findByRole('button', { name: /Bought/ }));
     expect(onOpenTransaction).toHaveBeenLastCalledWith('h7', undefined);
+  });
+
+  // The home page is gone while the transaction page shows (connect-passkey.tsx): each return mounts it anew.
+  it('folds the history on arrival and has it open only on the way back from a transaction of the same wallet', async () => {
+    const fold = () => screen.getByRole('button', { name: 'History' });
+    const openRow = () => fireEvent.click(screen.getAllByRole('button', { name: /Received Bitcoin/ })[0]);
+    const arrive = () => renderDesk({}, '/wallet', true);
+    mockNavigate.mockImplementation(() => undefined);
+    open(ring(), { token: 'fold-token' });
+    const arrival = await arrive();
+    expect(fold()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
+    await click('History');
+    expect(fold()).toHaveAttribute('aria-expanded', 'true');
+    await click('History');
+    expect(fold()).toHaveAttribute('aria-expanded', 'false');
+    await click('History');
+    openRow();
+    arrival.unmount();
+
+    const back = await arrive();
+    expect(fold()).toHaveAttribute('aria-expanded', 'true');
+    back.unmount();
+    // Any other arrival, also right after it, starts folded.
+    const later = await arrive();
+    expect(fold()).toHaveAttribute('aria-expanded', 'false');
+    await click('History');
+    openRow();
+    later.unmount();
+
+    open(ring(), { token: 'another-fold-token' });
+    await arrive();
+    expect(fold()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it.each([
+    ['names the KYC level of its own DFX session', true],
+    ['says nothing of the KYC level without a DFX session of its own', false],
+  ])('the settings of the glass design: %s', async (_case, own) => {
+    mockOwnSession = own;
+    open();
+    await renderDesk({ kycLevel: 30 }, '/wallet', true);
+    await click('Settings');
+    expect(screen.getByTestId('passkey-settings-account')).toHaveTextContent('Your account');
+    expect(screen.queryAllByText('KYC level 30')).toHaveLength(own ? 1 : 0);
+    expect(screen.queryAllByTestId('passkey-settings-kyc')).toHaveLength(own ? 1 : 0);
   });
 
   // The passkey gate follows wallet-api's transactionPasskeyConfirmation of the config the desk loads anyway, so a
@@ -9317,6 +9364,15 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(within(panel).queryByTestId('passkey-address-reuse')).not.toBeInTheDocument();
   });
 
+  it('leads from the address of Bitcoin in the glass list to its code on Receive', async () => {
+    open();
+    await renderDesk({}, '/wallet', true);
+    const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
+    await click(/^Bitcoin/, row);
+    await click(/^Show QR code/, row);
+    expect(pathname()).toBe('/wallet/receive');
+  });
+
   it('says why the address of a family cannot be shown, without a copy button', async () => {
     open();
     await renderDesk({ receiveError: 'bitcoin' });
@@ -11607,6 +11663,25 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await browse('/wallet/receive?network=spark');
       expect(networkButtons()).toEqual(['On-Chain', 'Spark']);
       expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+    });
+
+    it('shows a payment that comes in on Receive in place of the code, and Done leads home', async () => {
+      offer('Bitcoin');
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/receive', true);
+      expect(await screen.findByTestId('passkey-receive-address')).toBeInTheDocument();
+      expect(screen.queryByText('Payment on its way')).toBeNull();
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
+        const answer = await account(2)(body);
+        const incoming = { txid: 't2', confirmed: false, time: null, netAmount: 5000, direction: 'incoming' };
+        return { ...answer, history: [incoming, ...answer.history] };
+      });
+      await act(async () => publishLiveVersion());
+      expect(await screen.findByText('Payment on its way')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+      await click('Done');
+      expect(pathname()).toBe('/wallet');
     });
 
     it('offers the camera and announces the contacts on the selection of Send', async () => {

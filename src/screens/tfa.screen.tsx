@@ -52,7 +52,7 @@ export interface TfaWalletMode {
 export const WALLET_TFA_APP_HINT =
   'This step needs an authenticator app, which the wallet does not set up. Your entries so far are saved.';
 
-export default function TfaScreen({ wallet }: { wallet?: TfaWalletMode } = {}): JSX.Element {
+export default function TfaScreen({ wallet }: { wallet?: TfaWalletMode }): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { setup2fa: kycSetup2fa, verify2fa: kycVerify2fa } = useKyc();
   const { setup2fa: authSetup2fa, verify2fa: authVerify2fa } = useAuth();

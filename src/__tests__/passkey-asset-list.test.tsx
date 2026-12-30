@@ -486,6 +486,40 @@ describe('PasskeyAssetList', () => {
       expect(panel).not.toBeVisible();
     });
 
+    it('offers the code of an address in a glass row only where the caller has a page for it', () => {
+      const onShowCode = jest.fn();
+      const glass = (offersCode: boolean) => (
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyAssetList
+            rows={[mainnetRow]}
+            currency="EUR"
+            addresses={{ ...addresses('Bitcoin'), onShowCode: () => (offersCode ? onShowCode : undefined) }}
+          />
+        </GlassDesignContext.Provider>
+      );
+      const view = render(glass(true));
+      fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Show QR code Bitcoin' }));
+      expect(onShowCode).toHaveBeenCalledTimes(1);
+      view.rerender(glass(false));
+      expect(screen.getByRole('button', { name: 'Copy address Bitcoin' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Show QR code/ })).toBeNull();
+    });
+
+    it('says in a glass row why an address cannot be shown, without a button for it', () => {
+      const read = () => ({ label: 'Bitcoin', error: 'No address.' });
+      const failing = { offers: () => true, read, onCopy: jest.fn() };
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyAssetList rows={[mainnetRow]} currency="EUR" addresses={failing} />
+        </GlassDesignContext.Provider>,
+      );
+      fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
+      const panel = screen.getByTestId('passkey-asset-address');
+      expect(panel).toHaveTextContent('No address.');
+      expect(within(panel).queryByRole('button')).toBeNull();
+    });
+
     it('reads no address before a glass row is opened', () => {
       const shown = addresses('Bitcoin');
       render(

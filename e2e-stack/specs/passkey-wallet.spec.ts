@@ -936,7 +936,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expectBuyOpen(page, ownPages);
     });
 
-    it(`three Bitcoin payments show in the history, which the glass design folds behind one line (${session})`, async ({ page }) => {
+    it(`three Bitcoin payments show in the history, which the glass design folds behind one line (${session})`, async ({
+      page,
+    }) => {
       if (!(await createDeskWallet(page, 'History wallet'))) return;
       test.setTimeout(360_000);
       const address = await openReceiveAddress(page);

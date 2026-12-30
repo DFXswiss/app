@@ -4,7 +4,7 @@ import { GlassIcon } from './passkey-glass/page-parts';
 import { GlassReveal } from './passkey-glass/reveal';
 
 // Whether the history of the glass home page is open. The caller keeps it: it is closed on every arrival at the home
-// page except on the way back from a transaction (connect-passkey.tsx), in page memory only.
+// page except on the way back from a transaction (historyLeftOpen of passkey-desk.tsx), in page memory only.
 export interface HistoryFold {
   open: boolean;
   onToggle: () => void;

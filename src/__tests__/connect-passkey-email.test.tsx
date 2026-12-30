@@ -723,6 +723,22 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       expect(screen.getByText('Enter the password of your e-mail wallet.')).toBeInTheDocument();
       expect(screen.getByText('Keep the wallet unlocked on this device for 7 days.')).toBeInTheDocument();
     });
+
+    // The password step of a kept e-mail account on /login/passkey: its other login asks for the passkey at once, past
+    // the e-mail step.
+    it('opens the passkey prompt from the password step of a reopened e-mail account on /login/passkey', async () => {
+      FeatureFlags.walletReload = true;
+      mockRestore.mockResolvedValue({ token: 'kept', accountId: 'account-1', bitcoinNetwork: 'regtest', email: {} });
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      mockUnlockFromDevice.mockResolvedValue(undefined);
+      mockLogin.mockReturnValue(new Promise(() => undefined));
+      await renderAutoLogin();
+      expect(await screen.findByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+      expect(mockLogin).not.toHaveBeenCalled();
+      await click('Use a passkey instead');
+      await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(1));
+      expect(screen.queryByLabelText('E-mail address')).not.toBeInTheDocument();
+    });
   });
 
   describe('wallet-api does not offer it', () => {

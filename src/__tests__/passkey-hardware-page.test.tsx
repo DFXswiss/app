@@ -584,11 +584,13 @@ describe('PasskeyHardwarePage', () => {
       fireEvent.click(row());
       expect(within(panel()).queryByRole('status')).not.toBeInTheDocument();
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      expect(row()).toHaveTextContent('Up to date');
       first.unmount();
 
-      getWallets.mockResolvedValue({ items: [wallet({ addresses: [] })] });
+      getWallets.mockResolvedValue({ items: [wallet({ addresses: [], syncState: 'syncing' })] });
       renderGlass();
       await waitFor(() => expect(row()).toBeInTheDocument());
+      expect(row()).toHaveTextContent('Still loading this account');
       fireEvent.click(row());
       expect(panel()).toHaveTextContent('This account has no address yet. Try again in a moment.');
     });
