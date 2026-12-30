@@ -998,11 +998,7 @@ describe('PasskeyDesk', () => {
       it.each([
         ['failed', { kind: 'failed', code: 'no-session' }, SPARK_COMPARE_FAILED],
         ['took too long', { kind: 'failed', code: 'timeout' }, SPARK_COMPARE_TIMEOUT],
-        [
-          'was refused by the limit',
-          { kind: 'limit', seconds: 42 },
-          SPARK_COMPARE_LIMIT.replace('{{seconds}}', '42'),
-        ],
+        ['was refused by the limit', { kind: 'limit', seconds: 42 }, SPARK_COMPARE_LIMIT.replace('{{seconds}}', '42')],
       ])('says on the home that the comparison %s', async (_name, outcome, text) => {
         open();
         await renderHome();
