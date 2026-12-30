@@ -409,7 +409,6 @@ export async function reopenOutgoing(page: Page): Promise<void> {
  */
 export async function expandHistoryUntil(page: Page, row: Locator): Promise<boolean> {
   const history = page.getByRole('region', { name: 'History' });
-  // Once expanded, the glass design's button reads «Show less», which this name leaves alone.
   const more = history.getByRole('button', { name: /^Show (more|all)$/ });
   const loading = page.getByLabel('Loading more transactions');
   for (let step = 0; step < 50; step += 1) {
@@ -418,7 +417,8 @@ export async function expandHistoryUntil(page: Page, row: Locator): Promise<bool
       await more.click();
       continue;
     }
-    const entries = history.getByRole('button');
+    // Once expanded, the glass design's button reads «Show less» and stands below the scrolling rows: no entry.
+    const entries = history.getByRole('button').filter({ hasNotText: /^Show less$/ });
     const before = await entries.count();
     if (before === 0) return false;
     await entries.last().scrollIntoViewIfNeeded();
