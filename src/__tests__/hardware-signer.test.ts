@@ -1,4 +1,4 @@
-import { NOT_A_PUBLIC_ACCOUNT, accountKey } from '../hardware/hardware-signer';
+import { NOT_A_PUBLIC_ACCOUNT, accountKey, holdsAccount, type DeviceSigner } from '../hardware/hardware-signer';
 
 // Public test keys of the BIP-32 and BIP-84 documents (no funds). The check reads the form of a key, so these stand
 // for every public account key and every private key a signer could answer.
@@ -38,5 +38,31 @@ describe('hardware signer adapter', () => {
 
   it('refuses a signer that answered no account', () => {
     expect(() => accountKey(undefined)).toThrow(NOT_A_PUBLIC_ACCOUNT);
+  });
+
+  function connected(originKey: string | undefined): DeviceSigner {
+    return { account: () => (originKey === undefined ? undefined : { originKey: () => originKey }) } as DeviceSigner;
+  }
+
+  it.each([
+    ['the wallet-api form of the origin', `wpkh([f23a9c01/84h/0h/0h]${XPUB}/<0;1>/*)`],
+    ['an origin with apostrophes and capitals', `wpkh([F23A9C01/84'/0'/0']${XPUB}/<0;1>/*)#abcdefgh`],
+  ])('finds the account of a wallet on the device by %s', (_name, descriptor) => {
+    expect(holdsAccount(connected(`${ORIGIN}${XPUB}`), descriptor)).toBe(true);
+  });
+
+  it.each([
+    ['another key', `wpkh([f23a9c01/84h/0h/0h]${TPUB}/<0;1>/*)`],
+    ['another origin', `wpkh([f23a9c02/84h/0h/0h]${XPUB}/<0;1>/*)`],
+    // Base58 tells upper from lower case: a key that differs only there is another key.
+    ['the same letters in another case', `wpkh([f23a9c01/84h/0h/0h]${XPUB.toLowerCase()}/<0;1>/*)`],
+    ['a longer key', `wpkh([f23a9c01/84h/0h/0h]${XPUB}A/<0;1>/*)`],
+    ['no descriptor', null],
+  ])('does not take a wallet with %s for the account of the device', (_name, descriptor) => {
+    expect(holdsAccount(connected(`${ORIGIN}${XPUB}`), descriptor)).toBe(false);
+  });
+
+  it('holds no account while the device answered none', () => {
+    expect(holdsAccount(connected(undefined), `wpkh([f23a9c01/84h/0h/0h]${XPUB}/<0;1>/*)`)).toBe(false);
   });
 });

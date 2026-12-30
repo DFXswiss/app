@@ -1,6 +1,7 @@
 import type { WalletListEntry, WalletListQuery, WalletReceiveMissing } from '@dfx.swiss/core';
 import { hardwareCanShowAddress, walletReceiveAddress } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinBlockchain, PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import { PASSKEY_ERROR_WALLET_NOT_LOADED } from './passkey-error-text';
 
 // What the hardware wallet screens read from wallet-api's wallet list (useWalletApi of @dfx.swiss/react). The screens
 // offer a function only when the answer carries its field: `receive` for the next receive address and `device` for a
@@ -18,9 +19,7 @@ export const HARDWARE_NOT_AVAILABLE = 'Hardware wallets are not available for th
 export const HARDWARE_OFFLINE = 'Your own-key wallets are not available offline.';
 export const HARDWARE_ACCOUNT_REGISTERED = 'This account is already in your wallet.';
 export const HARDWARE_ACCOUNT_REFUSED = 'The account could not be added. Try again.';
-export const HARDWARE_FOREIGN_DEVICE = 'This BitBox02 does not belong to this account.';
 
-export const RECEIVE_NOT_LOADED = 'This wallet could not be loaded. Please try again.';
 export const RECEIVE_ADDRESS_MOVED = 'The previous address was used. This is your new address.';
 export const RECEIVE_SCANNING = 'This account has no address yet. Try again in a moment.';
 export const RECEIVE_ADDRESS_CAP =
@@ -72,7 +71,7 @@ export function hardwareReceive(wallet: HardwareWalletEntry, network: PasskeyBit
   try {
     answer = walletReceiveAddress(wallet, network);
   } catch {
-    return { line: RECEIVE_NOT_LOADED, scanning: false };
+    return { line: PASSKEY_ERROR_WALLET_NOT_LOADED, scanning: false };
   }
   if (answer.missing !== undefined) {
     return { line: MISSING_LINES[answer.missing] ?? RECEIVE_SYNC_ERROR, scanning: answer.missing === 'scanning' };

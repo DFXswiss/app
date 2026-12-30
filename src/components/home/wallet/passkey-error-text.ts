@@ -330,7 +330,6 @@ export const PASSKEY_ERROR_PASSKEY_NOT_STARTED = 'The passkey was not asked. Not
 export const PASSKEY_ERROR_PASSKEY_RESTART =
   'Your account asks for your passkey to confirm this payment. Nothing was sent. Please start the payment again.';
 
-// Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 // The sentences of the BitBox02 device account (/wallet/hardware). The device's own are DEVICE_ERROR_TEXT of
 // src/hardware/device-transport.ts, which only the hardware wallet files import: the page writes the sentence into the
 // error, and a test pins both lists.
@@ -353,6 +352,7 @@ export const PASSKEY_DEVICE_ERROR_TEXTS: readonly string[] = [
   'The device did not answer. Unlock it, open the Bitcoin app and try again.',
 ];
 
+// Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   ...PASSKEY_DEVICE_ERROR_TEXTS,
   PASSKEY_ERROR_FOREIGN_DEVICE,

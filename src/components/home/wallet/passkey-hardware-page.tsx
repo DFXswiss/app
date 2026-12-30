@@ -21,9 +21,9 @@ import type {
 } from '../../../hardware/platform-support';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { bitcoinBlockchain } from './passkey-bitcoin';
+import { PASSKEY_ERROR_FOREIGN_DEVICE } from './passkey-error-text';
 import PasskeyHardwareAccount, { type AccountView } from './passkey-hardware-account';
 import {
-  HARDWARE_FOREIGN_DEVICE,
   HARDWARE_NOT_AVAILABLE,
   HARDWARE_OFFLINE,
   descriptorFingerprint,
@@ -169,8 +169,9 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   const [opened, setOpened] = useState<{ id: string; view: View }>();
   const [chosen, setChosen] = useState<HardwareDevice>();
   const [busy, setBusy] = useState(false);
-  // The device shows a request of this page (a proof).
-  const [waiting, setWaiting] = useState(false);
+  // The BitBox02 that shows a request of this page (a proof, an address). Back gives the request up.
+  const [asked, setAsked] = useState<ConnectedDevice>();
+  const givenUp = useRef<ConnectedDevice | undefined>(undefined);
   const [alert, setAlert] = useState<string>();
   // Why the send ended with the session or the internet; it stays when both are gone.
   const [ended, setEnded] = useState<string>();
@@ -199,7 +200,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     setOpened(undefined);
     setChosen(undefined);
     setBusy(false);
-    setWaiting(false);
+    setAsked(undefined);
     setAlert(undefined);
     if (sessionKey !== undefined) setEnded(undefined);
   }, [sessionKey]);
@@ -267,16 +268,19 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
 
   const reload = () => setReloads((count) => count + 1);
 
-  // The answer of a change of this page, shown before the list is read again.
-  function replaceWallet(next: HardwareWalletEntry): void {
+  // A change this page made at wallet-api, shown before the list is read again; a list asked for before it is dropped.
+  function changeList(change: (items: HardwareWalletEntry[]) => HardwareWalletEntry[]): void {
     newestList()();
-    setList(({ items = [], failed }) => ({
-      items: items.some((item) => item.id === next.id)
+    setList(({ items = [], failed }) => ({ items: change(items), failed }));
+    reload();
+  }
+
+  function replaceWallet(next: HardwareWalletEntry): void {
+    changeList((items) =>
+      items.some((item) => item.id === next.id)
         ? items.map((item) => (item.id === next.id ? next : item))
         : [...items, next],
-      failed,
-    }));
-    reload();
+    );
   }
 
   // One action of the visitor at a time. An action the session was left in writes and shows nothing more, also not its
@@ -289,11 +293,31 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     } catch (error) {
       if (stillOpen(session)) setAlert(errorText(error));
     } finally {
-      if (stillOpen(session)) {
-        setBusy(false);
-        setWaiting(false);
-      }
+      if (stillOpen(session)) setBusy(false);
     }
+  }
+
+  // One request to a device; undefined when the visitor gave it up with Back. The device is disconnected then, so
+  // nothing waits for it, and what it still answers is dropped.
+  async function askDevice<T>(
+    device: ConnectedDevice,
+    request: Parameters<typeof devices.ask<T>>[1],
+  ): Promise<T | undefined> {
+    if (device.device === 'bitbox02') setAsked(device);
+    try {
+      return await devices.ask(device, request);
+    } catch (error) {
+      if (givenUp.current === device) return undefined;
+      throw error;
+    } finally {
+      setAsked((now) => (now === device ? undefined : now));
+    }
+  }
+
+  function giveUp(): void {
+    if (!asked) return;
+    givenUp.current = asked;
+    void devices.close(asked);
   }
 
   // Binds the account to this wallet account: its BitBox02 signs wallet-api's request, which it shows. Without a valid
@@ -301,12 +325,11 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   async function confirmKey(session: OpenPasskey, target: HardwareWalletEntry, device: ConnectedDevice): Promise<void> {
     const { challengeId, message } = await walletApi.getWalletDeviceChallenge(target.id);
     if (!stillOpen(session)) return;
-    setWaiting(true);
-    const signature = await devices.ask(device, (signer) => {
+    const signature = await askDevice(device, (signer) => {
       if (!signer.signKeyProof) throw new DeviceTransportError('failed', `${device.device} signs no key proof`);
       return signer.signKeyProof(message);
     });
-    if (!stillOpen(session)) return;
+    if (signature === undefined || !stillOpen(session)) return;
     const bound = await walletApi.bindWalletDevice(target.id, { challengeId, signature });
     if (stillOpen(session)) replaceWallet(bound);
   }
@@ -354,7 +377,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     if (!connected) return undefined;
     if (!holdsAccount(connected.signer, target.descriptor)) {
       await devices.close(connected);
-      throw new Error(HARDWARE_FOREIGN_DEVICE);
+      throw new Error(PASSKEY_ERROR_FOREIGN_DEVICE);
     }
     await devices.hold(target.id, connected);
     return connected;
@@ -371,8 +394,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     setBusy(true);
     try {
       const device = devices.of(target.id) ?? (await accountDevice(session, target));
-      if (device)
-        found = { matched: (await devices.ask(device, (signer) => signer.showAddress(0, index))) === address };
+      const shown = device && (await askDevice(device, (signer) => signer.showAddress(0, index)));
+      if (shown !== undefined) found = { matched: shown === address };
     } catch (error) {
       const mismatch = errorCode(error)?.startsWith('hardware-') === true && deviceError(error).code === 'mismatch';
       found = mismatch ? { matched: false } : { error: errorText(error) };
@@ -383,21 +406,20 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   }
 
   // A wallet wallet-api no longer knows (removed on another device) is gone as well.
-  async function removeWallet(target: HardwareWalletEntry): Promise<void> {
+  async function removeWallet(session: OpenPasskey, target: HardwareWalletEntry): Promise<void> {
     await walletApi.deleteWallet(target.id).catch((error: unknown) => {
       if (errorCode(error) !== 'WalletNotFound') throw error;
     });
+    if (!stillOpen(session)) return;
     const device = devices.of(target.id);
-    if (device) await devices.close(device);
-    newestList()();
-    setList(({ items = [], failed }) => ({ items: items.filter((item) => item.id !== target.id), failed }));
+    if (device) void devices.close(device);
+    changeList((items) => items.filter((item) => item.id !== target.id));
     setOpened(undefined);
-    reload();
   }
 
   async function removeAccount(session: OpenPasskey, target: HardwareWalletEntry): Promise<void> {
     try {
-      await removeWallet(target);
+      await removeWallet(session, target);
     } catch (error) {
       if (errorCode(error) !== 'WalletPaymentPending') throw error;
       if (stillOpen(session)) setAlert(REMOVE_PENDING);
@@ -492,7 +514,15 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     if (view === 'receive') {
       const name = device ? device.device : bound ? 'bitbox02' : undefined;
       return (
-        <PasskeyWalletPage key="receive" title={t('Receive')} busy={busy} onBack={overview}>
+        <PasskeyWalletPage
+          key="receive"
+          title={t('Receive')}
+          busy={busy && !asked}
+          onBack={() => {
+            giveUp();
+            overview();
+          }}
+        >
           <PasskeyHardwareReceive
             receive={receive}
             busy={busy}
@@ -534,8 +564,9 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       <PasskeyWalletPage
         key="account"
         title={accountName(wallet)}
-        busy={busy}
+        busy={busy && !asked}
         onBack={() => {
+          giveUp();
           setAlert(undefined);
           setOpened(undefined);
         }}
@@ -548,7 +579,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
               })}
             </p>
           )}
-          {waiting && (
+          {asked && (
             <p role="status" className="mt-2 text-sm font-semibold leading-[1.43]">
               {t(DEVICE_WAITING)}
             </p>
