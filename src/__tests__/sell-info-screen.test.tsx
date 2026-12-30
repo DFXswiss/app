@@ -367,6 +367,7 @@ describe('SellInfoScreen', () => {
       ['pays out less', { estimatedAmount: 249 }],
       ['is no longer valid', { isValid: false }],
     ])('signs nothing when the quote %s at the confirmation and shows the new order first', async (_case, change) => {
+      mockSendTransaction.mockResolvedValue('txid-4');
       await renderRunningQuote();
       mockReceiveFor
         .mockResolvedValueOnce(quote(2, change))

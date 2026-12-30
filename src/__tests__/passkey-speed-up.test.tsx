@@ -5933,6 +5933,9 @@ describe('the helpers of the review', () => {
     pin(SPEED_UP_NOT_SENT).toBe('The speed-up was not sent. Nothing changed for this transaction.');
     pin(SPEED_UP_EXPIRED).toBe('This speed-up can no longer be sent. Nothing was sent.');
     pin(SPEED_UP_EXPIRED_NEW).toBe('Speed up prepares a new one.');
+    pin(SPEED_UP_PREPARED_AGAIN).toBe(
+      'This speed-up had to be prepared again. Nothing was sent. Check it and confirm again.',
+    );
     pin(SPEED_UP_CHANGED).toBe('The details of the speed-up changed. Check them and confirm again.');
     pin(SPEED_UP_SIGN_CHECK_REFUSED).toBe(
       'This speed-up can no longer be signed. Nothing was sent, and this transaction stays as it is. Please start the speed-up again.',

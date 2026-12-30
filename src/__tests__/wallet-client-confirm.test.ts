@@ -345,7 +345,9 @@ describe('the payment confirmation of an e-mail session', () => {
     const send = createWalletClient().bitcoinSend(emailSession(), keys);
     await expect(send.submit('prepared' as never, 'signed' as never)).rejects.toBe(other);
     expect(other.refusal.userMessage).toBe('Please confirm this payment. Nothing was sent.');
-    expect(passkeyErrorMessage(other)).toBe('This payment has expired. Nothing was sent. Please start it again.');
+    expect(passkeyErrorMessage(other)).toBe(
+      'This payment can no longer be sent. Nothing was sent. Please start it again.',
+    );
   });
 
   it('confirms with the password the prompt answers, for a send and an import', async () => {
