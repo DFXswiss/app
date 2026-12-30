@@ -83,6 +83,9 @@ interface Signing {
   failure?: string;
 }
 
+// The longest wait of setTimeout, about 24 days: a longer one overflows and would end at once.
+const LONGEST_TIMER = 2 ** 31 - 1;
+
 type Signer = Awaited<ReturnType<KeySetSigners>>;
 
 interface Waiter {
@@ -229,7 +232,7 @@ export default function PasskeyHardwareMultisigSend({
               refuseAgain?.(coded('prepare-expired'));
               void device.close();
             },
-            Math.max(0, Date.parse(expiresAt) - Date.now()),
+            Math.min(LONGEST_TIMER, Math.max(0, Date.parse(expiresAt) - Date.now())),
           );
           const yes = await confirm(review);
           askWallet = walletSigns.current;

@@ -2808,7 +2808,7 @@
     {
       "id": "own-keys-offline",
       "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
-      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-offline",
+      "unreachable": "The gate builds with walletOfflineView on (test.json), whose offline view of the desk takes the place of the page; src/__tests__/passkey-hardware-multisig.test.tsx covers it.",
       "description": "A multisig wallet without the internet: own-key wallets are not available offline"
     },
     {

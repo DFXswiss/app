@@ -539,6 +539,18 @@ describe('a payment that ends before both keys signed', () => {
     expect(((await done()) as Failure).code).toBe('prepare-expired');
   });
 
+  it('is not over at once where its time is longer than a timer can wait', async () => {
+    jest.useFakeTimers();
+    lifetime = 60 * 24 * 60 * 60 * 1000;
+    await open(THREE_DEVICES);
+    await pay();
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await plug(0);
+    expect(screen.getByTestId('multisig-send-signing')).toHaveTextContent('1 of 2 signatures');
+  });
+
   it('is over with its time, while a device shows it, and takes no signer after it', async () => {
     jest.useFakeTimers();
     lifetime = 1000;

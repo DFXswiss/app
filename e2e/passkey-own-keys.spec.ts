@@ -132,10 +132,9 @@ async function openAdd(page: Page, answers: OwnKeysAnswers = {}): Promise<Locato
 
 async function enterDescriptor(page: Page, add: Locator, text: string): Promise<Locator> {
   await add.getByRole('button', { name: 'Enter', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Enter descriptor' });
-  await dialog.getByRole('textbox', { name: 'Descriptor of the wallet' }).fill(text);
-  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  return dialog;
+  const entry = page.getByTestId('passkey-recipient-manual');
+  await entry.getByRole('textbox', { name: 'Descriptor of the wallet' }).fill(text);
+  return entry;
 }
 
 // The view of the first key set of the account.
@@ -240,15 +239,18 @@ test.describe('Multisig wallets of own keys', () => {
   });
 
   test('says why a text is no wallet it takes', async ({ page }) => {
-    const dialog = await enterDescriptor(page, await openAdd(page), `${THREE_DEVICES.slice(0, -1)}q`);
-    await expect(dialog.getByRole('alert')).toBeVisible();
+    const entry = await enterDescriptor(page, await openAdd(page), `${THREE_DEVICES.slice(0, -1)}q`);
+    await expect(entry.getByTestId('passkey-send-address-error')).not.toBeEmpty();
+    await expect(entry.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
     await shot(page, 'passkey-own-keys-add-refused.png');
   });
 
   test('shows the keys of an existing wallet, then asks for a second key where another account uses it', async ({
     page,
   }) => {
-    await enterDescriptor(page, await openAdd(page, { bind: refuse(409, 'SecondProofRequired') }), WITH_WALLET);
+    const add = await openAdd(page, { bind: refuse(409, 'SecondProofRequired') });
+    const entry = await enterDescriptor(page, add, WITH_WALLET);
+    await entry.getByRole('button', { name: 'Continue', exact: true }).click();
     const keys = page.getByTestId('multisig-add-keys');
     await expect(keys.getByRole('list', { name: 'Keys' }).getByRole('listitem')).toHaveCount(3);
     await shot(page, 'passkey-own-keys-add-keys.png');
@@ -315,14 +317,6 @@ test.describe('Multisig wallets of own keys', () => {
       'Your multisig wallets could not be loaded again. The data shown is older.',
     );
     await shot(page, 'passkey-own-keys-wallet-older.png');
-  });
-
-  test('shows nothing of the wallet offline', async ({ page }) => {
-    const view = await openKeySet(page, SHARED);
-    await page.context().setOffline(true);
-    await expect(page.getByText('Your own-key wallets are not available offline.', { exact: true })).toBeVisible();
-    await expect(view).toHaveCount(0);
-    await shot(page, 'passkey-own-keys-offline.png');
   });
 
   test('shows the next receive address with its check on a BitBox02', async ({ page }) => {
