@@ -29,16 +29,22 @@ export async function loadPasskeySpendable(): Promise<PasskeySpendable | undefin
   }
 }
 
-// wallet-api's status of a payment the open wallet submitted (`txid`), from the same account answer: its row of
-// `outgoing` or the unresolved payment. Undefined while no wallet is open, when wallet-api gives no answer or names no
-// such payment: a screen then names no status.
+// wallet-api's status of the payment `txid` in an account answer: its row of `outgoing` or the unresolved payment.
+export function paymentStatusOf(
+  account: Pick<WalletBitcoinAccount, 'outgoing' | 'unresolvedPayment'>,
+  txid: string,
+): WalletBitcoinOutgoingStatus | undefined {
+  const rows = [...(account.outgoing ?? []), ...(account.unresolvedPayment ? [account.unresolvedPayment] : [])];
+  return rows.find((row) => row.txid === txid)?.status;
+}
+
+// wallet-api's status of a payment the open wallet submitted (`txid`), from the same account answer. Undefined while no
+// wallet is open, when wallet-api gives no answer or names no such payment: a screen then names no status.
 export async function loadPasskeyPaymentStatus(txid: string): Promise<WalletBitcoinOutgoingStatus | undefined> {
   const session = getOpenPasskey();
   if (!session?.keys) return undefined;
   try {
-    const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
-    const rows = [...(account.outgoing ?? []), ...(account.unresolvedPayment ? [account.unresolvedPayment] : [])];
-    return rows.find((row) => row.txid === txid)?.status;
+    return paymentStatusOf(await createWalletClient().bitcoinSend(session, session.keys).receiveAccount(), txid);
   } catch {
     return undefined;
   }

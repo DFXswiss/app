@@ -1734,8 +1734,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await mineBlocks(1);
     await waitForChainTip(await blockCount());
 
-    // wallet-api takes the signed payment; the node refuses it (its coin is spent), and wallet-api answers
-    // BroadcastRejected, final. The page shows its sentence after signing and offers no Try again.
+    // wallet-api takes the signed payment; the node refuses it (its coin is spent). wallet-api says so in its answer to
+    // the submit (BroadcastRejected, final) or, when it answered before the node did, in the payment's row, which the
+    // page follows: it then ends its "Payment sent". Either way the sentence shows and no Try again is offered.
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     const failed = page.getByTestId('passkey-send-confirmed-error');
     await expect(failed).toContainText(
@@ -4348,8 +4349,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(kept).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
 
-    // Try again submits the kept payment; the node refuses it and wallet-api answers BroadcastRejected, final. Nothing
-    // was sent, so the kept payment ends and the amount step comes back with wallet-api's sentence, never its code.
+    // Try again submits the kept payment; the node refuses it, final. wallet-api says so in its answer (BroadcastRejected)
+    // or, when it answered before the node did, in the payment's row, which the confirmation follows. Nothing was sent,
+    // so the kept payment ends and the amount step comes back with wallet-api's sentence, never its code.
     await page.getByTestId('wallet-sell-resubmit').click();
     const form = page.getByTestId('wallet-sell-form');
     await expect(form).toBeVisible({ timeout: 90_000 });

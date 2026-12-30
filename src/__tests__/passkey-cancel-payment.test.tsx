@@ -305,6 +305,27 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
   });
 
+  it('takes the sentence of a sent cancellation away once wallet-api names it refused', async () => {
+    await renderPage();
+    await openReview();
+    mockReceiveAccount.mockResolvedValue(account(PENDING));
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
+
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        payment({
+          cancellation: { txid: 'b'.repeat(64), state: 'failed', fee: 392, refund: 99_608, reason: null },
+        }),
+      ),
+    );
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(CANCELLATION_TEXTS.failed);
+    expect(screen.queryByText(CANCEL_SENT)).not.toBeInTheDocument();
+  });
+
   it('Keep payment closes the review at once and releases the prepared cancellation', async () => {
     await renderPage();
     // The review never starts by itself: the page shows Cancel payment, and the review opens on it.

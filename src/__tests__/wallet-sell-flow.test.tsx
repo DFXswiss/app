@@ -4,7 +4,6 @@ const mockQuote = jest.fn();
 const mockPayment = jest.fn();
 const mockReport = jest.fn();
 const mockSetBack = jest.fn();
-const mockStatus = jest.fn();
 let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
 let mockIsComplete = false;
 let mockLikelyReturn = false;
@@ -82,9 +81,6 @@ jest.mock('../hooks/sell-shared.hook', () => ({
 jest.mock('../hooks/sell-address-check.hook', () => ({
   ...jest.requireActual('../hooks/sell-address-check.hook'),
   useSellAddressCheck: () => mockLikelyReturn,
-}));
-jest.mock('../components/home/wallet/passkey-spendable', () => ({
-  loadPasskeyPaymentStatus: (...args: unknown[]) => mockStatus(...args),
 }));
 jest.mock('../components/home/wallet/passkey-session', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-session'),
@@ -194,7 +190,8 @@ function payment(overrides: Record<string, unknown> = {}) {
     isTxDone: false,
     confirmedPaymentInfo: undefined,
     sellTxId: undefined,
-    pay: jest.fn().mockResolvedValue('done'),
+    sentStatus: undefined,
+    pay:jest.fn().mockResolvedValue('done'),
     resubmitKept: jest.fn().mockResolvedValue('done'),
     ...overrides,
   };
@@ -218,7 +215,6 @@ beforeEach(() => {
   mockIsComplete = false;
   mockLikelyReturn = false;
   mockOpenPasskey = {};
-  mockStatus.mockResolvedValue(undefined);
   // jsdom draws nothing: no text width, so an IBAN shows whole unless a case measures one.
   mockTextWidth = undefined;
 });
@@ -752,12 +748,34 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('sell-kept-order')).toHaveTextContent('0.001 BTC → (CHF)');
   });
 
-  it("confirms with the payment's real state at wallet-api and the e-mail note of an account with a mail", async () => {
-    mockStatus.mockResolvedValue('broadcast');
-    const { onDone } = show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-1' }));
+  it('brings the review back when the network refuses a payment after its submit, and pays the same quote again', async () => {
+    const pay = payment({ pay: jest.fn().mockResolvedValue('done') });
+    mockQuote.mockReturnValue(quote());
+    mockPayment.mockReturnValue(pay);
+    const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />;
+    const { rerender } = render(flow());
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    mockPayment.mockReturnValue({ ...pay, isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid' });
+    rerender(flow());
+    expect(screen.getByTestId('wallet-sell-done')).toBeInTheDocument();
+
+    // what the payment hook holds after the refusal: nothing done, the reason
+    mockPayment.mockReturnValue({ ...pay, walletError: 'The Bitcoin network refused this payment.' });
+    rerender(flow());
+    expect(screen.queryByTestId('wallet-sell-done')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The Bitcoin network refused this payment.');
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay.pay).toHaveBeenCalledTimes(2);
+  });
+
+  it("confirms with the payment's real state at wallet-api and the e-mail note of an account with a mail", () => {
+    const done = { isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-1' };
+    const { onDone, onBusy, rerender } = show(quote(), payment(done));
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of Bitcoin');
-    expect(await screen.findByText('Sale waits for confirmation')).toBeInTheDocument();
-    expect(mockStatus).toHaveBeenCalledWith('txid-1');
+    mockPayment.mockReturnValue(payment({ ...done, sentStatus: 'broadcast' }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />);
+    expect(screen.getByText('Sale waits for confirmation')).toBeInTheDocument();
     expect(screen.getByText('≈ 84.95 CHF')).toBeInTheDocument();
     expect(screen.getByText('Payout in preparation')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -775,29 +793,23 @@ describe('WalletSellFlow', () => {
     );
     expect(screen.getByRole('status')).not.toHaveTextContent('by email');
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of Bitcoin');
-    expect(mockStatus).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['rejected', 'Sale refused by the Bitcoin network'],
-    ['failed', 'Sale could not be sent'],
-    ['replaced', 'Sale cancelled'],
-  ])('promises no payout for a payment wallet-api names as %s', async (status, title) => {
-    mockStatus.mockResolvedValue(status);
-    show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-3' }));
-    expect(await screen.findByText(title)).toBeInTheDocument();
+  it('promises no payout for a payment wallet-api names as replaced', () => {
+    show(
+      quote(),
+      payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-3', sentStatus: 'replaced' }),
+    );
+    expect(screen.getByText('Sale cancelled')).toBeInTheDocument();
     expect(screen.queryByText('Payout in preparation')).not.toBeInTheDocument();
     expect(screen.queryByText('≈ 84.95 CHF')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).not.toHaveTextContent('on its way to DFX');
     expect(screen.getByRole('button', { name: 'To the wallet' })).toBeEnabled();
   });
 
-  it('drops a status that arrives after the confirmation left the screen', async () => {
-    let answer: (status: string) => void = () => undefined;
-    mockStatus.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  it('gives the title bar back when the confirmation is left', () => {
     const { unmount } = show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-2' }));
     unmount();
-    await act(async () => answer('confirmed'));
     expect(mockReport).toHaveBeenLastCalledWith(undefined);
     expect(mockSetBack).toHaveBeenLastCalledWith(undefined);
   });

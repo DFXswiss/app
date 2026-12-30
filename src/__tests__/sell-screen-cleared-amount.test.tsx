@@ -460,6 +460,7 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
   PASSKEY_GENERIC_ERROR: 'Something went wrong. Please try again.',
   passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPaymentStatus: () => undefined }));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     getBalances: (...args: unknown[]) => mockGetBalances(...args),

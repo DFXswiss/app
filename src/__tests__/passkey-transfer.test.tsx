@@ -23,6 +23,13 @@ jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
+// The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
+let mockFollowed: { txid?: string; onRefused: (error: Error) => void };
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPaymentStatus: (txid: string | undefined, onRefused: (error: Error) => void) => {
+    mockFollowed = { txid, onRefused };
+  },
+}));
 jest.mock('react-qr-code', () => ({
   __esModule: true,
   default: ({ value, fgColor, bgColor }: { value: string; fgColor?: string; bgColor?: string }) => {
@@ -39,6 +46,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { KeyRing } from '@dfx.swiss/wallet';
 import { FeatureFlags } from '../config/feature-flags';
 import { shortMiddle } from '../components/home/wallet/passkey-bitcoin';
+import { refusedAfterSubmit } from '../components/home/wallet/passkey-submit';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
   PasskeyReceivePanel,
@@ -2017,6 +2025,29 @@ describe('PasskeySendPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByLabelText('Amount (sats)')).toHaveValue(INPUT.amount);
     expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+  });
+
+  it('ends "Payment sent" as a refusal once the network refuses the payment after its submit', () => {
+    render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'taken-tx' } }}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Payment sent');
+    expect(mockFollowed.txid).toBe('taken-tx');
+
+    act(() => mockFollowed.onRefused(refusedAfterSubmit('rejected')));
+    expect(screen.queryByText('Payment sent')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent(
+      'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(mockFollowed.txid).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue(INPUT.amount);
   });
 
   it('shows a restored send-everything failure after confirm without another payment', () => {

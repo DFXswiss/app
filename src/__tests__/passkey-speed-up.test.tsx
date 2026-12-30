@@ -3437,6 +3437,52 @@ describe('the guards of the review: its opening read, the text of its field, rat
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
+  // wallet-api answers the submit before the node does (202): the refusal comes with a later answer.
+  it.each([
+    ['rejected', SPEED_UP_TEXTS.failed],
+    ['failed', SPEED_UP_TEXTS.notSent],
+  ] as const)('takes the sentence of a sent speed-up away once wallet-api names it %s', async (status, text) => {
+    await renderPage();
+    await openReview();
+    mockReceiveAccount.mockResolvedValue(account([outRow()], [payment(), faster({ status: 'queued' })]));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.pending);
+
+    mockReceiveAccount.mockResolvedValue(account([outRow()], [payment(), faster({ status })]));
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(text);
+    expect(screen.queryByText(SPEED_UP_SENT)).not.toBeInTheDocument();
+  });
+
+  it('keeps the sentence of a new speed-up next to an earlier refused one until its own answer is read', async () => {
+    mockReceiveAccount.mockResolvedValue(account([outRow()], [payment(), faster({ status: 'rejected' })]));
+    await renderPage();
+    await openReview();
+    let reloaded: (value: unknown) => void = () => undefined;
+    mockReceiveAccount.mockReturnValue(new Promise((done) => (reloaded = done)));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+    await act(async () =>
+      reloaded(
+        account(
+          [outRow()],
+          [
+            payment(),
+            faster({ status: 'rejected' }),
+            faster({ txid: '9'.repeat(64), status: 'queued', createdAt: '2026-12-15T00:02:00.000Z' }),
+          ],
+        ),
+      ),
+    );
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.pending);
+    expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+  });
+
   it('takes the sentence of a sent speed-up away when Speed up is pressed again', async () => {
     await renderPage();
     await openReview();

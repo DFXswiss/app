@@ -19,6 +19,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
 import { passkeyErrorText } from '../components/home/wallet/passkey-error-text';
 import { resubmitSellPayment } from '../components/home/wallet/passkey-payment';
+import { useSubmittedPaymentStatus } from '../components/home/wallet/passkey-payment-status';
 import { formatMoney } from '../components/home/wallet/passkey-price';
 import {
   dropKeptSellPayment,
@@ -28,7 +29,7 @@ import {
 } from '../components/home/wallet/passkey-session';
 import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useWalletContext } from '../contexts/wallet.context';
+import { useWalletContext, WalletType } from '../contexts/wallet.context';
 import {
   FIAT_BALANCE_CURRENCIES,
   FiatBalanceCurrency,
@@ -631,6 +632,7 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { sell } = useFiatBalance();
   const { sendTransaction, canSendTransaction } = useTxHelper();
+  const { activeWallet } = useWalletContext();
   const assets = useSessionAssets({ sellable: true });
   const [amount, setAmount] = useState('');
   const [assetId, setAssetId] = useState('');
@@ -684,6 +686,13 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
       setPaying(false);
     }
   }
+
+  // The network can refuse a payment after its submit: nothing was sent, so the sale comes back with the reason, as after
+  // a refusal of the submit itself.
+  useSubmittedPaymentStatus(activeWallet === WalletType.PASSKEY ? paid : undefined, (error) => {
+    setPaid(undefined);
+    setPaymentError(error);
+  });
 
   // The wallet's sell page keeps a payment that may have been sent: no new payment here until it is finished there, and
   // this page, which keeps or drops only its own payment (setKept), never reaches a pay() that would drop or replace it.

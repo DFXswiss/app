@@ -26,6 +26,7 @@ import {
   PASSKEY_ERROR_SWAP_CHANGED,
 } from './passkey-error-text';
 import { holdWalletLock } from './passkey-guard';
+import { useSubmittedPaymentStatus } from './passkey-payment-status';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
 import {
@@ -36,6 +37,7 @@ import {
   wipeImports,
   type OpenPasskey,
 } from './passkey-session';
+import { paymentStatusOf } from './passkey-spendable';
 import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
@@ -698,7 +700,9 @@ interface KeptPayment {
 type StoredPayment =
   | { kind: 'sending'; review: Review; settled: Promise<void> }
   | { kind: 'kept'; payment: KeptPayment }
-  | { kind: 'sent'; txid: string };
+  | { kind: 'sent'; txid: string; sender: ImportSender; review: Review };
+
+type SentPayment = Extract<StoredPayment, { kind: 'sent' }>;
 
 // The payments of a session's imports, by import id, outside the screen: leaving the screen or the sheet, or a page
 // change that closes it, never drops one, so no second payment can start for that wallet while one is being sent or
@@ -892,7 +896,7 @@ function ImportDetail(props: {
   // The end of a payment after the user confirmed it: sent, kept for submit() after a failed submit, or, for any other
   // failure, nothing recorded (the error is shown).
   const finish = (outcome: { txid: string } | { error: unknown }, sender: ImportSender, shown: Review): void => {
-    if ('txid' in outcome) return record({ kind: 'sent', txid: outcome.txid });
+    if ('txid' in outcome) return record({ kind: 'sent', txid: outcome.txid, sender, review: shown });
     if (submitFailureCode(outcome.error)) {
       return record({
         kind: 'kept',
@@ -979,6 +983,21 @@ function ImportDetail(props: {
       }
     });
 
+  // The network can refuse a payment after its submit: it is then shown as a payment wallet-api refused at submit.
+  // wallet-api names an import's payment in the account answer of that import.
+  const sentPayment = payment?.kind === 'sent' ? payment : undefined;
+  useSubmittedPaymentStatus(
+    sentPayment?.txid,
+    (error) => finish({ error }, (sentPayment as SentPayment).sender, (sentPayment as SentPayment).review),
+    async (txid) => {
+      try {
+        return paymentStatusOf(await imports.account(props.id), txid);
+      } catch {
+        return undefined;
+      }
+    },
+  );
+
   const button = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';
   const field =
     'mt-1 w-full rounded-[12px] border border-dfxGray-500 bg-white px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
@@ -1000,7 +1019,7 @@ function ImportDetail(props: {
 
   const kept = payment?.kind === 'kept' ? payment.payment : undefined;
   const inFlight = payment?.kind === 'sending' ? payment.review : undefined;
-  const sent = payment?.kind === 'sent' ? payment.txid : undefined;
+  const sent = sentPayment?.txid;
   const shownReview = review ?? inFlight ?? kept?.review;
   // While a payment is being sent or kept, this wallet offers no new payment (the review takes the form's place) and
   // cannot be removed.

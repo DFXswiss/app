@@ -584,9 +584,10 @@ build with the switch off has it.
   sell form as before. Both positions run the same logic (`src/hooks/sell-shared.hook.ts`: the lists, the quote with
   its exact price, what an answer means, the balance and the payment from the wallet), and neither has a route of its
   own: both ask the DFX API's sell quote (`PUT /v1/sell/paymentInfos` and its exact price) and the account's bank
-  accounts, and pay through wallet-api. The one request only the position on sends is the confirmation's read of the
-  payment's state at wallet-api (`loadPasskeyPaymentStatus`, the read of the wallet's transaction page); a payment it
-  names as refused, not sent or cancelled shows that state alone, without the payout. `window.__dfxWalletSellFlowOff` switches it off at runtime,
+  accounts, and pay through wallet-api. Both follow a sent payment's state at wallet-api
+  (`useSubmittedPaymentStatus` of `src/components/home/wallet/passkey-payment-status.ts`, the account answer): a payment
+  it names as refused or not sent ends the confirmation, and the step before comes back with the reason. Only the
+  position on shows the state itself; a cancelled payment shows it alone, without the payout. `window.__dfxWalletSellFlowOff` switches it off at runtime,
   never on (above). `src/__tests__/wallet-trade.test.tsx` and `src/__tests__/wallet-trade-sell-switch.test.ts` test
   both positions; `e2e/wallet-sell-bank-account-dialog.spec.ts`, `e2e/wallet-trade-unavailable.spec.ts` and the
   full-stack cases named "switch walletSellFlow off" run the position off with that override.

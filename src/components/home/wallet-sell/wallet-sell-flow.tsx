@@ -17,7 +17,6 @@ import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../.
 import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
 import { maskedPayoutAccount, SALE_OUTGOING_TITLES, SALE_PAYOUT_ACCOUNT, SALE_TITLE } from '../wallet/passkey-sale';
 import { getOpenPasskey } from '../wallet/passkey-session';
-import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
@@ -141,6 +140,15 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
     const result = await payment.resubmitKept(kept);
     if (result === 'failed') started.current = undefined;
   }
+
+  // The network can refuse a payment after its submit (useSellPayment): the confirmation goes, nothing was sent, and the
+  // step before it comes back with the reason. That quote may be paid again.
+  useEffect(() => {
+    if (!done) return undefined;
+    return () => {
+      started.current = undefined;
+    };
+  }, [done]);
 
   // The confirmation names the account the sale was reviewed and paid with, not one chosen since.
   if (done) {
@@ -910,24 +918,14 @@ function SellDone({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const order = payment.confirmedPaymentInfo as Sell;
-  const [status, setStatus] = useState<keyof typeof SALE_OUTGOING_TITLES>();
+  const status = payment.sentStatus;
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
-
-  useEffect(() => {
-    if (!payment.sellTxId) return;
-    let current = true;
-    void loadPasskeyPaymentStatus(payment.sellTxId).then((answer) => {
-      if (current) setStatus(answer);
-    });
-    return () => {
-      current = false;
-    };
-  }, [payment.sellTxId]);
 
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
-  // wallet-api's states of a payment that did not go to DFX: refused by the network, not sent, or cancelled.
-  const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
+  // wallet-api's state of a payment that did not go to DFX because it was cancelled. A refused one never stays here:
+  // the step before comes back with the reason (useSellPayment).
+  const notSent = status === 'replaced';
 
   return (
     <FitScreen

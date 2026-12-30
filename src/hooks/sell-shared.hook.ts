@@ -15,6 +15,7 @@ import {
   useSell,
 } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSubmittedPaymentStatus } from '../components/home/wallet/passkey-payment-status';
 import {
   dropKeptSellPayment,
   getOpenPasskey,
@@ -25,7 +26,7 @@ import { paymentCause, paymentFailure, submitFailureCode } from '../components/h
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useWalletContext } from '../contexts/wallet.context';
+import { useWalletContext, WalletType } from '../contexts/wallet.context';
 import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
 import { useTxHelper } from './tx-helper.hook';
 import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from './wallets/injected-provider';
@@ -273,6 +274,9 @@ export interface SellPayment {
   isTxDone: boolean;
   confirmedPaymentInfo?: Sell;
   sellTxId?: string;
+  // wallet-api's state of the passkey payment that went through, once it is known. A refusal ends the sale instead:
+  // isTxDone is false again and walletError (or the general failure) names the reason.
+  sentStatus: ReturnType<typeof useSubmittedPaymentStatus>;
   // Pays the quote: keeps the payout currency on the bank account, then the wallet pays (or the integrator's wallet
   // gets the order handed off, or the customer transfers by hand on the app's /sell).
   pay: (paymentInfo: Sell, account: BankAccount | undefined, currency: Fiat | undefined) => Promise<SellPaymentResult>;
@@ -383,6 +387,18 @@ export function useSellPayment({
     }
   }
 
+  // The network can refuse a passkey payment after its submit: nothing was sent, so the sale is not done and the form
+  // comes back as after a refusal of the submit itself.
+  const sentStatus = useSubmittedPaymentStatus(
+    isTxDone && activeWallet === WalletType.PASSKEY ? sellTxId : undefined,
+    (error) => {
+      setTxDone(false);
+      setConfirmedPaymentInfo(undefined);
+      setSellTxId(undefined);
+      showFinalFailure(error);
+    },
+  );
+
   async function pay(
     paymentInfo: Sell,
     account: BankAccount | undefined,
@@ -449,6 +465,7 @@ export function useSellPayment({
     isTxDone,
     confirmedPaymentInfo,
     sellTxId,
+    sentStatus,
     pay,
     resubmitKept,
   };

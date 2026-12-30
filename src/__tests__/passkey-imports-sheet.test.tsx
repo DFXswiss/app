@@ -39,6 +39,21 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     openImportsWithPassword: (...args: unknown[]) => mockOpenImportsWithPassword(...args),
   }),
 }));
+// The payment the sheet follows after its submit (passkey-payment-status.ts, with its own test).
+let mockFollowed: {
+  txid?: string;
+  onRefused: (error: Error) => void;
+  load: (txid: string) => Promise<string | undefined>;
+};
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPaymentStatus: (
+    txid: string | undefined,
+    onRefused: (error: Error) => void,
+    load: (txid: string) => Promise<string | undefined>,
+  ) => {
+    mockFollowed = { txid, onRefused, load };
+  },
+}));
 // The package's checks of recovery words and names are tested in DFXswiss/packages; here stand-ins with the same codes.
 jest.mock('@dfx.swiss/wallet', () => ({
   IMPORT_SCRIPT_TYPES: ['wpkh', 'tr', 'sh-wpkh', 'pkh'],
@@ -88,6 +103,7 @@ import {
   wipeImports,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import { refusedAfterSubmit } from '../components/home/wallet/passkey-submit';
 
 const ABANDON = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
@@ -584,6 +600,39 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
     // A lock asked for meanwhile applies now.
     expect(mockHold).toEqual({ held: 0, taken: 1 });
+  });
+
+  it('ends a sent payment of an import the network refuses after its submit, with the reason and no Try again', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      return { txid: 'c'.repeat(64) };
+    });
+    const imports = fakeImports();
+    await openSavings(imports);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
+    expect(mockFollowed.txid).toBe('c'.repeat(64));
+
+    // The payment's row comes from the account answer of this import; no answer names no status.
+    const row = { txid: 'c'.repeat(64), status: 'queued' };
+    (imports.account as jest.Mock).mockResolvedValueOnce({ outgoing: [row] });
+    await expect(mockFollowed.load(row.txid)).resolves.toBe('queued');
+    expect(imports.account).toHaveBeenLastCalledWith('one');
+    (imports.account as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    await expect(mockFollowed.load(row.txid)).resolves.toBeUndefined();
+
+    act(() => mockFollowed.onRefused(refusedAfterSubmit('rejected')));
+    expect(screen.queryByText(/^Sent\. Transaction/)).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'The payment was refused.The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
+    );
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(mockFollowed.txid).toBeUndefined();
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(screen.getByText('Review payment')).toBeTruthy();
   });
 
   it('cancels at the review without sending, and closes the review after a failure', async () => {

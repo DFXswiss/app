@@ -53,7 +53,19 @@ jest.mock('../components/error-hint', () => ({
 }));
 
 // The page's own session guard runs as it is; only the contexts it reads are replaced.
-jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => ({ isInitialized: mockInitialized }) }));
+let mockActiveWallet: string | undefined;
+jest.mock('../contexts/wallet.context', () => ({
+  WalletType: { PASSKEY: 'Passkey' },
+  useWalletContext: () => ({ isInitialized: mockInitialized, activeWallet: mockActiveWallet }),
+}));
+
+// The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
+let mockFollowed: { txid?: string; onRefused: (error: Error) => void };
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPaymentStatus: (txid: string | undefined, onRefused: (error: Error) => void) => {
+    mockFollowed = { txid, onRefused };
+  },
+}));
 
 // The app's locales are en-US, de-DE, fr-FR and it-IT (settings.context.tsx). Texts of the passkey desk's namespace
 // (screens/home) are marked, so a test sees where a text is translated.
@@ -98,6 +110,7 @@ import {
   setOpenPasskey,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import { refusedAfterSubmit } from '../components/home/wallet/passkey-submit';
 import FiatBalanceScreen, {
   fiatErrorCode,
   fiatNotAvailable,
@@ -199,6 +212,7 @@ beforeEach(() => {
   mockSession = { blockchains: ['Bitcoin'], address: 'bcrt1qcustomer' };
   mockLoggedIn = true;
   mockInitialized = true;
+  mockActiveWallet = 'Passkey';
   mockBankAccounts = {
     isLoading: false,
     bankAccounts: [
@@ -715,6 +729,40 @@ describe('FiatBalanceScreen', () => {
       expect(mockSendTransaction).toHaveBeenCalledTimes(2);
       expect(mockResubmitSellPayment).not.toHaveBeenCalled();
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    });
+
+    async function payFromWallet(): Promise<void> {
+      mockSell.mockResolvedValue(SELL);
+      mockSendTransaction.mockResolvedValue('txid');
+      renderAt('?action=sell&currency=CHF');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '0.001');
+      await press('Continue');
+      await press('Pay from wallet');
+      expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    }
+
+    it('brings the sale back with the reason when the network refuses the payment after its submit', async () => {
+      await payFromWallet();
+      expect(mockFollowed.txid).toBe('txid');
+
+      act(() => mockFollowed.onRefused(refusedAfterSubmit('rejected')));
+      expect(screen.queryByText(/Your payment was sent/)).not.toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent(
+        '[home] The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
+      );
+      expect(screen.getByTestId('fiat-sell-details')).toBeInTheDocument();
+      expect(mockFollowed.txid).toBeUndefined();
+
+      await press('Pay from wallet');
+      expect(mockSendTransaction).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    });
+
+    it('follows no payment of another wallet', async () => {
+      mockActiveWallet = 'MetaMask';
+      await payFromWallet();
+      expect(mockFollowed.txid).toBeUndefined();
     });
 
     async function failAfterSigning(failure: unknown): Promise<ReturnType<typeof renderAt>> {

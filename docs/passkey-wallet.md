@@ -1431,6 +1431,11 @@ dort mit dem Namen des Netzes über dem Haken, mit dem Abstand zum oberen Rand, 
 lang zum Haken, und eine Zeile unter der Gruppe sagt **Transaction ID copied**, sichtbar und für Screenreader; lehnt
 der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** führt zur Wallet-Startseite zurück.
 
+wallet-api nimmt eine Zahlung an, bevor das Bitcoin-Netz sie annimmt. Solange **Payment sent** offen ist, liest die Seite
+deshalb den Stand der Zahlung bei wallet-api. Lehnt das Netz sie ab, endet die Ansicht: Die Seite zeigt den Grund wie bei
+einer Ablehnung gleich beim Senden, ohne **Try again**. Genauso verhalten sich der Verkauf, der Verkauf auf das
+Guthaben und die Zahlung aus einer importierten Wallet.
+
 ![Zahlung gesendet: die Transaktions-ID ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-copied-chromium-linux.png)
 
 ![Zahlung gesendet: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-no-clipboard-chromium-linux.png)

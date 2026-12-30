@@ -89,9 +89,12 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
   the accounts whose wallet holds an address when a transaction of that address is seen and at the end of an address
   sync.
 - The sync service derives and watches 20 unused addresses after the last used one on each chain of a descriptor.
-- wallet-api's `docs/100-ms-rule.md` lists two routes these flows use as known violations of its response time rule:
-  `submit`, of the Bitcoin and of the Ultra routes, waits inside the request for the broadcaster of the sync service,
-  and `POST account` of the Bitcoin routes writes on every request.
+- A 2xx of `submit`, of the Bitcoin and of the Ultra routes, says that wallet-api took the payment, not that the network
+  did: the sync service broadcasts it, and a refusal can come later. The payment's row in `outgoing` of the account answer
+  names it (`rejected`, `failed`), so a page that shows a payment as sent follows that row
+  (`src/components/home/wallet/passkey-payment-status.ts`).
+- wallet-api's `docs/100-ms-rule.md` lists a route these flows use as a known violation of its response time rule:
+  `POST account` of the Bitcoin routes writes on every request.
 
 **DFX packages**
 

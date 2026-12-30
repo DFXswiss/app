@@ -53,6 +53,7 @@ import {
   useLightningAddress,
   type LightningAddressState,
 } from './passkey-lightning-address';
+import { useSubmittedPaymentStatus } from './passkey-payment-status';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
   PAYMENT_REFUSED,
@@ -2734,6 +2735,14 @@ export function PasskeySendPanel({
   const flow = 'mx-auto flex w-full max-w-[520px] flex-col';
   const actions =
     'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none';
+
+  // The network can refuse a payment after its submit: the page then ends it as a refusal of the submit itself.
+  useSubmittedPaymentStatus(stage === 'done' ? result?.txid : undefined, (error) => {
+    setSendError(paymentErrorText(error));
+    setSubmitFailure(error);
+    setResult(undefined);
+    setStage('send-failed');
+  });
 
   const done = readySendDone(stage, result, review);
   if (done) {

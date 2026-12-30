@@ -129,6 +129,39 @@ function notSentFailure<P, S>(
   });
 }
 
+// The final refusals of a payment wallet-api had taken at submit: its states of the payment's row, with the code and
+// the sentence wallet-api answers for them (the sentences are in the translations).
+const AFTER_SUBMIT_REFUSALS = {
+  rejected: {
+    code: 'BroadcastRejected',
+    userMessage: 'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
+  },
+  failed: {
+    code: 'BroadcastFailed',
+    userMessage: 'This payment could not be sent within 24 hours. Nothing left your wallet. Please start a new payment.',
+  },
+};
+
+export type RefusedPaymentStatus = keyof typeof AFTER_SUBMIT_REFUSALS;
+
+// wallet-api's state of a payment that ended without being sent.
+export function isRefusedStatus(status: string | undefined): status is RefusedPaymentStatus {
+  return status !== undefined && Object.hasOwn(AFTER_SUBMIT_REFUSALS, status);
+}
+
+// The refusal of a payment whose submit succeeded and that wallet-api names as refused later (passkey-payment-status.ts),
+// in the form BitcoinSend reports a refusal of the submit itself, so every page ends both the same way.
+export function refusedAfterSubmit(status: RefusedPaymentStatus): Error & {
+  code: 'submit-refused';
+  refusal: { code: string; userMessage: string; retryable: false };
+} {
+  const { code, userMessage } = AFTER_SUBMIT_REFUSALS[status];
+  return Object.assign(new Error(userMessage), {
+    code: 'submit-refused' as const,
+    refusal: { code, userMessage, retryable: false as const },
+  });
+}
+
 // Try again of a kept signed payment, as the package asks (BitcoinSend.submit, DFXswiss/packages#358): after a lost
 // answer whose retry found the passkey confirmation refused, the lost attempt may have been queued, so wallet-api is
 // asked for the payment's outcome (`outcome(prepareId)`) instead of a second submit. Queued, broadcast or confirmed: the

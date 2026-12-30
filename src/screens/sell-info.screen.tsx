@@ -37,6 +37,7 @@ import {
 import { useEffect, useState, type JSX } from 'react';
 import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
+import { useSubmittedPaymentStatus } from 'src/components/home/wallet/passkey-payment-status';
 import { paymentCause, paymentFailure, submitFailureCode } from 'src/components/home/wallet/passkey-submit';
 import { WalletType, useWalletContext } from 'src/contexts/wallet.context';
 import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
@@ -160,7 +161,7 @@ export default function SellInfoScreen(): JSX.Element {
   // another order.
   useEffect(() => {
     if (remainingSeconds <= 1 && !isProcessing && !showsCompletion && !paymentMayBeSent) fetchData();
-  }, [remainingSeconds, isProcessing]);
+  }, [remainingSeconds, isProcessing, showsCompletion]);
 
   useEffect(() => fetchData(), [asset, currency, bankAccount, amountIn, amountOut]);
 
@@ -260,6 +261,18 @@ export default function SellInfoScreen(): JSX.Element {
       setIsProcessing(false);
     }
   }
+
+  // The network can refuse a passkey payment after its submit: nothing was sent, so the order comes back with the reason,
+  // as after a refusal of the submit itself.
+  useSubmittedPaymentStatus(
+    showsCompletion && activeWallet === WalletType.PASSKEY ? sellTxId : undefined,
+    (error) => {
+      setShowsCompletion(false);
+      setConfirmedPaymentInfo(undefined);
+      setSellTxId(undefined);
+      showPaymentFailure(error);
+    },
+  );
 
   // A failed wallet payment, as /sell shows it (sell.screen.tsx showPaymentFailure and showFinalFailure). A rejection
   // in the wallet keeps the customer on the order. The passkey wallet names the cause under the button and keeps the

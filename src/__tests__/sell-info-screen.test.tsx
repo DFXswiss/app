@@ -16,6 +16,7 @@ const mockBankAccount = { id: 1, iban: 'CH9300762011623852957' };
 let mockBankAccounts: { id: number; iban: string }[] | undefined;
 let mockAppParams: Record<string, unknown>;
 let mockActiveWallet: string | undefined;
+let mockFollowed: { txid?: string; onRefused: (error: Error) => void };
 
 const mockGetAssets = () => mockAssets;
 const mockFindByName = (list: { name: string }[], name?: string) => list.find((i) => i.name === name);
@@ -132,6 +133,11 @@ jest.mock('src/components/home/wallet/passkey-host', () => ({
   PASSKEY_GENERIC_ERROR: 'Something went wrong. Please try again.',
   passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
+jest.mock('src/components/home/wallet/passkey-payment-status', () => ({
+  useSubmittedPaymentStatus: (txid: string | undefined, onRefused: (error: Error) => void) => {
+    mockFollowed = { txid, onRefused };
+  },
+}));
 jest.mock('src/contexts/window.context', () => ({
   useWindowContext: () => ({ width: 800 }),
 }));
@@ -152,7 +158,11 @@ import {
   PASSKEY_ERROR_SIGN_CHECK_REFUSED,
   PASSKEY_ERROR_SWAP_CHANGED,
 } from 'src/components/home/wallet/passkey-error-text';
-import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_REFUSED } from 'src/components/home/wallet/passkey-submit';
+import {
+  PAYMENT_MAY_HAVE_BEEN_SENT,
+  PAYMENT_REFUSED,
+  refusedAfterSubmit,
+} from 'src/components/home/wallet/passkey-submit';
 import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
 
 // An error of the wallet package with its code (the device's refusals before the signature, a failed submit).
@@ -273,6 +283,8 @@ describe('SellInfoScreen', () => {
     await clickButton(confirmLabel);
     expect(screen.getByText(completionText)).toBeInTheDocument();
     expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    // Only a payment of the passkey wallet has a row at wallet-api to follow.
+    expect(mockFollowed.txid).toBeUndefined();
 
     await expireQuote();
     expect(mockReceiveFor).toHaveBeenCalledTimes(1);
@@ -390,6 +402,43 @@ describe('SellInfoScreen', () => {
       expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(PAYMENT_REFUSED);
       expect(screen.getByRole('button', { name: confirmLabel })).toBeInTheDocument();
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('brings the order back with the reason when the network refuses the payment after its submit', async () => {
+      mockSendTransaction.mockResolvedValueOnce('txid-1').mockResolvedValueOnce('txid-2');
+      await renderRunningQuote();
+      expect(mockFollowed.txid).toBeUndefined();
+      await clickButton(confirmLabel);
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expect(mockFollowed.txid).toBe('txid-1');
+
+      act(() => mockFollowed.onRefused(refusedAfterSubmit('rejected')));
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(
+        'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
+      );
+      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-1');
+      expect(mockFollowed.txid).toBeUndefined();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expect(mockFollowed.txid).toBe('txid-2');
+    });
+
+    it('loads a new order when the refusal comes after the order expired', async () => {
+      mockSendTransaction.mockResolvedValueOnce('txid-1');
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+      await expireQuote();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+
+      act(() => mockFollowed.onRefused(refusedAfterSubmit('failed')));
+      await flush();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent('could not be sent within 24 hours');
     });
 
     it('hides the button for a payment that may have been sent and completes once it arrives', async () => {

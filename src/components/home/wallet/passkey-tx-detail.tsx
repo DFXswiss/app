@@ -679,6 +679,18 @@ export default function PasskeyTxDetail({
     return () => clearInterval(timer);
   }, [waiting, reviewing, online]);
 
+  // wallet-api can name a speed-up or a cancellation refused after its submit: the page's state then says so, and the note
+  // that it was sent goes, also when a later answer no longer lists it.
+  const refusedSince =
+    (cancelNote === SPEED_UP_SENT &&
+      [speedUp?.state, child?.state].some(
+        (state) => state === 'failed' || state === 'refused' || state === 'notSent',
+      )) ||
+    (cancelNote === CANCEL_SENT && shownCancel === 'failed');
+  useEffect(() => {
+    if (refusedSince && readAfterClose) setCancelNote(undefined);
+  }, [refusedSince, readAfterClose]);
+
   // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
   useEffect(() => {
     if (view.status !== 'loading') heading.current?.focus();
