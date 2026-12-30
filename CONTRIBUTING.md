@@ -2395,12 +2395,6 @@ Receive, in the details of an asset and in a transaction. The full rule is in th
 [README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md#balances-by-asset-never-by-blockchain) of
 DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
 
-Known deviation: at app `develop` `6c7cf58` and wallet-api `develop` `7cd69a8`, `assetRows` in
-`src/components/home/wallet/passkey-portfolio.ts` makes one row per holding `<network>:<symbol>` that wallet-api
-answers, so `Bitcoin:BTC` and `Spark:BTC` are separate rows. Beside them the wallet home shows a separate row "Lightning
-(Spark)" with its own balance (`passkey-spark.tsx`, used in `passkey-desk.tsx`). The correction is a separate order and
-is not built yet.
-
 ### Wallet client rule
 
 **The DFX Web Wallet talks to wallet-api only.** This is binding and comes before the other sections of this file.
