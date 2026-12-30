@@ -281,7 +281,10 @@ describe('isPreviewOf', () => {
 
   it.each<[string, unknown]>([
     ['the preview of the assignment', preview()],
-    ['only the required fields', preview({ bankTx: { id: 42 }, customer: { id: 8801, kycLevel: 0, status: 'Active' } })],
+    [
+      'only the required fields',
+      preview({ bankTx: { id: 42 }, customer: { id: 8801, kycLevel: 0, status: 'Active' } }),
+    ],
     ['null for a field left out', { ...preview(), bankTx: { ...bankTx, name: null }, previewToken: null }],
     ['no token', preview({ previewToken: undefined })],
     ['an unknown code', preview({ effects: ['SomethingNew'], warnings: ['SomethingNew'], refusals: ['SomethingNew'] })],
