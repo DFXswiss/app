@@ -138,7 +138,8 @@ const AFTER_SUBMIT_REFUSALS = {
   },
   failed: {
     code: 'BroadcastFailed',
-    userMessage: 'This payment could not be sent within 24 hours. Nothing left your wallet. Please start a new payment.',
+    userMessage:
+      'This payment could not be sent within 24 hours. Nothing left your wallet. Please start a new payment.',
   },
 };
 

@@ -16,7 +16,8 @@ import {
 import { isRefusedStatus, paymentFailure, refusedAfterSubmit } from '../components/home/wallet/passkey-submit';
 
 const REFUSED = 'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.';
-const NOT_SENT = 'This payment could not be sent within 24 hours. Nothing left your wallet. Please start a new payment.';
+const NOT_SENT =
+  'This payment could not be sent within 24 hours. Nothing left your wallet. Please start a new payment.';
 
 const onRefused = jest.fn();
 let online = true;

@@ -191,7 +191,7 @@ function payment(overrides: Record<string, unknown> = {}) {
     confirmedPaymentInfo: undefined,
     sellTxId: undefined,
     sentStatus: undefined,
-    pay:jest.fn().mockResolvedValue('done'),
+    pay: jest.fn().mockResolvedValue('done'),
     resubmitKept: jest.fn().mockResolvedValue('done'),
     ...overrides,
   };

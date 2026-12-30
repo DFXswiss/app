@@ -264,15 +264,12 @@ export default function SellInfoScreen(): JSX.Element {
 
   // The network can refuse a passkey payment after its submit: nothing was sent, so the order comes back with the reason,
   // as after a refusal of the submit itself.
-  useSubmittedPaymentStatus(
-    showsCompletion && activeWallet === WalletType.PASSKEY ? sellTxId : undefined,
-    (error) => {
-      setShowsCompletion(false);
-      setConfirmedPaymentInfo(undefined);
-      setSellTxId(undefined);
-      showPaymentFailure(error);
-    },
-  );
+  useSubmittedPaymentStatus(showsCompletion && activeWallet === WalletType.PASSKEY ? sellTxId : undefined, (error) => {
+    setShowsCompletion(false);
+    setConfirmedPaymentInfo(undefined);
+    setSellTxId(undefined);
+    showPaymentFailure(error);
+  });
 
   // A failed wallet payment, as /sell shows it (sell.screen.tsx showPaymentFailure and showFinalFailure). A rejection
   // in the wallet keeps the customer on the order. The passkey wallet names the cause under the button and keeps the
@@ -427,7 +424,11 @@ export default function SellInfoScreen(): JSX.Element {
                   </div>
                 )}
                 {paymentError && (
-                  <p role="alert" className="pt-2 w-full text-left text-dfxRed-150" data-testid="sell-info-payment-error">
+                  <p
+                    role="alert"
+                    className="pt-2 w-full text-left text-dfxRed-150"
+                    data-testid="sell-info-payment-error"
+                  >
                     {paymentError}
                   </p>
                 )}
