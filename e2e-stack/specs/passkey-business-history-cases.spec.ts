@@ -168,7 +168,8 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     const reads = await waitForCalls(calls, 'GET', DFX_LINK, 2);
     expect(reads[1].status).toBe(200);
     expect(reads[1].body).toMatchObject({ state: 'active' });
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    // The amount card always holds an empty alert in the glass design; one with text would say something.
+    await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
     // Once that link step is over too: still only the grant and the link of the first login, no revocation.
     await leaveBuyAfterLink(page);
     expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
@@ -243,7 +244,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
       // No screen of its own and no error: the buy page walletTradePages selects stays open and usable.
       await expectBuyOpen(page, ownPages);
-      await expect(page.getByRole('alert')).toHaveCount(0);
+      await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
       await expect(page.getByText(LINK_HINT)).toHaveCount(0);
       // Once the link step is over: exactly one grant, one refused link and one revocation, none of them twice.
       await leaveBuyAfterLink(page);
