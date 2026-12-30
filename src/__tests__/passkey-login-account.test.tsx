@@ -7,6 +7,7 @@ import {
   ACCOUNT_CHOICE_TITLE,
 } from '../components/home/wallet/passkey-account-choice-sheet';
 import { SEPARATE_ACCOUNT_TEXT } from '../components/home/wallet/passkey-separate-account-sheet';
+import { ADD_SESSION_CHANGED } from '../components/home/wallet/passkey-account-question';
 import { DfxAddRefused, DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { takeFiatAfterLink } from '../components/home/wallet/passkey-login-link';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -17,7 +18,7 @@ const mockReplaces = jest.fn();
 const mockAccountToAddTo = jest.fn();
 const mockAccountLoaded = jest.fn();
 const mockIsAddressKnown = jest.fn();
-let mockRefused: string | undefined;
+let mockFailed: { notice?: string } | undefined;
 const mockAddToAccount = jest.fn();
 const mockHook = jest.fn();
 const mockGrant = jest.fn();
@@ -46,14 +47,14 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => {
         accountToAddTo: mockAccountToAddTo,
         accountLoaded: mockAccountLoaded,
         isAddressKnown: mockIsAddressKnown,
-        // like the real one it remembers why the account did not take the wallet
+        // like the real one it remembers every failed add, with the reason of a refusal
         addToAccount: (...args: unknown[]) =>
           mockAddToAccount(...args).catch((error: unknown) => {
-            if (error instanceof DfxAddRefused) mockRefused = error.notice;
+            mockFailed = { notice: error instanceof DfxAddRefused ? error.notice : undefined };
             throw error;
           }),
-        refusedAdd: () => mockRefused,
-        forgetRefusedAdd: () => (mockRefused = undefined),
+        failedAdd: () => mockFailed,
+        forgetFailedAdd: () => (mockFailed = undefined),
         sessionHistoryGrant: () => (mockDfxSession ? mockGrant : undefined),
       };
     },
@@ -112,7 +113,7 @@ describe('PasskeyLoginAccount', () => {
     mockReplaces.mockReset().mockReturnValue(false);
     mockAccountToAddTo.mockReset();
     mockAccountLoaded.mockReset().mockResolvedValue(undefined);
-    mockRefused = undefined;
+    mockFailed = undefined;
     mockIsAddressKnown.mockReset().mockResolvedValue(false);
     mockAddToAccount.mockReset().mockResolvedValue(undefined);
     mockDfxSession = true;
@@ -360,8 +361,47 @@ describe('PasskeyLoginAccount', () => {
       await click('Try again');
       expect(mockIsAddressKnown).toHaveBeenCalledTimes(2);
       expect(choice()).toBeInTheDocument();
+      expect(within(choice() as HTMLElement).queryByRole('alert')).not.toBeInTheDocument();
       expect(mockAddToAccount).toHaveBeenCalledTimes(1);
       expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    describe('after the add failed for the moment and the session ended', () => {
+      async function failedStep(): Promise<void> {
+        mockAddToAccount.mockRejectedValueOnce(Object.assign(new Error('failed'), { statusCode: 503 }));
+        await renderStep();
+        await click(ACCOUNT_CHOICE_ADD);
+        mockReplaces.mockReturnValue(false);
+        mockAccountToAddTo.mockReturnValue(undefined);
+      }
+
+      it('opens a separate account after Try again only by its name', async () => {
+        await failedStep();
+        await click('Try again');
+        expect(within(separateSheet() as HTMLElement).getByRole('alert')).toHaveTextContent(ADD_SESSION_CHANGED);
+        expect(mockConnect).not.toHaveBeenCalled();
+        expect(mockAddToAccount).toHaveBeenCalledTimes(1);
+
+        await click(ACCOUNT_CHOICE_SEPARATE);
+        expect(mockConnect.mock.calls).toEqual([[keys, false]]);
+      });
+
+      it('signs nothing in on Cancel', async () => {
+        await failedStep();
+        await click('Try again');
+        await click('Cancel');
+        expect(separateSheet()).not.toBeInTheDocument();
+        expect(mockConnect).not.toHaveBeenCalled();
+        expect(mockNavigate).not.toHaveBeenCalled();
+      });
+
+      it('signs a wallet in that DFX knows by now', async () => {
+        await failedStep();
+        mockIsAddressKnown.mockResolvedValue(true);
+        await click('Try again');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(mockConnect.mock.calls).toEqual([[keys, false]]);
+      });
     });
 
     describe('while the open account still loads', () => {

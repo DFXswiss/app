@@ -61,7 +61,7 @@ const mockReplacesStored = jest.fn();
 import { LoginMessageMismatchError } from '@dfx.swiss/wallet';
 import { renderHook } from '@testing-library/react';
 import { AddToAccountRefused, type AddToAccountRefusal } from '../util/login-address.util';
-import { forgetRefusedAdd } from '../components/home/wallet/passkey-account-question';
+import { forgetFailedAdd } from '../components/home/wallet/passkey-account-question';
 import {
   DFX_LOGIN_INDEX,
   DFX_LOGIN_MISMATCH,
@@ -117,7 +117,7 @@ describe('usePasskeyDfxAccount', () => {
     mockAuthToken = DFX_TOKEN;
     mockUser = undefined;
     mockUserLoading = false;
-    forgetRefusedAdd(LOGIN_ADDRESS);
+    forgetFailedAdd(LOGIN_ADDRESS);
     localStorage.clear();
     mockReplacesStored.mockReset();
     mockReplacesStored.mockReturnValue(false);
@@ -452,9 +452,9 @@ describe('usePasskeyDfxAccount', () => {
 
       // remembered for this page load, also by another page of the wallet, until the customer cancels or it signs in
       const { result: page } = renderHook(() => usePasskeyDfxAccount());
-      expect(page.current.refusedAdd(keys)).toMatch(text);
-      page.current.forgetRefusedAdd(keys);
-      expect(result.current.refusedAdd(keys)).toBeUndefined();
+      expect(page.current.failedAdd(keys)?.notice).toMatch(text);
+      page.current.forgetFailedAdd(keys);
+      expect(result.current.failedAdd(keys)).toBeUndefined();
     });
 
     it.each(['connect', 'addToAccount'] as const)('forgets a refusal once %s signed in', async (signIn) => {
@@ -468,10 +468,29 @@ describe('usePasskeyDfxAccount', () => {
       // a failure in between keeps it
       mockLogin.mockRejectedValueOnce(new Error('down'));
       await expect(result.current.connect(keys, true)).rejects.toThrow('down');
-      expect(result.current.refusedAdd(keys)).toBeDefined();
+      expect(result.current.failedAdd(keys)).toBeDefined();
 
       await (signIn === 'connect' ? result.current.connect(keys, true) : result.current.addToAccount(keys, account));
-      expect(result.current.refusedAdd(keys)).toBeUndefined();
+      expect(result.current.failedAdd(keys)).toBeUndefined();
+    });
+
+    it.each([
+      ['an account that is being changed', { statusCode: 409, code: 'ACCOUNT_UPDATE_IN_PROGRESS' }],
+      ['too many requests', { statusCode: 429 }],
+      ['no connection', { statusCode: 0 }],
+      ['a failed request', { statusCode: 503 }],
+    ])('remembers the chosen account without a reason after %s, and offers it again', async (_name, failure) => {
+      mailSession();
+      mockLogin.mockRejectedValueOnce(failure);
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+      await expect(result.current.addToAccount(keys, account)).rejects.toBe(failure);
+
+      expect(result.current.failedAdd(keys)).toEqual({ notice: undefined });
+      expect(result.current.accountToAddTo(keys)).toMatchObject({ accountId: 7 });
+      await result.current.addToAccount(keys, account);
+      expect(result.current.failedAdd(keys)).toBeUndefined();
     });
 
     it('waits for the user of the open session, but not while an invitation is due', async () => {

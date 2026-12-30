@@ -127,7 +127,7 @@ import {
   ACCOUNT_CHOICE_SEPARATE_TEXT,
   ACCOUNT_CHOICE_TITLE,
 } from '../components/home/wallet/passkey-account-choice-sheet';
-import { forgetRefusedAdd } from '../components/home/wallet/passkey-account-question';
+import { forgetFailedAdd } from '../components/home/wallet/passkey-account-question';
 import PasskeyDesk from '../components/home/wallet/passkey-desk';
 import {
   REPLACE_SESSION_CANCEL_TEXT,
@@ -241,7 +241,7 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
     mockCall.mockReset();
     mockUser = undefined;
     mockUserLoading = false;
-    forgetRefusedAdd(LOGIN_ADDRESS);
+    forgetFailedAdd(LOGIN_ADDRESS);
     mockLoggedIn = false;
     mockActiveWallet = undefined;
     mockSessionAddress = undefined;
@@ -847,6 +847,50 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(mockLogin).toHaveBeenCalledTimes(1);
         expect(mockLogin.mock.calls[0][6]).toBe(false);
+      });
+    });
+
+    describe('after the add failed for the moment and the session ended', () => {
+      beforeEach(async () => {
+        await renderDesk('/wallet/buy');
+        mockLogin.mockRejectedValueOnce(Object.assign(new Error('down'), { statusCode: 503 }));
+        await click(ACCOUNT_CHOICE_ADD, choice() as HTMLElement);
+        mockLoggedIn = false;
+        mockGetAuthToken.mockReturnValue(undefined);
+        mockUser = undefined;
+        await rerenderDesk();
+      });
+
+      it('opens a separate account after Try again only by its name', async () => {
+        await click('Try again');
+        const dialog = separateSheet() as HTMLElement;
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('Your DFX login changed or ended');
+        expect(dialog).toHaveTextContent(SEPARATE_ACCOUNT_TEXT);
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+
+        await click(ACCOUNT_CHOICE_SEPARATE, dialog);
+        expect(mockLogin).toHaveBeenCalledTimes(2);
+        expect(mockLogin.mock.calls[1]).toHaveLength(9);
+        expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
+      });
+
+      it('asks at the next action as well, and Cancel signs nothing in', async () => {
+        await act(async () => {
+          routerNavigate('/wallet/receive');
+        });
+        await click('Bank purchase');
+        await click('Cancel', separateSheet() as HTMLElement);
+        expect(separateSheet()).toBeNull();
+        expect(mockLogin).toHaveBeenCalledTimes(1);
+        expect(routerLocation.pathname).toBe('/wallet/receive');
+      });
+
+      it('signs a wallet in that DFX knows by now', async () => {
+        addressStatus(async () => ({ known: true }));
+        await click('Try again');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(mockLogin).toHaveBeenCalledTimes(2);
+        expect(mockLogin.mock.calls[1]).toHaveLength(9);
       });
     });
 

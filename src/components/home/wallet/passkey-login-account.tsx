@@ -68,7 +68,7 @@ export default function PasskeyLoginAccount({
   }
 
   function cancel(): void {
-    if (session.keys) dfxAccountRef.current.forgetRefusedAdd(session.keys);
+    if (session.keys) dfxAccountRef.current.forgetFailedAdd(session.keys);
     setStep('declined');
   }
 

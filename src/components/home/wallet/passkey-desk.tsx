@@ -834,7 +834,7 @@ export default function PasskeyDesk({
   }
 
   // Asks before the wallet's DFX sign-in replaces the live DFX session of another account or opens a separate one after
-  // a refused add; resolves with the answer, none when the question was left without one.
+  // a failed add; resolves with the answer, none when the question was left without one.
   function askAccount(session: OpenPasskey, question: AccountQuestion): Promise<AccountAnswer | undefined> {
     return new Promise((resolve) => {
       accountAnswer.current = resolve;
@@ -869,7 +869,7 @@ export default function PasskeyDesk({
       if (!isCurrent()) return false;
       if (question) {
         const answer = await askAccount(session, question);
-        if (answer === 'cancel') dfxAccountRef.current.forgetRefusedAdd(session.keys);
+        if (answer === 'cancel') dfxAccountRef.current.forgetFailedAdd(session.keys);
         if (!answer || answer === 'cancel') return false;
         if (question.account && answer === 'add') {
           try {

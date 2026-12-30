@@ -2890,9 +2890,10 @@ sign-in. "Add to this account" sends `POST /v1/auth` with the token and the `acc
 without it, and accepts only a session of that account. When it is refused, nothing else is sent: the wallet says why and
 asks again as things stand then. An account the DFX API refused is not offered again for that session.
 
-After a refused add, a wallet DFX still does not know opens a separate account only after a click that names it
-("Open a separate account" with the reason, `passkey-separate-account-sheet.tsx`), also when no session is left and at a
-later action or Try again. Only the memory of the page load holds this, until the wallet signed in or the customer
+After an add that failed for any reason, a wallet DFX still does not know opens a separate account only after a click
+that names it ("Open a separate account" with the reason, `passkey-separate-account-sheet.tsx`), also when no session is
+left and at a later action or Try again. A failure that says nothing about the account (no connection, a rate limit, 409
+`ACCOUNT_UPDATE_IN_PROGRESS`) offers the same account again while its session is open. Only the memory of the page load holds this, until the wallet signed in or the customer
 cancelled. `passkey-account-question.ts` decides what the desk and `/login/passkey` ask.
 
 `src/__tests__/passkey-replace-session.test.tsx` and `src/__tests__/passkey-login-account.test.tsx` test each case,

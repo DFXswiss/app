@@ -7,33 +7,42 @@ export interface AccountQuestion {
   replaces: boolean;
   // The choice of a wallet DFX does not know: that account, or one of the wallet's own.
   account?: DfxOpenAccount;
-  // After a refused add nothing is left to choose from: a sign-in opens a separate account, and only a click that names
-  // it does so. The value is why the account did not take the wallet. Without `account` and `separate` the question is
-  // "Switch your DFX login?".
+  // After a failed add nothing is left to choose from: a sign-in opens a separate account, and only a click that names
+  // it does so. The value is why the wallet is not in the chosen account. Without `account` and `separate` the question
+  // is "Switch your DFX login?".
   separate?: string;
-  // The same reason, for the other two questions.
+  // The reason of a refused add, for the other two questions.
   notice?: string;
 }
 
-// The login addresses that an account the customer chose did not take, with the reason. In the memory of this page load,
-// for the desk and /login/passkey together, until the address signed in or the customer cancelled.
-const refusedAdds = new Map<string, string>();
+// Also the reason after a failure that said nothing about the account, once that account can no longer be chosen.
+export const ADD_SESSION_CHANGED = 'Your DFX login changed or ended in the meantime. This wallet was not signed in.';
 
-export function rememberRefusedAdd(address: string, notice: string): void {
-  refusedAdds.set(address, notice);
+// An add the customer chose and that did not succeed. `notice`: why the account did not take the wallet; none after a
+// failure that said nothing about it (no connection, an account that is being changed), which may be tried again.
+export interface FailedAdd {
+  notice?: string;
 }
 
-export function refusedAdd(address: string): string | undefined {
-  return refusedAdds.get(address);
+// The failed adds by login address. In the memory of this page load, for the desk and /login/passkey together, until the
+// address signed in or the customer cancelled.
+const failedAdds = new Map<string, FailedAdd>();
+
+export function rememberFailedAdd(address: string, failed: FailedAdd): void {
+  failedAdds.set(address, failed);
 }
 
-export function forgetRefusedAdd(address: string): void {
-  refusedAdds.delete(address);
+export function failedAdd(address: string): FailedAdd | undefined {
+  return failedAdds.get(address);
+}
+
+export function forgetFailedAdd(address: string): void {
+  failedAdds.delete(address);
 }
 
 // Whether a sign-in without an answer has to go through accountQuestion first.
 export function needsAccountQuestion(dfx: PasskeyDfxAccount, keys: KeyRing): boolean {
-  return dfx.replacesSession(keys) || dfx.refusedAdd(keys) !== undefined;
+  return dfx.replacesSession(keys) || dfx.failedAdd(keys) !== undefined;
 }
 
 // What to ask as things stand now: `question`, or without one a plain sign-in, unless `notice` says that the wallet was
@@ -47,11 +56,12 @@ export async function accountQuestion(
   await newest().accountLoaded();
   const replaces = newest().replacesSession(keys);
   const account = newest().accountToAddTo(keys);
-  const notice = newest().refusedAdd(keys);
-  const unknown = (account !== undefined || notice !== undefined) && !(await newest().isAddressKnown(keys));
+  const failed = newest().failedAdd(keys);
+  const notice = failed?.notice;
+  const unknown = (account !== undefined || failed !== undefined) && !(await newest().isAddressKnown(keys));
   // DFX knows the wallet by now: its sign-in opens no separate account any more
-  if (!unknown) newest().forgetRefusedAdd(keys);
+  if (!unknown) newest().forgetFailedAdd(keys);
   if (!replaces && !unknown) return { notice };
   if (!unknown) return { question: { replaces, notice } };
-  return { question: account ? { replaces, account, notice } : { replaces, separate: notice } };
+  return { question: account ? { replaces, account, notice } : { replaces, separate: notice ?? ADD_SESSION_CHANGED } };
 }
