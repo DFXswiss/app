@@ -68,23 +68,33 @@ export function QrBasic({ data, isLoading, frame = true, mark }: QrBasicProps): 
   if (!frame) {
     // Without the frame the code fills its container: a finished Swiss QR bill (SVG) as it is, a payment text (a
     // GiroCode) drawn as a QR code.
-    return isSVG ? (
-      <img className="h-full w-full" src={`data:image/svg+xml;utf8,${encodeURIComponent(data)}`} alt="Swiss QR Bill" />
-    ) : (
-      <div className="relative h-full w-full">
-        <QRCode
-          value={data}
-          level={marked?.level}
-          fgColor={ink}
-          bgColor="#ffffff"
-          style={{ width: '100%', height: '100%' }}
+    if (isSVG) {
+      return (
+        <img
+          className="h-full w-full"
+          src={`data:image/svg+xml;utf8,${encodeURIComponent(data)}`}
+          alt="Swiss QR Bill"
         />
-        {markShare ? (
-          <div className="absolute inset-0 m-auto bg-white" style={{ width: markShare, height: markShare }}>
-            {mark}
-          </div>
-        ) : null}
+      );
+    }
+    const code = (
+      <QRCode
+        value={data}
+        level={marked?.level}
+        fgColor={ink}
+        bgColor="#ffffff"
+        style={{ width: '100%', height: '100%' }}
+      />
+    );
+    return markShare ? (
+      <div className="relative h-full w-full">
+        {code}
+        <div className="absolute inset-0 m-auto bg-white" style={{ width: markShare, height: markShare }}>
+          {mark}
+        </div>
       </div>
+    ) : (
+      code
     );
   }
 

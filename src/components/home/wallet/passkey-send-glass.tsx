@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode, type Ref, type RefObject } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
-import { CheckIcon } from '../wallet-trade-kit/trade-icons';
+import { CheckIcon, ClockIcon } from '../wallet-trade-kit/trade-icons';
 import { AmountCard, CardArrow, CardNote, FixedUnit, Segment } from '../wallet-trade-kit/trade-parts';
 import { addressGroups, shortMiddle } from './passkey-bitcoin';
 import { GlassIcon } from './passkey-glass/page-parts';
@@ -422,6 +422,7 @@ export function SendDoneScreen({
   headingRef,
   headingId,
   title,
+  onItsWay = false,
   amount,
   counter,
   notice,
@@ -433,6 +434,8 @@ export function SendDoneScreen({
   headingId?: string;
   // The translated heading of an incoming payment; absent: Payment sent.
   title?: string;
+  // An incoming payment the network has not confirmed yet: a clock in the place of the check.
+  onItsWay?: boolean;
   amount: string;
   counter?: ReactNode;
   notice?: ReactNode;
@@ -448,7 +451,7 @@ export function SendDoneScreen({
       main={
         <div className="wtk-done">
           <span className="wtk-done-check">
-            <CheckIcon size={24} strokeWidth={2.4} />
+            {onItsWay ? <ClockIcon /> : <CheckIcon size={24} strokeWidth={2.4} />}
           </span>
           <h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-base font-semibold focus:outline-none">
             <span role="status">{title ?? translate('screens/home', 'Payment sent')}</span>

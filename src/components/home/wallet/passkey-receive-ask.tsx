@@ -46,6 +46,7 @@ function PasskeyReceiveDone({
     <SendDoneScreen
       headingRef={heading}
       title={t(confirmed ? SPARK_RECEIVE_PAID : PAYMENT_INCOMING)}
+      onItsWay={!confirmed}
       amount={`+${formatBtc(sats)}`}
       facts={[
         { label: t('Via'), value: network },
