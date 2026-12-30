@@ -78,7 +78,12 @@ import {
   saleRequest,
 } from '../components/home/wallet/passkey-sale';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import { PAYMENT_NOT_FINAL, PAYMENT_NOT_FINAL_HINT } from '../components/home/wallet/passkey-submit';
+import {
+  IMPORT_NOT_FINAL_HINT,
+  PAYMENT_NOT_FINAL,
+  PAYMENT_NOT_FINAL_HINT,
+  PAYMENT_NOT_FINAL_STATUS,
+} from '../components/home/wallet/passkey-submit';
 import PasskeyTxDetail, { pageSale } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
 import de from '../translations/languages/de.json';
@@ -633,6 +638,8 @@ describe('the texts of a sale', () => {
     SALE_NOT_FINAL,
     PAYMENT_NOT_FINAL,
     PAYMENT_NOT_FINAL_HINT,
+    PAYMENT_NOT_FINAL_STATUS,
+    IMPORT_NOT_FINAL_HINT,
     SALE_UNCONFIRMED,
     SALE_CONFIRMED,
     ...Object.values(SALE_STATES),

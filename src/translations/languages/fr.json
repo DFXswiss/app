@@ -1443,6 +1443,8 @@
     "The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.": "Le réseau Bitcoin a refusé ce paiement. Rien n’a quitté votre wallet. Veuillez lancer un nouveau paiement.",
     "Payment sent, outcome open": "Paiement envoyé, issue incertaine",
     "Sale sent, outcome open": "Vente envoyée, issue incertaine",
+    "Last attempt to send refused, can still be confirmed": "Dernière tentative d’envoi refusée, peut encore être confirmé",
+    "The Bitcoin network accepted this payment and refused it when it was sent again. It can still be confirmed, so please do not pay again. If it is confirmed, the history of this wallet lists it when you open the wallet again.": "Le réseau Bitcoin a accepté ce paiement, puis l’a refusé lors d’un nouvel envoi. Il peut encore être confirmé, veuillez donc ne pas payer une seconde fois. S’il est confirmé, il figure dans l’historique de ce wallet lorsque vous rouvrez le wallet.",
     "The Bitcoin network accepted this payment and refused it when it was sent again. It can still be confirmed, so please do not pay again. The history of your wallet shows its state.": "Le réseau Bitcoin a accepté ce paiement, puis l’a refusé lors d’un nouvel envoi. Il peut encore être confirmé, veuillez donc ne pas payer une seconde fois. L’historique de votre wallet indique son état.",
     "This payment could not be sent within 24 hours. Nothing left your wallet. Please start a new payment.": "Ce paiement n’a pas pu être envoyé dans les 24 heures. Rien n’a quitté votre wallet. Veuillez lancer un nouveau paiement.",
     "The signed payment could not be read. Nothing was sent.": "Le paiement signé n’a pas pu être lu. Rien n’a été envoyé.",

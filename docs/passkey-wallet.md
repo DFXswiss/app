@@ -1557,7 +1557,9 @@ Guthaben und die Zahlung aus einer importierten Wallet.
 Hat das Netz die Zahlung schon einmal angenommen (`broadcastAt` ist gesetzt) und lehnt es sie erst beim erneuten Senden
 ab, kann sie noch bestätigt werden. Dann sagt keine dieser Seiten, dass nichts die Wallet verlassen hat, und keine
 bietet eine neue Zahlung an: Sie zeigen **Payment sent, outcome open** (beim Verkauf **Sale sent, outcome open**) und
-verweisen auf den Verlauf.
+verweisen auf den Verlauf. Unter **Status** steht nach dem Senden **Last attempt to send refused, can still be
+confirmed**. Der Verlauf einer importierten Wallet zeigt keinen Stand einer Zahlung; dort sagt die Seite, dass
+die Zahlung im Verlauf steht, wenn sie bestätigt ist und du die Wallet erneut öffnest.
 
 ![Zahlung gesendet, Ausgang offen](../screenshots/baseline/passkey-payment-open.spec.ts-passkey-phone-send-not-final-chromium-linux.png)
 

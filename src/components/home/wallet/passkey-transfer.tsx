@@ -57,12 +57,12 @@ import {
   useLightningAddress,
   type LightningAddressState,
 } from './passkey-lightning-address';
-import { OUTGOING_TITLES } from './passkey-outgoing';
 import { useSubmittedPayment } from './passkey-payment-status';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
   PAYMENT_NOT_FINAL,
   PAYMENT_NOT_FINAL_HINT,
+  PAYMENT_NOT_FINAL_STATUS,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
@@ -2902,8 +2902,7 @@ export function PasskeySendPanel({
     const review = done.review;
     const doneFiat = fiatOf(review);
     const notFinal = sentNotFinal(followed);
-    // The words of the history, where the person looks the payment up.
-    const state = t(notFinal ? OUTGOING_TITLES.rejected : 'Waiting for confirmation');
+    const state = t(notFinal ? PAYMENT_NOT_FINAL_STATUS : 'Waiting for confirmation');
     const headingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
     if (glass) {
       const copyOf = (value: string, label: string, done: string) => ({

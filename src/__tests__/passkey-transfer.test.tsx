@@ -2077,7 +2077,8 @@ describe('PasskeySendPanel', () => {
       rerender(panel());
       expect(screen.getByRole('heading', { level: 2, name: 'Payment sent, outcome open' })).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(/It can still be confirmed, so please do not pay again/);
-      expect(screen.getByText('Refused by the Bitcoin network')).toBeInTheDocument();
+      expect(screen.getByText('Last attempt to send refused, can still be confirmed')).toBeInTheDocument();
+      expect(screen.queryByText('Refused by the Bitcoin network')).not.toBeInTheDocument();
       expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('taken-tx');
       expect(document.querySelector('.passkey-send-done-check')).toBeNull();
       expect(screen.queryByText('This payment was already submitted.')).not.toBeInTheDocument();

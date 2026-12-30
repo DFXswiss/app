@@ -670,6 +670,9 @@ describe('imported wallets sheet (M-03 part B)', () => {
           const open = screen.getByTestId('passkey-import-not-final');
           expect(open.textContent).toContain('Payment sent, outcome open');
           expect(open.textContent).toContain('please do not pay again');
+          // The history of an import holds no state of a payment, so the sheet promises none.
+          expect(open.textContent).toContain('the history of this wallet lists it when you open the wallet again');
+          expect(open.textContent).not.toContain('shows its state');
           expect(open.textContent).toContain(txid);
           expect(screen.queryByText(/Nothing left your wallet/)).toBeNull();
           expect(screen.queryByText('Review payment')).toBeNull();

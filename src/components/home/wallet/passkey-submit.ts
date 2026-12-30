@@ -169,6 +169,12 @@ export function refusedAfterSubmit(status: RefusedPaymentStatus): Error & {
 export const PAYMENT_NOT_FINAL = 'Payment sent, outcome open';
 export const PAYMENT_NOT_FINAL_HINT =
   'The Bitcoin network accepted this payment and refused it when it was sent again. It can still be confirmed, so please do not pay again. The history of your wallet shows its state.';
+// The same for an imported wallet: its history lists the transactions wallet-api found for it, read when it opens, and
+// never the state of a payment.
+export const IMPORT_NOT_FINAL_HINT =
+  'The Bitcoin network accepted this payment and refused it when it was sent again. It can still be confirmed, so please do not pay again. If it is confirmed, the history of this wallet lists it when you open the wallet again.';
+// Its status on the page after the send, beside PAYMENT_NOT_FINAL: only the last attempt was refused.
+export const PAYMENT_NOT_FINAL_STATUS = 'Last attempt to send refused, can still be confirmed';
 
 // Whether wallet-api names the payment as ended although it may still be confirmed. Only `broadcastAt: null` says that the
 // payment never reached the network.

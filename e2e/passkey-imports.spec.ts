@@ -553,7 +553,7 @@ test.describe('imported wallets (M-03 part B)', () => {
   });
 
   // The network had taken the payment and refused it when wallet-api sent it again: it can still be confirmed, so the
-  // sheet offers no new payment and points to the history.
+  // sheet offers no new payment and says when the history lists it (an import's history holds no state of a payment).
   test('shows a sent payment whose outcome is open', async ({ page }) => {
     const state = await openImports(page);
     await openSavings(page);

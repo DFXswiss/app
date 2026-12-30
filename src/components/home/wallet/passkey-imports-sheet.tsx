@@ -40,9 +40,9 @@ import {
 import { outgoingPaymentOf } from './passkey-spendable';
 import {
   checkedSubmit,
+  IMPORT_NOT_FINAL_HINT,
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_NOT_FINAL,
-  PAYMENT_NOT_FINAL_HINT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
@@ -1079,7 +1079,7 @@ function ImportDetail(props: {
       {sent && notFinal ? (
         <div role="alert" className="mt-2 text-sm text-dfxBlue-800" data-testid="passkey-import-not-final">
           <p className="font-semibold">{t(PAYMENT_NOT_FINAL)}</p>
-          <p>{t(PAYMENT_NOT_FINAL_HINT)}</p>
+          <p>{t(IMPORT_NOT_FINAL_HINT)}</p>
           <p className="break-all">
             {t('Transaction')}: {sent}
           </p>
