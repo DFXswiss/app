@@ -2539,6 +2539,14 @@ last activity. The merchant confirmation of scan to pay shows only what the devi
 fiat amount of the bound invoice text ("Amount in the invoice text") and the host of the scanned code; never the
 merchant name, fiat amount or host of wallet-api's offer.
 
+A payment whose amount the scanned code fixes is prepared by itself once per scan, and only with a package that has
+`cancelSend`. Leaving the view of a scan in any way (Back, the page header, Home, another page) calls `cancelSend()`
+and then `declineSend()`, whatever the page shows and whoever started the payment: the package decides by its own
+state, so what waits for the user's yes ends unsigned, and after the yes nothing ends. An older unsigned payment of the
+same invoice that the session goes on with ends the same way; left before its offer, it may end up closed or stay open,
+and no code tracks which. The view of the unfinished payments has no scan: a payment left there while it is prepared
+stays, and Back at its offer declines it.
+
 **Release note: the package versions.** This code needs the `@dfx.swiss/core`, `@dfx.swiss/react` and
 `@dfx.swiss/wallet` of DFXswiss/packages#380. `package.json` pins exactly the versions published from the develop
 branch of DFXswiss/packages after that pull request was merged: `@dfx.swiss/core` `2.0.0-beta.1`, `@dfx.swiss/react`
