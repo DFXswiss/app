@@ -765,6 +765,60 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-receive-reuse.png');
   });
 
+  test('asks for an amount on Receive, above the code of its payment link', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openLoadedWallet(page, { fiat: true });
+    await chooseDeskAction(page, 'Receive');
+    const receive = region(page, 'Receive');
+    const address = await receive.getByTestId('passkey-receive-address').getAttribute('aria-label');
+    const row = receive.getByRole('button', { name: 'Set an amount', exact: true });
+    await expect(row).toHaveAttribute('aria-expanded', 'false');
+    await row.click();
+    const field = receive.getByRole('textbox', { name: 'Amount', exact: true });
+    await field.fill('0.5');
+    await receive.getByRole('textbox', { name: /^Note for the payer/ }).fill('Dinner');
+    await expect(receive.getByRole('button', { name: 'CHF', exact: true })).toBeVisible();
+    await expect(receive.getByTestId('passkey-receive-counter')).toContainText('CHF');
+    await shot(page, 'passkey-receive-amount.png');
+
+    await receive.getByRole('button', { name: 'Apply', exact: true }).click();
+    const asked = receive.getByTestId('passkey-receive-asked');
+    await expect(asked).toContainText('0.5 BTC');
+    await expect(asked).toContainText('Dinner');
+    await expect(receive.getByRole('button', { name: 'Change amount', exact: true })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    await shot(page, 'passkey-receive-asked.png');
+    await receive.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe(`bitcoin:${address}?amount=0.5&label=Dinner`);
+  });
+
+  test('shows a payment that comes in while Receive is open, then its confirmation', async ({ page }) => {
+    const account = { history: [DESK_RECEIVED] };
+    await openLoadedWallet(page, { account });
+    await chooseDeskAction(page, 'Receive');
+    await expect(page.getByTestId('passkey-receive-address')).toBeVisible();
+    // The wallet loads its account again when the window gets the focus (passkey-live.ts), as after an event of wallet-api.
+    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    account.history = [DESK_UNCONFIRMED, DESK_RECEIVED];
+    await refresh();
+    await expect(page.getByRole('heading', { name: 'Payment on its way' })).toBeFocused();
+    await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.00025 BTC');
+    await expect(page.getByText('Waiting for confirmation', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-receive-qr')).toHaveCount(0);
+    await shot(page, 'passkey-receive-incoming.png');
+
+    account.history = [{ ...DESK_UNCONFIRMED, confirmed: true, height: 210, confirmations: 1 }, DESK_RECEIVED];
+    await refresh();
+    await expect(page.getByRole('heading', { name: 'Payment received' })).toBeVisible();
+    await shot(page, 'passkey-receive-incoming-confirmed.png');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet(?:\?|$)/);
+  });
+
   test('shows the copied receive address', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openWallet(page);

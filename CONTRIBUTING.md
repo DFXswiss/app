@@ -984,7 +984,9 @@ build with the switch off has it.
   opens the form at `/wallet/send/address`. The settings open
   `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey` as pages instead of sheets. A wallet
   known to be empty and unused shows a welcome view on `/wallet`.
-  History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
+  The history is folded behind the one line History and unfolds in place with every row; it is closed on arrival and
+  stays open on the way back from a transaction, which only the memory of the page knows (`passkey-history-fold.tsx`).
+  A row has its kind below the date or in its place when the date is missing.
   The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
   referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
   Settings offers Glass effect under Display. Turning it off keeps layout, sizes, edges and shadows with opaque

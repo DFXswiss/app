@@ -1044,7 +1044,7 @@
       "id": "history-populated",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-populated",
-      "description": "The first two transactions and Show all"
+      "description": "The history folded behind its one line"
     },
     {
       "id": "history-expanded",
@@ -1093,6 +1093,36 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-reuse",
       "description": "Reused-address hint on the receive page"
+    },
+    {
+      "id": "receive-amount",
+      "source": "src/components/home/wallet/passkey-receive-amount.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-amount",
+      "description": "Receive: the row Set an amount unfolded with amount, currency and note"
+    },
+    {
+      "id": "receive-asked",
+      "source": "src/components/home/wallet/passkey-receive-code.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-asked",
+      "description": "Receive with an amount: amount, value and note above the code of the payment link"
+    },
+    {
+      "id": "receive-asked-lightning",
+      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
+      "unreachable": "An amount over Lightning is asked for on the page of the Lightning address, and Staging and local runs have no Lightning address domain (LIGHTNING_ADDRESS_DOMAINS of the wallet package), so that page never shows here; passkey-receive-ask.test.tsx covers the invoice, its failure, its expiry and its payment.",
+      "description": "Receive over Lightning with an amount: the invoice of the wallet"
+    },
+    {
+      "id": "receive-incoming",
+      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-incoming",
+      "description": "An incoming payment in place of the code: Payment on its way"
+    },
+    {
+      "id": "receive-incoming-confirmed",
+      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-incoming-confirmed",
+      "description": "An incoming payment in place of the code: Payment received"
     },
     {
       "id": "receive-copied",
@@ -2652,7 +2682,7 @@
       "id": "hardware-receive",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-receive",
-      "description": "The receive address of a device account, without a connected device"
+      "description": "The row of a device account unfolded: its receive address in full, without a connected device"
     },
     {
       "id": "hardware-receive-check",

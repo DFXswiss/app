@@ -1581,10 +1581,34 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The tile says it visibly; the sentence above is for screen readers (the receive page has no room for a line).
     await expect(receive.getByRole('button', { name: 'Not copied', exact: true })).toBeVisible();
     await page.evaluate(recordClipboard);
-    await backToDesk(page, 'Receive');
-    await payTo(address, 200_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    if (switchOn('walletGlassDesign')) {
+      // With an amount Receive hands over the standard payment link, and the payment shows while the page stays open:
+      // on its way from the mempool, received once wallet-api saw its block. The focus of the window loads the account.
+      await receive.getByRole('button', { name: 'Set an amount', exact: true }).click();
+      await receive.getByRole('textbox', { name: 'Amount', exact: true }).fill('0.002');
+      await receive.getByRole('textbox', { name: /^Note for the payer/ }).fill('Stack run');
+      await receive.getByRole('button', { name: 'Apply', exact: true }).click();
+      await expect(receive.getByTestId('passkey-receive-asked')).toContainText('0.002 BTC');
+      await receive.getByRole('button', { name: /^(Copy|Copied|Not copied)$/ }).click();
+      await expect.poll(copiedText).toBe(`bitcoin:${address}?amount=0.002&label=Stack%20run`);
+      const showsAfterFocus = (title: string) =>
+        expect(async () => {
+          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+          await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 5_000 });
+        }).toPass({ timeout: 90_000 });
+      await payTo(address, 200_000);
+      await showsAfterFocus('Payment on its way');
+      await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.002 BTC');
+      await mineBlocks(1);
+      await waitForChainTip(await blockCount());
+      await showsAfterFocus('Payment received');
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+    } else {
+      await backToDesk(page, 'Receive');
+      await payTo(address, 200_000);
+      await mineBlocks(1);
+      await waitForChainTip(await blockCount());
+    }
     // 200 000 sats at 72 514.31 CHF/BTC.
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }));
     const account = await walletAccountOfCredential(await device.onlyCredentialId());

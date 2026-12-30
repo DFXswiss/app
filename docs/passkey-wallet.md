@@ -18,8 +18,9 @@ its page directly.
 Receive opens with the first network of the wallet. The other available networks stay selectable. Send has one form for
 the amount and the address. Continue to review stays disabled until both can be used. A wallet that is known to be empty
 and unused shows a welcome view instead of the dock, the balance and the assets.
-History previews two entries, with the kind below the date or in its place when the date is missing, then the status and
-the amounts on the right. Show all expands the list and Show less folds it back. The plot comes first in the balance
+The history is one line, History, that unfolds the whole list in place. It is closed on arrival and still open on the way
+back from a transaction. An entry shows the kind below the date or in its place when the date is missing, then the status
+and the amounts on the right. The plot comes first in the balance
 chart, and a drawn plot has no second line with the total below it. Where the wallet offers Show wallet, the control sits at the bottom of the card.
 The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
 referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
@@ -28,8 +29,8 @@ Speed up and Cancel payment open their review as a full page over the transactio
 The settings stay a sheet; their entries open as pages: `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and
 `/wallet/block-passkey`, besides the pages of the recommendations, support, DFX Ultra and hardware wallets. Back returns
 to the settings. A page this wallet does not have leads to the wallet home. Add wallet starts with a choice (scan, paste,
-enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account is a page of its
-own.
+enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account unfolds in the row
+of the account, together with its check on the device.
 
 Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
 opaque surfaces and no optical effects; sizes, edges and shadows stay the same.
@@ -316,7 +317,8 @@ Mit `walletGlassDesign` begrüsst dich eine Wallet, die sicher leer und unbenutz
 ist, mit **Welcome**, **Your wallet is ready** und **Only you have access to your Bitcoin**. Darunter fragt sie **How
 would you like to start?**: **Buy Bitcoin** (**With CHF or EUR by bank**, nur wo der Bankkauf angeboten wird) öffnet den
 Kauf, **Transfer to your wallet** (**From another wallet or an exchange**) die Empfangsseite. Gesamtguthaben, Grafik,
-Vermögenswerte und die untere Leiste fehlen in dieser Ansicht.
+Vermögenswerte und die untere Leiste fehlen in dieser Ansicht. In jeder anderen Wallet steht **Welcome** über dem
+Gesamtguthaben, ohne Namen, denn die App kennt keinen.
 
 ![Wallet-Startseite mit Gesamtguthaben, Transaktionsverlauf und den Aktionen Receive, Scan und Send](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-chromium-linux.png)
 
@@ -334,9 +336,9 @@ seconds.**
 
 ![Aufgeklappte Wallet bei nicht verfügbaren Bitcoin-Kontodaten](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline-chromium-linux.png)
 
-Mit `walletGlassDesign` zeigt **History** zunächst zwei Einträge. Unter dem Datum steht die Art des Vorgangs, darunter
-gegebenenfalls sein Status. Rechts stehen Betrag und Gegenwert. **Show all** öffnet die längere Liste, **Show less**
-klappt sie wieder ein. Ohne diesen Schalter siehst du zunächst bis zu fünf Einträge mit Titel und bei Bedarf **Show more**.
+Mit `walletGlassDesign` ist der Verlauf hinter der einen Zeile **History** zugeklappt. Ein Tipp darauf klappt die ganze
+Liste auf, ein zweiter klappt sie wieder zu. Kommst du von einer Transaktion zurück, ist sie noch offen. Unter dem Datum
+steht die Art des Vorgangs, darunter gegebenenfalls sein Status. Rechts stehen Betrag und Gegenwert. Ohne diesen Schalter siehst du zunächst bis zu fünf Einträge mit Titel und bei Bedarf **Show more**.
 Bei Bankeinzahlungen (auch ohne Zuordnung), Bankauszahlungen, Empfehlungsprämien, Überträgen an dich selbst sowie
 Wechselgeld und Startguthaben auf Waystone siehst du mit `walletGlassDesign` den Titel als Art des Vorgangs.
 
@@ -386,9 +388,9 @@ Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen
 neben dem Titel und die Zeile **Network** auf der Transaktionsseite. Mit `walletGlassDesign` steht es nur auf der
 Transaktionsseite.
 
-![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
+![Startseite mit dem zugeklappten Verlauf hinter der Zeile History](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
 
-![Erweiterter Verlauf nach der Auswahl von Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
+![Aufgeklappter Verlauf mit eingehenden und ausgehenden Transaktionen](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
 
 Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen im Verlauf wie andere Zahlungen derselben Art.
 Darunter steht der Status von wallet-api: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie
@@ -826,6 +828,26 @@ der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ga
 Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
 ist nicht kopiert. Ohne `walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
 
+Mit `walletGlassDesign` klappt unter der Karte die Zeile **Set an amount** auf. Dort gibst du einen Betrag in BTC oder,
+solange wallet-api einen Preis nennt, in deiner Anzeigewährung ein und, wenn du willst, eine **Note for the payer**. Nach
+**Apply** stehen Betrag, Wert und Notiz über dem QR-Code, die Zeile heisst **Change amount**, und **Remove** nimmt den
+Betrag wieder weg. Der Code, **Copy** und **Share** enthalten dann bei **On-Chain** den Zahlungslink mit Betrag und Notiz
+(BIP 21), den das Gerät aus der gezeigten Adresse baut, und bei **Lightning** eine Rechnung von wallet-api; ohne laufende
+Spark-Sitzung fehlt die Zeile dort. Eine Spark-Adresse trägt keinen Betrag, darum gibt es die Zeile unter **Spark** nicht.
+Trifft eine Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach der
+Bestätigung **Payment received**, mit Betrag, Netz, Notiz und Status. Für Spark und für eine Zahlung an die
+Lightning-Adresse ohne Betrag zeigt die Seite das nicht.
+
+![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
+
+![Empfangen mit Betrag, Wert und Notiz über dem QR-Code](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-asked-chromium-linux.png)
+
+![Eine eingehende Zahlung: Payment on its way](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-incoming-chromium-linux.png)
+
+![Die eingegangene Zahlung nach der Bestätigung: Payment received](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-incoming-confirmed-chromium-linux.png)
+
+Die QR-Codes sind schwarz auf weiss. In ihrer Mitte steht das Bitcoin-Symbol mit dem Zeichen des Netzes.
+
 ![Empfangen: die Adresse ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-copied-chromium-linux.png)
 
 ![Empfangen: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-no-clipboard-chromium-linux.png)
@@ -895,7 +917,7 @@ kennt oder in diesem Build nicht zulässt, baut die Wallet keine Spark-Sitzung a
 
 Mit `walletGlassDesign` zeigt **Receive** unter **Spark** die Spark-Adresse und unter **Lightning** die
 Lightning-Adresse der Wallet, beide mit QR-Code, **Copy** und **Share**; eine Lightning-Rechnung erstellt die Wallet
-dort nicht. Der QR-Code der Lightning-Adresse enthält ihren Zahlungslink (Abschnitt Expertenmodus). Eine Wallet mit einer
+dort nur für einen festgelegten Betrag. Der QR-Code der Lightning-Adresse enthält ihren Zahlungslink (Abschnitt Expertenmodus). Eine Wallet mit einer
 EVM-Adresse behält die Wahl der Familien und zeigt dort unter **Spark** die Spark-Adresse.
 
 Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**. Mit dem Schalter
@@ -1100,8 +1122,8 @@ Anfrage an diese Route.
   die Familie `spark` von wallet-api und eine laufende Spark-Sitzung; sonst steht **This destination
   cannot be paid from this wallet.**, und die App versucht nichts.
 
-Können beide Familien bezahlt werden, nennt die Kameraseite kein Netz mehr: **Point the camera at a QR
-code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
+Mit `walletGlassDesign`, und ohne ihn, wenn beide Familien bezahlt werden können, nennt die Kameraseite kein Netz:
+**Point the camera at a QR code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
 auf das Bitcoin-Präfix, und bei leerer Zwischenablage steht **Nothing to paste**.
 
 Die Lightning-Zahlung zeigt zuerst **Payment** (Lightning invoice oder Spark address), **To**, bei einer Rechnung
@@ -1914,7 +1936,9 @@ Mit **Off** bleiben die Bedienelemente deckend, mit **On** erscheint der Glaseff
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-linux.png)
 
-Mit `walletGlassDesign` stehen die Einträge in diesen Gruppen:
+Mit `walletGlassDesign` steht oben die Karte **Your account** mit **Unlocked**. Hat die App schon eine eigene
+DFX-Sitzung dieser Wallet, zeigt sie auch das **KYC level** oder **Not verified yet**; sie meldet dafür niemanden an und
+fragt nichts zusätzlich ab. Darunter stehen die Einträge in diesen Gruppen:
 
 - **Display**: Währung, Sprache und **Glass effect**, in einer Zeile, die du aufklappst.
 - **Advanced**: die Zeile **Expert mode** (Schalter `walletExpertMode`). Darunter steht, was gilt: **Off**,
@@ -2022,9 +2046,9 @@ hinzu. Schlüssel und Wörter verlassen das Gerät nie unverschlüsselt.
 
 **Hardware wallets** unter **Security** (nur mit dem Schalter `hardwareWallets`) öffnet `/wallet/hardware`. Wähle unter
 **Choose your hardware wallet** Ledger, Trezor oder BitBox02 und folge den Schritten. Kann der Browser ein Gerät nicht
-verbinden, steht dort **Not available in this browser**. Bei einem Konto öffnet **Show address** mit `walletGlassDesign`
-die Seite **Hardware wallet address**; **Check the address on the device** zeigt die Adresse auf dem verbundenen Gerät
-zum Vergleich. **Back** führt zu den Einstellungen, wenn eine Wallet offen ist.
+verbinden, steht dort **Not available in this browser**. Die Zeile eines Kontos klappt seine Adresse auf, mit
+`walletGlassDesign` ganz in Vierergruppen; **Check the address on the device** zeigt sie auf dem verbundenen Gerät zum
+Vergleich, und das Ergebnis steht darunter. **Back** führt zu den Einstellungen, wenn eine Wallet offen ist.
 
 ![Wahl der Hardware-Wallet und Konten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-hardware-open-chromium-linux.png)
 
@@ -2080,8 +2104,8 @@ own. Do not use it. Please create a new one.**
 
 ### Empfehlungen
 
-Mit dem Schalter `walletReferral` (Werte je Umgebung in `src/config/features/`) steht direkt unter der Passkey-Kachel,
-vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Referral link and invitations**, für
+Mit dem Schalter `walletReferral` (Werte je Umgebung in `src/config/features/`) steht direkt unter der Passkey-Kachel
+(mit `walletGlassDesign` unter der Karte des Kontos), vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Referral link and invitations**, für
 Passkey-, Passwort- und E-Mail-Konten gleich. Sie öffnet die Wallet-Seite `/wallet/referral`, das Empfehlungssystem der
 Kontoseite `/account` in der Wallet: dieselben Felder, Wörter, Links und Anfragen an die DFX API. Die Seite meldet sich
 wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an (bei der DFX-Sitzung eines anderen Kontos fragt
