@@ -10,7 +10,7 @@ run-name: "PR Review Bot ${{ inputs.pr_number && format('#{0} into {1}', inputs.
 # 72 hours (release-gate-main.yml, `release gate / security analyses`); a run by hand never counts for it.
 on:
   schedule:
-    - cron: '37 3 * * *'
+    - cron: '57 22 * * *'
   workflow_dispatch:
     inputs:
       pr_number:

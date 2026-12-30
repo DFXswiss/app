@@ -1217,8 +1217,8 @@ export const ALLOWED_TRIGGERS = {
   'release-gate-main.yml': {
     pull_request: { branches: ['main'], types: ['opened', 'synchronize', 'reopened'] },
   },
-  'codeql.yml': { schedule: [{ cron: '17 3 * * *' }], workflow_dispatch: true },
-  'pr-review-bot.yml': { schedule: [{ cron: '37 3 * * *' }], workflow_dispatch: true },
+  'codeql.yml': { schedule: [{ cron: '37 22 * * *' }], workflow_dispatch: true },
+  'pr-review-bot.yml': { schedule: [{ cron: '57 22 * * *' }], workflow_dispatch: true },
 };
 export const REFUSED_EVENTS = ['status', 'check_suite', 'check_run', 'merge_group'];
 const FILTER_KEYS = [
@@ -3482,12 +3482,12 @@ export const MUTATIONS = [
     'on:\n  pull_request:\n  schedule:',
     ['a', 'j', 'k'],
   ],
-  ['M45b CodeQL without its daily start', 'codeql.yml', "  schedule:\n    - cron: '17 3 * * *'\n", '', ['t']],
+  ['M45b CodeQL without its daily start', 'codeql.yml', "  schedule:\n    - cron: '37 22 * * *'\n", '', ['t']],
   [
     'M45c the review bot every week',
     'pr-review-bot.yml',
-    "    - cron: '37 3 * * *'\n",
-    "    - cron: '37 3 * * 1'\n",
+    "    - cron: '57 22 * * *'\n",
+    "    - cron: '57 22 * * 1'\n",
     ['t'],
   ],
   [
