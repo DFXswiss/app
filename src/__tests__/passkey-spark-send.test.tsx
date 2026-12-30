@@ -821,14 +821,14 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
     return state;
   };
 
-  it('starts a fixed amount only on Continue with a package that cannot cancel yet', async () => {
+  it('starts a fixed amount only on Continue with a package that cannot cancel', async () => {
     await show(without(spark()), invoice);
     expect(actions.sendDestination).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(actions.sendDestination).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves by Back and declines the confirm step with a package that cannot cancel yet', async () => {
+  it('leaves by Back and declines the confirm step with a package that cannot cancel', async () => {
     const view = await show(without(spark(preparing())), invoice);
     pressHeaderBack();
     expect(onBack).toHaveBeenCalledTimes(1);
