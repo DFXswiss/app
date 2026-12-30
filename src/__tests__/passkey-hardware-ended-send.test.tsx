@@ -110,7 +110,8 @@ function start(): Promise<unknown> {
 }
 
 async function openSend(): Promise<void> {
-  await act(async () => fireEvent.click(await screen.findByRole('button', { name: /Bitcoin account/ })));
+  const account = await screen.findByRole('button', { name: /Bitcoin account/ });
+  await act(async () => fireEvent.click(account));
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
 }
 
