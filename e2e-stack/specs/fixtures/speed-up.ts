@@ -190,8 +190,12 @@ export async function createWallet(page: Page, kind: WalletKind, name: string): 
  */
 export async function signInAfterOpening(page: Page): Promise<void> {
   const logIn = page.getByRole('button', { name: 'Log in' });
-  // The sign-in page shows its heading before its button: only another page's heading means the wallet is open.
-  const opened = page.getByRole('heading', { level: 1 }).filter({ hasNotText: 'Connect your wallet' });
+  // The sign-in page shows its heading before its button: only another page's heading means the wallet is open, or the
+  // desk, which has no such heading, by its Settings.
+  const opened = page
+    .getByRole('heading', { level: 1 })
+    .filter({ hasNotText: 'Connect your wallet' })
+    .or(page.getByRole('button', { name: 'Settings' }));
   await expect(logIn.or(opened).first()).toBeVisible({ timeout: 60_000 });
   if (!(await logIn.isVisible())) return;
   await logIn.click();

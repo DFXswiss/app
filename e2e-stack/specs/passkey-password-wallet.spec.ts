@@ -3,7 +3,8 @@
  * CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the real frontend, wallet-api with its own Postgres
  * and sync service, and the regtest chain. The device is the Chromium virtual authenticator WITHOUT the PRF extension
  * (fixtures/password-wallet.ts), so the app registers a password account and the personal password opens its seed on
- * the device. Nothing of wallet management or imported seeds is needed or used: the cases follow the switches of the
+ * the device. Nothing of wallet management or imported seeds is needed; of their routes only a password change reads
+ * (expectNoRequestOfExcludedFeatures of fixtures/password-wallet.ts). The cases follow the switches of the
  * switch set of the run (fixtures/password-wallet.ts, switchOn) and check that a password account gets exactly the
  * settings and requests those switches allow, so they pass with walletManagement, walletSeedImport, hardwareWallets and
  * ultra in either position.
@@ -151,6 +152,7 @@ async function expectBuyWithoutOwnSteps(page: Page): Promise<void> {
     await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
   } else {
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/buy');
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 60_000 });
   }
   await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
   await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);

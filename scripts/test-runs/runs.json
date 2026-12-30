@@ -645,7 +645,12 @@
     {
       "name": "e2e/wallet connections",
       "topics": ["wallet connections"],
-      "files": ["hardware-wallet.spec.ts", "trezor-suite.spec.ts", "wallet-connect.spec.ts"]
+      "files": [
+        "bitbox02-simulator.spec.ts",
+        "hardware-wallet.spec.ts",
+        "trezor-suite.spec.ts",
+        "wallet-connect.spec.ts"
+      ]
     },
     { "name": "e2e/wallet entry points", "topics": ["wallet client"], "files": ["wallet-entry-points.spec.ts"] },
     {

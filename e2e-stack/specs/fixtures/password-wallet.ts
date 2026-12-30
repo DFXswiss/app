@@ -73,6 +73,9 @@ export const LOC_WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wall
 /** The wallet-api of the password pair itself (wallet-api-locdev, PASSWORD_ENV), past front-api (compose.yml). */
 const PASSWORD_WALLET_API_URL = process.env.E2E_WALLET_API_LOCDEV_URL ?? 'http://wallet-api-locdev:3000';
 
+/** The wallet-api of the isolated loc build of STG's profile itself (wallet-api-locstg), past front-api (compose.yml). */
+const LOCSTG_WALLET_API_URL = process.env.E2E_WALLET_API_LOCSTG_URL ?? 'http://wallet-api-locstg:3000';
+
 /**
  * The position of a wallet-api feature in the wallet-api at `url`, read from its GET /v1/wallet/config (the set it
  * really runs with) and recorded on the running case (`wallet-api:<name>=on|off`): by default the wallet-api of the
@@ -117,14 +120,15 @@ export async function expectWalletApiRefuses(
  * sentence of such a passkey, shows no password step and asks for no seed; wallet-api keeps no account for the passkey
  * the ceremony created (its database of `env`; the id comes from the authenticator as it creates the passkey, since the
  * package removes a passkey that holds no wallet); where wallet-api's feature is off, wallet-api refuses the seed route
- * itself. The page must show the login of the build. Returns the request record of the registration (`METHOD /path`).
+ * itself. With `env` null, for a wallet-api whose database the tests do not read (locstg), the account is not looked up.
+ * The page must show the login of the build. Returns the request record of the registration (`METHOD /path`).
  */
 export async function expectNoPasswordWallet(
   page: Page,
   device: VirtualPasskeyDevice,
   walletName: string,
   walletApiOn: boolean,
-  env: WalletApiEnv = PASSWORD_ENV,
+  env: WalletApiEnv | null = PASSWORD_ENV,
   url = PASSWORD_WALLET_API_URL,
 ): Promise<string[]> {
   const requests = recordWalletRequests(page);
@@ -144,6 +148,7 @@ export async function expectNoPasswordWallet(
   const created = device.createdCredentialIds().slice(before);
   expect(created.length, 'credential ids checked in wallet-api').toBeGreaterThan(0);
   for (const credentialId of created) {
+    if (env === null) break;
     expect(await walletAccountOfCredential(credentialId, env), `wallet-api (${env}) account of ${credentialId}`).toBe(
       undefined,
     );
@@ -157,16 +162,19 @@ export async function expectNoPasswordWallet(
  * same name. While both are on it returns true and the case goes on with a password account; while one is off it proves
  * on `page` that a passkey without PRF holds no wallet (expectNoPasswordWallet) and returns false, and the case ends
  * there. Call it first in a case, on a fresh page. With `target` `loc` it follows the loc app and the wallet-api of the
- * loc build instead (LOC_WALLET_API_URL) and proves the refusal on the loc build.
+ * loc build instead (LOC_WALLET_API_URL) and proves the refusal on the loc build, with `locstg` the isolated loc build of
+ * STG's profile and its wallet-api.
  */
 export async function passwordWalletOn(
   page: Page,
   walletName = 'E2E password switched off',
-  target: 'password pair' | 'loc' = 'password pair',
+  target: 'password pair' | 'loc' | 'locstg' = 'password pair',
 ): Promise<boolean> {
   const loc = target === 'loc';
   const app = switchOn('passwordWallet');
-  const walletApi = await walletApiFeatureOn('passwordWallet', loc ? LOC_WALLET_API_URL : PASSWORD_WALLET_API_URL);
+  const urls = { 'password pair': PASSWORD_WALLET_API_URL, loc: LOC_WALLET_API_URL, locstg: LOCSTG_WALLET_API_URL };
+  const url = urls[target];
+  const walletApi = await walletApiFeatureOn('passwordWallet', url);
   if (app && walletApi) return true;
   if (loc) {
     const device = await installPrfAuthenticator(page, { prf: false });
@@ -176,8 +184,8 @@ export async function passwordWalletOn(
   }
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: false });
-  await openWalletAt(page, await ensureLocalBuildPage(PASSWORD_ENV));
-  await expectNoPasswordWallet(page, device, walletName, walletApi);
+  await openWalletAt(page, await ensureLocalBuildPage(target === 'locstg' ? 'locstg' : PASSWORD_ENV));
+  await expectNoPasswordWallet(page, device, walletName, walletApi, target === 'locstg' ? null : PASSWORD_ENV, url);
   return false;
 }
 

@@ -25,6 +25,7 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
   sends to; regtest is the network the DFX Web Wallet uses on the `localhost` relying party
+- The firmware of the BitBox02 devices, as the maker's simulators run it (see [BitBox02 simulators](#bitbox02-simulators))
 
 **Mocked**
 
@@ -125,7 +126,8 @@ resolve on the host, so manual exploration stays on `http://localhost:3001`.
 
 ## Prerequisites
 
-- Docker with Compose v2
+- Docker with Compose v2, able to run linux/amd64 containers. On a Linux host of another architecture `up.sh` registers
+  the emulation itself, which needs a privileged container; it holds until the next boot
 - Node 20
 - For each of the three backends, either a checkout or a pre-built image:
   - the API repository as the sibling directory `../api` (`E2E_API_REPO`), or `E2E_API_IMAGE`
@@ -506,7 +508,7 @@ the harness" there).
 ### The wallet networks wallet-api offers
 
 `specs/passkey-wallet-networks.spec.ts` (loc build, wallet-api's `loc` profile: one network on Mainnet) and
-`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: several networks per mode) read `networks` of
+`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: the networks of each mode) read `networks` of
 GET /v1/wallet/config from the answer the app loads and check the desk, Receive, Send and links against it. They need
 a wallet-api that serves `networks` (DFXswiss/wallet-api#233).
 
@@ -628,6 +630,46 @@ The harness also builds a separate `frontend-widget` image: an isolated build of
 
 The widget uses a closed shadow root (`shadow: 'closed'`), so as shipped, tests only see the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. To reach the inside, a test calls `forceOpenShadowRoots(page)` (from `specs/fixtures/shadow-root.ts`) before navigating to the widget host; it attaches every shadow root open in the test browser only and leaves the product code unchanged. `specs/widget.spec.ts` uses it for the embedded mail login by code. That test stops at the code step, because the API neither stores nor logs the code it mails.
 
+## BitBox02 simulators
+
+`images/bitbox02` holds one firmware simulator the maker publishes: the device's firmware with a TCP socket in place of
+USB. `compose.yml` pins the two versions by address and SHA-256; the images are built by `up.sh`, because the network of
+the running stack has no route to the download.
+
+| Service        | Firmware | Seed                                | Stands for                                       |
+| -------------- | -------- | ----------------------------------- | ------------------------------------------------ |
+| `bitbox02-a`   | 9.29.0   | the simulator's published test seed | a device of the wallet                           |
+| `bitbox02-b`   | 9.29.0   | a new random one at every start     | a second device of the wallet                    |
+| `bitbox02-c`   | 9.29.0   | a new random one at every start     | a third device of the wallet                     |
+| `bitbox02-d`   | 9.29.0   | a new random one at every start     | a foreign device                                 |
+| `bitbox02-old` | 9.27.1   | the simulator's published test seed | a device below the lowest firmware of the wallet |
+
+- `up.sh` starts them and runs `bitbox02-seed` (`images/bitbox02-seed`, the maker's Go library), which sets each one up
+  and prints its firmware and fingerprint. The seed lives in the memory of the simulator: after a restart of a container
+  run `up.sh` again, which seeds only what has no seed.
+- A test connects a page with `installBitBox02Hid(page)` (`specs/fixtures/bitbox02-hid.ts`), before the page opens. It
+  answers the relay: `plugIn(simulator('a'))` and `unplug()` are the cable, `hold()`, `requestHeld()` and `release()`
+  the user who has not confirmed yet. One instance is connected at a time.
+- A simulator confirms every prompt by itself. `new Display('a')` (`specs/fixtures/bitbox02-simulators.ts`) reads the
+  screens it showed.
+- `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, for what the app has no code for:
+  `@bitboxswiss/bitbox-api`, which `esbuild` bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')`
+  the one the app uses. `package.json` pins both; the version of `bitbox-api` is the app's, so change these two together.
+- `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1 exactly. npm lists the advisory GHSA-8vv3-6qpc-gpw6 for it,
+  rated critical and fixed in 7.0.2: the check of the merkle root of a whole block can accept a forged list of
+  transactions. It stays as published, without an `overrides` entry, because the proofs have to run the maker's library
+  exactly as the maker publishes it. The library does not import that part (`Block`), and the package is used by these
+  tests only and reaches no build of the product. Whoever brings the library into `@dfx.swiss/wallet`
+  (`docs/own-key-wallets.md`, PKG-3) has to settle it there.
+
+`specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
+`@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`. All have passed but proof 6, a refusal on
+the device, which the published simulator cannot make (`test.fixme`). The last case of the file shows the limit of
+`bitbox-api` 0.13.0, on which proof 11 failed. Section 8.2 has the results.
+
+What these cases replace and do not prove is in `docs/test-architecture.md`, "The BitBox02 full-stack cases run the
+maker's firmware simulators".
+
 ## frontend-pages: the app as production serves it, with a deploy
 
 The `frontend` service is nginx: it serves the files of the build and answers every other path with `index.html`. It
@@ -704,9 +746,12 @@ The API's `loc` configuration switches `paymentLinks` and `lightning` on, as pro
 Lightning stays off in its `sellBlockchains`, so `GET /v1/route` lists a payment link's Lightning route only under
 its payment links, not as a sell route), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
 `DISABLED_PROCESSES` of the api service), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
-instead of passing on it. The `Lightning` process is on as well, so a quote has the Lightning method every quote
-needs and `/pl` shows the pending payment with its quote; `PaymentAddressPool` fills the pool of per-quote EVM
-payment addresses. No payment is settled: the jobs that confirm and forward payments stay off. The public
+instead of passing on it. The `Lightning` process is on as well, and `PaymentAddressPool` fills the pool of per-quote EVM
+payment addresses. The API offers a method only when the payment can be settled (DFXswiss/backend#7310): a link on a
+sell route needs the payout step of a sale, the process `BuyFiatOutput`, and offers only the chains of
+`sellBlockchains`, so its quote has no Lightning method in `loc`. Without `!BuyFiatOutput` it has no quote at all and
+`/pl` shows no payment details. No payment is settled: the jobs that confirm and forward payments stay off, and so do
+those of `BuyFiat`, the only ones that run the steps of `BuyFiatOutput`. The public
 screens `/invoice` and `/stickers` find a route, and `/pl` with invoice parameters gets its payment
 (`GET /v1/paymentLink/payment`), only while its owner is open to anonymous invoices (`openToAnonymousInvoices` in
 `specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
@@ -751,8 +796,8 @@ without the custody routes runs only while they are not mounted. The flags are t
   risk-status route answers 404 while `UserDataRiskStatus` is off (#1684), the `Buy` and `Sell`
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
-  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
+  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning`,
+  `PaymentAddressPool` and `BuyFiatOutput` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
   `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`) and `KycTaxResidence`
   for the request side of the tax self-certification, which `scripts/up.sh` switches off again at runtime (section
   above; the comment there names each with its reason). When you change it,
@@ -946,6 +991,15 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   polling between tests, waits the same way once before it closes (at the end of the worker, or when the wallet is
   lost), after its page's JavaScript is paused in DevTools' debugger (no timer, event handler or promise callback of the
   app runs, so it starts no request) and 250 ms passed for the last requests to be announced.
+- Once Playwright begins to close a context it runs none of its route handlers any more and holds every request the
+  browser announces from then on: none is sent and none ends. A request announced after that wait, as Playwright
+  closes the context, that never ended is logged `held` (`RouteWatch.closing` in `specs/fixtures/run-wallet.ts`): no
+  failure and no violation, because the browser never sent it. A request that ended is still counted `unchecked`, and
+  so is one announced before the wait ended that still waits. A trial with a local server showed it: three pictures
+  announced 0 to 17 ms after `context.close()` began never reached the route, never ended and never reached the
+  server, while the same pictures announced just before it began reached the server. On dev the wallet logos
+  (`images/wallets/*`) of `/connect` and `/login/wallet` were counted `unchecked` this way in four runs between
+  2026-12-28 and 2026-12-29.
 - A request the guard takes but cannot answer is aborted in the browser, `failed` (the browser reports
   `net::ERR_FAILED`) or, at a limit of the guard, `timedout` (`net::ERR_TIMED_OUT`): the guard's own client in Node sends every allowed request,
   so the browser's network stack never opens a connection for it and cannot say why. The guard's line of that request
@@ -954,18 +1008,27 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   handler's first await), how long it ran (`total_ms`, timing `total-only`), whether a connection was open and the
   request sent, and the status and bytes of an answer that had begun. Chromium's own network log is not written: on
   dev it showed for such a script only that the request waited at the interception and was failed there.
-- The guard's own client, and the reporter's reads of the app's and the API's version, give each address of a name
-  8 s to connect (`CONNECT_ATTEMPT_MS`, Node's `autoSelectFamilyAttemptTimeout`; every SYN the kernel resends in the
-  first 7 s, at 1, 2, 3, 4, 5 and 7 s on Linux 6.8, at 1, 3 and 7 s on older kernels) before they try the next. With
-  Node's default (250 ms on the checker, 500 ms in newer Node versions), a connection whose first SYN was lost was
-  given up before the kernel sent it again: on dev, page scripts, fonts and API calls failed with
-  `AggregateError (code ETIMEDOUT)` after about 510 ms (1 s in a test VM) with no connection open, one cut attempt per
-  IPv4 address of Cloudflare and an `ENETUNREACH` per IPv6 address on a host without IPv6, where a browser waits for
-  the next SYN. Why the SYNs are lost for a few seconds at a time is not proven. A host that does not answer at all
-  still fails, after 8 s per address, with the same attempts in its line (the reporter's version reads wait 20 s,
-  longer than both attempts, and name them as well).
-  The client keeps opening one connection per request: a kept connection that the server closes just as a request
-  goes out would fail that request, which the guard does not send again.
+- The guard's own client, and the reporter's reads of the app's and the API's version, connect as a browser does:
+  - Without a global IPv6 address on the host, a name's IPv6 addresses are left out (`guardLookup`,
+    `reachableAddresses`), as a browser leaves them out where its IPv6 probe fails.
+  - Each address but the last gets 2 s (`CONNECT_ATTEMPT_MS`, Node's `autoSelectFamilyAttemptTimeout`), long enough
+    for the SYN the kernel sends again after 1 s; the last address has no such limit and waits for the kernel's resent
+    SYNs (Linux 6.8: at 1, 2, 3, 4, 5 and 7 s) until the request's own limit (30 s, 20 s for the reporter's reads).
+  - On dev, one of Cloudflare's two IPv4 addresses loses its SYNs now and then for seconds while the other answers at
+    once (why is not proven). With Node's default of 250 ms and an IPv6 address last, page scripts, fonts and API
+    calls failed with `AggregateError (code ETIMEDOUT)` after about 510 ms with no connection open; with 8 s per
+    address each such connect took 8 s. Now it takes 2 s. A request still fails at its limit when the last address
+    does not answer by then, whether the earlier ones did not answer at all or later than their 2 s.
+  - The guard's client keeps its connections to a host open and reuses them, at most 6 per host as Chromium over
+    HTTP/1.1 (`CONNECTIONS_PER_HOST`); one unused for 4 s is closed (`IDLE_CONNECTION_MS`). With a new connection per
+    request a dev run opened about 1530 connections, up to 34 at once, of which 9 to 33 lost their SYNs for seconds.
+    Only reads (GET, HEAD, OPTIONS) that ask for no event stream go out on a kept connection (`keepsConnection`); a
+    write and an event stream open one of their own. A read whose kept connection the server had closed before any
+    byte of an answer is sent once more on a new connection, as a browser does, and its line says so; a request on a
+    new connection, one with part of an answer (a 503 cut in its headers), a timeout and every other error are never
+    sent again (`keptConnectionClosed`, `answerBegun`). A kept connection
+    opens nothing, so the `connect_ms` of its line is null, and its `total_ms` includes the time the request waited
+    for a free one. The reporter's two version reads open one connection each.
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
@@ -1032,7 +1095,8 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   and the requests still open then are waited for. A request is logged once; a refusal still fails a test or the run.
   A request the page announced but the route has not taken yet is no `unchecked` request: for this context only a
   request that ended without passing the route counts at a test's end, and what is left counts when the context
-  closes (`RouteWatch` in `specs/fixtures/run-wallet.ts`). Each test's log also has a `run-wallet` line saying what
+  closes (`RouteWatch` in `specs/fixtures/run-wallet.ts`), except what the page announced only as Playwright closed
+  it, which is `held`. Each test's log also has a `run-wallet` line saying what
   became of the wallet in it: `created`, `taken over`, `skipped`, `failed` or `lost`, with the reason.
 - **Event streams** (every context of a run, not only the wallet's). A route answers the browser with a whole body
   only, so the guard cannot pass on an answer that stays open. An answer of type `text/event-stream` is passed on with
@@ -1113,8 +1177,9 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
    (`--shard=<n>/<total>`).
 4. `Full-stack E2E` merges the shard reports into one HTML report (artifact `full-stack-e2e-report`), runs the
-   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), writes the commit table into the job
-   summary and passes only when every part passed.
+   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), runs the switch report over the merged JSON
+   report (`scripts/switch-report.mjs`), writes the commit table into the job summary and passes only when every part
+   passed.
 
 No job of it uses an `environment:`, creates a deployment or posts a commit status.
 

@@ -116,7 +116,9 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
         });
         const loads = trackLoads(page);
         await setOnOpen(page.context(), 'off');
-        const { accountId } = await openNewWallet(page, kind, 'E2E open bfcache off');
+        const opened = await openNewWallet(page, kind, 'E2E open bfcache off');
+        if (!opened) return;
+        const { accountId } = opened;
         await loads.quiet();
         const token = await keptToken(page);
         expect(token).toBeDefined();
@@ -146,7 +148,9 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       });
       const loads = trackLoads(page);
       await setOnOpen(page.context(), 'on');
-      const { accountId } = await openNewWallet(page, kind, 'E2E open bfcache');
+      const opened = await openNewWallet(page, kind, 'E2E open bfcache');
+      if (!opened) return;
+      const { accountId } = opened;
       await page.evaluate(() => ((window as unknown as { __e2eDocument?: string }).__e2eDocument = 'before Back'));
       // The visitor leaves once the opening's loads are done (see trackLoads).
       await loads.quiet();
@@ -184,7 +188,9 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
         });
       });
       await setOnOpen(page.context(), 'on');
-      const { accountId } = await openNewWallet(page, kind, 'E2E open restore bfcache');
+      const opened = await openNewWallet(page, kind, 'E2E open restore bfcache');
+      if (!opened) return;
+      const { accountId } = opened;
       const hold: { release?: () => Promise<void> } = {};
       await page.route('**/v1/wallet/credentials', async (route) => {
         if (hold.release !== undefined) return route.continue();

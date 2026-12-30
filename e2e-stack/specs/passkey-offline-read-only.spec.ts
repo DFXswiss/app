@@ -72,6 +72,19 @@ async function expectActionsOpenNothing(page: Page): Promise<void> {
   }
 }
 
+/**
+ * The offline view shows the state of a finished load; the desk shows before one ended (expectSynced of
+ * passkey-offline.spec.ts), so this waits for the answer of Reload data.
+ */
+async function finishLoad(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
+  await page.getByRole('button', { name: 'Reload data' }).click();
+  await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+}
+
 test.describe('Passkey wallet offline view sends nothing', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
@@ -102,14 +115,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
       await mineBlocks(1);
       await reloadUntilShown(page, history.getByRole('button').filter({ hasText: 'Received Bitcoin' }));
     } else {
-      // The offline view shows the state of a finished load; the desk shows before one ended (expectSynced of
-      // passkey-offline.spec.ts), so this waits for the answer of Reload data.
-      await page.getByRole('button', { name: 'Settings' }).click();
-      await openSettingsGroup(page, 'Help');
-      await page.getByRole('button', { name: 'Reload data' }).click();
-      await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+      await finishLoad(page);
     }
 
     // Switch walletOfflineView off: no offline view, nothing kept.
@@ -154,6 +160,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E unreachable read-only wallet');
     await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+    await finishLoad(page);
 
     await setWalletApiReachable(false);
     // The visitor asks for the data while wallet-api cannot be reached: the load fails with front-api's 503.

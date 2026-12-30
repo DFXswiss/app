@@ -349,19 +349,29 @@ async function addressOfQuote(quoteUniqueId: string): Promise<string | undefined
 }
 
 /**
- * Asserts that a pay request answer carries a quote for the pending payment of `amount`, with the Lightning BTC amount
- * PaymentLinkService.createPayRequest requires of every quote.
+ * Asserts that a pay request answer carries a quote for the pending payment of `amount`: a priced Ethereum method and
+ * the BTC amount of the LNURL fields, which PaymentLinkService.createPayRequest requires of every quote. The factory's
+ * link is on a sell route, for which the API offers only the chains a sale may start on (`sellBlockchains` of the
+ * backend); its `loc` configuration leaves Lightning out there, so the quote need not list a Lightning method.
  */
 async function expectPayRequestWithQuote(response: { json: () => Promise<unknown> }, amount: number): Promise<void> {
   const body = (await response.json()) as {
     quote?: { id?: string };
     requestedAmount?: { amount?: number };
-    transferAmounts?: { method: string; assets: { asset: string }[] }[];
+    minSendable?: number;
+    maxSendable?: number;
+    transferAmounts?: { method: string; available?: boolean; assets: { asset: string; amount?: number | string }[] }[];
   };
   expect(body.quote?.id, 'the pay request carries a quote').toBeTruthy();
   expect(Number(body.requestedAmount?.amount)).toBe(amount);
-  const lightning = body.transferAmounts?.find((transfer) => transfer.method === 'Lightning');
-  expect(lightning?.assets.map((asset) => asset.asset)).toContain('BTC');
+  expect(body.minSendable, 'the BTC amount of the LNURL fields').toBeGreaterThan(0);
+  expect(body.maxSendable).toBe(body.minSendable);
+  const ethereum = body.transferAmounts?.find((transfer) => transfer.method === 'Ethereum');
+  expect(ethereum?.available, 'the quote offers Ethereum').toBe(true);
+  expect(ethereum?.assets.length).toBeGreaterThan(0);
+  for (const { asset, amount: assetAmount } of ethereum?.assets ?? []) {
+    expect(Number(assetAmount), `the quote prices ${asset}`).toBeGreaterThan(0);
+  }
 }
 
 const IN_APP_USER_AGENT =
@@ -1397,8 +1407,8 @@ test.describe('Payment links / routes / invoice', () => {
     await waitForPublicPath(page, '/pl');
 
     // The answer this case is about, not any refusal: PaymentLinkService.createPayRequest finds the
-    // link and its pending payment and builds a quote with the Lightning BTC amount it requires
-    // (the Lightning process is on in compose.yml).
+    // link and its pending payment and builds a quote with a method the API can settle and the BTC
+    // amount it requires (the processes BuyFiatOutput and Lightning are on in compose.yml).
     const payResponse = await payRequest;
     expect(payResponse.status(), 'GET /paymentLink/payment must answer with a quote').toBe(200);
     await expectPayRequestWithQuote(payResponse, 22);

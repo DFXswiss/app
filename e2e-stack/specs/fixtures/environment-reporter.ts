@@ -30,6 +30,7 @@ import {
   CONNECT_ATTEMPT_MS,
   ENVIRONMENT_LOG,
   errorDetail,
+  guardLookup,
   isSharedSpec,
   redactText,
   redactUrl,
@@ -65,15 +66,14 @@ function claimRunnerGuard(run: EnvironmentRun): RunnerGuard {
 }
 
 /**
- * How long a version read may stay idle, connecting included: longer than the connect attempts of two addresses
- * (2 x CONNECT_ATTEMPT_MS), so a name that does not answer fails with Node's error naming its attempts, not with this
- * timeout.
+ * How long a version read may stay idle, connecting included. The last address of the name waits for its connection
+ * until this limit (guardLookup, CONNECT_ATTEMPT_MS), so a name that does not answer at all ends here, `timed_out`.
  */
-const READ_TIMEOUT_MS = 2 * CONNECT_ATTEMPT_MS + 4_000;
+const READ_TIMEOUT_MS = 20_000;
 
 /**
- * One GET on a new connection, which opens inside `allow`; never follows a redirect. Each address of the name gets
- * CONNECT_ATTEMPT_MS to connect, as the guard's client does.
+ * One GET on a new connection, which opens inside `allow`; never follows a redirect. It connects as the guard's client
+ * does: the addresses the host cannot reach left out, CONNECT_ATTEMPT_MS for each address but the last.
  */
 function getOnce(guard: RunnerGuard, url: string): Promise<{ status: number; body: Buffer }> {
   return new Promise((resolve, reject) => {
@@ -84,6 +84,7 @@ function getOnce(guard: RunnerGuard, url: string): Promise<{ status: number; bod
       agent: false,
       timeout: READ_TIMEOUT_MS,
       autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
+      lookup: guardLookup,
     };
     const outgoing = guard.allow(() =>
       client.request(target, options, (response) => {

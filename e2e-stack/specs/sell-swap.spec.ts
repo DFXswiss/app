@@ -2039,7 +2039,15 @@ test.describe('Sell + Swap e2e', () => {
     const { invitation, pending } = await followInviteSwitches();
     if (!invitation || !pending) {
       const traffic = recordInvitationTraffic(page);
+      const config = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/auth/invite/config',
+        { timeout: 30000 },
+      );
       await page.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
+      // The app has read the two switches and shows a screen before anything is said about the invite.
+      expect((await config).status(), 'GET /v1/auth/invite/config of the DFX API').toBe(200);
+      await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible({ timeout: 20000 });
       await page.waitForLoadState('networkidle');
       if (invitation) {
         expect(traffic.invite).toEqual([]);

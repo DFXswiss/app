@@ -37,6 +37,10 @@ alone. In this repository:
   16 GiB built and ran it with one app build after the other, as `e2e-stack/scripts/lib.sh` does there,
   tr-5ea3379e34d7; two at once ran out of memory, tr-6c7c96c4c7ae). On a smaller one the call ends with every run as no test ran and a red
   `e2e/stack setup` line, never with a green row.
+- A visual run (`visual/...`) needs a test VM of 8 cores with 16 GiB. The dev server and the browsers of these runs used
+  up to 10.4 GiB there (tr-ba659ddda081). On 4 cores with 8 GiB the dev server can stop during the run
+  (tr-149ba42beae2, tr-c5468a6004ed): every later test then fails with `net::ERR_CONNECTION_REFUSED` before it compares
+  a picture, so such a red result says nothing about a screen and is no reason to renew a baseline.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself. `topics` in `runs.json` says which code a run belongs to; code in no
   topic is only named. PR CI runs it on a pull request into `develop` (step `Judge the rows of the touched test runs`)
@@ -1760,7 +1764,8 @@ person started by hand.
   `workflow_run` list);
 - `.github/pr-guard.json` or `.github/a38.json` makes `Release source branch` a required check, or a canceller is
   missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`,
-  or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`);
+  or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`),
+  or a `reason` in the exclusions of `.github/a38.json` has more than the 500 characters the A38 policy allows;
 - a heavy suite lacks exactly its group per branch with `cancel-in-progress: true` or its canceller, or a workflow by
   hand outside the heavy list builds or tests; or a job of a heavy workflow lacks exactly the group
   `heavy-runner-<branch>` with `queue: max`, a matrix there lacks `max-parallel: 1`, or a job there that calls another
@@ -4252,8 +4257,8 @@ The two defined terms:
 - **VipPartner** is the privileged role of the onboarding-fee dashboard (`/partner/onboarding-fee`: the customer list,
   the customer details, the commission, and assigning and removing an onboarding fee). The API issues it as the role
   value `VipPartner`; the app names it `VIP_PARTNER_ROLE` in `src/util/vip-partner-role.util.ts`, because `UserRole`
-  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP` and from the legacy role
-  `Partner`.
+  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP`. The former role
+  value `Partner` is gone from the API, which refuses a session that carries it (DFXswiss/backend#7348).
 - **WalletPartner** is a non-custodial wallet that collaborates with DFX (for example one that opens the app with its
   `wallet` parameter, embeds it, or hands its customer over through a redirect).
 
@@ -4271,7 +4276,7 @@ one of them keeps the name, uses a precise term around it, and says in its text 
 
 - the API routes `partner/customers`, `partner/customer`, `partner/commission` and `partner/onboardingFee`, the
   capabilities `canManagePartnerOnboardingFee`, `partnerOnboardingFeeAttributesToCaller` and
-  `canViewPartnerCustomerOverview`, and the role value `Partner` (`UserRole.PARTNER`) the API still issues;
+  `canViewPartnerCustomerOverview`;
 - the route `/partner/onboarding-fee`, which `LOGIN_RETURN_PATHS`, the navigation, the sitemap, bookmarks and the
   sign-in return of the DFX Web Wallet use;
 - the translation namespace `screens/partner`, whose keys the catalogs share;
@@ -4286,8 +4291,7 @@ The audit of 2026-12-17 found the bare term in about 30 source files under `src/
 specs and in their documents. Besides the names above it means different things there, which a change replaces with
 the precise term:
 
-- the dashboard's caller (the role value `Partner` in synthetic sessions and in the full-stack specs, "Partner-like
-  caller" in tests): VipPartner where the dashboard role is meant;
+- the dashboard's caller (the role value `Partner` in synthetic sessions, "Partner-like caller" in tests): VipPartner where the dashboard role is meant;
 - the site or wallet that embeds the app, passes `redirect-uri` or hides the receiving address (comments in
   `buy-info.screen.tsx`, `sell-info.screen.tsx`, `login-redirect.ts`, `link.screen.tsx`, `store.hook.ts`,
   `app-handling.context.tsx`, `receiving-address.tsx`, `installable-app.ts`, `connect-mail.tsx`,
@@ -4775,6 +4779,13 @@ red case with `prd` is no proof of a defect of the app. A new or changed case fo
 `followWalletApiFeature` for a feature of wallet-api (`e2e-stack/specs/fixtures/follow-switch.ts`), and never skips.
 What a case proves while its switch is off, for example that a route shows what the app shows for an unknown path, is in
 `e2e-stack/specs/fixtures/switch-off.ts`.
+
+The last job of a whole run lists per switch how many cases ran in which position
+(`e2e-stack/scripts/switch-report.mjs`). It fails when a case failed, ran a switch in another position than the set has,
+or was skipped without a reason or while an app switch it follows is off, when no case followed a switch in which the
+two sets differ, and when the report of a shard is missing. A case skipped with a reason, such as a wallet-api without the feature or a shared case whose page is
+switched off, is listed: it is no evidence.
+
 Start a run with `prd` for the files in question:
 
 ```

@@ -16,7 +16,8 @@
  * follows the position of the feature it finds there: off, the app changes nothing (no begin, no ceremony, no
  * confirmation); on, the payment is confirmed once. Every position is read from GET /v1/wallet/config and recorded on
  * the case, so a one-line switch change in wallet-api never needs a change here. A sale follows the app switches `walletTradePages` and `walletSellFlow`
- * (fixtures/wallet-sell.ts): the wallet's own sale, or the app's sell form.
+ * (fixtures/wallet-sell.ts): the wallet's own sale, or the app's sell form. While `walletTradePages` is off, the sale
+ * cases end at the app's own sell page, and their titles say so (IF_TRADE_PAGES).
  *
  * A ceremony is cancelled with the virtual authenticator's user verification off (the browser refuses it, as a person who
  * closes the passkey prompt), and it fails on wallet-api's side with the authenticator's answer that clears the
@@ -58,8 +59,8 @@ import {
   openWalletAt,
   type BuildPage,
 } from './fixtures/hosted-wallet';
-import { runSwitchSet } from './fixtures/feature-switches';
-import { followWalletApiFeature } from './fixtures/follow-switch';
+import { runSwitchSet, testSwitch } from './fixtures/feature-switches';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { recordRequests } from './fixtures/switch-off';
 import {
   chooseDeskAction,
@@ -111,6 +112,9 @@ const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still wai
 // also after `setUserVerified(true)` and a reload; a passkey moved to a fresh authenticator answers another PRF output.
 // The next case runs in a new browser context with an authenticator of its own (e2e-stack/scripts/
 // probe-virtual-authenticator.mjs; docs/test-architecture.md).
+
+/** How the title of a sale case begins: with nothing while the switch walletTradePages is on (openSale). */
+const IF_TRADE_PAGES = testSwitch('walletTradePages') ? '' : 'switch walletTradePages off, instead of: ';
 
 type Kind = 'prf' | 'password';
 const KINDS: Kind[] = ['prf', 'password'];
@@ -292,11 +296,17 @@ async function closeCancel(page: Page): Promise<void> {
 
 /**
  * The wallet's sell page with a DFX account ready to trade and a deposit address, up to the one action that pays the
- * sale (saleReady, through makeTradeReady); answers that address.
+ * sale (saleReady, through makeTradeReady); answers that address. While the switch walletTradePages is off, To bank
+ * hands off to the app's own sell page, outside the wallet: this proves that and answers undefined.
  */
-async function openSale(page: Page, wallet: Wallet): Promise<string> {
+async function openSale(page: Page, wallet: Wallet): Promise<string | undefined> {
   await chooseDeskAction(page, 'Send');
   await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+  if (!followSwitch('walletTradePages')) {
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/sell');
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 60_000 });
+    return undefined;
+  }
   await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
   const deposit = await seedRegtestDeposit();
   // Ends with the reload of the sell page, up to the action that pays the sale (reloadSell).
@@ -643,7 +653,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       );
     });
 
-    test(`${kind}: a sale to DFX is confirmed with the passkey; a failed confirmation sends nothing`, async ({
+    test(`${IF_TRADE_PAGES}${kind}: a sale to DFX is confirmed with the passkey; a failed confirmation sends nothing`, async ({
       page,
     }) => {
       test.setTimeout(600_000);
@@ -651,6 +661,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       const wallet = await fundedWallet(page, kind, `E2E confirm sell ${kind}`);
       const confirmations = countPaymentConfirmations(page);
       const deposit = await openSale(page, wallet);
+      if (!deposit) return;
 
       // Failed on wallet-api's side: nothing goes to the deposit address, the payment is released, and the page shows
       // wallet-api's sentence.
@@ -682,11 +693,11 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       expect(confirmations()).toBe(2);
     });
 
-    test(`${kind}: a cancelled confirmation of a sale to DFX sends nothing`, async ({ page }) => {
+    test(`${IF_TRADE_PAGES}${kind}: a cancelled confirmation of a sale to DFX sends nothing`, async ({ page }) => {
       test.setTimeout(600_000);
       if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm sell cancelled ${kind}`);
-      await openSale(page, wallet);
+      if (!(await openSale(page, wallet))) return;
 
       // The person does not confirm: nothing goes to the deposit address, the payment is released. The last ceremony
       // of the case (CANCELLED_LAST).
@@ -706,17 +717,13 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
   // which a build of another set refuses on Receive and Send as a hosted build does (CONTRIBUTING.md, "The switch set of
   // a run"). The cases above run in both sets, because DEV's profile offers further networks.
   for (const kind of runSwitchSet() === 'test' ? KINDS : []) {
-    test(`${kind}: on STG’s profile a payment follows wallet-api’s feature: off, nothing changes, no begin, no ceremony, no confirmation`, async ({
+    test(`${kind}: on STG’s profile a payment follows wallet-api’s feature transactionPasskeyConfirmation`, async ({
       page,
     }) => {
       test.setTimeout(420_000);
       const { features } = (await walletApiConfig('locstg')) as { features: Record<string, boolean> };
       const confirmationOn = followWalletApiFeature(features, 'transactionPasskeyConfirmation');
-      test.skip(
-        kind === 'password' && !followWalletApiFeature(features, 'passwordWallet'),
-        'the wallet-api of STG’s profile has passwordWallet off',
-      );
-      if (kind === 'password' && !(await passwordWalletOn(page))) return;
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E confirm STG switched off', 'locstg'))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'locstg');
       const begins: number[] = [];
       page.on('request', (request) => {
