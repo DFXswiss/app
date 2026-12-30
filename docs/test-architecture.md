@@ -1051,6 +1051,14 @@ orders the unassigned-transaction mail again` and `… offers no resend for a cr
   there. A green run does **not** prove that the job sends the mail and stamps the new mail date, that a bank data
   approval binds the credit and sends the first mail, that the mail reaches the customer, nor that an identification
   sets the clerk name.
+- **The full-stack assignment spec of an unassigned credit SQL-writes the credit and its amounts.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/bank-tx/unassigned assigns a credit to a buy route as
+Admin`) books the credit with the `createBankTx` factory and sets its transaction amount, its currency and its charge
+  with SQL, because no bank statement is imported. The assignment runs through the screen and `PUT /v1/bankTx/:id`:
+  with the check and its confirmation where the API sends `canPreviewBankTxAssignment` in `GET /v2/user`, as typed
+  where it does not. A green run does **not** prove which of the two ways ran unless its report shows it, nor that an
+  imported bank statement leaves a credit in that state, that the AML check of the purchase runs, or that the API
+  refuses a changed assignment (409); the unit tests of the screen cover what the page does then.
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
   directly so `LIMIT_EXCEEDED` does not hide payment info. A green run does **not** prove that a

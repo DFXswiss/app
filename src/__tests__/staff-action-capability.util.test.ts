@@ -10,6 +10,7 @@ const NO_SESSION_CAPABILITIES = {
   canSendAmlNote: false,
   canTransferMessageFileToKycFile: false,
   canAssignBankTx: false,
+  canPreviewBankTxAssignment: false,
   canHandleReplySuggestions: false,
   supportDepartments: [],
   supportNoteDepartments: [],
@@ -41,6 +42,7 @@ describe('staffSessionCapabilities', () => {
         canSendAmlNote: true,
         canTransferMessageFileToKycFile: true,
         canAssignBankTx: true,
+        canPreviewBankTxAssignment: true,
         canHandleReplySuggestions: true,
         supportDepartments: ['Support', 'Compliance', 'Marketing', 'Cooperation'],
         supportNoteDepartments: ['Support', 'Compliance', 'Marketing'],
@@ -71,6 +73,7 @@ describe('staffSessionCapabilities', () => {
         canUseDebugQuery: {},
         canManuallySetAmlPass: [true],
         canSendAmlNote: 'true',
+        canPreviewBankTxAssignment: 'true',
       },
     };
 

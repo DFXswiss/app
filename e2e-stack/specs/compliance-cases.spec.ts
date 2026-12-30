@@ -1266,6 +1266,72 @@ test.describe('Compliance area (cases)', () => {
     await expect(page.getByText('Buy candidate', { exact: true })).toHaveCount(0);
   });
 
+  // The admin assigns a credit to a customer's buy route through the screen. The case follows the API: where it previews
+  // an assignment (canPreviewBankTxAssignment of GET /v2/user), the admin checks it, sees the customer and the route and
+  // confirms; where it does not, the form saves the type and the buy ID as typed. Both end in the same booking.
+  test('/compliance/bank-tx/unassigned assigns a credit to a buy route as Admin', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Admin');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-btx-assign', kycLevel: 30, completePersonalData: true });
+    const { buyId } = await createBuy(customer.jwt);
+    const btx = await createBankTx({ tag: 'cmp-btx-assign', amount: 180, type: 'Pending' });
+    trackRow('bank_tx', btx.bankTxId);
+    // the amounts a bank statement brings and the booking of the buy reads
+    await queryRows(
+      `UPDATE bank_tx SET "txAmount" = amount, "txCurrency" = currency, "chargeAmount" = 0, "chargeCurrency" = currency WHERE id = $1`,
+      [btx.bankTxId],
+    );
+
+    const user = await apiGet<{ capabilities?: { canPreviewBankTxAssignment?: boolean } }>('user', {
+      jwt,
+      version: 'v2',
+    });
+    const isPreviewed = user.capabilities?.canPreviewBankTxAssignment === true;
+
+    await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
+    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await row.getByRole('button', { name: 'Assign', exact: true }).click();
+
+    const form = row.locator('xpath=following-sibling::tr[1]');
+    await form.locator('#dropDownButton').click();
+    await form.getByRole('button', { name: 'BuyCrypto', exact: true }).click();
+    await form.getByPlaceholder('Buy ID', { exact: true }).fill(String(buyId));
+
+    const saveAnswer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}`),
+    );
+    if (isPreviewed) {
+      await expect(form.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+      await form.getByRole('button', { name: 'Check assignment', exact: true }).click();
+      await expect(
+        form.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true }).first(),
+      ).toBeVisible({ timeout: 15000 });
+      await expect(form.getByRole('region', { name: 'Buy route', exact: true })).toContainText(String(buyId));
+      await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+      const dialog = page.getByRole('dialog', { name: 'Save this assignment?' });
+      await expect(dialog).toContainText(`#${customer.userDataId}`);
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    } else {
+      await form.getByRole('button', { name: 'Save', exact: true }).click();
+    }
+    expect((await saveAnswer).ok()).toBe(true);
+
+    const buyCrypto = await waitForRow<{ id: number }>(
+      `SELECT id FROM buy_crypto WHERE "bankTxId" = $1 AND "buyId" = $2`,
+      [btx.bankTxId, buyId],
+      20000,
+    );
+    trackRow('buy_crypto', buyCrypto.id);
+    const assigned = await queryOne<{ type: string }>(`SELECT type FROM bank_tx WHERE id = $1`, [btx.bankTxId]);
+    expect(assigned?.type).toBe('BuyCrypto');
+    await expect(row).toHaveCount(0, { timeout: 15000 });
+  });
+
   // The customer confirms an unassigned credit himself through the unassigned-transaction mail; Support resends that
   // mail for a credit bound to a customer (PUT bankTx/:id/unassignedMail, DFXswiss/backend#7140, behind the API
   // switch unassignedTxApprovalMail). The case reads the switch's effect from the API (mailResendAllowed of the bound

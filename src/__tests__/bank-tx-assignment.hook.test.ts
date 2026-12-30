@@ -51,6 +51,31 @@ describe('useBankTxAssignment', () => {
     });
   });
 
+  it('assignBankTx sends the token of the confirmed preview with the assignment', async () => {
+    const { result } = renderHook(() => useBankTxAssignment());
+    await result.current.assignBankTx(42, { type: 'BuyCrypto', buyId: 7, previewToken: 'token-1' });
+
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'bankTx/42',
+      method: 'PUT',
+      data: { type: 'BuyCrypto', buyId: 7, previewToken: 'token-1' },
+    });
+  });
+
+  it.each([
+    ['with the buy ID', 'BuyCrypto', 7, 'bankTx/42/assignmentPreview?type=BuyCrypto&buyId=7'],
+    ['without a buy ID', 'BankTxReturn-Chargeback', undefined, 'bankTx/42/assignmentPreview?type=BankTxReturn-Chargeback'],
+  ])('getAssignmentPreview reads GET bankTx/:id/assignmentPreview %s', async (_, type, buyId, url) => {
+    const preview = { type, effects: [], warnings: [], refusals: [] };
+    mockCall.mockResolvedValue(preview);
+
+    const { result } = renderHook(() => useBankTxAssignment());
+    await expect(result.current.getAssignmentPreview(42, type, buyId)).resolves.toBe(preview);
+
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockCall).toHaveBeenCalledWith({ url, method: 'GET' });
+  });
+
   it('resendUnassignedTxMail calls PUT bankTx/:id/unassignedMail without a body', async () => {
     const { result } = renderHook(() => useBankTxAssignment());
     await result.current.resendUnassignedTxMail(227507);
@@ -73,6 +98,7 @@ describe('useBankTxAssignment', () => {
     expect(Object.keys(result.current).sort()).toEqual([
       'assignBankTx',
       'createManualBankTx',
+      'getAssignmentPreview',
       'getUnassignedBankTx',
       'resendUnassignedTxMail',
     ]);
