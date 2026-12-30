@@ -427,8 +427,10 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PasskeyNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   PayloadTooLarge: null,
   PeriodInvalid: null,
-  // A cancel of a prepared payment that was already submitted (409); the wallet's release() swallows it today.
-  PrepareAlreadySubmitted: null,
+  // A cancel of a prepared payment that was already submitted (409; the wallet's release() swallows it), and wallet-api's
+  // check before the signature (DFXswiss/wallet-api#430): the payment may be on its way, so the text never asks to
+  // simply try again.
+  PrepareAlreadySubmitted: PASSKEY_ERROR_OUTCOME_UNKNOWN,
   PrepareExpired: PASSKEY_ERROR_PREPARE_ENDED,
   // wallet-api deletes only prepared payments that were never submitted; a submitted one keeps its outcome. A lost
   // answer to a submit is `submit-unknown` with its own text.
@@ -676,6 +678,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // wallet-api refused the begin because its feature transactionPasskeyConfirmation is off now (DFXswiss/packages#358):
   // no ceremony ran, nothing was signed, the payment was released; the next payment reads the feature again.
   'confirmation-unavailable': PASSKEY_ERROR_CONFIRMATION_FAILED,
+  // The second confirmation of a signed payment was declined or failed (DFXswiss/packages#451): nothing was sent. The
+  // cause says why (DEFERRING_CODES, and the gate's own texts in passkeyErrorText).
+  'confirmation-failed': PASSKEY_ERROR_CONFIRMATION_FAILED,
   'credential-ambiguous': PASSKEY_ERROR_DID_NOT_UNLOCK,
   'credential-mismatch': PASSKEY_ERROR_DID_NOT_UNLOCK,
   // A confirmation without the passkey of the session: refused before anything is sent.
@@ -932,9 +937,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example
 // `PrepareExpired`), `provider-unavailable` the answer it could not use, `passkey-refused` wallet-api's answer to the
-// passkey. `submit-unknown` is no such wrapper: its cause may be a network error, and the payment may have gone out
-// all the same.
-const DEFERRING_CODES = ['submit-refused', 'provider-unavailable', 'passkey-refused'];
+// passkey, `confirmation-failed` the failure of the second confirmation. `submit-unknown` is no such wrapper: its cause
+// may be a network error, and the payment may have gone out all the same.
+const DEFERRING_CODES = ['submit-refused', 'provider-unavailable', 'passkey-refused', 'confirmation-failed'];
 
 // Where an SDK error may carry the wallet-api body or the error it wraps (and `refusal` of the wallet package's
 // PasskeyRefusedError), and how deep: a self-referencing error cannot loop. passkeyUnknownCredential and
@@ -1040,6 +1045,7 @@ export function passkeyPasswordWrong(error: unknown): boolean {
 const PASSKEY_WORDED_CONFIRMATION_CODES = new Set([
   'TransactionConfirmationRequired',
   'TransactionConfirmationInvalid',
+  'confirmation-failed',
   'confirmation-mismatch',
   'confirmation-required',
   'confirmation-unavailable',
@@ -1114,6 +1120,14 @@ export function passkeyErrorText(error: unknown): string | undefined {
   const links = chain(error);
   const codes = codesOf(error);
   const chosen = chosenCode(codes);
+  const own = links.find((item) => item.message !== undefined && PASSKEY_APP_ERROR_TEXTS.includes(item.message));
+  // The gate's failure carries its text and no code, so the package's `confirmation-failed` around it reads as that text.
+  if (chosen === 'confirmation-failed' && own?.message !== undefined) return own.message;
+  // The password prompt of an e-mail session closed at that second confirmation: only the confirmation was declined, and
+  // the text of `send-cancelled` would say that a payment was cancelled, which is false during a cancellation.
+  if (chosen === 'send-cancelled' && codes[0] === 'confirmation-failed') {
+    return PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED;
+  }
   if (chosen !== undefined && PASSKEY_WORDED_CONFIRMATION_CODES.has(chosen) && passwordConfirmationMarked(error)) {
     return PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED;
   }
@@ -1129,7 +1143,6 @@ export function passkeyErrorText(error: unknown): string | undefined {
   }
   const status = links.find((item) => item.status !== undefined)?.status;
   if (status !== undefined && has(STATUS_TEXTS, status)) return STATUS_TEXTS[status];
-  const own = links.find((item) => item.message !== undefined && PASSKEY_APP_ERROR_TEXTS.includes(item.message));
   if (own?.message !== undefined) return own.message;
   // No text is chosen by a message: a failed fetch reaches the wallet only through @dfx.swiss/core, which answers
   // it with status 0 (STATUS_TEXTS), and the wallet fetches nothing of its own (passkey-wallet-api-only.test.ts).

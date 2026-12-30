@@ -1133,11 +1133,13 @@ cover API data with and without the feature.
   `passkey-submit.ts`: 410 `PrepareExpired`, 404 `PrepareNotFound`, the package's `prepare-expired`). Nothing was sent
   then, and the page prepares the same payment again, once, and shows it with what changed for a new confirmation; it
   never sends the new one without that, and never prepares again while the outcome of a submit is unknown
-  (`submit-unknown`) or for 409 `PaymentUnresolved`. wallet-api's `reason` (`superseded`, `inputsSpent`, `feeTooLow`)
-  adds a sentence on the cause (`endedNote`); without one, or for a reason the app does not know, the page says only
-  that the payment was prepared again. The first submit of a payment also reads 422 `BroadcastRejected` with
+  (`submit-unknown`) or for 409 `PaymentUnresolved` or `PrepareAlreadySubmitted`. wallet-api's `reason`
+  (`superseded`, `inputsSpent`, `feeTooLow`) adds a sentence on the cause (`endedNote`); without one, or for a reason
+  the app does not know, the page says only that the payment was prepared again. The first submit of a payment also reads 422 `BroadcastRejected` with
   `feeTooLow` that way (`sendEnded`); Try again of a kept payment never does, because the network may already have had
-  that payment.
+  that payment. From DFXswiss/packages#451 on, the package asks for a second confirmation when wallet-api refuses the
+  first one, and keeps the signed payment when that one is declined (`confirmation-failed`): `gatedSend` then gives the
+  payment up on wallet-api, and the page shows the reason as after a declined first confirmation.
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
@@ -3072,7 +3074,7 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   with your passkey" (owner decision of 2026-12-15): every failure of the e-mail gate and every refused submit of an
   e-mail session is marked (`markPasswordConfirmation` of `passkey-error-text.ts`, put on by `emailTransactionGate` and
   `gatedSend`), and a marked error whose code's text speaks of the passkey (the package's `confirmation-mismatch`,
-  `confirmation-required`, `confirmation-unavailable`, `credential-required`, wallet-api's
+  `confirmation-required`, `confirmation-unavailable`, `confirmation-failed`, `credential-required`, wallet-api's
   `TransactionConfirmationRequired` and `TransactionConfirmationInvalid`) shows "The payment could not be confirmed.
   Nothing was sent. Please try again.", which also replaces wallet-api's own sentence of such a refusal. The codes
   stay, so the retry of a kept payment and the state of the switch work as for a passkey session, and a passkey

@@ -1609,6 +1609,10 @@ sofort wieder so, steht **This payment can no longer be sent. Nothing was sent. 
 wird nie eine neue vorbereitet. Bis die App ein `@dfx.swiss/wallet` ohne eigene Zeitprüfung verwendet, kann das Gerät
 eine Zahlung noch nach seiner Uhr ablehnen (`prepare-expired`); auch dann bereitet die Seite sie so neu vor.
 
+Mit dieser neueren Version des Pakets fragt die Wallet ein zweites Mal nach der Bestätigung, wenn wallet-api die erste
+nicht mehr annimmt, etwa weil sie während der Signatur abgelaufen ist. Lehnst du die zweite ab, wird nichts gesendet, die
+vorbereitete Zahlung wird aufgegeben, und es steht derselbe Satz wie nach einer abgelehnten ersten Bestätigung.
+
 Bei einem Verkauf gilt zusätzlich das Angebot von DFX. Beim Klick auf den Verkauf fragt die Wallet DFX nach dem
 aktuellen Angebot für denselben Betrag. Zahlt es mindestens so viel aus wie das bestätigte, wird bezahlt; sonst wird
 nichts gesendet, und das neue Angebot steht zur Bestätigung da: **The offer for this sale changed. Nothing was sent.

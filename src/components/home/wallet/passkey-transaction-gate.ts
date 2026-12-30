@@ -1,6 +1,6 @@
 import type { WalletConfig, WalletTransactionConfirmation } from '@dfx.swiss/core';
 import type { ConfirmableBitcoinPayment } from '@dfx.swiss/wallet';
-import { PASSKEY_ERROR_PREPARE_ENDED, passkeyErrorCode } from './passkey-error-text';
+import { PASSKEY_ERROR_OUTCOME_UNKNOWN, PASSKEY_ERROR_PREPARE_ENDED, passkeyErrorCode } from './passkey-error-text';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // The passkey confirmation of every transaction of the passkey wallet, the owner's order of 2026-12-15: "wenn ich eine
@@ -132,6 +132,8 @@ function gateError(error: unknown): Error {
       ...(typeof reason === 'string' ? { reason } : {}),
     });
   }
+  // The payment was submitted already, so the text of a failed confirmation ("Nothing was sent") would be wrong.
+  if (code === 'PrepareAlreadySubmitted') return Object.assign(new Error(PASSKEY_ERROR_OUTCOME_UNKNOWN), { code });
   return new Error(
     typeof code === 'string' && CANCELLED.has(code) ? PASSKEY_CONFIRMATION_CANCELLED : PASSKEY_CONFIRMATION_FAILED,
   );

@@ -126,6 +126,18 @@ describe('confirmTransactionWithPasskey', () => {
     expect(endedNote(failure)).toBe(ENDED_SUPERSEDED_NOTE);
   });
 
+  it('never says that nothing was sent, nor prepares again, for a payment that was submitted already', async () => {
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject({ statusCode: 409, code: 'PrepareAlreadySubmitted' })),
+    );
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(prepareEnded(failure)).toBe(false);
+    expect(passkeyErrorText(failure)).toBe(
+      'It is not clear whether the payment was sent. Check the history before you send it again.',
+    );
+  });
+
   it('shows the gate’s texts as they are, and wallet-api’s refusals of a submit without a valid confirmation', () => {
     expect(PASSKEY_CONFIRMATION_CANCELLED).toBe(PASSKEY_ERROR_CONFIRMATION_CANCELLED);
     expect(PASSKEY_CONFIRMATION_FAILED).toBe(PASSKEY_ERROR_CONFIRMATION_FAILED);

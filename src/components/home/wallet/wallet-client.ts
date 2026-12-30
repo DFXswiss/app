@@ -340,6 +340,35 @@ function openSessionCheck(session: OpenPasskey, keys: KeyRing): BeforeSignCheck 
   return () => !keys.wiped && sameSession(getOpenPasskey(), session);
 }
 
+// The prepared payment of a second confirmation that was declined or failed (`confirmation-failed` of
+// DFXswiss/packages#451): wallet-api refused the first confirmation, for example because it ran out during the
+// signature, and the package asked once more. Nothing was sent, and unlike after a declined first confirmation the
+// package keeps the signed payment. Undefined for every other failure, above all for an unknown outcome.
+function unconfirmedPrepareId(error: unknown): string | undefined {
+  const failure = error as { code?: unknown; prepared?: { prepare?: { prepareId?: unknown } } } | null | undefined;
+  const prepareId = failure?.code === 'confirmation-failed' ? failure.prepared?.prepare?.prepareId : undefined;
+  return typeof prepareId === 'string' ? prepareId : undefined;
+}
+
+// Gives such a payment up, so a declined confirmation ends the same way whether it was the first or the second: the
+// payment is released on wallet-api, its coins are free, and the person starts over. A release that fails changes
+// nothing for the person: the payment is never submitted, and the next prepare takes its place.
+function giveUpUnconfirmed(send: WalletBitcoinSend): void {
+  const methods = send as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  for (const name of ['send', 'cancelPayment', 'speedUp']) {
+    const run = methods[name];
+    methods[name] = async (...args) => {
+      try {
+        return await run.apply(send, args);
+      } catch (error) {
+        const prepareId = unconfirmedPrepareId(error);
+        if (prepareId !== undefined) await send.cancel(prepareId).catch(() => undefined);
+        throw error;
+      }
+    };
+  }
+}
+
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
   const api = createWalletApi();
@@ -476,6 +505,7 @@ export function createWalletClient() {
         throw error;
       }
     }) as WalletBitcoinSend['submit'];
+    giveUpUnconfirmed(send);
     return send;
   }
 

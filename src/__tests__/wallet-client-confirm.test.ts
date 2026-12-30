@@ -13,6 +13,8 @@ const mockConfirmer = jest.fn();
 const mockRun = jest.fn();
 const mockPasskeyConfirm = jest.fn();
 const mockSubmit = jest.fn();
+const mockPay = jest.fn();
+const mockCancel = jest.fn();
 const mockSparkCreated = jest.fn((_options: unknown) => undefined);
 const mockSparkRun = jest.fn();
 
@@ -31,7 +33,15 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
   BitcoinSend: function BitcoinSend(options: unknown) {
     mockSendCreated(options);
-    return { options, submit: (...args: unknown[]) => mockSubmit(...args) };
+    const pay = (...args: unknown[]) => mockPay(...args);
+    return {
+      options,
+      submit: (...args: unknown[]) => mockSubmit(...args),
+      send: pay,
+      cancelPayment: pay,
+      speedUp: pay,
+      cancel: (...args: unknown[]) => mockCancel(...args),
+    };
   },
   PasswordWallet: function PasswordWallet() {
     return {};
@@ -538,6 +548,55 @@ describe('the payment confirmation of an e-mail session', () => {
     mockRun.mockReset().mockRejectedValue(other);
     await expect(confirmerOf(createWalletClient().bitcoinSend(emailSession(), keys))(PAYMENT)).rejects.toBe(other);
     expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The second confirmation of a signed payment (BitcoinConfirmationError of DFXswiss/packages#451) failed: the package
+// keeps the payment prepared, and the wallet client gives it up, as the package does after a failed first confirmation.
+describe('a payment whose second confirmation failed', () => {
+  type Pay = (...args: unknown[]) => Promise<unknown>;
+  const METHODS = ['send', 'cancelPayment', 'speedUp'];
+  const passkey: OpenPasskey = { token: 'passkey-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' };
+  const failure = (code: string, prepareId: unknown = 'prepare-1') =>
+    Object.assign(new Error(code), { code, prepared: { prepare: { prepareId } }, signed: { hex: '00' } });
+  const sendOf = () => createWalletClient().bitcoinSend(passkey, keys) as unknown as Record<string, Pay>;
+
+  beforeEach(() => {
+    mockPay.mockReset();
+    mockCancel.mockReset().mockResolvedValue(undefined);
+  });
+
+  it.each(METHODS)('is given up on wallet-api and the failure handed on (%s)', async (method) => {
+    const failed = failure('confirmation-failed');
+    mockPay.mockRejectedValue(failed);
+    await expect(sendOf()[method]('params', 'confirm')).rejects.toBe(failed);
+    expect(mockPay).toHaveBeenCalledWith('params', 'confirm');
+    expect(mockCancel.mock.calls).toEqual([['prepare-1']]);
+  });
+
+  it('hands on the same failure when it cannot be given up', async () => {
+    const failed = failure('confirmation-failed');
+    mockPay.mockRejectedValue(failed);
+    mockCancel.mockRejectedValue(new Error('offline'));
+    await expect(sendOf().send()).rejects.toBe(failed);
+  });
+
+  it.each([
+    ['an unknown outcome', failure('submit-unknown')],
+    ['a refused submit', failure('submit-refused')],
+    ['a declined review', failure('send-cancelled')],
+    ['a failure that names no payment', failure('confirmation-failed', null)],
+    ['no error at all', undefined],
+  ])('gives nothing up for %s', async (_case, error) => {
+    mockPay.mockRejectedValue(error);
+    await expect(sendOf().send()).rejects.toBe(error);
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  it('answers a sent payment as before', async () => {
+    mockPay.mockResolvedValue({ txid: 't' });
+    await expect(sendOf().send()).resolves.toEqual({ txid: 't' });
+    expect(mockCancel).not.toHaveBeenCalled();
   });
 });
 
