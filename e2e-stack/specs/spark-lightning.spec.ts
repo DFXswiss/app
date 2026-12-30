@@ -51,9 +51,9 @@
  *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
  *    prepared send and of the signature reach the page only after the visitor waited;
  * 12. a payment to the Spark address of an open wallet shows on its desk, balance and payment, with a live event
- *    (switch `walletLiveUpdates`, wallet-api features `liveUpdates` and `portfolioHistory`): the loads that repeat every
- *    15 seconds or more are held back on that page, so the Lightning timer cannot bring it. While one of them is off,
- *    nothing is held back and the payment shows without a live event;
+ *    (switch `walletLiveUpdates`, wallet-api features `liveUpdates`, `portfolioHistory` and `destinationCheck`): the
+ *    loads that repeat every 15 seconds or more are held back on that page, so the Lightning timer cannot bring it.
+ *    While one of them is off, nothing is held back and the payment shows; the case does not tell which load brought it;
  * 13. the same for a password session, an e-mail account.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
