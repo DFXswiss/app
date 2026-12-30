@@ -346,6 +346,24 @@ describe('PasskeyLoginAccount', () => {
       expect(mockConnect.mock.calls).toEqual([[keys, true]]);
     });
 
+    it.each([
+      [{ statusCode: 409, code: 'ACCOUNT_UPDATE_IN_PROGRESS' }, 'Something went wrong.'],
+      [{ statusCode: 409 }, 'Something went wrong.'],
+      [{ statusCode: 429 }, 'Too many attempts in a short time.'],
+    ])('stays with the failure %j of the add, and Try again asks afresh', async (failure, text) => {
+      mockAddToAccount.mockRejectedValueOnce(Object.assign(new Error('failed'), failure));
+      await renderStep();
+      await click(ACCOUNT_CHOICE_ADD);
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      await click('Try again');
+      expect(mockIsAddressKnown).toHaveBeenCalledTimes(2);
+      expect(choice()).toBeInTheDocument();
+      expect(mockAddToAccount).toHaveBeenCalledTimes(1);
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
     describe('while the open account still loads', () => {
       let loaded: () => void;
 

@@ -60,11 +60,12 @@ export function addToAccountRefusal(error: Partial<ApiError>): AddToAccountRefus
     // SESSION_ACCOUNT_MISMATCH, an expired session, and ACCOUNT_MERGED
     case 401:
       return error.code === 'ACCOUNT_MERGED' ? 'account-merged' : 'session-changed';
+    // ACCOUNT_CANNOT_ADD_ADDRESS
     case 403:
       return 'not-allowed';
-    // ADDRESS_LINKED_TO_OTHER_ACCOUNT
+    // any other one, as ACCOUNT_UPDATE_IN_PROGRESS, says nothing about the address: the customer may try again
     case 409:
-      return 'address-linked';
+      return error.code === 'ADDRESS_LINKED_TO_OTHER_ACCOUNT' ? 'address-linked' : undefined;
     default:
       return undefined;
   }

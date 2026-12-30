@@ -925,14 +925,23 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
       expect(routerLocation.pathname).toBe('/wallet');
     });
 
-    it('shows a failed sign-in as every other one, with Try again', async () => {
+    it.each([
+      ['no connection', { statusCode: 503 }],
+      ['an account that is being changed', { statusCode: 409, code: 'ACCOUNT_UPDATE_IN_PROGRESS' }],
+      ['a conflict without a code', { statusCode: 409 }],
+      ['too many requests', { statusCode: 429 }],
+    ])('shows a failed sign-in as every other one, and Try again asks afresh: %s', async (_name, failure) => {
       await renderDesk('/wallet/buy');
-      mockLogin.mockRejectedValueOnce(Object.assign(new Error('down'), { statusCode: 503 }));
+      mockLogin.mockRejectedValueOnce(Object.assign(new Error('failed'), failure));
       await click(ACCOUNT_CHOICE_ADD, choice() as HTMLElement);
 
       expect(screen.getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      const requests = mockCall.mock.calls.length;
       await click('Try again');
+      expect(mockCall.mock.calls.length).toBeGreaterThan(requests);
       expect(choice()).not.toBeNull();
+      expect(within(choice() as HTMLElement).queryByRole('alert')).toBeNull();
       expect(mockLogin).toHaveBeenCalledTimes(1);
     });
   });

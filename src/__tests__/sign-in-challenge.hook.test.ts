@@ -245,11 +245,17 @@ describe('useSignInChallenge', () => {
       expect(mockCall).toHaveBeenCalledTimes(1);
     });
 
-    it('passes a failure on that says nothing about the account, after one request', async () => {
-      const down = { statusCode: 503 };
-      mockCall.mockRejectedValue(down);
+    it.each([
+      [409, 'ACCOUNT_UPDATE_IN_PROGRESS'],
+      [409, undefined],
+      [429, undefined],
+      [503, undefined],
+      // none of them says anything about the address
+    ])('passes the failure %s %s on after one request', async (statusCode, code) => {
+      const failure = { statusCode, code };
+      mockCall.mockRejectedValue(failure);
 
-      await expect(add()).rejects.toBe(down);
+      await expect(add()).rejects.toBe(failure);
       expect(mockCall).toHaveBeenCalledTimes(1);
     });
 
