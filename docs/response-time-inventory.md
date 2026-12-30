@@ -15,8 +15,9 @@ reason. No page has a higher one. The maximum of a page is defined in its row of
 for `/v1/wallet/*`, DFXswiss/backend for the other routes.
 
 Until 2026-12-30 the bounds were 100 ms for every call, page and database statement, and 50 ms at its server for a
-request a page waits for. The measurements below were made before that day. Their figures and their columns "Over 50 ms"
-and "Over 100 ms" are kept as they were recorded, against the bounds that held then; none of them is a bound today.
+request a page waits for. The measurements below that were made before that day are historical: their figures and their
+columns "Over 50 ms" and "Over 100 ms" are kept as they were recorded, against the bounds that held then; none of them
+is a bound today. This does not concern the figures dated 2026-12-30, of several calls and one page.
 
 The documents of other repositories are named as they are called since then; at the older commits named here they had
 the name of the rule in force there.

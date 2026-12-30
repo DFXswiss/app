@@ -46,14 +46,43 @@ test('the maximum of a row and its reason stand in the CSV file alone, and no ru
   write(TIMES, file, slow, Date.parse(at(3)));
   const merged = [`/a,1400.0,${at(2)},,${limit}`, `/b,1400.0,${at(2)},${until},500,`, `/c,1.0,${at(2)},,500,`];
   assert.equal(readList(TIMES, file), list(...merged));
-  const [entry] = fs.readdirSync(folderOf(file));
-  assert.doesNotMatch(fs.readFileSync(path.join(folderOf(file), entry), 'utf8'), /9000|1500|whole file/);
+  const [entry, ...others] = fs.readdirSync(folderOf(file));
+  assert.deepEqual(others, []);
+  const lines = fs.readFileSync(path.join(folderOf(file), entry), 'utf8').trimEnd().split('\n');
+  const fields = lines.map((line) => line.split(','));
+  // The mark is random, so it is judged by its form alone.
+  for (const [mark] of fields) assert.match(mark, /^[0-9a-f]{8}$/);
+  assert.deepEqual(
+    fields.map(([, ...rest]) => rest),
+    [
+      [at(2), '1400.0', '', '/a'],
+      [at(2), '1400.0', until, '/b'],
+      [at(2), '1.0', '', '/c'],
+    ],
+  );
 
   giveLines(TIMES, file);
   assert.equal(fs.readFileSync(file, 'utf8').split('\n')[3], '/c,0,0,,500,');
   fold(TIMES, file, list(`/a,7.0,${at(4)},,1,x`, `/b,7.0,${at(4)},,1,x`, `/c,7.0,${at(4)},,1,x`));
   const folded = [`/a,7.0,${at(4)},,${limit}`, `/b,7.0,${at(4)},,500,`, `/c,7.0,${at(4)},,500,`];
   assert.equal(fs.readFileSync(file, 'utf8'), list(...folded));
+});
+
+test('the reason of the last row stays as it is, with the spaces at its end', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fold-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'list.csv');
+  const list = (hour) => `${TIMES.header}\n/a,9.0,${at(hour)},,1500,a held wait  \n`;
+  fs.writeFileSync(file, list(1));
+
+  giveLines(TIMES, file);
+  assert.equal(fs.readFileSync(file, 'utf8'), list(1));
+  fold(TIMES, file, list(2));
+  assert.equal(fs.readFileSync(file, 'utf8'), list(2));
+  // A file without its final line break gets one and loses nothing else.
+  fs.writeFileSync(file, list(2).slice(0, -1));
+  giveLines(TIMES, file);
+  assert.equal(fs.readFileSync(file, 'utf8'), list(2));
 });
 
 test('a file from before the maximum keeps its form', (t) => {

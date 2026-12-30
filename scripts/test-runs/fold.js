@@ -10,7 +10,8 @@ const { keptOf, readList, rowsIn } = require('./entries');
 
 // Gives the CSV file these runs: each at the place of its row, whose maximum and reason stay, a new one at the end.
 function put(form, file, rows) {
-  const [header, ...lines] = fs.readFileSync(file, 'utf8').trimEnd().split('\n');
+  // Only the final line break goes: a space at the end of the last row belongs to its last cell.
+  const [header, ...lines] = fs.readFileSync(file, 'utf8').replace(/\n$/, '').split('\n');
   const left = new Map(rows);
   const next = lines.map((line) => {
     const [name, ...cells] = line.split(',');
