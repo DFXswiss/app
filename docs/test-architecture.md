@@ -573,7 +573,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   that publishes it. A green run proves how the wallet renders these answers, not that wallet-api gives them, nor how
   the design without glass looks, which no gate build shows (Jest: `passkey-contacts.test.tsx`,
   `passkey-send-contact.test.tsx`). `e2e-stack/specs/passkey-contacts.spec.ts` runs against the real wallet-api; its
-  case with the contact routes is skipped while the harness's wallet-api does not name `features.contacts`.
+  cases with the contact routes are skipped while the harness's wallet-api does not name `features.contacts`.
 - **The wallet support full-stack spec answers as staff through the harness's Support login.**
   `e2e-stack/specs/wallet-support.spec.ts` writes five starting states: for the merge paths of the first e-mail
   address, the other account with that address (`createUser`, as `auth.spec.ts` sets up a merge); for the address of
@@ -2489,7 +2489,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   no request of the contact book; with it a contact added with an address of the regtest chain, which wallet-api names a
   test network and the page shows with that reason, and with a Spark address, which is chosen, checked by the destination
   route and shown with the name and the whole address on the review of the Spark simulator's payment; then changed and
-  deleted, read back from `wallet_contact` and `wallet_contact_address`. An on-chain payment to a contact is not in it.
+  deleted, read back from `wallet_contact` and `wallet_contact_address`. A further case pays an address of no contact
+  on-chain, saves it with «Save as contact» and sees no offer after the next payment to it. An on-chain payment to a
+  chosen contact is not in it: wallet-api lets an address of the regtest chain be chosen on Testnet only, where the
+  wallet sends on Waystone, which the loc build does not have (Jest: `passkey-desk.test.tsx`, `passkey-waystone.test.tsx`).
   `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
   from the screen, also as the field's description), the lowest and the highest rate of the bounds prepared at them,
   the highest sent and paid at it after the confirmation of a high fee (switch `walletUltraFee`; the case derives the

@@ -11695,13 +11695,22 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(mockContactRequest).not.toHaveBeenCalled();
       });
 
-      it('shows the contacts on Testnet with the reason why none can be paid', async () => {
-        await start('/wallet/contacts', true, true, TESTNET);
-        expect(screen.getByText('Contacts can be paid on Mainnet only.')).toBeVisible();
-        await click(/^Anna/);
-        expect(pathname()).toBe('/wallet/contacts');
-        expect(screen.getByRole('button', { name: /^Bitcoin address/ })).toBeDisabled();
-      });
+      it.each([true, false])(
+        'hands the chosen contact to the send page of Testnet and forgets it after (glass design: %s)',
+        async (glass) => {
+          await start('/wallet/contacts?network=mutinynet', glass, true, TESTNET);
+          await click(/^Anna/);
+          expect(pathname() + routerLocation.search).toBe('/wallet/send');
+          expect(screen.getByTestId('waystone-send-panel-stub')).toBeInTheDocument();
+          const shown = () => (mockWaystoneSend.mock.calls.at(-1)?.[0] as Panel).contact;
+          expect(shown()).toEqual(ANNA);
+          expect(JSON.stringify(routerLocation)).not.toContain('Anna');
+          expect(JSON.stringify(routerLocation)).not.toContain(ANNA.address);
+          await browse('/wallet');
+          await browse('/wallet/send');
+          expect(shown()).toBeUndefined();
+        },
+      );
 
       it('offers to save the address of a Lightning payment only where wallet-api has the contact book', async () => {
         await start('/wallet/send', false);

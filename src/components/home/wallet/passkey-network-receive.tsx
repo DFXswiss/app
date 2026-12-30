@@ -3,6 +3,7 @@ import { useWalletApi } from '@dfx.swiss/react';
 import { useContext, useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { RECEIVE_PENDING } from './passkey-bitcoin';
+import type { ChosenContact } from './passkey-contact-choice';
 import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
 import {
@@ -582,6 +583,7 @@ export function PasskeyNetworkSend({
   linked,
   sources,
   bitcoin,
+  contact,
   onDone,
 }: {
   mode: NetworkMode;
@@ -592,6 +594,8 @@ export function PasskeyNetworkSend({
   sources: NetworkSources;
   // The send panel of Bitcoin Onchain.
   bitcoin: ReactNode;
+  // The contact the page was opened for, for the steps of Waystone (the panel of Bitcoin Onchain has it already).
+  contact?: ChosenContact;
   // A payment of a network the page sends itself (Waystone) is done: back to the wallet.
   onDone?: () => void;
 }): JSX.Element {
@@ -617,6 +621,7 @@ export function PasskeyNetworkSend({
         key={round}
         open={sources.waystone.open}
         walletApi={sources.waystone.walletApi}
+        contact={contact}
         onDone={onDone ?? (() => setRound((count) => count + 1))}
         unavailable={(state) =>
           state.status === 'loading' ? (

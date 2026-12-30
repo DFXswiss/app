@@ -8,22 +8,43 @@
  * /wallet/contacts to the desk and asks for no contact route; with it the entries lead to the list. The second case
  * needs the routes, so it is skipped with its reason while wallet-api does not name them: a contact is added, chosen,
  * checked like a pasted address (POST /v1/wallet/destination), prepared for the review with its name beside its address,
- * changed and deleted.
+ * changed and deleted. The third case, skipped alike, pays an address of no contact, saves it with "Save as contact" and
+ * pays it again, which offers nothing.
  *
  * The cases run on the isolated loc build on http://localhost:3005 (BitcoinRegtest) against wallet-api of DEV's profile
  * (fixtures/passkey-send-flow.ts). wallet-api counts the regtest chain among the test networks, so a contact's address
- * of that chain cannot be paid from the Mainnet view, the only one that pays contacts: the contact of the second case has
- * one, shown with its reason, and the Spark address of a second wallet, which is paid. The Spark simulator of DEV's sync
- * service serves both (fixtures/spark.ts). The review of an on-chain payment to a contact is the gate's
- * (e2e/passkey-contacts.spec.ts) and Jest's (src/__tests__/passkey-send-contact.test.tsx).
+ * of that chain can be chosen on Testnet only. The Send page of Testnet pays on Waystone, which this build does not have
+ * (src/util/waystone-wallet.ts, waystoneEnvironmentAllowed) and whose addresses (bcrt1z…) are others, so no case can pay
+ * that address of a contact: the contact of the second case has one, shown with its reason, and the Spark address of a
+ * second wallet, which is chosen. The Spark simulator of DEV's sync service serves both (fixtures/spark.ts). The review
+ * of an on-chain payment to a contact is the gate's (e2e/passkey-contacts.spec.ts) and Jest's
+ * (src/__tests__/passkey-send-contact.test.tsx), a contact on Testnet is Jest's (src/__tests__/passkey-desk.test.tsx,
+ * src/__tests__/passkey-waystone.test.tsx).
  *
  * Owns no route: /wallet/contacts is claimed by auth.spec.ts (registry/auth-account.ts).
  */
 
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { createWallet, ENV, passwordWalletOn, recordRequests } from './fixtures/passkey-send-flow';
-import { chooseDeskAction, expectDesk, expectNoSettingsEntry, glassOn, walletPage } from './fixtures/passkey-wallet';
+import {
+  confirmAndSend,
+  createWallet,
+  ENV,
+  fillAmount,
+  fundedWallet,
+  passwordWalletOn,
+  preparedReview,
+  recordRequests,
+} from './fixtures/passkey-send-flow';
+import {
+  chooseDeskAction,
+  expectDesk,
+  expectNoSettingsEntry,
+  glassOn,
+  openSendAmount,
+  sendContinue,
+  walletPage,
+} from './fixtures/passkey-wallet';
 import { receiverAddress } from './fixtures/regtest';
 import {
   newSparkWallet,
@@ -189,6 +210,50 @@ test.describe('Passkey wallet: the contact book with wallet-api', () => {
       await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(list.getByTestId('passkey-contacts-empty')).toBeVisible();
       expect(await storedContacts(accountId)).toEqual([]);
+    });
+
+    test(`${kind} account: the address of a payment is saved as a contact`, async ({ page }) => {
+      test.setTimeout(900_000);
+      if (kind === 'password' && !(await passwordWalletOn(page, `E2E contact saved ${kind}`))) return;
+      test.skip(!(await contactsOn()), 'wallet-api of the harness does not name features.contacts yet');
+      const { accountId } = await fundedWallet(page, `E2E contact saved ${kind}`, kind);
+      const address = await receiverAddress();
+      const save = page.getByTestId('passkey-save-contact');
+
+      // Nothing is offered before the payment was sent.
+      const pay = async () => {
+        const step = await openSendAmount(page, address, ENV);
+        await fillAmount(step, 15_000);
+        await sendContinue(step).click();
+        const review = await preparedReview(page, accountId);
+        await expect(save).toHaveCount(0);
+        return confirmAndSend(page, review);
+      };
+      await pay();
+      await save.click();
+      const sheet = page.getByRole('dialog', { name: 'Add contact' });
+      await expect(sheet.getByLabel('Address', { exact: true })).toHaveValue(address);
+      expect(await storedContacts(accountId)).toEqual([]);
+      await sheet.getByLabel('Name').fill('Anna Muster');
+      await sheet.getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByText('Contact saved.', { exact: true })).toBeVisible();
+      await expect(save).toHaveCount(0);
+      expect(await storedContacts(accountId)).toEqual([
+        { name: 'Anna Muster', address, kind: 'bitcoinAddress', network: 'BitcoinRegtest' },
+      ]);
+
+      // The address is a contact's now: after the next payment to it the list is read, and nothing is offered.
+      await openInApp(page, '/wallet');
+      await expectDesk(page);
+      const read = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/v1/wallet/contacts' && response.ok(),
+        { timeout: 600_000 },
+      );
+      await pay();
+      await (await read).finished();
+      // The page has the list and still offers nothing.
+      await page.waitForTimeout(1_000);
+      await expect(save).toHaveCount(0);
     });
   }
 });

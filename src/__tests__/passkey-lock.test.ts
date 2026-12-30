@@ -16,6 +16,7 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
   forgetRestoredEntry: (token: string, end: number) => mockForgetRestoredEntry(token, end),
 }));
 
+import { chooseContact, chosenContact } from '../components/home/wallet/passkey-contact-choice';
 import {
   getWalletLockReason,
   lockOfflineView,
@@ -105,6 +106,16 @@ describe('lockOpenPasskey', () => {
     expect(mockForgetOpenPasskey).toHaveBeenCalledTimes(1);
     expect(mockForgetOpenPasskey).toHaveBeenCalledWith(undefined);
   });
+
+  it.each([undefined, 'idle', 'signed-out', 'other-tab'] as const)(
+    'forgets the contact chosen for a payment (reason: %s)',
+    (reason) => {
+      setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
+      chooseContact('token', { name: 'Anna', address: 'bc1q' });
+      lockOpenPasskey(reason);
+      expect(chosenContact('token')).toBeUndefined();
+    },
+  );
 
   // Another tab took the wallet over and may keep its own new session for a reload by now: this tab removes only
   // the entry of its own session.

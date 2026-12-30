@@ -111,7 +111,10 @@ describe.each([
     expect(checkDestination).toHaveBeenCalledWith(ADDR);
     expect(screen.queryByTestId('passkey-send-camera')).toBeNull();
     expect(name()).toHaveTextContent('Anna');
-    expect(screen.getByText(glass ? shortMiddle(ADDR, 8, 8) : shortMiddle(ADDR))).toBeVisible();
+    // The form shows the whole address beside the name.
+    const recipient = screen.getByTestId('passkey-send-recipient');
+    expect(recipient).toBeVisible();
+    expect(recipient.textContent?.replace(/\s/g, '')).toBe(ADDR);
 
     await toReview();
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ destination: ADDR }), expect.any(Function));

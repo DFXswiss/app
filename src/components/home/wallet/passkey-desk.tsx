@@ -60,7 +60,7 @@ import {
 import { chooseContact, chosenContact, forgetChosenContact, type ChosenContact } from './passkey-contact-choice';
 import { PasskeyContactSaving } from './passkey-contact-save';
 import PasskeySaveSparkContact from './passkey-contact-spark';
-import PasskeyContacts, { CONTACTS_MAINNET_ONLY } from './passkey-contacts';
+import PasskeyContacts from './passkey-contacts';
 import { CONTACTS_FEATURE } from './passkey-contacts-api';
 import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { walletEmpty } from './passkey-empty-wallet';
@@ -715,8 +715,6 @@ export default function PasskeyDesk({
     if (page === 'contacts' && walletConfig !== undefined && !contactsOn) {
       navigate(WALLET_PATHS.home, { replace: true });
     }
-    // The chosen contact belongs to the one send page it was chosen for.
-    if (page !== 'send-address') forgetChosenContact();
   }, [page, walletConfig, contactsOn]);
   // The hint of the wallet home ("a Lightning payment is unfinished") was followed: the send page opens on the list
   // of wallet-api's unfinished payments. Only the memory of the running page (the desk mounts anew with the send
@@ -1808,6 +1806,13 @@ export default function PasskeyDesk({
   // The mode the wallet shows (deskMode).
   const mode = deskMode(open);
   const mainnetShown = mode === 'mainnet';
+  // The send page a contact is chosen for: the form of Bitcoin on Mainnet, the one Send page of Testnet. The chosen
+  // contact belongs to that page only.
+  const contactSendPage = mode === 'testnet' ? 'send' : 'send-address';
+  const contactShown = contactsOn && page === contactSendPage ? chosenContact(open?.token) : undefined;
+  useEffect(() => {
+    if (mode !== undefined && page !== contactSendPage) forgetChosenContact();
+  }, [page, mode, contactSendPage]);
   // Receive and Send as the pages of the networks wallet-api offers (networkPage): always in Expert mode; without it
   // wherever wallet-api's networks decide the page - Testnet, or a Mainnet with one network or none and no EVM address
   // (one opens at once, none says so). A Mainnet that also offers the EVM address (network Ethereum, which has no page of
@@ -2137,7 +2142,7 @@ export default function PasskeyDesk({
     clearDeskSendProgress(session);
     chooseContact(session.token, contact);
     navigate(
-      { pathname: WALLET_PATHS['send-address'] },
+      { pathname: WALLET_PATHS[contactSendPage] },
       { state: location.state, replace: true, clearParams: ['network'] },
     );
   };
@@ -2567,6 +2572,7 @@ export default function PasskeyDesk({
         linked={linked}
         sources={networkSources}
         bitcoin={sendPanel}
+        contact={contactShown}
         onDone={() => navigate(WALLET_PATHS.home)}
       />
     );
@@ -2646,15 +2652,15 @@ export default function PasskeyDesk({
 
   function contactsPage(session: OpenPasskey): JSX.Element {
     if (!contactsOn || mode === undefined) return waitingView;
-    // The send page takes an address only on Mainnet; Testnet has its own form.
-    const canSend = mainnetShown && !busy && !submissionPending && canUseKeys(session);
+    // Which address can be chosen is wallet-api's answer (`usable`); the send page of the mode then checks it like a
+    // pasted one.
+    const canSend = !busy && !submissionPending && canUseKeys(session);
     return (
       <SheetPageContext.Provider value>
         <PasskeyContacts
           key={session.token}
           token={session.token}
           onChoose={canSend ? (contact) => sendToContact(session, contact) : undefined}
-          note={mainnetShown ? undefined : CONTACTS_MAINNET_ONLY}
         />
       </SheetPageContext.Provider>
     );
@@ -2824,7 +2830,7 @@ export default function PasskeyDesk({
     return (
       <PasskeySendPanel
         form={page === 'send-address'}
-        contact={contactsOn && page === 'send-address' ? chosenContact(open?.token) : undefined}
+        contact={contactShown}
         onContacts={contactsOn ? () => openContacts(false) : undefined}
         onFit={setSendFit}
         scrollRef={scrollRef}

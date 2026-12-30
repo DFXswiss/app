@@ -2675,11 +2675,51 @@ describe('Waystone as a network of the shared Testnet', () => {
   });
 
   describe('Send on the wallet page', () => {
-    function renderPanel(onDone = jest.fn()) {
+    // Opened for a contact: the address goes through the check of the recipient field, as a pasted one.
+    it('refuses the address of a contact Waystone does not pay with the reason, and takes another one', async () => {
+      renderPanel(jest.fn(), { name: 'Anna', address: 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080' });
+      await flush();
+      const panel = screen.getByTestId('waystone-send-inline');
+      expect(within(panel).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'recipient');
+      expect(within(panel).getByRole('alert')).toHaveTextContent(
+        WAYSTONE_ERROR_TEXT['waystone-live-destination-invalid'],
+      );
+      const field = within(panel).getByLabelText('Waystone address') as HTMLInputElement;
+      field.value = DEST;
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(within(panel).queryByRole('alert')).toBeNull();
+      expect(within(panel).getByTestId('waystone-send-destination')).toHaveTextContent(DEST);
+      // The name belongs to the contact's own address only.
+      expect(screen.queryByTestId('passkey-send-contact')).toBeNull();
+      expect(wallet.send).not.toHaveBeenCalled();
+    });
+
+    it('opens the amount for a contact Waystone pays, with name and whole address up to the result', async () => {
+      wallet.send = sendThroughConfirm();
+      renderPanel(jest.fn(), { name: 'Anna', address: DEST });
+      await flush();
+      const panel = screen.getByTestId('waystone-send-inline');
+      const name = () => within(panel).getByTestId('passkey-send-contact');
+      expect(name()).toHaveTextContent('Anna');
+      expect(within(panel).getByTestId('waystone-send-destination')).toHaveTextContent(DEST);
+      fireEvent.change(within(panel).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+      fireEvent.click(within(panel).getByRole('button', { name: 'Continue' }));
+      await flush();
+      expect(wallet.send).toHaveBeenCalledWith({ destination: DEST, amountSats: 2000 });
+      expect(name()).toHaveTextContent('Anna');
+      expect(within(panel).getByLabelText(DEST).textContent?.replace(/\s/g, '')).toBe(DEST);
+      fireEvent.click(within(panel).getByTestId('waystone-confirm'));
+      await flush();
+      expect(name()).toHaveTextContent('Anna');
+      expect(within(panel).getByTestId('waystone-sent-to')).toBeInTheDocument();
+    });
+
+    function renderPanel(onDone = jest.fn(), contact?: { name: string; address: string }) {
       render(
         <WaystoneSendPanel
           open={SESSION}
           walletApi={API}
+          contact={contact}
           onDone={onDone}
           unavailable={(state) => <p data-testid="send-state">{state.status}</p>}
         />,

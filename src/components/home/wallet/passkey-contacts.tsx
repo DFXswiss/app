@@ -27,8 +27,6 @@ import { GLASS_CONTACT_ICON, GLASS_EDIT_ICON } from './passkey-wallet-icons';
 // choose from, adding, editing and deleting. wallet-api stores and checks everything (passkey-contacts-api.ts); this
 // page keeps the list only while it is shown. It needs no key of the wallet, so every kind of account has it alike.
 
-export const CONTACTS_MAINNET_ONLY = 'Contacts can be paid on Mainnet only.';
-
 const PRIMARY =
   'min-h-[52px] w-full rounded-[12px] border-0 bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
 const DANGER =
@@ -298,13 +296,12 @@ type View =
 
 interface PasskeyContactsProps {
   token: string;
-  // Starts a payment to an address; undefined while the wallet cannot send now (`note` says why, if there is a reason).
+  // Starts a payment to an address; undefined while the wallet cannot send now.
   onChoose?: (contact: ChosenContact) => void;
-  note?: string;
 }
 
 // It always stands on a page of the wallet, whose Back leaves it from the list; the steps inside lead back themselves.
-export default function PasskeyContacts({ token, onChoose, note }: PasskeyContactsProps): JSX.Element {
+export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProps): JSX.Element {
   const t = useText();
   const [view, setView] = useState<View>({ name: 'list' });
   const [book, setBook] = useState<ContactBook>();
@@ -375,7 +372,6 @@ export default function PasskeyContacts({ token, onChoose, note }: PasskeyContac
       {t(error)}
     </p>
   ) : null;
-  const noteLine = note ? <p className="mb-3 text-sm leading-[1.43] text-dfxGray-800">{t(note)}</p> : null;
 
   if (view.name === 'form') {
     const { contact } = view;
@@ -424,7 +420,6 @@ export default function PasskeyContacts({ token, onChoose, note }: PasskeyContac
       <PasskeySheet title={t('Choose an address')} onBack={list} onClose={list}>
         <div>
           <p className="mb-3 text-base font-semibold [overflow-wrap:anywhere]">{contact.name}</p>
-          {noteLine}
           <Rows label={t('Addresses')}>
             {contact.addresses.map((item) => (
               <li key={item.id} className={ITEM}>
@@ -459,7 +454,6 @@ export default function PasskeyContacts({ token, onChoose, note }: PasskeyContac
   return (
     <PasskeySheet title={t('Contacts')} onClose={list}>
       <div data-testid="passkey-contacts">
-        {noteLine}
         <p role="status" className={message ? 'mb-3 text-sm font-semibold text-dfxGreen-300' : 'sr-only'}>
           {message
             ? t(message)

@@ -3142,9 +3142,16 @@
       color: #1e8449;
     }
 
-    & > .wtk-mono {
+    & > .wtk-mono:not([data-whole]) {
       overflow: hidden;
       white-space: nowrap;
+    }
+
+    /* The whole address beside the name of a contact breaks between its groups of four. */
+    & > .wtk-mono[data-whole] {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
+      line-height: 1.43;
     }
 
     & > button {

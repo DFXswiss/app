@@ -1086,7 +1086,9 @@ wie sie sind.
 Tippst du beim Senden auf einen Kontakt, öffnet sich das Formular mit seiner Adresse. Hat er mehrere Adressen, wählst du
 eine. Eine Adresse, die deine Wallet jetzt nicht bezahlen kann, bleibt sichtbar und nennt den Grund. Die gewählte
 Adresse durchläuft dieselbe Prüfung wie eine eingefügte. Formular, Prüfung und Ergebnis zeigen den Namen immer zusammen
-mit der Adresse. Im Netzwerk Testnet (Expert mode) kannst du Kontakte verwalten, aber nicht bezahlen.
+mit der ganzen Adresse. Im Netzwerk Testnet (Expert mode) öffnet ein Kontakt die Senden-Seite von Testnet. Sie sendet
+nur mit Waystone und nimmt nur dessen Adressen (`bcrt1z…`) an; solche speichert das Kontaktbuch noch nicht. Darum lehnt
+sie die Adresse eines Kontakts heute mit diesem Grund ab.
 
 ![Auswahl zwischen mehreren Adressen eines Kontakts mit dem Grund, warum eine nicht bezahlt werden kann](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-addresses-chromium-linux.png)
 

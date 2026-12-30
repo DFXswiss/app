@@ -708,7 +708,6 @@ const contactKeys = [
   'Lightning address',
   'Belongs to a network that is not in use now.',
   'Cannot be paid from this wallet at the moment.',
-  'Contacts can be paid on Mainnet only.',
   'This contact no longer exists.',
   'This name is too long or not valid. Enter another name.',
   'Enter at least one address.',

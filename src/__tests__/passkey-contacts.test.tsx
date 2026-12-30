@@ -173,11 +173,9 @@ describe.each([
     expect(heading()).toHaveTextContent('Choose an address');
   });
 
-  it('chooses nothing while the wallet cannot send, and says why', async () => {
-    await open({ onChoose: undefined, note: 'Contacts can be paid on Mainnet only.' });
-    expect(screen.getByText('Contacts can be paid on Mainnet only.')).toBeVisible();
+  it('chooses nothing while the wallet cannot send', async () => {
+    await open({ onChoose: undefined });
     await press(/^Anna/);
-    expect(screen.getByText('Contacts can be paid on Mainnet only.')).toBeVisible();
     expect(button(/^Bitcoin address/)).toBeDisabled();
   });
 

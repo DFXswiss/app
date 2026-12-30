@@ -641,15 +641,18 @@ describe('PasskeyNetworkSend', () => {
 
   it('shows Testnet Waystone at once, without a choice and without the Mainnet send panel', async () => {
     const onDone = jest.fn();
+    const contact = { name: 'Anna', address: 'tb1qanna' };
     render(
       <PasskeyNetworkSend
         mode="testnet"
         networks={OFFERED.testnet}
         sources={sources()}
         bitcoin={<div data-testid="bitcoin-send-panel" />}
+        contact={contact}
         onDone={onDone}
       />,
     );
+    expect(mockWaystoneSheet).toHaveBeenLastCalledWith(expect.objectContaining({ contact }));
     expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
     expect(screen.queryByTestId('bitcoin-send-panel')).toBeNull();
     expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
