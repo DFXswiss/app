@@ -543,8 +543,9 @@ out is in the reality declaration of `docs/test-architecture.md`.
 official public test network of waystone.info.
 
 It runs against the deployed app on `https://dev-app.dfx.swiss`, with wallet-api of DEV in the shared mode
-(DFXswiss/wallet-api#224, #231) and the triple Waystone wallet of `@dfx.swiss/wallet` (DFXswiss/packages#392:
-secp256k1 + P-521 + SHRINCS stateless, key version 0xa7, the only identity since the hard cut of 2026-12-20). The harness
+and the triple Waystone wallet of `@dfx.swiss/wallet` (secp256k1 + secp521r1 + SHRINCS stateless, key type 0x43, the
+wallet's only identity) on the DFX test network v3, whose rules are the published BIP drafts (pinned in
+`docs/passkey-wallet.md`; they are not active on any Bitcoin network, and the coins have no value). The harness
 cannot run it: its DEV relying party talks to the harness's own regtest chain, which is no Waystone node and has no
 operator reserve for the welcome grant.
 
@@ -597,11 +598,11 @@ What the run does:
 The chain's own record: each grant and each payment is read back from the public explorer's API
 (`https://waystone.info/api/tx/<txid>`, read only) and checked by `specs/fixtures/waystone-triple-witness.ts`. Every
 input of the three payments (A to B, B to A, and the two inputs of step 7) must carry exactly the triple witness: a
-5973-byte signature ending in SIGHASH_ALL, the 150-byte leaf script `4c93a7 … ac` and the control block `c3`, with the
+5973-byte signature ending in SIGHASH_ALL, the 150-byte leaf script `4c9343 … ac` and the control block `c2`, with the
 address committing to that script. The fee on the chain must equal the reviewed fee, the change must return to the
 sender, and each address must hold exactly one grant of 10,000 sats from the operator. `specs/waystone-triple-witness.unit.spec.ts`
-tests that check without a stack or the network (every component of a wrong size, another key version, the earlier
-single-key leaf, another control block or sighash, an annex, up to eight inputs) with the light checks in `coverage-gate`.
+tests that check without a stack or the network (every component of a wrong size, another key type, the leaf of an
+earlier generation, another control block or sighash, an annex, up to eight inputs) with the light checks in `coverage-gate`.
 
 Each wallet's page is brought to the front before it is checked, because the wallet reads its account only while its
 page is visible.
@@ -616,9 +617,9 @@ the test or logged, and both browser contexts are closed at the end.
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
 load and on every page it checks, and the shared mode right after each registration, before any payment.
 
-The app pins the released `@dfx.swiss/wallet` with `WaystoneTripleWallet` (DFXswiss/packages#392). Its rollout order
-is the triple node first, then wallet-api, then the app; until the app with it is deployed to DEV, the acceptance is
-unexecuted. Only a green run counts as the acceptance; a skipped
+The app pins the released `@dfx.swiss/wallet` with `WaystoneTripleWallet`. Node, wallet-api and app deploy in any order:
+until wallet-api answers `rulesVersion: 3`, the app shows Waystone as not available. The acceptance needs all three on
+DEV; until then it is unexecuted. Only a green run counts as the acceptance; a skipped
 or absent run proves nothing.
 
 ## Frontend widget service

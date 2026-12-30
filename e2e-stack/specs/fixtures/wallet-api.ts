@@ -541,13 +541,13 @@ function randomHex(n: number): string {
 }
 
 /**
- * Writes the starting state of an account from before the hard cut of the DFX test network v2 (DFXswiss/wallet-api#231):
- * a stable Waystone address of the earlier single-key type `secp521r1` in `waystone_live_address`, and its welcome grant,
- * paid and confirmed, in `waystone_grant`. That is what such an account holds in DEV after the earlier wallet registered
- * its address and got its grant (wallet-api#224); the harness has no node, so the grant's payment is a row too. It is the
- * visitor's starting state (CONTRIBUTING.md, "Real tests"), never the outcome: what the visitor's next opening does with
- * it (the triple address, the archived earlier address, the grant kept and no second one) is written by wallet-api. The
- * values are random per call, in the shapes wallet-api stores; nothing is ever signed for them.
+ * Writes the starting state of an account from an earlier rules generation: a stable Waystone address of the earliest
+ * type, the single key `secp521r1`, in `waystone_live_address`, and its welcome grant, paid and confirmed, in
+ * `waystone_grant`. That is what such an account holds in DEV after an earlier wallet registered its address and got its
+ * grant (wallet-api#224); the harness has no node, so the grant's payment is a row too. It is the visitor's starting
+ * state (CONTRIBUTING.md, "Real tests"), never the outcome: what the visitor's next opening does with it (the current
+ * address, the archived earlier address, the grant of the new generation) is written by wallet-api. The values are random
+ * per call, in the shapes wallet-api stores; nothing is ever signed for them.
  */
 export async function withEarlierWaystoneAddress(walletAccountId: string): Promise<EarlierWaystoneAddress> {
   const program = randomHex(32);
@@ -575,7 +575,7 @@ export async function withEarlierWaystoneAddress(walletAccountId: string): Promi
   return earlier;
 }
 
-/** The earlier addresses wallet-api archived for an account at the hard cut (DFXswiss/wallet-api#231). */
+/** The addresses of earlier generations wallet-api archived for an account when its current address replaced them. */
 export async function waystoneRetiredAddresses(
   walletAccountId: string,
 ): Promise<{ address: string; key_type: string; stable: boolean; funded: boolean }[]> {

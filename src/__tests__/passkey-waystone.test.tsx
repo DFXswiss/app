@@ -91,6 +91,7 @@ import { SEND_RECIPIENT_TEXTS } from '../components/home/wallet/passkey-transfer
 import {
   GRANT_RETIRED_TEXT,
   GRANT_STATUS_TEXT,
+  PAYMENT_EARLIER_TEXT,
   WAYSTONE_ERROR_TEXT,
   WAYSTONE_HISTORY_NETWORK,
   WAYSTONE_POLL_MS,
@@ -464,6 +465,30 @@ describe('where the section shows', () => {
     expect(container).toBeEmptyDOMElement();
     expect(wallet.address).not.toHaveBeenCalled();
     expect(wallet.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  // wallet-api does not offer this app's rules generation yet: Waystone is not available, without an error.
+  it('hides itself for a wallet-api of another rules generation, before anything is registered', async () => {
+    jest.useFakeTimers();
+    wallet.account.mockResolvedValue(refused('waystone-generation-unavailable'));
+    const { container } = await renderSection();
+    expect(container).toBeEmptyDOMElement();
+    expect(wallet.address).not.toHaveBeenCalled();
+    expect(wallet.send).not.toHaveBeenCalled();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+    // Nothing is asked again either.
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS * 40));
+    expect(wallet.account).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides itself, without an error, when a read of the ready wallet names another rules generation', async () => {
+    jest.useFakeTimers();
+    const { container } = await renderSection();
+    expect(section()).toHaveAttribute('data-status', 'ready');
+    wallet.account.mockResolvedValue(refused('waystone-generation-unavailable'));
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    await flush();
+    expect(container).toBeEmptyDOMElement();
   });
 });
 
@@ -1098,6 +1123,16 @@ describe('Send', () => {
     expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
   });
 
+  it('leaves the steps without an error when the prepared payment names another rules generation', async () => {
+    wallet.send.mockResolvedValue(refused('waystone-generation-unavailable'));
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    expect(sheet).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+  });
+
   it('stops Waystone, with no other identity, when the key generation refuses the key type', async () => {
     wallet.account.mockResolvedValue(refused('waystone-triple-key-type'));
     await renderSection();
@@ -1649,11 +1684,11 @@ describe('registration, reload and an earlier disposable address', () => {
     expect(screen.queryByTestId('waystone-stopped')).not.toBeInTheDocument();
   });
 
-  // Hard cut of 2026-12-20 (DEV only): an account whose stable address is still the earlier single-key one, with coins on
-  // it, registers its triple address like any other earlier address. The coins of the earlier address stay behind: the
-  // balance is only what wallet-api lists for the triple address, and the earlier grant shows as wallet-api names it,
-  // never as a coin. Nothing of the earlier key is opened or offered.
-  it('registers the triple address of an account whose earlier stable address still holds coins (hard cut)', async () => {
+  // An account of an earlier generation, with coins on its earlier address, registers its current address like a new
+  // wallet. The earlier coins stay on the old chain: the balance is only what wallet-api lists for the current address,
+  // and a grant wallet-api names as one of the earlier address shows so, never as a coin. Nothing of the earlier key is
+  // opened or offered.
+  it('registers the current address of an account whose address of an earlier generation still holds coins', async () => {
     const consumed = {
       status: 'confirmed',
       amountSats: 10_000,
@@ -1664,7 +1699,7 @@ describe('registration, reload and an earlier disposable address', () => {
       reason: null,
       retired: true,
     };
-    // DFXswiss/wallet-api#231: until the triple address is registered, the account has no address, a balance of 0, no
+    // Until the current address is registered, the account has no address, a balance of 0, no
     // coins and no incoming outputs, and names the consumed grant of the earlier address as retired.
     wallet.account
       .mockResolvedValueOnce(
@@ -1699,7 +1734,7 @@ describe('registration, reload and an earlier disposable address', () => {
     expect(screen.queryByTestId('waystone-grant-link')).not.toBeInTheDocument();
   });
 
-  // wallet-api#231 names a grant retired by its address alone, whatever its status: a grant superseded before it was
+  // wallet-api names a grant retired by its address alone, whatever its status: a grant superseded before it was
   // paid (failed, with wallet-api's reason), one still pending or queued, all read the same, without their status.
   it.each([
     ['pending', { txid: null, height: null, confirmations: 0, reason: null }],
@@ -1722,6 +1757,41 @@ describe('registration, reload and an earlier disposable address', () => {
       expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
     },
   );
+
+  it('shows the welcome grant of the new generation to an account that had an earlier address, pending then paid', async () => {
+    const grant = {
+      status: 'pending',
+      amountSats: 10_000,
+      address: OWN,
+      txid: null,
+      height: null,
+      confirmations: 0,
+      reason: null,
+    };
+    const empty = { utxos: [], payments: [], incoming: [] };
+    wallet.account
+      .mockResolvedValueOnce(ok(account({ ...empty, address: null, keyType: null, welcomeGrant: null })))
+      .mockResolvedValue(ok(account({ ...empty, welcomeGrant: grant })));
+    jest.useFakeTimers();
+    await renderSection();
+    expect(screen.getByTestId('waystone-grant')).toHaveAttribute('data-status', 'pending');
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
+    const coin = { txid: TX_A, vout: 0, amountSats: 10_000, height: 12, confirmations: 1 };
+    wallet.account.mockResolvedValue(
+      ok(
+        account({
+          utxos: [coin],
+          payments: [],
+          incoming: [{ ...coin, kind: 'welcomeGrant' }],
+          welcomeGrant: { ...grant, status: 'confirmed', txid: TX_A, height: 12, confirmations: 1 },
+        }),
+      ),
+    );
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    await flush();
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+    expect(screen.queryByText(RETIRED_SENTENCE)).not.toBeInTheDocument();
+  });
 
   it('shows a grant that is not retired with its status and link, also where retired is no boolean true', async () => {
     const grant = {
@@ -2517,6 +2587,44 @@ describe('Waystone as a network of the shared Testnet', () => {
     expect(byTx(TX_C)).toMatchObject({ pending: true, pendingLabel: 'Pending' });
     // A txid that is no hash gets no link; the rejected payment says so.
     expect(byTx('not-a-hash')).toMatchObject({ statusLabel: 'Rejected', href: undefined });
+  });
+
+  it('lists a payment of an earlier generation as history of an ended network: no link, no block, never pending', () => {
+    const payment = (id: string, patch: Record<string, unknown>) => ({
+      id,
+      txid: id.repeat(64),
+      status: 'confirmed',
+      blockHash: 'ee'.repeat(32),
+      height: 105,
+      reason: null,
+      createdAt: '2026-12-20T10:00:00.000Z',
+      ...patch,
+    });
+    const t = (key: string, params?: Record<string, string>) =>
+      key.replace(/{{(\w+)}}/g, (_all, name: string) => params?.[name] ?? '');
+    const rows = waystoneHistory(
+      account({
+        payments: [
+          payment('1', { rulesVersion: 2 }),
+          payment('2', { rulesVersion: 2, status: 'queued', height: null }),
+          payment('3', { rulesVersion: 2, status: 'rejected', height: null }),
+          payment('4', { rulesVersion: 3 }),
+        ],
+      }),
+      undefined,
+      t,
+      'en-GB',
+    );
+    const day = new Date('2026-12-20T10:00:00.000Z').toLocaleDateString('en-GB');
+    const [confirmed, queued, rejected, current] = rows;
+    for (const row of [confirmed, queued]) {
+      expect(row).toMatchObject({ date: day, pending: false, statusLabel: PAYMENT_EARLIER_TEXT });
+      expect(row.href).toBeUndefined();
+    }
+    expect(rejected).toMatchObject({ date: day, pending: false, statusLabel: 'Rejected' });
+    expect(rejected.href).toBeUndefined();
+    expect(current).toMatchObject({ date: 'Block 105', pending: false, statusLabel: undefined });
+    expect(current.href).toBe(`https://waystone.info/tx/${'4'.repeat(64)}`);
   });
 
   it('is unavailable outside DEV, after a stop, and where wallet-api names another mode', async () => {

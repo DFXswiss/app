@@ -7,6 +7,7 @@ import {
   WAYSTONE_FEATURE,
   WAYSTONE_MIN_SATS,
   waystoneBalance,
+  waystoneEarlierPayment,
   waystoneEnvironmentAllowed,
   waystoneExplorerLink,
   waystoneGrantRetired,
@@ -48,8 +49,8 @@ import { useSendPageStep } from './passkey-wallet-page';
 import { createWalletClient } from './wallet-client';
 
 // Waystone, the official public test network of waystone.info, as one network of Testnet in Expert mode (switch
-// walletExpertMode, DFXswiss/app#2315): the protocol of #2314 - the wallet's own stable triple address (secp256k1 +
-// P-521 + SHRINCS, the only identity since the hard cut of 2026-12-20), registered each time a view of Testnet with
+// walletExpertMode, DFXswiss/app#2315): the protocol of #2314 - the wallet's own stable address (secp256k1 +
+// secp521r1 + SHRINCS, key type 0x43 of the published BIP drafts, the only identity), registered each time a view of Testnet with
 // Waystone opens in an unlocked session (its asset row, its deposit view, its Send steps; wallet-api pays the welcome grant of a new account once, as a real payment on the chain; never again), its balance
 // from the coins wallet-api reports, the review of a payment the package checked with its fee, the wallet's standard
 // payment confirmation, and the explorer links of waystone.info - behind the wallet's shared screens only: an asset row
@@ -57,8 +58,9 @@ import { createWalletClient } from './wallet-client';
 // Receive flow (WaystoneDepositSource) and the review and result of the one Send page (WaystoneSendPanel). There is no
 // Waystone section, sheet or chooser of its own. util/waystone-wallet.ts opens the wallet only on DEV (switch
 // waystoneRegtest); everywhere else every adapter answers unavailable and reads nothing. Only an account answer in the
-// shared mode makes it ready; any other mode is unavailable. There is no faucet, no key choice and nothing a user
-// claims.
+// shared mode makes it ready; any other mode is unavailable, and so is a wallet-api that does not offer this app's rules
+// generation (`waystone-generation-unavailable`), in both cases without an error. There is no faucet, no key choice and
+// nothing a user claims.
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
@@ -128,6 +130,8 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-live-submit-refused': 'The DFX server refused the signed payment. Nothing was sent.',
   'waystone-live-prepare-mismatch': 'The prepared payment did not match your input, so nothing was signed.',
   'waystone-request-failed': 'The DFX server did not answer. Please try again in a moment.',
+  // Never shown: Waystone is hidden for it, without a sentence (`stop` of useWaystone).
+  'waystone-generation-unavailable': 'Waystone is not available in this environment.',
   'waystone-triple-unavailable': 'Waystone is not available in this environment.',
   'waystone-triple-key-type': 'Waystone failed. Nothing was sent.',
   'waystone-triple-locked': 'The wallet is locked. Open it again to use Waystone.',
@@ -151,6 +155,8 @@ export const WAYSTONE_STOPPING_CODES: ReadonlySet<WaystoneErrorCode> = new Set<W
   'waystone-feature-disabled',
   'waystone-regtest-unavailable',
   'waystone-live-address-mismatch',
+  // wallet-api does not offer this app's rules generation: not available, and no error (`stop` of useWaystone).
+  'waystone-generation-unavailable',
   'waystone-triple-unavailable',
   'waystone-triple-locked',
   'waystone-triple-aborted',
@@ -168,6 +174,9 @@ const PAYMENT_STATUS_TEXT: Record<WaystonePayment['status'], string> = {
   rejected: 'Rejected',
 };
 
+/** A payment of an earlier rules generation: its chain has ended, so it has no state, block or link any more. */
+export const PAYMENT_EARLIER_TEXT = 'On an earlier test network';
+
 // The welcome grant of a new wallet (DFXswiss/wallet-api#224): its state only, never a credit. Its coins count once the
 // account lists them as coins.
 export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> = {
@@ -178,7 +187,7 @@ export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> =
 };
 
 /**
- * A grant wallet-api names as retired (DFXswiss/wallet-api#231, hard cut): its address is not the wallet's current one.
+ * A grant wallet-api names as retired: its address is not the wallet's current one.
  * The history says only that the account's one grant belongs to an earlier address and that no new one is available.
  */
 export const GRANT_RETIRED_TEXT =
@@ -639,8 +648,9 @@ export type WaystoneNetwork =
 // The common history's rows of Waystone: what reached the address (wallet-api's `incoming`: received, change, the
 // welcome grant) and the payments the wallet sent, each with its transaction on the explorer of waystone.info. A welcome
 // grant that is not an incoming output yet shows with its state's sentence (pending, queued or failed). A grant wallet-api
-// names retired (DFXswiss/wallet-api#231) is no receipt of this address. Its row shows the title and a sentence saying
-// the account's one grant belongs to an earlier address, without the grant's status, amount or link.
+// names retired is no receipt of this address. Its row shows the title and a sentence saying the account's one grant
+// belongs to an earlier address, without the grant's status, amount or link. A payment of an earlier rules generation
+// (waystoneEarlierPayment) stays listed with its day and a sentence, without block, pending state or link.
 export function waystoneHistory(
   account: WaystoneAccount,
   address: WaystoneAddress | undefined,
@@ -696,13 +706,15 @@ export function waystoneHistory(
   }
   for (const payment of account.payments) {
     const created = Date.parse(payment.createdAt);
+    // Its chain has ended: the day instead of that chain's block, never pending, and no link (the explorer has none).
+    const earlier = waystoneEarlierPayment(payment);
     rows.push({
       txid: payment.txid,
       type: 'send',
       title: t('Sent'),
       // A payment in a block names its block, as what reached the address does; else the day it was sent.
       date:
-        payment.status === 'confirmed' && payment.height !== null
+        !earlier && payment.status === 'confirmed' && payment.height !== null
           ? t('Block {{height}}', { height: String(payment.height) })
           : Number.isFinite(created)
             ? new Date(created).toLocaleDateString(locale)
@@ -710,18 +722,20 @@ export function waystoneHistory(
       amount: '',
       direction: 'out',
       fiatValue: '',
-      pending: payment.status === 'queued',
+      pending: !earlier && payment.status === 'queued',
       pendingLabel: PAYMENT_STATUS_TEXT.queued,
       // A status the wallet does not know is named as wallet-api names it.
       statusLabel:
         payment.status === 'rejected'
           ? PAYMENT_STATUS_TEXT.rejected
-          : payment.status in PAYMENT_STATUS_TEXT
-            ? undefined
-            : payment.status,
+          : earlier
+            ? PAYMENT_EARLIER_TEXT
+            : payment.status in PAYMENT_STATUS_TEXT
+              ? undefined
+              : payment.status,
       network,
       networkKey: 'waystone',
-      href: waystoneExplorerLink(account, 'tx', payment.txid),
+      href: earlier ? undefined : waystoneExplorerLink(account, 'tx', payment.txid),
       kind: 'payment',
       status: payment.status,
     });
@@ -941,7 +955,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     if (live.current !== target) return;
     live.current = undefined;
     target.dispose();
-    setPhase(code ? { step: 'stopped', code } : { step: 'hidden' });
+    setPhase(code && code !== 'waystone-generation-unavailable' ? { step: 'stopped', code } : { step: 'hidden' });
   }
 
   function refused(target: WaystoneWallet, result: { code: WaystoneErrorCode; retryAfter?: number }): void {
@@ -958,8 +972,8 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   }
 
   // `legacy`: the first read of an open, where an answer that names another address than the wallet's (the package
-  // refuses it as `waystone-live-address-mismatch`, as a wallet-api before the hard cut answers an account that still
-  // holds an earlier disposable address) is no refusal but the cue to register the triple address first.
+  // refuses it as `waystone-live-address-mismatch`, for an account that still holds an earlier address) is no refusal but
+  // the cue to register the current address first. The adapter has checked wallet-api's rules generation before that.
   // `keepNotice`: a read inside a start the poll repeats leaves the shown refusal, the node-down view and their Try again
   // in place; the start sets both from the account once it ended ready, or a new refusal replaces them.
   async function read(
@@ -999,12 +1013,12 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   // sign-in, a new wallet or a reload alike) is what lets wallet-api pay the welcome grant of a new wallet. The account
   // is read again after it, and only an answer in the shared mode makes Waystone ready.
   //
-  // An account that still holds an earlier address (a disposable one of the old page /wallet/waystone, or the earlier
-  // single-key stable one). Under the hard cut wallet-api answers it with `address: null`, a balance of 0, no coins and
-  // no incoming outputs until the triple address is registered (DFXswiss/wallet-api#231), and the package passes that
-  // answer on; the start then registers the triple address as for a new wallet, and wallet-api replaces the earlier
-  // address with it once. Its coins stay behind, it pays no second welcome grant (an earlier grant comes back as
-  // `retired`), and the app offers nothing of the earlier key. A wallet-api that names the earlier address instead is
+  // An account that holds an address of an earlier generation: wallet-api answers it with `address: null`, a balance of
+  // 0, no coins and no incoming outputs until the current address is registered, and the package passes that answer on;
+  // the start then registers the current address as for a new wallet, and wallet-api replaces the earlier one with it
+  // once. Its coins stay on the old chain, whether the account gets the welcome grant of the new generation is
+  // wallet-api's decision (a grant it names `retired` is shown as one of an earlier address), and the app offers nothing
+  // of the earlier key. A wallet-api that names the earlier address instead is
   // refused by the package as another address, which the first read takes as the same cue (`legacy`). A stable address
   // wallet-api does not replace is locked (409 WaystoneStableAddressLocked), which stops Waystone and replaces nothing.
   //

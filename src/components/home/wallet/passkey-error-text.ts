@@ -611,8 +611,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // The shared mode of DFXswiss/wallet-api#211 has no faucet; the wallet's Waystone network offers none at all.
   WaystoneFaucetUnavailable: null,
   WaystoneInsufficientFunds: null,
-  // The hard cut of DFXswiss/wallet-api#231 (not yet named by @dfx.swiss/core's WalletApiErrorCode): the Waystone
-  // network maps these from the cause of the package's error and shows its own sentences.
+  // A key type of an earlier generation (not yet named by @dfx.swiss/core's WalletApiErrorCode): the Waystone network
+  // maps it and WaystonePrepareStale from the cause of the package's error and shows its own sentences.
   WaystoneKeyTypeRetired: null,
   WaystoneNodeUnavailable: null,
   WaystonePrepareExpired: null,

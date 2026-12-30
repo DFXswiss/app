@@ -12,9 +12,9 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
 /**
  * Acceptance of the Waystone network of the passkey wallet (DFXswiss/app#2283, triple identity DFXswiss/app#2314) with
  * two real wallets on the official public test network of waystone.info, as DEV runs it: the deployed app on
- * https://dev-app.dfx.swiss, wallet-api of DEV in the shared mode (DFXswiss/wallet-api#224, #231) and the triple Waystone
- * wallet of @dfx.swiss/wallet (DFXswiss/packages#392: secp256k1 + P-521 + SHRINCS stateless, key version 0xa7, the only
- * identity since the hard cut of 2026-12-20). Nothing is stubbed: the browser registers two new passkey wallets with real
+ * https://dev-app.dfx.swiss, wallet-api of DEV in the shared mode and the triple Waystone wallet of @dfx.swiss/wallet
+ * (secp256k1 + secp521r1 + SHRINCS stateless, key type 0x43, the wallet's only identity) on the DFX test network v3, the
+ * published BIP drafts (docs/passkey-wallet.md). Nothing is stubbed: the browser registers two new passkey wallets with real
  * WebAuthn ceremonies, wallet-api pays each its welcome grant on the chain, and the two wallets pay each other through
  * the wallet's own screens (the Waystone row of the one asset list of /wallet, the Network choice of /wallet/receive, the one
  * Send of /wallet/send and the common history of Testnet) with the established payment confirmation.
@@ -22,7 +22,7 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * The chain's own record: each grant and each payment is read back from the public explorer's API
  * (https://waystone.info/api/tx/<txid>), not from the app, and checked by fixtures/waystone-triple-witness.ts: every
  * input of a payment (A to B, B to A, and one with two inputs) carries exactly the triple witness (5973-byte signature
- * ending in SIGHASH_ALL, the 150-byte leaf script with key version 0xa7, control block c3, committed to by the address),
+ * ending in SIGHASH_ALL, the 150-byte leaf script with key type 0x43, control block c2, committed to by the address),
  * the fee on the chain is exactly the fee the device showed in its review, the change returns to the sender's own
  * address, and every amount is derived from the wallet's own coins and reviewed fees; each address received exactly one
  * grant of
@@ -93,7 +93,7 @@ const GRANT_SATS = 10_000;
 
 /**
  * The two first payments, A to B and B to A. wallet-api's fee of a triple payment is its exact vsize at 1 sat/vB
- * (DFXswiss/wallet-api#231: 1670 sats for one input, about 3250 for two), so each wallet keeps two coins of about 4000
+ * (1670 sats for one input, about 3250 for two), so each wallet keeps two coins of about 4000
  * sats afterwards: enough for the later payment that needs both of them (one sat more than the larger coin, plus the
  * fee of two inputs).
  */
@@ -343,7 +343,7 @@ async function satsOf(line: Locator): Promise<number> {
 
 /**
  * The amount step to the review of the payment the package checked: its fee as the device computed it (wallet-api sets
- * it, the package bounds it; DFXswiss/wallet-api#231, DFXswiss/packages#392), its total, and its change where the coins
+ * it, the package bounds it), its total, and its change where the coins
  * leave no choice (`spendable`: the sats of the coins the payment must take, all of a one-coin wallet or of a payment of
  * all coins). Returns the reviewed fee, which the explorer must then show as the fee on the chain.
  */
