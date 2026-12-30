@@ -2272,6 +2272,7 @@
     "This swap needs your e-mail address.": "Dieser Tausch braucht Deine E-Mail-Adresse.",
     "This swap is above your trading limit.": "Dieser Tausch liegt über Deinem Handelslimit.",
     "DFX cannot offer this swap for your account.": "DFX kann diesen Tausch für Dein Konto nicht anbieten.",
+    "The Lightning balance of this wallet belongs to another DFX account. Please contact DFX support.": "Das Lightning-Guthaben dieser Wallet gehört zu einem anderen DFX-Konto. Bitte wende Dich an den DFX-Support.",
     "Swaps are paused at the moment. Please try again later.": "Das Tauschen ist im Moment pausiert. Bitte versuche es später erneut.",
     "The offer does not match your swap. Please try again.": "Das Angebot passt nicht zu Deinem Tausch. Bitte versuche es erneut.",
     "This offer has expired. Request a new offer.": "Dieses Angebot ist abgelaufen. Fordere ein neues Angebot an.",

@@ -4,12 +4,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { swapAssetRoutes } from './wallet-client';
 
 // The swap through DFX (/wallet/swap): what it can swap comes from wallet-api alone (GET /v1/wallet/swap/assets and the
-// asset registry GET /v1/wallet/assets), only while wallet-api's config has the feature `dfxSwap` on. The app has no
-// switch of its own for it. No pair: no entry, no page and no request to the DFX API.
-export const DFX_SWAP_FEATURE = 'dfxSwap';
+// asset registry GET /v1/wallet/assets), only while wallet-api's config has the features `dfxSwap` and `assetList` on
+// (passkey-swap-support.ts). The app has no switch of its own for it. No pair: no entry, no page and no request to the
+// DFX API.
 
 // How the wallet pays an order, as wallet-api names it for a source. `evm` is no way of this wallet yet.
 export type SwapPayment = 'bitcoin' | 'lightning' | 'spark';
+
+// The address of the wallet that signs in for an order, as wallet-api names it for a target: DFX pays out to exactly
+// the address of the sign-in the order was made with.
+export type SwapLogin = 'bitcoin' | 'spark';
 
 export interface SwapAsset {
   // Unique among the assets of the page: wallet-api's asset and network, as one asset can stand on two networks.
@@ -26,6 +30,7 @@ export interface SwapPair {
   source: SwapAsset;
   target: SwapAsset;
   payment: SwapPayment;
+  login: SwapLogin;
 }
 
 // What an order is asked for: always the exact amount given, never the amount received.
@@ -33,12 +38,15 @@ export interface SwapOrderRequest {
   sourceAssetId: number;
   targetAssetId: number;
   amount: number;
+  login: SwapLogin;
 }
 
 // The part of the DFX API's swap answer the wallet uses. `error` is a text: the API names more codes than the SDK's
 // TransactionError.
 export interface SwapOrder {
   id: number;
+  // The public id of the order, which the payment names to wallet-api (passkey-swap-support.ts).
+  uid?: string;
   sourceAsset: { id: number };
   targetAsset: { id: number };
   amount: number;
@@ -85,8 +93,9 @@ function rowsOf(answer: unknown, list: 'sources' | 'targets', way: 'payment' | '
 }
 
 // The pairs the page offers, in wallet-api's order: every source this wallet can pay with every other asset DFX can pay
-// out to it. DFX pays out to the address of the wallet's DFX sign-in, which is its Bitcoin address: a target that needs
-// another sign-in is left out, and so is an asset wallet-api's registry does not describe.
+// out to it. DFX pays out to the address of the sign-in: the wallet's Bitcoin address, or its Spark address for its
+// Lightning balance (passkey-dfx-account.ts). A target that needs another sign-in is left out, and so is an asset
+// wallet-api's registry does not describe. Lightning and Spark are one balance and one asset, so they are never a pair.
 export function swapPairs(answer: unknown, registry: WalletAssetRegistry, serves: SwapServes): SwapPair[] {
   const asset = ({ assetId, networkId, dfxAssetId }: SwapAssetRow): SwapAsset | undefined => {
     const known = registry.assets.find((entry) => entry.id === assetId);
@@ -101,7 +110,10 @@ export function swapPairs(answer: unknown, registry: WalletAssetRegistry, serves
       ? onBitcoin(row)
       : (row.way === 'lightning' && serves.lightning) || (row.way === 'spark' && serves.spark);
 
-  const targets = rowsOf(answer, 'targets', 'login').filter((row) => row.way === 'bitcoin' && onBitcoin(row));
+  const receivable = (row: SwapAssetRow) =>
+    row.way === 'bitcoin' ? onBitcoin(row) : row.way === 'spark' && serves.spark;
+
+  const targets = rowsOf(answer, 'targets', 'login').filter(receivable);
   return rowsOf(answer, 'sources', 'payment')
     .filter(payable)
     .flatMap((source) =>
@@ -110,7 +122,9 @@ export function swapPairs(answer: unknown, registry: WalletAssetRegistry, serves
         .flatMap((target) => {
           const from = asset(source);
           const to = asset(target);
-          return from && to ? [{ source: from, target: to, payment: source.way as SwapPayment }] : [];
+          return from && to
+            ? [{ source: from, target: to, payment: source.way as SwapPayment, login: target.way as SwapLogin }]
+            : [];
         }),
     );
 }
@@ -121,7 +135,8 @@ type SwapData = { token: string; answer: unknown; registry: WalletAssetRegistry 
 
 // The pairs of the open wallet: undefined while they are not known (`on` undefined: no config answer yet), none while
 // the feature is off (nothing is asked then) or the read failed. `reload` reads them again; the last answer of the
-// session stays until the new one is in, and a failed second read keeps it.
+// session stays until the new one is in, and a failed second read keeps it, unless wallet-api refuses it (403: one of
+// the two features went off since).
 export function useSwapPairs(
   on: boolean | undefined,
   token: string | undefined,
@@ -138,8 +153,10 @@ export function useSwapPairs(
       ([answer, registry]) => {
         if (current) setData({ token, answer, registry });
       },
-      () => {
-        if (current) setData((shown) => (shown?.token === token && 'answer' in shown ? shown : { token, failed: true }));
+      (error: { statusCode?: number } | undefined) => {
+        if (!current) return;
+        const off = error?.statusCode === 403;
+        setData((shown) => (!off && shown?.token === token && 'answer' in shown ? shown : { token, failed: true }));
       },
     );
     return () => {

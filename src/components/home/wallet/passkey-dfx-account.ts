@@ -1,9 +1,10 @@
 import { Blockchain, useApi, useAuthContext, useSessionContext } from '@dfx.swiss/react';
-import { LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
+import { encodeSparkAddress, LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
 import { useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { walletEnvForHost } from './passkey-host';
-import type { SwapOrder, SwapOrderRequest } from './passkey-swap';
+import type { SwapLogin, SwapOrder, SwapOrderRequest } from './passkey-swap';
+import { SWAP_ADDRESS_TAKEN } from './passkey-swap-support';
 
 // The DFX login address of the passkey wallet: BIP-84 receive chain 0, index 0 on the ring's network
 // (bcrt1q… on DEV/STG). It is the only address LoginAutoSigner signs a DFX login text for. Buy pays out
@@ -33,6 +34,11 @@ export const HISTORY_GRANT_SESSION_CHANGED = 'The DFX session changed. The read-
 // wallet-api's docs/architecture-rule.md): it creates the order whose rate, fees, limits and deposit the wallet shows
 // and pays. Nothing else of the DFX API's swap is called, and the state of a swap comes from wallet-api's history.
 export const SWAP_ORDER_PATH = 'swap/paymentInfos';
+
+// The two routes of the DFX login, as the SDK's sign-in calls them. The wallet calls them itself only for a swap into
+// its Lightning balance, whose sign-in must not become the session of buy and sell (sparkToken).
+export const LOGIN_MESSAGE_PATH = 'auth/signMessage';
+export const LOGIN_PATH = 'auth';
 
 // connect() refused to replace the DFX session of another account without the customer's yes. The wallet asks before
 // every such sign-in (passkey-desk.tsx: connectDfx, and renewDfx of the support pages), so it meets this only when
@@ -75,7 +81,8 @@ export interface PasskeyDfxAccount {
   // Creates one swap order at DFX over the wallet's own DFX session, so DFX pays out to this wallet; over any other
   // session it is refused like an expired login and nothing is sent. The request names the two assets and the amount
   // given, and asks for the exact price; no address and no wallet data. A 401 ends the DFX session, and the page signs in
-  // again.
+  // again. A swap into the Lightning balance (`login: 'spark'`) is ordered with a sign-in of the wallet's Spark address in
+  // the same DFX account, held in memory for such orders only: the DFX session of buy and sell stays as it is.
   swapOrder: (keys: KeyRing, request: SwapOrderRequest) => Promise<SwapOrder>;
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
@@ -92,6 +99,45 @@ export function dfxLoginAddress(keys: KeyRing): string {
   return keys.bitcoinAddress(0, DFX_LOGIN_INDEX).address;
 }
 
+// The Spark address the DFX login knows this wallet by: the mainnet form of its Spark identity on every environment, as
+// LoginAutoSigner signs it. DFX pays a swap into the Lightning balance out to this identity.
+export function dfxSparkAddress(keys: KeyRing): string {
+  return encodeSparkAddress(keys.sparkIdentity().publicKey);
+}
+
+// The SDK signs only the DFX login text of this very address, on this device; the key stays in the ring. The env is the
+// one the ring was opened with (same host mapping as wallet-client).
+async function signLogin(keys: KeyRing, family: SwapLogin, address: string, message: string): Promise<string> {
+  const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
+  try {
+    return await signer.sign(family, address, message);
+  } catch (error) {
+    if (error instanceof LoginMessageMismatchError) throw new Error(DFX_LOGIN_MISMATCH);
+    throw error;
+  }
+}
+
+// The DFX account a session token names, or undefined for a text that is none. It only compares two tokens the DFX API
+// issued to this device; the API alone decides what a token may do.
+function accountOf(token: string | undefined): number | undefined {
+  try {
+    const claims = (token as string).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const { account } = JSON.parse(atob(claims)) as { account?: unknown };
+    return typeof account === 'number' ? account : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const sessionMismatch = (): Error => Object.assign(new Error(DFX_SESSION_MISMATCH), { statusCode: 401 });
+
+interface SparkLogin {
+  // The DFX session of the wallet it was made beside, and the address it signs in.
+  session: string | undefined;
+  address: string;
+  token: Promise<string>;
+}
+
 // Buy, sell, KYC and the order of a swap stay on the DFX API, so the passkey wallet needs a DFX customer session next to its
 // wallet-api session. The two tokens are separate: this one is the SDK customer session.
 // `invitation`: the page came through an invitation link, as the caller outside the wallet folder read it.
@@ -102,6 +148,8 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   const { call } = useApi();
   // set once a sign-in of this wallet carried the invitation; the caller's delivery mark is read again only later
   const invitationCarried = useRef(false);
+  // the sign-in of the Spark address for the swaps into the Lightning balance, in memory only
+  const sparkLogin = useRef<SparkLogin | undefined>(undefined);
   const invitationDue = (): boolean => invitation && !invitationCarried.current;
 
   function isOwnSession(keys: KeyRing): boolean {
@@ -126,21 +174,12 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     // The customer did not say yes to replacing that session: nothing is signed, sent or consumed, it stays live, and
     // the caller stops (fails closed) instead of going on as after a sign-in.
     if (replaces && !replaceConfirmed) throw new DfxReplaceNotConfirmed();
-    // The SDK signs only the DFX login text of this address, as BIP-137 P2WPKH, on this device; the key
-    // stays in the ring. The env is the one the ring was opened with (same host mapping as wallet-client).
-    const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
     await login(
       WalletType.PASSKEY,
       address,
       Blockchain.BITCOIN,
-      async (_address, message) => {
-        try {
-          return await signer.sign('bitcoin', address, message);
-        } catch (error) {
-          if (error instanceof LoginMessageMismatchError) throw new Error(DFX_LOGIN_MISMATCH);
-          throw error;
-        }
-      },
+      // BIP-137 P2WPKH over the login text of this address, whatever address the callback names
+      (_address, message) => signLogin(keys, 'bitcoin', address, message),
       undefined,
       undefined,
       replaces,
@@ -183,16 +222,80 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     };
   }
 
+  // One sign-in at the existing DFX login beside the SDK's session, which never sees its token: nothing is stored, and a
+  // refusal of it neither clears nor retries that session. With `account`, the DFX API adds a new address to the account
+  // of that token; with false the request carries no session.
+  async function signIn(keys: KeyRing, family: SwapLogin, address: string, account: string | false): Promise<string> {
+    const { message } = await call<{ message: string }>({
+      url: `${LOGIN_MESSAGE_PATH}?address=${encodeURIComponent(address)}`,
+      method: 'GET',
+      token: false,
+      skipAuthHandling: true,
+    });
+    const signature = await signLogin(keys, family, address, message);
+    const { accessToken } = await call<{ accessToken: string }>({
+      url: LOGIN_PATH,
+      method: 'POST',
+      data: { address, signature },
+      token: account,
+      skipAuthHandling: true,
+    });
+    return accessToken;
+  }
+
+  // The DFX API takes a session it no longer accepts (one that ran out) for none and would then open a new DFX account
+  // for an address it does not know, without the customer's verification and limits. So the Spark address never signs in
+  // with the session the SDK holds: the wallet's own address signs in first, without a session, and the Spark address
+  // joins the account of that fresh token. Every token must name the account of the open DFX session.
+  async function signInSpark(keys: KeyRing, address: string, session: string | undefined): Promise<string> {
+    const account = accountOf(session);
+    const own = await signIn(keys, 'bitcoin', dfxLoginAddress(keys), false);
+    if (account === undefined || accountOf(own) !== account) throw sessionMismatch();
+    const token = await signIn(keys, 'spark', address, own).catch((error: { statusCode?: number } | undefined) => {
+      // 409 of the login has this one meaning; its code comes only with a switch of the DFX API.
+      if (error?.statusCode !== 409) throw error;
+      throw Object.assign(new Error(SWAP_ADDRESS_TAKEN), { statusCode: 409, code: SWAP_ADDRESS_TAKEN });
+    });
+    if (accountOf(token) !== account) throw sessionMismatch();
+    return token;
+  }
+
+  // One sign-in for the orders of this wallet beside this DFX session; a failed one is not kept.
+  function sparkToken(keys: KeyRing): Promise<string> {
+    const session = getAuthToken();
+    const address = dfxSparkAddress(keys);
+    const held = sparkLogin.current;
+    if (held && held.session === session && held.address === address) return held.token;
+    const token = signInSpark(keys, address, session);
+    sparkLogin.current = { session, address, token };
+    token.catch(() => forgetSparkLogin(token));
+    return token;
+  }
+
+  function forgetSparkLogin(token: Promise<string>): void {
+    if (sparkLogin.current?.token === token) sparkLogin.current = undefined;
+  }
+
   async function swapOrder(
     keys: KeyRing,
-    { sourceAssetId, targetAssetId, amount }: SwapOrderRequest,
+    { sourceAssetId, targetAssetId, amount, login: receiver }: SwapOrderRequest,
   ): Promise<SwapOrder> {
-    if (!isOwnSession(keys)) throw Object.assign(new Error(DFX_SESSION_MISMATCH), { statusCode: 401 });
-    return call<SwapOrder>({
-      url: SWAP_ORDER_PATH,
-      method: 'PUT',
-      data: { sourceAsset: { id: sourceAssetId }, targetAsset: { id: targetAssetId }, amount, exactPrice: true },
-    });
+    if (!isOwnSession(keys)) throw sessionMismatch();
+    const spark = receiver === 'spark' ? sparkToken(keys) : undefined;
+    const orderToken = await spark;
+    try {
+      return await call<SwapOrder>({
+        url: SWAP_ORDER_PATH,
+        method: 'PUT',
+        data: { sourceAsset: { id: sourceAssetId }, targetAsset: { id: targetAssetId }, amount, exactPrice: true },
+        // without one: the wallet's own DFX session, with the SDK's handling of a 401
+        token: orderToken,
+        skipAuthHandling: orderToken !== undefined,
+      });
+    } catch (error) {
+      if (spark && (error as { statusCode?: number } | undefined)?.statusCode === 401) forgetSparkLogin(spark);
+      throw error;
+    }
   }
 
   async function disconnect(): Promise<void> {

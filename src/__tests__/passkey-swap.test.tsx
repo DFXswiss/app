@@ -10,7 +10,19 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 
 import type { WalletAssetRegistry } from '@dfx.swiss/core';
 import { act, renderHook } from '@testing-library/react';
-import { DFX_SWAP_FEATURE, swapPairs, useSwapPairs, type SwapServes } from '../components/home/wallet/passkey-swap';
+import {
+  swapPairs,
+  useSwapPairs,
+  type SwapOrder,
+  type SwapPair,
+  type SwapServes,
+} from '../components/home/wallet/passkey-swap';
+import {
+  ASSET_LIST_FEATURE,
+  DFX_SWAP_FEATURE,
+  swapMark,
+  withSwapMark,
+} from '../components/home/wallet/passkey-swap-support';
 
 // The pairs of /wallet/swap: only what wallet-api names as swappable at DFX (GET /v1/wallet/swap/assets), its registry
 // describes and this wallet can pay and receive. The page has no list of its own.
@@ -40,7 +52,7 @@ const ALL: SwapServes = { bitcoin: 'Bitcoin', lightning: true, spark: true };
 
 const BITCOIN = { id: 'Bitcoin:BTC@Bitcoin', symbol: 'BTC', network: 'Bitcoin', decimals: 8, dfxAssetId: 1 };
 const LIGHTNING = { id: 'Spark:BTC@Lightning', symbol: 'BTC', network: 'Lightning', decimals: 8, dfxAssetId: 2 };
-const LIGHTNING_PAIR = { source: LIGHTNING, target: BITCOIN, payment: 'lightning' };
+const LIGHTNING_PAIR: SwapPair = { source: LIGHTNING, target: BITCOIN, payment: 'lightning', login: 'bitcoin' };
 
 const names = (value: unknown, serves: SwapServes = ALL) =>
   swapPairs(value, REGISTRY, serves).map(({ source, target }) => `${source.id} > ${target.id}`);
@@ -64,8 +76,23 @@ describe('swapPairs', () => {
         source: BITCOIN,
         target: { id: 'Ethereum:USDT@Bitcoin', symbol: 'USDT', network: 'Bitcoin', decimals: 6, dfxAssetId: 4 },
         payment: 'bitcoin',
+        login: 'bitcoin',
       },
     ]);
+  });
+
+  it('offers the Lightning balance as the target of Bitcoin, over the sign-in of the Spark address', () => {
+    const [pair, ...others] = swapPairs(answer([FROM_BITCOIN], [TO_BITCOIN, TO_SPARK]), REGISTRY, ALL);
+    expect(pair).toEqual({
+      source: BITCOIN,
+      target: { id: 'Spark:BTC@Spark', symbol: 'BTC', network: 'Spark', decimals: 8, dfxAssetId: 3 },
+      payment: 'bitcoin',
+      login: 'spark',
+    });
+    expect(others).toEqual([]);
+    // Lightning and Spark are the same balance: neither is swapped into the other.
+    expect(names(answer([FROM_LIGHTNING, FROM_SPARK], [TO_SPARK]))).toEqual([]);
+    expect(names(answer([FROM_BITCOIN], [TO_SPARK]), { ...ALL, spark: false })).toEqual([]);
   });
 
   it.each([
@@ -82,7 +109,7 @@ describe('swapPairs', () => {
   });
 
   it('leaves out a target that needs another DFX sign-in, or that the registry does not describe', () => {
-    expect(names(answer([FROM_BITCOIN], [TO_SPARK]))).toEqual([]);
+    expect(names(answer([FROM_BITCOIN], [{ ...TO_SPARK, login: 'evm' }]))).toEqual([]);
     expect(names(answer([FROM_LIGHTNING], [{ ...TO_BITCOIN, assetId: 'Bitcoin:NEW' }]))).toEqual([]);
   });
 
@@ -105,6 +132,23 @@ describe('swapPairs', () => {
   });
 });
 
+describe('the mark of a payment', () => {
+  const order = (patch: Partial<SwapOrder> = {}) => ({ uid: 'Q1', estimatedAmount: 0.00000099, ...patch }) as SwapOrder;
+
+  it('names the order, the target asset of wallet-api and its amount as a decimal text', () => {
+    const mark = { orderUid: 'Q1', targetAssetId: 'Bitcoin:BTC', targetAmount: '0.00000099' };
+    expect(swapMark(LIGHTNING_PAIR, order())).toEqual(mark);
+    const request = { destination: 'x' };
+    expect(withSwapMark(request, mark)).toEqual({ destination: 'x', swap: mark });
+  });
+
+  it('is none for an order without a public id, and leaves such a request as it is', () => {
+    expect(swapMark(LIGHTNING_PAIR, order({ uid: undefined }))).toBeUndefined();
+    const request = { destination: 'x' };
+    expect(withSwapMark(request, undefined)).toBe(request);
+  });
+});
+
 describe('useSwapPairs', () => {
   beforeEach(() => {
     mockRoutes.mockReset();
@@ -124,8 +168,21 @@ describe('useSwapPairs', () => {
       initialProps,
     });
 
-  it('reads the feature wallet-api names', () => {
-    expect(DFX_SWAP_FEATURE).toBe('dfxSwap');
+  it('reads the features wallet-api names', () => {
+    expect([DFX_SWAP_FEATURE, ASSET_LIST_FEATURE]).toEqual(['dfxSwap', 'assetList']);
+  });
+
+  it.each([
+    ['the swap', mockAssets],
+    ['the asset registry', mockRegistry],
+  ])('drops the pairs when %s was switched off since', async (_, route) => {
+    const view = hook({ on: true, token: 'a' });
+    await settle();
+    expect(view.result.current).toEqual([LIGHTNING_PAIR]);
+    route.mockRejectedValue(Object.assign(new Error('WalletFeatureDisabled'), { statusCode: 403 }));
+    view.rerender({ on: true, token: 'a', reload: 1 });
+    await settle();
+    expect(view.result.current).toEqual([]);
   });
 
   it('asks nothing while the feature is off, not known, or no wallet is open', async () => {

@@ -223,7 +223,8 @@ export async function openSwapWallet(page: Page, fixture: SwapFixture = {}): Pro
         families: { bitcoin: true, evm: false, spark: true },
         sparkNetwork: 'regtest',
         networks: walletNetworks(...WALLET_NETWORK_IDS),
-        features: { transactionPasskeyConfirmation: true, dfxSwap: feature },
+        // The swap needs the asset registry too, which names the assets of a pair.
+        features: { transactionPasskeyConfirmation: true, assetList: true, dfxSwap: feature },
       },
     },
     [CHF, EUR],

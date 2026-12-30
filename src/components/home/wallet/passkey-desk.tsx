@@ -139,7 +139,8 @@ import PasskeySparkHistory from './passkey-spark-history';
 import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './passkey-spark-open';
 import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receive';
 import PasskeySparkSend from './passkey-spark-send';
-import { DFX_SWAP_FEATURE, useSwapPairs, type SwapOrder, type SwapOrderRequest, type SwapPair } from './passkey-swap';
+import { useSwapPairs, type SwapOrder, type SwapOrderRequest, type SwapPair } from './passkey-swap';
+import { ASSET_LIST_FEATURE, DFX_SWAP_FEATURE } from './passkey-swap-support';
 import {
   DangerNotice,
   PasskeyReceivePanel,
@@ -332,7 +333,7 @@ export type WalletKycSlot = (actions: WalletKycActions) => JSX.Element;
 // own, so DFX pays out to this wallet.
 export interface WalletSwapActions {
   pairs: readonly SwapPair[];
-  // The one call to the DFX API: an order over the wallet's own DFX sign-in (passkey-dfx-account.ts).
+  // The one call to the DFX API: an order over a DFX sign-in of this wallet's own address (passkey-dfx-account.ts).
   order: (request: SwapOrderRequest) => Promise<SwapOrder>;
   onDone: () => void;
   // As onBusy of WalletTradeActions.
@@ -1455,10 +1456,12 @@ export default function PasskeyDesk({
   const swapPairs = useSwapPairs(swapFeature(), token, swapServes, portfolioReload);
   const swapOffered = swapPairs !== undefined && swapPairs.length > 0;
 
-  // Whether the open wallet asks for the pairs, undefined while wallet-api's config or the mode is read.
+  // Whether the open wallet asks for the pairs, undefined while wallet-api's config or the mode is read. Without the
+  // asset registry (`assetList`) no asset of a pair can be named, so there is no swap then.
   function swapFeature(): boolean | undefined {
     if (!open || walletConfig === undefined) return undefined;
-    if (!isWalletFeatureEnabled(walletConfig, DFX_SWAP_FEATURE)) return false;
+    const needed = [DFX_SWAP_FEATURE, ASSET_LIST_FEATURE];
+    if (!needed.every((name) => isWalletFeatureEnabled(walletConfig, name))) return false;
     const shown = deskMode(open);
     return shown && shown === 'mainnet' && !hostedTestChain(open.bitcoinNetwork);
   }

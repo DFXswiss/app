@@ -20,6 +20,8 @@ export const SWAP_VERIFICATION_TEXTS: Readonly<Record<SwapVerification, string>>
 };
 export const SWAP_LIMIT_TEXT = 'This swap is above your trading limit.';
 export const SWAP_RESTRICTED_TEXT = 'DFX cannot offer this swap for your account.';
+export const SWAP_OTHER_ACCOUNT_TEXT =
+  'The Lightning balance of this wallet belongs to another DFX account. Please contact DFX support.';
 
 // The sentence of each fault with the catalog it stands in.
 export const SWAP_FAULT_TEXTS: Readonly<Record<SwapFault, { scope: string; text: string }>> = {

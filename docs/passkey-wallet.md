@@ -1579,9 +1579,17 @@ App-Seite `/swap` bezahlt die DFX Web Wallet nicht; ihren eigenen hat sie auf de
 
 Die Seite **Swap** tauscht ein Asset der Wallet über DFX in ein anderes. Es gibt sie nur, solange wallet-api das Merkmal
 `dfxSwap` in `GET /v1/wallet/config` meldet und `GET /v1/wallet/swap/assets` mindestens ein Paar nennt, das diese Wallet
-bezahlen und empfangen kann. Sonst zeigt die Startseite keinen Eintrag, und der Link `/wallet/swap` führt auf die
-Startseite, ohne Anmeldung bei DFX. Ist das Merkmal aus, fragt die App auch die Paare nicht ab. Die App hat keinen
-eigenen Schalter dafür.
+bezahlen und empfangen kann. Dazu muss auch das Merkmal `assetList` an sein: Ohne das Verzeichnis der Assets
+(`GET /v1/wallet/assets`) hat kein Asset eines Paares einen Namen, also gibt es dann keinen Tausch. Sonst zeigt die
+Startseite keinen Eintrag, und der Link `/wallet/swap` führt auf die Startseite, ohne Anmeldung bei DFX. Ist eines der
+beiden Merkmale aus, fragt die App auch die Paare nicht ab. Die App hat keinen eigenen Schalter dafür.
+
+Getauscht wird vom Lightning-Guthaben (über Lightning oder Spark bezahlt) in Bitcoin und von Bitcoin in das
+Lightning-Guthaben. DFX zahlt an die Adresse aus, mit der sich die Wallet für den Auftrag angemeldet hat. Für einen
+Tausch in das Lightning-Guthaben meldet die Wallet deshalb zusätzlich ihre Spark-Adresse bei DFX an, über dieselbe
+Anmeldung und im selben DFX-Konto, mit dessen Verifizierung und Limits. Du musst dafür nichts tun. Diese Anmeldung dient
+nur solchen Aufträgen, bleibt im Arbeitsspeicher und ersetzt die Sitzung von Kauf und Verkauf nicht. Gehört die
+Spark-Adresse schon zu einem anderen DFX-Konto, sagt die Seite das und legt keinen Auftrag an.
 
 1. **Betrag:** Du wählst, was du tauschst und was du bekommst, und gibst den Betrag ein. Die Wallet meldet sich mit ihrer
    eigenen Adresse bei DFX an und legt mit `PUT /v1/swap/paymentInfos` einen Auftrag über genau diesen Betrag an. Aus

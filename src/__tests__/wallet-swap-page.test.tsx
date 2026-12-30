@@ -40,8 +40,18 @@ const asset = (network: string, dfxAssetId: number) => ({
   decimals: 8,
   dfxAssetId,
 });
-const LIGHTNING: SwapPair = { source: asset('Lightning', 2), target: asset('Bitcoin', 1), payment: 'lightning' };
-const BITCOIN: SwapPair = { source: asset('Bitcoin', 1), target: asset('Spark', 3), payment: 'bitcoin' };
+const LIGHTNING: SwapPair = {
+  source: asset('Lightning', 2),
+  target: asset('Bitcoin', 1),
+  payment: 'lightning',
+  login: 'bitcoin',
+};
+const BITCOIN: SwapPair = {
+  source: asset('Bitcoin', 1),
+  target: asset('Spark', 3),
+  payment: 'bitcoin',
+  login: 'spark',
+};
 const ORDER = { id: 5 } as SwapOrder;
 
 const running = (sats: number | null) => ({ status: 'open', wallet: { balance: { sats } } });
@@ -89,7 +99,12 @@ describe('WalletSwapPage', () => {
     // The page would ask for another order if its client changed with every render.
     expect(shown().client).toBe(client);
     await expect(client.order({ ...LIGHTNING, amount: 0.01 })).resolves.toBe(ORDER);
-    expect(order.mock.calls).toEqual([[{ sourceAssetId: 2, targetAssetId: 1, amount: 0.01 }]]);
+    await client.order({ ...BITCOIN, amount: 0.02 });
+    // Each order names the address DFX pays it out to: the one of its target.
+    expect(order.mock.calls).toEqual([
+      [{ sourceAssetId: 2, targetAssetId: 1, amount: 0.01, login: 'bitcoin' }],
+      [{ sourceAssetId: 1, targetAssetId: 3, amount: 0.02, login: 'spark' }],
+    ]);
     expect(actions.order).not.toHaveBeenCalled();
   });
 

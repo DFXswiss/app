@@ -1,4 +1,5 @@
 import { TransactionError } from '@dfx.swiss/react';
+import { SWAP_ADDRESS_TAKEN } from '../wallet/passkey-swap-support';
 import { depositOf, isOrderExpired } from './wallet-swap-deposit';
 import type { SwapOrder, SwapPair, SwapRequest } from './wallet-swap-types';
 
@@ -21,6 +22,8 @@ export type SwapQuoteState =
   | { kind: 'limit' }
   // A restriction nothing on this page lifts.
   | { kind: 'restricted' }
+  // The wallet's Spark address belongs to another DFX account, so DFX cannot pay out to it for this one.
+  | { kind: 'otherAccount' }
   // The DFX login was refused: the wallet signs in again.
   | { kind: 'signedOut' }
   | { kind: 'fault'; fault: SwapFault };
@@ -82,6 +85,7 @@ export function swapRequestFailure(error: { statusCode?: number; code?: string }
   const { statusCode, code } = error;
   if (statusCode === 401) return { kind: 'signedOut' };
   if (statusCode === 403) return { kind: 'restricted' };
+  if (code === SWAP_ADDRESS_TAKEN) return { kind: 'otherAccount' };
   if (code === PAUSED) return { kind: 'fault', fault: 'paused' };
   if (!statusCode || statusCode >= 500) return { kind: 'fault', fault: 'unreachable' };
   return { kind: 'fault', fault: 'invalid' };

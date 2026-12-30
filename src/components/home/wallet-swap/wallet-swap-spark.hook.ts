@@ -24,6 +24,7 @@ import {
   sparkSendUnconfirmed,
   TRANSACTION_CONFIRMATION_RESTART,
 } from '../wallet/passkey-spark-send';
+import { swapMark, withSwapMark } from '../wallet/passkey-swap-support';
 import {
   checkBeforeSigning,
   depositDestination,
@@ -174,7 +175,8 @@ export function useSparkSwapPayment(spark: PasskeySpark | undefined): SparkSwapP
     [],
   );
 
-  function pay({ payment }: SwapPair, order: SwapOrder): Promise<SwapPayResult> {
+  function pay(pair: SwapPair, order: SwapOrder): Promise<SwapPayResult> {
+    const { payment } = pair;
     const status = spark && sparkStatusText(spark);
     if (!wallet || status !== undefined) return Promise.resolve(failed(status ?? SPARK_UNAVAILABLE));
     const deposit = depositOf(order, payment);
@@ -187,10 +189,11 @@ export function useSparkSwapPayment(spark: PasskeySpark | undefined): SparkSwapP
     }
     return new Promise((resolve, reject) => {
       // An invoice fixes its amount itself; a Spark address names none.
-      const request: Request = {
+      const named: Request = {
         destination: deposit.destination,
         ...(payment === 'spark' ? { amountSats: deposit.sats } : {}),
       };
+      const request = withSwapMark(named, swapMark(pair, order));
       running.current = { order, request, method: payment, seen: false, confirmed: false, resolve, reject };
       wallet.send(request).catch(() => end(undefined));
     });

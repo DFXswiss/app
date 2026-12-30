@@ -35,8 +35,9 @@ import { Api } from '../config/api';
 // extends it to the orders of the EUR and CHF balances, which the page /wallet/fiat-balance places outside the wallet
 // files. The owner's decision of 2026-12-30 extends it to the swap through DFX: with that same login exactly
 // `PUT swap/paymentInfos`, without `includeTx`, and no other swap route of the DFX API (checked below, "the swap
-// through DFX"). Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes
-// through the DFX API. Spark has no exception besides scan to pay: the Breez SDK is reported like any SDK with its own
+// through DFX"); for a swap into its Lightning balance the wallet signs in its Spark address at that login. Wallet data
+// (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes through the DFX API.
+// Spark has no exception besides scan to pay: the Breez SDK is reported like any SDK with its own
 // connections. The exception of scan to pay (owner decisions D1 and D2 of 2026-12-17, CONTRIBUTING.md "Wallet client
 // rule"): passkey-lnurl-direct.ts sends the device's own GETs of scan to pay with `fetch` (GLOBAL_EXCEPTIONS).
 
@@ -382,6 +383,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
+    // The Spark address the DFX login knows the wallet by: a pure encoding of its public identity key, no connection.
+    '@dfx.swiss/wallet': new Set(['encodeSparkAddress']),
   },
 };
 
@@ -1310,6 +1313,10 @@ const SWAP_DIR = join(__dirname, '../components/home/wallet-swap');
 /** Every request the wallet may send to the DFX API, all in passkey-dfx-account.ts: method, URL and the body's fields. */
 const DFX_API_CALLS = [
   'DELETE historyGrant/${id}',
+  // The two routes of the existing DFX login (the SDK's sign-in calls the same), beside the session of buy and sell: for
+  // a swap into the Lightning balance the wallet's Spark address signs in to the same DFX account.
+  'GET auth/signMessage?address=${encodeURIComponent(address)}',
+  'POST auth {address, signature}',
   'POST historyGrant',
   'PUT swap/paymentInfos {sourceAsset, targetAsset, amount, exactPrice}',
 ];
@@ -1441,6 +1448,8 @@ describe('wallet client rule: the swap through DFX', () => {
   });
 
   it.each([
+    ["call({ url: 'auth/signUp', method: 'POST', data: { address } });", 'POST auth/signUp {address}'],
+    ["call({ url: 'auth', method: 'POST', data: { address, wallet } });", 'POST auth {address, wallet}'],
     ["call({ url: 'swap/quote', method: 'PUT', data: { amount } });", 'PUT swap/quote {amount}'],
     ["call({ url: 'swap/paymentInfos', method: 'PUT', data: request });", 'PUT swap/paymentInfos request'],
     [

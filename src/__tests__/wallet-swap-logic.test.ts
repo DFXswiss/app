@@ -70,9 +70,9 @@ const TOKEN: SwapAsset = {
   decimals: 6,
   dfxAssetId: 3,
 };
-const TO_BITCOIN: SwapPair = { source: LIGHTNING, target: BITCOIN, payment: 'lightning' };
-const TO_LIGHTNING: SwapPair = { source: BITCOIN, target: LIGHTNING, payment: 'bitcoin' };
-const TO_TOKEN: SwapPair = { source: BITCOIN, target: TOKEN, payment: 'bitcoin' };
+const TO_BITCOIN: SwapPair = { source: LIGHTNING, target: BITCOIN, payment: 'lightning', login: 'bitcoin' };
+const TO_LIGHTNING: SwapPair = { source: BITCOIN, target: LIGHTNING, payment: 'bitcoin', login: 'spark' };
+const TO_TOKEN: SwapPair = { source: BITCOIN, target: TOKEN, payment: 'bitcoin', login: 'bitcoin' };
 const FEES = { rate: 0.005, fixed: 0, min: 0, dfx: 0.00005, bank: 0, network: 0.00001, total: 0.00006, platform: 0 };
 
 function swapOrder(overrides: Partial<SwapOrder> = {}): SwapOrder {
@@ -184,7 +184,9 @@ describe('the answer of the DFX API', () => {
     [{ statusCode: 0 }, { kind: 'fault', fault: 'unreachable' }],
     [{}, { kind: 'fault', fault: 'unreachable' }],
     [{ statusCode: 400 }, { kind: 'fault', fault: 'invalid' }],
+    // Without the code of the sign-in a 409 is one of the order itself, which a new try may lift.
     [{ statusCode: 409 }, { kind: 'fault', fault: 'invalid' }],
+    [{ statusCode: 409, code: 'ADDRESS_LINKED_TO_OTHER_ACCOUNT' }, { kind: 'otherAccount' }],
   ])('turns the refusal %p into its state', (error, state) => {
     expect(swapRequestFailure(error)).toEqual(state);
   });

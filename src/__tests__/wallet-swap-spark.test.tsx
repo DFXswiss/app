@@ -53,8 +53,13 @@ const asset = (network: string, dfxAssetId: number) => ({
   decimals: 8,
   dfxAssetId,
 });
-const LIGHTNING: SwapPair = { source: asset('Lightning', 2), target: asset('Bitcoin', 1), payment: 'lightning' };
-const SPARK: SwapPair = { source: asset('Spark', 3), target: asset('Bitcoin', 1), payment: 'spark' };
+const LIGHTNING: SwapPair = {
+  source: asset('Lightning', 2),
+  target: asset('Bitcoin', 1),
+  payment: 'lightning',
+  login: 'bitcoin',
+};
+const SPARK: SwapPair = { ...LIGHTNING, source: asset('Spark', 3), payment: 'spark' };
 
 const swapOrder = (patch: Partial<SwapOrder> = {}): SwapOrder =>
   ({
@@ -194,6 +199,17 @@ describe('useSparkSwapPayment: what is asked of the wallet', () => {
     await confirm(shown);
     expect(actions.confirmSend).toHaveBeenCalledTimes(1);
     await shown.done('pending', false);
+    expect(end.result).toEqual({ kind: 'sent', paymentId: 'send-1' });
+  });
+
+  it('names the order the payment belongs to, and still knows the send as its own', async () => {
+    const shown = page();
+    const end = await pay(shown, swapOrder({ uid: 'Q1' }));
+    const swap = { orderUid: 'Q1', targetAssetId: 'BTC', targetAmount: '0.0099' };
+    expect(actions.send.mock.calls).toEqual([[{ destination: INVOICE, swap }]]);
+    await shown.stage('confirming', { prepared: prepared() });
+    await confirm(shown);
+    await shown.done('published', false);
     expect(end.result).toEqual({ kind: 'sent', paymentId: 'send-1' });
   });
 

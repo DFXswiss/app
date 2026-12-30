@@ -11,6 +11,7 @@ import type { PasskeySale } from './passkey-sale';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
 import { retryKeptPayment, submitFailureCode } from './passkey-submit';
+import { withSwapMark, type SwapMark } from './passkey-swap-support';
 import type { SendFees, SendInput, SendReview } from './passkey-transfer';
 import {
   createWalletClient,
@@ -90,12 +91,14 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // `check`: a further check of the caller, given what the device read from the PSBT itself (destination, amount and
 // fee), before the payment slot is taken and anything is signed; it throws to sign nothing. The deposit of a swap
 // through DFX compares it with its order there (wallet-swap-bitcoin.ts).
+// `swap`: the order of a swap the payment belongs to (passkey-swap-support.ts).
 export async function sendPasskeyPayment(
   depositAddress: string,
   amountBtc: number | string,
   loadFees: LoadBitcoinFees,
   sale?: PasskeySale,
   check?: (read: SendReview) => void,
+  swap?: SwapMark,
 ): Promise<string> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
@@ -104,7 +107,7 @@ export async function sendPasskeyPayment(
   const input: SendInput = { destination: depositAddress, amount: satsFromBtc(amountBtc), feeRate: 'normal' };
   let held = false;
   const slot: { operation?: Promise<{ txid: string; alreadySubmitted?: boolean }> } = {};
-  const operation = passkeySend({ ...input, ...(sale && { sale }) }, async (prepared, changeAddress) => {
+  const operation = passkeySend({ ...input, ...(sale && { sale }), swap }, async (prepared, changeAddress) => {
     const read = checkPaymentFee(prepared, { ...input, changeAddress }, fees);
     check?.(read);
     // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
@@ -145,7 +148,7 @@ export function sendAmount(amount: string): bigint | 'max' {
 // decides its bounds. The Ultra rate (switch walletUltraFee) is wallet-api's own next-block rate and goes the same way.
 // A sell always sends `normal`.
 export async function passkeySend(
-  input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'> & { sale?: PasskeySale },
+  input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'> & { sale?: PasskeySale; swap?: SwapMark },
   confirm: PasskeySendConfirm,
 ): Promise<{ txid: string; alreadySubmitted?: boolean }> {
   const session = getOpenPasskey();
@@ -175,7 +178,7 @@ export async function passkeySend(
   // From the confirmed review to the end of the payment no lock wipes the key ring (passkey-guard.ts).
   let release: (() => void) | undefined;
   try {
-    return await sender.send(params, async (prepared) => {
+    return await sender.send(withSwapMark(params, input.swap), async (prepared) => {
       const confirmed = await confirm(prepared, own.changeAddress);
       if (confirmed) release = holdWalletLock();
       return confirmed;

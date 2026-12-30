@@ -17,6 +17,7 @@ import { useOrderExpired, useWalletSwapQuote, type WalletSwapQuote } from './wal
 import {
   SWAP_FAULT_TEXTS,
   SWAP_LIMIT_TEXT,
+  SWAP_OTHER_ACCOUNT_TEXT,
   SWAP_RESTRICTED_TEXT,
   SWAP_VERIFICATION_TEXTS,
   swapAmount,
@@ -284,6 +285,8 @@ function SwapForm({
     side = wall(w(SWAP_LIMIT_TEXT));
   } else if (state.kind === 'restricted') {
     side = wall(w(SWAP_RESTRICTED_TEXT));
+  } else if (state.kind === 'otherAccount') {
+    side = wall(w(SWAP_OTHER_ACCOUNT_TEXT));
   } else if (state.kind === 'signedOut') {
     side = (
       <TradeNotice tone="danger" testId="wallet-swap-signed-out">

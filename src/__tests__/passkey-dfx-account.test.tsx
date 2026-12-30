@@ -36,7 +36,12 @@ jest.mock('@dfx.swiss/wallet', () => {
       return mockSign(...args);
     }
   }
-  return { LoginAutoSigner, LoginMessageMismatchError };
+  return {
+    LoginAutoSigner,
+    LoginMessageMismatchError,
+    // The mainnet form of the Spark identity, whatever network the ring is on (no network is named).
+    encodeSparkAddress: (publicKey: unknown, network?: unknown) => `spark1${String(publicKey)}${String(network ?? '')}`,
+  };
 });
 
 jest.mock('../components/home/wallet/passkey-host', () => ({
@@ -62,6 +67,7 @@ import {
   DFX_SESSION_MISMATCH,
   DfxReplaceNotConfirmed,
   dfxLoginAddress,
+  dfxSparkAddress,
   HISTORY_GRANT_INVALID,
   HISTORY_GRANT_PATH,
   HISTORY_GRANT_SESSION_CHANGED,
@@ -80,9 +86,14 @@ const DELETE_GRANT_7 = { url: 'historyGrant/7', method: 'DELETE', token: DFX_TOK
 // beforeEach, because react-scripts sets resetMocks:true, which wipes implementations before each test.
 const loginAddressOf = (chain: number, index: number) => ({ address: `bcrt1qlogin${chain}-${index}` });
 const bitcoinAddress = jest.fn(loginAddressOf);
-const keys = { bitcoinAddress } as never;
+const keys = { bitcoinAddress, sparkIdentity: () => ({ publicKey: 'identity' }) } as never;
 const LOGIN_ADDRESS = 'bcrt1qlogin0-0';
-const SWAP_REQUEST = { sourceAssetId: 2, targetAssetId: 1, amount: 0.01 };
+const SPARK_ADDRESS = 'spark1identity';
+const SWAP_REQUEST = { sourceAssetId: 2, targetAssetId: 1, amount: 0.01, login: 'bitcoin' as const };
+const SPARK_REQUEST = { sourceAssetId: 1, targetAssetId: 3, amount: 0.01, login: 'spark' as const };
+// A session token as the DFX API issues it: its middle part names the account.
+const tokenOf = (account: unknown, name = '') =>
+  `h.${btoa(JSON.stringify({ account, name })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')}.s`;
 // Stand-in for the server text; the signer is a stub, so its content is never checked here.
 const LOGIN_TEXT = 'login text from the DFX API';
 // The mocked class; the cast keeps the test independent of the SDK's constructor signature.
@@ -132,6 +143,9 @@ describe('usePasskeyDfxAccount', () => {
           url: 'swap/paymentInfos',
           method: 'PUT',
           data: { sourceAsset: { id: 2 }, targetAsset: { id: 1 }, amount: 0.01, exactPrice: true },
+          // the session the SDK holds, with its handling of a 401
+          token: undefined,
+          skipAuthHandling: false,
         },
       ],
     ]);
@@ -158,6 +172,179 @@ describe('usePasskeyDfxAccount', () => {
       statusCode: 401,
     });
     expect(mockCall).not.toHaveBeenCalled();
+  });
+
+  // A swap into the Lightning balance: DFX pays out to the address of the sign-in, so the Spark address of this wallet
+  // signs in for it, in the same DFX account, and the session of buy and sell stays as it is.
+  describe('the order of a swap into the Lightning balance', () => {
+    const SESSION = tokenOf(7, 'the session of buy and sell');
+    const FRESH = tokenOf(7, 'the own address again');
+    const SPARK = tokenOf(7, 'the Spark address');
+    type Request = { url: string; method: string; data?: { address?: string }; token?: string | false };
+    let ownAnswer: unknown;
+    let sparkAnswer: unknown;
+    let orderAnswer: unknown;
+    const give = async (answer: unknown) => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    };
+    const refusal = (statusCode: number, code?: string) => Object.assign(new Error('refused'), { statusCode, code });
+    const requests = () => mockCall.mock.calls.map(([{ method, url }]: [Request]) => `${method} ${url}`);
+    const LOGINS = [
+      `GET auth/signMessage?address=${LOGIN_ADDRESS}`,
+      'POST auth',
+      `GET auth/signMessage?address=${SPARK_ADDRESS}`,
+      'POST auth',
+    ];
+
+    beforeEach(() => {
+      mockLoggedIn = true;
+      mockActiveWallet = 'Passkey';
+      mockSessionAddress = LOGIN_ADDRESS;
+      mockAuthToken = SESSION;
+      ownAnswer = { accessToken: FRESH };
+      sparkAnswer = { accessToken: SPARK };
+      orderAnswer = { id: 5 };
+      mockSign.mockImplementation(async (family: string) => `${family}-signature`);
+      mockCall.mockImplementation(({ url, method, data }: Request) => {
+        if (method === 'GET') return give({ message: `text of ${decodeURIComponent(url.split('=')[1])}` });
+        if (url === 'auth') return give(data?.address === SPARK_ADDRESS ? sparkAnswer : ownAnswer);
+        return give(orderAnswer);
+      });
+    });
+
+    it('signs the Spark address in beside the session, and orders with exactly that sign-in', async () => {
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      expect(dfxSparkAddress(keys)).toBe(SPARK_ADDRESS);
+      await expect(result.current.swapOrder(keys, SPARK_REQUEST)).resolves.toEqual({ id: 5 });
+
+      expect(mockCall.mock.calls.map(([request]) => request)).toEqual([
+        {
+          url: `auth/signMessage?address=${LOGIN_ADDRESS}`,
+          method: 'GET',
+          token: false,
+          skipAuthHandling: true,
+        },
+        // No session goes with the own address: the API would take one that ran out for none, and only a fresh token is
+        // certain to lead the Spark address into this account.
+        {
+          url: 'auth',
+          method: 'POST',
+          data: { address: LOGIN_ADDRESS, signature: 'bitcoin-signature' },
+          token: false,
+          skipAuthHandling: true,
+        },
+        { url: `auth/signMessage?address=${SPARK_ADDRESS}`, method: 'GET', token: false, skipAuthHandling: true },
+        {
+          url: 'auth',
+          method: 'POST',
+          data: { address: SPARK_ADDRESS, signature: 'spark-signature' },
+          token: FRESH,
+          skipAuthHandling: true,
+        },
+        {
+          url: 'swap/paymentInfos',
+          method: 'PUT',
+          data: { sourceAsset: { id: 1 }, targetAsset: { id: 3 }, amount: 0.01, exactPrice: true },
+          token: SPARK,
+          skipAuthHandling: true,
+        },
+      ]);
+      expect(mockSign.mock.calls).toEqual([
+        ['bitcoin', LOGIN_ADDRESS, `text of ${LOGIN_ADDRESS}`],
+        ['spark', SPARK_ADDRESS, `text of ${SPARK_ADDRESS}`],
+      ]);
+      // The session of buy and sell: no sign-in of the SDK, no logout.
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(result.current.isOwnSession(keys)).toBe(true);
+    });
+
+    it('signs in once for the orders of one session, and again for another session', async () => {
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      await Promise.all([
+        result.current.swapOrder(keys, SPARK_REQUEST),
+        result.current.swapOrder(keys, { ...SPARK_REQUEST, amount: 0.02 }),
+      ]);
+      await result.current.swapOrder(keys, SPARK_REQUEST);
+      expect(requests()).toEqual([
+        ...LOGINS,
+        'PUT swap/paymentInfos',
+        'PUT swap/paymentInfos',
+        'PUT swap/paymentInfos',
+      ]);
+
+      mockCall.mockClear();
+      mockAuthToken = tokenOf(7, 'signed in again');
+      await result.current.swapOrder(keys, SPARK_REQUEST);
+      expect(requests()).toEqual([...LOGINS, 'PUT swap/paymentInfos']);
+    });
+
+    it('signs in again after a refused token, and keeps it after every other refusal', async () => {
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      for (const [refused, next] of [
+        [refusal(400), []],
+        [refusal(401), LOGINS],
+      ] as const) {
+        orderAnswer = refused;
+        await expect(result.current.swapOrder(keys, SPARK_REQUEST)).rejects.toBe(refused);
+        mockCall.mockClear();
+        orderAnswer = { id: 6 };
+        await result.current.swapOrder(keys, SPARK_REQUEST);
+        expect(requests()).toEqual([...next, 'PUT swap/paymentInfos']);
+      }
+    });
+
+    it('names a Spark address of another DFX account, with or without the code of the API', async () => {
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      for (const code of ['ADDRESS_LINKED_TO_OTHER_ACCOUNT', undefined]) {
+        sparkAnswer = refusal(409, code);
+        await expect(result.current.swapOrder(keys, SPARK_REQUEST)).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'ADDRESS_LINKED_TO_OTHER_ACCOUNT',
+        });
+      }
+      // Nothing of a failed sign-in is kept, and no order was asked for.
+      expect(requests()).toEqual([...LOGINS, ...LOGINS]);
+
+      sparkAnswer = refusal(503);
+      await expect(result.current.swapOrder(keys, SPARK_REQUEST)).rejects.toBe(sparkAnswer);
+    });
+
+    // The Spark address joins no account but the one of the open session: its verification and limits count.
+    it.each([
+      ['the own address belongs to another account now', () => (ownAnswer = { accessToken: tokenOf(8) }), 2],
+      ['the token names no account', () => (ownAnswer = { accessToken: 'none' }), 2],
+      ['the open session names no account', () => (mockAuthToken = tokenOf('7')), 2],
+      ['there is no session token', () => (mockAuthToken = undefined), 2],
+      ['the Spark address signed in to another account', () => (sparkAnswer = { accessToken: tokenOf(8) }), 4],
+    ])('orders nothing when %s', async (_, arrange, sent) => {
+      arrange();
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      await expect(result.current.swapOrder(keys, SPARK_REQUEST)).rejects.toMatchObject({
+        message: DFX_SESSION_MISMATCH,
+        statusCode: 401,
+      });
+      expect(requests()).toEqual(LOGINS.slice(0, sent));
+    });
+
+    it('signs nothing that is not the login text of the Spark address', async () => {
+      mockSign.mockImplementation(async (family: string) => {
+        if (family === 'spark') throw new MismatchError('not the login text');
+        return 'signature';
+      });
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      await expect(result.current.swapOrder(keys, SPARK_REQUEST)).rejects.toThrow(DFX_LOGIN_MISMATCH);
+      expect(requests()).toEqual(LOGINS.slice(0, 3));
+    });
+
+    it('signs nothing in over the session of another account', async () => {
+      mockSessionAddress = 'bcrt1qother';
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      await expect(result.current.swapOrder(keys, SPARK_REQUEST)).rejects.toThrow(DFX_SESSION_MISMATCH);
+      expect(mockCall).not.toHaveBeenCalled();
+      expect(mockSign).not.toHaveBeenCalled();
+    });
   });
 
   it('uses receive chain 0 index 0 of the ring as the DFX login address', () => {

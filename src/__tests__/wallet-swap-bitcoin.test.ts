@@ -32,7 +32,12 @@ const asset = (network: string, dfxAssetId: number) => ({
   decimals: 8,
   dfxAssetId,
 });
-const PAIR: SwapPair = { source: asset('Bitcoin', 1), target: asset('Spark', 3), payment: 'bitcoin' };
+const PAIR: SwapPair = {
+  source: asset('Bitcoin', 1),
+  target: asset('Spark', 3),
+  payment: 'bitcoin',
+  login: 'spark',
+};
 const swapOrder = (patch: Partial<SwapOrder> = {}): SwapOrder =>
   ({
     id: 5,
@@ -76,6 +81,16 @@ describe('payBitcoinSwap', () => {
     await loadFees('BitcoinRegtest');
     expect(mockFees).toHaveBeenCalledWith('BitcoinRegtest', 'swap-token');
     expect(keptSwapPayment(session)).toBeUndefined();
+  });
+
+  it('names the order the payment belongs to', async () => {
+    paying(DEPOSIT, BigInt(1_000_000));
+    await payBitcoinSwap(PAIR, swapOrder({ uid: 'Q1', estimatedAmount: 0.0099 }));
+    expect(mockSendPayment.mock.calls[0][5]).toEqual({
+      orderUid: 'Q1',
+      targetAssetId: 'BTC',
+      targetAmount: '0.0099',
+    });
   });
 
   it.each([

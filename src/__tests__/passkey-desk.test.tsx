@@ -5035,8 +5035,9 @@ describe('PasskeyDesk', () => {
       source: { id: 'Spark:BTC@Lightning', symbol: 'BTC', network: 'Lightning', decimals: 8, dfxAssetId: 2 },
       target: { id: 'Bitcoin:BTC@Bitcoin', symbol: 'BTC', network: 'Bitcoin', decimals: 8, dfxAssetId: 1 },
       payment: 'lightning',
+      login: 'bitcoin',
     };
-    const REQUEST = { sourceAssetId: 2, targetAssetId: 1, amount: 0.01 };
+    const REQUEST = { sourceAssetId: 2, targetAssetId: 1, amount: 0.01, login: 'bitcoin' as const };
     const PASSWORD_LOCK = { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>;
     const KINDS: [string, Partial<OpenPasskey>][] = [
       ['a PRF wallet', {}],
@@ -5093,7 +5094,7 @@ describe('PasskeyDesk', () => {
       mockSwapRoutes.mockReset();
       mockSwapAssets.mockReset().mockResolvedValue(PAIRS);
       mockSwapRegistry.mockReset().mockResolvedValue(REGISTRY);
-      offer({ dfxSwap: true });
+      offer({ dfxSwap: true, assetList: true });
     });
     afterEach(() => {
       FeatureFlags.walletKyc = kycPage;
@@ -5116,11 +5117,14 @@ describe('PasskeyDesk', () => {
     }
 
     it.each([
-      ['off', { dfxSwap: false }],
-      ['absent', { history: true }],
-      ['no switch', { dfxSwap: 'true' }],
-      ['unknown to wallet-api', undefined],
-    ])('does not exist and asks nothing while the feature is %s', async (_, features) => {
+      ['the feature is off', { dfxSwap: false, assetList: true }],
+      ['the feature is absent', { history: true, assetList: true }],
+      ['the feature is no switch', { dfxSwap: 'true', assetList: true }],
+      ['wallet-api names no feature', undefined],
+      // The swap does not depend on `assetList` silently: without the asset registry no pair has a name, so there is none.
+      ['the feature is on and assetList is off', { dfxSwap: true, assetList: false }],
+      ['the feature is on and assetList is absent', { dfxSwap: true }],
+    ])('does not exist and asks nothing while %s', async (_, features) => {
       offer(features);
       mainnet();
       await expectNoSwap();
@@ -5145,7 +5149,7 @@ describe('PasskeyDesk', () => {
       mockGetConfig.mockResolvedValue({
         networks: { ...NETWORKS_ALL, Lightning: false },
         families: { bitcoin: true, evm: false, spark: true },
-        features: { dfxSwap: true },
+        features: { dfxSwap: true, assetList: true },
       });
       mainnet();
       await expectNoSwap();
@@ -11088,7 +11092,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     mockGetConfig.mockResolvedValue({
       networks: NETWORKS_ALL,
       families: { bitcoin: true, evm: true, spark: true },
-      features: { dfxSwap: true },
+      features: { dfxSwap: true, assetList: true },
     });
     const view = await home(TESTNET);
     expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument();

@@ -95,9 +95,9 @@ const USDT: SwapAsset = {
   decimals: 6,
   dfxAssetId: 3,
 };
-const TO_BITCOIN: SwapPair = { source: LIGHTNING, target: BITCOIN, payment: 'lightning' };
-const TO_LIGHTNING: SwapPair = { source: BITCOIN, target: LIGHTNING, payment: 'bitcoin' };
-const TO_USDT: SwapPair = { source: BITCOIN, target: USDT, payment: 'bitcoin' };
+const TO_BITCOIN: SwapPair = { source: LIGHTNING, target: BITCOIN, payment: 'lightning', login: 'bitcoin' };
+const TO_LIGHTNING: SwapPair = { source: BITCOIN, target: LIGHTNING, payment: 'bitcoin', login: 'spark' };
+const TO_USDT: SwapPair = { source: BITCOIN, target: USDT, payment: 'bitcoin', login: 'bitcoin' };
 const FEES = { rate: 0.005, fixed: 0, min: 0, dfx: 0.00005, bank: 0, network: 0.00001, total: 0.00006, platform: 0 };
 
 let orderId = 0;
@@ -361,6 +361,16 @@ describe('what stands before a swap', () => {
     await type('0.01');
     expect(screen.getByTestId('wallet-swap-wall')).toHaveTextContent(text);
     expect(screen.getAllByRole('button')).toEqual([primary()]);
+  });
+
+  it('says that the Lightning balance belongs to another DFX account, without a new try', async () => {
+    client.order.mockRejectedValue({ statusCode: 409, code: 'ADDRESS_LINKED_TO_OTHER_ACCOUNT' });
+    await show([TO_LIGHTNING]);
+    await type('0.01');
+    expect(screen.getByTestId('wallet-swap-wall')).toHaveTextContent(
+      'The Lightning balance of this wallet belongs to another DFX account. Please contact DFX support.',
+    );
+    expect(primary()).toBeDisabled();
   });
 
   it('leaves the page when the DFX login was refused', async () => {

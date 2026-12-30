@@ -210,6 +210,21 @@ describe('passkey payment', () => {
     expect(mockSend.mock.calls[1][0]).not.toHaveProperty('sale');
   });
 
+  // The order of a swap goes into the request the same way; the pinned package takes only the fields it knows.
+  it('names the order of a swap in the payment request, and none without one', async () => {
+    setOpenPasskey(session);
+    const swap = { orderUid: 'Q1', targetAssetId: 'Spark:BTC', targetAmount: '0.0099' };
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(prepared([20000], 141, 3));
+      return { txid: 'txid-swap' };
+    });
+    await sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, undefined, undefined, swap);
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ destination: DEPOSIT, amount: BigInt(12345), swap });
+    await sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees);
+    expect(mockSend.mock.calls[1][0]).not.toHaveProperty('swap');
+  });
+
   // The further check of a caller (the deposit of a swap): it reads what the device read from the PSBT, before the slot
   // is taken; when it throws, nothing is confirmed, so nothing is signed or submitted.
   it.each([

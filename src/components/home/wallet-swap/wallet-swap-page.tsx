@@ -29,8 +29,8 @@ export default function WalletSwapPage({ pairs, order, onDone, onBusy, onVerify 
         const spendable = await loadPasskeySpendable();
         return spendable && btc(spendable.sats);
       },
-      order: ({ source, target, amount }) =>
-        latest.current.order({ sourceAssetId: source.dfxAssetId, targetAssetId: target.dfxAssetId, amount }),
+      order: ({ source, target, amount, login }) =>
+        latest.current.order({ sourceAssetId: source.dfxAssetId, targetAssetId: target.dfxAssetId, amount, login }),
       pay: (pair, swapOrder) =>
         pair.payment === 'bitcoin' ? payBitcoinSwap(pair, swapOrder) : latest.current.pay(pair, swapOrder),
       kept: () => keptSwapPayment(getOpenPasskey()) as KeptSwap | undefined,
