@@ -1,11 +1,11 @@
 import { expect, test } from './visual/fixtures';
 import {
   SEND_TXID,
+  TO_REVIEW,
   fulfillJson,
   installHandbookSend,
   installPasskeySpecHooks,
   openCameraFixture,
-  openSend,
   openSendAmount,
   registerUnlockedDesk,
   waitForGlassRest,
@@ -29,10 +29,9 @@ for (const viewport of [
     await openCameraFixture(page);
     await installHandbookSend(page, 'complete');
     await registerUnlockedDesk(page);
-    await openSend(page);
     const amount = await openSendAmount(page);
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await amount.getByRole('button', { name: TO_REVIEW }).click();
 
     const row = { ...deskOutgoing(SEND_TXID, 'rejected'), broadcastAt: '2026-11-28T10:00:01.000Z' };
     await page.route('**/v1/wallet/bitcoin/BitcoinRegtest/account', (route) =>

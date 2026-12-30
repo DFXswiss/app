@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runSwitchSet, testSwitch } from './feature-switches';
-import { walletPage } from './passkey-wallet';
+import { glassOn, walletPage } from './passkey-wallet';
 import { switchOn } from './password-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
 import { waitForChainTip, waitForConfirmedCoin } from './wallet-api';
@@ -101,4 +101,19 @@ export async function reviewSale(page: Page): Promise<Locator> {
   const review = walletPage(page, 'Check the sale');
   await expect(review.getByTestId('wallet-sell-review')).toBeVisible({ timeout: 30_000 });
   return review;
+}
+
+/**
+ * The state below the amount of a paid sale (`done`, wallet-sell-done): the payout is in preparation. In the glass design
+ * a sale wallet-api broadcast, «Bitcoin sent to DFX», waits for the Bitcoin network instead.
+ */
+export async function expectSaleOnItsWay(done: Locator): Promise<void> {
+  const preparing = done.getByText('Payout in preparation', { exact: true });
+  if (!glassOn()) return expect(preparing).toBeVisible();
+  // The state of the payment moves on while the page shows it, so the title and the state are read together.
+  await expect(async () => {
+    const sent = (await done.getByTestId('wallet-sell-done-title').innerText()).trim() === 'Bitcoin sent to DFX';
+    const state = sent ? done.getByText('Waiting for the Bitcoin network', { exact: true }) : preparing;
+    await expect(state).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
 }

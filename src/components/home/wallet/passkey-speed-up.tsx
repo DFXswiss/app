@@ -1,6 +1,6 @@
 import type { WalletBitcoinFees, WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '@dfx.swiss/wallet';
-import { useEffect, useId, useRef, useState, type JSX } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { decimalSeparator, formatBtc, MAX_ADDRESSES } from './passkey-bitcoin';
 import { PASSKEY_CONFIRM_CANCELLED } from './passkey-confirm-request';
@@ -11,6 +11,8 @@ import {
   speedUpErrorMessage,
 } from './passkey-error-text';
 import { formatFiatValue, PRICES_NOT_CURRENT, reviewFiat, withPrepareFiat } from './passkey-fiat-value';
+import { GlassDesignContext } from './passkey-glass/context';
+import { GlassDisclosure } from './passkey-glass/page-parts';
 import { holdWalletLock } from './passkey-guard';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { SALE_SPEED_UP_RATE_EVERYTHING, SALE_SPEED_UP_REVIEW_BODY, SALE_SPEED_UP_REVIEW_TITLE } from './passkey-sale';
@@ -29,13 +31,21 @@ import {
   highFeeReasons,
   sendableFeeRate,
 } from './passkey-transfer';
+import TxReviewPage, { REVIEW_ACTIONS, type ReviewedTx } from './passkey-tx-review';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
 import { createWalletClient } from './wallet-client';
 
 export const SPEED_UP_TITLE_OUTGOING = 'Speed up this payment?';
 export const SPEED_UP_TITLE_INCOMING = 'Speed up this incoming payment?';
+// The titles of the review as a page of its own (glass design).
+export const SPEED_UP_PAGE_OUTGOING = 'Speed up payment';
+export const SPEED_UP_PAGE_INCOMING = 'Speed up incoming payment';
+export const SPEED_UP_PAGE_SALE = 'Speed up sale';
 export const SPEED_UP_BODY_OUTGOING =
   'The wallet sends this payment again with a higher network fee, so that it is confirmed sooner. Recipient and amount stay the same. Only one of the two transactions can be confirmed.';
+// The same on the page of the glass design.
+export const SPEED_UP_PAGE_BODY =
+  'The wallet sends the payment again with a higher fee. Amount and recipient stay the same, only one of the two is confirmed.';
 export const SPEED_UP_BODY_INCOMING =
   'The wallet sends the incoming amount on to itself with a higher network fee. That fee also pays for the incoming payment, so both are confirmed sooner.';
 // The hint on the incoming review (DFXswiss/app#2016 and DFXswiss/wallet-api#169: Send spends unconfirmed outputs). A
@@ -159,6 +169,8 @@ export const SPEED_UP_RETRY = 'Try again';
 export const SPEED_UP_APPLY = 'Apply';
 export const SPEED_UP_CURRENT_RATE = 'Current fee rate';
 export const SPEED_UP_NEW_RATE = 'New fee rate';
+export const SPEED_UP_RATE = 'Fee rate';
+export const SPEED_UP_PREVIOUS_RATE = 'previously {{rate}} sat/vB';
 export const SPEED_UP_ADDITIONAL_FEE = 'Additional network fee';
 export const SPEED_UP_TOTAL_FEE = 'New total network fee';
 export const SPEED_UP_RECIPIENT = 'Recipient';
@@ -488,10 +500,12 @@ export default function PasskeySpeedUp({
   target,
   send,
   t,
+  tx = {},
   locale,
   online,
   switchOn,
   onClose,
+  onLeave = onClose,
   onSent,
   onRefused,
   onEnded,
@@ -510,6 +524,10 @@ export default function PasskeySpeedUp({
   // wallet-api's switch bitcoinSpeedUp as the last config read says (useSpeedUpEnabled of the page): off after a read
   // that says off or failed.
   switchOn: boolean;
+  // Glass design, where the review is a page of its own: what it shows of the transaction until it is prepared, and Back
+  // while the speed-up is being sent, which leaves the transaction.
+  tx?: ReviewedTx;
+  onLeave?: () => void;
   onClose: () => void;
   onSent: () => void;
   onRefused: () => void;
@@ -539,6 +557,7 @@ export default function PasskeySpeedUp({
   // is not found, and the review closes as on Keep, unless a speed-up is being sent or was signed (Try again).
   listed?: boolean;
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const [step, setStep] = useState<Step>({ status: 'preparing' });
   const [entry, setEntry] = useState('');
   const [entryError, setEntryError] = useState(false);
@@ -958,15 +977,8 @@ export default function PasskeySpeedUp({
   // The review of a sale's payment is the review of the sale (passkey-sale.ts).
   const title = !outgoing ? SPEED_UP_TITLE_INCOMING : sale ? SALE_SPEED_UP_REVIEW_TITLE : SPEED_UP_TITLE_OUTGOING;
 
-  return (
-    <section
-      className="mt-6 rounded-[16px] border border-dfxGray-500 p-4"
-      aria-labelledby="passkey-speed-up-title"
-      data-testid="passkey-speed-up"
-    >
-      <h2 id="passkey-speed-up-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
-        {t(title)}
-      </h2>
+  const content = (
+    <>
       {note && (
         <p role="status" className="pt-3 text-dfxGray-800">
           {t(note.text, note.values)}
@@ -989,7 +1001,7 @@ export default function PasskeySpeedUp({
           {!online && <OfflineNote t={t} />}
           {/* The two choices of a decision: submit the same speed-up again, or keep the transaction as it is. Try again
               submits, so it is disabled offline. */}
-          <div className="grid gap-2">
+          <div className={glass ? REVIEW_ACTIONS : 'grid gap-2'}>
             <button
               type="button"
               className={`${button} bg-dfxBlue-800 text-white`}
@@ -1024,7 +1036,7 @@ export default function PasskeySpeedUp({
             onApply={apply}
           />
           {!online && <OfflineNote t={t} />}
-          <div className="mt-4 grid gap-2">
+          <div className={glass ? REVIEW_ACTIONS : 'mt-4 grid gap-2'}>
             <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
               {t(SPEED_UP_KEEP)}
             </button>
@@ -1059,8 +1071,54 @@ export default function PasskeySpeedUp({
           onKeep={keep}
         />
       )}
+    </>
+  );
+
+  if (glass) {
+    return (
+      <TxReviewPage
+        id="passkey-speed-up-title"
+        testId="passkey-speed-up"
+        title={t(!outgoing ? SPEED_UP_PAGE_INCOMING : sale ? SPEED_UP_PAGE_SALE : SPEED_UP_PAGE_OUTGOING)}
+        heading={heading}
+        tx={shown ? reviewedTx(shown.prepared, tx, (context.current as Context).currency, sale, locale) : tx}
+        onBack={step.status === 'sending' ? onLeave : keep}
+      >
+        {content}
+      </TxReviewPage>
+    );
+  }
+  return (
+    <section
+      className="mt-6 rounded-[16px] border border-dfxGray-500 p-4"
+      aria-labelledby="passkey-speed-up-title"
+      data-testid="passkey-speed-up"
+    >
+      <h2 id="passkey-speed-up-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
+        {t(title)}
+      </h2>
+      {content}
     </section>
   );
+}
+
+// What the page of the review shows at its top once the speed-up is prepared: amount and recipient as the device checked
+// them, with wallet-api's value of the amount. An incoming payment keeps what the transaction page knows of it.
+function reviewedTx(
+  prepared: PreparedBitcoinSpeedUp,
+  known: ReviewedTx,
+  currency: WalletCurrency | undefined,
+  sale: boolean,
+  locale: string,
+): ReviewedTx {
+  if (prepared.direction !== 'outgoing') return known;
+  const fiat = speedUpFiat(prepared, currency);
+  return {
+    amount: formatBtc(prepared.amount.toString()),
+    value: fiat && formatFiatValue(fiat.amount, currency as WalletCurrency, locale),
+    stale: fiat?.stale,
+    recipient: sale ? undefined : prepared.destination,
+  };
 }
 
 function SpeedUpFigures({
@@ -1111,6 +1169,7 @@ function SpeedUpFigures({
   onConfirm: () => void;
   onKeep: () => void;
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const p = prepared.prepare;
   const outgoing = prepared.direction === 'outgoing';
   const rateText = (value: number) => t('{{rate}} sat/vB', { rate: feeRateText(value, separator) });
@@ -1125,22 +1184,40 @@ function SpeedUpFigures({
   const blocked = !online || !applied || (highFee.length > 0 && !highFeeChecked);
   // `address`: the value is an address that may break anywhere; an amount or a rate never breaks inside.
   // The rows of shownFigures, the same list the confirmation compares (sameSpeedUp).
-  const rows = shownFigures(prepared, context.currency, sale).map((figure) => ({
-    label: figure.label,
+  const figures = shownFigures(prepared, context.currency, sale);
+  // On the review's own page amount and recipient stand at its top, and one line has both fee rates.
+  const listed = glass
+    ? figures.filter(({ label }) => ![SPEED_UP_CURRENT_RATE, SPEED_UP_RECIPIENT, SPEED_UP_AMOUNT].includes(label))
+    : figures;
+  const rows = listed.map((figure) => ({
+    label: glass && figure.kind === 'rate' ? SPEED_UP_RATE : figure.label,
     value:
       figure.kind === 'rate'
         ? rateText(Number(figure.value))
         : figure.kind === 'btc'
           ? formatBtc(figure.value)
           : figure.value,
-    extra: figure.fiat !== undefined ? money(figure.fiat) : undefined,
+    extra:
+      figure.fiat !== undefined
+        ? money(figure.fiat)
+        : glass && figure.kind === 'rate'
+          ? t(SPEED_UP_PREVIOUS_RATE, { rate: feeRateText(p.currentFeeRate, separator) })
+          : undefined,
     address: figure.kind === 'address',
   }));
 
   return (
     <>
       <p className="py-3 text-dfxGray-800">
-        {t(!outgoing ? SPEED_UP_BODY_INCOMING : sale ? SALE_SPEED_UP_REVIEW_BODY : SPEED_UP_BODY_OUTGOING)}
+        {t(
+          !outgoing
+            ? SPEED_UP_BODY_INCOMING
+            : sale
+              ? SALE_SPEED_UP_REVIEW_BODY
+              : glass
+                ? SPEED_UP_PAGE_BODY
+                : SPEED_UP_BODY_OUTGOING,
+        )}
       </p>
       {/* Not while the speed-up is being sent: from then on a child of this wallet may spend those outputs. Nor once the
           newest account answer no longer offers the speed-up (`offered`). */}
@@ -1162,7 +1239,7 @@ function SpeedUpFigures({
           // A value whose price is not current (wallet-api's `stale`) carries the mark of the send review
           // (DFXswiss/app#2106) on a line of its own under the row's values, across the whole row, so the sentence wraps
           // in the row's width in every language.
-          const stale = row.extra !== undefined && fiat?.stale === true;
+          const stale = row.label !== SPEED_UP_RATE && row.extra !== undefined && fiat?.stale === true;
           return (
             <div
               key={row.label}
@@ -1226,7 +1303,7 @@ function SpeedUpFigures({
           {t(SPEED_UP_SENDING)}
         </p>
       ) : (
-        <div className="mt-4 grid gap-2">
+        <div className={glass ? REVIEW_ACTIONS : 'mt-4 grid gap-2'}>
           <button
             type="button"
             className={`${button} bg-dfxBlue-800 text-white`}
@@ -1296,7 +1373,8 @@ function RateField({
   onEntry: (value: string) => void;
   onApply: () => void;
 }): JSX.Element {
-  return (
+  const glass = useContext(GlassDesignContext);
+  const field = (
     <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
       <label htmlFor="passkey-speed-up-rate" className="col-span-2 text-sm text-dfxGray-800">
         {t('Fee rate (sat/vB)')}
@@ -1312,7 +1390,7 @@ function RateField({
       />
       <button
         type="button"
-        className={`${button} w-auto border border-dfxGray-500`}
+        className={glass ? 'passkey-step-button' : `${button} w-auto border border-dfxGray-500`}
         disabled={sending || !online}
         onClick={onApply}
       >
@@ -1333,6 +1411,15 @@ function RateField({
         </p>
       )}
       {!entryError && !applied && <p className="col-span-2 text-sm text-dfxGray-800">{t(CUSTOM_APPLY_HINT)}</p>}
+    </div>
+  );
+  if (!glass) return field;
+  // Folded away; open while the rate in it is not the prepared one or was refused.
+  return (
+    <div className="passkey-row-card">
+      <GlassDisclosure title={t('Adjust the fee')} open={!applied || entryError}>
+        <div className="px-4 pb-4">{field}</div>
+      </GlassDisclosure>
     </div>
   );
 }

@@ -2,7 +2,7 @@
  * Receive of the run's open DFX Web Wallet (fixture `runWallet`, fixtures/environment.ts), against the environment's
  * own services: Receive opens from the desk as a customer opens it, shows the wallet's Bitcoin receive address (a
  * native SegWit address of the environment's network: Bitcoin mainnet on dev, the stack's regtest in ci) and offers
- * the bank purchase, and Back returns to the desk.
+ * the bank purchase (in the glass design the welcome view of the empty wallet does), and Back returns to the desk.
  *
  * Only reads: the address is derived on the device and was stored at wallet-api when the wallet opened. The bank
  * purchase is not opened: /wallet/buy asks the DFX API for a quote of its default amount as soon as it opens
@@ -19,18 +19,16 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
 
 /**
- * Opens Receive from the desk: the button of the desk's actions, and with the glass design (switch walletGlassDesign)
- * the Bitcoin row of the choice it opens. Returns the page.
+ * Opens Receive from the desk: the button of the desk's actions, or in the glass design (switch walletGlassDesign), where
+ * the empty wallet of the run shows its welcome view, that view's row for a transfer. Returns the page.
  */
 async function openReceive(page: Page): Promise<Locator> {
-  const actions = page.getByRole('navigation', { name: 'Actions' });
-  await actions.getByRole('button', { name: /^Receive( or buy)?$/ }).click();
-  const choice = page.getByRole('dialog', { name: 'Receive', exact: true });
   const receive = page.getByRole('region', { name: 'Receive' });
-  await expect(choice.or(receive).first()).toBeVisible({ timeout: 30_000 });
-  if (await choice.isVisible()) {
-    await choice.getByRole('button', { name: /^Receive Bitcoin / }).click();
-    await expect(choice).toHaveCount(0);
+  if (featureSwitch('walletGlassDesign')) {
+    const start = page.getByRole('region', { name: 'How would you like to start?' });
+    await start.getByRole('button', { name: /^Transfer to your wallet / }).click({ timeout: 60_000 });
+  } else {
+    await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive' }).click();
   }
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible({ timeout: 30_000 });
   return receive;
@@ -88,6 +86,12 @@ test.describe('DFX Web Wallet: receive', () => {
       // The wallet's own purchase needs walletTradePages (Bank purchase opens /wallet/buy).
       test.skip(!featureSwitch('walletTradePages'), 'walletTradePages is off in this environment: no bank purchase');
       const { page } = runWallet;
+      if (featureSwitch('walletGlassDesign')) {
+        // The welcome view of the empty wallet names the purchase; it is not opened, as in the other design.
+        const start = page.getByRole('region', { name: 'How would you like to start?' });
+        await expect(start.getByRole('button', { name: /^Buy Bitcoin / })).toBeEnabled({ timeout: 60_000 });
+        return;
+      }
       const receive = await openReceive(page);
       await bitcoinAddress(receive);
       await expect(receive.getByRole('button', { name: 'Bank purchase' })).toBeEnabled({ timeout: 30_000 });

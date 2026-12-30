@@ -9,6 +9,7 @@ import {
   SEND_DESTINATION,
   type DeskRouteOptions,
 } from './passkey-wallet';
+import type { TradeHold } from './wallet-buy-fixtures';
 
 /**
  * The DFX API as the DFX Web Wallet's own sale (/wallet/sell, switch walletSellFlow) asks it, for the visual gate and
@@ -141,7 +142,7 @@ export function sellQuote(amount: number, currency: 'CHF' | 'EUR', overrides: Re
 export async function installSellRoutes(
   page: Page,
   scenario: SellScenario,
-  { kycLevel = 50, sentRow = {} }: { kycLevel?: number; sentRow?: Record<string, unknown> } = {},
+  { kycLevel = 50, sentRow = {}, hold }: Pick<WalletSellOptions, 'kycLevel' | 'sentRow' | 'hold'> = {},
 ): Promise<string[]> {
   const unexpected: string[] = [];
   let address = '';
@@ -164,6 +165,7 @@ export async function installSellRoutes(
       if (scenario === 'signinFailed') {
         return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       }
+      await hold?.signIn;
       address = url.searchParams.get('address') ?? '';
       return fulfillJson(route, { message: `${LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
     }
@@ -190,6 +192,7 @@ export async function installSellRoutes(
       const currency = body.currency?.name === 'EUR' ? 'EUR' : 'CHF';
       const amount = body.amount ?? 0.001;
       if (scenario === 'loading') return; // never answered: the offer keeps loading
+      await hold?.quote;
       if (scenario === 'dfx') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       if (scenario === 'refused') return fulfillJson(route, { statusCode: 400, message: 'Asset not sellable' }, 400);
       if (scenario === 'min')
@@ -225,6 +228,7 @@ export interface WalletSellOptions {
   kycLevel?: number;
   desk?: DeskRouteOptions;
   sentRow?: Record<string, unknown>;
+  hold?: TradeHold;
   appForm?: boolean;
 }
 
@@ -260,7 +264,9 @@ export async function openWalletSell(
         ? 'wallet-trade-unavailable'
         : scenario === 'signinFailed'
           ? 'passkey-trade-dfx'
-          : 'wallet-sell-form';
+          : options.hold?.signIn
+            ? 'passkey-trade-pending-fit'
+            : 'wallet-sell-form';
   await expect(page.getByTestId(first)).toBeVisible({ timeout: 30_000 });
   return unexpected;
 }

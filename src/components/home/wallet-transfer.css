@@ -5,6 +5,8 @@
 @layer utilities {
   /* Inter faces and --passkey-font come from passkey-fonts.css. */
 
+  /* These selectors end in a class, never in a bare `button`: a tag below a :has() makes the browser restyle the whole
+     page whenever an element is added or removed anywhere (the lens of a selection, a new amount). */
   section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(
       :has(.passkey-camera-surface [role='dialog'])
     )
@@ -12,10 +14,10 @@
       #passkey-wallet-page-title,
       .passkey-camera-text,
       .passkey-camera-text + [role='status'],
-      .passkey-camera-tools button
+      .passkey-camera-tools .passkey-send-tile
     ),
   section:has(.passkey-camera-surface .passkey-camera-hint):not(:has(.passkey-camera-surface [role='dialog']))
-    :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-tools button) {
+    :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-tools .passkey-send-tile) {
     font-family: var(--passkey-font);
   }
 
@@ -50,13 +52,8 @@
     }
   }
 
-  section:has(.passkey-camera-sheet)
-    :is(
-      #passkey-wallet-page-title,
-      .passkey-camera-hint,
-      .passkey-camera-sheet,
-      .passkey-camera-sheet :is(button, input)
-    ) {
+  section:has(.passkey-camera-sheet) :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-sheet),
+  section :is(#passkey-camera-sheet, .passkey-camera-sheet) :is(button, input) {
     font-family: var(--passkey-font);
   }
 
@@ -507,7 +504,7 @@
     gap: 8px;
   }
 
-  .passkey-send-review[data-send-desk]:has([data-testid='passkey-send-high-fee']) div:has(> .passkey-review-value) {
+  .passkey-send-review[data-send-desk]:has([data-testid='passkey-send-high-fee']) .passkey-review-amount {
     padding-top: 0;
     padding-bottom: 0;
   }

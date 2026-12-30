@@ -1,5 +1,6 @@
 import type { WalletPortfolioHistory } from '@dfx.swiss/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyPortfolioChart from '../components/home/wallet/passkey-portfolio-chart';
 
 jest.mock('../contexts/settings.context', () => ({
@@ -60,6 +61,29 @@ describe('PasskeyPortfolioChart', () => {
     expect(chart.querySelectorAll('path')).toHaveLength(2);
     expect(screen.getByText('CHF 12.00')).toBeInTheDocument();
     expect(screen.queryByTestId('passkey-portfolio-note')).not.toBeInTheDocument();
+  });
+
+  describe('in the glass design', () => {
+    const line = (props: Partial<Parameters<typeof PasskeyPortfolioChart>[0]>) => {
+      const { container, unmount } = render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyPortfolioChart currency="CHF" period="1w" onPeriodChange={jest.fn()} {...props} />
+        </GlassDesignContext.Provider>,
+      );
+      const text = container.querySelector('.h-6')?.textContent;
+      unmount();
+      return text;
+    };
+
+    // The card names the total above the chart. The chart takes the place its skeleton had.
+    it('repeats no total below the drawn chart or while it loads, and keeps the line of every other state', () => {
+      expect(line({ history: history() })).toBeUndefined();
+      expect(line({})).toBeUndefined();
+      expect(line({ history: history({ state: 'syncing' }) })).toBe('Total balanceSyncing…');
+      expect(line({ history: history({ state: 'syncing', points: [] }) })).toBe('Total balance');
+      expect(line({ history: history({ points: [] }) })).toBe('Total balance');
+      expect(line({ failed: true })).toBe('Total balance');
+    });
   });
 
   it('says syncing instead of a value while a wallet syncs, and never draws a zero', () => {

@@ -44,13 +44,15 @@ import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalle
 import {
   backToDesk,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
   registerWallet,
   reloadUntilShown,
+  sendContinue,
 } from './fixtures/passkey-wallet';
-import { amountInSats, cancelOn, expectWalletFeatureDisabled, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
+import { cancelOn, expectWalletFeatureDisabled, fillSats, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
 import { recordRequests } from './fixtures/switch-off';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -194,9 +196,8 @@ async function walletWithUnconfirmedPayment(
   await waitForAccountSynced(accountId, 90_000, ENV);
 
   const amount = await openSendAmount(page, await receiverAddress(), ENV);
-  // With walletBtcAmount the amount step opens in BTC; this case pays in sats.
-  await (await amountInSats(amount)).fill('15000');
-  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await fillSats(amount, 15_000);
+  await sendContinue(amount).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
   // Opening Send asks wallet-api about the receive addresses after the one the funding used; until the sync service
   // has read them, prepare answers 409 AccountSyncPending ("still being synchronised") with Try again. The visitor
@@ -451,7 +452,9 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const date = page.getByText('Date', { exact: true }).locator('xpath=following-sibling::dd');
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible({ timeout: 30_000 });
     await expect(status).not.toContainText(/^Confirmed/);
-    await expect(date).toHaveText('Not yet in a block');
+    // The glass design shows when this wallet sent the payment as its date, and that it is in no block as its height.
+    const blockHeight = page.getByText('Block height', { exact: true }).locator('xpath=following-sibling::dd');
+    await expect(glassOn() ? blockHeight : date).toHaveText('Not yet in a block');
 
     // A block holds the payment. The visitor stays on the page: no reload, no Back. The page reads wallet-api again by
     // itself (every 30 seconds while the payment waits) and shows the confirmation with its date and block height.
@@ -464,9 +467,8 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     );
     await expect(status).toContainText(/^Confirmed/, { timeout: 90_000 });
     await expect(date).not.toHaveText('Not yet in a block');
-    await expect(page.getByText('Block height', { exact: true }).locator('xpath=following-sibling::dd')).toHaveText(
-      String(height),
-    );
+    // The glass design groups the digits of the height.
+    await expect(blockHeight).toHaveText(new RegExp(`^${String(height).replace(/\B(?=(\d{3})+$)/g, '\\D?')}$`));
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
   });
 

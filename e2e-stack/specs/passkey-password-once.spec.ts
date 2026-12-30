@@ -33,12 +33,16 @@ import { randomRegtestWif } from './fixtures/bip84';
 import {
   accountWallets,
   carries,
+  enterWallet,
+  expectRecognised,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
+  leaveWallets,
   newWallet,
   openWallets,
   submitAdd,
   walletRow,
+  walletsStep,
 } from './fixtures/further-wallets';
 import { followSwitch } from './fixtures/follow-switch';
 import { expectNoSettingsEntry, loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
@@ -65,20 +69,12 @@ async function signInWithKeptKey(page: Page): Promise<void> {
 /** Settings › Manage wallets › Add wallet, Enter, the private key, its name. */
 async function enterKey(page: Page, wif: string, name: string): Promise<Locator> {
   await openWallets(page);
-  await page.getByRole('button', { name: 'Add wallet' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Add wallet' });
-  await sheet.getByRole('button', { name: 'Enter' }).click();
-  await sheet.getByLabel('Address, key, descriptor or recovery words').fill(wif);
-  await sheet.getByRole('button', { name: 'Continue' }).click();
-  await expect(sheet.getByText('Can send')).toBeVisible();
+  await walletsStep(page, 'Wallets').getByRole('button', { name: 'Add wallet' }).click();
+  const sheet = walletsStep(page, 'Add wallet');
+  await enterWallet(sheet, wif);
+  await expectRecognised(sheet, 'Private key', 'Can send');
   await sheet.getByLabel('Name').fill(name);
   return sheet;
-}
-
-/** Closes the Wallets sheet. */
-async function closeWallets(page: Page): Promise<void> {
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Wallets' })).toBeHidden();
 }
 
 /** Settings › Imported wallets. */
@@ -123,7 +119,7 @@ async function bothScreensOn(page: Page): Promise<boolean> {
   if (await walletApiFeatureOn('walletManagement')) return true;
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: /^Manage wallets/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'Wallets' });
+  const sheet = walletsStep(page, 'Wallets');
   await expect(sheet.getByRole('alert')).toHaveText('Further wallets are not available yet.', { timeout: 30_000 });
   await expect(sheet.getByRole('list', { name: 'Wallets' })).toHaveCount(0);
   return false;
@@ -177,7 +173,7 @@ test.describe('Passkey wallet: a password account enters its password once', () 
       (rows) => rows.length === 1,
     );
     expect(stored.kind).toBe('private-key');
-    await closeWallets(page);
+    await leaveWallets(page);
 
     // Imported wallets opens with the same key: no password step.
     const imports = await openImports(page);
@@ -207,7 +203,7 @@ test.describe('Passkey wallet: a password account enters its password once', () 
       () => accountWallets(walletAccountId),
       (rows) => rows.length === 1,
     );
-    await closeWallets(page);
+    await leaveWallets(page);
     await signInWithKeptKey(page);
 
     // Imported wallets asks for the password once.
@@ -224,9 +220,7 @@ test.describe('Passkey wallet: a password account enters its password once', () 
     await expect(walletRow(page, name)).toBeVisible({ timeout: 60_000 });
     await expect(list).not.toContainText(NAME_WAITS);
     await expect(list).not.toContainText('Not readable');
-    await expect(
-      page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Enter password' }),
-    ).toHaveCount(0);
+    await expect(walletsStep(page, 'Wallets').getByRole('button', { name: 'Enter password' })).toHaveCount(0);
 
     expectNotSent(sent, [password, key.wif, key.privateKeyHex, name]);
   });

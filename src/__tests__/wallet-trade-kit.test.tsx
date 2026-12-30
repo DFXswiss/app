@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -15,6 +15,7 @@ import {
   fitScreen,
   fitTexts,
   MAX_DENSITY,
+  changesLayout,
   overflowOf,
   releaseFrame,
   visibleTop,
@@ -208,6 +209,38 @@ describe('fit-screen', () => {
     expect(overflowOf(root)).toBe(30);
   });
 
+  it('takes the layers of the sliding selection for no part of the layout', async () => {
+    document.body.innerHTML =
+      '<div id="root"><p id="text">1</p><span id="lens" data-glass-lens-layer="clip"></span></div>';
+    const root = document.getElementById('root') as HTMLElement;
+    const lens = document.getElementById('lens') as HTMLElement;
+    box(root, { bottom: 500, right: 300, width: 300, height: 500 });
+    box(lens, { bottom: 530, right: 340, width: 100, height: 60 });
+    expect(overflowOf(root)).toBe(0);
+
+    const seen: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => seen.push(...records));
+    observer.observe(root, { childList: true, characterData: true, subtree: true });
+    const changed = async (change: () => void) => {
+      change();
+      await Promise.resolve();
+      return changesLayout(seen.splice(0));
+    };
+    expect(await changed(() => lens.append(document.createElement('i')))).toBe(false);
+    expect(await changed(() => lens.remove())).toBe(false);
+    expect(await changed(() => root.append(lens))).toBe(false);
+    const text = document.getElementById('text') as HTMLElement;
+    expect(await changed(() => ((text.firstChild as Text).data = '2'))).toBe(true);
+    expect(await changed(() => root.append(document.createElement('p')))).toBe(true);
+    expect(
+      await changed(() => {
+        lens.remove();
+        text.remove();
+      }),
+    ).toBe(true);
+    observer.disconnect();
+  });
+
   it('counts the page itself and the screen scrolling, and works without a scrolling element', () => {
     document.body.innerHTML = '<div id="root"></div>';
     const root = document.getElementById('root') as HTMLElement;
@@ -359,6 +392,22 @@ describe('fit-screen', () => {
     raf.mockRestore();
     cancel.mockRestore();
     delete (document as unknown as { fonts?: unknown }).fonts;
+  });
+
+  it('does not fit again while the lens of the sliding selection comes and goes, but does for a new part', async () => {
+    const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+    const view = render(<FitScreen main={<p>selection</p>} actions={<button>go</button>} testId="lens" />);
+    raf.mockClear();
+    const root = screen.getByTestId('lens');
+    const lens = document.createElement('span');
+    lens.dataset.glassLensLayer = 'clip';
+    await act(async () => root.append(lens));
+    await act(async () => lens.remove());
+    expect(raf).not.toHaveBeenCalled();
+    await act(async () => root.append(document.createElement('p')));
+    expect(raf).toHaveBeenCalledTimes(1);
+    view.unmount();
+    raf.mockRestore();
   });
 
   it('comes to rest: the observer refits only for a size changed from outside, not for its own fit or a render', () => {
@@ -969,6 +1018,18 @@ describe('RateDisclosure', () => {
     expect(screen.getByTestId('wallet-trade-fees')).toHaveTextContent('Fees come with the offer.');
     fireEvent.click(toggle);
     expect(screen.queryByTestId('wallet-trade-fees')).not.toBeInTheDocument();
+  });
+
+  it('shows a placeholder for the rate while it loads and says so to a screen reader', () => {
+    const { rerender } = render(<RateDisclosure texts={texts} pending={pending} loading />);
+    const rate = screen.getByTestId('wallet-trade-rate');
+    expect(rate.querySelector('.wtk-placeholder')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(rate).getByText('Loading offer')).toHaveClass('sr-only');
+    // A rate that is known shows, whatever still loads.
+    const known = { rate: '1 BTC = 2 CHF', rows: [], disclaimer: '', disclaimerShort: '' };
+    rerender(<RateDisclosure texts={texts} pending={pending} loading quote={known} />);
+    expect(rate).toHaveTextContent('1 BTC = 2 CHF');
+    expect(rate.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
   });
 
   it('shows the rate, and the fee lines with their total, hint and both disclaimers only in the details', () => {

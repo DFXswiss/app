@@ -63,23 +63,27 @@ import { runSwitchSet, testSwitch } from './fixtures/feature-switches';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { recordRequests } from './fixtures/switch-off';
 import {
-  chooseDeskAction,
+  backToAmount,
   backToDesk,
+  cameraTitle,
+  enterAddress,
   expectDesk,
   installPrfAuthenticator,
   openReceiveAddress,
+  openSellFromDesk,
   openSendAmount,
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
+  sendContinue,
   walletPage,
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
-import { amountInSats, cancelOn, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
+import { cancelOn, fillSats, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import { TEST_IBAN } from './fixtures/test-data';
-import { reviewSale, walletSellFlowOn } from './fixtures/wallet-sell';
+import { expectSaleOnItsWay, reviewSale, walletSellFlowOn } from './fixtures/wallet-sell';
 import {
   countPaymentConfirmations,
   isSubmit,
@@ -196,8 +200,8 @@ async function fundedWallet(page: Page, kind: Kind, name: string, env: BuildPage
 async function reviewPayment(wallet: Wallet, destination: string): Promise<void> {
   const { page } = wallet;
   const amount = await openSendAmount(page, destination, wallet.env);
-  await (await amountInSats(amount)).fill('15000');
-  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await fillSats(amount, 15_000);
+  await sendContinue(amount).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
   const confirm = page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
   const prepareError = page.getByTestId('passkey-send-review-error');
@@ -220,10 +224,9 @@ const confirmButton = (page: Page) =>
  * page's Back there to the start of Send, and its Back to the desk.
  */
 async function leaveFailedSend(page: Page): Promise<void> {
-  await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page.getByTestId('passkey-send-amount')).toBeVisible({ timeout: 30_000 });
+  await backToAmount(page, page.getByTestId('passkey-send-review'));
   await page.getByRole('button', { name: 'Back', exact: true }).first().click();
-  await expect(walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+  await expect(enterAddress(walletPage(page, cameraTitle()))).toBeVisible({
     timeout: 30_000,
   });
   await backToDesk(page, 'Send');
@@ -300,8 +303,7 @@ async function closeCancel(page: Page): Promise<void> {
  * hands off to the app's own sell page, outside the wallet: this proves that and answers undefined.
  */
 async function openSale(page: Page, wallet: Wallet): Promise<string | undefined> {
-  await chooseDeskAction(page, 'Send');
-  await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+  await openSellFromDesk(page);
   if (!followSwitch('walletTradePages')) {
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/sell');
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 60_000 });
@@ -311,6 +313,8 @@ async function openSale(page: Page, wallet: Wallet): Promise<string | undefined>
   const deposit = await seedRegtestDeposit();
   // Ends with the reload of the sell page, up to the action that pays the sale (reloadSell).
   await makeTradeReady(page, wallet.address);
+  // The reload asks wallet-api about addresses again; until they are read, it refuses a payment (AccountSyncPending).
+  await waitForAccountSynced(wallet.accountId, 90_000, ENV);
   return deposit;
 }
 
@@ -334,8 +338,9 @@ const completeSale = (page: Page) =>
 /** The paid sale: the confirmation of the wallet's own sale, or the completion of the app's sell form. */
 async function expectSold(page: Page): Promise<void> {
   if (walletSellFlowOn()) {
-    await expect(page.getByTestId('wallet-sell-done')).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByText('Payout in preparation')).toBeVisible();
+    const done = page.getByTestId('wallet-sell-done');
+    await expect(done).toBeVisible({ timeout: 90_000 });
+    await expectSaleOnItsWay(done);
   } else {
     await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
   }
@@ -678,6 +683,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
       // Confirmed: the wallet pays the deposit address.
       await reloadSell(page);
+      await waitForAccountSynced(wallet.accountId, 90_000, ENV);
       await completeSale(page).click();
       await expectSold(page);
       await expectNoPasswordPrompt(page);
