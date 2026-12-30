@@ -19,7 +19,8 @@ case "$(uname -m)" in
     ;;
 esac
 
-# Below node_modules, which git and CodeQL itself leave out.
+# Below node_modules, which git leaves out, and CodeQL for TypeScript. Its scan of the workflows also reads the
+# `action.yml` files of installed packages, so it may print findings of those.
 WORK=node_modules/.codeql-scan
 trap 'rm -rf "$WORK"' EXIT
 rm -rf "$WORK"
