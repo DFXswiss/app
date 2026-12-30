@@ -1212,6 +1212,7 @@ test.describe('Passkey wallet design', () => {
       expect(head.width).toBe(44);
       expect(head.height).toBe(44);
       await expect(close).toHaveCSS('border-radius', '50%');
+      await dialog.getByRole('button', { name: 'Display', exact: true }).click();
       await expectRoundTrack(dialog.getByRole('group', { name: 'Currency' }));
       const language = dialog.getByRole('group', { name: 'Language' });
       await expect(language).toHaveCSS('height', '36px');
@@ -1618,6 +1619,11 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     const dialog = page.getByRole('dialog', { name: 'Settings' });
+    // Display is a row like the other groups: closed at first, its choices behind a tap.
+    const display = dialog.getByRole('button', { name: 'Display', exact: true });
+    await expect(display).toHaveAttribute('aria-expanded', 'false');
+    await expect(dialog.getByRole('group', { name: 'Currency' })).toHaveCount(0);
+    await display.click();
     await expect(dialog.getByRole('group', { name: 'Currency' })).toBeVisible();
     await expect(dialog.getByRole('group', { name: 'Language' })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'CHF', exact: true })).toHaveAttribute('aria-pressed', 'true');

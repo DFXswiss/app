@@ -5088,7 +5088,19 @@
       "id": "expert-desk-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-off",
-      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice"
+      "description": "Settings: Expert mode unfolded and off, no network choice"
+    },
+    {
+      "id": "expert-desk-settings-closed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-closed",
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title"
+    },
+    {
+      "id": "expert-desk-settings-mainnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-mainnet",
+      "description": "Settings: Expert mode on with Mainnet, the network as a block of its own"
     },
     {
       "id": "expert-desk-settings-testnet",
@@ -5160,7 +5172,19 @@
       "id": "expert-phone-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-off",
-      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice (phone)"
+      "description": "Settings: Expert mode unfolded and off, no network choice (phone)"
+    },
+    {
+      "id": "expert-phone-settings-closed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-closed",
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title (phone)"
+    },
+    {
+      "id": "expert-phone-settings-mainnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-mainnet",
+      "description": "Settings: Expert mode on with Mainnet, the network as a block of its own (phone)"
     },
     {
       "id": "expert-phone-settings-testnet",

@@ -1908,22 +1908,25 @@ Schritte zusätzlich bei 390×667 und 390×560.
 
 Öffne **Settings** über das Zahnrad auf der Wallet-Karte. Unter **Display** wählst du die Währung für das
 angezeigte Guthaben und die Sprache der App. Die jeweils hervorgehobene Schaltfläche zeigt die aktuelle Auswahl und
-wird von Screenreadern als gedrückt angesagt. Mit `walletGlassDesign` steht am Ende dieser Gruppe **Glass effect**.
+wird von Screenreadern als gedrückt angesagt. Mit `walletGlassDesign` ist **Display** eine Zeile, die du aufklappst, und
+am Ende steht **Glass effect**.
 Mit **Off** bleiben die Bedienelemente deckend, mit **On** erscheint der Glaseffekt, sofern das Gerät ihn unterstützt.
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-linux.png)
 
 Mit `walletGlassDesign` stehen die Einträge in diesen Gruppen:
 
-- **Display**: Währung, Sprache und **Glass effect**.
-- **Advanced**: **Expert mode** und, solange er an ist, **Network** (Schalter `walletExpertMode`).
+- **Display**: Währung, Sprache und **Glass effect**, in einer Zeile, die du aufklappst.
+- **Advanced**: die Zeile **Expert mode** (Schalter `walletExpertMode`). Darunter steht, was gilt: **Off**,
+  **On · Mainnet** oder **On · Testnet**. Aufgeklappt zeigt sie die Wahl **Additional features** und, solange sie auf
+  **On** steht, **Network**.
 - **Wallet and support**: **Manage wallets** (**Add addresses and keys**) und **Contact support**.
 - **Security and help**: die Zeilen **Security**, **Export** und **Help**, die du einzeln aufklappst. Unter jeder steht,
   was sie enthält.
 - **Danger zone**: eine eigene Karte mit **Block passkey**. Eine Wallet mit E-Mail und Passwort hat sie nicht.
 
-**Security**, **Export**, **Help** und **Danger zone** sind bei jedem Öffnen der Einstellungen zu. Ohne
-`walletGlassDesign` sind sie Gruppen mit eigener Überschrift; **Security** und **Help** sind dann nur mit dem Schalter
+**Display**, **Expert mode**, **Security**, **Export**, **Help** und **Danger zone** sind bei jedem Öffnen der
+Einstellungen zu. Ohne `walletGlassDesign` ist **Display** immer offen, und die übrigen sind Gruppen mit eigener Überschrift; **Security** und **Help** sind dann nur mit dem Schalter
 `walletSettingsGroups` (Werte je Umgebung in `src/config/features/`) zu, sonst offen. Mit dem
 Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) öffnet **Contact support** (**Write us a ticket**)
 die Support-Tickets der Wallet unter `/wallet/support`. Ohne `walletSupport` öffnet dort, nur mit
@@ -2181,9 +2184,13 @@ die nichts hält, macht der Offline-Ansicht Platz.
 ## Expertenmodus: Mainnet und Testnet
 
 Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Advanced**
-den Schalter **Expert mode** (deutsch **Expertenmodus**), ohne `walletGlassDesign` unter **Display** als Wahl mit **Off**
-und **On**. Nur solange der Expertenmodus an ist,
-folgt darunter **Network** mit **Mainnet** und **Testnet**. Ohne Expertenmodus wählt das Konto Mainnet; wer ihn
+die Zeile **Expert mode** (deutsch **Expertenmodus**), die sich aufklappen lässt. Unter ihrem Titel steht, was gilt:
+**Off**, **On · Mainnet** oder **On · Testnet**; solange der Modus geladen wird oder nicht geladen werden konnte, steht
+das dort. Aufgeklappt zeigt sie zuerst **Additional features** mit **Off** und **On** (**For experienced users**).
+Nur solange der Expertenmodus an ist, folgen seine Funktionen, jede als eigener Block mit Name, Wahl und einer kurzen
+Zeile: **Network** mit **Mainnet** (**Real bitcoin**) und **Testnet** (**Test coins have no value**). Ausgeschaltet sind
+sie auch mit der Tastatur nicht erreichbar. Ohne `walletGlassDesign` steht **Expert mode** unter **Display** als Wahl
+mit **Off** und **On**, darunter **Network**. Ohne Expertenmodus wählt das Konto Mainnet; wer ihn
 ausschaltet, wählt wieder Mainnet, und die Netzwahl verschwindet. Gezeigt wird der gewählte Modus, ausser wallet-api
 bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
 
@@ -2252,8 +2259,9 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
-  **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
-  Kennzeichnung eigener Art.
+  **Testnet: test coins have no value and cannot be exchanged for money.** Mit `walletGlassDesign` steht auf der
+  Startseite statt des Satzes die kurze Marke **Testnet · coins without value** unter der Karte. Kein Netz hat einen
+  Hinweis oder eine Kennzeichnung eigener Art.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
   einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den

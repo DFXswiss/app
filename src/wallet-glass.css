@@ -3029,33 +3029,44 @@
       }
     }
 
-    & > div:not(:has(> .passkey-settings-row), [role='group']) {
+    & > div:not(:has(> .passkey-settings-row), [role='group'], .passkey-settings-blocks) {
       padding-inline-start: var(--glass-row-indent);
     }
   }
 
   .dfx-wallet-glass p:has(+ [role='group'][aria-labelledby^='passkey-settings-']) {
     margin-inline: var(--glass-gutter);
-    padding: 12px 0 8px;
+    padding: 12px 0 4px;
+    border-block-start: var(--glass-hairline) solid var(--glass-divider);
     font-weight: 600;
+  }
 
-    &:not(:first-child) {
-      border-block-start: var(--glass-hairline) solid var(--glass-divider);
+  /* The functions of Expert mode, one block each: name, control and one short line. A line parts them from the row
+     above, none stands between them. */
+  .dfx-wallet-glass .passkey-settings-blocks {
+    & .passkey-reveal .passkey-settings-block > p:first-child {
+      border-block-start: 0;
+    }
+
+    & .passkey-settings-block > p:last-child {
+      margin: 4px var(--glass-gutter) 0;
+      padding-block-end: 12px;
     }
   }
 
-  .dfx-wallet-glass .passkey-settings-network {
-    & > [role='group'][aria-labelledby] {
-      inline-size: min(100%, 168px);
-      flex: none;
-      margin-inline: auto 0;
-      margin-block: var(--glass-hit-outset);
-    }
-
-    & > small {
-      flex-basis: 100%;
-      padding-inline-start: 52px;
-    }
+  /* Testnet on the home page, below the card. */
+  .dfx-wallet-glass .passkey-testnet-label {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    margin: 12px auto 0;
+    padding: 4px 8px;
+    background: #fcf6e1;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.33;
+    text-align: center;
+    color: #8a5a00;
   }
 
   .dfx-wallet-glass .passkey-settings-signout {
@@ -3065,52 +3076,6 @@
 
     &:enabled:active {
       background: var(--glass-button-glaze), var(--glass-button-press);
-    }
-  }
-
-  /* The switch of the expert mode: a dark track and the sign of code on its thumb, unlike every other choice. */
-  .dfx-wallet-glass .passkey-expert-toggle {
-    flex-shrink: 0;
-    inline-size: 52px;
-    block-size: 32px;
-    padding: 4px;
-    background: #7a859c;
-    border-radius: var(--glass-pill);
-    transition: background-color 200ms cubic-bezier(0.28, 0.72, 0.28, 1);
-
-    & > span {
-      display: grid;
-      place-items: center;
-      inline-size: 24px;
-      block-size: 24px;
-      background: var(--glass-surface);
-      border-radius: inherit;
-      color: var(--glass-ink);
-      transition: transform 200ms cubic-bezier(0.28, 0.72, 0.28, 1);
-    }
-
-    & svg {
-      inline-size: 16px;
-      block-size: 16px;
-    }
-
-    [aria-checked='true'] > & {
-      background: var(--glass-ink);
-    }
-
-    [aria-checked='true'] > & > span {
-      transform: translateX(20px);
-    }
-
-    :disabled > & {
-      opacity: 0.6;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      &,
-      & > span {
-        transition: none;
-      }
     }
   }
 
@@ -3758,20 +3723,6 @@
   @media (forced-colors: active) {
     .dfx-wallet-glass.dfx-wallet-opaque {
       --glass-track-outline: 1px solid ButtonText;
-    }
-
-    .dfx-wallet-glass .passkey-expert-toggle {
-      outline: 1px solid ButtonText;
-
-      & > span {
-        background: ButtonFace;
-        outline: 1px solid ButtonText;
-      }
-
-      [aria-checked='true'] > & {
-        forced-color-adjust: none;
-        background: Highlight;
-      }
     }
 
     .dfx-wallet-glass.dfx-wallet-opaque {

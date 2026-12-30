@@ -1144,6 +1144,7 @@ test.describe('Passkey sheet states', () => {
     await openLoadedWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     const sheet = page.getByRole('dialog', { name: 'Settings' });
+    await sheet.getByRole('button', { name: 'Display', exact: true }).click();
     const effect = sheet.getByRole('group', { name: 'Glass effect' });
     const off = effect.getByRole('button', { name: 'Off' });
     const on = effect.getByRole('button', { name: 'On' });
@@ -1174,6 +1175,7 @@ test.describe('Passkey sheet states', () => {
     await openLoadedWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     const sheet = page.getByRole('dialog', { name: 'Settings' });
+    await sheet.getByRole('button', { name: 'Display', exact: true }).click();
     const off = sheet.getByRole('group', { name: 'Glass effect' }).getByRole('button', { name: 'Off' });
     await expect(off).toBeDisabled();
     await expect(off).toHaveAttribute('aria-pressed', 'true');

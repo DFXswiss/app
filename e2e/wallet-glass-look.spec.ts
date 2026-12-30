@@ -122,6 +122,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await openDesk(page, 'unlocked', true);
       await registerThroughGuidance(page);
       await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Display', exact: true }).click();
       const effect = page.getByRole('group', { name: 'Glass effect' });
       const off = effect.getByRole('button', { name: 'Off' });
       const on = effect.getByRole('button', { name: 'On' });
@@ -182,7 +183,8 @@ test.describe('where more contrast is asked for', () => {
         '[role="dialog"] [data-glass="segment"], [aria-labelledby="passkey-settings-currency"]',
         '.passkey-settings-signout',
       ];
-      await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+      await page.getByRole('button', { name: 'Display', exact: true }).click();
+      await expect(page.getByRole('group', { name: 'Currency' })).toBeVisible();
       expect(await outlines(page, sheet)).toEqual(sheet.map((selector) => `${selector} 1px solid`));
     });
 
@@ -512,6 +514,7 @@ test.describe('the sliding selection', () => {
     await openDesk(page, 'unlocked', true);
     await registerThroughGuidance(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
     const group = page.getByRole('group', { name: 'Currency' });
     await expect(group).toBeVisible();
     await page.clock.runFor(1000);

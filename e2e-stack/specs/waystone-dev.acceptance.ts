@@ -159,7 +159,11 @@ async function onHome(page: Page): Promise<void> {
 async function enterTestnet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
-  await sheet.getByRole('switch', { name: 'Expert mode' }).click();
+  await sheet.getByRole('button', { name: 'Expert mode' }).click();
+  await sheet
+    .getByRole('group', { name: 'Additional features' })
+    .getByRole('button', { name: 'On', exact: true })
+    .click({ timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });
   await network.getByRole('button', { name: 'Testnet', exact: true }).click({ timeout: 60_000 });
   await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toHaveAttribute('aria-pressed', 'true', {

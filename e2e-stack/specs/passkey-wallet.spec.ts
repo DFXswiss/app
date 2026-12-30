@@ -809,6 +809,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       await backToDesk(page, 'Send');
       await expect(scan).toBeFocused();
       await settings.click();
+      await openSettingsGroup(page, 'Display');
       await expect(on).toHaveAttribute('aria-pressed', 'true');
       const root = page.locator('#app-root');
       await page.emulateMedia({ contrast: 'more' });
@@ -855,6 +856,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       if (session === 'password') await loginWithPassword(page);
       else await loginWallet(page);
       await settings.click();
+      await openSettingsGroup(page, 'Display');
       await expect(off).toHaveAttribute('aria-pressed', 'true');
       await on.click();
       await expect(on).toHaveAttribute('aria-pressed', 'true');
@@ -1434,6 +1436,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The visitor switches the currency; wallet-api values the same balance in EUR: 77 810.20 EUR/BTC, in the card,
     // the chart and the asset row.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Display');
     await page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true }).click();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });

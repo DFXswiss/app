@@ -356,16 +356,16 @@ export async function loginWallet(page: Page): Promise<void> {
 
 /**
  * A group of the passkey wallet settings that opens in place: Security and Help while the switch walletSettingsGroups
- * is on, Export and the danger zone in both of its positions.
+ * is on, Export and the danger zone in both of its positions, and Display in the glass design (walletGlassDesign).
  */
-export type SettingsGroup = 'Security' | 'Export' | 'Help' | 'Danger zone';
+export type SettingsGroup = 'Display' | 'Security' | 'Export' | 'Help' | 'Danger zone';
 
 /** Every group of the settings, for a check that must see every entry (expectNoSettingsEntry). */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['Security', 'Export', 'Help', 'Danger zone'];
 
 /**
  * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
- * already, or that is an open group because the switch walletSettingsGroups is off, stays as it is.
+ * already, or that is an open group because of the position of its switch, stays as it is.
  */
 export async function openSettingsGroup(page: Page, group: SettingsGroup): Promise<void> {
   const sheet = page.getByRole('dialog', { name: 'Settings' });

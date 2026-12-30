@@ -93,8 +93,6 @@ const icons = {
   referral: 'M9 11a4 4 0 100-8 4 4 0 000 8zM3 21v-1a6 6 0 0112 0v1M16 3.13a4 4 0 010 7.75M21 21v-1a6 6 0 00-4-5.65',
   chat: 'M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5',
   expert: 'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
-  network:
-    'M12 2.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM5 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM19 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM12 7.5V11M5 15.5V11h14v4.5',
   danger: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7.5v5M12 16h.01',
   account: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21v-1a8 8 0 0116 0v1',
   unlocked: 'M7 11V8a5 5 0 019.6-2M5 11h14v10H5z',
@@ -178,8 +176,12 @@ const glassRow = `${rowBase} passkey-settings-row relative py-2 focus-visible:ou
 const text = 'min-w-0 flex-1 text-base font-medium';
 const sub = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
 
-type SettingsGroupName = 'display' | 'security' | 'export' | 'help' | 'danger';
+type SettingsGroupName = 'display' | 'expert' | 'security' | 'export' | 'help' | 'danger';
 
+export const EXPERT_FUNCTIONS = 'Additional features';
+export const EXPERT_HINT = 'For experienced users';
+export const REAL_BITCOIN = 'Real bitcoin';
+export const TEST_COINS = 'Test coins have no value';
 export const YOUR_ACCOUNT = 'Your account';
 export const NOT_VERIFIED_YET = 'Not verified yet';
 
@@ -203,7 +205,7 @@ function AccountCard({
       <span className="passkey-settings-badge">
         <Glyph path={icons.unlocked} />
         <span className="sr-only">{t(emailAccount ? 'E-mail and password' : 'Passkey on this device')}: </span>
-        {t('Unlocked')}
+        <span>{t('Unlocked')}</span>
       </span>
       {kycLevel === undefined ? null : (
         <small data-testid="passkey-settings-kyc">
@@ -246,6 +248,7 @@ function SettingsGroup({ id, title, toggle, fold, className, children }: Setting
         <button
           className={glassRow}
           aria-label={title}
+          aria-describedby={`${id}-inside`}
           aria-expanded={toggle.open}
           aria-controls={id}
           onClick={toggle.onToggle}
@@ -253,7 +256,9 @@ function SettingsGroup({ id, title, toggle, fold, className, children }: Setting
           <Icon path={fold.icon} danger={fold.danger} />
           <span className={text}>
             {title}
-            <small className={sub}>{fold.sub}</small>
+            <small id={`${id}-inside`} className={sub}>
+              {fold.sub}
+            </small>
           </span>
           <GlassIcon path="M6 9l6 6 6-6" className="passkey-turn h-[18px] w-[18px] shrink-0 text-dfxBlue-400" />
         </button>
@@ -326,21 +331,24 @@ function DisplayGroup({
 // Expert mode in the Display group, with the same choice buttons as the currency and the language: Off and On, and while
 // it is on, Mainnet and Testnet. A choice shows as made only once wallet-api stored it; until then, while the mode is
 // read and where it cannot be stored, the buttons wait and a line says why. There is no Expert mode of this tab alone.
-// The glass design has a group of its own for it (Advanced), with a switch unlike every other choice of the wallet.
+// The glass design (`fold`) has a group of its own for it (Advanced): a row that names what applies and unfolds the
+// choice, and while Expert mode is on one block per function below it. A further function is one more SettingsBlock.
 function ExpertModeChoice({
   expert,
   busy,
   t,
   choices,
   choice,
-  glass,
+  onLabel,
+  fold,
 }: {
   expert: ExpertSettings;
   busy: boolean;
   t: (key: string) => string;
   choices: string;
   choice: (selected: boolean) => string;
-  glass: boolean;
+  onLabel: string;
+  fold?: SettingsGroupProps['toggle'];
 }): JSX.Element {
   const { state } = expert;
   const ready = state?.status === 'ready' ? state : undefined;
@@ -388,16 +396,39 @@ function ExpertModeChoice({
       )}
     </>
   );
-  const network = (current: NonNullable<typeof ready>) => (
+  const networkMode = ready?.settings.networkMode ?? 'mainnet';
+  const offOn = (describedBy: string | undefined) => (
+    <div
+      role="group"
+      aria-labelledby="passkey-settings-expert-mode"
+      aria-describedby={describedBy}
+      className={choices}
+    >
+      {[false, true].map((value) => (
+        <button
+          key={String(value)}
+          aria-pressed={pressed(value)}
+          disabled={disabled}
+          className={`${choice(pressed(value))} disabled:opacity-60`}
+          onClick={() => {
+            if (on !== value) expert.onExpertMode(value);
+          }}
+        >
+          {value ? onLabel : t('Off')}
+        </button>
+      ))}
+    </div>
+  );
+  const network = (
     <div role="group" aria-labelledby="passkey-settings-network-mode" className={choices}>
       {NETWORK_MODES.map((mode) => (
         <button
           key={mode}
-          aria-pressed={current.settings.networkMode === mode}
+          aria-pressed={networkMode === mode}
           disabled={disabled}
-          className={`${choice(current.settings.networkMode === mode)} disabled:opacity-60`}
+          className={`${choice(networkMode === mode)} disabled:opacity-60`}
           onClick={() => {
-            if (current.settings.networkMode !== mode) expert.onNetworkMode(mode);
+            if (networkMode !== mode) expert.onNetworkMode(mode);
           }}
         >
           {t(MODE_LABELS[mode])}
@@ -405,53 +436,40 @@ function ExpertModeChoice({
       ))}
     </div>
   );
-  if (glass) {
+  if (fold) {
+    // What applies now. While the mode is not known the row says so, also closed.
+    const applies = on
+      ? `${onLabel} · ${t(MODE_LABELS[networkMode])}`
+      : t(ready || unavailable ? 'Off' : state?.status === 'failed' ? MODE_READ_FAILED : MODE_LOADING);
     return (
       <div data-testid="passkey-settings-expert">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          aria-labelledby="passkey-settings-expert-mode"
-          aria-describedby={
-            unavailable
-              ? 'passkey-settings-expert-hint passkey-settings-expert-unavailable'
-              : 'passkey-settings-expert-hint'
-          }
-          className={glassRow}
-          disabled={disabled}
-          onClick={() => expert.onExpertMode(!on)}
+        <SettingsGroup
+          id="passkey-settings-expert"
+          title={t('Expert mode')}
+          toggle={fold}
+          fold={{ icon: icons.expert, sub: applies }}
         >
-          <Icon path={icons.expert} />
-          <span className={text}>
-            <span id="passkey-settings-expert-mode">{t('Expert mode')}</span>
-            <small id="passkey-settings-expert-hint" className={sub}>
-              {t('Switch between Mainnet and Testnet')}
-            </small>
-          </span>
-          <span aria-hidden="true" className="passkey-expert-toggle">
-            <span>
-              <Glyph path={icons.expert} />
-            </span>
-          </span>
-        </button>
-        {reasons}
-        {ready?.settings.expertMode && (
-          <div className="passkey-settings-row passkey-settings-network relative flex flex-wrap items-center gap-x-3 px-4 py-2">
-            <Icon path={icons.network} />
-            <span id="passkey-settings-network-mode" className="text-base font-medium">
-              {t('Network')}
-            </span>
-            {network(ready)}
-            <small aria-live="polite" className={sub}>
-              {t(
-                ready.settings.networkMode === 'testnet'
-                  ? 'Testnet: these coins have no value'
-                  : 'You are on the normal network',
+          <div className="passkey-settings-blocks">
+            <SettingsBlock id="passkey-settings-expert-mode" label={t(EXPERT_FUNCTIONS)} hint={t(EXPERT_HINT)}>
+              {offOn(
+                unavailable
+                  ? 'passkey-settings-expert-mode-hint passkey-settings-expert-unavailable'
+                  : 'passkey-settings-expert-mode-hint',
               )}
-            </small>
+            </SettingsBlock>
+            {reasons}
+            {/* Off, the functions are hidden: out of sight and of the tab order. */}
+            <GlassReveal id="passkey-settings-expert-functions" open={on}>
+              <SettingsBlock
+                id="passkey-settings-network-mode"
+                label={t('Network')}
+                hint={t(networkMode === 'testnet' ? TEST_COINS : REAL_BITCOIN)}
+              >
+                {network}
+              </SettingsBlock>
+            </GlassReveal>
           </div>
-        )}
+        </SettingsGroup>
       </div>
     );
   }
@@ -460,35 +478,42 @@ function ExpertModeChoice({
       <p id="passkey-settings-expert-mode" className="px-4 pb-2 pt-1 text-base font-medium">
         {t('Expert mode')}
       </p>
-      <div
-        role="group"
-        aria-labelledby="passkey-settings-expert-mode"
-        aria-describedby={unavailable ? 'passkey-settings-expert-unavailable' : undefined}
-        className={choices}
-      >
-        {[false, true].map((value) => (
-          <button
-            key={String(value)}
-            aria-pressed={pressed(value)}
-            disabled={disabled}
-            className={`${choice(pressed(value))} disabled:opacity-60`}
-            onClick={() => {
-              if (on !== value) expert.onExpertMode(value);
-            }}
-          >
-            {t(value ? 'On' : 'Off')}
-          </button>
-        ))}
-      </div>
+      {offOn(unavailable ? 'passkey-settings-expert-unavailable' : undefined)}
       {reasons}
-      {ready?.settings.expertMode && (
+      {on && (
         <>
           <p id="passkey-settings-network-mode" className="px-4 pb-2 pt-1 text-base font-medium">
             {t('Network')}
           </p>
-          {network(ready)}
+          {network}
         </>
       )}
+    </div>
+  );
+}
+
+// One function of an unfolded group in the glass design: its name, its control and one short line, which is announced
+// when the choice changes it.
+function SettingsBlock({
+  id,
+  label,
+  hint,
+  children,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <div className="passkey-settings-block">
+      <p id={id} className="text-base font-medium">
+        {label}
+      </p>
+      {children}
+      <p id={`${id}-hint`} aria-live="polite" className={sub}>
+        {hint}
+      </p>
     </div>
   );
 }
@@ -667,7 +692,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
             t={t}
             choices={choices}
             choice={choice}
-            glass={false}
+            onLabel={t('On')}
           />
         )}
         {glass && (
@@ -692,7 +717,15 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
         <>
           <h3 className={group}>{t('Advanced')}</h3>
           <div className={card}>
-            <ExpertModeChoice expert={props.expert} busy={props.busy} t={t} choices={choices} choice={choice} glass />
+            <ExpertModeChoice
+              expert={props.expert}
+              busy={props.busy}
+              t={t}
+              choices={choices}
+              choice={choice}
+              onLabel={translate('screens/settings', 'On')}
+              fold={toggleOf('expert')}
+            />
           </div>
         </>
       )}

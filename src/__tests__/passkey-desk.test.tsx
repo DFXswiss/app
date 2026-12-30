@@ -10142,6 +10142,29 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     ]);
   });
 
+  it('names Testnet with a short label on the glass home page, gone once Expert mode is saved as off', async () => {
+    mockGetWalletSettings.mockResolvedValue(TESTNET);
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk({}, '/wallet', true);
+    expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(/^Testnet · coins without value$/);
+    await click('Settings');
+    const row = within(settingsDialog()).getByRole('button', { name: 'Expert mode' });
+    expect(row).toHaveTextContent('On · Testnet');
+    await click('Expert mode', settingsDialog());
+
+    const off = deferred<unknown>();
+    mockSaveWalletMode.mockReturnValueOnce(off.promise);
+    await click('Off', within(settingsDialog()).getByRole('group', { name: 'Additional features' }));
+    expect(mockSaveWalletMode.mock.calls).toEqual([[{ expertMode: false }]]);
+    // Until wallet-api stored it, Testnet still applies.
+    expect(row).toHaveTextContent('On · Testnet');
+    expect(screen.getByTestId('passkey-testnet-notice')).toBeInTheDocument();
+    await act(async () => off.resolve(OFF));
+    await waitFor(() => expect(screen.queryByTestId('passkey-testnet-notice')).toBeNull());
+    expect(row).toHaveTextContent(/^Expert modeOff$/);
+    expect(within(settingsDialog()).queryByRole('group', { name: 'Network' })).toBeNull();
+  });
+
   it('restores Testnet after a reload from wallet-api and keeps nothing of it on the device', async () => {
     const first = await home(TESTNET);
     expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument();

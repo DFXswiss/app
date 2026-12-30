@@ -56,6 +56,7 @@ import {
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
+  openSettingsGroup,
   openWallet,
   reloadUntilShown,
   reviewFeeSats,
@@ -343,6 +344,7 @@ test.describe('Every wallet function with a password account', () => {
     // Another currency: the setting takes EUR, and with the portfolio wallet-api values the same balance in EUR
     // (77 810.20 EUR/BTC).
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Display');
     const eur = page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true });
     await eur.click();
     await expect(eur).toHaveAttribute('aria-pressed', 'true');
