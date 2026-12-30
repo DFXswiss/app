@@ -2287,7 +2287,7 @@ test.describe('Passkey business history', () => {
       exact: true,
     });
     await expect(error).toBeVisible();
-    await expect(error).toHaveCSS('color', 'rgb(174, 68, 95)');
+    await expect(error).toHaveCSS('color', 'rgb(146, 51, 78)');
     await shot(page, 'passkey-business-receipt-error.png');
     business.mode.getHistoryReceipt = 'PricesNotSynced';
     await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();

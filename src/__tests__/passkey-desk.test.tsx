@@ -4797,6 +4797,17 @@ describe('PasskeyDesk', () => {
       expect(pathname()).toBe('/wallet/kyc');
     });
 
+    it.each([
+      { design: 'the glass design', glass: true },
+      { design: 'the design before it', glass: false },
+    ])('has the frame of the other glass pages only in the glass design: $design', async ({ glass }) => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=buy', glass);
+      const main = page('Verify identity').closest('main') as HTMLElement;
+      expect(main.classList.contains('passkey-step-main')).toBe(glass);
+    });
+
     it('returns with Back to the page of its URL when it was not opened from there', async () => {
       mockOwnSession = true;
       open();

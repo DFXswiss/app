@@ -830,7 +830,7 @@ test.describe('Passkey wallet', () => {
       await review.getByRole('button', { name: 'Apply' }).click();
       const inline = review.getByTestId('passkey-custom-fee-error');
       await expect(inline).toHaveText('Enter a fee rate from 1 to 500 sat/vB.');
-      await expect(inline).toHaveCSS('color', 'rgb(174, 68, 95)');
+      await expect(inline).toHaveCSS('color', 'rgb(146, 51, 78)');
       expect(await sendCount()).toBe(before);
       await expect(field).toHaveAttribute('aria-invalid', 'true');
       await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);

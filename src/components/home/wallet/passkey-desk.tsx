@@ -2280,7 +2280,8 @@ export default function PasskeyDesk({
     // A support page reaches the screen edges (wallet-transfer.css) and keeps its content 20px from them, as the design;
     // buy and sell stay inside the page padding with 16px.
     // In the glass design the column of the referral page and of the KYC page has the gutter itself.
-    const inset = glass ? (current === 'referral' || current === 'kyc' ? '' : 'px-4') : isSupportPage(current) ? 'px-5' : 'px-4';
+    const ownGutter = glass && (current === 'referral' || current === 'kyc');
+    const inset = ownGutter ? '' : !glass && isSupportPage(current) ? 'px-5' : 'px-4';
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
     if (ownDfx && open && isTradePage(current) && FeatureFlags.walletTradePages) {
       return trade ? (

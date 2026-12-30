@@ -3851,7 +3851,9 @@
           .passkey-send-facts,
           .passkey-step-card,
           .passkey-row-card,
-          .passkey-word
+          .passkey-word,
+          .passkey-kyc-code,
+          .passkey-kyc div:has(> .border-x.text-sm)
         ) {
         outline: 1px solid currentColor;
         outline-offset: -1px;
@@ -3877,7 +3879,8 @@
           .passkey-step-button,
           .passkey-glass-button,
           .passkey-send-small,
-          .passkey-settings-signout
+          .passkey-settings-signout,
+          .passkey-support-line > button
         ) {
         outline: 1px solid currentColor;
         outline-offset: -1px;

@@ -1107,7 +1107,7 @@ export async function expectPrimaryLook(button: Locator, enabled: boolean): Prom
   await expect
     .poll(fill)
     .toContain(enabled ? 'linear-gradient(rgb(30, 110, 247), rgb(11, 87, 207))' : 'rgb(227, 227, 233)');
-  await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 97, 116)');
+  await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 98, 120)');
 }
 
 // The buttons under the code of Receive: flat, without glass or shadow, equally wide over the whole row, and each label

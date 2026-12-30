@@ -328,7 +328,7 @@ test.describe('Buy and Sell in the glass design', () => {
     const fill = await fillOf(main);
     expect(fill.color).toBe('rgb(227, 227, 233)');
     expect(fill.image).not.toContain('linear-gradient');
-    await expect(main).toHaveCSS('color', 'rgb(86, 97, 116)');
+    await expect(main).toHaveCSS('color', SECONDARY);
   });
 
   for (const currency of ['CHF', 'EUR']) {
