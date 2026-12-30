@@ -11,6 +11,7 @@
     "passkey-email.spec.ts",
     "wallet-buy-flow.spec.ts",
     "passkey-new-entry.spec.ts",
+    "passkey-payment-open.spec.ts",
     "passkey-expert-mode.spec.ts",
     "passkey-wallet-support.spec.ts"
   ],
@@ -2039,7 +2040,7 @@
     {
       "id": "desk-send-not-final",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-not-final",
+      "baseline": "passkey-payment-open.spec.ts-passkey-desk-send-not-final",
       "description": "The network had taken the payment and refused it when it was sent again: sent, outcome open, no new payment (desktop)"
     },
     {
@@ -2339,7 +2340,7 @@
     {
       "id": "phone-send-not-final",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-not-final",
+      "baseline": "passkey-payment-open.spec.ts-passkey-phone-send-not-final",
       "description": "The network had taken the payment and refused it when it was sent again: sent, outcome open, no new payment (phone)"
     },
     {

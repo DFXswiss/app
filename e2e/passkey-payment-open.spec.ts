@@ -1,0 +1,50 @@
+import { expect, test } from './visual/fixtures';
+import {
+  SEND_TXID,
+  fulfillJson,
+  installHandbookSend,
+  installPasskeySpecHooks,
+  openCameraFixture,
+  openSend,
+  openSendAmount,
+  registerUnlockedDesk,
+  sendShot,
+  shootFitted,
+} from './helpers/passkey-spec';
+import { deskAccountAnswer, deskOutgoing } from './helpers/passkey-wallet';
+
+// A sent payment whose outcome is open. The Bitcoin network had taken it and refused it when wallet-api sent it again:
+// its row in the account answer is rejected and keeps `broadcastAt`, so it can still be confirmed. The page says so and
+// offers no new payment. Desktop and phone; wallet-api's answers are fixtures and prove no real payment. The same state
+// of an imported wallet is in passkey-imports.spec.ts, that of a sale in wallet-sell-flow.spec.ts.
+test.describe.configure({ mode: 'parallel' });
+
+installPasskeySpecHooks();
+
+for (const viewport of [
+  { width: 1280, height: 720, tag: 'desk' },
+  { width: 390, height: 844, tag: 'phone' },
+]) {
+  test(`shows a sent payment with an open outcome at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await openCameraFixture(page);
+    await installHandbookSend(page, 'complete');
+    await registerUnlockedDesk(page);
+    await openSend(page);
+    const amount = await openSendAmount(page);
+    await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+
+    const row = { ...deskOutgoing(SEND_TXID, 'rejected'), broadcastAt: '2026-11-28T10:00:01.000Z' };
+    await page.route('**/v1/wallet/bitcoin/BitcoinRegtest/account', (route) =>
+      fulfillJson(route, deskAccountAnswer(route.request().postData(), { outgoing: [row] })),
+    );
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+
+    const done = page.getByTestId('passkey-send-done');
+    await expect(done.getByText('Payment sent, outcome open', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(done.getByRole('alert')).toContainText('please do not pay again');
+    await expect(done.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
+    await shootFitted(page, sendShot(viewport.tag, 'send-not-final'), done);
+  });
+}
