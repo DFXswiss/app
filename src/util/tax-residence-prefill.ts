@@ -98,7 +98,8 @@ function readPerson(value: unknown, countries: Country[]): ControllingPersonForm
     city: readText(address.city),
     country: readCountry(address.country, countries),
     birthday: isValidBirthday(birthday) ? birthday : '',
-    roles: Object.values(ControllingPersonRole).filter((role) => roles.includes(role)),
+    // the CARF function of the person in the entity (ownership, trustee, ...), no access role of a user
+    roles: Object.values(ControllingPersonRole).filter((carfFunction) => roles.includes(carfFunction)),
     taxResidences:
       fields.origin === TaxPrefillSource.SELF_CERTIFICATION
         ? readResidences(fields.taxResidences, countries, false)
