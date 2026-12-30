@@ -51,7 +51,8 @@ function run({ before, input, args, endpoints = ENDPOINTS }) {
   }
 }
 
-// Rows as the script writes them: one of a measurement alone gets no ignored time, and one without a maximum the default.
+// Rows as the script writes them: one of a measurement alone gets no ignored time, and one without a maximum the
+// default.
 const whole = (row) => row + ({ 3: ',,500,', 4: ',500,' }[row.split(',').length] ?? '');
 const csv = (...rows) => `${[HEADER, ...rows.map(whole)].join('\n')}\n`;
 

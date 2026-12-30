@@ -6,8 +6,8 @@
  * file with the entries on top.
  *
  *   node scripts/response-times/update.js [file ...]   renew the file from recorded requests ("-" reads stdin)
- *   node scripts/response-times/update.js --check      fail when the file is not what this script writes, or a maximum is
- *                                                      missing or has no reason although it is above the default
+ *   node scripts/response-times/update.js --check      fail when the file is not what this script writes, or a
+ *                                                      maximum is missing or above the default without a reason
  *   node scripts/response-times/update.js --ignore <endpoint> <time>   ignore the row until then (2027-01-10T00:00:00Z)
  *   node scripts/response-times/update.js --unignore <endpoint>        end that
  *   node scripts/response-times/update.js --show       print the list with its entries
@@ -31,17 +31,18 @@
  * request (a status below 200 or from 400), which did not do the work of its endpoint, one that ended `aborted` or was
  * an open `stream`, a name without a row (a HEAD request, `<method> unmatched`, a removed endpoint) and a time that does
  * not exist or is still to come (the clock of the server ahead of this one). How many of them took longer than the
- * maximum of their endpoint is a line of its own, so the file never hides them silently; an open stream is not among those, its time is no answer
- * time.
+ * maximum of their endpoint is a line of its own, so the file never hides them silently; an open stream is not among
+ * those, its time is no answer time.
  *
  * `max_ms` is the maximum response time of the endpoint, `max_reason` why it is above the default (DEFAULT_MAX_MS in
- * scripts/test-runs/entries.js; docs/response-time-rule.md). Both are edited by hand, in the CSV file: no measurement and
- * no option of this script changes them, and an endpoint the code adds gets the default. A row without a maximum and one
- * above the default without a reason are wrong. In a file with the header from before these columns every row has the
- * default.
+ * scripts/test-runs/entries.js; docs/response-time-rule.md). Both are edited by hand, in the CSV file: no measurement
+ * and no option of this script changes them, and an endpoint the code adds gets the default. A row without a maximum
+ * and one above the default without a reason are wrong. In a file with the header from before these columns every row
+ * has the default.
  *
  * `ignored_until` follows the rule of scripts/test-runs/list.js (`ignoreState`); a value within the maximum of its row
- * empties it, one over it leaves it. The release gate has that file beside this one (.github/workflows/release-gate-main.yml).
+ * empties it, one over it leaves it. The release gate has that file beside this one
+ * (.github/workflows/release-gate-main.yml).
  */
 
 const fs = require('node:fs');

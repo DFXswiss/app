@@ -915,8 +915,8 @@ export const ENVIRONMENT_LOG = 'environment-log';
  */
 export const REFUSED_AFTER_TESTS = 'environment-refused-after-tests ';
 /**
- * A request that takes longer is marked `slow` in the log; the run does not fail on it. It is the default maximum response
- * time of docs/response-time-rule.md, read from the one place that defines it (scripts/test-runs/entries.js).
+ * A request that takes longer is marked `slow` in the log; the run does not fail on it. It is the default maximum
+ * response time of docs/response-time-rule.md, read from the one place that defines it (scripts/test-runs/entries.js).
  */
 export const SLOW_MS = defaultMaximum(fs.readFileSync(sourceFile('entries.js', 'scripts', 'test-runs'), 'utf8'));
 

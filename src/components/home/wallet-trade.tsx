@@ -94,8 +94,8 @@ const PLAIN_BUTTON =
   'min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:bg-dfxGray-500 disabled:text-dfxGray-800';
 
 // Loads the code of the wallet's own bank purchase as soon as /wallet/buy with it is the page, alongside the desk's
-// requests instead of after them (REVIEW.md, "Every page and every API call within 100 ms": no page requests its code
-// after its data). The page itself takes the same module when it renders.
+// requests instead of after them (REVIEW.md, "Every page and every API call within its maximum response time": no page
+// requests its code after its data). The page itself takes the same module when it renders.
 // Rendered next to the passkey wallet (connect-wrapper.tsx); outside a router (no page to follow) it does nothing.
 export function WalletBuyPreload(): JSX.Element | null {
   return useInRouterContext() ? <WalletBuyPreloadOnPage /> : null;

@@ -14,9 +14,9 @@
  *   stays: a failure, or the longer duration. One more than five minutes ahead of its own entry counts as none.
  * - `ignored_until` is what the newest run that decides it says: a good run takes it back, a line with a time sets it,
  *   `0` takes it back by hand, and a bad run without one says nothing. Of one run the later entry decides.
- * - The columns behind `ignored_until` (`kept`, the maximum of an endpoint and its reason) stand in the CSV file alone. No
- *   entry names them, so no run can change them; whoever changes them edits that file. A row only an entry has gets
- *   the default.
+ * - The columns behind `ignored_until` (`kept`, the maximum of an endpoint and its reason) stand in the CSV file alone.
+ *   No entry names them, so no run can change them; whoever changes them edits that file. A row only an entry has
+ *   gets the default.
  * - `new` gives a row that never ran. `gone` takes a row away for good; only an entry with `new` after it brings the
  *   row back. The line with `gone` has the time of the row in the CSV file, which stays gone then too.
  *
@@ -39,14 +39,15 @@ const MARK = /^[0-9a-f]{8}$/;
 
 const milliseconds = (value) => (value !== '' && Number.isFinite(Number(value)) ? Number(value) : Infinity);
 
-// The maximum response time in milliseconds of an endpoint whose row names no other one (docs/response-time-rule.md). This
-// is the only place that holds the number: scripts/response-times/ takes it from here, and
-// e2e-stack/specs/fixtures/test-environments.ts reads this line. It stands in this file because the release gate has it.
+// The maximum response time in milliseconds of an endpoint whose row names no other one (docs/response-time-rule.md).
+// This is the only place that holds the number: scripts/response-times/ takes it from here, and
+// e2e-stack/specs/fixtures/test-environments.ts reads this line. It stands in this file because the release gate
+// has it.
 const DEFAULT_MAX_MS = 500;
 
-// `time` is the place of the time among the values, the columns of a run after the name. `never` are those of a row that
-// never ran, `kept` the columns behind them as a new row gets them, `bad` says how bad a run is, and `good` whether it
-// takes the `ignored_until` of its row back.
+// `time` is the place of the time among the values, the columns of a run after the name. `never` are those of a row
+// that never ran, `kept` the columns behind them as a new row gets them, `bad` says how bad a run is, and `good`
+// whether it takes the `ignored_until` of its row back.
 const TESTS = {
   header: 'test,last_run,duration_seconds,cpu_cores,result,ignored_until',
   time: 0,
