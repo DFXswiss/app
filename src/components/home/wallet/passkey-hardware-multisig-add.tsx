@@ -101,6 +101,7 @@ export default function PasskeyHardwareMultisigAdd({
         </p>
         <PasskeyRecipientCapture
           contained
+          inline
           multiline
           texts={DESCRIPTOR_TEXTS}
           tileColumns={3}

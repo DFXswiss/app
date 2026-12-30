@@ -512,7 +512,7 @@ function BankMark(): JSX.Element {
 const CAMERA_DESK_INSET = 24;
 const CAMERA_PHONE_MAX_WIDTH = 640;
 const CAMERA_SURFACE =
-  'passkey-camera-surface relative flex min-h-0 w-full flex-col overflow-hidden text-dfxBlue-800 max-sm:rounded-none sm:rounded-[20px]';
+  'relative flex min-h-0 w-full flex-col overflow-hidden text-dfxBlue-800 max-sm:rounded-none sm:rounded-[20px]';
 // Inside a sheet no scrollport is measured: the surface takes this height, so the stage (a size container) has one.
 const CAMERA_CONTAINED = 'h-[min(560px,70dvh)] rounded-[20px]';
 
@@ -843,18 +843,22 @@ function CameraSurface({
   children,
   scrollRef,
   className,
+  inline = false,
 }: {
   children: ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   className?: string;
+  inline?: boolean;
 }): JSX.Element {
+  // The styles make a `passkey-camera-surface` outside a sheet the whole page in the glass design.
+  const kind = inline ? 'passkey-camera-panel' : 'passkey-camera-surface';
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => bindCameraSurface(scrollRef?.current, panelRef.current), [scrollRef]);
   return (
     <div
       data-testid="passkey-send-camera"
       ref={panelRef}
-      className={className ? `${CAMERA_SURFACE} ${className}` : CAMERA_SURFACE}
+      className={`${kind} ${CAMERA_SURFACE}${className ? ` ${className}` : ''}`}
     >
       {children}
     </div>
@@ -1610,6 +1614,7 @@ export function PasskeyRecipientCapture({
   onSelect,
   busy = false,
   contained = false,
+  inline = false,
   texts = SEND_RECIPIENT_TEXTS,
   notices,
   tiles,
@@ -1623,6 +1628,8 @@ export function PasskeyRecipientCapture({
   onSelect: (value: string) => void;
   busy?: boolean;
   contained?: boolean;
+  // With `contained`: one part of a page that goes on around it, so the camera never becomes the page itself.
+  inline?: boolean;
   texts?: RecipientCaptureTexts;
   notices?: ReactNode;
   tiles?: ReactNode;
@@ -1917,7 +1924,7 @@ export function PasskeyRecipientCapture({
   const cameraOff = cameraState !== 'live';
 
   return (
-    <CameraSurface scrollRef={scrollRef} className={contained ? CAMERA_CONTAINED : undefined}>
+    <CameraSurface scrollRef={scrollRef} className={contained ? CAMERA_CONTAINED : undefined} inline={inline}>
       <div className={CAMERA_STAGE}>
         {!cameraOff ? (
           <div
