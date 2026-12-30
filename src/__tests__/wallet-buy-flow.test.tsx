@@ -321,7 +321,9 @@ describe('WalletBuyFlow', () => {
     const one = quote({ assets: [BTC, ETH], asset: ETH, state });
     update(one);
     // One network is text, several are a choice; the asset itself stands once in its menu.
-    expect(within(screen.getByTestId('wallet-trade-network')).getByRole('img', { name: 'Ethereum' })).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('wallet-trade-network')).getByRole('img', { name: 'Ethereum' }),
+    ).toBeInTheDocument();
     const several = quote({ assets: [BTC, ETH, ethBase], asset: ETH, state });
     update(several);
     fireEvent.click(screen.getByRole('button', { name: 'Ether, change' }));

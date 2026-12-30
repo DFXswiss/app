@@ -365,9 +365,7 @@ describe('useSellPayment', () => {
       evmPay.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
       evmResubmit.mockResolvedValue('0xhash');
       const { result } = show(route);
-      await act(async () =>
-        expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('kept'),
-      );
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
       expect(evmPay).toHaveBeenCalledWith(EVM_ORDER);
       const kept = result.current.keptPayment as never;
       await act(async () => expect(await result.current.resubmitKept(kept)).toBe('done'));
@@ -383,9 +381,7 @@ describe('useSellPayment', () => {
 
     it('sends nothing without the EVM side of the wallet', async () => {
       const { result, setErrorMessage } = show();
-      await act(async () =>
-        expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('failed'),
-      );
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
       expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
       expect(mockSend).not.toHaveBeenCalled();
       expect(result.current.isTxDone).toBe(false);

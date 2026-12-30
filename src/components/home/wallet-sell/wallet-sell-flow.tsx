@@ -449,10 +449,13 @@ function SellForm({
     side = (
       <TradeNotice tone="danger" testId="wallet-sell-fee-coin">
         <span>
-          {s('This sale needs {{coin}} on {{network}} for the network fee, and this wallet does not hold enough of it.', {
-            coin: toMainToken(blockchain),
-            network: toString(blockchain),
-          })}
+          {s(
+            'This sale needs {{coin}} on {{network}} for the network fee, and this wallet does not hold enough of it.',
+            {
+              coin: toMainToken(blockchain),
+              network: toString(blockchain),
+            },
+          )}
         </span>
       </TradeNotice>
     );

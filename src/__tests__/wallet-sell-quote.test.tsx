@@ -184,8 +184,7 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
   const receiveSell = jest.fn();
   const spendable = jest.fn();
   const evm = { networks: ['Ethereum'], address: '0xown', payments: { spendable }, receiveSell };
-  const show = (side: unknown = evm) =>
-    renderHook(() => useWalletSellQuote('Bitcoin' as never, false, side as never));
+  const show = (side: unknown = evm) => renderHook(() => useWalletSellQuote('Bitcoin' as never, false, side as never));
   const answer = (overrides: Record<string, unknown> = {}) =>
     sale({ asset: USDC, blockchain: 'Ethereum', depositAddress: DEPOSIT, maxVolume: 10000, ...overrides });
 

@@ -4726,19 +4726,25 @@ describe('PasskeyDesk', () => {
     [true, true, ['Ethereum']],
     [true, false, undefined],
     [false, true, undefined],
-  ])('hands the forms the EVM side only while wallet-api enables it (family %p, network %p)', async (evm, on, networks) => {
-    mockGetConfig.mockResolvedValue({
-      networks: { ...NETWORKS_ALL, Ethereum: on },
-      families: { bitcoin: true, evm, spark: false },
-    });
-    mockOwnSession = true;
-    open(ring(), { bitcoinNetwork: 'mainnet' });
-    await renderDesk({}, '/wallet/buy');
-    const side = networks && { address: 'evm login of the ring', networks };
-    await waitFor(() =>
-      expect(mockTradeCalls).toHaveBeenLastCalledWith('buy', expect.objectContaining({ blockchain: 'Bitcoin', evm: side })),
-    );
-  });
+  ])(
+    'hands the forms the EVM side only while wallet-api enables it (family %p, network %p)',
+    async (evm, on, networks) => {
+      mockGetConfig.mockResolvedValue({
+        networks: { ...NETWORKS_ALL, Ethereum: on },
+        families: { bitcoin: true, evm, spark: false },
+      });
+      mockOwnSession = true;
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/buy');
+      const side = networks && { address: 'evm login of the ring', networks };
+      await waitFor(() =>
+        expect(mockTradeCalls).toHaveBeenLastCalledWith(
+          'buy',
+          expect.objectContaining({ blockchain: 'Bitcoin', evm: side }),
+        ),
+      );
+    },
+  );
 
   it('frames nothing on a trade page that got no form', async () => {
     mockOwnSession = true;

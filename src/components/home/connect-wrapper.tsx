@@ -50,14 +50,7 @@ export function walletTrade(
   },
 ): JSX.Element {
   return (
-    <WalletTrade
-      kind={kind}
-      blockchain={blockchain}
-      onDone={onDone}
-      onBusy={onBusy}
-      onHolding={onHolding}
-      evm={evm}
-    />
+    <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} evm={evm} />
   );
 }
 

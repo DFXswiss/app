@@ -169,10 +169,7 @@ describe('the EVM address in the DFX account of the wallet', () => {
   it('asks for a new token once when the one it holds is refused, and signs in anew for another session', async () => {
     const { result } = renderHook(() => useEvmTrade(evm()));
     await result.current.receiveBuy({} as never);
-    answers['buy/paymentInfos'] = jest
-      .fn()
-      .mockImplementationOnce(refuse(401))
-      .mockReturnValue({ id: 3 });
+    answers['buy/paymentInfos'] = jest.fn().mockImplementationOnce(refuse(401)).mockReturnValue({ id: 3 });
     await expect(result.current.receiveBuy({} as never)).resolves.toEqual({ id: 3 });
     expect(calls('auth')).toHaveLength(2);
 

@@ -22,7 +22,7 @@ import {
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
 import { isEvmAsset } from '../components/home/wallet-trade-kit/evm-trade';
-import { paymentCause,paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import { paymentCause, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
