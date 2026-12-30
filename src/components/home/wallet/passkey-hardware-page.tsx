@@ -471,7 +471,12 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
           >
             {t('Choose your hardware wallet')}
           </h2>
-          <div ref={choices} role="group" aria-label={t('Devices')} className={`dfx-wallet-auth-choices ${glass ? 'mt-2' : 'mt-3'}`}>
+          <div
+            ref={choices}
+            role="group"
+            aria-label={t('Devices')}
+            className={`dfx-wallet-auth-choices ${glass ? 'mt-2' : 'mt-3'}`}
+          >
             {support.map((entry) => (
               <WalletChoice
                 key={entry.device}

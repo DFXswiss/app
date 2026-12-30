@@ -649,7 +649,8 @@
 
     & > input {
       inline-size: 100%;
-      padding-inline: 16px;
+      padding-inline: 15px;
+      border: 1px solid transparent;
       background: var(--glass-ground);
     }
 
@@ -4052,6 +4053,7 @@
   @media (prefers-contrast: more), (forced-colors: active) {
     .dfx-wallet-glass.dfx-wallet-opaque {
       --glass-track-outline: 1px solid currentColor;
+      --glass-dock-rim: currentColor;
       --glass-dark: #124370;
       --glass-dark-lens-ground: #124370;
       --glass-edge: 0 0 0 1px rgb(0 0 0 / 20%);
@@ -4070,6 +4072,9 @@
           .dfx-wallet-amount-card,
           .dfx-wallet-rate-card,
           .passkey-receive-card,
+          .passkey-receive-amount,
+          .passkey-settings-account,
+          [data-testid='passkey-login-notice'],
           .passkey-action-choice,
           header:has([data-glass='card-control']),
           [role='dialog'],
@@ -4112,7 +4117,10 @@
           .passkey-glass-button,
           .passkey-send-small,
           .passkey-settings-signout,
-          .passkey-support-line > button
+          .passkey-support-line > button,
+          button[data-hardware-device],
+          [data-testid='wallet-support-file'] + button,
+          .passkey-kyc .justify-between > button.uppercase:first-child
         ) {
         outline: 1px solid currentColor;
         outline-offset: -1px;
