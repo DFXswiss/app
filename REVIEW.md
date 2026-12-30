@@ -4,6 +4,19 @@ Reviews of pull requests in this repository follow A38, the central quality rule
 [docs/a38.md in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md). This file adds only the
 review rules below.
 
+## News reaches the user as an event, never on a schedule
+
+See [CONTRIBUTING.md](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). Follow
+each piece of news the diff touches from its source to the screen: does any new or changed step of that way wait for a
+schedule (cron, timer, repeated request) where it should be pushed?
+
+- If yes, it is a blocking defect, also when the interval is short, when existing code does the same or when the pull
+  request calls it temporary.
+- A scheduled comparison beside the pushed way passes only when it meets point 6 of the rule.
+- A stream that stays down or leaves a gap after an interruption (point 5), and a reload that asks no source or hides
+  that it is still working (point 4), are blocking defects.
+- A pull request that relies on a source without events and lacks what point 7 demands has a blocking defect.
+
 ## The app holds no authority
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#the-app-holds-no-authority).
