@@ -425,21 +425,17 @@ function TaxResidenceFormView({
   // overwrites what the customer entered
   const [prefill] = useState(() => readTaxResidencePrefill(info, countries));
 
-  const { control, handleSubmit, setValue, getValues, getFieldState, formState, trigger } = useForm<TaxResidenceForm>({
-    mode: 'onTouched',
-    defaultValues: { ...initialTaxResidenceForm(prefill), entityCriterion: undefined },
-  });
+  const { control, handleSubmit, setValue, getValues, getFieldState, formState, trigger, unregister } =
+    useForm<TaxResidenceForm>({
+      mode: 'onTouched',
+      defaultValues: initialTaxResidenceForm(prefill),
+    });
+  // counts how often the criterion was dropped; each time its list is mounted anew (see below)
+  const [criterionResets, setCriterionResets] = useState(0);
 
   const personList = useFieldArray({ control, name: 'controllingPersons' });
   const form = useWatch({ control }) as TaxResidenceForm;
   const entityType = form.entityType;
-
-  // The known criterion is set once after the form opens and is no default value: a new classification clears it, and
-  // a field of react-hook-form that opened with a value shows that value again when it is set to undefined. The effect
-  // stands after the watch of the form, which otherwise misses the value.
-  useEffect(() => {
-    if (prefill?.entityCriterion) setValue('entityCriterion', prefill.entityCriterion);
-  }, []);
 
   // The API names the rows of a finding by their position in the submission. A finding stays only while that still
   // holds: once a row or controlling person is added or removed or the classification changes, or the part a finding
@@ -448,11 +444,14 @@ function TaxResidenceFormView({
     setFindings((shown) => currentFindings(shown, form));
   }, [form]);
 
-  // a criterion belongs to one classification, so a new classification starts without one; a passive entity starts with one controlling person. The persons
+  // A criterion belongs to one classification, so a new classification starts without one. A field of react-hook-form
+  // that opened with a value shows it again when it is set to undefined, so a known criterion goes with its default
+  // value (unregister), and its list is mounted anew. A passive entity starts with one controlling person. The persons
   // stay in the form while another classification is chosen, so switching back shows them as they were.
   useEffect(() => {
     if (form.entityCriterion && !criteriaOf(entityType).includes(form.entityCriterion)) {
-      setValue('entityCriterion', undefined);
+      unregister('entityCriterion');
+      setCriterionResets((resets) => resets + 1);
     }
     if (entityType === TaxEntityType.PASSIVE_ENTITY && !personList.fields.length) {
       personList.append(emptyControllingPerson(), { shouldFocus: false });
@@ -645,6 +644,7 @@ function TaxResidenceFormView({
 
         {isOrganization && needsCriterion(entityType) && (
           <StyledDropdown<TaxEntityCriterion>
+            key={criterionResets}
             {...bind('entityCriterion')}
             rootRef={rootRef}
             label={translate('screens/kyc', 'Criterion the organisation meets')}
