@@ -16,6 +16,7 @@ import {
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { bitcoinBlockchain } from './passkey-bitcoin';
 import { PASSKEY_ERROR_CLAIM_PENDING, PASSKEY_ERROR_CLAIM_TOO_LARGE } from './passkey-error-text';
+import { useLiveVersion } from './passkey-live';
 import { currencySymbol, fiatKey, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
 import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
@@ -194,6 +195,17 @@ function SparkLink({
     // The blockchain id of the wallet's Bitcoin routes, for the destination check.
     blockchain: bitcoinBlockchain(open.bitcoinNetwork),
   });
+
+  // A live event of wallet-api (passkey-live.ts) reads balance, payments and sends again together with the desk; the
+  // wallet's own timer (15 s) stays the fallback, and what is shown stays until the answer is in. Only while the session
+  // runs, as that timer: a session that runs again reads by itself, so an event it missed is not kept for later.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+  useEffect(() => {
+    if (liveSeen.current === live) return;
+    liveSeen.current = live;
+    if (wallet.session.status === 'running') void wallet.refresh();
+  }, [live]);
 
   // The send page's destination check through this wallet: the answer arrives as the wallet's `destination` state.
   const waiting = useRef<WaitingCheck | undefined>(undefined);

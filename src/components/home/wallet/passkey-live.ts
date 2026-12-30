@@ -8,8 +8,9 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // whenever the data of the session changes (GET /v1/wallet/events, its feature liveUpdates): a payment in the mempool,
 // a confirmation, a replacement, a dropped payment, a new entry of the DFX account history, the state of an outgoing
 // payment. Every event raises the live version below, and every screen of the open wallet that shows wallet-api data
-// (the desk with its account, outgoing payments, history and portfolio, and the transaction pages) loads its data again
-// in the background when it changes, keeping what it shows until the answer is in.
+// (the desk with its account, outgoing payments, history and portfolio, the Lightning balance with its payments and
+// sends while the Spark session runs, and the transaction pages) loads its data again in the background when it changes,
+// keeping what it shows until the answer is in.
 //
 // The stream runs while the wallet is open and the tab is visible: a hidden tab closes it, a visible one opens it again
 // and loads once. Each `ready` (the first event of every stream, also after a reconnect) loads once, so nothing missed

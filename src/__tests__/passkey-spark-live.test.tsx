@@ -1,0 +1,257 @@
+// The Lightning card follows the live version of the open wallet (passkey-live.ts) like the rest of the desk. The real
+// Spark scope runs with the real useSparkWallet of the installed @dfx.swiss/react, so its store, its 15 s timer and the
+// identity of its `refresh` are the package's own; only the Spark session (shown as the handbook's session, outside
+// production builds) is an object of this test that counts what is read.
+import type { SparkWalletSession } from '@dfx.swiss/core';
+import { DfxContextProvider } from '@dfx.swiss/react';
+import { act, render, screen } from '@testing-library/react';
+import type { JSX } from 'react';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  PasskeySparkBalance,
+  PasskeySparkScope,
+  usePasskeySpark,
+  type PasskeySpark,
+} from '../components/home/wallet/passkey-spark';
+
+// The scope shows the handbook's session instead of building the device's own, so the wallet client builds nothing.
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => {
+    throw new Error('no device session in this test');
+  },
+}));
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({ locale: 'en-US', translate: (_namespace: string, text: string) => text }),
+}));
+
+type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
+type Status = Wallet['session']['status'];
+
+const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest', networks: { Spark: true, Lightning: true } };
+const PACKAGE_TIMER_MS = 15_000;
+const open: OpenPasskey = {
+  token: 'wallet-token',
+  accountId: 'account-1',
+  bitcoinNetwork: 'regtest',
+  keys: { wipe: () => undefined } as unknown as NonNullable<OpenPasskey['keys']>,
+};
+
+interface SendRun {
+  confirm: (prepared: unknown, approval: unknown) => Promise<unknown>;
+  progress: (stage: string) => void;
+  finish: () => void;
+}
+
+// A Spark session of the shape the package's hook takes. `held` keeps the answers of the reads back until release().
+function sparkSession(status: Status) {
+  const reads = { state: 0, payments: 0, sends: 0 };
+  const listeners = new Set<(state: unknown) => void>();
+  let sats = 2100;
+  let payments: string[] = ['payment-1'];
+  let held: (() => void)[] | undefined;
+  const answer = <T,>(value: () => T): Promise<T> =>
+    new Promise((resolve) => (held ? held.push(() => resolve(value())) : resolve(value())));
+  const sendRuns: SendRun[] = [];
+  const session = {
+    sessionState: { status, attempt: 0 },
+    on: (_event: string, listener: (state: unknown) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    state: () => {
+      reads.state += 1;
+      return answer(() => ({
+        wallet: { balanceSats: sats, balanceFiat: null, status: 'ready', errorCode: null, syncedAt: null },
+      }));
+    },
+    payments: () => {
+      reads.payments += 1;
+      return answer(() => ({ payments: payments.map((id) => ({ id })) }));
+    },
+    sends: () => {
+      reads.sends += 1;
+      return answer(() => ({ sends: [] }));
+    },
+    send: (_request: unknown, confirm: SendRun['confirm'], options: { onProgress: (progress: unknown) => void }) =>
+      new Promise((resolve) => {
+        sendRuns.push({
+          confirm,
+          progress: (stage) => options.onProgress({ stage, clientRequestId: 'request-1', sendId: 'send-1' }),
+          finish: () => resolve({ send: { id: 'send-1' } }),
+        });
+      }),
+  };
+  return {
+    session: session as unknown as SparkWalletSession,
+    reads,
+    sendRuns,
+    arrive: () => {
+      sats = 3100;
+      payments = ['payment-2', 'payment-1'];
+    },
+    hold: () => {
+      held = [];
+    },
+    release: () => {
+      const waiting = held ?? [];
+      held = undefined;
+      waiting.forEach((resolve) => resolve());
+    },
+    turn: (next: Status) => {
+      session.sessionState = { status: next, attempt: 0 };
+      listeners.forEach((listener) => listener(session.sessionState));
+    },
+  };
+}
+
+let shown: PasskeySpark | undefined;
+function Probe(): null {
+  shown = usePasskeySpark();
+  return null;
+}
+
+function wallet(): Wallet {
+  if (shown?.status !== 'open') throw new Error('Lightning is not open');
+  return shown.wallet;
+}
+
+const paymentIds = (): string[] => wallet().payments.items.map((payment) => payment.id);
+
+// Several rounds, so a refresh that caused the next one would be counted.
+async function settle(): Promise<void> {
+  for (let round = 0; round < 5; round++) await act(async () => undefined);
+}
+
+async function liveEvent(): Promise<void> {
+  act(() => publishLiveVersion());
+  await settle();
+}
+
+async function mount(status: Status = 'running'): Promise<ReturnType<typeof sparkSession>> {
+  const spark = sparkSession(status);
+  window.__dfxHandbookSpark = spark.session;
+  const desk: JSX.Element = (
+    <DfxContextProvider api={{}} data={{}}>
+      <PasskeySparkScope open={open} config={SPARK_ON}>
+        <Probe />
+        <PasskeySparkBalance currency="CHF" />
+      </PasskeySparkScope>
+    </DfxContextProvider>
+  );
+  render(desk);
+  await settle();
+  return spark;
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  shown = undefined;
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  delete window.__dfxHandbookSpark;
+});
+
+describe('the Lightning card and the live version', () => {
+  it('reads balance, payments and sends once for a changed live version and keeps what it shows until the answer', async () => {
+    const spark = await mount();
+    spark.arrive();
+    spark.hold();
+
+    await liveEvent();
+    expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
+    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('2100 sats');
+    expect(paymentIds()).toEqual(['payment-1']);
+
+    act(() => spark.release());
+    await settle();
+    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('3100 sats');
+    expect(paymentIds()).toEqual(['payment-2', 'payment-1']);
+    // The answer renders the scope again and starts no further read; the next event reads once more.
+    expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
+    await liveEvent();
+    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
+  });
+
+  it("reads nothing on mount beyond the store's own first read, also after earlier live events", async () => {
+    act(() => publishLiveVersion());
+    const spark = await mount();
+    expect(spark.reads).toEqual({ state: 1, payments: 1, sends: 1 });
+  });
+
+  it.each(['starting', 'paused', 'retrying', 'stopped'] as Status[])(
+    'reads nothing for a live event while the session is %s, and once by itself when it runs again',
+    async (status) => {
+      const spark = await mount();
+      act(() => spark.turn(status));
+      await settle();
+
+      await liveEvent();
+      expect(spark.reads).toEqual({ state: 1, payments: 1, sends: 1 });
+
+      act(() => spark.turn('running'));
+      await settle();
+      expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
+    },
+  );
+
+  it("keeps the package's timer as the fallback without a live event", async () => {
+    const spark = await mount();
+    act(() => {
+      jest.advanceTimersByTime(PACKAGE_TIMER_MS);
+    });
+    await settle();
+    expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
+  });
+
+  it('leaves a payment in progress as it is in every stage, up to its end', async () => {
+    const spark = await mount();
+    let reads = spark.reads.state;
+    // The refresh happens, and the payment is the very same state as before it.
+    const unaffected = async (stage: Wallet['sending']['stage']): Promise<void> => {
+      await settle();
+      const before = wallet().sending;
+      expect(before.stage).toBe(stage);
+      await liveEvent();
+      reads += 1;
+      expect(spark.reads.state).toBe(reads);
+      expect(wallet().sending).toBe(before);
+      expect(spark.sendRuns).toHaveLength(1);
+    };
+
+    act(() => {
+      void wallet().send({ destination: 'lnbcrt1invoice' } as Parameters<Wallet['send']>[0]);
+    });
+    const [run] = spark.sendRuns;
+    await unaffected('checking');
+    act(() => run.progress('preparing'));
+    await unaffected('preparing');
+
+    const decided: unknown[] = [];
+    const approve = jest.fn();
+    act(() => {
+      void run
+        .confirm({ id: 'send-1', clientRequestId: 'request-1' }, { passkeyRequired: true, approve })
+        .then((decision) => decided.push(decision));
+    });
+    await unaffected('confirming');
+    expect(decided).toEqual([]);
+    expect(approve).not.toHaveBeenCalled();
+
+    // The offer is still the one the user confirms.
+    act(() => wallet().confirmSend());
+    await settle();
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(decided).toEqual([true]);
+
+    for (const stage of ['verifying', 'swapping', 'signing', 'following'] as const) {
+      act(() => run.progress(stage));
+      await unaffected(stage);
+    }
+    act(() => run.finish());
+    await settle();
+    expect(wallet().sending).toMatchObject({ stage: 'done', sendId: 'send-1' });
+  });
+});
