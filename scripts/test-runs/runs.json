@@ -409,7 +409,8 @@
         "passkey-tx-detail",
         "passkey-wallet",
         "wallet-buy",
-        "wallet-sell"
+        "wallet-sell",
+        "wallet-swap"
       ]
     },
     {

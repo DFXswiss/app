@@ -1,0 +1,102 @@
+import { useEffect, useState } from 'react';
+import useDebounce from '../../../hooks/debounce.hook';
+import { isOrderExpired, orderExpiresAt } from './wallet-swap-deposit';
+import { judgeSwapOrder, swapRequestFailure, type SwapQuoteState } from './wallet-swap-quote';
+import { swapAmount } from './wallet-swap-texts';
+import type { SwapClient, SwapOrder, SwapPair, SwapRequest } from './wallet-swap-types';
+
+// How long the typing settles before an order is asked for: every request creates an order at DFX.
+export const SWAP_QUOTE_DEBOUNCE_MS = 500;
+// How long DFX may take before the page says it could not be reached (as the wallet's sale).
+export const SWAP_QUOTE_TIMEOUT_MS = 30_000;
+
+// Whether an order has run out, true from the moment it does.
+export function useOrderExpired(order: SwapOrder | undefined): boolean {
+  const [checks, setChecks] = useState(0);
+  const expired = order !== undefined && isOrderExpired(order, Date.now());
+  useEffect(() => {
+    if (!order || expired) return;
+    const timer = setTimeout(
+      () => setChecks((count) => count + 1),
+      Math.max(0, (orderExpiresAt(order) as number) - Date.now()),
+    );
+    return () => clearTimeout(timer);
+    // `checks`: a timer that fired a moment early is set again.
+  }, [order, expired, checks]);
+  return expired;
+}
+
+export interface WalletSwapQuote {
+  // Undefined while unknown.
+  balance?: number;
+  balanceLoading: boolean;
+  overBalance: boolean;
+  state: SwapQuoteState;
+  // Asks for a new order for the same amount.
+  retry: () => void;
+}
+
+// The balance and the order of one pair and amount. A change of either asks anew and drops an answer on its way;
+// without a pair, or `paused` (a payment is kept or went through), no order is asked for.
+export function useWalletSwapQuote(
+  client: SwapClient,
+  pair: SwapPair | undefined,
+  amountText: string,
+  paused: boolean,
+): WalletSwapQuote {
+  const [balance, setBalance] = useState<{ assetId: string; value?: number }>();
+  const [state, setState] = useState<SwapQuoteState>({ kind: 'idle' });
+  const [round, setRound] = useState(0);
+
+  const source = pair?.source;
+  useEffect(() => {
+    if (!source) return;
+    let current = true;
+    const answer = (value?: number) => {
+      if (current) setBalance({ assetId: source.id, value });
+    };
+    client.balance(source).then(answer, () => answer());
+    return () => {
+      current = false;
+    };
+  }, [client, source?.id]);
+
+  const balanceLoading = source !== undefined && balance?.assetId !== source.id;
+  const available = balanceLoading ? undefined : balance?.value;
+  const amount = source && swapAmount(amountText, source.decimals);
+  const overBalance = available !== undefined && amount !== undefined && amount > available;
+
+  const asked: SwapRequest | undefined =
+    !pair || paused || amount === undefined || overBalance ? undefined : { ...pair, amount };
+  const request = asked && JSON.stringify([asked.source.id, asked.target.id, asked.amount]);
+  const settled = useDebounce(request, SWAP_QUOTE_DEBOUNCE_MS);
+
+  useEffect(() => {
+    if (!asked) {
+      setState({ kind: 'idle' });
+      return;
+    }
+    setState({ kind: 'loading' });
+    if (settled !== request) return;
+
+    // The first of the answer, the refusal and the deadline decides; leaving the page or a new request ends it unread.
+    let open = true;
+    const decide = (next: SwapQuoteState) => {
+      if (!open) return;
+      open = false;
+      clearTimeout(deadline);
+      setState(next);
+    };
+    const deadline = setTimeout(() => decide({ kind: 'fault', fault: 'unreachable' }), SWAP_QUOTE_TIMEOUT_MS);
+    client.order(asked).then(
+      (order) => decide(judgeSwapOrder(order, asked, Date.now())),
+      (error) => decide(swapRequestFailure(error ?? {})),
+    );
+    return () => {
+      open = false;
+      clearTimeout(deadline);
+    };
+  }, [client, request, settled, round]);
+
+  return { balance: available, balanceLoading, overBalance, state, retry: () => setRound((value) => value + 1) };
+}
