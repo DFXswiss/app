@@ -11,34 +11,28 @@
  * changed and deleted.
  *
  * The cases run on the isolated loc build on http://localhost:3005 (BitcoinRegtest) against wallet-api of DEV's profile
- * (fixtures/passkey-send-flow.ts), whose contact is an address of the regtest chain.
+ * (fixtures/passkey-send-flow.ts). wallet-api counts the regtest chain among the test networks, so a contact's address
+ * of that chain cannot be paid from the Mainnet view, the only one that pays contacts: the contact of the second case has
+ * one, shown with its reason, and the Spark address of a second wallet, which is paid. The Spark simulator of DEV's sync
+ * service serves both (fixtures/spark.ts). The review of an on-chain payment to a contact is the gate's
+ * (e2e/passkey-contacts.spec.ts) and Jest's (src/__tests__/passkey-send-contact.test.tsx).
  *
  * Owns no route: /wallet/contacts is claimed by auth.spec.ts (registry/auth-account.ts).
  */
 
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import {
-  createWallet,
-  ENV,
-  fillAmount,
-  fundedWallet,
-  outbox,
-  passwordWalletOn,
-  preparedReview,
-  recordRequests,
-} from './fixtures/passkey-send-flow';
-import {
-  chooseDeskAction,
-  expectDesk,
-  expectNoSettingsEntry,
-  glassOn,
-  sendAmountStep,
-  sendContinue,
-  walletPage,
-} from './fixtures/passkey-wallet';
+import { createWallet, ENV, passwordWalletOn, recordRequests } from './fixtures/passkey-send-flow';
+import { chooseDeskAction, expectDesk, expectNoSettingsEntry, glassOn, walletPage } from './fixtures/passkey-wallet';
 import { receiverAddress } from './fixtures/regtest';
+import {
+  newSparkWallet,
+  openSparkAddress,
+  receiveFromFaucet,
+  scannedOffer,
+  sparkBrowserArgs,
+  sparkPayments,
+} from './fixtures/spark';
 import { setWalletApiReachable, walletApiFeature, walletDb } from './fixtures/wallet-api';
 
 /** The position of wallet-api's signal, recorded on the case as the switch report of the harness reads it. */
@@ -81,7 +75,7 @@ function storedContacts(accountId: string): Promise<StoredContact[]> {
   );
 }
 
-test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, locale: 'en-US', actionTimeout: 60_000 });
+test.use({ launchOptions: { args: sparkBrowserArgs() }, locale: 'en-US', actionTimeout: 60_000 });
 
 test.describe('Passkey wallet: the contact book with wallet-api', () => {
   test.beforeEach(async () => {
@@ -122,15 +116,22 @@ test.describe('Passkey wallet: the contact book with wallet-api', () => {
       expect(requests, 'the wallet asks for no contact').toEqual([]);
     });
 
-    test(`${kind} account: a contact is added, chosen, checked and reviewed, changed and deleted`, async ({ page }) => {
-      test.setTimeout(480_000);
+    test(`${kind} account: a contact is added, chosen, checked and reviewed, changed and deleted`, async ({
+      page,
+      browser,
+    }) => {
+      test.setTimeout(900_000);
       if (kind === 'password' && !(await passwordWalletOn(page, `E2E contact ${kind}`))) return;
       test.skip(!(await contactsOn()), 'wallet-api of the harness does not name features.contacts yet');
-      const { accountId } = await fundedWallet(page, `E2E contact ${kind}`, kind);
-      const address = await receiverAddress();
+      const receiver = await newSparkWallet(browser, `E2E contact receiver ${kind}`);
+      const sparkAddress = await openSparkAddress(receiver.page);
+      await receiver.context.close();
+      const regtestAddress = await receiverAddress();
+      const { accountId } = await createWallet(page, `E2E contact ${kind}`, kind);
+      await receiveFromFaucet({ page, accountId }, 10_000);
       const requests = recordRequests(page, ['/v1/wallet/contacts', '/v1/wallet/destination']);
 
-      // Add: wallet-api refuses a text that is no address, then stores the contact.
+      // Add: wallet-api refuses a text that is no address, then stores the contact with both addresses.
       await (await contactEntry(page)).click();
       const list = walletPage(page, 'Contacts');
       await list.getByRole('button', { name: 'Add contact' }).click();
@@ -142,31 +143,35 @@ test.describe('Passkey wallet: the contact book with wallet-api', () => {
       await expect(form.getByTestId('passkey-contact-error')).toBeVisible();
       await expect(field).toHaveAttribute('aria-invalid', 'true');
       expect(await storedContacts(accountId)).toEqual([]);
-      await field.fill(address);
+      await field.fill(regtestAddress);
+      await form.getByRole('button', { name: 'Add another address' }).click();
+      await form.getByLabel('Address 2', { exact: true }).fill(sparkAddress);
       await form.getByRole('button', { name: 'Save' }).click();
       await expect(list.getByText('Contact saved.', { exact: true })).toBeVisible();
       expect(await storedContacts(accountId)).toEqual([
-        { name: 'Anna Muster', address, kind: 'bitcoinAddress', network: 'BitcoinRegtest' },
+        { name: 'Anna Muster', address: regtestAddress, kind: 'bitcoinAddress', network: 'BitcoinRegtest' },
+        { name: 'Anna Muster', address: sparkAddress, kind: 'sparkAddress', network: 'Spark' },
       ]);
 
-      // Choose: the address passes the check of a pasted one, and neither name nor address is in the page's address.
+      // Choose: the address of the test chain says why it cannot be paid; the other passes the check of a pasted one,
+      // and neither name nor address is in the page's address.
       await list.getByRole('button', { name: /^Anna Muster/ }).click();
-      const step = sendAmountStep(page);
-      await expect(step).toBeVisible();
-      await expect(page.getByTestId('passkey-send-contact')).toHaveText('Anna Muster');
-      if (await walletApiFeature('destinationCheck', ENV)) {
-        expect(requests.filter((request) => request === 'POST /v1/wallet/destination')).toHaveLength(1);
-      }
-      expect(page.url()).not.toContain(address);
+      const choice = walletPage(page, 'Choose an address');
+      const closed = choice.getByRole('button', { name: /^Bitcoin address/ });
+      await expect(closed).toBeDisabled();
+      await expect(closed).toContainText('Belongs to a network that is not in use now.');
+      await choice.getByRole('button', { name: /^Spark address/ }).click();
+      const payment = page.getByTestId('passkey-send-lightning');
+      await expect(payment.getByTestId('passkey-send-contact')).toHaveText('Anna Muster');
+      expect(requests.filter((request) => request === 'POST /v1/wallet/destination')).toHaveLength(1);
+      expect(page.url()).not.toContain(sparkAddress);
       expect(page.url()).not.toContain('Anna');
 
       // The review shows the name and the whole address; nothing is sent without its confirmation.
-      await fillAmount(step, 50_000);
-      await sendContinue(step).click();
-      const review = await preparedReview(page, accountId);
-      await expect(review.getByTestId('passkey-send-contact')).toHaveText('Anna Muster');
-      await expect(review.getByLabel(address)).toBeVisible();
-      expect(await outbox(accountId)).toEqual([]);
+      expect((await scannedOffer(page, 1_000)).amount).toBe(1_000);
+      await expect(payment.getByTestId('passkey-send-contact')).toHaveText('Anna Muster');
+      await expect(payment.getByText(sparkAddress, { exact: true }).first()).toBeVisible();
+      expect((await sparkPayments(accountId)).filter((row) => row.direction === 'send')).toEqual([]);
 
       // Change and delete, which asks first.
       await openInApp(page, '/wallet/contacts');
@@ -175,12 +180,12 @@ test.describe('Passkey wallet: the contact book with wallet-api', () => {
       await edit.getByLabel('Name').fill('Anna M.');
       await edit.getByRole('button', { name: 'Save' }).click();
       await expect(list.getByRole('button', { name: 'Edit Anna M.' })).toBeVisible();
-      expect((await storedContacts(accountId)).map((row) => row.name)).toEqual(['Anna M.']);
+      expect((await storedContacts(accountId)).map((row) => row.name)).toEqual(['Anna M.', 'Anna M.']);
       await list.getByRole('button', { name: 'Edit Anna M.' }).click();
       await edit.getByRole('button', { name: 'Delete contact' }).click();
       const confirm = walletPage(page, 'Delete contact');
       await expect(confirm.getByText('Delete Anna M.?')).toBeVisible();
-      expect(await storedContacts(accountId)).toHaveLength(1);
+      expect(await storedContacts(accountId)).toHaveLength(2);
       await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(list.getByTestId('passkey-contacts-empty')).toBeVisible();
       expect(await storedContacts(accountId)).toEqual([]);

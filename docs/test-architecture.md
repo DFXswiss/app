@@ -2486,8 +2486,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   (DFXswiss/app#2106; the unit tests are in `src/__tests__/passkey-fiat-value.test.tsx` and
   `src/__tests__/passkey-fiat-amount.test.tsx`).
   `e2e-stack/specs/passkey-contacts.spec.ts` follows `features.contacts` of that config: without it no entry, no page and
-  no request of the contact book; with it a contact added, chosen, checked by the destination route, shown with its name
-  and whole address on the review, changed and deleted, read back from `wallet_contact` and `wallet_contact_address`.
+  no request of the contact book; with it a contact added with an address of the regtest chain, which wallet-api names a
+  test network and the page shows with that reason, and with a Spark address, which is chosen, checked by the destination
+  route and shown with the name and the whole address on the review of the Spark simulator's payment; then changed and
+  deleted, read back from `wallet_contact` and `wallet_contact_address`. An on-chain payment to a contact is not in it.
   `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
   from the screen, also as the field's description), the lowest and the highest rate of the bounds prepared at them,
   the highest sent and paid at it after the confirmation of a high fee (switch `walletUltraFee`; the case derives the
