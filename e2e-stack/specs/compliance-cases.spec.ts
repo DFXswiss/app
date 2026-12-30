@@ -1301,8 +1301,7 @@ test.describe('Compliance area (cases)', () => {
 
     const saveAnswer = page.waitForResponse(
       (response) =>
-        response.request().method() === 'PUT' &&
-        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}`),
+        response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}`),
     );
     if (isPreviewed) {
       await expect(form.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);

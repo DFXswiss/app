@@ -178,9 +178,7 @@ describe('BankTxAssignmentPreviewPanel', () => {
   });
 
   it('says that a preview without a token cannot be saved', () => {
-    render(
-      <BankTxAssignmentPreviewPanel preview={preview({ previewToken: undefined })} onOpenCustomer={jest.fn()} />,
-    );
+    render(<BankTxAssignmentPreviewPanel preview={preview({ previewToken: undefined })} onOpenCustomer={jest.fn()} />);
 
     expect(screen.getByRole('alert')).toHaveTextContent(
       'The answer of the check is incomplete. Check the assignment again.',
@@ -193,10 +191,7 @@ describe('AssignmentWarnings', () => {
     ['SenderNameDiffers', 'The name of the sender differs from the name of the customer.'],
     ['SenderIbanUnknown', 'The IBAN of the sender is not known for this customer.'],
     ['RouteInactive', 'This buy route is not active.'],
-    [
-      'RouteChainSwitchedOff',
-      'The blockchain of this buy route is switched off, so the purchase cannot be paid out.',
-    ],
+    ['RouteChainSwitchedOff', 'The blockchain of this buy route is switched off, so the purchase cannot be paid out.'],
     ['AccountBlocked', 'The account of the customer is blocked.'],
     ['AccountRiskBlocked', 'The risk status of the customer blocks purchases.'],
     ['AccountMerged', 'The account of the customer was merged into another account.'],

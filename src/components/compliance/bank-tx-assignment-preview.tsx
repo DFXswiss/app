@@ -150,7 +150,9 @@ function AssignmentRefusals({ refusals }: { refusals: string[] }): JSX.Element {
             <li key={code}>{codeText(translate, RefusalTexts, code, 'The server refuses it with {{code}}.')}</li>
           ))
         ) : (
-          <li>{translate('screens/compliance', 'The answer of the check is incomplete. Check the assignment again.')}</li>
+          <li>
+            {translate('screens/compliance', 'The answer of the check is incomplete. Check the assignment again.')}
+          </li>
         )}
       </ul>
     </div>

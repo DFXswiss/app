@@ -64,7 +64,12 @@ describe('useBankTxAssignment', () => {
 
   it.each([
     ['with the buy ID', 'BuyCrypto', 7, 'bankTx/42/assignmentPreview?type=BuyCrypto&buyId=7'],
-    ['without a buy ID', 'BankTxReturn-Chargeback', undefined, 'bankTx/42/assignmentPreview?type=BankTxReturn-Chargeback'],
+    [
+      'without a buy ID',
+      'BankTxReturn-Chargeback',
+      undefined,
+      'bankTx/42/assignmentPreview?type=BankTxReturn-Chargeback',
+    ],
   ])('getAssignmentPreview reads GET bankTx/:id/assignmentPreview %s', async (_, type, buyId, url) => {
     const preview = { type, effects: [], warnings: [], refusals: [] };
     mockCall.mockResolvedValue(preview);
