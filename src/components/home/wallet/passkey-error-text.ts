@@ -367,7 +367,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.9). `null`: known, but the person can do nothing specific, so
+// test checks the installed 2.0.0-beta.23). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -665,10 +665,20 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   OpenCryptoPayNotRecoverable: PASSKEY_ERROR_OPEN_CRYPTO_PAY_NOT_RECOVERABLE,
   OpenCryptoPayExpired: PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED,
   OpenCryptoPayRateLimited: PASSKEY_ERROR_LOOKUP_RATE_LIMITED,
+  // Listed by @dfx.swiss/core 2.0.0-beta.23 for functions the app does not offer yet: the price and position of an asset,
+  // the swap through DFX a payment pays, and the proof of an own-key wallet (device account or key set). Their own texts
+  // come with those changes; until then the general sentence shows and the code goes to the diagnostic.
+  AssetNotFound: null,
+  SwapInvalid: null,
+  ProofRequired: null,
+  SecondProofRequired: null,
+  KeyFingerprintRepeated: null,
+  ProofInvalid: null,
+  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.14 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.37 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -887,6 +897,64 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'open-crypto-pay-not-ready': PASSKEY_ERROR_LOOKUP_NOT_READY,
   'open-crypto-pay-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'open-crypto-pay-outcome': PASSKEY_ERROR_OUTCOME_UNKNOWN,
+  // Added between @dfx.swiss/wallet 2.0.0-beta.14 and 2.0.0-beta.37. A Lightning send the person cancelled before their
+  // yes, and a payment a device signed whose second confirmation failed: nothing was sent either way. The second names
+  // no passkey, because an e-mail account confirms with its password.
+  'spark-send-cancelled': PASSKEY_ERROR_CANCELLED,
+  'confirmation-failed': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  // The same versions, for functions the app does not offer yet: the device account and its receive address, the 2-of-3
+  // wallet of own keys, and the EVM signer. The hardware page words the codes of a device itself (device-transport.ts).
+  'hardware-firmware-outdated': null,
+  'hardware-invalid-message': null,
+  'hardware-not-selected': null,
+  'account-mismatch': null,
+  'receive-address-mismatch': null,
+  'receive-address-used': null,
+  'combine-mismatch': null,
+  'multisig-already-signed': null,
+  'multisig-key-origin-missing': null,
+  'multisig-key-repeated': null,
+  'multisig-not-supported': null,
+  'multisig-signer-unknown': null,
+  'multisig-wallet-key-missing': null,
+  'evm-access-list': null,
+  'evm-call-data-length': null,
+  'evm-contract-creation': null,
+  'evm-contract-not-pinned': null,
+  'evm-destination-amount': null,
+  'evm-destination-function': null,
+  'evm-destination-mismatch': null,
+  'evm-destination-name': null,
+  'evm-destination-parameter': null,
+  'evm-dirty-address': null,
+  'evm-fee-too-high': null,
+  'evm-invalid-address': null,
+  'evm-invalid-call-data': null,
+  'evm-invalid-destination': null,
+  'evm-invalid-gas-limit': null,
+  'evm-invalid-intent': null,
+  'evm-invalid-quantity': null,
+  'evm-invalid-recipient': null,
+  'evm-missing-nonce': null,
+  'evm-missing-replaced-nonce': null,
+  'evm-priority-fee-too-high': null,
+  'evm-signature-invalid': null,
+  'evm-type-not-allowed': null,
+  'evm-unexpected-call-data': null,
+  'evm-unexpected-field': null,
+  'evm-unexpected-value': null,
+  'evm-unknown-call': null,
+  'evm-unlimited-approval': null,
+  'evm-unsupported-chain': null,
+  'evm-unsupported-type': null,
+  'evm-wrong-amount': null,
+  'evm-wrong-chain': null,
+  'evm-wrong-contract': null,
+  'evm-wrong-nonce': null,
+  'evm-wrong-recipient': null,
+  'evm-wrong-sender': null,
+  'invalid-evm-transaction': null,
+  'invalid-rlp': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
