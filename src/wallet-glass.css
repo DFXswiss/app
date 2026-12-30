@@ -2059,6 +2059,11 @@
 
   .dfx-wallet-glass .passkey-camera-surface {
     font-family: var(--passkey-font);
+
+    /* Send reads the code without the tiles: a notice is then the last row and keeps their distance to the edge. */
+    & > .passkey-send-notices:last-child:not(:empty) {
+      margin-block-end: calc(var(--glass-gutter) + env(safe-area-inset-bottom));
+    }
   }
 
   .dfx-wallet-glass [role='dialog'] .passkey-camera-surface {
