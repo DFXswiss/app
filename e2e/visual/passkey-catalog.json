@@ -951,6 +951,12 @@
       "description": "Offline (switch walletOfflineView): the last synced state with the asset list, read-only, with \"Last synchronized on\""
     },
     {
+      "id": "desk-offline-no-holdings",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-offline.spec.ts-passkey-offline-no-holdings",
+      "description": "Offline with the copy of an earlier app, which has its assets per network: the total stays, the asset list says that it is not available"
+    },
+    {
       "id": "desk-offline-bitcoin",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-offline.spec.ts-passkey-offline-bitcoin",
