@@ -1,13 +1,49 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+// The page of DFX Ultra: its explanation and the choice of a setup, and where the wallets of the user's own keys appear
+// (SWI-2 of docs/own-key-wallets.md). Their views have their own tests (passkey-hardware-multisig*.test.tsx).
+const mockAccount = jest.fn();
+let mockFeature = false;
+let mockOwn: Record<string, unknown> | undefined;
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string, values: Record<string, string> = {}) =>
+      text.replace(/{{(\w+)}}/g, (_match, name: string) => values[name]),
+  }),
+}));
+jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
+  useWalletFeature: (name: string) => name === 'ultra' && mockFeature,
+}));
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({ ultraAccount: (...args: unknown[]) => mockAccount(...args) }),
+}));
+jest.mock('../components/home/wallet/passkey-hardware-multisig', () => ({
+  __esModule: true,
+  default: (props: Record<string, unknown>) => {
+    mockOwn = props;
+    return <div data-testid="own-keys" />;
+  },
+}));
+
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyUltra from '../components/home/wallet/passkey-ultra';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
+import { THREE_DEVICES, WITH_WALLET, accountView, coded, listed, walletRing } from '../test-utils/multisig';
+import { openSession } from '../test-utils/multisig-view';
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
 
-jest.mock('../contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_namespace: string, text: string) => text }),
-}));
+const onHeld = jest.fn();
+const SESSION = openSession();
+const page = (session = SESSION) => <PasskeyUltra session={session} onHeld={onHeld} />;
+
+beforeEach(() => {
+  mockFeature = false;
+  mockOwn = undefined;
+  mockAccount.mockReset().mockResolvedValue(accountView([]));
+});
+afterEach(() => setOpenPasskey(undefined));
 
 function click(name: string): void {
   fireEvent.click(screen.getByRole('button', { name }));
@@ -19,7 +55,7 @@ function setups(): HTMLElement[] {
 
 describe('PasskeyUltra', () => {
   it('explains the 2-of-3 model and who signs what', () => {
-    render(<PasskeyUltra />);
+    render(page());
 
     const intro = screen.getByTestId('passkey-ultra-intro');
     expect(within(intro).getByRole('heading', { name: 'A separate high-security wallet' })).not.toHaveFocus();
@@ -46,7 +82,7 @@ describe('PasskeyUltra', () => {
   });
 
   it('chooses the recommended setup with two hardware wallets and moves the focus to each new step', () => {
-    render(<PasskeyUltra />);
+    render(page());
     click('Choose your setup');
     expect(screen.getByRole('heading', { name: 'Choose your setup' })).toHaveFocus();
 
@@ -85,7 +121,7 @@ describe('PasskeyUltra', () => {
   });
 
   it('marks the passkey setup as below the recommended standard and lets the customer change it', () => {
-    render(<PasskeyUltra />);
+    render(page());
     click('Choose your setup');
     fireEvent.click(setups()[1]);
     click('Continue');
@@ -110,7 +146,7 @@ describe('PasskeyUltra', () => {
     const onBack = jest.fn();
     render(
       <PasskeyWalletPage title="DFX Ultra" onBack={onBack}>
-        <PasskeyUltra />
+        {page()}
       </PasskeyWalletPage>,
     );
     click('Choose your setup');
@@ -130,6 +166,112 @@ describe('PasskeyUltra', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  describe('the wallets of own keys', () => {
+    const OWN = 'Your own keys only';
+
+    async function open(session = SESSION, answer: unknown = accountView([])) {
+      mockFeature = true;
+      if (answer instanceof Error) mockAccount.mockRejectedValue(answer);
+      else mockAccount.mockResolvedValue(answer);
+      setOpenPasskey(session);
+      const view = render(page(session));
+      await act(async () => undefined);
+      return view;
+    }
+    // One group holds every setup; those of own keys follow the two with a key of DFX.
+    const own = () => setups().slice(2);
+    const connection = (online: boolean) =>
+      act(async () => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: online });
+        window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+      });
+
+    // SWI-2: without the feature, without the signal and without the route the page is the one before.
+    it.each([
+      ['its feature is off', () => Promise.resolve(render(page())), 0],
+      ['its answer has no signal', () => open(SESSION, { wallets: [listed(THREE_DEVICES)] }), 1],
+      ['it knows no such route', () => open(SESSION, coded('NotFound', { statusCode: 404 })), 1],
+    ])('are not there while wallet-api says so little: %s', async (_name, start, asked) => {
+      await start();
+      expect(mockAccount).toHaveBeenCalledTimes(asked);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByText('Your multisig wallets')).not.toBeInTheDocument();
+      click('Choose your setup');
+      expect(setups()).toHaveLength(2);
+      expect(screen.queryByText(OWN)).not.toBeInTheDocument();
+    });
+
+    it('are a choice of their own beside the setups with a key of DFX', async () => {
+      await open(openSession(walletRing()));
+      click('Choose your setup');
+      expect(screen.getByRole('heading', { name: OWN })).toBeInTheDocument();
+      expect(own().map((button) => button.querySelector('b')?.textContent)).toEqual([
+        'Three BitBox02',
+        'Two BitBox02 and this wallet',
+        'Add an existing multisig wallet',
+      ]);
+      fireEvent.click(own()[1]);
+      expect(own().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+      fireEvent.click(setups()[0]);
+      expect(own()[1]).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(own()[1]);
+      click('Continue');
+      expect(mockOwn).toMatchObject({ start: 'two-devices-and-wallet', online: true, onHeld });
+      act(() => (mockOwn?.onLeave as () => void)());
+      expect(screen.getByRole('heading', { name: 'A separate high-security wallet' })).toHaveFocus();
+    });
+
+    it('need the open key ring for the setup with the key of this wallet', async () => {
+      await open();
+      click('Choose your setup');
+      expect(own()).toHaveLength(2);
+      fireEvent.click(own()[0]);
+      click('Continue');
+      expect(mockOwn).toMatchObject({ start: 'three-devices' });
+    });
+
+    it('are listed with their balance and whether they are confirmed, and open from there', async () => {
+      await open(SESSION, accountView([listed(THREE_DEVICES), listed(WITH_WALLET, { id: 'set-2', bound: false })]));
+      const rows = within(screen.getByRole('region', { name: 'Your multisig wallets' })).getAllByRole('button');
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toHaveTextContent(`Multisig wallet ${THREE_DEVICES.checksum}`);
+      expect(rows[0]).toHaveTextContent('0.001');
+      expect(rows[0]).not.toHaveTextContent('Not confirmed yet');
+      expect(rows[1]).toHaveTextContent('Not confirmed yet');
+      fireEvent.click(rows[1]);
+      expect(mockOwn).toMatchObject({ start: { id: 'set-2' }, keys: { offered: true } });
+    });
+
+    it('are gone without internet, also a choice made before', async () => {
+      await open(SESSION, accountView([listed(THREE_DEVICES)]));
+      try {
+        await connection(false);
+        expect(screen.queryByText('Your multisig wallets')).not.toBeInTheDocument();
+        await connection(true);
+        click('Choose your setup');
+        fireEvent.click(own()[0]);
+        await connection(false);
+        expect(screen.queryByText(OWN)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+      } finally {
+        await connection(true);
+      }
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    });
+
+    it('stay as they were, marked as older, when they cannot be loaded again', async () => {
+      await open(SESSION, accountView([listed(THREE_DEVICES)]));
+      mockAccount.mockRejectedValue(coded('x'));
+      try {
+        await connection(false);
+      } finally {
+        await connection(true);
+      }
+      expect(screen.getByRole('alert')).toHaveTextContent('The data shown is older.');
+      expect(screen.getByText('Your multisig wallets')).toBeInTheDocument();
+    });
+  });
+
   it('has every text in German, French and Italian', () => {
     const texts = [
       'DFX Ultra',
@@ -142,6 +284,11 @@ describe('PasskeyUltra', () => {
       'Activating DFX Ultra is not available yet.',
       'Activate DFX Ultra',
       'Change setup',
+      'Your own keys only',
+      'Your multisig wallets',
+      'Three BitBox02',
+      'Two BitBox02 and this wallet',
+      'Add an existing multisig wallet',
     ];
     for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
       const home = messages as Record<string, string>;

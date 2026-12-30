@@ -1,15 +1,47 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { formatBtc } from './passkey-bitcoin';
+import PasskeyHardwareMultisig, { type OwnKeysStart } from './passkey-hardware-multisig';
+import { useOwnKeys } from './passkey-hardware-multisig-account';
+import { useOnline } from './passkey-offline';
+import type { OpenPasskey } from './passkey-session';
 import { useSendPageStep } from './passkey-wallet-page';
 
-// DFX Ultra: the separate high-security wallet of the passkey wallet (Bitcoin and Ethereum), a 2-of-3 multisig.
+// DFX Ultra: the separate high-security wallets beside the passkey wallet, each a 2-of-3 multisig. Two setups have a key
+// of DFX (Bitcoin and Ethereum), two are of the user's own keys only (Bitcoin).
 // This page explains the model and lets the customer choose a setup. It holds no rule of its own: who may sign
-// what is enforced by wallet-api and the DFX co-signer; the texts only describe it.
+// what is enforced by wallet-api and the DFX co-signer; the texts only describe it. The setups with a key of DFX are
+// explained and not activated yet. The wallets of own keys (passkey-hardware-multisig.tsx) are offered once wallet-api's
+// answer names them (`ownKeys`, useOwnKeys); without it the page is as it was before them.
 
 export type UltraSetup = 'two-devices' | 'device-and-passkey';
 
 // The summary exists only with a chosen setup.
-type UltraStep = { name: 'intro' } | { name: 'setup'; setup?: UltraSetup } | { name: 'summary'; setup: UltraSetup };
+type OwnSetup = Extract<OwnKeysStart, string>;
+type UltraStep =
+  | { name: 'intro' }
+  | { name: 'setup'; setup?: UltraSetup | OwnSetup }
+  | { name: 'summary'; setup: UltraSetup }
+  | { name: 'own'; start: OwnKeysStart };
+
+const OWN_SETUPS: Record<OwnSetup, { title: string; text: string }> = {
+  'three-devices': {
+    title: 'Three BitBox02',
+    text: 'Any two of three BitBox02 send. DFX holds no key of this wallet.',
+  },
+  'two-devices-and-wallet': {
+    title: 'Two BitBox02 and this wallet',
+    text: 'Two BitBox02 and your DFX Web Wallet hold one key each. Any two of them send. DFX holds no key of this wallet.',
+  },
+  existing: {
+    title: 'Add an existing multisig wallet',
+    text: 'A 2-of-3 wallet you use in another app already, by its descriptor.',
+  },
+};
+
+function isOwnSetup(setup: UltraSetup | OwnSetup): setup is OwnSetup {
+  return setup in OWN_SETUPS;
+}
 
 const SETUPS: UltraSetup[] = ['two-devices', 'device-and-passkey'];
 
@@ -67,23 +99,38 @@ function previousStep(step: UltraStep): UltraStep | undefined {
   return undefined;
 }
 
-export default function PasskeyUltra(): JSX.Element {
+interface PasskeyUltraProps {
+  session: OpenPasskey;
+  // Whether a payment of an own-key wallet is being sent here, or its outcome shows: the desk keeps the page then.
+  onHeld: (held: boolean) => void;
+}
+
+export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JSX.Element {
   const { translate } = useSettingsContext();
-  const t = (key: string) => translate('screens/home', key);
+  const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
   const pageStep = useSendPageStep();
+  const online = useOnline();
+  const keys = useOwnKeys(session, online);
+  // Own-key wallets show no balance and offer nothing without internet.
+  const ownShown = keys.offered && online;
+  const ownSetups = (Object.keys(OWN_SETUPS) as OwnSetup[]).filter(
+    (setup) => setup !== 'two-devices-and-wallet' || session.keys !== undefined,
+  );
   const [step, setStep] = useState<UltraStep>({ name: 'intro' });
   const heading = useRef<HTMLHeadingElement>(null);
   const opened = useRef(false);
 
   // On the first render the page heading takes the focus; each later step names itself by its own heading,
-  // which every step renders.
+  // which every step renders; the views of the own-key wallets focus theirs themselves.
   useEffect(() => {
-    if (opened.current) (heading.current as HTMLHeadingElement).focus();
+    if (opened.current) heading.current?.focus();
     opened.current = true;
   }, [step.name]);
 
   // Back on the page returns to the step before this one.
   useEffect(() => {
+    // The own-key wallets have steps of their own and set Back themselves.
+    if (step.name === 'own') return;
     const previous = previousStep(step);
     pageStep?.setBack(previous && (() => setStep(previous)));
   }, [pageStep, step]);
@@ -121,6 +168,37 @@ export default function PasskeyUltra(): JSX.Element {
             </li>
           ))}
         </ul>
+        {ownShown && keys.failed && (
+          <p role="alert" className="mt-4 text-sm leading-[1.43] text-dfxRed-100">
+            {t('Your multisig wallets could not be loaded again. The data shown is older.')}
+          </p>
+        )}
+        {ownShown && keys.wallets.length > 0 && (
+          <section aria-labelledby="passkey-ultra-own-title" className="mt-6">
+            <h3 id="passkey-ultra-own-title" className="mb-2 text-sm font-semibold leading-[1.43] text-dfxGray-800">
+              {t('Your multisig wallets')}
+            </h3>
+            <ul className="flex flex-col gap-2">
+              {keys.wallets.map((wallet) => (
+                <li key={wallet.id}>
+                  <button
+                    className={`${card} w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800`}
+                    data-key-set={wallet.id}
+                    onClick={() => setStep({ name: 'own', start: { id: wallet.id } })}
+                  >
+                    <b className="block font-semibold">
+                      {t('Multisig wallet {{checksum}}', { checksum: wallet.descriptor.slice(-8) })}
+                    </b>
+                    <span className="block text-sm leading-[1.43] text-dfxGray-800">
+                      {formatBtc(wallet.balance.total)}
+                      {wallet.bound ? '' : ` · ${t('Not confirmed yet')}`}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <button className={primary} onClick={() => setStep({ name: 'setup' })}>
           {t('Choose your setup')}
         </button>
@@ -130,6 +208,10 @@ export default function PasskeyUltra(): JSX.Element {
 
   if (step.name === 'setup') {
     const { setup } = step;
+    // A choice among the own keys counts only while they are offered.
+    const chosen = setup !== undefined && isOwnSetup(setup) && !ownShown ? undefined : setup;
+    const next = (choice: UltraSetup | OwnSetup): UltraStep =>
+      isOwnSetup(choice) ? { name: 'own', start: choice } : { name: 'summary', setup: choice };
     return (
       <div className="px-4" data-testid="passkey-ultra-setup">
         <h2 id="passkey-ultra-setup-title" ref={heading} tabIndex={-1} className={stepHeading}>
@@ -167,16 +249,51 @@ export default function PasskeyUltra(): JSX.Element {
               </button>
             );
           })}
+          {ownShown && (
+            <>
+              <h3 className="mt-3 font-semibold">{t('Your own keys only')}</h3>
+              {ownSetups.map((option) => (
+                <button
+                  key={option}
+                  aria-pressed={setup === option}
+                  className={`${card} border-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 ${
+                    setup === option ? 'border-dfxBlue-800' : 'border-dfxGray-300'
+                  }`}
+                  onClick={() => setStep({ name: 'setup', setup: option })}
+                >
+                  <span className="block">
+                    <b className="font-semibold">{t(OWN_SETUPS[option].title)}</b>
+                  </span>
+                  <span className="mt-1 block text-sm leading-[1.43] text-dfxBlue-400">
+                    {t(OWN_SETUPS[option].text)}
+                  </span>
+                </button>
+              ))}
+            </>
+          )}
         </div>
         <button
           className={primary}
-          disabled={setup === undefined}
+          disabled={chosen === undefined}
           // Disabled until a setup is chosen, so a click always has one.
-          onClick={() => setStep({ name: 'summary', setup: setup as UltraSetup })}
+          onClick={() => setStep(next(chosen as UltraSetup | OwnSetup))}
         >
           {t('Continue')}
         </button>
       </div>
+    );
+  }
+
+  if (step.name === 'own') {
+    return (
+      <PasskeyHardwareMultisig
+        session={session}
+        keys={keys}
+        online={online}
+        start={step.start}
+        onHeld={onHeld}
+        onLeave={() => setStep({ name: 'intro' })}
+      />
     );
   }
 

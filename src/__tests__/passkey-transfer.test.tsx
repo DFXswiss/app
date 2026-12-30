@@ -105,7 +105,10 @@ async function renderSend(
   send: SendPayment,
   loadFees: () => Promise<SendFees> = async () => FEES,
   onDone: () => void = jest.fn(),
-  extra?: Pick<Parameters<typeof PasskeySendPanel>[0], 'onSell' | 'sellDisabled' | 'resubmit'>,
+  extra?: Pick<
+    Parameters<typeof PasskeySendPanel>[0],
+    'onSell' | 'sellDisabled' | 'resubmit' | 'availableSats' | 'availableOnly' | 'reviewStatus' | 'reviewDetails'
+  >,
 ) {
   const view = render(
     <PasskeySendPanel loadFees={loadFees} send={send} onDone={onDone} network="regtest" {...extra} />,
@@ -1971,6 +1974,39 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Payment sent' })).toHaveFocus();
     expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('abc123');
     expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
+  });
+
+  // A payment of a 2-of-3 wallet is signed step by step on the review, which says above and below it how it stands.
+  it('shows what is said of a payment that is signed on the review, and only there', async () => {
+    await renderSend(
+      async (_input, confirm) => {
+        await confirm(REVIEW);
+        return new Promise<SendResult>(() => undefined);
+      },
+      undefined,
+      undefined,
+      { reviewStatus: <p>1 of 2 signatures</p>, reviewDetails: <p>Fee rate</p> },
+    );
+    enterAmount(ADDR, '15000');
+    expect(screen.queryByText('1 of 2 signatures')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByText('1 of 2 signatures')).toBeInTheDocument();
+    expect(screen.getByText('Fee rate')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(screen.getByText('1 of 2 signatures')).toBeInTheDocument();
+  });
+
+  // What one payment can send is less than the balance of a 2-of-3 wallet: more is refused before wallet-api is asked.
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])('refuses more than one payment can send where that is what is available (%s)', async (availableOnly, refused) => {
+    await renderSend(jest.fn(), undefined, undefined, { availableOnly, availableSats: '14999' });
+    enterAmount(ADDR, '15000');
+    expect(screen.queryByTestId('passkey-amount-over-balance') !== null).toBe(refused);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(refused);
   });
 
   it('restores a confirmed payment while it submits and after it succeeds or fails', async () => {

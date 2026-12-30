@@ -96,6 +96,15 @@ describe('passkey-email', () => {
     expect(JSON.stringify({ ...window.localStorage })).not.toContain('person@example.com');
   });
 
+  it('says how the payment ended that the lock stopped, beside the reason of the lock', () => {
+    const notice = { key: 'You signed out of your wallet.' };
+    const view = render(<PasskeyEmailStep {...props({ notice, endedPayment: 'It ended.' })} />);
+    expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('You signed out of your wallet.');
+    expect(screen.getByRole('alert')).toHaveTextContent('It ended.');
+    view.rerender(<PasskeyEmailStep {...props({ notice })} />);
+    expect(screen.queryByText('It ended.')).not.toBeInTheDocument();
+  });
+
   describe('the address rule', () => {
     it.each([
       ['person@example.com', undefined],

@@ -1,0 +1,427 @@
+import type { WalletUltraAccount } from '@dfx.swiss/core';
+import { KeyRingMultisigSigner, type KeyRing, type MultisigWallet } from '@dfx.swiss/wallet';
+import { useWalletApi } from '@dfx.swiss/react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { useLayoutContext } from '../../../contexts/layout.context';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { bitcoinBlockchain } from './passkey-bitcoin';
+import { formatTime } from './passkey-business';
+import { PASSKEY_ERROR_PAYMENT_PREPARED } from './passkey-error-text';
+import { WALLET_IDLE_MINUTES } from './passkey-guard';
+import { setEndedPayment } from './passkey-lock';
+import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import { getOpenPasskey, type OpenPasskey } from './passkey-session';
+import { submitFailureCode } from './passkey-submit';
+import {
+  DangerNotice,
+  PasskeySendPanel,
+  paymentErrorText,
+  SendLines,
+  type SendPayment,
+  type SendResult,
+  type SendReview,
+} from './passkey-transfer';
+import { useWalletFeature } from './passkey-wallet-features';
+import { SendPageStepContext, useSendPageStep } from './passkey-wallet-page';
+import { createWalletClient } from './wallet-client';
+import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
+import { coded, errorCode, type KeySet, secondSignerText } from './passkey-hardware-multisig-api';
+import { type MultisigDevice, useMultisigRun } from './passkey-hardware-multisig-device';
+import {
+  AlertLine,
+  DeviceButton,
+  DeviceLine,
+  HARDWARE_PRIMARY,
+  HARDWARE_SECONDARY,
+  HARDWARE_TEXT,
+} from './passkey-hardware-multisig-parts';
+import {
+  keySetReview,
+  type KeySetSend,
+  type KeySetSigners,
+  type KeySetSubmitFailure,
+  resubmitKeySet,
+  sendFromKeySet,
+} from './passkey-hardware-multisig-payment';
+
+export const CONFIRM_ON_BITBOX = 'Check the recipient, the amount and the fee on your BitBox02 and confirm there.';
+export const CONFIRM_AGAIN = 'Confirm again';
+export const SIGN_WITH_TWO = 'Sign with two BitBox02 instead';
+export const SIGN_WITH_WALLET = 'Sign with this wallet and one BitBox02';
+export const CONNECT_TO_SIGN = 'Connect a BitBox02 of this wallet to sign.';
+export const CONNECT_NEXT_TO_SIGN = 'Unplug the BitBox02 that has signed and connect another one of this wallet.';
+export const LOCK_NOTE =
+  'This wallet locks after {{minutes}} minutes without input, also while a BitBox02 waits for you. The payment then ends.';
+
+interface MultisigSendProps {
+  session: OpenPasskey;
+  wallet: KeySet;
+  keySet: MultisigWallet;
+  walletKey: MultisigDeviceKey | undefined;
+  device: MultisigDevice;
+  unsupported: string | undefined;
+  load: () => Promise<WalletUltraAccount>;
+  // Whether this view holds a payment that is being sent, or whose outcome it shows: only this view says how that payment
+  // ended and submits it again, so the page keeps it on the screen, also without internet.
+  onHeld: (held: boolean) => void;
+  // The lost internet ended a payment before its submit, and how: this view is over with it.
+  onEnded: (sentence: string) => void;
+  onDone: () => void;
+}
+
+// Where the payment stands: until when its keys can sign, how many have, and why the last signer gave no signature.
+interface Signing {
+  preparedId: string;
+  expiresAt: string;
+  feeRate: SendReview['feeRate'];
+  change: SendReview['change'];
+  signatures: number;
+  // The visitor confirmed the payment: its keys sign now.
+  confirmed: boolean;
+  waiting: boolean;
+  failure?: string;
+}
+
+type Signer = Awaited<ReturnType<KeySetSigners>>;
+
+interface Waiter {
+  signedBy: string[];
+  resolve: (signer: Signer) => void;
+  reject: (error: unknown) => void;
+}
+
+// The send of a 2-of-3 wallet of own keys: the send panel of the wallet, with the payment prepared from the confirmed
+// coins of the key set and signed by two of its keys in turn: the key of the open wallet, where it is one of them, and
+// BitBox02 that are connected one after the other. A lock ends the payment at once, also while a device still shows it.
+export default function PasskeyHardwareMultisigSend({
+  session,
+  wallet,
+  keySet,
+  walletKey,
+  device,
+  unsupported,
+  load,
+  onHeld,
+  onEnded,
+  onDone,
+}: MultisigSendProps): JSX.Element {
+  const { translate, locale } = useSettingsContext();
+  const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
+  const scrollRef = useLayoutContext()?.scrollRef;
+  const walletApi = useWalletApi(session.token);
+  const destinationCheck = useWalletFeature('destinationCheck');
+  const network = session.bitcoinNetwork;
+  const blockchain = bitcoinBlockchain(network);
+  const [currency, setCurrency] = useState<WalletCurrency>(() =>
+    FeatureFlags.walletDataCentral ? 'CHF' : readWalletCurrency(),
+  );
+  const { busy, alert, run } = useMultisigRun(network);
+  const [signing, setSigning] = useState<Signing>();
+  const [again, setAgain] = useState<{ reason: string; answer: (yes: boolean) => void }>();
+  const holdsWalletKey = walletKey !== undefined && keySet.position(walletKey) >= 0;
+  const [withWallet, setWithWallet] = useState(holdsWalletKey);
+  // The choice as it stands when the payment is confirmed: the review offers it.
+  const walletSigns = useRef(withWallet);
+  walletSigns.current = withWallet;
+  const running = useRef<KeySetSend | undefined>(undefined);
+  // The payment this view runs: the next one, or leaving the view, takes its turn away.
+  const turn = useRef(0);
+  // A confirmed payment, or its submit once more, is on its way.
+  const busySend = useRef(false);
+  const waiter = useRef<Waiter | undefined>(undefined);
+  // The payments this view prepared and did not submit: the next one releases them, where wallet-api lists them still.
+  const mine = useRef(new Set<string>());
+
+  // The display currency the account keeps at wallet-api, as the desk reads it; CHF until it answers.
+  useEffect(() => {
+    if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return;
+    createWalletClient()
+      .walletSettings(session)
+      .then(
+        (settings) => {
+          if (isWalletCurrency(settings.currency)) setCurrency(settings.currency);
+        },
+        () => undefined,
+      );
+  }, [session.token]);
+
+  function takeTurn(): () => boolean {
+    const own = ++turn.current;
+    running.current?.end();
+    running.current?.release();
+    running.current = undefined;
+    return () => turn.current === own;
+  }
+
+  useEffect(
+    () => () => {
+      takeTurn();
+      onHeld(false);
+    },
+    [],
+  );
+
+  // One payment at a time: a prepared one that is not of this view (of another tab or device, or from before a lock) is
+  // released by the visitor on the page of the wallet, never by the way.
+  async function releaseMine({ prepared = [] }: KeySet): Promise<void> {
+    if (prepared.some(({ preparedId }) => !mine.current.has(preparedId))) {
+      throw new Error(PASSKEY_ERROR_PAYMENT_PREPARED);
+    }
+    const client = createWalletClient();
+    for (const { preparedId } of prepared) await client.ultraDiscard(session, preparedId).catch(() => undefined);
+  }
+
+  const payment: SendPayment = async (input, confirm) => {
+    const current = takeTurn();
+    onHeld(false);
+    setEndedPayment(undefined);
+    const stay = () => {
+      if (!current()) throw coded('sign-check-refused');
+    };
+    const fresh = (await load()).wallets.find(({ id }) => id === wallet.id);
+    stay();
+    if (!fresh) throw coded('DescriptorNotRegistered');
+    await releaseMine(fresh);
+    stay();
+
+    const send = createWalletClient().multisigSend(session);
+    running.current = send;
+    let askWallet = false;
+    let expired = false;
+    let ended: string | undefined;
+    let refuseAgain: ((error: unknown) => void) | undefined;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    const update = (next: Partial<Signing>) => {
+      if (current()) setSigning((now) => now && { ...now, ...next });
+    };
+
+    const signers: KeySetSigners = ({ signatures, signedBy, failure }) => {
+      if (expired) throw coded('prepare-expired');
+      update({ signatures, failure: failure === undefined ? undefined : secondSignerText(failure, network) });
+      if (askWallet) {
+        askWallet = false;
+        return new KeyRingMultisigSigner(session.keys as KeyRing);
+      }
+      return new Promise((resolve, reject) => {
+        waiter.current = { signedBy, resolve, reject };
+        update({ waiting: true });
+      });
+    };
+
+    try {
+      return await sendFromKeySet(
+        send,
+        fresh,
+        input,
+        async (prepared) => {
+          const { preparedId, expiresAt } = prepared.prepare;
+          mine.current.add(preparedId);
+          if (!current()) return false;
+          const review = keySetReview(prepared);
+          const { feeRate, change } = review;
+          setSigning({ preparedId, expiresAt, feeRate, change, signatures: 0, confirmed: false, waiting: false });
+          // No key can sign after this time: the wait for a BitBox02, and a request on one, end with it.
+          expiry = setTimeout(
+            () => {
+              expired = true;
+              waiter.current?.reject(coded('prepare-expired'));
+              refuseAgain?.(coded('prepare-expired'));
+              void device.close();
+            },
+            Math.max(0, Date.parse(expiresAt) - Date.now()),
+          );
+          const yes = await confirm(review);
+          askWallet = walletSigns.current;
+          if (yes && current()) {
+            busySend.current = true;
+            update({ confirmed: true });
+            onHeld(true);
+          }
+          return yes;
+        },
+        signers,
+        (cause) =>
+          new Promise<boolean>((resolve, reject) => {
+            // After its expiry no confirmation can send it any more.
+            if (expired) return reject(coded('prepare-expired'));
+            refuseAgain = reject;
+            const answer = (yes: boolean) => {
+              setAgain(undefined);
+              resolve(yes);
+            };
+            setAgain({ reason: paymentErrorText(cause), answer });
+          }),
+      );
+    } catch (error) {
+      const failure = expired && submitFailureCode(error) === undefined ? coded('prepare-expired') : error;
+      // A payment that may have been sent is not released by the next one.
+      if (submitFailureCode(error)) mine.current.delete((error as KeySetSubmitFailure).prepared.prepare.preparedId);
+      // Without a submit there is no outcome to keep.
+      else if (current()) onHeld(false);
+      if (send.closed && errorCode(failure) === 'sign-check-refused') {
+        // After a lock the page is gone with the session: the login says how the payment ended. Without internet the page
+        // says it, once the device is closed.
+        if (getOpenPasskey()) ended = paymentErrorText(failure);
+        else setEndedPayment(paymentErrorText(failure));
+      }
+      throw failure;
+    } finally {
+      clearTimeout(expiry);
+      if (current()) {
+        busySend.current = false;
+        waiter.current = undefined;
+        setSigning(undefined);
+        setAgain(undefined);
+        void load().catch(() => undefined);
+      }
+      // What a device still shows is dropped with its connection.
+      await device.close();
+      if (ended !== undefined) onEnded(ended);
+    }
+  };
+
+  async function resubmit(failure: unknown): Promise<SendResult> {
+    busySend.current = true;
+    try {
+      return await resubmitKeySet(running.current as KeySetSend, failure as KeySetSubmitFailure, load);
+    } finally {
+      busySend.current = false;
+      void load().catch(() => undefined);
+    }
+  }
+
+  // The next BitBox02: one that is no key of the wallet, or that has signed, is told so here and asked for nothing.
+  const connectSigner = () =>
+    run(async (check) => {
+      await device.connect(network);
+      check();
+      const { fingerprint } = await device.member(keySet);
+      const waiting = waiter.current;
+      if (!waiting) return;
+      if (waiting.signedBy.includes(fingerprint)) {
+        await device.close();
+        throw coded('multisig-already-signed');
+      }
+      waiter.current = undefined;
+      setSigning((now) => now && { ...now, waiting: false, failure: undefined });
+      waiting.resolve({
+        multisigKey: (own, live) => device.ask((signer) => signer.multisigKey(own, live)),
+        register: (own, live) => device.ask((signer) => signer.register(own, live)),
+        // Closed after its turn: only one BitBox02 is connected at a time.
+        signPsbt: (psbt, context) =>
+          device.ask((signer) => signer.signPsbt(psbt, context)).finally(() => device.close()),
+      });
+    });
+
+  // Back gives the payment up, also a signed one, and releases it; a payment whose submit has started goes on.
+  function giveUp(): void {
+    if (again) return again.answer(false);
+    if (signing) void running.current?.sender.cancel(signing.preparedId).catch(() => undefined);
+  }
+
+  // Back of the page header, for this view: a confirmed payment is given up by it and never left to run behind the page.
+  // The panel names each of its steps there too, and one before the review ends the hold of a payment and its outcome.
+  const giveUpRef = useRef(giveUp);
+  giveUpRef.current = giveUp;
+  const onHeldRef = useRef(onHeld);
+  onHeldRef.current = onHeld;
+  const outer = useSendPageStep();
+  // Both stay the same functions while the page around changes its frame, as those of the page do.
+  const steps = useMemo(
+    () =>
+      outer && {
+        setBack: (handler: (() => void) | undefined) =>
+          outer.setBack(handler && (() => (busySend.current ? giveUpRef.current() : handler()))),
+        report: (heading: string | null | undefined, options?: { inset?: boolean }) => {
+          if (heading && heading !== 'Check the payment') onHeldRef.current(false);
+          outer.report(heading, options);
+        },
+      },
+    [outer?.setBack, outer?.report],
+  );
+  const pageStep = useMemo(() => outer && { ...outer, ...steps }, [outer, steps]);
+
+  const time = signing && formatTime(signing.expiresAt, locale);
+  const count = t('{{count}} of 2 signatures', { count: String(signing?.signatures ?? 0) });
+
+  // Above the payment: the key that signs next, or the confirmation that is asked again. The panel holds its own buttons
+  // while the payment runs, so this part has the one that ends it.
+  const status = again ? (
+    <div className="grid gap-2" data-testid="multisig-send-again">
+      <DangerNotice title={t(again.reason)} />
+      <button type="button" className={HARDWARE_PRIMARY} onClick={() => again.answer(true)}>
+        {t(CONFIRM_AGAIN)}
+      </button>
+      <button type="button" className={HARDWARE_SECONDARY} onClick={() => again.answer(false)}>
+        {t('Cancel')}
+      </button>
+    </div>
+  ) : signing?.confirmed ? (
+    <div data-testid="multisig-send-signing">
+      <p role="status" className="text-base font-semibold leading-[1.5]">
+        {count}
+      </p>
+      {signing.waiting && (
+        <>
+          <p className={`mt-1 ${HARDWARE_TEXT}`}>
+            {t(signing.signatures > 0 && !withWallet ? CONNECT_NEXT_TO_SIGN : CONNECT_TO_SIGN)}
+          </p>
+          <AlertLine text={alert ?? signing.failure} />
+          <DeviceButton unsupported={unsupported} disabled={busy} onClick={() => void connectSigner()} />
+        </>
+      )}
+      {!signing.waiting && device.asked ? (
+        <p role="status" className="mt-1 text-base leading-[1.5]">
+          {t(CONFIRM_ON_BITBOX)}
+        </p>
+      ) : (
+        <DeviceLine device={device} />
+      )}
+      {signing.signatures < 2 && (
+        <button type="button" className={`${HARDWARE_SECONDARY} mt-2`} onClick={giveUp}>
+          {t('Cancel')}
+        </button>
+      )}
+    </div>
+  ) : null;
+  const details = signing && (
+    <div className="grid gap-2" data-testid="multisig-send-details">
+      <SendLines
+        lines={[
+          { label: t('Fee rate'), value: t('{{rate}} sat/vB', { rate: String(signing.feeRate) }) },
+          { label: t('Change'), value: `${signing.change} ${t('sats')}` },
+          { label: t('Can be signed until'), value: time },
+          { label: t('Signatures'), value: count, testId: 'multisig-send-signatures' },
+        ]}
+      />
+      <p className={HARDWARE_TEXT}>{t(LOCK_NOTE, { minutes: String(WALLET_IDLE_MINUTES) })}</p>
+      {!signing.confirmed && holdsWalletKey && (
+        <button type="button" className={HARDWARE_SECONDARY} onClick={() => setWithWallet((now) => !now)}>
+          {t(withWallet ? SIGN_WITH_TWO : SIGN_WITH_WALLET)}
+        </button>
+      )}
+    </div>
+  );
+
+  const panel = (
+    <PasskeySendPanel
+      // Glass design: the page opens on the form with the amount and the address, as the send of the wallet.
+      form
+      scrollRef={scrollRef}
+      loadFees={() => walletApi.getBitcoinFees(blockchain)}
+      send={payment}
+      resubmit={resubmit}
+      onDone={onDone}
+      sellDisabled
+      network={network}
+      availableSats={wallet.spendable === undefined ? undefined : String(wallet.spendable)}
+      fiat={FeatureFlags.walletFiatValues ? { currency, load: walletApi.getBtcValue, blockchain } : undefined}
+      checkDestination={destinationCheck ? (input) => walletApi.checkDestination({ input, blockchain }) : undefined}
+      availableOnly
+      reviewStatus={status}
+      reviewDetails={details}
+    />
+  );
+  return <SendPageStepContext.Provider value={pageStep}>{panel}</SendPageStepContext.Provider>;
+}

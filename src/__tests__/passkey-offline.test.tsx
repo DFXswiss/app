@@ -99,6 +99,16 @@ jest.mock('../components/home/wallet/passkey-opening', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-opening'),
   passkeyOnOpen: () => false,
 }));
+// The DFX Ultra page stands in with the hold of an own-key payment (onHeld); its views have their own tests.
+jest.mock('../components/home/wallet/passkey-ultra', () => ({
+  __esModule: true,
+  default: ({ onHeld }: { onHeld: (held: boolean) => void }) => (
+    <div data-testid="ultra-page">
+      <button onClick={() => onHeld(true)}>Hold payment</button>
+      <button onClick={() => onHeld(false)}>End payment view</button>
+    </div>
+  ),
+}));
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-reload'),
   keepWalletDisplay: (...args: unknown[]) => mockKeepDisplay(...args),
@@ -1364,6 +1374,44 @@ describe('PasskeyDesk offline', () => {
     await click('End transfer');
     expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
     expect(screen.queryByTestId('trade-buy')).not.toBeInTheDocument();
+  });
+
+  // DFX Ultra sends a payment of an own-key wallet: only its page says how that payment ended.
+  describe('the DFX Ultra page', () => {
+    const ultra = FeatureFlags.ultra;
+    beforeEach(() => {
+      FeatureFlags.ultra = true;
+    });
+    afterEach(() => {
+      FeatureFlags.ultra = ultra;
+    });
+
+    it('stays while it holds a payment and the browser is offline, and only then', async () => {
+      open();
+      await renderDesk('/wallet/ultra');
+      await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+      await click('Hold payment');
+      setOnline(false);
+      expect(screen.getByTestId('ultra-page')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+      const loads = mockGetConfig.mock.calls.length;
+      await click('End payment view');
+      expect(screen.getByTestId('passkey-offline')).toBeInTheDocument();
+      expect(mockGetConfig.mock.calls.length).toBe(loads);
+    });
+
+    it('loads the wallet again when the hold ends while wallet-api could not be reached', async () => {
+      open();
+      await renderDesk('/wallet/ultra');
+      await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+      await click('Hold payment');
+      await loseWalletApi();
+      expect(screen.getByTestId('ultra-page')).toBeInTheDocument();
+      const loads = mockGetConfig.mock.calls.length;
+      await click('End payment view');
+      await waitFor(() => expect(mockGetConfig.mock.calls.length).toBeGreaterThan(loads));
+      await waitFor(() => expect(screen.getByTestId('ultra-page')).toBeInTheDocument());
+    });
   });
 
   it('shows the offline view on the bank purchase page without a held transfer', async () => {

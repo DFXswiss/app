@@ -1,0 +1,130 @@
+// SWI-2: the own-key wallets are there only when wallet-api says so twice, by its feature `ultra` and by `ownKeys`.
+const mockAccount = jest.fn();
+let mockFeature = true;
+let mockLive = 0;
+jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
+  useWalletFeature: (name: string) => name === 'ultra' && mockFeature,
+}));
+jest.mock('../components/home/wallet/passkey-live', () => ({ useLiveVersion: () => mockLive }));
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({ ultraAccount: (...args: unknown[]) => mockAccount(...args) }),
+}));
+
+import { act, renderHook } from '@testing-library/react';
+import type { WalletUltraAccount } from '@dfx.swiss/core';
+import { useOwnKeys } from '../components/home/wallet/passkey-hardware-multisig-account';
+import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { THREE_DEVICES, accountView, coded, listed } from '../test-utils/multisig';
+
+const session = (token = 'one'): OpenPasskey => ({ token, credentialId: 'AQID', bitcoinNetwork: 'mainnet' });
+const SET = listed(THREE_DEVICES);
+const NONE = { offered: false, wallets: [], unresolved: undefined, failed: false };
+
+async function open(first = session(), online = true) {
+  setOpenPasskey(first);
+  const view = renderHook(({ current, on }) => useOwnKeys(current, on), {
+    initialProps: { current: first, on: online },
+  });
+  await act(async () => undefined);
+  return view;
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  mockFeature = true;
+  mockLive = 0;
+  mockAccount.mockResolvedValue(accountView([SET]));
+});
+afterEach(() => setOpenPasskey(undefined));
+
+describe('the own-key wallets of the account', () => {
+  it('offers them with the feature and the signal of the answer', async () => {
+    const { result } = await open();
+    expect(mockAccount).toHaveBeenCalledWith(expect.objectContaining({ token: 'one' }));
+    expect(result.current).toMatchObject({ offered: true, wallets: [SET], unresolved: null, failed: false });
+  });
+
+  it('asks wallet-api nothing while its feature is off, and nothing without internet', async () => {
+    mockFeature = false;
+    expect((await open()).result.current).toMatchObject(NONE);
+    mockFeature = true;
+    const view = await open(session(), false);
+    expect(view.result.current).toMatchObject(NONE);
+    expect(mockAccount).not.toHaveBeenCalled();
+    view.rerender({ current: session(), on: true });
+    await act(async () => undefined);
+    expect(view.result.current.offered).toBe(true);
+  });
+
+  it.each([
+    ['an answer without the signal', () => mockAccount.mockResolvedValue({ wallets: [SET] })],
+    [
+      'an answer whose signal is not true',
+      () => mockAccount.mockResolvedValue({ wallets: [SET], ownKeys: 'true' } as never),
+    ],
+    ['a route that does not exist', () => mockAccount.mockRejectedValue(coded('NotFound', { statusCode: 404 }))],
+  ])('does not offer them for %s', async (_name, prepare) => {
+    prepare();
+    expect((await open()).result.current.offered).toBe(false);
+  });
+
+  it('reads them again with every change wallet-api reports, and keeps them when that fails', async () => {
+    const view = await open();
+    mockAccount.mockRejectedValueOnce(coded('x'));
+    mockLive = 1;
+    view.rerender({ current: session(), on: true });
+    await act(async () => undefined);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
+    expect(view.result.current).toMatchObject({ offered: true, wallets: [SET], failed: true });
+    await act(async () => {
+      await view.result.current.load();
+    });
+    expect(view.result.current.failed).toBe(false);
+  });
+
+  it('hands a failure to the one who asked', async () => {
+    const { result } = await open();
+    const failure = coded('x');
+    mockAccount.mockRejectedValueOnce(failure);
+    await act(async () => {
+      await expect(result.current.load()).rejects.toBe(failure);
+    });
+  });
+
+  it('shows the newest answer when an older one comes later', async () => {
+    const { result } = await open();
+    let late!: (answer: WalletUltraAccount) => void;
+    mockAccount.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    let older!: Promise<unknown>;
+    act(() => {
+      older = result.current.load();
+    });
+    mockAccount.mockResolvedValueOnce(accountView([]));
+    await act(async () => {
+      await result.current.load();
+    });
+    await act(async () => late(accountView([SET])));
+    await older;
+    expect(result.current.wallets).toEqual([]);
+  });
+
+  it('shows nothing of one session in another, nor after a lock', async () => {
+    const view = await open();
+    let late!: (answer: WalletUltraAccount) => void;
+    mockAccount.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    act(() => void view.result.current.load());
+    mockAccount.mockReturnValueOnce(new Promise(() => undefined));
+    setOpenPasskey(session('two'));
+    view.rerender({ current: session('two'), on: true });
+    expect(view.result.current).toMatchObject(NONE);
+    await act(async () => late(accountView([SET])));
+    expect(view.result.current).toMatchObject(NONE);
+
+    // The first answer of the new session fails: nothing of the one before is kept with it.
+    mockAccount.mockRejectedValueOnce(coded('x'));
+    await act(async () => {
+      await view.result.current.load().catch(() => undefined);
+    });
+    expect(view.result.current).toMatchObject({ offered: false, wallets: [], failed: true });
+  });
+});

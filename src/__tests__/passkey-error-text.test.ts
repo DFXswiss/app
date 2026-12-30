@@ -3,10 +3,13 @@ jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
+import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
 import {
   lastUnshownErrorCode,
   markPasswordConfirmation,
   PASSKEY_APP_ERROR_TEXTS,
+  PASSKEY_MULTISIG_ERROR_TEXTS,
+  PASSKEY_DEVICE_ERROR_TEXTS,
   PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
@@ -14,6 +17,7 @@ import {
   PASSKEY_ERROR_DID_NOT_UNLOCK,
   PASSKEY_ERROR_EXPIRED,
   PASSKEY_ERROR_FALLBACK,
+  PASSKEY_ERROR_FOREIGN_DEVICE,
   PASSKEY_ERROR_FRAMED,
   PASSKEY_ERROR_FUNDS,
   PASSKEY_ERROR_IN_APP,
@@ -753,10 +757,22 @@ describe('texts', () => {
     for (const text of texts) expect(source).toContain(`'${text}'`);
   });
 
+  // This module may not import src/hardware/ (the wallet client rule), so it repeats the sentences of the device.
+  it('repeats every sentence of a device error exactly', () => {
+    expect(PASSKEY_DEVICE_ERROR_TEXTS).toEqual(Object.values(DEVICE_ERROR_TEXT));
+  });
+
   it('lists every text the wallet modules throw themselves', () => {
     const thrown = SOURCES.filter(([file]) => !['../passkey-frame-note.tsx', 'connect-passkey.tsx'].includes(file))
       .flatMap(([, texts]) => texts)
-      .concat(PASSKEY_SEED_MISMATCH);
+      // The passkey gate names an expired payment by the constant (PASSKEY_ERROR_EXPIRED), not by its own words.
+      .concat(
+        PASSKEY_SEED_MISMATCH,
+        PASSKEY_ERROR_EXPIRED,
+        PASSKEY_ERROR_FOREIGN_DEVICE,
+        PASSKEY_MULTISIG_ERROR_TEXTS,
+        Object.values(DEVICE_ERROR_TEXT),
+      );
     expect([...PASSKEY_APP_ERROR_TEXTS].sort()).toEqual(thrown.sort());
   });
 

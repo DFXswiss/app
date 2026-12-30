@@ -131,6 +131,8 @@ export interface PasskeyEmailStepProps {
   error?: PasskeyEmailErrorText;
   // Why the step shows (a lock of the wallet), translation key and values.
   notice?: PasskeyEmailErrorText;
+  // How a payment ended that the lock stopped (getEndedPayment of passkey-lock.ts).
+  endedPayment?: string;
   // The address the step starts with: the one this tab used last, or the one typed on the other step.
   initialAddress?: string;
   initialName: string;
@@ -158,6 +160,7 @@ export default function PasskeyEmailStep({
   busy,
   error,
   notice,
+  endedPayment,
   initialAddress = '',
   initialName,
   rememberDays,
@@ -253,6 +256,7 @@ export default function PasskeyEmailStep({
           {t(create ? PASSKEY_EMAIL_CREATE_HEADING : PASSKEY_EMAIL_LOGIN_HEADING)}
         </h2>
         {notice !== undefined ? <PasskeyFlowNotice body={t(notice.key, notice.values)} /> : null}
+        {endedPayment !== undefined ? <PasskeyFlowNotice tone="danger" body={t(endedPayment)} /> : null}
         <p className="text-left text-base leading-[1.5] text-dfxGray-800">
           {t(create ? PASSKEY_EMAIL_CREATE_INTRO : PASSKEY_EMAIL_LOGIN_INTRO)}
         </p>

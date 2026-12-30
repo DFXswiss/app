@@ -149,6 +149,15 @@ export function refusalRemedy(error: unknown): RefusalRemedy | undefined {
   return AMOUNT_REFUSALS.includes(code) ? 'amount' : undefined;
 }
 
+// `max` of wallet-api's refusal of an amount that needs more inputs than one payment takes (TooManyInputs): the highest
+// amount one payment can send, in sats.
+export function highestAmountOf(error: unknown): string | undefined {
+  const max = (error as { max?: unknown } | null | undefined)?.max;
+  return passkeyErrorCode(error) === 'TooManyInputs' && Number.isSafeInteger(max) && (max as number) > 0
+    ? String(max)
+    : undefined;
+}
+
 export function isLowerFeeRefusal(error: unknown): boolean {
   const code = passkeyErrorCode(error);
   return code !== undefined && LOWER_FEE_REFUSALS.includes(code);
@@ -409,6 +418,7 @@ export const PREPARE_FAILED_RATE_HINT = 'Nothing was sent. Choose another networ
 // fallback is never silent.
 export const FEE_FALLBACK_NOTE = '{{from}} is not possible for this amount, so {{to}} is selected.';
 export const CHANGE_AMOUNT = 'Change amount';
+export const SEND_HIGHEST = 'Send the highest possible amount: {{amount}}';
 // Under the Custom field while the payment on the review does not have the rate in the field yet (switch
 // walletCustomFee); it describes the disabled Confirm and send.
 export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
@@ -2060,6 +2070,9 @@ export function PasskeySendPanel({
   sellBusy = false,
   network,
   availableSats,
+  availableOnly = false,
+  reviewStatus,
+  reviewDetails,
   dfxUnreachable = false,
   fiat,
   checkDestination,
@@ -2098,6 +2111,11 @@ export function PasskeySendPanel({
   sellBusy?: boolean;
   network?: PasskeyBitcoinNetwork;
   availableSats?: string;
+  // `availableSats` is what one payment can send at most, not the balance: the form refuses more in every unit.
+  availableOnly?: boolean;
+  // A payment that is signed step by step on the review: what the review says of it, above the payment and below it.
+  reviewStatus?: ReactNode;
+  reviewDetails?: ReactNode;
   dfxUnreachable?: boolean;
   // Switch walletFiatValues: the display currency and wallet-api's value route. Without it no fiat value shows.
   fiat?: SendFiat;
@@ -2206,6 +2224,8 @@ export function PasskeySendPanel({
   // What can resolve a refused prepare (refusalRemedy): the review keeps the fee choice for 'fee' and 'rate', and Change
   // amount for 'fee' and 'amount', so the screen is never a dead end.
   const [prepareRemedy, setPrepareRemedy] = useState<RefusalRemedy>();
+  // The highest amount one payment can send, in sats, where wallet-api names it with its refusal (highestAmountOf).
+  const [highestSats, setHighestSats] = useState<string>();
   // The preselected fee that could not pay the amount and the lower option the payment was prepared at instead.
   const [feeFallback, setFeeFallback] = useState<{ from: FeeChoice; to: FeeChoice }>();
   // Whether the person chose the fee (a fee option, Custom, or a restored payment): only the preselected fee falls back.
@@ -2291,7 +2311,7 @@ export function PasskeySendPanel({
   // new conversion at a later price.
   const satsAmount = frozenSats !== undefined && stage !== 'amount' ? frozenSats : liveSats;
   // With the switch the amount step refuses more than the balance in every unit (wallet-api still decides the rest).
-  const overBalance = fiatAmount && stage === 'amount' && exceedsBalance(liveSats, availableSats);
+  const overBalance = (fiatAmount || availableOnly) && stage === 'amount' && exceedsBalance(liveSats, availableSats);
   // An amount below the dust limit of the recipient's output type cannot be sent: it is refused here, not at prepare,
   // in every unit (the sats the typed amount names).
   const dustLimit = destination.trim() === '' ? undefined : recipientDustLimit(destination.trim(), network);
@@ -2592,6 +2612,7 @@ export function PasskeySendPanel({
         setReview(undefined);
         setPrepareFinal(paymentRefusal(caught)?.retryable === false);
         setPrepareRemedy(refusalRemedy(caught));
+        setHighestSats(highestAmountOf(caught));
         setStage('review-error');
       }
     }
@@ -2657,6 +2678,16 @@ export function PasskeySendPanel({
       setSubmitFailure(submitFailureCode(caught) ? caught : undefined);
       setStage('send-failed');
     }
+  }
+
+  // The amount wallet-api named as the highest one payment can send, in place of the refused one.
+  function sendHighest(sats: string): void {
+    setSendMax(false);
+    setFiatUnit(undefined);
+    setKeptSats(undefined);
+    setAmount(amountText(sats, unit, separator));
+    if (fiatAmount) setFrozenSats(sats);
+    void prepareSend(startFeeRate(), sats);
   }
 
   function changeFee(choice: SendFeeRate): void {
@@ -3052,16 +3083,29 @@ export function PasskeySendPanel({
       />
     );
     const changeAmount = (
-      // The amount step with the amount kept, as Back does; named for what it is for on this screen.
-      <button
-        type="button"
-        className={quiet}
-        disabled={refreshingReview}
-        data-testid="passkey-send-change-amount"
-        onClick={backToAmount}
-      >
-        {t(CHANGE_AMOUNT)}
-      </button>
+      <>
+        {highestSats !== undefined ? (
+          <button
+            type="button"
+            className={primary}
+            disabled={refreshingReview}
+            data-testid="passkey-send-highest"
+            onClick={() => sendHighest(highestSats)}
+          >
+            {t(SEND_HIGHEST, { amount: shownAmount(highestSats) })}
+          </button>
+        ) : null}
+        {/* The amount step with the amount kept, as Back does; named for what it is for on this screen. */}
+        <button
+          type="button"
+          className={quiet}
+          disabled={refreshingReview}
+          data-testid="passkey-send-change-amount"
+          onClick={backToAmount}
+        >
+          {t(CHANGE_AMOUNT)}
+        </button>
+      </>
     );
     return (
       <ReviewFrame
@@ -3152,6 +3196,7 @@ export function PasskeySendPanel({
             <b className="font-semibold">{t(SEND_FALLBACK_TITLE)}</b> {t(SEND_FALLBACK_REASONS[onChainFallback])}
           </p>
         ) : null}
+        {review ? reviewStatus : null}
         {stage === 'review' && feeFallback ? (
           <p role="status" data-testid="passkey-send-fee-fallback" className="text-sm leading-[1.43] text-dfxBlue-800">
             {t(FEE_FALLBACK_NOTE, { from: t(FEE_LABELS[feeFallback.from]), to: t(FEE_LABELS[feeFallback.to]) })}
@@ -3364,6 +3409,7 @@ export function PasskeySendPanel({
             ) : (
               <SendLines lines={rows.map(([label, value]) => ({ label, value }))} />
             )}
+            {reviewDetails}
             {highFee.length > 0 ? (
               // A warning, not a refusal: the payment can be sent once the user confirms the fee explicitly.
               <div

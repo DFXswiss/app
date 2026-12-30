@@ -1,0 +1,475 @@
+// One 2-of-3 wallet of own keys as wallet-api lists it: balance, history, receive address, wallet sheet, a prepared
+// payment, the proof of an unconfirmed one and its removal, and how the views follow the session's connection. The
+// addresses are derived by the package; the device and wallet-api are replaced.
+const mockOpen = jest.fn();
+const mockClose = jest.fn(async (..._args: unknown[]) => undefined);
+const mockSaveFile = jest.fn();
+const mockClient = {
+  ultraRegister: jest.fn(),
+  ultraChallenge: jest.fn(),
+  ultraRemove: jest.fn(),
+  ultraDiscard: jest.fn(),
+};
+let mockSupport: { supported: boolean; reason?: string } = { supported: true };
+let mockSend: Record<string, unknown> = {};
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    locale: 'en-GB',
+    translate: (_namespace: string, text: string, values: Record<string, string> = {}) =>
+      text.replace(/{{(\w+)}}/g, (_match, name: string) => values[name]),
+  }),
+}));
+jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => undefined }));
+jest.mock('../components/home/wallet/passkey-business', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-business'),
+  saveFile: (...args: unknown[]) => mockSaveFile(...args),
+}));
+jest.mock('../hardware/multisig-transport', () => ({
+  ...jest.requireActual('../hardware/multisig-transport'),
+  openMultisigTransport: (...args: unknown[]) => mockOpen(...args),
+  closeMultisigTransport: (...args: unknown[]) => mockClose(...args),
+}));
+jest.mock('../hardware/platform-support', () => ({
+  ...jest.requireActual('../hardware/platform-support'),
+  deviceSupport: () => mockSupport,
+}));
+jest.mock('../components/home/wallet/wallet-client', () => ({ createWalletClient: () => mockClient }));
+// The send view has its own test; here it reports what it holds and takes Back, as the send panel does.
+jest.mock('../components/home/wallet/passkey-hardware-multisig-send', () => ({
+  __esModule: true,
+  default: (props: Record<string, unknown>) => {
+    const { useSendPageStep } = jest.requireActual('../components/home/wallet/passkey-wallet-page');
+    mockSend = { ...props, step: useSendPageStep() };
+    return <div data-testid="send-view">{(props.wallet as { id: string }).id}</div>;
+  },
+}));
+
+import { act, render, screen, within } from '@testing-library/react';
+import {
+  PASSKEY_ERROR_NOT_IN_WALLET,
+  PASSKEY_ERROR_WALLET_NOT_LOADED,
+} from '../components/home/wallet/passkey-error-text';
+import PasskeyHardwareMultisig, { type OwnKeysStart } from '../components/home/wallet/passkey-hardware-multisig';
+import { PROOF_WITH_BITBOX, PROOF_WITH_WALLET } from '../components/home/wallet/passkey-hardware-multisig-proof';
+import { NOTHING_SPENDABLE, PREPARED_PAYMENT } from '../components/home/wallet/passkey-hardware-multisig-wallet';
+import { UNSUPPORTED_TEXT } from '../hardware/platform-support';
+import { THREE_DEVICES, WITH_WALLET, bitbox, coded, listed, walletRing } from '../test-utils/multisig';
+import { OwnKeysPage, click, openSession, ownKeys } from '../test-utils/multisig-view';
+import {
+  HARDWARE_OFFLINE,
+  RECEIVE_SCANNING,
+  RECEIVE_SYNC_ERROR,
+  REMOVE_PENDING,
+  SCANNING_RELOAD_MS,
+} from '../components/home/wallet/passkey-hardware-multisig-api';
+import {
+  CHECK_ON_BITBOX,
+  DEVICE_SHOWS_OTHER,
+  DEVICE_SHOWS_SAME,
+} from '../components/home/wallet/passkey-hardware-multisig-receive';
+
+const OLDER = 'Your multisig wallets could not be loaded again. The data shown is older.';
+const TXID = 'b'.repeat(64);
+const PAYMENT = {
+  preparedId: 'prep-1',
+  expiresAt: '2026-12-30T13:00:00.000Z',
+  destination: 'bc1qto',
+  amount: 15000,
+  fee: 450,
+};
+const onLeave = jest.fn();
+const onHeld = jest.fn();
+
+type Props = Parameters<typeof PasskeyHardwareMultisig>[0];
+
+function open(keys = ownKeys([listed(THREE_DEVICES)]), patch: Partial<Props> = {}) {
+  const start: OwnKeysStart = { id: 'set-1' };
+  let props: Props = { session: openSession(), start, keys, online: true, onHeld, onLeave, ...patch };
+  const view = render(<OwnKeysPage {...props} />);
+  const show = (next: Partial<Props>) => {
+    props = { ...props, ...next };
+    view.rerender(<OwnKeysPage {...props} />);
+  };
+  return { keys, view, show };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockOpen.mockReset();
+  mockClient.ultraRemove.mockReset().mockResolvedValue(undefined);
+  mockClient.ultraDiscard.mockReset().mockResolvedValue(undefined);
+  mockClient.ultraRegister.mockReset().mockResolvedValue({ id: 'set-1' });
+  mockClient.ultraChallenge.mockReset().mockImplementation(async (_session, descriptor: string) => ({
+    challengeId: 'c1',
+    message: `DFX Web Wallet key proof ${descriptor.slice(-8)} ${'0'.repeat(32)}`,
+  }));
+  mockSupport = { supported: true };
+});
+afterEach(() => jest.useRealTimers());
+
+describe('a wallet of own keys', () => {
+  it('shows its balance, what can be sent and its history, and asks no device for it', async () => {
+    const history = [{ txid: TXID, amount: 100000, height: 899000, time: '2026-12-29T10:00:00.000Z' }];
+    open(ownKeys([listed(THREE_DEVICES, { history: history as never, spendable: 60000 })]));
+    expect(screen.getByRole('heading', { name: `Multisig wallet ${THREE_DEVICES.checksum}` })).toHaveFocus();
+    expect(screen.getByText('Up to date')).toBeInTheDocument();
+    expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.001');
+    expect(screen.getByTestId('multisig-spendable')).toHaveTextContent('0.0006');
+    expect(within(screen.getByRole('region', { name: 'History' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(mockOpen).not.toHaveBeenCalled();
+    await click('Reload data');
+    expect(mockOpen).not.toHaveBeenCalled();
+  });
+
+  it('says that nothing can be sent while no coin is confirmed and free', () => {
+    open(ownKeys([listed(THREE_DEVICES, { spendable: 0, complete: false })]));
+    expect(screen.getByRole('note')).toHaveTextContent(NOTHING_SPENDABLE);
+    expect(screen.getByText('Still loading this account')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+  });
+
+  it('offers Send for an empty wallet, and reads an answer without the newer fields', () => {
+    const empty = { confirmed: 0, unconfirmed: 0, total: 0 };
+    open(ownKeys([listed(THREE_DEVICES, { balance: empty, spendable: undefined, prepared: undefined })]));
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+  });
+
+  it('says why this browser cannot send, and keeps the rest', () => {
+    mockSupport = { supported: false, reason: 'safari' };
+    open();
+    expect(screen.getByText(UNSUPPORTED_TEXT.safari)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Receive' })).toBeInTheDocument();
+  });
+
+  // The account has one unresolved payment at most; it shows where it belongs.
+  it('shows the unresolved payment of the account unless another of its wallets lists it', () => {
+    const unresolved = { txid: TXID, amount: 1000, createdAt: '2026-12-30T10:00:00.000Z', state: 'submitted' } as never;
+    const { show } = open(ownKeys([listed(THREE_DEVICES)], { unresolved }));
+    const rows = () => within(screen.getByRole('region', { name: 'History' })).queryAllByRole('listitem');
+    expect(rows()).toHaveLength(1);
+    const other = listed(WITH_WALLET, { id: 'set-2', outgoing: [unresolved] });
+    show({ keys: ownKeys([listed(THREE_DEVICES), other], { unresolved }) });
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('shows the wallet sheet with its keys, to copy and to save', async () => {
+    open();
+    await click('Wallet sheet');
+    expect(screen.getByTestId('multisig-text')).toHaveTextContent(THREE_DEVICES.descriptor);
+    expect(within(screen.getByRole('list', { name: 'Keys' })).getAllByRole('listitem')).toHaveLength(3);
+    await click('Save as text file');
+    const [{ data }, name] = mockSaveFile.mock.calls[0];
+    expect(name).toBe(`dfx-multisig-${THREE_DEVICES.checksum}.txt`);
+    expect(data).toMatchObject({ type: 'text/plain', size: THREE_DEVICES.descriptor.length + 1 });
+    await click('Back');
+    expect(screen.getByTestId('multisig-wallet')).toBeInTheDocument();
+    await click('Back');
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a prepared payment', () => {
+    const prepared = () => ownKeys([listed(THREE_DEVICES, { prepared: [PAYMENT] })]);
+
+    it('holds the coins until it is discarded', async () => {
+      const { keys } = open(prepared());
+      expect(screen.getByText(PREPARED_PAYMENT)).toBeInTheDocument();
+      expect(screen.getByText('bc1qto')).toBeInTheDocument();
+      expect(screen.getByText(/^Prepared until 30 Dec 2026/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+      await click('Discard');
+      expect(mockClient.ultraDiscard).toHaveBeenCalledWith(expect.objectContaining({ token: 'token' }), 'prep-1');
+      expect(keys.load).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['PrepareNotFound', 'PrepareExpired'])('is over already for %s', async (code) => {
+      mockClient.ultraDiscard.mockRejectedValueOnce(coded(code));
+      const keys = prepared();
+      (keys.load as jest.Mock).mockRejectedValueOnce(coded('x'));
+      open(keys);
+      await click('Discard');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(keys.load).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([['PreparePending'], [undefined]])('stays when wallet-api does not release it (%s)', async (code) => {
+      mockClient.ultraDiscard.mockRejectedValueOnce(code ? coded(code) : new Error('network'));
+      const { keys } = open({
+        ...prepared(),
+        wallets: [listed(THREE_DEVICES, { prepared: [{ ...PAYMENT, expiresAt: '' }] })],
+      });
+      await click('Discard');
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(keys.load).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('one that is not confirmed for this account', () => {
+    it('shows its balance and its address, sends nothing, and is confirmed with the open wallet', async () => {
+      const keys = ownKeys([listed(WITH_WALLET, { bound: false, spendable: 0 })]);
+      const { show } = open(keys, { session: openSession(walletRing()) });
+      expect(screen.getByTestId('hardware-balance')).toBeInTheDocument();
+      expect(screen.queryByTestId('multisig-spendable')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      expect(mockClient.ultraChallenge).not.toHaveBeenCalled();
+      await click(PROOF_WITH_WALLET);
+      expect(keys.load).toHaveBeenCalledTimes(1);
+      show({ keys: ownKeys([listed(WITH_WALLET)]) });
+      expect(screen.queryByTestId('multisig-proof')).not.toBeInTheDocument();
+    });
+
+    it('is confirmed with a BitBox02 without the open wallet, which is told when it is another one', async () => {
+      const { keys } = open(ownKeys([listed(WITH_WALLET, { bound: false })]));
+      expect(screen.queryByRole('button', { name: PROOF_WITH_WALLET })).not.toBeInTheDocument();
+      mockOpen.mockResolvedValueOnce(bitbox(3));
+      await click(PROOF_WITH_BITBOX);
+      expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_NOT_IN_WALLET);
+      const member = bitbox(0);
+      mockOpen.mockResolvedValueOnce(member);
+      await click(PROOF_WITH_BITBOX);
+      expect(member.register).toHaveBeenCalledTimes(1);
+      expect(keys.load).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('its receive address', () => {
+    const ADDRESS = THREE_DEVICES.address(0, 0).address;
+
+    it('is the one both sides derive, and any BitBox02 of the wallet checks it', async () => {
+      open();
+      await click('Receive');
+      expect(screen.getByRole('heading', { level: 2, name: 'Receive' })).toHaveFocus();
+      expect(document.body).toHaveTextContent(ADDRESS);
+      const device = bitbox(1);
+      let shown!: (address: string) => void;
+      device.showAddress.mockReturnValueOnce(new Promise((resolve) => (shown = resolve)));
+      mockOpen.mockResolvedValueOnce(device);
+      await click(CHECK_ON_BITBOX);
+      expect(screen.getByText('Follow the steps on your BitBox02.')).toBeInTheDocument();
+      await act(async () => shown(ADDRESS));
+      expect(device.showAddress).toHaveBeenCalledWith(expect.anything(), 0, 0);
+      expect(screen.getByText(DEVICE_SHOWS_SAME)).toBeInTheDocument();
+      await click('Reload data');
+    });
+
+    it.each([
+      ['another address', (device: ReturnType<typeof bitbox>) => device.showAddress.mockResolvedValueOnce('bc1qother')],
+      [
+        'a refusal of the package',
+        (device: ReturnType<typeof bitbox>) =>
+          device.showAddress.mockRejectedValueOnce(coded('hardware-address-mismatch')),
+      ],
+    ])('is not to be used when the device answers %s', async (_name, prepare) => {
+      open();
+      await click('Receive');
+      const device = bitbox(0);
+      prepare(device);
+      mockOpen.mockResolvedValueOnce(device);
+      await click(CHECK_ON_BITBOX);
+      expect(screen.getByText(DEVICE_SHOWS_OTHER)).toBeInTheDocument();
+    });
+
+    it('says when the device is part of another wallet, and nothing of a check that was given up', async () => {
+      open();
+      await click('Receive');
+      mockOpen.mockResolvedValueOnce(bitbox(3));
+      await click(CHECK_ON_BITBOX);
+      expect(screen.getByText(PASSKEY_ERROR_NOT_IN_WALLET)).toBeInTheDocument();
+      mockOpen.mockReturnValueOnce(new Promise(() => undefined));
+      await click(CHECK_ON_BITBOX);
+      expect(screen.getByText('Unlock your BitBox02 and confirm there.')).toBeInTheDocument();
+      let resolve!: (signer: unknown) => void;
+      await click('Back');
+      await click('Receive');
+      mockOpen.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+      await click(CHECK_ON_BITBOX);
+      await click('Back');
+      await act(async () => resolve(bitbox(0)));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockClose).toHaveBeenCalled();
+    });
+
+    it('is missing until wallet-api has read the wallet, and is asked for again meanwhile', async () => {
+      jest.useFakeTimers();
+      const scanning = () => listed(THREE_DEVICES, { receive: null, receiveMissing: 'scanning' });
+      const { keys, show } = open(ownKeys([scanning()]));
+      await click('Receive');
+      expect(screen.getByText(RECEIVE_SCANNING)).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(SCANNING_RELOAD_MS);
+      });
+      expect(keys.load).toHaveBeenCalledTimes(1);
+      const next = ownKeys([scanning()]);
+      (next.load as jest.Mock).mockRejectedValue(coded('x'));
+      show({ keys: next });
+      await act(async () => {
+        jest.advanceTimersByTime(SCANNING_RELOAD_MS);
+      });
+      expect(next.load).toHaveBeenCalledTimes(1);
+      const failed = listed(THREE_DEVICES, { receive: null, receiveMissing: 'sync-error' as never });
+      show({ keys: ownKeys([failed]) });
+      expect(screen.getByText(RECEIVE_SYNC_ERROR)).toBeInTheDocument();
+    });
+
+    it('shows no check where this browser reaches no BitBox02', async () => {
+      mockSupport = { supported: false, reason: 'no-transport' };
+      open();
+      await click('Receive');
+      expect(screen.queryByRole('button', { name: CHECK_ON_BITBOX })).not.toBeInTheDocument();
+      expect(screen.getByText(UNSUPPORTED_TEXT['no-transport'])).toBeInTheDocument();
+    });
+  });
+
+  describe('its removal', () => {
+    async function remove(prepare: () => void = () => undefined) {
+      prepare();
+      const opened = open();
+      await click('Remove from this account');
+      expect(
+        screen.getByText(`Remove Multisig wallet ${THREE_DEVICES.checksum} from this account?`),
+      ).toBeInTheDocument();
+      await click('Remove');
+      return opened;
+    }
+
+    it('takes it out of the account and leaves its page', async () => {
+      const { keys } = await remove();
+      expect(mockClient.ultraRemove).toHaveBeenCalledWith(expect.objectContaining({ token: 'token' }), 'set-1');
+      expect(keys.load).toHaveBeenCalledTimes(1);
+      expect(onLeave).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts as done when another device removed it before', async () => {
+      await remove(() => mockClient.ultraRemove.mockRejectedValueOnce(coded('DescriptorNotRegistered')));
+      expect(onLeave).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['a payment that is not final', coded('WalletPaymentPending'), REMOVE_PENDING],
+      ['another failure', new Error('network'), ''],
+    ])('stays in the account for %s', async (_name, error, text) => {
+      await remove(() => mockClient.ultraRemove.mockRejectedValueOnce(error));
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(onLeave).not.toHaveBeenCalled();
+      await click('Cancel');
+      expect(screen.getByTestId('multisig-wallet')).toBeInTheDocument();
+    });
+
+    it('leaves nothing behind when the page was left meanwhile', async () => {
+      let resolve!: () => void;
+      const opened = await remove(() =>
+        mockClient.ultraRemove.mockReturnValueOnce(new Promise<void>((done) => (resolve = done))),
+      );
+      expect(screen.getByRole('button', { name: 'Removing…' })).toBeDisabled();
+      opened.view.unmount();
+      await act(async () => resolve());
+      expect(onLeave).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('the views of own keys', () => {
+  it('say that the wallet is loading, or could not be loaded or read, with a way to ask again', async () => {
+    const { keys, show } = open(ownKeys([]));
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    await click('Reload data');
+    expect(keys.load).toHaveBeenCalledTimes(1);
+    show({ keys: ownKeys([], { failed: true }) });
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_WALLET_NOT_LOADED);
+    show({ keys: ownKeys([listed(THREE_DEVICES, { descriptor: 'wsh(…)#abcdefgh' })]) });
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_WALLET_NOT_LOADED);
+  });
+
+  it('mark data that could not be loaded again', async () => {
+    const keys = ownKeys([listed(THREE_DEVICES)], { failed: true });
+    (keys.load as jest.Mock).mockRejectedValue(coded('x'));
+    open(keys);
+    expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
+    await click('Reload data');
+    expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
+  });
+
+  it('show nothing of the wallet without internet, and close the device', async () => {
+    const { show } = open();
+    await click('Receive');
+    const device = bitbox(0);
+    mockOpen.mockResolvedValueOnce(device);
+    await click(CHECK_ON_BITBOX);
+    show({ online: false });
+    expect(screen.getByRole('status')).toHaveTextContent(HARDWARE_OFFLINE);
+    expect(screen.queryByText(THREE_DEVICES.address(0, 0).address)).not.toBeInTheDocument();
+    expect(mockClose).toHaveBeenCalledWith(device);
+    show({ online: true });
+    expect(screen.getByRole('heading', { level: 2, name: 'Receive' })).toBeInTheDocument();
+  });
+
+  it('keep the view of a payment on its way without internet, also when the wallet is no longer listed', async () => {
+    const { show, keys } = open();
+    await click('Send');
+    expect(mockSend).toMatchObject({
+      load: keys.load,
+      wallet: { id: 'set-1' },
+      keySet: { checksum: THREE_DEVICES.checksum },
+    });
+    act(() => (mockSend.onHeld as (held: boolean) => void)(true));
+    expect(onHeld).toHaveBeenLastCalledWith(true);
+    show({ online: false, keys: ownKeys([]) });
+    expect(screen.getByTestId('send-view')).toHaveTextContent('set-1');
+    act(() => (mockSend.onHeld as (held: boolean) => void)(false));
+    expect(onHeld).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByTestId('send-view')).not.toBeInTheDocument();
+    show({ online: true });
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+  });
+
+  it('say how the payment ended that the lost internet stopped, and offer it with Discard back online', async () => {
+    const { show } = open();
+    await click('Send');
+    act(() => (mockSend.onHeld as (held: boolean) => void)(true));
+    show({ online: false });
+    act(() => (mockSend.onHeld as (held: boolean) => void)(false));
+    act(() => (mockSend.onEnded as (sentence: string) => void)('It ended.'));
+    expect(screen.getByRole('alert')).toHaveTextContent('It ended.');
+    expect(screen.getByRole('status')).toHaveTextContent(HARDWARE_OFFLINE);
+    show({ online: true, keys: ownKeys([listed(THREE_DEVICES, { prepared: [PAYMENT] })]) });
+    expect(screen.getByRole('alert')).toHaveTextContent('It ended.');
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    await click('Receive');
+    expect(screen.queryByText('It ended.')).not.toBeInTheDocument();
+    show({ online: false });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('give Back to a step of the send view and take it again after it', async () => {
+    open();
+    await click('Send');
+    const { setBack } = mockSend.step as { setBack: (handler?: () => void) => void };
+    const own = jest.fn();
+    act(() => setBack(own));
+    await click('Back');
+    expect(own).toHaveBeenCalledTimes(1);
+    act(() => setBack(undefined));
+    await click('Back');
+    expect(screen.getByTestId('multisig-wallet')).toBeInTheDocument();
+    await click('Send');
+    act(() => (mockSend.onDone as () => void)());
+    expect(screen.getByTestId('multisig-wallet')).toBeInTheDocument();
+  });
+
+  it('stand without the page of the wallet around them', () => {
+    render(
+      <PasskeyHardwareMultisig
+        session={openSession()}
+        keys={ownKeys([listed(THREE_DEVICES)])}
+        online
+        start={{ id: 'set-1' }}
+        onHeld={onHeld}
+        onLeave={onLeave}
+      />,
+    );
+    expect(screen.getByTestId('multisig-wallet')).toBeInTheDocument();
+  });
+});
