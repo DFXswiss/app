@@ -219,6 +219,21 @@ export function errorCodeOf(body: string | undefined): string | undefined {
 }
 
 /**
+ * Whether wallet-api syncs a Bitcoin chain, from its answer to GET /v1/wallet/esplora/<blockchain>/blocks/tip/height:
+ * the height (200) when it holds a tip, however old, and 503 `ChainNotSynced` when it holds none, because its sync
+ * service syncs no such chain (SYNC_BITCOIN_BLOCKCHAINS of the deployment). Any other answer says neither and throws.
+ */
+export function syncsChain(status: number, body: string | undefined): boolean {
+  if (status === 200 && /^\d+$/.test((body ?? '').trim())) return true;
+  const code = errorCodeOf(body);
+  if (status === 503 && code === 'ChainNotSynced') return false;
+  throw new Error(
+    `wallet-api did not say whether it syncs the wallet's Bitcoin chain: the height of its tip answered ${status}` +
+      `${code ? ` ${code}` : ''}, neither a height nor 503 ChainNotSynced.`,
+  );
+}
+
+/**
  * The failure of the creation for an answer of one of its wallet-api calls: undefined for a 2xx answer or another
  * address; else `<METHOD> <path> answered <status> <code>` with the Retry-After when present, and what it means for the
  * run. A 429 of register/finish is wallet-api's registration limit (10 per address and hour); a 5xx is front-api or

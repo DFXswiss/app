@@ -338,6 +338,9 @@ export const ALLOWED_LOCAL_MODULES = [
   // The rules of the run's wallet (fixture runWallet of environment.ts, which imports it): the registration budget, the
   // marker decision and the texts of a refused wallet-api call. Pure functions, no import, no file, no request.
   'specs/fixtures/run-wallet.ts',
+  // The desk of the run's new wallet in the glass design: reads and clicks on the page a spec hands it, and one public GET
+  // of wallet-api with the spec's own request fixture, so the guard checks both.
+  'specs/fixtures/run-wallet-desk.ts',
 ];
 
 /**

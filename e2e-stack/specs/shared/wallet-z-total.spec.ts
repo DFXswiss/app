@@ -14,7 +14,8 @@
  *
  * In the glass design (switch walletGlassDesign) an empty wallet shows its welcome view instead of a total, and only once
  * every source of its balance answered that it holds nothing, wallet-api's portfolio included; the test checks that
- * answer and then the welcome view.
+ * answer and then the welcome view. Where wallet-api syncs no Bitcoin chain, the desk keeps its total (newWalletDesk,
+ * fixtures/run-wallet-desk.ts), and the test checks that it is zero, as in the other design.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"); its line of
  * e2e-stack/test-environments.json says where it runs. Owns no route. What the test plants: nothing.
@@ -22,6 +23,7 @@
 
 import type { Page, Response } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
+import { newWalletDesk } from '../fixtures/run-wallet-desk';
 
 /** How long an answer 503 PricesNotSynced of wallet-api's portfolio is asked again. */
 const PRICES_MS = 30_000;
@@ -35,7 +37,7 @@ test.describe('DFX Web Wallet: the total balance', () => {
         { type: 'topic-label', description: 'Total balance of a new wallet is zero' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       const { page } = runWallet;
       const glass = featureSwitch('walletGlassDesign');
       const total = glass
@@ -71,8 +73,7 @@ test.describe('DFX Web Wallet: the total balance', () => {
             : `GET /v1/wallet/portfolio answered ${answer.status} ${String(answer.code)}: the desk got no total from wallet-api.`,
         );
       }
-      if (glass) {
-        await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 30_000 });
+      if (glass && (await newWalletDesk(page, request)) === 'welcome') {
         await expect(page.getByRole('button', { name: /^Total balance\b/ })).toHaveCount(0);
         return;
       }

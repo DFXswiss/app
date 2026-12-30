@@ -6,8 +6,9 @@
  * cannot pay, on the device: its sentence shows and Continue stays disabled. Back leads to the desk again.
  *
  * In the glass design (switch walletGlassDesign) the empty wallet welcomes without a Send, so its page opens by its
- * address inside the running app; amount and address stand on one form, which names the missing balance, offers no
- * way on and leads back to Receive.
+ * address inside the running app; where the environment's wallet-api syncs no Bitcoin chain, the desk keeps its actions
+ * (newWalletDesk, fixtures/run-wallet-desk.ts) and Send opens with them. Amount and address stand on one form, which
+ * names the missing balance, offers no way on and leads back to Receive.
  *
  * Nothing is paid and no payment is prepared: the amount step refuses before it asks wallet-api for a payment
  * (POST /v1/wallet/bitcoin/<blockchain>/prepare stays off every list). Entering the address asks wallet-api what the
@@ -24,6 +25,13 @@
 
 import type { Locator, Page } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
+import {
+  backOverSelection,
+  newWalletDesk,
+  openFromActions,
+  welcomeStart,
+  type NewWalletDesk,
+} from '../fixtures/run-wallet-desk';
 
 /** Opens an action of the desk with its button. Returns the page. */
 async function openAction(page: Page, action: 'Receive' | 'Send'): Promise<Locator> {
@@ -33,25 +41,28 @@ async function openAction(page: Page, action: 'Receive' | 'Send'): Promise<Locat
   return shown;
 }
 
-/** Glass design: Receive from the welcome view of the empty wallet. Returns the page. */
-async function transferToWallet(page: Page): Promise<Locator> {
-  const start = page.getByRole('region', { name: 'How would you like to start?' });
-  await start.getByRole('button', { name: /^Transfer to your wallet / }).click({ timeout: 60_000 });
+/** Glass design: Receive from the desk the new wallet has, its welcome view or its actions. Returns the page. */
+async function openGlassReceive(page: Page, desk: NewWalletDesk): Promise<Locator> {
+  await (desk === 'welcome' ? welcomeStart(page, 'Transfer to your wallet').click() : openFromActions(page, 'Receive'));
   const receive = page.getByRole('region', { name: 'Receive' });
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible({ timeout: 30_000 });
   return receive;
 }
 
 /**
- * The glass design: the page of Send opens by its address inside the running app (a page load would open the wallet
- * anew), Enter address opens the form. The form recognises the address; whatever the amount, it says that there is no balance,
- * or beside a Spark wallet that it is not enough, and leads on nowhere. Back leads over the camera to the desk; nothing was prepared.
+ * The glass design: the page of Send opens with the desk's actions, or, where the welcome view stands in their place, by
+ * its address inside the running app (a page load would open the wallet anew); Enter address opens the form. The form
+ * recognises the address; whatever the amount, it says that there is no balance, or beside a Spark wallet that it is not
+ * enough, and leads on nowhere. Back leads over the camera to the desk; nothing was prepared.
  */
-async function expectNothingToSend(page: Page, destination: string): Promise<void> {
-  await page.evaluate(() => {
-    window.history.pushState({}, '', '/wallet/send');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
+async function expectNothingToSend(page: Page, desk: NewWalletDesk, destination: string): Promise<void> {
+  if (desk === 'actions') await openFromActions(page, 'Send');
+  else {
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/wallet/send');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  }
   const camera = page.getByRole('region', { name: 'Scan' });
   await camera.getByRole('button', { name: 'Enter address', exact: true }).click({ timeout: 30_000 });
   const form = page.getByRole('region', { name: 'Send' }).getByTestId('passkey-send-form');
@@ -79,12 +90,15 @@ async function expectNothingToSend(page: Page, destination: string): Promise<voi
   await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Back' }).first().click();
   await expect(form).toHaveCount(0);
   await camera.getByRole('button', { name: 'Back' }).first().click();
-  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
+  await backOverSelection(page, 'Send');
 }
 
-/** The wallet's own Bitcoin receive address, read on Receive as a customer reads it; ends on the desk. */
-async function ownAddress(page: Page): Promise<string> {
-  const receive = await (featureSwitch('walletGlassDesign') ? transferToWallet(page) : openAction(page, 'Receive'));
+/**
+ * The wallet's own Bitcoin receive address, read on Receive as a customer reads it; ends on the desk. `desk` names the
+ * desk of the glass design, undefined without it.
+ */
+async function ownAddress(page: Page, desk: NewWalletDesk | undefined): Promise<string> {
+  const receive = await (desk ? openGlassReceive(page, desk) : openAction(page, 'Receive'));
   const address = receive.getByTestId('passkey-receive-address');
   const bitcoin = receive.locator('button[aria-pressed]', { hasText: /^Bitcoin/ });
   await expect(address.or(bitcoin).first()).toBeVisible({ timeout: 30_000 });
@@ -94,7 +108,7 @@ async function ownAddress(page: Page): Promise<string> {
   await expect(address).toHaveAttribute('aria-label', /^(bc1q|bcrt1q)/, { timeout: 30_000 });
   const text = (await address.getAttribute('aria-label')) ?? '';
   await receive.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
+  await backOverSelection(page, 'Receive');
   return text;
 }
 
@@ -107,11 +121,12 @@ test.describe('DFX Web Wallet: send', () => {
         { type: 'topic-label', description: 'Send refuses an amount above the balance' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       test.skip(!featureSwitch('walletFiatAmount'), 'walletFiatAmount is off in this environment: no refusal');
       const { page } = runWallet;
-      const destination = await ownAddress(page);
-      if (featureSwitch('walletGlassDesign')) return expectNothingToSend(page, destination);
+      const desk = featureSwitch('walletGlassDesign') ? await newWalletDesk(page, request) : undefined;
+      const destination = await ownAddress(page, desk);
+      if (desk) return expectNothingToSend(page, desk, destination);
 
       const send = await openAction(page, 'Send');
       await expect(page).toHaveURL(/\/wallet\/send(\?|$)/);
