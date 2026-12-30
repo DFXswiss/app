@@ -437,13 +437,13 @@
     },
     {
       "id": "login-passkey-account-choice",
-      "source": "src/components/home/wallet/passkey-login-account.tsx",
+      "source": "src/components/home/wallet/passkey-account-question-sheet.tsx",
       "baseline": "passkey-account-choice.spec.ts-login-passkey-account-choice",
       "description": "/login/passkey with a wallet DFX does not know, over the DFX login of an account that may take it: the choice between that account and a separate one"
     },
     {
       "id": "login-passkey-separate-account",
-      "source": "src/components/home/wallet/passkey-login-account.tsx",
+      "source": "src/components/home/wallet/passkey-separate-account-sheet.tsx",
       "baseline": "passkey-account-choice.spec.ts-login-passkey-separate-account",
       "description": "/login/passkey after the chosen account did not take the wallet: the reason and Open a separate account, which only that click opens"
     },
