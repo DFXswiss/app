@@ -26,6 +26,7 @@ import {
   type StandIn,
   type StandInRun,
 } from './fixtures/environment-stand-in';
+import { syncsChain } from './fixtures/run-wallet';
 import {
   ALLOWED_LOCAL_MODULES,
   allowedEntry,
@@ -72,6 +73,29 @@ import {
 } from './fixtures/test-environments';
 
 const FILE_TEXT = (lines: string[]): string => `{\n${lines.join('\n')}\n}\n`;
+
+test.describe("the desk of the run's new wallet (fixtures/run-wallet-desk.ts)", () => {
+  test('only a tip height says that wallet-api syncs the chain, only 503 ChainNotSynced that it does not', () => {
+    expect(syncsChain(200, '982316')).toBe(true);
+    expect(syncsChain(503, '{"statusCode":503,"code":"ChainNotSynced","message":"not synced"}')).toBe(false);
+    // Anything else decides neither desk: a failing or changed wallet-api never turns the welcome view off.
+    for (const [status, body, named] of [
+      [503, '{"code":"PricesNotSynced"}', '503 PricesNotSynced'],
+      [503, 'backend-api unavailable', '503, neither'],
+      [500, '{"code":"ChainNotSynced"}', '500 ChainNotSynced'],
+      [404, '', '404, neither'],
+      [200, '', '200, neither'],
+      [200, '<!doctype html>', '200, neither'],
+    ] as const) {
+      expect(() => syncsChain(status, body), `${status} ${body}`).toThrow(named);
+    }
+  });
+
+  test('the read of the tip is on the list of dev', () => {
+    const url = 'https://dev.api.dfx.swiss/v1/wallet/esplora/Bitcoin/blocks/tip/height';
+    expect(allowedEntry(loadAllowedRequests().dev, 'GET', url, true)).toBeDefined();
+  });
+});
 
 test.describe('test-environments.json', () => {
   test('the versioned file names every spec file once with the four places', () => {
