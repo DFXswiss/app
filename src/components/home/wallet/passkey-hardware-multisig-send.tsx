@@ -90,6 +90,8 @@ type Signer = Awaited<ReturnType<KeySetSigners>>;
 
 interface Waiter {
   signedBy: string[];
+  // The asked key has signed.
+  onSigned: () => void;
   resolve: (signer: Signer) => void;
   reject: (error: unknown) => void;
 }
@@ -207,7 +209,7 @@ export default function PasskeyHardwareMultisigSend({
         return new KeyRingMultisigSigner(session.keys as KeyRing);
       }
       return new Promise((resolve, reject) => {
-        waiter.current = { signedBy, resolve, reject };
+        waiter.current = { signedBy, onSigned: () => update({ signatures: signatures + 1 }), resolve, reject };
         update({ waiting: true });
       });
     };
@@ -312,8 +314,11 @@ export default function PasskeyHardwareMultisigSend({
         multisigKey: (own, live) => device.ask((signer) => signer.multisigKey(own, live)),
         register: (own, live) => device.ask((signer) => signer.register(own, live)),
         // Closed after its turn: only one BitBox02 is connected at a time.
-        signPsbt: (psbt, context) =>
-          device.ask((signer) => signer.signPsbt(psbt, context)).finally(() => device.close()),
+        signPsbt: async (psbt, context) => {
+          const signed = await device.ask((signer) => signer.signPsbt(psbt, context)).finally(() => device.close());
+          waiting.onSigned();
+          return signed;
+        },
       });
     });
 

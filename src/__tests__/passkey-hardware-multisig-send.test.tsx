@@ -142,7 +142,8 @@ function standIn(session: OpenPasskey) {
           failure = { failure: error };
         }
       }
-      return during(submit);
+      // Once submitted nothing ends the wait for the answer.
+      return submit();
     }),
     confirmAndSubmit: jest.fn(async () => SENT),
     submit: jest.fn(async () => SENT),
@@ -222,11 +223,11 @@ function pageBack(): void {
   (outer.setBack.mock.calls[outer.setBack.mock.calls.length - 1][0] as () => void)();
 }
 
-// Starts a payment as the panel does. `answer` is the visitor's decision in its review; without one it stays open.
-async function pay(answer: boolean | undefined = true) {
+// Starts a payment as the panel does. `answer` is the visitor's decision in its review, which can stay open.
+async function pay(answer: boolean | 'open' = true) {
   let decide!: (yes: boolean) => void;
   const confirm = jest.fn((_review: unknown) => {
-    return answer === undefined ? new Promise<boolean>((resolve) => (decide = resolve)) : Promise.resolve(answer);
+    return answer === 'open' ? new Promise<boolean>((resolve) => (decide = resolve)) : Promise.resolve(answer);
   });
   let outcome!: Promise<unknown>;
   await act(async () => {
@@ -318,7 +319,7 @@ describe('a payment signed by two BitBox02', () => {
 
   it('shows fee rate, change, time and signatures with the review, and no other signer to choose', async () => {
     await open(THREE_DEVICES);
-    await pay(undefined);
+    await pay('open');
     const details = screen.getByTestId('multisig-send-details');
     expect(details).toHaveTextContent('2.5 sat/vB');
     expect(details).toHaveTextContent('84550 sats');
@@ -404,7 +405,7 @@ describe('a payment signed with the open wallet and one BitBox02', () => {
 
   it('takes two BitBox02 instead when the visitor chooses so in the review', async () => {
     await open(WITH_WALLET);
-    const { decide, done } = await pay(undefined);
+    const { decide, done } = await pay('open');
     await click(SIGN_WITH_TWO);
     await click(SIGN_WITH_WALLET);
     await click(SIGN_WITH_TWO);
@@ -419,7 +420,7 @@ describe('a payment signed with the open wallet and one BitBox02', () => {
 
   it('offers no other choice once the payment is confirmed', async () => {
     await open(WITH_WALLET);
-    const { decide } = await pay(undefined);
+    const { decide } = await pay('open');
     expect(screen.getByRole('button', { name: SIGN_WITH_TWO })).toBeEnabled();
     await decide(true);
     expect(screen.queryByRole('button', { name: SIGN_WITH_TWO })).not.toBeInTheDocument();
@@ -521,6 +522,7 @@ describe('a payment that ends before both keys signed', () => {
     await plug(0);
     await plug(1);
     lastSend().sender.cancel.mockRejectedValueOnce(coded('payment-submitting'));
+    expect(signatures()).toHaveTextContent('2 of 2 signatures');
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     await act(async () => pageBack());
     await act(async () => sent(SENT));
@@ -642,7 +644,7 @@ describe('a payment that ends before both keys signed', () => {
   it('drops the sentence of an earlier payment when a new one starts', async () => {
     setEndedPayment(ENDED);
     await open(THREE_DEVICES);
-    await pay(undefined);
+    await pay('open');
     expect(getEndedPayment()).toBeUndefined();
   });
 });

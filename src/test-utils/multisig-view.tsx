@@ -1,4 +1,4 @@
-import type { ComponentProps, JSX } from 'react';
+import { useEffect, useState, type ComponentProps, type JSX } from 'react';
 import type { KeyRing } from '@dfx.swiss/wallet';
 import { jest } from '@jest/globals';
 import { act, fireEvent, screen } from '@testing-library/react';
@@ -32,9 +32,12 @@ export function ownKeys(wallets: KeySet[], patch: Partial<OwnKeys> = {}): OwnKey
 }
 
 export function OwnKeysPage(props: ViewProps): JSX.Element {
+  // The visitor comes from the page of DFX Ultra: it is open, with the focus on its title, before a view of own keys is.
+  const [opened, setOpened] = useState(false);
+  useEffect(() => setOpened(true), []);
   return (
     <PasskeyWalletPage title="DFX Ultra" onBack={jest.fn()}>
-      <PasskeyHardwareMultisig {...props} />
+      {opened && <PasskeyHardwareMultisig {...props} />}
     </PasskeyWalletPage>
   );
 }

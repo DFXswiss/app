@@ -328,6 +328,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     // the words a reload kept (passkey-reload.ts), on the device and without a request, as the sign-in derives them.
     '@dfx.swiss/wallet': new Set([
       'BitcoinSend',
+      // The send of a 2-of-3 wallet of own keys, on the same WalletApi.
+      'MultisigSend',
       'createDefaultKeyValueStore',
       'CredentialCache',
       'KeyRing',

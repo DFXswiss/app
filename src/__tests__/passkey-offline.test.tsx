@@ -1405,9 +1405,11 @@ describe('PasskeyDesk offline', () => {
       await renderDesk('/wallet/ultra');
       await waitFor(() => expect(getWalletDisplay()).toBeDefined());
       await click('Hold payment');
+      const answer = await mockGetConfig.mock.results[0].value;
       await loseWalletApi();
       expect(screen.getByTestId('ultra-page')).toBeInTheDocument();
       const loads = mockGetConfig.mock.calls.length;
+      mockGetConfig.mockResolvedValue(answer);
       await click('End payment view');
       await waitFor(() => expect(mockGetConfig.mock.calls.length).toBeGreaterThan(loads));
       await waitFor(() => expect(screen.getByTestId('ultra-page')).toBeInTheDocument());

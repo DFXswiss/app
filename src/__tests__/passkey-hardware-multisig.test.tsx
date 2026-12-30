@@ -57,6 +57,7 @@ import { UNSUPPORTED_TEXT } from '../hardware/platform-support';
 import { THREE_DEVICES, WITH_WALLET, bitbox, coded, listed, walletRing } from '../test-utils/multisig';
 import { OwnKeysPage, click, openSession, ownKeys } from '../test-utils/multisig-view';
 import {
+  type KeySet,
   HARDWARE_OFFLINE,
   RECEIVE_SCANNING,
   RECEIVE_SYNC_ERROR,
@@ -110,13 +111,24 @@ afterEach(() => jest.useRealTimers());
 
 describe('a wallet of own keys', () => {
   it('shows its balance, what can be sent and its history, and asks no device for it', async () => {
-    const history = [{ txid: TXID, amount: 100000, height: 899000, time: '2026-12-29T10:00:00.000Z' }];
-    open(ownKeys([listed(THREE_DEVICES, { history: history as never, spendable: 60000 })]));
+    const history: KeySet['history'] = [
+      {
+        txid: TXID,
+        direction: 'incoming',
+        netAmount: 100000,
+        confirmed: true,
+        height: 899000,
+        time: 1798538400,
+        confirmations: 1001,
+        fee: 200,
+      },
+    ];
+    open(ownKeys([listed(THREE_DEVICES, { history, spendable: 60000 })]));
     expect(screen.getByRole('heading', { name: `Multisig wallet ${THREE_DEVICES.checksum}` })).toHaveFocus();
     expect(screen.getByText('Up to date')).toBeInTheDocument();
     expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.001');
     expect(screen.getByTestId('multisig-spendable')).toHaveTextContent('0.0006');
-    expect(within(screen.getByRole('region', { name: 'History' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getAllByTestId('passkey-history-row')).toHaveLength(1);
     expect(mockOpen).not.toHaveBeenCalled();
     await click('Reload data');
     expect(mockOpen).not.toHaveBeenCalled();
@@ -146,9 +158,14 @@ describe('a wallet of own keys', () => {
 
   // The account has one unresolved payment at most; it shows where it belongs.
   it('shows the unresolved payment of the account unless another of its wallets lists it', () => {
-    const unresolved = { txid: TXID, amount: 1000, createdAt: '2026-12-30T10:00:00.000Z', state: 'submitted' } as never;
+    const unresolved = {
+      txid: TXID,
+      amount: 1000,
+      createdAt: '2026-12-30T10:00:00.000Z',
+      status: 'broadcast',
+    } as never;
     const { show } = open(ownKeys([listed(THREE_DEVICES)], { unresolved }));
-    const rows = () => within(screen.getByRole('region', { name: 'History' })).queryAllByRole('listitem');
+    const rows = () => screen.queryAllByTestId('passkey-history-row');
     expect(rows()).toHaveLength(1);
     const other = listed(WITH_WALLET, { id: 'set-2', outgoing: [unresolved] });
     show({ keys: ownKeys([listed(THREE_DEVICES), other], { unresolved }) });
@@ -349,7 +366,7 @@ describe('a wallet of own keys', () => {
 
     it.each([
       ['a payment that is not final', coded('WalletPaymentPending'), REMOVE_PENDING],
-      ['another failure', new Error('network'), ''],
+      ['another failure', new Error('network'), 'Something went wrong. Your bitcoin is safe. Please try again.'],
     ])('stays in the account for %s', async (_name, error, text) => {
       await remove(() => mockClient.ultraRemove.mockRejectedValueOnce(error));
       expect(screen.getByRole('alert')).toHaveTextContent(text);
