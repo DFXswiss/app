@@ -51,7 +51,8 @@ alone. In this repository:
   has a newer row that passed or is ignored, and it holds Ready and the merge through the Hub of agent.dfx.swiss. A list
   that cannot be judged turns `Lint and Markdown format` red.
 - `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
-  CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
+  CodeQL and the review bot have no row: they end green whatever they find (**Limits** in
+  [Test and review protocol](#test-and-review-protocol)).
 - A test of the software and the measurement of the response times are kept apart. No test of a test run, light or
   heavy, and no shared setup, fixture or helper fails because a request, a page, a statement or other work took longer
   than a time bound, so no row of `docs/test-results.csv` is red for a time. The 100 ms rule is judged only by the
@@ -74,8 +75,8 @@ alone. In this repository:
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.
 - `.agent/measuring.json` tells the nightly measuring run of agent.dfx.swiss how to renew both lists. It names only the
   commands above, with `--into-file`, because that run alone writes the CSV files; a change of their output or of what
-  they need changes it and `scripts/measuring-setup.sh` as well.
-  CodeQL and the review bot run on GitHub only, so that run leaves their rows as they are.
+  they need changes it and `scripts/measuring-setup.sh` as well. Every run of `runs.json` therefore starts in a VM with
+  its own command; what runs only on GitHub gets no row.
 
 ## Complete test coverage is mandatory
 
@@ -3429,11 +3430,11 @@ This is this repository's row of the
   person merges into `staging` afterwards starts the run of the new head by itself.
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
   scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
-  them as a comment. A green row of either shows that it ran within the age the list allows, on a commit that may be
-  older than the head, not that the head is clean, and the gate cannot tell more. The release review therefore reads the
-  output of the run behind the row (the code scanning alerts of its commit, the bot's comment on the pull request it
-  reviewed), covers itself what changed since that commit, and names both in the release-review record comment; this repository does not
-  change what those suites fail on. Changes to workflow files need a person's review (see [The gate](#the-gate)).
+  them as a comment. A result of either would judge nothing, so neither has a row in the list of the heavy test runs, and
+  the gate says nothing about them. The release review therefore reads the output of the newest run of each (the code
+  scanning alerts of its commit, the bot's comment on the pull request it reviewed), covers itself what changed since
+  that commit, and names both in the release-review record comment; this repository does not change what those suites
+  fail on. Changes to workflow files need a person's review (see [The gate](#the-gate)).
 
 ### Test architecture
 

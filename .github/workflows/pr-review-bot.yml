@@ -47,10 +47,6 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
       BASE_REF: ${{ github.base_ref || inputs.base_ref }}
     steps:
-      # scripts/test-runs/start.js reads this line for the row of the run in docs/test-results.csv.
-      - name: Name the cores of the machine
-        run: 'echo "cpu cores: $(nproc)"'
-
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0

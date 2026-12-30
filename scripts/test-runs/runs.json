@@ -102,20 +102,10 @@
     },
 
     {
-      "name": "codeql",
-      "workflow": ".github/workflows/codeql.yml",
-      "command": "gh workflow run codeql.yml --repo DFXswiss/app --ref <branch>"
-    },
-    {
       "name": "handbook image",
       "topics": ["handbook image"],
       "workflow": ".github/workflows/handbook-check.yaml",
       "command": "bash scripts/handbook/image-smoke.sh"
-    },
-    {
-      "name": "pr review bot",
-      "workflow": ".github/workflows/pr-review-bot.yml",
-      "command": "gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <branch> -f pr_number=<number> -f base_ref=<base>"
     },
 
     {
