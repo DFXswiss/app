@@ -18,16 +18,22 @@ import {
 } from '../components/home/wallet/passkey-spendable';
 
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
-const wallet = { token: 'wallet-token', credentialId: 'cred', keys, bitcoinNetwork: 'testnet4' } as OpenPasskey;
+const prfWallet: OpenPasskey = { token: 'wallet-token', credentialId: 'cred', keys, bitcoinNetwork: 'testnet4' };
+const password = { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>;
 
-describe('passkey-spendable', () => {
+it('spendableSats is the total of the account answer, the amount the send panel offers', () => {
+  expect(spendableSats({ balance: { confirmed: 30000, unconfirmed: 8181, total: 38181 } })).toBe(38181);
+});
+
+// The same reads for each way an account keeps its seed.
+describe.each<[string, OpenPasskey]>([
+  ['a PRF session', prfWallet],
+  ['a password session', { ...prfWallet, password }],
+  ['an e-mail session', { ...prfWallet, credentialId: undefined, password, email: {} }],
+])('passkey-spendable in %s', (_name, wallet) => {
   afterEach(() => {
     setOpenPasskey(undefined);
     jest.clearAllMocks();
-  });
-
-  it('is the total of the account answer, the amount the send panel offers', () => {
-    expect(spendableSats({ balance: { confirmed: 30000, unconfirmed: 8181, total: 38181 } })).toBe(38181);
   });
 
   it('reads the open wallet from its own account answer, with its chain', async () => {

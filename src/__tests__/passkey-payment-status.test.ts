@@ -6,6 +6,10 @@ jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 jest.mock('../components/home/wallet/passkey-spendable', () => ({
   loadPasskeyPaymentStatus: (...args: unknown[]) => mockLoad(...args),
 }));
+const mockBitcoinSend = jest.fn();
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({ bitcoinSend: (...args: unknown[]) => mockBitcoinSend(...args) }),
+}));
 
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import {
@@ -13,6 +17,7 @@ import {
   PAYMENT_STATUS_MIN_MS,
   useSubmittedPaymentStatus,
 } from '../components/home/wallet/passkey-payment-status';
+import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { isRefusedStatus, paymentFailure, refusedAfterSubmit } from '../components/home/wallet/passkey-submit';
 
 const REFUSED = 'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.';
@@ -167,5 +172,47 @@ describe('useSubmittedPaymentStatus', () => {
     expect(own).toHaveBeenCalledWith('import-txid');
     expect(mockLoad).not.toHaveBeenCalled();
     expect(onRefused.mock.calls[0][0]).toMatchObject({ message: NOT_SENT });
+  });
+});
+
+// The same follow for each way an account keeps its seed, with the loader of the app and the open session.
+const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
+const password = { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>;
+const prfSession: OpenPasskey = { token: 'wallet-token', credentialId: 'cred', keys, bitcoinNetwork: 'testnet4' };
+
+describe.each<[string, OpenPasskey]>([
+  ['a PRF session', prfSession],
+  ['a password session', { ...prfSession, password }],
+  ['an e-mail session', { ...prfSession, credentialId: undefined, password, email: {} }],
+])('useSubmittedPaymentStatus in %s', (_name, session) => {
+  beforeEach(() => {
+    const { loadPasskeyPaymentStatus } = jest.requireActual('../components/home/wallet/passkey-spendable');
+    mockLoad.mockImplementation(loadPasskeyPaymentStatus);
+    setOpenPasskey(session);
+  });
+
+  afterEach(() => {
+    act(() => setOpenPasskey(undefined));
+  });
+
+  it.each([
+    ['rejected', REFUSED],
+    ['failed', NOT_SENT],
+  ])('reads the account answer and reports the later refusal %s', async (status, message) => {
+    const receiveAccount = jest
+      .fn()
+      .mockResolvedValueOnce({ outgoing: [{ txid: 'txid', status: 'queued' }] })
+      .mockResolvedValueOnce({ outgoing: [{ txid: 'txid', status }] });
+    mockBitcoinSend.mockReturnValue({ receiveAccount });
+    const { result } = follow('txid');
+    await advance(0);
+    expect(result.current).toBe('queued');
+    expect(onRefused).not.toHaveBeenCalled();
+    await advance(PAYMENT_STATUS_MIN_MS);
+    expect(mockBitcoinSend).toHaveBeenLastCalledWith(session, keys);
+    expect(onRefused).toHaveBeenCalledTimes(1);
+    expect(onRefused.mock.calls[0][0]).toMatchObject({ code: 'submit-refused', message });
+    await advance(10 * PAYMENT_STATUS_MAX_MS);
+    expect(receiveAccount).toHaveBeenCalledTimes(2);
   });
 });
