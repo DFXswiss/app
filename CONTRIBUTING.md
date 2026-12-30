@@ -594,7 +594,9 @@ build with the switch off has it.
   full-stack cases named "switch walletSellFlow off" run the position off with that override.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
-  `src/__tests__/passkey-desk.test.tsx` test both positions.
+  `src/__tests__/passkey-desk.test.tsx` test both positions. While it is on, wallet-api decides whether the page offers
+  the 2-of-3 wallets of the user's own keys: its feature `ultra` and the field `ownKeys` of
+  [the list of signals](#no-app-pull-request-waits-for-the-backend); `docs/multisig-wallets.md` describes each state.
 - `walletNewEntry`: when it is on, `/wallet/new` (with or without `?invite=`) opens the welcome step of a new DFX Web
   Wallet at once, without a login or a passkey prompt before Create wallet, and asks first about a wallet already on the
   device. When it is off, `/wallet/new` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`), no screen
@@ -1110,8 +1112,11 @@ cover API data with and without the feature.
   or from an imported wallet, a sale to DFX, the replacement that cancels a payment, and the speed-up of wallet-api's
   `bitcoinSpeedUp` (the faster version of a payment and the child that pays for an incoming payment,
   `passkey-speed-up.tsx`, through the same `BitcoinSend` as Cancel payment). These are all the transactions the DFX Web
-  Wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
-  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
+  Wallet signs, together with the payment of a 2-of-3 wallet of own keys on `/wallet/ultra`, which two of its keys sign,
+  a BitBox02 or the wallet's own (`multisigSend` of `wallet-client.ts`, a `MultisigSend` with the same gate and the same
+  session check before each of the two signatures, for a passkey session and for an e-mail session). The two setups of
+  `/wallet/ultra` with a key of DFX and the hardware wallets page send nothing, Spark and EVM only receive, and the DFX
+  login signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
   experimental Waystone regtest live wallet of `/wallet/waystone` (wallet-api's switch `waystoneRegtest`,
   `WaystoneLiveWallet` of `@dfx.swiss/wallet`) signs only with disposable regtest keys the package makes and keeps in
   the tab's memory, never with a key of the wallet; it moves no value (regtest coins of wallet-api's faucet) and never
@@ -1160,6 +1165,21 @@ cover API data with and without the feature.
     for confirmation." for both, and the speed-up review "The speed-up was not sent. Nothing changed for this
     transaction.". After an earlier attempt of the payment lost its answer, no page shows these
     sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
+  - The payment of a 2-of-3 wallet of own keys (`/wallet/ultra`) confirms before its first key signs. When that
+    confirmation has expired by the submit, or wallet-api refuses it, the send asks for it once more, before the submit
+    and with the two signatures kept in the tab's memory only. A second confirmation that is declined or fails releases
+    nothing: the page shows its sentence with "Confirm again" and "Cancel", and "Cancel" releases the prepared payment. A
+    payment whose time is over (`PrepareExpired` of wallet-api, or the expiry the page holds) is over: the page says so
+    and offers no "Confirm again".
+  - Its signatures are kept in the tab's memory between the two signers. Until one key has signed, a failed signer, a
+    lock, a sign-out or an offline browser releases the prepared payment. After that a failed signer releases nothing:
+    the first signature stays, the page says so, and another key can sign; a lock, a sign-out or an offline browser drops
+    the signatures and leaves the prepared payment at wallet-api, where the page offers it with "Discard" and prepares no
+    second one beside it. No sentence of that state says that nothing was signed.
+  - A lock, a sign-out or an offline browser ends that send at once (`multisigSend` of `wallet-client.ts`), also while a
+    BitBox02 holds the request: the page closes its connection and drops whatever it answers later. It then shows how the
+    payment ended, on the login form after a lock. From the start of its submit until its outcome was seen, a payment
+    keeps its view, also without internet, as the desk keeps its send page.
   - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
     absent switch and the config that is not loaded or cannot be loaded, and `src/__tests__/wallet-client-confirm.test.ts`
     the same for an e-mail session and that it never reaches the passkey ceremony; `src/__tests__/passkey-payment.test.ts` and
@@ -1343,6 +1363,11 @@ when the API hands it out; DFXswiss/backend#1234 adds it (companion, for informa
 
 How the API signals availability today:
 
+- wallet-api, `ownKeys` beside `wallets` in the answer of `POST /v1/wallet/ultra/:blockchain/account`, which
+  `/wallet/ultra` asks for while wallet-api's feature `ultra` is on (`docs/multisig-wallets.md`): `true` means that this
+  wallet-api has the routes of the 2-of-3 wallets of own keys. Without it, and when that request fails (an older
+  wallet-api answers 404 for an account without such a wallet), the page offers its two setups with a key of DFX as
+  before, without an error and without a further request.
 - wallet-api: `features` of `GET /v1/wallet/config`, read only with `isWalletFeatureEnabled`
   (`src/components/home/wallet/passkey-wallet-feature-switch.ts`, passed on by `passkey-wallet-features.ts`). Only a
   switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet
@@ -2549,9 +2574,13 @@ service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, fo
 in `passkey-support-switch.ts`, for the hosted test chain of
 `passkey-network-mode.ts`, and for the Bitcoin Onchain label of a local chain in `passkey-desk.tsx`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
-`WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
+`WalletType`, `useWalletContext`, `useApi`). The views of the 2-of-3 wallets of own keys (`passkey-hardware-multisig*`)
+read a descriptor (`MultisigWallet`), derive its receive address again and compare it (`walletReceiveAddress`), derive the
+wallet's own key from the open key ring and sign with it (`KeyRingMultisigSigner`, `signMultisigKeyProof`); all of it runs
+in the page and sends nothing. The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
-`DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey` and the platform check of `platform-support.ts`), and the
+`DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey`, `openMultisigTransport`, `closeMultisigTransport`,
+`multisigAccountKey` and the platform check of `platform-support.ts`), and the
 wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
 browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data; the same test checks that it loads only
 the hardware signers of `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`,
@@ -2703,6 +2732,11 @@ DFXswiss/packages. A change of them needs the owner's decision, written into thi
      (`m/84'/1'/0'` on testnet4 and regtest) with receive chain 0 and change chain 1; EVM `m/44'/60'/0'/0/i`; the Spark
      identity `m/8797555'/1'/0'`. The wallet exit page ("Open in another app",
      `src/components/home/wallet/passkey-exit.ts`) tells the user the Bitcoin and EVM paths.
+   - The key of the wallet in a 2-of-3 wallet of own keys (DFXswiss/packages, `multisigAccountPath` in
+     `packages/wallet/src/derivation/bitcoin-keys.ts` and `KeyRing.bitcoinMultisigAccount`; approved by the owner on
+     2026-12-29): BIP-48 account 0 for native segwit, `m/48'/0'/0'/2'` on mainnet and `m/48'/1'/0'/2'` on testnet4,
+     regtest and Mutinynet, from the same BIP-39 seed, with receive chain 0 and change chain 1. `/wallet/ultra` tells the
+     user this path; `src/__tests__/passkey-hardware-multisig-api.test.ts` pins the key of a published test seed.
 6. Every input of a derivation, a key or an associated data is a constant that is the same on every platform, or an
    input of the user (the PRF output, the password) or an id wallet-api stores. Nothing specific to an origin, a host, a
    browser, an operating system, a device or an app build enters it: no origin or RP ID text, user agent, client data,

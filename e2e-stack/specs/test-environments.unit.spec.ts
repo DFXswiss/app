@@ -788,6 +788,9 @@ test.describe('allowed-requests.json', () => {
         'POST dev.api.dfx.swiss/v1/wallet/settings',
         'POST dev.api.dfx.swiss/v1/wallet/spark/identity-challenge',
         'POST dev.api.dfx.swiss/v1/wallet/spark/sign-requests/*',
+        // the page of DFX Ultra reads the multisig wallets of the account (shared/wallet-security.spec.ts; owner decision
+        // of 2026-12-29)
+        'POST dev.api.dfx.swiss/v1/wallet/ultra/Bitcoin/account',
         'PUT dev.api.dfx.swiss/v1/wallet/addresses',
         'PUT dev.api.dfx.swiss/v1/wallet/dfx-link',
         'PUT dev.api.dfx.swiss/v1/wallet/spark/session',
@@ -796,7 +799,14 @@ test.describe('allowed-requests.json', () => {
     // No write of dev covers all of wallet-api or all of the API.
     for (const entry of dev) {
       if (['GET', 'HEAD'].includes(entry.method)) continue;
-      expect(['/*', '/v1/*', '/v1/wallet/*', '/v1/wallet/bitcoin/*', '/v1/wallet/spark/*']).not.toContain(entry.path);
+      expect([
+        '/*',
+        '/v1/*',
+        '/v1/wallet/*',
+        '/v1/wallet/bitcoin/*',
+        '/v1/wallet/spark/*',
+        '/v1/wallet/ultra/*',
+      ]).not.toContain(entry.path);
     }
     const sent = (method: string, pathname: string) =>
       allowedEntry(dev, method, `https://dev.api.dfx.swiss${pathname}`, true);
@@ -806,6 +816,7 @@ test.describe('allowed-requests.json', () => {
     expect(sent('POST', '/v1/wallet/register/finish')).toBeDefined();
     expect(sent('POST', '/v1/wallet/bitcoin/Bitcoin/account')).toBeDefined();
     expect(sent('POST', '/v1/wallet/spark/sign-requests/3b1ab3bc-554e-4e8b-9e05-c3a90d226854/answer')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/ultra/Bitcoin/account')).toBeDefined();
     expect(sent('POST', '/v1/wallet/settings')).toBeDefined();
     expect(sent('POST', '/v1/wallet/diagnostics')).toBeDefined();
     expect(sent('POST', '/v1/wallet/destination')).toBeDefined();
@@ -822,6 +833,12 @@ test.describe('allowed-requests.json', () => {
       ['POST', '/v1/wallet/bitcoin/Bitcoin/outgoing/abc/speed-up'],
       ['POST', '/v1/wallet/bitcoin/Testnet/account'],
       ['POST', '/v1/wallet/bitcoin/Bitcoin/account/x'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/account/x'],
+      ['POST', '/v1/wallet/ultra/BitcoinTestnet3/account'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/descriptor'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/descriptor/challenge'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/descriptor/delete'],
+      ['POST', '/v1/wallet/ultra/Bitcoin/prepare'],
       ['POST', '/v1/wallet/settings/x'],
       ['POST', '/v1/wallet/revoke/begin'],
       ['POST', '/v1/wallet/revoke/finish'],

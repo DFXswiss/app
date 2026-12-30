@@ -127,7 +127,7 @@ class Desk {
 }
 
 const accountName = (coin: Coin, keys: AccountKey[]): string =>
-  `DFX Web Wallet ${multisigDescriptor(coin, keys).split('#')[1]}`;
+  `DFX Multisig ${multisigDescriptor(coin, keys).split('#')[1]}`;
 
 /** The message of a proof (POP-2) for a descriptor with its checksum. */
 const proofMessage = (descriptor: string): string =>
