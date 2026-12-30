@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyContactForm } from './passkey-contacts';
-import { loadContacts, type Contact, type ContactBook } from './passkey-contacts-api';
+import { contactOf, loadContacts, type Contact, type ContactBook } from './passkey-contacts-api';
 
 // The contact book on the send page: the name beside the address of a chosen contact, and "Save as contact" after a
 // payment to an address that is in no contact yet.
@@ -98,7 +98,7 @@ function SaveOffer({ token, saved, open, address }: ContactSaving & { address: s
       </p>
     );
   }
-  if (!book || book.contacts.some((contact) => contact.addresses.some((item) => item.address === address))) return null;
+  if (!book || contactOf(book.contacts, address)) return null;
   return (
     <button
       type="button"

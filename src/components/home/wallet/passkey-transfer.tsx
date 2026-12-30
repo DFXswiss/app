@@ -1305,11 +1305,11 @@ export function DangerNotice({
   );
 }
 
+// The recipient of a review: the whole address on every screen, never a shortened one.
 export function GroupedAddress({ address }: { address: string }): JSX.Element {
   return (
     <span className="passkey-review-to font-mono text-sm leading-[1.43] text-dfxBlue-800" aria-label={address}>
-      <span className="addr-long">{addressGroups(address).join(' ')}</span>
-      <span className="addr-short">{shortMiddle(address)}</span>
+      {addressGroups(address).join(' ')}
     </span>
   );
 }

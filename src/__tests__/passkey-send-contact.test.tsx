@@ -114,8 +114,10 @@ describe.each([
     await toReview();
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ destination: ADDR }), expect.any(Function));
     expect(name()).toHaveTextContent('Anna');
-    // The whole address stands beside the name.
-    expect(document.querySelector(`[aria-label="${ADDR}"]`)).toBeInTheDocument();
+    // The whole address stands beside the name, readable and not only as the label: nothing of it is shortened.
+    const whole = document.querySelector(`[aria-label="${ADDR}"]`);
+    expect(whole).toBeVisible();
+    expect(whole?.textContent?.replace(/\s/g, '')).toBe(ADDR);
 
     await press('Confirm and send');
     expect(name()).toHaveTextContent('Anna');

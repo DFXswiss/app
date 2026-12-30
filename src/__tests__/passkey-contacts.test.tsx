@@ -40,6 +40,7 @@ const address = (text: string, more: Partial<Row> = {}): Row => ({
   family: 'bitcoin',
   network: 'Bitcoin',
   usable: true,
+  created: '2026-12-30T10:00:00.000Z',
   ...more,
 });
 const ANNA: Contact = { id: 'c1', name: 'Anna', addresses: [address(BTC)] };

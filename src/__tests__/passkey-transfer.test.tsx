@@ -1943,8 +1943,8 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByText('141 sats')).toBeInTheDocument();
     // The review shows what wallet-api returns; it adds up no total of its own.
     expect(screen.queryByText('Total')).not.toBeInTheDocument();
-    expect(screen.getByLabelText(ADDR).querySelector('.addr-long')).toHaveTextContent('bcrt 1qqq');
-    expect(screen.getByLabelText(ADDR).querySelector('.addr-short')).toHaveTextContent(SHORT_ADDR);
+    expect(screen.getByLabelText(ADDR)).toHaveTextContent('bcrt 1qqq');
+    expect(screen.getByLabelText(ADDR).textContent?.replace(/\s/g, '')).toBe(ADDR);
     expect(screen.getAllByText('Network fee').length).toBeGreaterThan(1);
     expect(screen.queryByText(/CHF/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Normal/ }));
@@ -2229,9 +2229,7 @@ describe('PasskeySendPanel', () => {
     );
     const shown = screen.getByLabelText(destination);
     expect(shown).toHaveClass('passkey-review-to', 'font-mono');
-    expect(shown.querySelector('.addr-long')).toHaveTextContent('revi');
-    expect(shown.querySelector('.addr-short')).toHaveTextContent('bcrt1qstar…ible-end');
-    expect(shown).not.toHaveTextContent(destination);
+    expect(shown.textContent?.replace(/\s/g, '')).toBe(destination);
   });
 
   it('keeps send-max when a fee change re-prepares the payment', async () => {

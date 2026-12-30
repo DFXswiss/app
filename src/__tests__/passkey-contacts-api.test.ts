@@ -12,6 +12,7 @@ import {
   CONTACT_UNSUPPORTED,
   contactAnswerLost,
   contactKind,
+  contactOf,
   contactReason,
   contactRefusal,
   createContact,
@@ -37,6 +38,7 @@ const contact = (id: string, name: string, ...addresses: string[]): Contact => (
     family: 'bitcoin',
     network: 'Bitcoin',
     usable: true,
+    created: '2026-12-30T10:00:00.000Z',
   })),
 });
 const book = (...contacts: Contact[]) => ({
@@ -182,6 +184,14 @@ describe('the address a refusal is about', () => {
       expect(answer).toEqual({ text: 'This address is entered twice or already saved.', index: 1 });
     }
   });
+});
+
+it('finds the contact of an address letter by letter and normalises nothing', () => {
+  const ben = contact('c2', 'Ben', 'x', 'bc1q');
+  const contacts = [contact('c1', 'Anna', 'a'), ben];
+  expect(contactOf(contacts, 'bc1q')).toBe(ben);
+  for (const other of ['BC1Q', ' bc1q', 'bitcoin:bc1q', 'bc1', '']) expect(contactOf(contacts, other)).toBeUndefined();
+  expect(contactOf([], 'bc1q')).toBeUndefined();
 });
 
 it('keeps the chosen contact in memory for its own session only, until it is forgotten', () => {

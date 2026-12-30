@@ -5,7 +5,8 @@ import { walletContactRequest } from './wallet-client';
 // The contact book of wallet-api (DFXswiss/wallet-api#416), for which the pinned @dfx.swiss/core has no WalletApi method
 // yet. Everything the app knows of its routes, answers and codes stands in this file. wallet-api owns the names, the
 // addresses, what an address is, whether it can be paid now and every limit; the app sends the text and shows the
-// answer. Nothing of it is kept on the device: the lists live in the memory of the page that shows them.
+// answer. Nothing of it is kept on the device: the lists live in the memory of the page that shows them. The file has no
+// UI, so any wallet screen can read the list (loadContacts) and find the contact of an address (contactOf).
 //   GET  wallet/contacts             -> ContactBook, ordered by name
 //   POST wallet/contacts             -> the contact   400 the codes of MESSAGES, 409 ContactLimit, ContactAddressDuplicate
 //   POST wallet/contacts/:id         -> the contact; `addresses` replaces the whole list   the same, 404 ContactNotFound
@@ -25,6 +26,8 @@ export interface ContactAddress {
   network: string;
   usable: boolean;
   reason?: string;
+  // When wallet-api stored this address (ISO 8601); another address of the contact has a time of its own.
+  created: string;
 }
 
 export interface Contact {
@@ -144,6 +147,12 @@ export async function entryRefusal(
 
 export function loadContacts(token: string): Promise<ContactBook> {
   return walletContactRequest<ContactBook>(token, { url: 'wallet/contacts', method: 'GET' });
+}
+
+// The contact that has an address, compared letter by letter: `address` is one wallet-api answered (the destination
+// check, a payment), in the same form as the addresses of the contacts. The app normalises nothing.
+export function contactOf(contacts: Contact[], address: string): Contact | undefined {
+  return contacts.find((contact) => contact.addresses.some((item) => item.address === address));
 }
 
 const body = ({ name, addresses }: ContactEntry) => ({ name, addresses: addresses.map((address) => ({ address })) });
