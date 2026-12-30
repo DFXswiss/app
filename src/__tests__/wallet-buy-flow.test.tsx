@@ -16,7 +16,7 @@ function capabilities(screeningNoticeRequired: boolean) {
 let mockIsComplete = false;
 
 jest.mock('@dfx.swiss/react', () => ({
-  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum', BASE: 'Base' },
   PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
   TransactionError: {
     AMOUNT_TOO_LOW: 'AmountTooLow',
@@ -99,6 +99,10 @@ jest.mock('../components/home/wallet/passkey-wallet-page', () => ({ useSendPageS
 jest.mock('../components/home/wallet-buy/wallet-buy-quote.hook', () => ({
   useWalletBuyQuote: (...args: unknown[]) => mockQuote(...args),
 }));
+
+// The wallet's EVM side has its own test (evm-orders.hook.test.tsx).
+const mockTrade = { networks: [] };
+jest.mock('../components/home/wallet-trade-kit/evm-orders.hook', () => ({ useEvmTrade: () => mockTrade }));
 
 import WalletBuyFlow, {
   COPIED_MS,
@@ -305,7 +309,41 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(
       'Buying into this wallet is not available yet.',
     );
-    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest');
+    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', mockTrade);
+  });
+
+  it('chooses the network of an EVM asset beside it and names it on the transfer; Bitcoin has none', () => {
+    const { update } = show(quote());
+    expect(screen.queryByTestId('wallet-trade-network')).not.toBeInTheDocument();
+
+    const ethBase = { ...ETH, uniqueName: 'Base/ETH', blockchain: 'Base' };
+    const state = { kind: 'quote', buy: buy({ asset: ETH, estimatedAmount: 0.05 }), final: true, key: 'e' };
+    const one = quote({ assets: [BTC, ETH], asset: ETH, state });
+    update(one);
+    // One network is text, several are a choice; the asset itself stands once in its menu.
+    expect(within(screen.getByTestId('wallet-trade-network')).getByRole('img', { name: 'Ethereum' })).toBeInTheDocument();
+    const several = quote({ assets: [BTC, ETH, ethBase], asset: ETH, state });
+    update(several);
+    fireEvent.click(screen.getByRole('button', { name: 'Ether, change' }));
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Ether, change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ethereum, change' }));
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'Choose a network' })).getByText('Base'));
+    expect(several.setAsset).toHaveBeenLastCalledWith('Base/ETH');
+
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-summary')).toHaveTextContent('ETH on Ethereum');
+  });
+
+  it('says when the EVM address belongs to another account, and offers to try again only when it does not', () => {
+    const { update } = show(quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', taken: true } }));
+    expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent('already belongs to another DFX account');
+    expect(primary()).toBeDisabled();
+    const failed = quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', taken: false } });
+    update(failed);
+    expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent('could not be added to your DFX account');
+    fireEvent.click(primary());
+    expect(failed.retry).toHaveBeenCalledTimes(1);
   });
 
   it('shows the offer of step 1: amount, currency segment, what it buys and the exchange rate', () => {
