@@ -150,7 +150,10 @@ describe.each([
   it.each([
     [
       'a refusal of wallet-api',
-      () => Promise.reject(Object.assign(new Error('x'), { statusCode: 400, userMessage: 'Not payable now.' })),
+      () =>
+        Promise.reject(
+          Object.assign(new Error('x'), { statusCode: 400, userMessage: 'Not payable now.', retryable: false }),
+        ),
       'Not payable now.',
     ],
     ['an answer that names another address', () => bitcoin(OTHER), 'The server named another destination.'],

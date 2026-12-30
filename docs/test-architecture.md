@@ -564,6 +564,16 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   green run
   proves how the wallet's support pages render those answers, not that the DFX API gives them;
   `e2e-stack/specs/wallet-support.spec.ts` runs them against the real API.
+- **The contact book visual spec answers wallet-api's contact routes itself.**
+  `e2e/passkey-contacts.spec.ts` lets the fixture of `GET /v1/wallet/config` name `features.contacts` and fulfils
+  `GET` and `POST /v1/wallet/contacts`, `POST /v1/wallet/contacts/:id` and `POST /v1/wallet/contacts/:id/delete` over a
+  list in the test: it refuses every address that does not begin with `bcrt1` as `ContactAddressUnrecognized` with
+  `index`, and answers the list 500 for the failure state. `POST /v1/wallet/destination`, the prepare and the submit are
+  the fixtures of the desk, and the payment to a Spark address runs in a scripted session (`window.__dfxHandbookSpark`)
+  that publishes it. A green run proves how the wallet renders these answers, not that wallet-api gives them, nor how
+  the design without glass looks, which no gate build shows (Jest: `passkey-contacts.test.tsx`,
+  `passkey-send-contact.test.tsx`). `e2e-stack/specs/passkey-contacts.spec.ts` runs against the real wallet-api; its
+  case with the contact routes is skipped while the harness's wallet-api does not name `features.contacts`.
 - **The wallet support full-stack spec answers as staff through the harness's Support login.**
   `e2e-stack/specs/wallet-support.spec.ts` writes five starting states: for the merge paths of the first e-mail
   address, the other account with that address (`createUser`, as `auth.spec.ts` sets up a merge); for the address of
@@ -1761,7 +1771,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   throttles, that the real wallet-api ends the session, or two windows of a real browser profile;
   `e2e-stack/specs/passkey-wallet-lock.spec.ts` checks the session end against the real wallet-api.
 - **`e2e/passkey-wallet.spec.ts`: DFX account sign-in is not exercised.**
-  The glass dock's choice pages offer Receive and Buy, and Send, Sell and Scan QR code, with Send to a contact disabled.
+  The glass dock's choice pages offer Receive and Buy, and Send, Sell and Scan QR code, with Send to a contact disabled,
+  because the config of these fixtures does not name `features.contacts`.
   On the networks in these fixtures, Scan opens the camera directly. Receive opens `/wallet/receive` and Send
   `/wallet/send/address`. The bank shots press Buy and Sell on the choice pages. While the DFX requests wait,
   the entry stays disabled.
@@ -2474,6 +2485,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   and on the value on «Payment sent», and with `walletFiatAmount` below the BTC of an amount typed in CHF in a new send
   (DFXswiss/app#2106; the unit tests are in `src/__tests__/passkey-fiat-value.test.tsx` and
   `src/__tests__/passkey-fiat-amount.test.tsx`).
+  `e2e-stack/specs/passkey-contacts.spec.ts` follows `features.contacts` of that config: without it no entry, no page and
+  no request of the contact book; with it a contact added, chosen, checked by the destination route, shown with its name
+  and whole address on the review, changed and deleted, read back from `wallet_contact` and `wallet_contact_address`.
   `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
   from the screen, also as the field's description), the lowest and the highest rate of the bounds prepared at them,
   the highest sent and paid at it after the confirmation of a high fee (switch `walletUltraFee`; the case derives the
@@ -4544,8 +4558,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-spark-identity-proof.spec.ts` (also the STG build), `passkey-password-wallet.spec.ts`, `passkey-reload-pages.spec.ts`,
   `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
   `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, `offline-start.spec.ts`,
-  `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and
-  `passkey-cancel-cases.spec.ts`, and the password wallet cases of `passkey-last-passkey.spec.ts` and
+  `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts`,
+  `passkey-contacts.spec.ts` and `passkey-cancel-cases.spec.ts`, and the password wallet cases of `passkey-last-passkey.spec.ts` and
   `passkey-exit.spec.ts`. Of these only
   `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` (each waits until the DEV build's
   worker controls the page and reloads offline under it) and the app-shell case of `passkey-offline-kept.spec.ts`

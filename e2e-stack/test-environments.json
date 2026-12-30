@@ -32,6 +32,7 @@
   "passkey-cancel-cases.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-cancel-fee-limit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-cancel.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "passkey-contacts.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-custom-fee-cases.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-custom-fee-entry.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-custom-fee.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },

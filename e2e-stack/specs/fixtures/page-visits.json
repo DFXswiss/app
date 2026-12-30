@@ -576,6 +576,10 @@
     "as": "wallet",
     "text": "You spend"
   },
+  "/wallet/contacts": {
+    "as": "wallet",
+    "text": "No contacts yet"
+  },
   "/wallet/fiat-balance": {
     "as": "customer",
     "path": "/wallet/fiat-balance?action=deposit&currency=EUR",

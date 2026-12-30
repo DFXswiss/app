@@ -197,7 +197,6 @@ export function PasskeyContactForm({
           <input
             className={FIELD}
             value={name}
-            maxLength={limits?.nameLength}
             {...PLAIN_FIELD}
             required
             aria-required

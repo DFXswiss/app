@@ -979,7 +979,8 @@ build with the switch off has it.
 - `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
   Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
   Where a bank trade is offered, Receive and Send open a page with a choice first (`/wallet/receive/choice` with Receive
-  and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code and the disabled Send to a contact); Send on that page
+  and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code and Send to a contact, which is disabled while
+  wallet-api does not name the contact book in `features.contacts`); Send on that page
   opens the form at `/wallet/send/address`. The settings open
   `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey` as pages instead of sheets. A wallet
   known to be empty and unused shows a welcome view on `/wallet`.
@@ -4976,7 +4977,7 @@ the total need an account without a Spark holding and run on the loc pair), `pas
 `passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
 `passkey-email.spec.ts`, `passkey-transaction-confirmation.spec.ts`, whose case with STG's switches runs on
 `frontend-locstg`, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
-`passkey-custom-fee-cases.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send flow is
+`passkey-custom-fee-cases.spec.ts`, `passkey-contacts.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send flow is
 `e2e-stack/specs/fixtures/passkey-send-flow.ts`, the password case of `passkey-spark-identity-proof.spec.ts`, the
 password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, and the password wallet case of
 `wallet-entry-points.spec.ts`;

@@ -13,7 +13,8 @@ its page directly.
 
 - `/wallet/receive/choice`: Receive (address and QR code) and Buy (by bank transfer).
 - `/wallet/send/choice`: Send (the form for amount and address), Sell (to the bank account), Scan QR code (the camera)
-  and Send to a contact, which is disabled.
+  and Send to a contact, which opens the contact book (`/wallet/contacts`) while wallet-api names it and is disabled
+  otherwise.
 
 Receive opens with the first network of the wallet. The other available networks stay selectable. Send has one form for
 the amount and the address. Continue to review stays disabled until both can be used. A wallet that is known to be empty
@@ -26,7 +27,7 @@ referral rewards, transfers to yourself, Waystone change and welcome grants show
 Speed up and Cancel payment open their review as a full page over the transaction.
 
 The settings stay a sheet; their entries open as pages: `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and
-`/wallet/block-passkey`, besides the pages of the recommendations, support, DFX Ultra and hardware wallets. Back returns
+`/wallet/block-passkey`, besides the pages of the contacts, recommendations, support, DFX Ultra and hardware wallets. Back returns
 to the settings. A page this wallet does not have leads to the wallet home. Add wallet starts with a choice (scan, paste,
 enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account is a page of its
 own.
@@ -973,7 +974,8 @@ Bietet die Wallet den Bankverkauf an, öffnet **Send** die Auswahlseite `/wallet
 - **Send** (**Enter amount and address**) öffnet das Formular mit Betrag und Adresse.
 - **Sell** (**To your bank account**) öffnet nach der DFX-Anmeldung den Verkauf.
 - **Scan QR code** (**With the camera**) öffnet die Kamera.
-- **Send to a contact** (**Available soon**) ist deaktiviert.
+- **Send to a contact** öffnet deine [Kontakte](#kontakte), sobald wallet-api das Kontaktbuch meldet; bis dahin ist der
+  Eintrag deaktiviert (**Available soon**).
 
 Sonst öffnet **Send** die Sendeseite direkt. Ist die Kamera aus, führt **Enter address** von dort zum Formular; bei
 laufender Kamera führen **Back** und **Send** dorthin.
@@ -991,7 +993,7 @@ die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort
 wenn die DFX API eine Zahlungsanforderung liefert, deren QR-Code für die manuelle Überweisung.
 
 Ohne `walletGlassDesign` öffnet **Send** die Kamera mit den Kacheln **Paste**, **Enter**, gegebenenfalls **Contacts**
-(deaktiviert) und bei angebotenem Bankverkauf **To bank**. Nach dem Empfänger folgt der Betrag als eigener Schritt.
+(deaktiviert, bis wallet-api das Kontaktbuch meldet) und bei angebotenem Bankverkauf **To bank**. Nach dem Empfänger folgt der Betrag als eigener Schritt.
 **To bank** öffnet den Verkauf. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, **Paste** und **Enter**
 sind deaktiviert, und ein gescannter QR-Code wird nicht übernommen. Schlägt die Anmeldung fehl, steht der Hinweis
 zwischen Kamera und Kacheln.
@@ -1060,6 +1062,43 @@ bleibt darunter:
 Ohne `walletGlassDesign` stehen **Paste** und **Enter** als Kacheln unter der Kamera. **Enter** öffnet das Blatt **Enter
 address**. Eine leere Zwischenablage zeigt **No Bitcoin address to paste**, eine nicht erreichbare **Paste is not
 available in this browser.**
+
+### Kontakte
+
+Meldet wallet-api in seiner Konfiguration das Kontaktbuch (`features.contacts`), speicherst du Adressen, die du oft
+bezahlst, unter einem Namen. Du öffnest deine Kontakte (`/wallet/contacts`) mit **Send to a contact** beim Senden (ohne
+`walletGlassDesign` mit der Kachel **Contacts**) oder in den Einstellungen mit **Contacts**. Meldet wallet-api es nicht,
+gibt es die Zeile in den Einstellungen nicht, und die Einträge beim Senden bleiben deaktiviert. Das Kontaktbuch braucht
+keinen Schlüssel deiner Wallet: Es ist für eine Wallet mit Passkey und eine mit Passwort gleich.
+
+![Kontakte am Desktop mit Suche und zwei Kontakten](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-desk-list-chromium-linux.png)
+
+![Kontakte auf dem Telefon mit Suche und zwei Kontakten](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-phone-list-chromium-linux.png)
+
+Ein Kontakt hat einen Namen und eine oder mehrere Adressen: Bitcoin, Spark oder Lightning. **Add contact** legt ihn an,
+der Stift neben dem Namen öffnet ihn zum Ändern. wallet-api prüft Namen und Adressen; nimmt es eine Adresse nicht an,
+steht der Grund im Formular, und ihr Feld ist markiert. Gehört die Adresse schon einem Kontakt, öffnest du diesen
+Kontakt von dort. **Delete contact** fragt auf der Seite nach, bevor der Kontakt gelöscht ist; deine Zahlungen bleiben,
+wie sie sind.
+
+![Add contact mit einer abgelehnten Adresse und markiertem Feld](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-add-refused-chromium-linux.png)
+
+Tippst du beim Senden auf einen Kontakt, öffnet sich das Formular mit seiner Adresse. Hat er mehrere Adressen, wählst du
+eine. Eine Adresse, die deine Wallet jetzt nicht bezahlen kann, bleibt sichtbar und nennt den Grund. Die gewählte
+Adresse durchläuft dieselbe Prüfung wie eine eingefügte. Formular, Prüfung und Ergebnis zeigen den Namen immer zusammen
+mit der Adresse. Im Netzwerk Testnet (Expert mode) kannst du Kontakte verwalten, aber nicht bezahlen.
+
+![Auswahl zwischen mehreren Adressen eines Kontakts mit dem Grund, warum eine nicht bezahlt werden kann](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-addresses-chromium-linux.png)
+
+![Prüfung einer Zahlung an einen Kontakt mit Name und ganzer Adresse](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-phone-review-chromium-linux.png)
+
+Nach einer Zahlung an eine Adresse, die noch in keinem Kontakt steht, bietet die Wallet **Save as contact** an: Die
+Adresse ist schon ausgefüllt, du gibst nur den Namen ein. Für eine Rechnung oder einen Zahlungslink gibt es das nicht.
+
+![Ergebnis einer Zahlung mit Save as contact](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-phone-offer-chromium-linux.png)
+
+wallet-api speichert die Kontakte bei deinem Wallet-Konto. Der Browser speichert keinen: Er liest die Liste jedes Mal
+neu, und weder Name noch Adresse stehen in der Adresszeile oder in einem Protokoll der App.
 
 ### Zielprüfung und Lightning
 
@@ -1917,7 +1956,8 @@ Mit `walletGlassDesign` stehen die Einträge in diesen Gruppen:
 
 - **Display**: Währung, Sprache und **Glass effect**.
 - **Advanced**: **Expert mode** und, solange er an ist, **Network** (Schalter `walletExpertMode`).
-- **Wallet and support**: **Manage wallets** (**Add addresses and keys**) und **Contact support**.
+- **Wallet and support**: **Manage wallets** (**Add addresses and keys**), **Contacts**, sobald wallet-api das
+  Kontaktbuch meldet, und **Contact support**.
 - **Security and help**: die Zeilen **Security**, **Export** und **Help**, die du einzeln aufklappst. Unter jeder steht,
   was sie enthält.
 - **Danger zone**: eine eigene Karte mit **Block passkey**. Eine Wallet mit E-Mail und Passwort hat sie nicht.

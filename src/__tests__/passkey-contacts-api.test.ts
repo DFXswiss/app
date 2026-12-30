@@ -26,7 +26,7 @@ import de from '../translations/languages/de.json';
 
 const TOKEN = 'wallet-token';
 const refusal = (code: string, more: object = {}, statusCode = 400) =>
-  Object.assign(new Error(code), { statusCode, code, userMessage: `wallet-api: ${code}`, ...more });
+  Object.assign(new Error(code), { statusCode, code, userMessage: `wallet-api: ${code}`, retryable: false, ...more });
 const contact = (id: string, name: string, ...addresses: string[]): Contact => ({
   id,
   name,

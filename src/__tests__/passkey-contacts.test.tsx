@@ -204,7 +204,8 @@ describe.each([
     await press('Add contact');
     expect(heading()).toHaveTextContent('Add contact');
     expect(button('Save')).toBeDisabled();
-    expect(screen.getByLabelText('Name')).toHaveAttribute('maxlength', '64');
+    // How long a name may be is wallet-api's answer: the field cuts nothing off.
+    expect(screen.getByLabelText('Name')).not.toHaveAttribute('maxlength');
     type('Name', 'Anna');
     expect(button('Save')).toBeDisabled();
     type('Address', `  ${BTC} `);

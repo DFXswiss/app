@@ -11623,7 +11623,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         const config = (await mockGetConfig()) as { features?: object };
         mockGetConfig.mockResolvedValue({
           ...config,
-          features: { ...config.features, ...(contacts === undefined ? {} : { contacts }) },
+          features: { ...config.features, ...(contacts === 'absent' ? {} : { contacts }) },
         });
         mockGetWalletSettings.mockResolvedValue(settings);
         open(ring(), { bitcoinNetwork: 'mainnet' });
@@ -11668,7 +11668,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(pathname()).toBe('/wallet/send');
       });
 
-      it.each([undefined, false, 'true'])(
+      it.each(['absent', false, 'true'])(
         'stays announced only while wallet-api answers contacts: %s',
         async (signal) => {
           await start('/wallet/send/choice', true, signal);
