@@ -3293,13 +3293,12 @@ lifecycle: `.github/pr-guard.json`, whose lifecycle sets no automatic Ready (`au
 `workflow_approval` and `held_run_drain` are off (`enabled` false), because nothing approves or drains held fork runs
 any more since the guard is gone; `workflow_approval.workflows` keeps its list.
 
-**Which reviews a pull request needs.** A pull request into `develop` gets Review 1 and then Review 2; the exceptions,
-and what Ready and a merge need of the two, are in the A38 method,
+**Which reviews a pull request needs.** A pull request into `develop` gets Review 1 and then Review 2. The exceptions,
+which of the two Ready and a merge need, and who decides that, are in the A38 method,
 [Which reviews Ready and a merge need](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#which-reviews-ready-and-a-merge-need).
-The organization's merge setting per repository and base decides when the Hub takes a pull request out of draft and
-merges it: after Review 1, with Review 2 still owed, or after both. Only an admin changes it;
-`agent-platform repo merge-rule list --org <org>` and the page `/o/<org>/settings/merge-rules` of agent.dfx.swiss show
-it, and no document of this repository repeats its value. The list `one_review_authors` of `.github/pr-guard.json`
+The value of the organization's merge setting for this repository and a base is read on the page
+`/o/<org>/settings/merge-rules` of agent.dfx.swiss or with `agent-platform repo merge-rule list --org <org>`; no
+document of this repository repeats it. The list `one_review_authors` of `.github/pr-guard.json`
 waives no review on the platform: neither the Hub's Ready nor its merge is decided by it. Only the local `agent` CLI
 acts on it here: for an opener on the list, its task ledger and its coordinator can go on without Review 2.
 
