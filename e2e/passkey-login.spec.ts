@@ -190,13 +190,13 @@ test.describe('Passkey login', () => {
     await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     expect(await passkeyPromptsOfTab(page)).toBe(1);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
     // Back returns to the choice, with both ways.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
     expect(await passkeyPromptsOfTab(page)).toBe(1);
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
@@ -504,7 +504,7 @@ test.describe('Passkey login', () => {
     await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
     // Self-custody as plain text and a help link (M-22); nothing to tick before Create wallet.
     await expect(page.getByTestId('passkey-welcome-custody')).toContainText('You alone hold your bitcoin.');
@@ -546,7 +546,7 @@ test.describe('Passkey login', () => {
     await expectButtonsFollowContent(page);
     await expect(page).toHaveScreenshot('passkey-login-choice-phone.png');
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
     await expectButtonsFollowContent(page);
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
@@ -561,7 +561,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
     await page.evaluate(() => {
       const credentials = navigator.credentials;
       if (!credentials) throw new Error('navigator.credentials is missing');

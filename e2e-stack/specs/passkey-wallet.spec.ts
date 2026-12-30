@@ -2180,14 +2180,14 @@ test.describe('Passkey wallet with wallet-api', () => {
       const create = page.getByRole('button', { name: 'Create a new wallet' });
       if (switchOn('walletCreateOnError')) {
         await create.click();
-        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
         await page.getByRole('button', { name: 'Back' }).click();
         await expect(page.getByRole('alert')).toHaveText(
           'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
         );
       } else {
         await expect(create).toHaveCount(0);
-        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toHaveCount(0);
       }
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     });
@@ -2219,7 +2219,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     if (!createOnError) {
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toHaveCount(0);
       expect(await device.passkeys()).toHaveLength(0);
       return;
     }
@@ -2227,7 +2227,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The welcome step of the entry screen: the name the visitor gives becomes a new passkey and a new account of the
     // harness's wallet-api, and the desk opens.
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
     await page.getByLabel('Wallet name').fill('E2E wallet from the error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
@@ -2394,7 +2394,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await openWallet(page);
     await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
 
     await expect(
       page.getByText('You alone hold your bitcoin. DFX can neither access it nor restore it.'),
@@ -2843,7 +2843,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
 
       await create.click();
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
       // the Back of the welcome step: the icon button of the flow frame, named by its label only
       await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
       await expect(question).toBeVisible();

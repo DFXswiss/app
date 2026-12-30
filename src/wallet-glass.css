@@ -2521,7 +2521,7 @@
 
     #app-root.dfx-wallet-glass .passkey-receive-stage:has(.passkey-receive-card) {
       display: grid;
-      grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+      grid-template: repeat(5, auto) minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
       padding: 0 var(--glass-gutter) 12px;
       column-gap: 24px;
 
@@ -2544,6 +2544,26 @@
       & .passkey-receive-qr {
         flex-basis: min(280px, 100dvh - 220px);
       }
+    }
+  }
+
+  /* With an amount asked for or its form open the page needs more room than a small screen has: the code keeps its size
+     and everything below the title bar scrolls, never cut off. */
+  #app-root.dfx-wallet-glass
+    .passkey-receive-stage:has(.passkey-receive-form:not([hidden]), .passkey-receive-card > .passkey-receive-asked) {
+    overflow: hidden auto;
+
+    & .passkey-receive-fit {
+      flex-shrink: 0;
+    }
+
+    & .passkey-receive-card {
+      flex-shrink: 0;
+      max-height: none;
+    }
+
+    & .passkey-receive-qr {
+      flex-shrink: 0;
     }
   }
 

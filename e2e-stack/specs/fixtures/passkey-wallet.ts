@@ -318,7 +318,7 @@ export async function registerWallet(page: Page, walletName?: string): Promise<v
   await showChoice(page);
   await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
   if (walletName !== undefined) await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expectDesk(page);

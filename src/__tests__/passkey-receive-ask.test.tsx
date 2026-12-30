@@ -103,7 +103,7 @@ async function ask(value: string, text = ''): Promise<void> {
 function readCode(box: HTMLElement): string | undefined {
   const svg = box.querySelector('svg') as SVGSVGElement;
   const size = Number(svg.getAttribute('viewBox')?.split(' ')[2]);
-  const paths = svg.querySelectorAll(':scope > path');
+  const paths = svg.querySelectorAll('path');
   const scale = 6;
   const quiet = 4;
   const side = (size + 2 * quiet) * scale;

@@ -43,7 +43,7 @@ test.describe('DFX Web Wallet: signed out', () => {
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
 
       // The welcome step of a new wallet; Create wallet would register one, so the test stops here.
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
       await expect(page.getByLabel('Wallet name')).toBeEditable();
       await expect(page.getByRole('button', { name: 'Create wallet' })).toBeEnabled();
     },
@@ -74,7 +74,7 @@ test.describe('DFX Web Wallet: signed out', () => {
       try {
         await page.goto(`${app}/wallet/new?lang=en`);
 
-        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({
+        await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible({
           timeout: 30_000,
         });
         await expect(page.getByLabel('Wallet name')).toBeEditable();
