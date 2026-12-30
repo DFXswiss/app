@@ -1,0 +1,205 @@
+import { passkeyErrorCode } from './passkey-error-text';
+import { walletAnswerText } from './passkey-submit';
+import { walletContactRequest } from './wallet-client';
+
+// The contact book of wallet-api (DFXswiss/wallet-api#416), for which the pinned @dfx.swiss/core has no WalletApi method
+// yet. Everything the app knows of its routes, answers and codes stands in this file. wallet-api owns the names, the
+// addresses, what an address is, whether it can be paid now and every limit; the app sends the text and shows the
+// answer. Nothing of it is kept on the device: the lists live in the memory of the page that shows them.
+//   GET  wallet/contacts             -> ContactBook, ordered by name
+//   POST wallet/contacts             -> the contact   400 the codes of MESSAGES, 409 ContactLimit, ContactAddressDuplicate
+//   POST wallet/contacts/:id         -> the contact; `addresses` replaces the whole list   the same, 404 ContactNotFound
+//   POST wallet/contacts/:id/delete  -> nothing       404 ContactNotFound
+// Every route: 429 ContactsRateLimited.
+
+// wallet-api's signal of the contact book in `features` of GET /v1/wallet/config.
+export const CONTACTS_FEATURE = 'contacts';
+
+export interface ContactAddress {
+  id: string;
+  // Normalised by wallet-api: what the destination check and the send routes take.
+  address: string;
+  kind: string;
+  family: string;
+  // A key of `networks` of GET /v1/wallet/config.
+  network: string;
+  usable: boolean;
+  reason?: string;
+}
+
+export interface Contact {
+  id: string;
+  name: string;
+  addresses: ContactAddress[];
+}
+
+export interface ContactBook {
+  contacts: Contact[];
+  limits: { contacts: number; addressesPerContact: number; nameLength: number };
+}
+
+// What the user typed; wallet-api checks and normalises it.
+export interface ContactEntry {
+  name: string;
+  addresses: string[];
+}
+
+// What an address is, in the words of the wallet; a kind wallet-api adds later shows its address alone.
+const KINDS: Record<string, string> = {
+  bitcoinAddress: 'Bitcoin address',
+  sparkAddress: 'Spark address',
+  lightningAddress: 'Lightning address',
+};
+
+export function contactKind(kind: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(KINDS, kind) ? KINDS[kind] : undefined;
+}
+
+export const CONTACT_OTHER_NETWORK = 'Belongs to a network that is not in use now.';
+export const CONTACT_UNSUPPORTED = 'Cannot be paid from this wallet at the moment.';
+
+// Why wallet-api says an address cannot be paid now; a reason it adds later reads like the general one.
+export function contactReason(reason: string | undefined): string {
+  return reason === 'otherNetwork' ? CONTACT_OTHER_NETWORK : CONTACT_UNSUPPORTED;
+}
+
+export const CONTACT_GONE = 'This contact no longer exists.';
+
+// wallet-api's refusals, each with what the user can do. A code that is not here shows wallet-api's own sentence.
+const MESSAGES: Record<string, string> = {
+  ContactNameInvalid: 'Enter a name of 1 to 64 characters.',
+  ContactAddressesInvalid: 'Enter at least one address.',
+  ContactAddressLimit: 'This contact has too many addresses.',
+  ContactAddressUnrecognized: 'This is not a Bitcoin, Spark or Lightning address.',
+  ContactAddressNotReusable: 'This can be paid only once, so it cannot be saved. Enter an address instead.',
+  ContactAddressUnsupported: 'This kind of address cannot be saved.',
+  ContactAddressDuplicate: 'This address is entered twice or already saved.',
+  ContactLimit: 'Your contact book is full. Delete a contact to add another.',
+  ContactNotFound: CONTACT_GONE,
+  ContactsRateLimited: 'Too many changes in a short time. Please wait a moment and try again.',
+  PlaintextSecretRefused: 'This looks like a private key or recovery words. It was not saved.',
+};
+
+export interface ContactRefusal {
+  // An English source, translated on screen.
+  text: string;
+  // The position of the address the refusal is about.
+  index?: number;
+  // The name was refused.
+  name?: boolean;
+  // The contact that has the address already.
+  owner?: { id: string; name: string };
+}
+
+const ANOTHER_CONTACT = 'This address is already saved in another contact.';
+
+export function contactRefusal(error: unknown): ContactRefusal {
+  const code = passkeyErrorCode(error) ?? '';
+  const text = Object.prototype.hasOwnProperty.call(MESSAGES, code) ? MESSAGES[code] : walletAnswerText(error);
+  // The two fields wallet-api puts beside the code. The pinned @dfx.swiss/core does not pass them on (its ApiException
+  // knows neither); entryRefusal finds the same without them.
+  const { index, contact: owner } = (error ?? {}) as { index?: number; contact?: { id: string; name: string } };
+  return {
+    text: owner ? ANOTHER_CONTACT : text,
+    ...(index !== undefined ? { index } : {}),
+    ...(code === 'ContactNameInvalid' ? { name: true } : {}),
+    ...(owner ? { owner } : {}),
+  };
+}
+
+// The refusals about one address of an entry.
+const ABOUT_AN_ADDRESS = [
+  'ContactAddressUnrecognized',
+  'ContactAddressNotReusable',
+  'ContactAddressUnsupported',
+  'ContactAddressDuplicate',
+];
+
+// The refusal of an entry, with the address it is about where the answer did not name it: for a duplicate the contact
+// of wallet-api's list that has the address, or the address entered twice; else the only address that is new. With
+// several new addresses the refusal stands without a field. `saved`: the contact as it was before the change.
+export async function entryRefusal(
+  token: string,
+  error: unknown,
+  entry: ContactEntry,
+  saved?: Contact,
+): Promise<ContactRefusal> {
+  const refusal = contactRefusal(error);
+  const code = passkeyErrorCode(error) ?? '';
+  if (refusal.index !== undefined || !ABOUT_AN_ADDRESS.includes(code)) return refusal;
+  const typed = entry.addresses.map((address) => address.toLowerCase());
+  if (code === 'ContactAddressDuplicate') {
+    const twice = typed.findIndex((address, position) => typed.indexOf(address) < position);
+    if (twice >= 0) return { ...refusal, index: twice };
+    const book = await loadContacts(token).catch(() => undefined);
+    for (const { id, name, addresses } of book?.contacts ?? []) {
+      const index = typed.findIndex((address) => addresses.some((item) => item.address.toLowerCase() === address));
+      if (id !== saved?.id && index >= 0) return { text: ANOTHER_CONTACT, index, owner: { id, name } };
+    }
+  }
+  const known = (saved?.addresses ?? []).map((item) => item.address.toLowerCase());
+  const [only, ...more] = typed.flatMap((address, position) => (known.includes(address) ? [] : [position]));
+  return more.length === 0 ? { ...refusal, index: only } : refusal;
+}
+
+export function loadContacts(token: string): Promise<ContactBook> {
+  return walletContactRequest<ContactBook>(token, { url: 'wallet/contacts', method: 'GET' });
+}
+
+const body = ({ name, addresses }: ContactEntry) => ({ name, addresses: addresses.map((address) => ({ address })) });
+
+function contactUrl(id: string): `wallet/contacts/${string}` {
+  return `wallet/contacts/${encodeURIComponent(id)}`;
+}
+
+// A new contact. `retry`: the same contact was sent before and its answer was lost. When wallet-api then says that a
+// contact of this name has the address, the first request arrived and that contact is the answer.
+export async function createContact(token: string, entry: ContactEntry, retry: boolean): Promise<{ id: string }> {
+  try {
+    return await walletContactRequest<Contact>(token, { url: 'wallet/contacts', method: 'POST', data: body(entry) });
+  } catch (caught) {
+    const owner = retry ? (await entryRefusal(token, caught, entry)).owner : undefined;
+    if (owner?.name === entry.name.trim()) return owner;
+    throw caught;
+  }
+}
+
+export function updateContact(token: string, id: string, entry: ContactEntry): Promise<{ id: string }> {
+  return walletContactRequest<Contact>(token, { url: contactUrl(id), method: 'POST', data: body(entry) });
+}
+
+// A contact wallet-api no longer knows (deleted on another device) is gone as well.
+export async function deleteContact(token: string, id: string): Promise<void> {
+  try {
+    await walletContactRequest<unknown>(token, { url: `${contactUrl(id)}/delete`, method: 'POST' });
+  } catch (caught) {
+    if (passkeyErrorCode(caught) !== 'ContactNotFound') throw caught;
+  }
+}
+
+// Whether a request got no answer, so it may have arrived.
+export function contactAnswerLost(error: unknown): boolean {
+  return (error as { statusCode?: unknown } | null)?.statusCode === 0;
+}
+
+// A contact chosen for a payment: only its name and the one address, in the memory of the page and only until the send
+// page is left. Never in a URL, the browser history or a store. The desk mounts anew with each page, so it is no state
+// of a component. It belongs to the session that chose it.
+export interface ChosenContact {
+  name: string;
+  address: string;
+}
+
+let chosen: { token: string; contact: ChosenContact } | undefined;
+
+export function chooseContact(token: string, contact: ChosenContact): void {
+  chosen = { token, contact };
+}
+
+export function chosenContact(token: string | undefined): ChosenContact | undefined {
+  return chosen !== undefined && chosen.token === token ? chosen.contact : undefined;
+}
+
+export function forgetChosenContact(): void {
+  chosen = undefined;
+}

@@ -1,0 +1,539 @@
+// The contact book of the wallet (passkey-contacts.tsx) on its page, and "Save as contact" (passkey-contact-save.tsx),
+// in both designs. The contact book needs no key, so nothing here knows what kind of account is open; the desk's cases
+// (passkey-desk.test.tsx) run it for every kind.
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
+  }),
+}));
+const mockRequest = jest.fn();
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  walletContactRequest: (...args: unknown[]) => mockRequest(...args),
+}));
+let mockSpark: unknown;
+jest.mock('../components/home/wallet/passkey-spark', () => ({ usePasskeySpark: () => mockSpark }));
+
+import type { WalletDestination } from '@dfx.swiss/core';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import {
+  PasskeyContactName,
+  PasskeyContactSaving,
+  PasskeySaveContact,
+} from '../components/home/wallet/passkey-contact-save';
+import PasskeySaveSparkContact from '../components/home/wallet/passkey-contact-spark';
+import PasskeyContacts from '../components/home/wallet/passkey-contacts';
+import type { Contact } from '../components/home/wallet/passkey-contacts-api';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import { SheetPageContext } from '../components/home/wallet/passkey-sheet';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
+
+const TOKEN = 'wallet-token';
+const BTC = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+const SPARK = 'spark1pgssyuuuhnrrdjswal5c3s3rafw9w3y5dd4cjy3duxlf7hjzkp0rqx6dj6mrhu';
+type Row = Contact['addresses'][number];
+const address = (text: string, more: Partial<Row> = {}): Row => ({
+  id: `id-${text}`,
+  address: text,
+  kind: 'bitcoinAddress',
+  family: 'bitcoin',
+  network: 'Bitcoin',
+  usable: true,
+  ...more,
+});
+const ANNA: Contact = { id: 'c1', name: 'Anna', addresses: [address(BTC)] };
+const BEN: Contact = {
+  id: 'c2',
+  name: 'Ben',
+  addresses: [
+    address('ben@dfx.swiss', { kind: 'lightningAddress', family: 'spark', network: 'Lightning' }),
+    address('bcrt1qben', { usable: false, reason: 'otherNetwork' }),
+    address(SPARK, { kind: 'sparkAddress', family: 'spark', network: 'Spark', usable: false, reason: 'unsupported' }),
+    address('new-kind', { kind: 'somethingNew' }),
+  ],
+};
+const CLOSED: Contact = {
+  id: 'c3',
+  name: 'Clara',
+  addresses: [address('bcrt1qclara', { usable: false, reason: 'otherNetwork' })],
+};
+const NONE: Contact = { id: 'c4', name: 'Dora', addresses: [] };
+const limits = { contacts: 200, addressesPerContact: 3, nameLength: 64 };
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (error: unknown) => void = () => undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+const refusal = (code: string, more: object = {}) => Object.assign(new Error(code), { statusCode: 400, code, ...more });
+
+// wallet-api with a list that a case sets; every change goes through `change`.
+let contacts: Contact[];
+const change = jest.fn();
+beforeEach(() => {
+  contacts = [ANNA, BEN, CLOSED, NONE];
+  mockSpark = undefined;
+  change.mockReset().mockResolvedValue({ id: 'new' });
+  mockRequest.mockReset().mockImplementation((token: string, request: { method: string }) => {
+    expect(token).toBe(TOKEN);
+    return request.method === 'GET' ? Promise.resolve({ contacts, limits }) : change(request);
+  });
+});
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const press = (name: string | RegExp) => act(async () => void fireEvent.click(button(name)));
+const type = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+const heading = () => screen.getByRole('heading', { level: 1 });
+
+function design(glass: boolean, content: ReactNode): JSX.Element {
+  return (
+    <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
+      {content}
+    </GlassDesignContext.Provider>
+  );
+}
+
+describe.each([
+  ['the glass design', true],
+  ['the design without glass', false],
+])('the contact book in %s', (_design, glass) => {
+  async function open(props: Partial<Parameters<typeof PasskeyContacts>[0]> = {}) {
+    const onChoose = jest.fn();
+    const onClose = jest.fn();
+    const view = render(
+      design(
+        glass,
+        <PasskeyWalletPage title="Contacts" onBack={onClose}>
+          <SheetPageContext.Provider value>
+            <PasskeyContacts token={TOKEN} onChoose={onChoose} onClose={onClose} {...props} />
+          </SheetPageContext.Provider>
+        </PasskeyWalletPage>,
+      ),
+    );
+    await act(async () => undefined);
+    return { ...view, onChoose, onClose };
+  }
+
+  it('lists the contacts in the order of wallet-api and leaves by Back', async () => {
+    const { onClose } = await open();
+    const rows = within(screen.getByRole('list', { name: 'Contacts' })).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^Annabc1q/),
+      'Ben4 addresses',
+      expect.stringContaining('Belongs to a network that is not in use now.'),
+      'Dora',
+    ]);
+    expect(heading()).toHaveTextContent('Contacts');
+    expect(heading()).toHaveFocus();
+    await press('Back');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('chooses the only address of a contact at once, by one press', async () => {
+    const { onChoose } = await open();
+    await press(/^Anna/);
+    expect(onChoose).toHaveBeenCalledWith({ name: 'Anna', address: BTC });
+  });
+
+  it('asks which of several addresses and says in words why one cannot be paid', async () => {
+    const { onChoose } = await open();
+    await press(/^Ben/);
+    expect(heading()).toHaveTextContent('Choose an address');
+    expect(heading()).toHaveFocus();
+    const rows = within(screen.getByRole('list', { name: 'Addresses' })).getAllByRole('button');
+    expect(rows.map((row) => [row.textContent, (row as HTMLButtonElement).disabled])).toEqual([
+      ['Lightning addressben@dfx.swiss', false],
+      ['Bitcoin addressbcrt1qbenBelongs to a network that is not in use now.', true],
+      [`Spark address${SPARK}Cannot be paid from this wallet at the moment.`, true],
+      ['new-kind', false],
+    ]);
+    fireEvent.click(rows[1]);
+    expect(onChoose).not.toHaveBeenCalled();
+    fireEvent.click(rows[0]);
+    expect(onChoose).toHaveBeenCalledWith({ name: 'Ben', address: 'ben@dfx.swiss' });
+    await press('Edit contact');
+    expect(heading()).toHaveTextContent('Edit contact');
+    await press('Back');
+    expect(heading()).toHaveTextContent('Contacts');
+  });
+
+  it('shows the only address of a contact with its reason instead of choosing it', async () => {
+    const { onChoose } = await open();
+    await press(/^Clara/);
+    expect(button(/^Bitcoin address/)).toBeDisabled();
+    expect(onChoose).not.toHaveBeenCalled();
+    await press('Back');
+    await press(/^Dora/);
+    expect(heading()).toHaveTextContent('Choose an address');
+  });
+
+  it('chooses nothing while the wallet cannot send, and says why', async () => {
+    await open({ onChoose: undefined, note: 'Contacts can be paid on Mainnet only.' });
+    expect(screen.getByText('Contacts can be paid on Mainnet only.')).toBeVisible();
+    await press(/^Anna/);
+    expect(screen.getByText('Contacts can be paid on Mainnet only.')).toBeVisible();
+    expect(button(/^Bitcoin address/)).toBeDisabled();
+  });
+
+  it('searches names and addresses in the page, announces the count and says when there is none', async () => {
+    await open();
+    const status = screen.getAllByRole('status')[0];
+    expect(status).toBeEmptyDOMElement();
+    type('Search contacts', ' BEN@ ');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(status).toHaveTextContent('Contacts found: 1');
+    type('Search contacts', 'a');
+    expect(status).toHaveTextContent('Contacts found: 4');
+    type('Search contacts', 'zzz');
+    expect(screen.getByText('No contact found')).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('list')).toBeNull();
+    // Searching asks wallet-api nothing.
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('invites to add the first contact, and creates it', async () => {
+    contacts = [];
+    await open();
+    expect(screen.getByTestId('passkey-contacts-empty')).toHaveTextContent('No contacts yet');
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await press('Add contact');
+    expect(heading()).toHaveTextContent('Add contact');
+    expect(button('Save')).toBeDisabled();
+    expect(screen.getByLabelText('Name')).toHaveAttribute('maxlength', '64');
+    type('Name', 'Anna');
+    expect(button('Save')).toBeDisabled();
+    type('Address', `  ${BTC} `);
+    const answer = deferred<unknown>();
+    change.mockReturnValueOnce(answer.promise);
+    await press('Save');
+    expect(button('Saving…')).toBeDisabled();
+    expect(button('Back')).toBeDisabled();
+    contacts = [ANNA];
+    await act(async () => answer.resolve({ id: 'c1' }));
+    expect(change).toHaveBeenCalledWith({
+      url: 'wallet/contacts',
+      method: 'POST',
+      data: { name: 'Anna', addresses: [{ address: BTC }] },
+    });
+    expect(screen.getByText('Contact saved.')).toHaveAttribute('role', 'status');
+    expect(button(/^Anna/)).toBeVisible();
+    // The next search takes the result away.
+    type('Search contacts', 'a');
+    expect(screen.queryByText('Contact saved.')).toBeNull();
+  });
+
+  it('changes a contact: adds up to the limit, removes an address, sends the whole list', async () => {
+    await open();
+    await press('Edit Anna');
+    expect(screen.getByLabelText('Name')).toHaveValue('Anna');
+    expect(screen.queryByRole('button', { name: /^Remove address/ })).toBeNull();
+    await press('Add another address');
+    expect(screen.getByLabelText('Address 2')).toHaveFocus();
+    type('Address 2', 'ben@dfx.swiss');
+    await press('Add another address');
+    expect(screen.queryByRole('button', { name: 'Add another address' })).toBeNull();
+    type('Address 3', 'third');
+    await press('Remove address 1');
+    expect(screen.getAllByRole('textbox')).toHaveLength(3);
+    type('Address 2', ' ');
+    await press('Save');
+    // An empty field is no address.
+    expect(change).toHaveBeenCalledWith({
+      url: 'wallet/contacts/c1',
+      method: 'POST',
+      data: { name: 'Anna', addresses: [{ address: 'ben@dfx.swiss' }] },
+    });
+  });
+
+  it('marks the field a refusal is about, names it and gives it the focus', async () => {
+    await open();
+    await press('Edit Anna');
+    await press('Add another address');
+    type('Address 2', 'nonsense');
+    change.mockRejectedValueOnce(refusal('ContactAddressUnrecognized'));
+    await press('Save');
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('This is not a Bitcoin, Spark or Lightning address.');
+    const wrong = screen.getByLabelText('Address 2');
+    expect(wrong).toBeInvalid();
+    expect(wrong).toHaveAttribute('aria-describedby', alert.id);
+    expect(wrong).toHaveFocus();
+    expect(screen.getByLabelText('Address 1')).toBeValid();
+
+    change.mockRejectedValueOnce(refusal('ContactNameInvalid'));
+    await press('Save');
+    expect(screen.getByLabelText('Name')).toBeInvalid();
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    expect(screen.getByLabelText('Address 2')).toBeValid();
+
+    change.mockRejectedValueOnce(refusal('ContactsRateLimited', { statusCode: 429 }));
+    await press('Save');
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many changes in a short time.');
+    expect(screen.getByLabelText('Name')).toBeValid();
+  });
+
+  it('names the contact that has an address already and opens it', async () => {
+    await open();
+    await press('Add contact');
+    type('Name', 'Someone');
+    type('Address', BTC);
+    change.mockRejectedValue(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+    await press('Save');
+    expect(screen.getByRole('alert')).toHaveTextContent('This address is already saved in another contact.');
+    expect(screen.getByLabelText('Address')).toBeInvalid();
+
+    // The list cannot be read, then the contact is gone, then it opens.
+    mockRequest.mockRejectedValueOnce(refusal('ContactsRateLimited', { statusCode: 429 }));
+    await press('Open Anna');
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many changes in a short time.');
+    await press('Save');
+    contacts = [BEN];
+    await press('Open Anna');
+    expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
+    contacts = [ANNA];
+    await press('Save');
+    await press('Open Anna');
+    expect(heading()).toHaveTextContent('Edit contact');
+    expect(screen.getByLabelText('Name')).toHaveValue('Anna');
+  });
+
+  it('takes the duplicate of a repeated save as saved when the answer of the first was lost', async () => {
+    contacts = [];
+    await open();
+    await press('Add contact');
+    type('Name', 'Anna');
+    type('Address', BTC);
+    change.mockRejectedValueOnce(Object.assign(new Error('Network error: x'), { statusCode: 0 }));
+    await press('Save');
+    expect(screen.getByRole('alert')).toBeVisible();
+    contacts = [ANNA];
+    change.mockRejectedValueOnce(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+    await press('Save');
+    expect(screen.getByText('Contact saved.')).toBeVisible();
+  });
+
+  it('deletes only after the confirmation in the page', async () => {
+    await open();
+    await press('Edit Anna');
+    await press('Delete contact');
+    expect(heading()).toHaveTextContent('Delete contact');
+    expect(screen.getByText('Delete Anna?')).toBeVisible();
+    await press('Cancel');
+    expect(heading()).toHaveTextContent('Edit contact');
+    expect(change).not.toHaveBeenCalled();
+    await press('Delete contact');
+    change.mockRejectedValueOnce(refusal('ContactsRateLimited', { statusCode: 429 }));
+    await press('Delete');
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many changes in a short time.');
+    const answer = deferred<unknown>();
+    change.mockReturnValueOnce(answer.promise);
+    await press('Delete');
+    expect(button('Deleting…')).toBeDisabled();
+    expect(button('Back')).toBeDisabled();
+    contacts = [BEN];
+    await act(async () => answer.resolve(undefined));
+    expect(change).toHaveBeenLastCalledWith({ url: 'wallet/contacts/c1/delete', method: 'POST' });
+    expect(screen.getByText('Contact deleted.')).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('button', { name: /^Anna/ })).toBeNull();
+    expect(button('Back')).toBeEnabled();
+  });
+
+  it('says when the list cannot be read and reads it again', async () => {
+    const answer = deferred<unknown>();
+    mockRequest.mockReturnValueOnce(answer.promise);
+    await open();
+    expect(screen.getByText('Loading…')).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('button', { name: 'Add contact' })).toBeNull();
+    await act(async () => answer.reject(refusal('ContactsRateLimited', { statusCode: 429 })));
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many changes in a short time.');
+    await press('Try again');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(button(/^Anna/)).toBeVisible();
+  });
+
+  it('drops every answer that arrives after the page was left', async () => {
+    const list = deferred<unknown>();
+    mockRequest.mockReturnValueOnce(list.promise);
+    (await open()).unmount();
+    await act(async () => list.resolve({ contacts, limits }));
+
+    const failing = deferred<unknown>();
+    mockRequest.mockReturnValueOnce(failing.promise);
+    (await open()).unmount();
+    await act(async () => failing.reject(new Error('late')));
+
+    for (const settle of ['resolve', 'reject'] as const) {
+      const saved = deferred<unknown>();
+      const view = await open();
+      await press('Edit Anna');
+      change.mockReturnValueOnce(saved.promise);
+      await press('Save');
+      view.unmount();
+      await act(async () => saved[settle](new Error('late')));
+
+      const deleted = deferred<unknown>();
+      const second = await open();
+      await press('Edit Anna');
+      await press('Delete contact');
+      change.mockReturnValueOnce(deleted.promise);
+      await press('Delete');
+      second.unmount();
+      await act(async () => deleted[settle](new Error('late')));
+    }
+
+    const owner = deferred<unknown>();
+    const view = await open();
+    await press('Add contact');
+    type('Name', 'Someone');
+    type('Address', BTC);
+    change.mockRejectedValueOnce(refusal('ContactAddressDuplicate'));
+    await press('Save');
+    mockRequest.mockReturnValueOnce(owner.promise);
+    await press('Open Anna');
+    view.unmount();
+    await act(async () => owner.resolve({ contacts, limits }));
+    expect(document.body.textContent).toBe('');
+  });
+
+  it('keeps nothing of a contact on the device', async () => {
+    const stored = jest.spyOn(Storage.prototype, 'setItem');
+    await open();
+    await press('Edit Anna');
+    await press('Save');
+    expect(stored).not.toHaveBeenCalled();
+    expect(window.location.href).not.toContain('Anna');
+    stored.mockRestore();
+  });
+
+  describe('Save as contact', () => {
+    const offer = (text = 'bc1qnew', token: string | undefined = TOKEN) =>
+      render(
+        design(
+          glass,
+          <PasskeyContactSaving token={token}>
+            <PasskeySaveContact address={text} />
+          </PasskeyContactSaving>,
+        ),
+      );
+    const settle = () => act(async () => undefined);
+
+    it('offers an address no contact has, with the address filled in, and names the result', async () => {
+      offer();
+      await settle();
+      button('Save as contact').focus();
+      await press('Save as contact');
+      const sheet = screen.getByRole('dialog', { name: 'Add contact' });
+      expect(within(sheet).getByLabelText('Address')).toHaveValue('bc1qnew');
+      // Escape closes the sheet and the focus is back on the button.
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(button('Save as contact')).toHaveFocus();
+
+      await press('Save as contact');
+      const answer = deferred<unknown>();
+      change.mockReturnValueOnce(answer.promise);
+      type('Name', 'Emil');
+      await press('Save');
+      // While it is saved the sheet stays.
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.getByRole('dialog')).toBeVisible();
+      await act(async () => answer.resolve({ id: 'c9' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save as contact' })).toBeNull();
+      expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
+      expect(screen.getByRole('status')).toHaveFocus();
+    });
+
+    it('opens the contact that has the address meanwhile', async () => {
+      contacts = [];
+      offer(BTC);
+      await settle();
+      await press('Save as contact');
+      type('Name', 'Someone');
+      contacts = [ANNA];
+      change.mockRejectedValueOnce(refusal('ContactAddressDuplicate'));
+      await press('Save');
+      await press('Open Anna');
+      expect(within(screen.getByRole('dialog', { name: 'Edit contact' })).getByLabelText('Name')).toHaveValue('Anna');
+    });
+
+    it('offers nothing for a saved address, without the list and without the contact book', async () => {
+      const saved = offer(BTC);
+      await settle();
+      expect(screen.queryByRole('button')).toBeNull();
+      saved.unmount();
+      mockRequest.mockRejectedValueOnce(new Error('offline'));
+      offer().unmount();
+      await settle();
+      mockRequest.mockRejectedValueOnce(new Error('offline'));
+      offer();
+      await settle();
+      expect(screen.queryByRole('button')).toBeNull();
+      mockRequest.mockClear();
+    });
+
+    it('asks no route while wallet-api offers no contact book', async () => {
+      render(
+        design(
+          glass,
+          <PasskeyContactSaving>
+            <PasskeySaveContact address="bc1qnew" />
+          </PasskeyContactSaving>,
+        ),
+      );
+      await settle();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(mockRequest).not.toHaveBeenCalled();
+    });
+
+    it('drops a list that arrives after the page was left', async () => {
+      const list = deferred<unknown>();
+      mockRequest.mockReturnValueOnce(list.promise);
+      offer().unmount();
+      await act(async () => list.resolve({ contacts, limits }));
+      expect(document.body.textContent).toBe('');
+    });
+
+    it('follows a Lightning payment to its end: only an own published payment to a reusable address', async () => {
+      const destination = (kind: string): WalletDestination => ({ kind, family: 'spark', normalized: 'new@dfx.swiss' });
+      const show = (kind = 'lightningAddress') =>
+        design(
+          glass,
+          <PasskeyContactSaving token={TOKEN}>
+            <PasskeySaveSparkContact destination={destination(kind)} />
+          </PasskeyContactSaving>,
+        );
+      const sending = (state: object) => (mockSpark = { status: 'open', wallet: { sending: state } });
+      const paid = { stage: 'done', result: { outcome: 'published' } };
+      const view = render(show());
+      const again = async (kind?: string) => {
+        view.rerender(show(kind));
+        await settle();
+        return screen.queryByRole('button', { name: 'Save as contact' });
+      };
+      mockSpark = { status: 'starting' };
+      expect(await again()).toBeNull();
+      // The end of an earlier payment shows first: it is not the one to this address.
+      sending(paid);
+      expect(await again()).toBeNull();
+      sending({ stage: 'idle' });
+      expect(await again()).toBeNull();
+      sending({ stage: 'done', result: { outcome: 'failed' } });
+      expect(await again()).toBeNull();
+      sending(paid);
+      expect(await again('bolt11')).toBeNull();
+      expect(mockRequest).not.toHaveBeenCalled();
+      expect(await again()).toBeVisible();
+    });
+  });
+});
+
+it('shows the name of the chosen contact as text', () => {
+  render(<PasskeyContactName name="Anna <b>" />);
+  expect(screen.getByTestId('passkey-send-contact')).toHaveTextContent('Anna <b>');
+});

@@ -165,6 +165,24 @@ describe('PasskeySettingsSheet', () => {
     });
   });
 
+  it.each([
+    ['the glass design', { checked: true, effect: true, available: true, toggle: jest.fn(), settle: jest.fn() }],
+    ['the design without glass', null],
+  ])('opens the contacts in %s only where the wallet has them', (_design, glass) => {
+    const row = /^Contacts/;
+    const { onContacts } = renderSheet({ onContacts: jest.fn() }, glass);
+    expect(screen.getByRole('button', { name: row })).toHaveTextContent('Addresses you pay often');
+    fireEvent.click(screen.getByRole('button', { name: row }));
+    expect(onContacts).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderSheet({ onContacts: jest.fn(), busy: true }, glass);
+    expect(screen.getByRole('button', { name: row })).toBeDisabled();
+    cleanup();
+    renderSheet({}, glass);
+    expect(screen.queryByRole('button', { name: row })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Contacts' })).toBeNull();
+  });
+
   describe('Export (owner order of 2026-12-15)', () => {
     it('holds the recovery phrase, the way out of DFX and the CoinTracking exports, closed at first', async () => {
       const file = { data: new Blob(['csv']), headers: {} };

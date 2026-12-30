@@ -165,6 +165,7 @@ import {
   createWalletClient,
   forgetSparkPayments,
   reloadDevice,
+  walletContactRequest,
 } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
@@ -1801,6 +1802,15 @@ describe('createWalletClient', () => {
       method: 'POST',
       token: 'kept-token',
     });
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+  });
+
+  it('sends a request of the contact book to wallet-api with the session token, without building the client', async () => {
+    mockHttpRequest.mockResolvedValueOnce({ contacts: [] });
+    await expect(walletContactRequest('kept-token', { url: 'wallet/contacts', method: 'GET' })).resolves.toEqual({
+      contacts: [],
+    });
+    expect(mockHttpRequest).toHaveBeenLastCalledWith({ url: 'wallet/contacts', method: 'GET', token: 'kept-token' });
     expect(mockAuthCreated).not.toHaveBeenCalled();
   });
 

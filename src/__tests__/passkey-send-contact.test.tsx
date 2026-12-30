@@ -1,0 +1,264 @@
+// The send page opened for a contact (passkey-transfer.tsx), in both designs: the address goes through the same check as
+// a pasted one, the name stands beside the address up to the result, and "Save as contact" follows a payment to an
+// address of no contact.
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    locale: 'en-US',
+    translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
+  }),
+}));
+jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
+}));
+jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
+  DESTINATION_NOT_SCANNED: 'The server named another destination.',
+  bindScannedDestination: (input: string, answer: { kind: string; normalized: string }) => {
+    if (input !== answer.normalized) throw new Error('mismatch');
+    return { paid: { kind: answer.kind, address: answer.normalized } };
+  },
+}));
+const mockRequest = jest.fn();
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  walletContactRequest: (...args: unknown[]) => mockRequest(...args),
+}));
+
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { shortMiddle } from '../components/home/wallet/passkey-bitcoin';
+import { PasskeyContactSaving } from '../components/home/wallet/passkey-contact-save';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
+import {
+  DESTINATION_REFUSED,
+  DESTINATION_UNSUPPORTED,
+  PasskeySendPanel,
+  type SendReview,
+} from '../components/home/wallet/passkey-transfer';
+import { FeatureFlags } from '../config/feature-flags';
+
+type Panel = Parameters<typeof PasskeySendPanel>[0];
+const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
+const OTHER = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
+const LNADDR = 'anna@dfx.swiss';
+const ANNA = { name: 'Anna', address: ADDR };
+const review = (destination: string): SendReview => ({ destination, amount: 15000, fee: 282, feeRate: 2, change: 1 });
+const bitcoin = async (normalized: string) => ({ kind: 'bitcoinAddress', family: 'bitcoin', normalized });
+
+const flag = FeatureFlags.walletBtcAmount;
+beforeAll(preloadSendGlass);
+beforeEach(() => {
+  FeatureFlags.walletBtcAmount = false;
+  mockRequest.mockReset().mockResolvedValue({
+    contacts: [],
+    limits: { contacts: 200, addressesPerContact: 10, nameLength: 64 },
+  });
+});
+afterAll(() => {
+  FeatureFlags.walletBtcAmount = flag;
+});
+
+describe.each([
+  ['the glass design', true],
+  ['the design without glass', false],
+])('the send page for a contact in %s', (_design, glass) => {
+  const send = jest.fn();
+  beforeEach(() =>
+    send
+      .mockReset()
+      .mockImplementation(async (input: { destination: string }, confirm: (r: SendReview) => Promise<boolean>) => {
+        if (!(await confirm(review(input.destination)))) return new Promise<never>(() => undefined);
+        return { txid: 'ab'.repeat(32) };
+      }),
+  );
+
+  async function open(extra: Partial<Panel> = {}) {
+    const view = render(
+      <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
+        <PasskeyContactSaving token="wallet-token">
+          <PasskeySendPanel
+            form
+            loadFees={async () => ({ rates: { fast: 3, normal: 2, slow: 1 } })}
+            send={send}
+            onDone={jest.fn()}
+            network="regtest"
+            availableSats="150000"
+            contact={ANNA}
+            {...extra}
+          />
+        </PasskeyContactSaving>
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    return view;
+  }
+  const press = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name })));
+  const amount = (value: string) =>
+    act(async () => void fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value } }));
+  const toReview = async () => {
+    await amount('15000');
+    await press(glass ? 'Continue to review' : 'Continue');
+  };
+  const name = () => screen.queryByTestId('passkey-send-contact');
+
+  it('checks the address like a pasted one and shows the name with the address in form, review and result', async () => {
+    const checkDestination = jest.fn(bitcoin);
+    await open({ checkDestination });
+    expect(checkDestination).toHaveBeenCalledTimes(1);
+    expect(checkDestination).toHaveBeenCalledWith(ADDR);
+    expect(screen.queryByTestId('passkey-send-camera')).toBeNull();
+    expect(name()).toHaveTextContent('Anna');
+    expect(screen.getByText(glass ? shortMiddle(ADDR, 8, 8) : shortMiddle(ADDR))).toBeVisible();
+
+    await toReview();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ destination: ADDR }), expect.any(Function));
+    expect(name()).toHaveTextContent('Anna');
+    // The whole address stands beside the name.
+    expect(document.querySelector(`[aria-label="${ADDR}"]`)).toBeInTheDocument();
+
+    await press('Confirm and send');
+    expect(name()).toHaveTextContent('Anna');
+    expect(document.querySelector(`[aria-label="${ADDR}"]`)).toBeInTheDocument();
+    // The address is a contact's: nothing is offered and no list is read.
+    expect(screen.queryByTestId('passkey-save-contact')).toBeNull();
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('checks the address on the device where wallet-api has no destination check', async () => {
+    const { unmount } = await open();
+    expect(name()).toHaveTextContent('Anna');
+    unmount();
+    // An address of another network is refused with the reason, and nothing can be sent to it.
+    await open({ contact: { name: 'Ben', address: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4' } });
+    expect(screen.getByText(/belongs to another Bitcoin network/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Confirm and send' })).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('shows that the address is being checked, and nothing leads on before the answer', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    await open({ checkDestination: () => new Promise((resolve) => (answer = resolve as typeof answer)) });
+    expect(screen.getByTestId('passkey-send-checking')).toHaveAttribute('role', 'status');
+    await amount('15000');
+    expect(screen.getByRole('button', { name: glass ? 'Continue to review' : 'Continue' })).toBeDisabled();
+    await act(async () => answer(await bitcoin(ADDR)));
+    expect(screen.queryByTestId('passkey-send-checking')).toBeNull();
+    expect(screen.getByRole('button', { name: glass ? 'Continue to review' : 'Continue' })).toBeEnabled();
+  });
+
+  it.each([
+    [
+      'a refusal of wallet-api',
+      () => Promise.reject(Object.assign(new Error('x'), { statusCode: 400, userMessage: 'Not payable now.' })),
+      'Not payable now.',
+    ],
+    ['an answer that names another address', () => bitcoin(OTHER), 'The server named another destination.'],
+    [
+      'a destination this wallet cannot pay',
+      async () => ({ kind: 'sparkAddress', family: 'spark', normalized: ADDR }),
+      DESTINATION_UNSUPPORTED,
+    ],
+  ])('shows %s and pays nothing', async (_case, checkDestination, reason) => {
+    await open({ checkDestination: checkDestination as Panel['checkDestination'] });
+    const notice = screen.getByTestId('passkey-send-destination-error');
+    expect(notice).toHaveTextContent(DESTINATION_REFUSED);
+    expect(notice).toHaveTextContent(reason);
+    expect(screen.queryByRole('button', { name: 'Confirm and send' })).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('hands a Lightning address to the Lightning view, with the name and the address above it', async () => {
+    await open({
+      contact: { name: 'Anna', address: LNADDR },
+      checkDestination: async () => ({ kind: 'lightningAddress', family: 'spark', normalized: LNADDR }),
+      lightning: (destination, back) => (
+        <button type="button" onClick={back}>
+          {`Lightning ${destination?.normalized}`}
+        </button>
+      ),
+    });
+    expect(screen.getByRole('button', { name: `Lightning ${LNADDR}` })).toBeVisible();
+    expect(name()).toHaveTextContent('Anna');
+    expect(screen.getByText(LNADDR)).toBeVisible();
+  });
+
+  it('offers to save an address that is in no contact, after the payment only', async () => {
+    await open({ contact: undefined, form: true, checkDestination: bitcoin });
+    if (glass) {
+      await act(
+        async () => void fireEvent.change(screen.getByLabelText('Bitcoin address'), { target: { value: OTHER } }),
+      );
+    } else {
+      await press('Enter');
+      const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+      fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: OTHER } });
+      await act(async () => void fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
+    }
+    expect(name()).toBeNull();
+    await toReview();
+    expect(name()).toBeNull();
+    expect(mockRequest).not.toHaveBeenCalled();
+    await press('Confirm and send');
+    await press('Save as contact');
+    expect(within(screen.getByRole('dialog', { name: 'Add contact' })).getByLabelText('Address')).toHaveValue(OTHER);
+  });
+
+  it('keeps the name with a refused prepare', async () => {
+    send.mockRejectedValueOnce(
+      Object.assign(new Error('InsufficientFunds'), { statusCode: 422, code: 'InsufficientFunds' }),
+    );
+    await open({ checkDestination: bitcoin });
+    await toReview();
+    expect(name()).toHaveTextContent('Anna');
+    expect(document.querySelector(`[aria-label="${ADDR}"]`)).toBeInTheDocument();
+  });
+
+  it('keeps the name of a payment that is shown again, without a second check', async () => {
+    const checkDestination = jest.fn(bitcoin);
+    const input = { destination: ADDR, amount: '15000', feeRate: 'fast' as const };
+    await open({
+      checkDestination,
+      progress: { status: 'done', input, review: review(ADDR), result: { txid: 'ab'.repeat(32) } },
+    });
+    expect(checkDestination).not.toHaveBeenCalled();
+    expect(name()).toHaveTextContent('Anna');
+  });
+
+  it('drops the name with the address it stood for', async () => {
+    await open({ checkDestination: bitcoin });
+    await press('Change');
+    if (glass) {
+      expect(name()).toBeNull();
+      await act(
+        async () => void fireEvent.change(screen.getByLabelText('Bitcoin address'), { target: { value: OTHER } }),
+      );
+    } else {
+      await press('Enter');
+      const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+      fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: OTHER } });
+      await act(async () => void fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
+    }
+    expect(screen.getByText(glass ? shortMiddle(OTHER, 8, 8) : shortMiddle(OTHER))).toBeVisible();
+    expect(name()).toBeNull();
+  });
+});
+
+it('opens the contacts from the tile only where wallet-api offers them', async () => {
+  const panel = (onContacts?: () => void) => (
+    <PasskeySendPanel
+      loadFees={async () => ({ rates: { fast: 3, normal: 2, slow: 1 } })}
+      send={jest.fn()}
+      onDone={jest.fn()}
+      network="regtest"
+      onContacts={onContacts}
+    />
+  );
+  const view = render(panel());
+  await act(async () => undefined);
+  expect(screen.getByRole('button', { name: 'Contacts' })).toBeDisabled();
+  const onContacts = jest.fn();
+  view.rerender(panel(onContacts));
+  fireEvent.click(screen.getByRole('button', { name: 'Contacts' }));
+  expect(onContacts).toHaveBeenCalledTimes(1);
+});

@@ -19,6 +19,7 @@ import {
 } from './passkey-network-mode';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
+import { GLASS_CONTACT_ICON } from './passkey-wallet-icons';
 
 interface PasskeySettingsSheetProps {
   busy: boolean;
@@ -32,6 +33,8 @@ interface PasskeySettingsSheetProps {
   onExit?: () => void;
   // Further wallets (switch walletManagement); without it the row is not shown.
   onWallets?: () => void;
+  // The contact book (/wallet/contacts); without it (wallet-api does not offer it) the row is not shown.
+  onContacts?: () => void;
   // Only for a password wallet (a passkey without PRF): opens the password change.
   onPassword?: () => void;
   onRefresh: () => void;
@@ -88,6 +91,7 @@ const icons = {
   support: 'M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17h.01',
   referral: 'M9 11a4 4 0 100-8 4 4 0 000 8zM3 21v-1a6 6 0 0112 0v1M16 3.13a4 4 0 010 7.75M21 21v-1a6 6 0 00-4-5.65',
   chat: 'M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5',
+  contacts: GLASS_CONTACT_ICON,
   expert: 'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
   network:
     'M12 2.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM5 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM19 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM12 7.5V11M5 15.5V11h14v4.5',
@@ -474,6 +478,16 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
       <Chevron />
     </button>
   );
+  const contactsRow = props.onContacts && (
+    <button className={line} disabled={props.busy} onClick={props.onContacts}>
+      <Icon path={icons.contacts} />
+      <span className={text}>
+        {t('Contacts')}
+        <small className={sub}>{t('Addresses you pay often')}</small>
+      </span>
+      <Chevron />
+    </button>
+  );
   // Switch walletSupport: the support of the wallet's own pages (/wallet/support), with the tickets of its DFX account
   // and the FAQ, in both positions of walletSettingsGroups. Without it the way to the support stays visible above the
   // groups that open in place: the DFX FAQ on docs.dfx.swiss in a new tab, another site, since the wallet links nothing
@@ -617,13 +631,20 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </div>
         </>
       )}
-      {glass && (walletsRow || supportRow) && (
+      {glass && (walletsRow || contactsRow || supportRow) && (
         <>
           <h3 className={group}>{t('Wallet and support')}</h3>
           <div className={card}>
             {walletsRow}
+            {contactsRow}
             {supportRow}
           </div>
+        </>
+      )}
+      {!glass && contactsRow && (
+        <>
+          <h3 className={group}>{t('Contacts')}</h3>
+          <div className={card}>{contactsRow}</div>
         </>
       )}
       {!glass && walletsRow && (

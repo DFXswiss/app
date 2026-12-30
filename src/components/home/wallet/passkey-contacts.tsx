@@ -1,0 +1,570 @@
+import { useContext, useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { shortMiddle } from './passkey-bitcoin';
+import {
+  CONTACT_GONE,
+  contactAnswerLost,
+  contactKind,
+  contactReason,
+  contactRefusal,
+  createContact,
+  deleteContact,
+  entryRefusal,
+  loadContacts,
+  updateContact,
+  type ChosenContact,
+  type Contact,
+  type ContactAddress,
+  type ContactBook,
+  type ContactRefusal,
+} from './passkey-contacts-api';
+import { GlassDesignContext } from './passkey-glass/context';
+import { GlassIcon } from './passkey-glass/page-parts';
+import PasskeySheet from './passkey-sheet';
+import { GLASS_CONTACT_ICON, GLASS_EDIT_ICON } from './passkey-wallet-icons';
+
+// The contact book of the wallet (/wallet/contacts, both designs): the list with its search, a contact's addresses to
+// choose from, adding, editing and deleting. wallet-api stores and checks everything (passkey-contacts-api.ts); this
+// page keeps the list only while it is shown. It needs no key of the wallet, so every kind of account has it alike.
+
+export const CONTACTS_MAINNET_ONLY = 'Contacts can be paid on Mainnet only.';
+
+const PRIMARY =
+  'min-h-[52px] w-full rounded-[12px] border-0 bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
+const DANGER =
+  'min-h-[52px] w-full rounded-[12px] border-0 bg-dfxRedBlue-400 px-4 text-base font-semibold text-white disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
+const SECONDARY =
+  'min-h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+const FIELD =
+  'mt-1 w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 py-3 text-base text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+const ROW =
+  'flex min-h-[60px] min-w-0 flex-1 items-center gap-3 border-0 px-4 py-3 text-left disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2';
+const SUB = 'block text-sm font-normal leading-[1.43] text-dfxGray-800';
+const ALERT = 'my-3 break-words text-dfxRedBlue-400';
+
+// The name and the addresses are no login: no password manager offers to fill or to keep them.
+const PLAIN_FIELD = {
+  autoComplete: 'off',
+  'data-1p-ignore': 'true',
+  'data-lpignore': 'true',
+  'data-form-type': 'other',
+} as const;
+
+function useText(): (key: string, values?: Record<string, string>) => string {
+  const { translate } = useSettingsContext();
+  return (key, values) => translate('screens/home', key, values);
+}
+
+// White rows in the glass design, gray ones without it.
+function Rows({ label, children }: { label: string; children: ReactNode }): JSX.Element {
+  const glass = useContext(GlassDesignContext) !== null;
+  return (
+    <ul aria-label={label} className={glass ? 'passkey-row-card' : 'overflow-hidden rounded-[16px] bg-dfxGray-300'}>
+      {children}
+    </ul>
+  );
+}
+
+const ITEM = 'flex items-center border-dfxGray-400 [&+li]:border-t';
+
+// The main button of a step: at the lower edge of a page of the glass design.
+function Foot({ children }: { children: ReactNode }): JSX.Element {
+  const glass = useContext(GlassDesignContext) !== null;
+  return <div className={`${glass ? 'passkey-step-actions' : 'mt-5'} grid gap-3`}>{children}</div>;
+}
+
+interface ContactFormProps {
+  token: string;
+  // The contact to change; none adds one.
+  contact?: Contact;
+  // The address of a new contact.
+  address?: string;
+  limits?: ContactBook['limits'];
+  returnFocus?: HTMLElement | null;
+  onSaved: () => void;
+  // The contact that has an address already, loaded to be changed.
+  onOpen: (contact: Contact) => void;
+  onDelete?: () => void;
+  // The way back of a step of the page; a sheet has its X.
+  onBack?: () => void;
+  onClose: () => void;
+}
+
+// The name and the addresses of a contact, as the user types them. wallet-api says what is wrong and which address it is
+// about: that field is marked and takes the focus.
+export function PasskeyContactForm({
+  token,
+  contact,
+  address,
+  limits,
+  returnFocus,
+  onSaved,
+  onOpen,
+  onDelete,
+  onBack,
+  onClose,
+}: ContactFormProps): JSX.Element {
+  const t = useText();
+  const id = useId();
+  const nextKey = useRef(1);
+  const [name, setName] = useState(contact?.name ?? '');
+  const [fields, setFields] = useState(() =>
+    (contact ? contact.addresses.map((item) => item.address) : [address ?? '']).map((text) => ({
+      key: nextKey.current++,
+      text,
+    })),
+  );
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<ContactRefusal>();
+  // The key of the address field the refusal is about.
+  const [wrong, setWrong] = useState<number>();
+  const retry = useRef(false);
+  const mounted = useRef(true);
+  const form = useRef<HTMLDivElement>(null);
+  const added = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // The field that was refused takes the focus, and so does a new address field.
+  useEffect(() => {
+    if (refusal) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refusal]);
+  useEffect(() => {
+    if (added.current) form.current?.querySelector<HTMLElement>('li:last-of-type input')?.focus();
+    added.current = false;
+  }, [fields.length]);
+
+  const typed = fields.filter((field) => field.text.trim() !== '');
+
+  // `action` answers what stands in the way, or nothing.
+  async function attempt(action: () => Promise<ContactRefusal | undefined>): Promise<void> {
+    setBusy(true);
+    setRefusal(undefined);
+    setWrong(undefined);
+    const next = await action();
+    if (!mounted.current) return;
+    setRefusal(next);
+    setWrong(next?.index === undefined ? undefined : typed[next.index]?.key);
+    setBusy(false);
+  }
+
+  const save = () =>
+    attempt(async () => {
+      const entry = { name, addresses: typed.map((field) => field.text.trim()) };
+      try {
+        if (contact) await updateContact(token, contact.id, entry);
+        else await createContact(token, entry, retry.current);
+      } catch (caught) {
+        retry.current = retry.current || contactAnswerLost(caught);
+        return entryRefusal(token, caught, entry, contact);
+      }
+      if (mounted.current) onSaved();
+      return undefined;
+    });
+
+  const openOwner = (ownerId: string) =>
+    attempt(async () => {
+      try {
+        const owner = (await loadContacts(token)).contacts.find((item) => item.id === ownerId);
+        if (!owner) return { text: CONTACT_GONE };
+        if (mounted.current) onOpen(owner);
+        return undefined;
+      } catch (caught) {
+        return contactRefusal(caught);
+      }
+    });
+
+  const alertId = `${id}-alert`;
+  const owner = refusal?.owner;
+  return (
+    <PasskeySheet
+      title={t(contact ? 'Edit contact' : 'Add contact')}
+      busy={busy}
+      returnFocus={returnFocus}
+      onBack={onBack}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <div ref={form}>
+        <label className="block text-sm font-semibold">
+          {t('Name')}
+          <input
+            className={FIELD}
+            value={name}
+            maxLength={limits?.nameLength}
+            {...PLAIN_FIELD}
+            required
+            aria-required
+            aria-invalid={refusal?.name}
+            aria-describedby={refusal?.name ? alertId : undefined}
+            disabled={busy}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <ul className="mt-4 grid gap-4" aria-label={t('Addresses')}>
+          {fields.map(({ key, text }, position) => (
+            <li key={key}>
+              <label className="block text-sm font-semibold">
+                {fields.length === 1 ? t('Address') : t('Address {{number}}', { number: String(position + 1) })}
+                <input
+                  className={`${FIELD} font-mono text-sm`}
+                  value={text}
+                  {...PLAIN_FIELD}
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder={t('Bitcoin, Spark or Lightning address')}
+                  aria-invalid={wrong === key || undefined}
+                  aria-describedby={wrong === key ? alertId : undefined}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setFields((all) => all.map((field) => (field.key === key ? { key, text: next } : field)));
+                  }}
+                />
+              </label>
+              {fields.length > 1 ? (
+                <button
+                  type="button"
+                  className="min-h-[44px] text-sm font-semibold underline focus-visible:outline focus-visible:outline-2"
+                  aria-label={t('Remove address {{number}}', { number: String(position + 1) })}
+                  disabled={busy}
+                  onClick={() => setFields((all) => all.filter((field) => field.key !== key))}
+                >
+                  {t('Remove')}
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {limits === undefined || fields.length < limits.addressesPerContact ? (
+          <button
+            type="button"
+            className="mt-2 min-h-[44px] text-sm font-semibold underline focus-visible:outline focus-visible:outline-2"
+            disabled={busy}
+            onClick={() => {
+              added.current = true;
+              setFields((all) => [...all, { key: nextKey.current++, text: '' }]);
+            }}
+          >
+            {t('Add another address')}
+          </button>
+        ) : null}
+        {refusal ? (
+          <div role="alert" id={alertId} className={ALERT} data-testid="passkey-contact-error">
+            <p>{t(refusal.text)}</p>
+            {owner ? (
+              <button
+                type="button"
+                className="min-h-[44px] text-left font-semibold underline [overflow-wrap:anywhere]"
+                disabled={busy}
+                onClick={() => void openOwner(owner.id)}
+              >
+                {t('Open {{name}}', { name: owner.name })}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <Foot>
+          <button
+            type="button"
+            className={PRIMARY}
+            disabled={busy || name.trim() === '' || typed.length === 0}
+            onClick={() => void save()}
+          >
+            {t(busy ? 'Saving…' : 'Save')}
+          </button>
+          {onDelete ? (
+            <button type="button" className={`${SECONDARY} text-dfxRedBlue-400`} disabled={busy} onClick={onDelete}>
+              {t('Delete contact')}
+            </button>
+          ) : null}
+        </Foot>
+      </div>
+    </PasskeySheet>
+  );
+}
+
+type View =
+  | { name: 'list' }
+  | { name: 'choose'; contact: Contact }
+  | { name: 'form'; contact?: Contact }
+  | { name: 'delete'; contact: Contact };
+
+interface PasskeyContactsProps {
+  token: string;
+  // Starts a payment to an address; undefined while the wallet cannot send now (`note` says why, if there is a reason).
+  onChoose?: (contact: ChosenContact) => void;
+  note?: string;
+  onClose: () => void;
+}
+
+export default function PasskeyContacts({ token, onChoose, note, onClose }: PasskeyContactsProps): JSX.Element {
+  const t = useText();
+  const [view, setView] = useState<View>({ name: 'list' });
+  const [book, setBook] = useState<ContactBook>();
+  const [error, setError] = useState<string>();
+  const [search, setSearch] = useState('');
+  // What just happened, for the live region of the list.
+  const [message, setMessage] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  // Only the newest answer counts, and none after the page was left.
+  const turn = useRef(0);
+
+  async function load(): Promise<void> {
+    const mine = ++turn.current;
+    setError(undefined);
+    try {
+      const answer = await loadContacts(token);
+      if (mine === turn.current) setBook(answer);
+    } catch (caught) {
+      if (mine === turn.current) setError(contactRefusal(caught).text);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    return () => {
+      turn.current += 1;
+    };
+  }, []);
+
+  function show(next: View): void {
+    setError(undefined);
+    setMessage(undefined);
+    setView(next);
+  }
+
+  // Back to the list after a change: it is read again, as wallet-api answers it now. The result comes after the list, so
+  // the live region is there before its text.
+  function changed(text: string): void {
+    show({ name: 'list' });
+    void load().then(() => setMessage(text));
+  }
+
+  async function remove(contact: Contact): Promise<void> {
+    const mine = ++turn.current;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await deleteContact(token, contact.id);
+      if (mine !== turn.current) return;
+      setBook((shown) => shown && { ...shown, contacts: shown.contacts.filter((item) => item.id !== contact.id) });
+      changed('Contact deleted.');
+    } catch (caught) {
+      if (mine === turn.current) setError(contactRefusal(caught).text);
+    }
+    setBusy(false);
+  }
+
+  // One address that can be paid goes on at once; several, or one that cannot, are shown to choose from.
+  function pick(contact: Contact): void {
+    const [only, ...more] = contact.addresses;
+    if (onChoose && more.length === 0 && only?.usable) onChoose({ name: contact.name, address: only.address });
+    else show({ name: 'choose', contact });
+  }
+
+  const list = () => show({ name: 'list' });
+  const alert = error ? (
+    <p role="alert" className={ALERT}>
+      {t(error)}
+    </p>
+  ) : null;
+  const noteLine = note ? <p className="mb-3 text-sm leading-[1.43] text-dfxGray-800">{t(note)}</p> : null;
+
+  if (view.name === 'form') {
+    const { contact } = view;
+    return (
+      <PasskeyContactForm
+        key={contact?.id ?? 'new'}
+        token={token}
+        contact={contact}
+        limits={book?.limits}
+        onSaved={() => changed('Contact saved.')}
+        onOpen={(owner) => show({ name: 'form', contact: owner })}
+        onDelete={contact ? () => show({ name: 'delete', contact }) : undefined}
+        onBack={list}
+        onClose={onClose}
+      />
+    );
+  }
+
+  if (view.name === 'delete') {
+    const { contact } = view;
+    const back = () => show({ name: 'form', contact });
+    return (
+      <PasskeySheet title={t('Delete contact')} busy={busy} onBack={back} onClose={onClose}>
+        <div>
+          <p className="text-base [overflow-wrap:anywhere]">{t('Delete {{name}}?', { name: contact.name })}</p>
+          <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+            {t('Only the contact is deleted. Your payments stay as they are.')}
+          </p>
+          {alert}
+          <Foot>
+            <button type="button" className={DANGER} disabled={busy} onClick={() => void remove(contact)}>
+              {t(busy ? 'Deleting…' : 'Delete')}
+            </button>
+            <button type="button" className={SECONDARY} disabled={busy} onClick={back}>
+              {t('Cancel')}
+            </button>
+          </Foot>
+        </div>
+      </PasskeySheet>
+    );
+  }
+
+  if (view.name === 'choose') {
+    const { contact } = view;
+    return (
+      <PasskeySheet title={t('Choose an address')} onBack={list} onClose={onClose}>
+        <div>
+          <p className="mb-3 text-base font-semibold [overflow-wrap:anywhere]">{contact.name}</p>
+          {noteLine}
+          <Rows label={t('Addresses')}>
+            {contact.addresses.map((item) => (
+              <li key={item.id} className={ITEM}>
+                <button
+                  type="button"
+                  className={ROW}
+                  disabled={!onChoose || !item.usable}
+                  onClick={() => onChoose?.({ name: contact.name, address: item.address })}
+                >
+                  <AddressText item={item} />
+                </button>
+              </li>
+            ))}
+          </Rows>
+          <Foot>
+            <button type="button" className={SECONDARY} onClick={() => show({ name: 'form', contact })}>
+              {t('Edit contact')}
+            </button>
+          </Foot>
+        </div>
+      </PasskeySheet>
+    );
+  }
+
+  const wanted = search.trim().toLowerCase();
+  const found = (book?.contacts ?? []).filter(
+    (contact) =>
+      contact.name.toLowerCase().includes(wanted) ||
+      contact.addresses.some((item) => item.address.toLowerCase().includes(wanted)),
+  );
+  const empty = book?.contacts.length === 0;
+  return (
+    <PasskeySheet title={t('Contacts')} onClose={onClose}>
+      <div data-testid="passkey-contacts">
+        {noteLine}
+        <p role="status" className={message ? 'mb-3 text-sm font-semibold text-dfxGreen-300' : 'sr-only'}>
+          {message
+            ? t(message)
+            : wanted !== '' && found.length > 0
+              ? t('Contacts found: {{count}}', { count: String(found.length) })
+              : ''}
+        </p>
+        {alert}
+        {error ? (
+          <button type="button" className={SECONDARY} onClick={() => void load()}>
+            {t('Try again')}
+          </button>
+        ) : book === undefined ? (
+          <p role="status" className="my-3 text-dfxGray-800">
+            {t('Loading…')}
+          </p>
+        ) : null}
+        {empty ? (
+          <div className="py-6 text-center" data-testid="passkey-contacts-empty">
+            <GlassIcon path={GLASS_CONTACT_ICON} className="mx-auto h-8 w-8" />
+            <p className="mt-3 text-base font-semibold">{t('No contacts yet')}</p>
+            <p className="mt-1 text-sm leading-[1.43] text-dfxGray-800">
+              {t('Save the addresses you pay often and choose them when you send.')}
+            </p>
+          </div>
+        ) : book ? (
+          <>
+            <input
+              type="search"
+              className={`${FIELD} mb-3`}
+              aria-label={t('Search contacts')}
+              placeholder={t('Search contacts')}
+              value={search}
+              {...PLAIN_FIELD}
+              onChange={(event) => {
+                setMessage(undefined);
+                setSearch(event.target.value);
+              }}
+            />
+            {found.length === 0 ? (
+              <p role="status" className="my-3 text-dfxGray-800">
+                {t('No contact found')}
+              </p>
+            ) : (
+              <Rows label={t('Contacts')}>
+                {found.map((contact) => (
+                  <li key={contact.id} className={ITEM}>
+                    <button type="button" className={ROW} onClick={() => pick(contact)}>
+                      <ContactText contact={contact} />
+                    </button>
+                    <button
+                      type="button"
+                      className="mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-[12px] border-0 focus-visible:outline focus-visible:outline-2"
+                      aria-label={t('Edit {{name}}', { name: contact.name })}
+                      onClick={() => show({ name: 'form', contact })}
+                    >
+                      <GlassIcon path={GLASS_EDIT_ICON} className="h-5 w-5" />
+                    </button>
+                  </li>
+                ))}
+              </Rows>
+            )}
+          </>
+        ) : null}
+        {book ? (
+          <Foot>
+            <button type="button" className={PRIMARY} onClick={() => show({ name: 'form' })}>
+              {t('Add contact')}
+            </button>
+          </Foot>
+        ) : null}
+      </div>
+    </PasskeySheet>
+  );
+}
+
+// An address in full, what it is and, when it cannot be paid now, why.
+function AddressText({ item }: { item: ContactAddress }): JSX.Element {
+  const t = useText();
+  const kind = contactKind(item.kind);
+  return (
+    <span className="min-w-0 flex-1">
+      {kind ? <span className="block text-base font-medium">{t(kind)}</span> : null}
+      <span className="block break-all font-mono text-sm leading-[1.43]">{item.address}</span>
+      {item.usable ? null : <span className={SUB}>{t(contactReason(item.reason))}</span>}
+    </span>
+  );
+}
+
+// A contact in the list: its name and its one address, or how many it has.
+function ContactText({ contact }: { contact: Contact }): JSX.Element {
+  const t = useText();
+  const [only, ...more] = contact.addresses;
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block text-base font-medium [overflow-wrap:anywhere]">{contact.name}</span>
+      {more.length > 0 ? (
+        <span className={SUB}>{t('{{count}} addresses', { count: String(contact.addresses.length) })}</span>
+      ) : only ? (
+        <>
+          <span className={`${SUB} font-mono`}>{shortMiddle(only.address)}</span>
+          {only.usable ? null : <span className={SUB}>{t(contactReason(only.reason))}</span>}
+        </>
+      ) : null}
+    </span>
+  );
+}

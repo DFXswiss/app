@@ -47,6 +47,8 @@ import {
   recipientDustLimit,
   recipientOf,
 } from './passkey-send-recipient';
+import { PasskeyContactName, PasskeySaveContact } from './passkey-contact-save';
+import type { ChosenContact } from './passkey-contacts-api';
 import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
 import PasskeyReceiveCode from './passkey-receive-code';
@@ -2067,9 +2069,16 @@ export function PasskeySendPanel({
   lightningResume = false,
   lightningOpen,
   form = false,
+  contact,
+  onContacts,
   onFit,
   onReceive,
 }: {
+  // The contact this page was opened for: its address goes through the same check as a pasted one, and its name shows
+  // beside that address until another recipient is entered.
+  contact?: ChosenContact;
+  // Opens the contact book; absent (wallet-api does not offer it) the tile stays disabled.
+  onContacts?: () => void;
   // Glass design: the page opens on the form with the amount and the address, not on the camera.
   form?: boolean;
   // Glass design: told whether the shown step fills the screen (the frame of Buy and Sell).
@@ -2176,8 +2185,12 @@ export function PasskeySendPanel({
     if (progress?.status === 'submitting') return 'submitting';
     if (progress?.status === 'done') return 'done';
     if (progress?.status === 'failed') return 'send-failed';
-    return lightningResume && lightning ? 'lightning' : formFirst ? 'amount' : 'camera';
+    return lightningResume && lightning ? 'lightning' : formFirst || contact ? 'amount' : 'camera';
   });
+  // The text the recipient was last taken from: while it is the address of the chosen contact, that contact is paid.
+  const [recipientText, setRecipientText] = useState(progress?.review.destination ?? contact?.address);
+  const contactName = contact !== undefined && recipientText === contact.address ? contact.name : undefined;
+  const contactLine = contactName === undefined ? null : <PasskeyContactName name={contactName} />;
   // What wallet-api answered for the text that is paid over Lightning; undefined for a payment of before.
   const [handover, setHandover] = useState<WalletDestination>();
   const [checking, setChecking] = useState(false);
@@ -2759,6 +2772,7 @@ export function PasskeySendPanel({
   // A value the recipient field handed on: with wallet-api's destination check its answer decides the path, without it
   // the value is the Bitcoin recipient.
   function selectDestination(value: string): void {
+    setRecipientText(value);
     setSendError(undefined);
     if (checkDestination) {
       void resolveDestination(checkDestination, value);
@@ -2784,8 +2798,7 @@ export function PasskeySendPanel({
       if (generation !== destinationGenRef.current) return;
       // wallet-api's sentence for the user, as for a refused payment; the app reads no code.
       setChecking(false);
-      setDestinationError(paymentErrorText(caught));
-      setCaptureKey((key) => key + 1);
+      refuseDestination(paymentErrorText(caught));
       return;
     }
     if (generation !== destinationGenRef.current) return;
@@ -2797,8 +2810,7 @@ export function PasskeySendPanel({
     try {
       bound = bindScannedDestination(value, answer, network);
     } catch {
-      setDestinationError(DESTINATION_NOT_SCANNED);
-      setCaptureKey((key) => key + 1);
+      refuseDestination(DESTINATION_NOT_SCANNED);
       return;
     }
     if (bound.paid.kind === 'bitcoinAddress') {
@@ -2807,10 +2819,25 @@ export function PasskeySendPanel({
       setHandover(answer);
       setStage('lightning');
     } else {
-      setDestinationError(DESTINATION_UNSUPPORTED);
-      setCaptureKey((key) => key + 1);
+      refuseDestination(DESTINATION_UNSUPPORTED);
     }
   }
+
+  // The reason shows at the recipient field. Without the glass design that is the camera page, also for the address of a
+  // contact, whose check runs on the amount step.
+  function refuseDestination(reason: string): void {
+    setDestinationError(reason);
+    setCaptureKey((key) => key + 1);
+    if (!formFirst) setStage('camera');
+  }
+
+  // The address of the chosen contact takes the way of a pasted one, once, when the page opens.
+  useEffect(() => {
+    if (!contact || progress) return;
+    const reason = checkDestination ? undefined : recipientReason(contact.address);
+    if (reason === undefined) selectDestination(contact.address);
+    else refuseDestination(reason);
+  }, []);
 
   // From the camera to the form without a scanned code: a check that is still on its way no longer changes the page.
   function leaveScan(): void {
@@ -2899,7 +2926,12 @@ export function PasskeySendPanel({
               ? fiatLine(doneFiat.amount, doneFiat.testValue, '', 'passkey-send-done-fiat', doneFiat.stale)
               : null
           }
-          notice={result.alreadySubmitted ? <p>{t('This payment was already submitted.')}</p> : null}
+          notice={
+            <>
+              {result.alreadySubmitted ? <p>{t('This payment was already submitted.')}</p> : null}
+              {contactLine ?? <PasskeySaveContact address={review.destination} />}
+            </>
+          }
           facts={[
             {
               label: t('To'),
@@ -2948,7 +2980,12 @@ export function PasskeySendPanel({
         lines={[
           {
             label: t('To'),
-            value: <SendDoneAddress address={review.destination} />,
+            value: (
+              <>
+                {contactLine}
+                <SendDoneAddress address={review.destination} />
+              </>
+            ),
           },
           { label: t('Status'), value: <span>{t('Waiting for confirmation')}</span> },
           {
@@ -2962,7 +2999,12 @@ export function PasskeySendPanel({
             ),
           },
         ]}
-        after={<CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />}
+        after={
+          <>
+            <CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />
+            {contactLine ? null : <PasskeySaveContact address={review.destination} />}
+          </>
+        }
         doneLabel={t('Done')}
         onDone={onDone}
       />
@@ -3009,7 +3051,13 @@ export function PasskeySendPanel({
     const shownFiat = review ? fiatOf(review) : undefined;
     const rows: [string, JSX.Element][] = review
       ? [
-          [t('To'), <GroupedAddress key="to" address={review.destination} />],
+          [
+            t('To'),
+            <span key="to" className="grid justify-items-end">
+              {contactLine}
+              <GroupedAddress address={review.destination} />
+            </span>,
+          ],
           [
             t('Network fee'),
             shownFiat ? (
@@ -3044,11 +3092,13 @@ export function PasskeySendPanel({
           shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, '', 'passkey-review-fiat', shownFiat.stale) : null
         }
         address={review.destination}
+        contact={contactLine}
       />
     ) : (
       <SendReviewCards
         amount={satsAmount !== undefined && satsAmount !== 'max' ? shownAmount(satsAmount) : undefined}
         address={destination.trim()}
+        contact={contactLine}
       />
     );
     const changeAmount = (
@@ -3342,6 +3392,7 @@ export function PasskeySendPanel({
               <div className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-2">
                 <dt className="text-base text-dfxBlue-400">{t('To')}</dt>
                 <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">
+                  {contactLine}
                   <GroupedAddress address={destination.trim()} />
                 </dd>
               </div>
@@ -3395,6 +3446,13 @@ export function PasskeySendPanel({
   if (stage === 'lightning') {
     return (
       <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-lightning">
+        {/* The Lightning view names the receiver itself; the contact stands above it, with the address it stands for. */}
+        {contactName !== undefined && handover !== undefined ? (
+          <div className="rounded-[16px] bg-dfxGray-300 px-4 py-3 text-left">
+            {contactLine}
+            <p className="break-all font-mono text-sm leading-[1.43] text-dfxBlue-800">{handover.normalized}</p>
+          </div>
+        ) : null}
         {/* The stage is only entered with the view (see the initial stage and resolveDestination). */}
         <LightningBackContext.Provider value={registerLightningBack}>
           {(lightning as NonNullable<typeof lightning>)(handover, leaveLightning)}
@@ -3468,6 +3526,7 @@ export function PasskeySendPanel({
         address={{
           label: t(lightning ? SEND_RECIPIENT_TEXTS_ANY.manualLabel : 'Bitcoin address'),
           recognised: destination,
+          contact: contactLine,
           // Not a BIP21 URI, which may go on after its address.
           isAddress: (value) => !value.includes(':') && recipientReason(value) === undefined,
           onEnter: (value) => {
@@ -3478,6 +3537,7 @@ export function PasskeySendPanel({
           error: destinationError === undefined ? undefined : t(destinationError),
           checking,
           onChange: () => {
+            setRecipientText(undefined);
             setDestination('');
             setOnChainFallback(undefined);
             setAmountFromCode(false);
@@ -3489,6 +3549,14 @@ export function PasskeySendPanel({
         }}
         notices={
           <>
+            {/* The field shows the reason of a text entered there; the address of a contact was never in it. */}
+            {contactName !== undefined && destinationError !== undefined ? (
+              <DangerNotice
+                testId="passkey-send-destination-error"
+                title={`${contactName}: ${t(DESTINATION_REFUSED)}`}
+                hint={t(destinationError)}
+              />
+            ) : null}
             {onChainFallback !== undefined ? (
               <p role="note" className="wtk-notice" data-testid="passkey-send-fallback" data-reason={onChainFallback}>
                 <span>
@@ -3537,13 +3605,19 @@ export function PasskeySendPanel({
         <div className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-2">
           <span className="text-sm text-dfxBlue-400">{t('To')}</span>
           <span className="passkey-amount-address block min-w-0 truncate font-mono text-sm font-normal leading-[1.43] text-dfxBlue-800">
-            {shortMiddle(destination)}
+            {contactLine}
+            {shortMiddle(destination || (recipientText ?? ''))}
           </span>
           <button type="button" className="min-h-[44px] px-2 text-sm font-semibold text-dfxBlue-800" onClick={goToScan}>
             {t('Change')}
           </button>
         </div>
-        {onChainFallback !== undefined ? (
+        {checking ? (
+          // Only for the address of a contact: a scanned or pasted one is checked on the camera page.
+          <p role="status" className="text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-send-checking">
+            {t(DESTINATION_CHECKING)}
+          </p>
+        ) : onChainFallback !== undefined ? (
           <div
             role="note"
             className="grid gap-1 rounded-[12px] border border-dfxRedBlue-400 bg-white p-3 text-sm leading-[1.43] text-dfxBlue-800"
@@ -3748,7 +3822,12 @@ export function PasskeySendPanel({
       }
       tiles={
         <>
-          <button type="button" disabled className={`${RECEIVE_TILE} passkey-send-tile`}>
+          <button
+            type="button"
+            disabled={!onContacts || sellBusy || checking}
+            onClick={onContacts}
+            className={`${RECEIVE_TILE} passkey-send-tile`}
+          >
             <svg
               viewBox="0 0 24 24"
               className={TILE_ICON}

@@ -263,6 +263,16 @@ export function walletDataRoutes() {
   };
 }
 
+// One request of wallet-api's contact book (passkey-contacts-api.ts names its routes and answers), the same way: the
+// pinned @dfx.swiss/core has no WalletApi method for `wallet/contacts` yet (a declared deviation of the wallet client
+// rule in the pull request).
+export function walletContactRequest<T>(
+  token: string,
+  request: WalletDataRequest & { url: `wallet/contacts${string}` },
+): Promise<T> {
+  return walletHttp().request<T>({ ...request, token });
+}
+
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
 // the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
 // wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only, and until when a password

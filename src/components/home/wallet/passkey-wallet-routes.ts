@@ -13,6 +13,7 @@ export type WalletPage =
   | 'send-address'
   | 'send-choice'
   | 'sell'
+  | 'contacts'
   | 'ultra'
   | 'wallets'
   | 'words'
@@ -40,6 +41,9 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
   sell: `${WALLET_ROOT}/sell`,
+  // The contact book, in both designs. The app has no switch for it: the desk follows wallet-api's `features.contacts`
+  // and leads to the wallet home while wallet-api does not offer it. The path never names a contact.
+  contacts: `${WALLET_ROOT}/contacts`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
   // The entries of the settings that are pages of their own in the glass design (switch `walletGlassDesign`, App.tsx
@@ -75,6 +79,7 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   'send-address': 'send',
   'send-choice': 'home',
   sell: 'send',
+  contacts: 'home',
   ultra: 'home',
   wallets: 'home',
   words: 'home',
@@ -97,6 +102,7 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   'send-address': 'Send Bitcoin to an address',
   'send-choice': 'Send',
   sell: 'Sell',
+  contacts: 'Contacts',
   ultra: 'DFX Ultra',
   wallets: 'Wallets',
   words: 'Recovery words',
@@ -272,6 +278,8 @@ export interface WalletNavigationState {
   walletParent?: string;
 }
 
+const CONTACTS_OPENERS: readonly WalletPage[] = ['home', 'send', 'send-address', 'send-choice'];
+
 // `search`: the search of the page, for the return target of the KYC page (walletParent). `glass`: the glass design
 // reads the parent like the router (trailing slash, letter case) and takes the wallet home and the selection as a parent
 // of every page the selection opens.
@@ -284,6 +292,9 @@ export function openedFromParent(
 ): boolean {
   if (typeof state !== 'object' || state === null) return false;
   const parent = (state as WalletNavigationState).walletParent;
+  // The contact book opens from the settings of the wallet home, the selection behind Send and the send page: Back
+  // returns to each of them.
+  if (page === 'contacts') return CONTACTS_OPENERS.some((opener) => WALLET_PATHS[opener] === parent);
   const target = walletParent(page, search, isOn, glass);
   if (!glass) return parent === WALLET_PATHS[target];
   if (typeof parent !== 'string') return false;

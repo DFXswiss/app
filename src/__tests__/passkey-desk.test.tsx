@@ -143,9 +143,20 @@ jest.mock('../components/home/wallet/passkey-asset-list', () => {
   return { ...actual, __esModule: true, default: AssetList };
 });
 const mockForgetSparkPayments = jest.fn(async () => undefined);
+const mockContactRequest = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
   forgetSparkPayments: () => mockForgetSparkPayments(),
+  walletContactRequest: (...args: unknown[]) => mockContactRequest(...args),
+}));
+// "Save as contact" of a Lightning payment has its own cases (passkey-contacts.test.tsx).
+const mockSaveSpark = jest.fn();
+jest.mock('../components/home/wallet/passkey-contact-spark', () => ({
+  __esModule: true,
+  default: (props: unknown) => {
+    mockSaveSpark(props);
+    return null;
+  },
 }));
 // The Spark scope, balance and receive view have their own tests (passkey-spark.test.tsx,
 // passkey-spark-receive.test.tsx); here they only show where the desk puts them and what it hands them.
@@ -11586,6 +11597,125 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await browse('/wallet/send/choice');
       await click('Back', page('Send'));
       expect(pathname()).toBe('/wallet');
+    });
+
+    // The contact book follows wallet-api's signal alone; these cases run for every kind of account (EXPERT_ACCOUNT_KINDS).
+    describe('the contact book', () => {
+      const ANNA = { name: 'Anna', address: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4' };
+      type Panel = { contact?: typeof ANNA; form: boolean; onContacts?: () => void };
+      const panel = () => mockSendPanel.mock.calls.at(-1)?.[0] as Panel;
+
+      beforeEach(() => {
+        mockContactRequest.mockReset().mockResolvedValue({
+          contacts: [
+            {
+              id: 'c1',
+              name: ANNA.name,
+              addresses: [{ id: 'a1', address: ANNA.address, kind: 'bitcoinAddress', usable: true }],
+            },
+          ],
+          limits: { contacts: 200, addressesPerContact: 10, nameLength: 64 },
+        });
+      });
+
+      async function start(path: string, glass: boolean, contacts: unknown = true, settings: unknown = MAINNET) {
+        offer('Bitcoin', 'Spark', 'Lightning', ...(settings === TESTNET ? ['Waystone' as const] : []));
+        const config = (await mockGetConfig()) as { features?: object };
+        mockGetConfig.mockResolvedValue({
+          ...config,
+          features: { ...config.features, ...(contacts === undefined ? {} : { contacts }) },
+        });
+        mockGetWalletSettings.mockResolvedValue(settings);
+        open(ring(), { bitcoinNetwork: 'mainnet' });
+        return renderDesk({}, path, glass);
+      }
+
+      it('opens from the selection behind Send, hands the chosen contact to the send form and forgets it after', async () => {
+        await start('/wallet?network=lightning', true);
+        await click('Send or sell');
+        await click('Send to a contact Choose from your contacts', page('Send'));
+        expect(pathname()).toBe('/wallet/contacts');
+        expect(mockContactRequest).toHaveBeenCalledWith('wallet-token', { url: 'wallet/contacts', method: 'GET' });
+        await click(/^Anna/, page('Contacts'));
+        expect(pathname()).toBe('/wallet/send/address');
+        expect(panel()).toMatchObject({ contact: ANNA, form: true });
+        // Neither the address bar nor the history names the contact.
+        expect(JSON.stringify(routerLocation)).not.toContain('Anna');
+        expect(JSON.stringify(routerLocation)).not.toContain(ANNA.address);
+        // The send page took the place of the contact book: Back leads to where it was opened.
+        await browse(-1);
+        expect(pathname()).toBe('/wallet/send/choice');
+        await browse('/wallet/send/address');
+        expect(panel().contact).toBeUndefined();
+      });
+
+      it.each([true, false])('leads back to where it was opened (glass design: %s)', async (glass) => {
+        await start('/wallet', glass);
+        await click('Settings');
+        if (glass) expect(pathname()).toBe('/wallet');
+        await click(/^Contacts/, settingsDialog());
+        expect(pathname()).toBe('/wallet/contacts');
+        await click('Back', page('Contacts'));
+        expect(pathname()).toBe('/wallet');
+        expect(settingsDialog()).toBeVisible();
+      });
+
+      it('opens from the tile of the send page and returns to it', async () => {
+        await start('/wallet/send', false);
+        await act(async () => panel().onContacts?.());
+        expect(pathname()).toBe('/wallet/contacts');
+        await click('Back', page('Contacts'));
+        expect(pathname()).toBe('/wallet/send');
+      });
+
+      it.each([undefined, false, 'true'])(
+        'stays announced only while wallet-api answers contacts: %s',
+        async (signal) => {
+          await start('/wallet/send/choice', true, signal);
+          expect(within(page('Send')).getByRole('button', { name: 'Send to a contact Available soon' })).toBeDisabled();
+          await browse('/wallet/send');
+          expect(panel().onContacts).toBeUndefined();
+          await browse('/wallet');
+          await click('Settings');
+          expect(within(settingsDialog()).queryByRole('button', { name: /^Contacts/ })).toBeNull();
+          // A link to the contact book leads to the wallet home.
+          await browse('/wallet/contacts');
+          expect(pathname()).toBe('/wallet');
+          expect(mockContactRequest).not.toHaveBeenCalled();
+        },
+      );
+
+      it('waits for the config on its page and asks nothing before', async () => {
+        offer('Bitcoin');
+        mockGetWalletSettings.mockResolvedValue(MAINNET);
+        mockGetConfig.mockReturnValue(new Promise(() => undefined));
+        open(ring(), { bitcoinNetwork: 'mainnet' });
+        await renderDesk({}, '/wallet/contacts', true);
+        expect(pathname()).toBe('/wallet/contacts');
+        expect(mockContactRequest).not.toHaveBeenCalled();
+      });
+
+      it('shows the contacts on Testnet with the reason why none can be paid', async () => {
+        await start('/wallet/contacts', true, true, TESTNET);
+        expect(screen.getByText('Contacts can be paid on Mainnet only.')).toBeVisible();
+        await click(/^Anna/);
+        expect(pathname()).toBe('/wallet/contacts');
+        expect(screen.getByRole('button', { name: /^Bitcoin address/ })).toBeDisabled();
+      });
+
+      it('offers to save the address of a Lightning payment only where wallet-api has the contact book', async () => {
+        await start('/wallet/send', false);
+        const { lightning } = mockSendPanel.mock.calls.at(-1)?.[0] as {
+          lightning: (target: unknown, back: () => void) => JSX.Element;
+        };
+        const destination = { kind: 'lightningAddress', family: 'spark', normalized: 'new@dfx.swiss' };
+        const view = render(lightning(destination, jest.fn()));
+        expect(mockSaveSpark).toHaveBeenCalledWith({ destination });
+        view.unmount();
+        mockSaveSpark.mockClear();
+        render(lightning(undefined, jest.fn()));
+        expect(mockSaveSpark).not.toHaveBeenCalled();
+      });
     });
 
     it('opens Send on the form in the frame of Buy and Sell, and Scan on the camera without the bar', async () => {
