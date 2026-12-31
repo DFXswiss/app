@@ -2388,7 +2388,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(regtestReceiveAddress(mnemonic, 0)).toBe(address);
   });
 
-  test('the welcome step explains self-custody as plain text with the exit guide link, without an extra step', async ({
+  // Without the glass design it explains self-custody as plain text with the link to the exit guide; the glass design has
+  // the shorter step without these sentences.
+  test('the welcome step creates the wallet without an extra step, with self-custody as plain text at most', async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -2398,15 +2400,19 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
 
-    await expect(
-      page.getByText('You alone hold your bitcoin. DFX can neither access it nor restore it.'),
-    ).toBeVisible();
-    await expect(
-      page.getByText('You can find your 12 recovery words at any time under Settings → Export.'),
-    ).toBeVisible();
+    const custody = page.getByText('You alone hold your bitcoin. DFX can neither access it nor restore it.');
+    const words = page.getByText('You can find your 12 recovery words at any time under Settings → Export.');
     const guide = page.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' });
-    await expect(guide).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
-    await expect(guide).toHaveAttribute('target', '_blank');
+    if (glassOn()) {
+      await expect(custody).toHaveCount(0);
+      await expect(words).toHaveCount(0);
+      await expect(guide).toHaveCount(0);
+    } else {
+      await expect(custody).toBeVisible();
+      await expect(words).toBeVisible();
+      await expect(guide).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
+      await expect(guide).toHaveAttribute('target', '_blank');
+    }
     // Informational only: nothing to tick before the wallet is created.
     await expect(page.getByRole('checkbox')).toHaveCount(0);
 

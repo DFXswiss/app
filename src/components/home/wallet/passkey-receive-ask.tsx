@@ -61,37 +61,46 @@ function PasskeyReceiveDone({
 
 export type IncomingRow = Pick<PasskeyBitcoinHistoryRow, 'txid' | 'netAmount' | 'confirmed' | 'direction'>;
 
-// The first incoming payment that was not in the history when the page opened (or when the history first came in). The
-// desk reads the history itself, also after wallet-api's events; nothing is asked here.
-function useNewIncoming(history: readonly IncomingRow[] | undefined): IncomingRow | undefined {
+// The first incoming payment that was not in the first complete history the page got. While wallet-api still syncs the
+// account (`complete` false) older payments come in one by one: such an answer announces nothing, and only a payment
+// already announced stays on screen. The desk reads the history itself, also after wallet-api's events; nothing is asked
+// here.
+function useNewIncoming(history: readonly IncomingRow[] | undefined, complete: boolean): IncomingRow | undefined {
   const known = useRef<ReadonlySet<string> | undefined>(undefined);
-  if (known.current === undefined && history) known.current = new Set(history.map((row) => row.txid));
-  return history?.find((row) => row.direction === 'incoming' && known.current?.has(row.txid) !== true);
+  const announced = useRef<string | undefined>(undefined);
+  if (history && complete) {
+    const before = (known.current ??= new Set(history.map((row) => row.txid)));
+    announced.current = history.find((row) => row.direction === 'incoming' && !before.has(row.txid))?.txid;
+  }
+  return history?.find((row) => row.txid === announced.current);
 }
 
-// On-Chain: the payment link of the asked amount for the address on screen, also when wallet-api names a newer one.
+// On-Chain: the payment link of the asked amount for the address on screen, also when wallet-api names a newer one. The
+// chain does not say which payment answers the request, so the note shows only with a payment of exactly that amount.
 export function OnchainAsk({
   state,
   fiat,
   history,
+  complete,
   onDone,
   children,
 }: {
   state: DepositState;
   fiat: SendFiat | undefined;
   history: readonly IncomingRow[] | undefined;
+  complete: boolean;
   onDone: () => void;
   children: (view: AskView) => JSX.Element;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const [asked, setAsked] = useState<AskedAmount>();
-  const incoming = useNewIncoming(history);
+  const incoming = useNewIncoming(history, complete);
   if (incoming) {
     return (
       <PasskeyReceiveDone
         sats={incoming.netAmount}
         network={translate('screens/home', 'On-Chain')}
-        note={asked?.note}
+        note={asked && Number(asked.sats) === Number(incoming.netAmount) ? asked.note : undefined}
         confirmed={incoming.confirmed}
         onDone={onDone}
       />

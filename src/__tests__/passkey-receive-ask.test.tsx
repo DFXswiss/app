@@ -54,11 +54,23 @@ function fiat(marks: { testValue?: boolean; stale?: boolean } = {}): SendFiat {
 
 function page(
   network: 'bitcoin' | 'lightning' | 'spark',
-  patch: { fiat?: SendFiat; history?: IncomingRow[]; read?: () => string; onDone?: () => void } = {},
+  patch: {
+    fiat?: SendFiat;
+    history?: IncomingRow[];
+    complete?: boolean;
+    read?: () => string;
+    onDone?: () => void;
+  } = {},
 ): ReactNode {
   const sources: NetworkSources = {
     bitcoinLabel: 'Bitcoin Onchain',
-    bitcoin: { read: patch.read ?? (() => BITCOIN), receiveIndex: 0, reading: false, history: patch.history },
+    bitcoin: {
+      read: patch.read ?? (() => BITCOIN),
+      receiveIndex: 0,
+      reading: false,
+      history: patch.history,
+      complete: patch.complete,
+    },
     fiat: patch.fiat,
     spark: { view: <p>{SPARK}</p> },
     lightning: async () => ({ status: 'registered', address: LIGHTNING }),
@@ -324,6 +336,37 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.queryByTestId('passkey-send-done')).toBeNull();
     await again('bitcoin', { history: [fresh, old] });
     expect(screen.getByTestId('passkey-send-done')).not.toHaveTextContent('Note');
+  });
+
+  it('announces no older payment that the sync finds while the page is open', async () => {
+    const { again } = await show('bitcoin', { history: [], complete: false });
+    await again('bitcoin', { history: [old], complete: false });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    // The first complete answer is what the page knows, with every row the sync found.
+    const older: IncomingRow = { ...old, txid: 'older' };
+    await again('bitcoin', { history: [old, older], complete: true });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, old, older], complete: true });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
+  it('waits for the complete answer of a later sync, and keeps a payment it announced', async () => {
+    const { again } = await show('bitcoin', { history: [old], complete: true });
+    await again('bitcoin', { history: [fresh, old], complete: false });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, old], complete: true });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    await again('bitcoin', { history: [{ ...fresh, confirmed: true }, old], complete: false });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
+  });
+
+  it('shows the note of the request only with a payment of the asked amount', async () => {
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [{ ...fresh, netAmount: 49999 }, old] });
+    const done = screen.getByTestId('passkey-send-done');
+    expect(done).toHaveTextContent('+0.00049999 BTC');
+    expect(done).not.toHaveTextContent('Tea');
   });
 });
 

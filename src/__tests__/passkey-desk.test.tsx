@@ -11672,11 +11672,20 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await renderDesk({}, '/wallet/receive', true);
       expect(await screen.findByTestId('passkey-receive-address')).toBeInTheDocument();
       expect(screen.queryByText('Payment on its way')).toBeNull();
-      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
-        const answer = await account(2)(body);
-        const incoming = { txid: 't2', confirmed: false, time: null, netAmount: 5000, direction: 'incoming' };
-        return { ...answer, history: [incoming, ...answer.history] };
-      });
+      const answerWithPayment = (complete: boolean) =>
+        mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
+          const answer = await account(2)(body);
+          const incoming = { txid: 't2', confirmed: false, time: null, netAmount: 5000, direction: 'incoming' };
+          return { ...answer, complete, history: [incoming, ...answer.history] };
+        });
+      // While wallet-api syncs the account, a payment it finds may be an old one.
+      answerWithPayment(false);
+      const reads = mockGetAccount.mock.calls.length;
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThan(reads));
+      await act(async () => undefined);
+      expect(screen.queryByText('Payment on its way')).toBeNull();
+      answerWithPayment(true);
       await act(async () => publishLiveVersion());
       expect(await screen.findByText('Payment on its way')).toBeInTheDocument();
       expect(screen.queryByTestId('passkey-receive-address')).toBeNull();

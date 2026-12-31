@@ -40,7 +40,7 @@ function stringIsSVG(value: string): boolean {
 
 type MarkLevel = 'H' | 'Q' | 'M';
 
-// A mark covers about 5 % of the code, and every level of a marked code repairs at least 15 %. A code of 45 to 57
+// A mark covers about 6 to 7.5 % of the code, and every level of a marked code repairs at least 15 %. A code of 45 to 57
 // modules has an alignment pattern under the mark, which some readers need: the strongest level whose code stays below
 // comes first, then the weakest whose code is above, and the strongest one where every level falls in between.
 export function markedCode(data: string): { level: MarkLevel; size: number } {
