@@ -1,13 +1,12 @@
-# Regenerates the visual baselines of a branch of this repository in the CI environment of
-# .github/workflows/visual.yml and commits them to that branch as verified commits.
+# Regenerates the visual baselines of a branch of this repository in one pinned Playwright image and commits them to
+# that branch as verified commits. It makes files and compares nothing: it is no check, and its result says nothing about
+# a pull request. The visual runs compare outside the CI, in the same image (scripts/test-runs/runs.json).
 #
-# It is a heavy suite (18 render shards) and runs only on an explicit manual start, as the A38 method says
-# (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks): no label, no
+# It takes 18 render shards and runs only on an explicit manual start: no label, no
 # ready for review and no comment starts it. Start it with
 # `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>` (see CONTRIBUTING.md, "Visual
 # regression tests (Playwright)"), or a partial run with the input `specs` (below). A dispatch renders the branch it runs on (no branch input): its code
-# then runs only in that branch's own cache scope, never in the default branch's, where the gate restores
-# the npm cache (cache poisoning).
+# then runs only in that branch's own cache scope, never in the default branch's (cache poisoning).
 #
 # Trust: `resolve` takes the branch and its exact commit from the event (never from anything the branch
 # produces) and refuses main, develop and staging. The `render` shards run the branch's code, its npm
@@ -31,7 +30,7 @@
 # more, and removes the `*-chromium-darwin.png` baselines of every rendered spec (macOS baselines from
 # before the gate).
 # It moves the branch only from the exact commit the shards rendered (expectedHeadOid). The visual
-# regression runs on demand: `gh workflow run visual.yml --ref <branch>` compares the new head.
+# runs of the new head compare outside the CI: `node scripts/test-runs/start.js "visual/<name>"`.
 #
 # A partial run (the input `specs`: spec files of e2e/, separated by spaces or commas) renders only these
 # specs and writes, changes or removes only their baselines; every other baseline stays as it is:
@@ -172,7 +171,8 @@ jobs:
       queue: max
     timeout-minutes: 7
     container:
-      # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
+      # The image the visual runs compare in (scripts/test-runs/list.js reads it here); scripts/checks/visual-image.mjs
+      # keeps every job on one digest.
       image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
       options: --ipc=host
     strategy:
@@ -200,16 +200,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      # Restore only: this job runs the branch's code, and a dispatch from the default branch would save
-      # its cache where the gate and later updates restore it (cache poisoning). Only visual.yml saves.
-      - name: Restore the npm cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.npm
-          key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-
       - name: Install packages
-        # No install scripts, as in visual.yml (no compiler in the image for the arm64 native modules).
+        # No install scripts, the image has no compiler for the arm64 native modules.
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Render every screenshot of this shard
@@ -254,7 +246,7 @@ jobs:
           overwrite: true
 
   # A partial run (input `specs`): the parts `resolve` made of the checked names, three specs each, one
-  # after another, with the same image, checkout, cache and steps as a shard of `render`. Each part deletes,
+  # after another, with the same image, checkout and steps as a shard of `render`. Each part deletes,
   # renders and uploads only the baselines of its own specs; a failed part stops none of the others.
   partial:
     name: Render part ${{ matrix.part }}/${{ needs.resolve.outputs.shards }} (${{ matrix.specs }})
@@ -266,7 +258,8 @@ jobs:
       queue: max
     timeout-minutes: 7
     container:
-      # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
+      # The image the visual runs compare in (scripts/test-runs/list.js reads it here); scripts/checks/visual-image.mjs
+      # keeps every job on one digest.
       image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
       options: --ipc=host
     # In a container a `run` step defaults to sh; the steps below need bash (arrays, `read -a`, here-strings,
@@ -296,13 +289,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      # Restore only, as in `render`.
-      - name: Restore the npm cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.npm
-          key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install packages
         run: npm ci --ignore-scripts --no-audit --no-fund

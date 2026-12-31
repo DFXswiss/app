@@ -12,10 +12,11 @@
  * is red (`isHeldByChange` in scripts/test-runs/list.js).
  *
  * A row with a valid `ignored_until` (scripts/test-runs/list.js) holds nothing back, whether old or never measured; it is
- * counted in the verdict and named in the report. A broken row stays red.
+ * counted in the verdict and named in the report. A broken row stays red, and so does one whose maximum is missing or
+ * above the default without a reason (`limitProblem` in update.js; docs/response-time-rule.md).
  *
- * Red are the pages of REASONS, no file and any other line that cannot be read. A value over BOUND_MS and a row whose
- * page left the code are only named.
+ * Red are the pages of REASONS, no file and any other line that cannot be read. A value over the maximum of its own row
+ * and a row whose page left the code are only named.
  *
  * The first line of the output is the verdict in one sentence made of counts only (the release gate posts it as its
  * status text), the rest is the report. Exit code: 0 passed, 1 not passed, 2 not judged (the routes or an entry cannot
@@ -24,10 +25,10 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { TIMES, readList } = require('../test-runs/entries');
+const { DEFAULT_MAX_MS, TIMES, readList } = require('../test-runs/entries');
 const { IGNORE_PROBLEMS, baseOf, ignoreState, isHeldByChange, optionsOf } = require('../test-runs/list');
 const { listEndpoints, pagesOfSource } = require('./routes');
-const { BOUND_MS, HEADER, OLD_HEADER, ROOT, ROW, byPath } = require('./update');
+const { HEADER, OLD_HEADER, ROOT, byPath, limitProblem, matchRow, maxOf } = require('./update');
 
 const MAX_AGE_HOURS = 72;
 const HOUR_MS = 60 * 60 * 1000;
@@ -39,6 +40,8 @@ const REASONS = {
   missing: 'without a row',
   unmeasured: 'not measured',
   unreadable: 'unreadable',
+  unlimited: 'without a maximum',
+  unreasoned: 'above the default without a reason',
   future: 'in the future',
   ignore: 'wrongly ignored',
   old: `older than ${MAX_AGE_HOURS} h`,
@@ -54,6 +57,7 @@ function reasonOf(row, now) {
   const [, , , time, until] = row.match;
   const date = new Date(time ?? 0);
   if (time && (Number.isNaN(date.getTime()) || date.toISOString() !== time)) return 'unreadable';
+  if (limitProblem(row)) return limitProblem(row);
   if (date.getTime() > now) return 'future';
   const state = ignoreState(until, now);
   if (state) return state === 'ignored' ? '' : 'ignore';
@@ -70,12 +74,17 @@ function readRows(text, pages) {
 
   const [header, ...lines] = text.split('\n');
   if (![HEADER, OLD_HEADER].includes(header)) strayLines.push(1);
+  // Before the file had these columns, every endpoint had the default.
+  const limitOf = (match) =>
+    header === HEADER
+      ? { max: match?.[5] ?? '', reason: match?.[6] ?? '' }
+      : { max: String(DEFAULT_MAX_MS), reason: '' };
   const cutLine = lines.pop();
   lines.forEach((line, index) => {
     const endpoint = line.split(',')[0];
-    const match = ROW.exec(line);
+    const match = matchRow(header, line);
     if (!match && !pages.has(endpoint)) strayLines.push(index + 2);
-    else rows.set(endpoint, { match, isDouble: rows.has(endpoint) });
+    else rows.set(endpoint, { match, isDouble: rows.has(endpoint), ...limitOf(match) });
   });
   // Without its line break the last row may be cut off.
   if (cutLine) strayLines.push(lines.length + 2);
@@ -92,8 +101,8 @@ function judge(text, endpoints, now = Date.now()) {
     if (reason) due.set(page, reason);
   }
   const over = [...rows]
-    .filter(([, { match }]) => match && Number(match[2]) > BOUND_MS)
-    .map(([endpoint, { match }]) => ({ endpoint, duration: match[2], measuredAt: match[3] }));
+    .filter(([, row]) => row.match && Number(row.match[2]) > maxOf(row))
+    .map(([endpoint, row]) => ({ endpoint, duration: row.match[2], measuredAt: row.match[3], max: maxOf(row) }));
   const gone = [...rows.keys()].filter((endpoint) => !pages.has(endpoint));
   const isPassed = text !== null && !due.size && !strayLines.length;
   const untilOf = (page) => rows.get(page).match[4];
@@ -120,7 +129,7 @@ function judge(text, endpoints, now = Date.now()) {
 }
 
 function verdictOf({ due, hasFile, ignored, isPassed, over, pages, strayLines }) {
-  const slow = `${over.length} over ${BOUND_MS} ms, ${ignored.length} ignored`;
+  const slow = `${over.length} over their maximum, ${ignored.length} ignored`;
   const measured = ignored.length ? `${pages.length - ignored.length} of` : 'All';
   if (isPassed) return `${measured} ${pages.length} pages measured within ${MAX_AGE_HOURS} h, ${slow}`;
   if (!hasFile) return `No file docs/response-times.csv: ${pages.length} pages not measured`;
@@ -161,8 +170,11 @@ function reportOf(result) {
       strayLines.map((line) => `line ${line}`),
     ),
     ...section(
-      `Over ${BOUND_MS} ms (not red here)`,
-      over.map(({ endpoint, duration, measuredAt }) => `${printable(endpoint)}: ${duration} ms, ${measuredAt}`),
+      'Over their maximum (not red here)',
+      over.map(
+        ({ endpoint, duration, measuredAt, max }) =>
+          `${printable(endpoint)}: ${duration} ms of ${max} ms, ${measuredAt}`,
+      ),
     ),
     ...section('Rows without a page in the code (not red, update.js removes them)', gone.map(printable)),
     ...(isPassed

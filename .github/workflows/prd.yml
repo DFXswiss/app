@@ -45,7 +45,7 @@ jobs:
           cache: 'npm'
 
       - name: Install packages
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Run linter
         run: npm run lint
@@ -68,7 +68,7 @@ jobs:
           cache: 'npm'
 
       # No install scripts: a browser build uses none of the native modules they compile, and the
-      # install is about a fifth faster (as in visual.yml and e2e-stack/images).
+      # install is about a fifth faster (as in visual-update.yml and e2e-stack/images).
       - name: Install packages
         run: npm ci --ignore-scripts --no-audit --no-fund
 
@@ -168,7 +168,7 @@ jobs:
           sed -i "s|main-widget.css|https://app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
 
       - name: Install Wrangler
-        run: npm install -g wrangler@4
+        run: npm install -g --no-audit --no-fund wrangler@4
 
       # Marker file the verify step polls before checking the 404 response. Seeing this
       # deploy's marker at least once shows the new version is live somewhere at the edge --
