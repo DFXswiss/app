@@ -1192,19 +1192,20 @@ cover API data with and without the feature.
   `PaymentCancelled` of a submit are final: the payment was made by a faster version, or cancelled. After `PaymentSpedUp`
   or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale offers neither a second payment of that order nor
   its deposit address. The gate hands these refusals of `confirm/begin`, and `SpendLockBusy`, on as they are
-  (`NOT_THE_PASSKEY`): none of them is a failure of the passkey. A submit answered with `queued` or `broadcast` and `alreadySubmitted` is a sent payment, also when
-  another prepare queued the identical transaction. wallet-api's `reason` (`superseded`, `inputsSpent`, `feeTooLow`) adds a sentence on the
-  cause (`endedNote`); without one, or for a reason the app does not know, the page says only that the payment was
-  prepared again. The first submit of a payment also reads 422 `BroadcastRejected` with `feeTooLow` or `inputsSpent` that
-  way (`sendEnded`); Try again of a kept payment never does, because the network may already have had that payment. The
-  package (DFXswiss/packages#451) asks for a second confirmation when wallet-api refuses the first one, and keeps the
-  signed payment when that one is declined (`confirmation-failed`); it also keeps a payment that 409 `PaymentUnresolved`
-  or `AccountSyncPending` stopped before the signature. `gatedSend` gives both up on wallet-api (`giveUpUnsent`), and never the other payment
-  that `PaymentUnresolved` names; the page shows the reason, as after a declined first confirmation. The package also
-  reports the end of the quote of a payment request (410 `OpenCryptoPayExpired`) as `prepare-expired`, with
-  wallet-api's refusal as its `cause`: the code of the refusal decides, and such a payment is never prepared again, only
-  started anew. A sale asks the DFX API for its quote again at the confirmation, by the side the customer entered
-  (`SaleAsked` of `sell-failure.ts`), and pays only when it sells exactly the confirmed amount to the same address and
+  (`NOT_THE_PASSKEY`): none of them is a failure of the passkey. A submit answered with `queued` or `broadcast` and
+  `alreadySubmitted` is a sent payment, also when another prepare queued the identical transaction. wallet-api's `reason`
+  (`superseded`, `inputsSpent`, `feeTooLow`) adds a sentence on the cause (`endedNote`); without one, or for a reason the
+  app does not know, the page says only that the payment was prepared again. The first submit of a payment also reads 422
+  `BroadcastRejected` with `feeTooLow` or `inputsSpent` that way (`sendEnded`); Try again of a kept payment never does,
+  because the network may already have had that payment. The package (DFXswiss/packages#451) asks for a second
+  confirmation when wallet-api refuses the first one, and keeps the signed payment when that one is declined
+  (`confirmation-failed`); it also keeps a payment that 409 `PaymentUnresolved` or `AccountSyncPending` stopped before the
+  signature. `gatedSend` gives both up on wallet-api (`giveUpUnsent`), and never the other payment that
+  `PaymentUnresolved` names; the page shows the reason, as after a declined first confirmation. The package also reports
+  the end of the quote of a payment request (410 `OpenCryptoPayExpired`) as `prepare-expired`, with wallet-api's refusal
+  as its `cause`: the code of the refusal decides, and such a payment is never prepared again, only started anew. A sale
+  asks the DFX API for its quote again at the confirmation, by the side the customer entered (`SaleAsked` of
+  `sell-failure.ts`), and pays only when it sells exactly the confirmed amount of the same asset to the same address and
   pays out no less (`saleQuoteHolds`); any other quote, also one that sells less, is shown for a new confirmation.
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its

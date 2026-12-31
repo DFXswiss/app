@@ -378,6 +378,7 @@ describe('useSellPayment', () => {
     ['pays out less', { estimatedAmount: 79.99 }],
     ['is not valid', { isValid: false }],
     ['names another address', { depositAddress: 'bcrt1qother' }],
+    ['names another asset', { asset: ETH }],
     ['sells more', { amount: 0.002 }],
     ['sells less for the same payout', { amount: 0.0009 }],
   ])('signs nothing and hands over the new quote when it %s', async (_case, change) => {
@@ -489,8 +490,13 @@ describe('useSellPayment', () => {
       expect(evmPay).toHaveBeenCalledWith(newest);
     });
 
-    it('sends nothing when that quote pays out less', async () => {
-      const newest = { ...(EVM_ORDER as object), estimatedAmount: 79.99 };
+    it.each([
+      ['pays out less', { estimatedAmount: 79.99 }],
+      ['names another asset at the same address', { asset: { ...ETH, id: 4, blockchain: 'Ethereum' } }],
+      ['names another address', { depositAddress: '0xother' }],
+      ['sells another amount', { amount: 0.002 }],
+    ])('sends nothing when that quote %s', async (_case, change) => {
+      const newest = { ...(EVM_ORDER as object), ...change };
       evmReceive.mockResolvedValue(newest);
       const { result, onRequote } = show(route);
       await act(async () =>

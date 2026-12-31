@@ -914,10 +914,13 @@ describe('WalletSellFlow', () => {
     expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, { amount: entered });
   });
 
-  it('leads back to the form, which asks again, when the new offer may not be sold', async () => {
+  it.each([
+    ['may not be sold', { isValid: false, error: 'KycRequired' }],
+    ['is for another asset', { asset: { ...BTC, id: 335, name: 'OTHER' } }],
+  ])('leads back to the form, which asks again, when the new offer %s', async (_case, change) => {
     const value = quote();
     mockQuote.mockReturnValue(value);
-    const pay = requote(sale({ id: 816, isValid: false, error: 'KycRequired' }));
+    const pay = requote(sale({ id: 816, ...change }));
     render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
     fireEvent.click(primary());
     await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));

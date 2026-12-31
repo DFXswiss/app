@@ -192,7 +192,8 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
       reviewed?.asset && isEvmAsset(reviewed.asset)
         ? judgeEvmSellAnswer(order, reviewed.amount as number, reviewed.asset, trade.address as string)
         : judgeSellAnswer(order, order.amount);
-    if (problem === undefined) {
+    // The review stays with the asset it was opened for (saleQuoteHolds compares it too).
+    if (problem === undefined && order.asset.id === reviewed?.asset?.id) {
       setPayError(translate('screens/sell', SALE_QUOTE_CHANGED));
     } else {
       setStep('form');
