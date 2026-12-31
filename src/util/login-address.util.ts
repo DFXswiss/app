@@ -1,6 +1,5 @@
 import type { ApiError, User } from '@dfx.swiss/react';
 import { jwtDecode } from 'jwt-decode';
-import { blankedAddress } from './utils';
 
 // Everything the app knows of the DFX API's way to add a login address to the signed-in account, in one place: the
 // capability, the route that tells whether an address is known, the field of the sign-in and its refusals. The API
@@ -60,7 +59,7 @@ export function addToAccountRefusal(error: Partial<ApiError>): AddToAccountRefus
     // SESSION_ACCOUNT_MISMATCH, an expired session, and ACCOUNT_MERGED
     case 401:
       return error.code === 'ACCOUNT_MERGED' ? 'account-merged' : 'session-changed';
-    // ACCOUNT_CANNOT_ADD_ADDRESS
+    // ACCOUNT_CANNOT_ADD_ADDRESS, and TFA_REQUIRED of a session whose second factor is pending: this session may not add
     case 403:
       return 'not-allowed';
     // any other one, as ACCOUNT_UPDATE_IN_PROGRESS, says nothing about the address: the customer may try again
@@ -81,17 +80,29 @@ export function sessionAccount(token: string): number | undefined {
   }
 }
 
-/** Names the signed-in account for its owner without showing it in full: the masked mail, else a shortened address. */
+/**
+ * Names the signed-in account for its owner and never in full, whatever the length and form of the value: the device may
+ * be shared. The masked mail, else the masked login address, which may look like a mail (a Lightning address).
+ */
 export function accountHint(user: Pick<User, 'mail' | 'activeAddress'>): string | undefined {
-  const mail = user.mail && maskedMail(user.mail);
-  if (mail) return mail;
   const address = user.activeAddress?.address;
-  return address ? blankedAddress(address, { displayLength: 12 }) : undefined;
+  return (
+    (user.mail && maskedMail(user.mail)) || (address ? (maskedMail(address) ?? maskedAddress(address)) : undefined)
+  );
 }
 
+// Code points, so no character is cut in half.
 function maskedMail(mail: string): string | undefined {
   const at = mail.lastIndexOf('@');
   if (at < 1) return undefined;
-  // a name of one character would be shown in full by its first one
-  return `${at > 1 ? mail[0] : ''}***${mail.slice(at)}`;
+  const name = Array.from(mail.slice(0, at));
+  // the first character of a name of one or two would show all or half of it
+  return `${name.length > 2 ? name[0] : ''}***${mail.slice(at)}`;
+}
+
+// At most 6 characters of each end and never more than half of the address; nothing of one shorter than 4.
+function maskedAddress(address: string): string {
+  const characters = Array.from(address);
+  const shown = Math.min(6, Math.floor(characters.length / 4));
+  return shown ? `${characters.slice(0, shown).join('')}...${characters.slice(-shown).join('')}` : '***';
 }

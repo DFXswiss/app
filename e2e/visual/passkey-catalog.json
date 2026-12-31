@@ -448,6 +448,12 @@
       "description": "/login/passkey after the chosen account did not take the wallet: the reason and Open a separate account, which only that click opens"
     },
     {
+      "id": "login-passkey-separate-account-mobile",
+      "source": "src/components/home/wallet/passkey-separate-account-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-login-passkey-separate-account-mobile",
+      "description": "The same question on a phone"
+    },
+    {
       "id": "login-passkey-declined",
       "source": "src/components/home/wallet/passkey-login-account.tsx",
       "baseline": "passkey-login.spec.ts-login-passkey-declined",
@@ -3014,6 +3020,12 @@
       "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
       "baseline": "passkey-account-choice.spec.ts-passkey-replace-session-notice",
       "description": "Asked again after DFX refused to add the wallet to the chosen account: why, and Cancel or Continue"
+    },
+    {
+      "id": "replace-session-notice-desktop",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-passkey-replace-session-notice-desktop",
+      "description": "The same question with its reason on a desktop width"
     },
     {
       "id": "trade-sell-dfx-error",

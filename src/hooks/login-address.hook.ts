@@ -1,16 +1,8 @@
-import { useApi, useAuthContext, useSessionContext, useUserContext } from '@dfx.swiss/react';
+import { useAuthContext, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { useEffect, useRef, useState } from 'react';
-import {
-  ADDRESS_STATUS_PATH,
-  AddToAccount,
-  AddressStatusRequest,
-  accountHint,
-  canAddLoginAddress,
-  readAddressKnown,
-  sessionAccount,
-} from '../util/login-address.util';
+import { AddToAccount, accountHint, canAddLoginAddress, sessionAccount } from '../util/login-address.util';
 import { storedSessionToken } from '../util/stored-session';
-import { SignInfo } from './sign-in-challenge.hook';
+import { useSignInChallenge } from './sign-in-challenge.hook';
 
 /** The signed-in account a new login address may be added to, as it is when the customer is asked. */
 export interface OpenAccount extends AddToAccount {
@@ -39,12 +31,12 @@ export interface LoginAddressInterface {
   refuse: (account: AddToAccount) => void;
 }
 
-// The SDK has no function for these calls yet, so they go through its own `call`, as in sign-in-challenge.hook.ts.
+// It sends no request of its own: those of the sign-in are all in sign-in-challenge.hook.ts.
 export function useLoginAddress(): LoginAddressInterface {
   const { getAuthToken } = useAuthContext();
   const { user, isUserLoading } = useUserContext();
   const { isLoggedIn } = useSessionContext();
-  const { call } = useApi();
+  const { getSignInfo, addressKnown } = useSignInChallenge();
   const refused = useRef(new Set<string>());
   const waiting = useRef<(() => void)[]>([]);
   // The SDK starts to load the user in the effects of the render that signed in; this effect belongs to the same ones, so
@@ -84,15 +76,8 @@ export function useLoginAddress(): LoginAddressInterface {
   });
 
   async function isAddressKnown(address: string, sign: (message: string) => Promise<string>): Promise<boolean> {
-    // Without the session, and a 401 neither clears nor repeats it (the wallet locks when the DFX session ends).
-    const withoutSession = { token: false, skipAuthHandling: true } as const;
-    const { message } = await call<SignInfo>({
-      url: `auth/signMessage?address=${encodeURIComponent(address)}`,
-      method: 'GET',
-      ...withoutSession,
-    });
-    const data: AddressStatusRequest = { address, signature: await sign(message) };
-    return readAddressKnown(await call<unknown>({ url: ADDRESS_STATUS_PATH, method: 'POST', data, ...withoutSession }));
+    const { message } = await getSignInfo(address, true);
+    return addressKnown(address, await sign(message));
   }
 
   return { openAccount, accountLoaded, isAddressKnown, refuse: ({ token }) => void refused.current.add(token) };

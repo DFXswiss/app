@@ -23,6 +23,7 @@ import { installDeskAuthenticator } from './passkey-desk-authenticator';
 installPasskeySpecHooks();
 
 const MOBILE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 720 };
 const CHOICE = 'Which DFX account should this wallet use?';
 const ADD = 'Add to this account';
 const SEPARATE = 'Open a separate account';
@@ -44,7 +45,7 @@ const stored = (page: Page) => page.evaluate(() => window.localStorage.getItem('
 
 for (const [name, size, refusedName] of [
   ['passkey-account-choice.png', MOBILE, 'passkey-replace-session-notice.png'],
-  ['passkey-account-choice-desktop.png', { width: 1280, height: 720 }, undefined],
+  ['passkey-account-choice-desktop.png', DESKTOP, 'passkey-replace-session-notice-desktop.png'],
 ] as const) {
   test(`Buy asks which DFX account a wallet DFX does not know should use (${name})`, async ({ page }) => {
     const other = sessionOf(7);
@@ -100,7 +101,6 @@ for (const [name, size, refusedName] of [
     // Only the question whether DFX knows the wallet was sent so far.
     expect(signIns).toEqual([]);
 
-    if (!refusedName) return;
     // DFX refuses to add the wallet: one request for exactly that account, none for a separate one, the session stays,
     // and the wallet says why and asks again.
     await add.click();
@@ -142,29 +142,35 @@ test('/login/passkey asks as well; Add to this account signs in to the open acco
   expect(await passkeyPromptsOfTab(page)).toBe(1);
 });
 
-test('/login/passkey opens a separate account after a refusal only by its name', async ({ page }) => {
-  const other = sessionOf(9);
-  await storeSession(page, other);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await openPasskeyLoginDirectly(page, 'unlocked', false, 9);
-  const signIns: unknown[] = [];
-  await page.route(/\/v1\/auth(\?|$)/, (route) => {
-    signIns.push(route.request().postDataJSON());
-    return fulfillJson(route, { statusCode: 403, message: 'Forbidden' }, 403);
-  });
-  await page.getByRole('dialog', { name: CHOICE }).getByRole('button', { name: ADD, exact: true }).click();
+for (const [name, size] of [
+  ['login-passkey-separate-account.png', DESKTOP],
+  ['login-passkey-separate-account-mobile.png', MOBILE],
+] as const) {
+  test(`/login/passkey opens a separate account after a refusal only by its name (${name})`, async ({ page }) => {
+    const other = sessionOf(9);
+    await storeSession(page, other);
+    await page.setViewportSize(size);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openPasskeyLoginDirectly(page, 'unlocked', false, 9);
+    const signIns: unknown[] = [];
+    await page.route(/\/v1\/auth(\?|$)/, (route) => {
+      signIns.push(route.request().postDataJSON());
+      return fulfillJson(route, { statusCode: 403, message: 'Forbidden' }, 403);
+    });
+    await page.getByRole('dialog', { name: CHOICE }).getByRole('button', { name: ADD, exact: true }).click();
 
-  // DFX still does not know the wallet: no sign-in follows by itself, and the page names what is left.
-  const dialog = page.getByRole('dialog', { name: SEPARATE });
-  await expect(dialog.getByRole('alert')).toHaveText(
-    'This wallet cannot be added to your DFX account. Nothing was changed.',
-  );
-  await expect(dialog.getByRole('button', { name: SEPARATE, exact: true })).not.toBeFocused();
-  await page
-    .getByTestId('passkey-dfx-spinner')
-    .locator('img')
-    .evaluate((node) => (node as HTMLImageElement).decode());
-  await expect(page).toHaveScreenshot('login-passkey-separate-account.png', { fullPage: true });
-  expect(signIns).toEqual([expect.objectContaining({ accountId: 9 })]);
-  expect(await stored(page)).toBe(other);
-});
+    // DFX still does not know the wallet: no sign-in follows by itself, and the page names what is left.
+    const dialog = page.getByRole('dialog', { name: SEPARATE });
+    await expect(dialog.getByRole('alert')).toHaveText(
+      'This wallet cannot be added to your DFX account. Nothing was changed.',
+    );
+    await expect(dialog.getByRole('button', { name: SEPARATE, exact: true })).not.toBeFocused();
+    await page
+      .getByTestId('passkey-dfx-spinner')
+      .locator('img')
+      .evaluate((node) => (node as HTMLImageElement).decode());
+    await expect(page).toHaveScreenshot(name, { fullPage: true });
+    expect(signIns).toEqual([expect.objectContaining({ accountId: 9 })]);
+    expect(await stored(page)).toBe(other);
+  });
+}

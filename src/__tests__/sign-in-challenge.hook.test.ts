@@ -52,6 +52,23 @@ describe('useSignInChallenge', () => {
     await expect(hook().getSignInfo('0xaddress')).resolves.toEqual({ message: 'sign this' });
   });
 
+  it('reads the sign message and the status of an address without the current session', async () => {
+    mockCall.mockResolvedValueOnce({ message: 'sign this' }).mockResolvedValueOnce({ known: false });
+    const without = { token: false, skipAuthHandling: true };
+
+    await expect(hook().getSignInfo('bc1q', true)).resolves.toEqual({ message: 'sign this' });
+    await expect(hook().addressKnown('bc1q', 'sig')).resolves.toBe(false);
+    expect(mockCall.mock.calls).toEqual([
+      [{ url: 'auth/signMessage?address=bc1q', method: 'GET', ...without }],
+      [{ url: 'auth/addressStatus', method: 'POST', data: { address: 'bc1q', signature: 'sig' }, ...without }],
+    ]);
+  });
+
+  it('gives no status for an answer that says neither yes nor no', async () => {
+    mockCall.mockResolvedValue({});
+    await expect(hook().addressKnown('bc1q', 'sig')).rejects.toThrow('did not say');
+  });
+
   it('signs in with the challenge and a wallet name and resolves to the access token', async () => {
     mockCall.mockResolvedValue({ accessToken: 'session' });
 
@@ -236,6 +253,7 @@ describe('useSignInChallenge', () => {
       [401, 'SESSION_ACCOUNT_MISMATCH', 'session-changed'],
       [401, 'ACCOUNT_MERGED', 'account-merged'],
       [403, undefined, 'not-allowed'],
+      [403, 'TFA_REQUIRED', 'not-allowed'],
       // never repeated without the session: that would open a separate account
       [409, 'ADDRESS_LINKED_TO_OTHER_ACCOUNT', 'address-linked'],
     ])('ends with the refusal %s %s after one request', async (statusCode, code, reason) => {
@@ -246,6 +264,7 @@ describe('useSignInChallenge', () => {
     });
 
     it.each([
+      [400, 'INVALID_SIGNATURE'],
       [409, 'ACCOUNT_UPDATE_IN_PROGRESS'],
       [409, undefined],
       [429, undefined],

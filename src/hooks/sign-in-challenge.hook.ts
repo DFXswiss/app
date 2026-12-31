@@ -2,10 +2,13 @@ import { ApiError, CallConfig, useApi } from '@dfx.swiss/react';
 import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { useCallback, useMemo } from 'react';
 import {
+  ADDRESS_STATUS_PATH,
   AddToAccount,
   AddToAccountField,
   AddToAccountRefused,
+  AddressStatusRequest,
   addToAccountRefusal,
+  readAddressKnown,
   sessionAccount,
 } from '../util/login-address.util';
 
@@ -45,7 +48,13 @@ interface SignInRequest extends AddToAccountField {
 }
 
 export interface SignInChallengeInterface {
-  getSignInfo: (address: string) => Promise<SignInfo>;
+  /** `withoutSession` leaves the open session out of the request. */
+  getSignInfo: (address: string, withoutSession?: boolean) => Promise<SignInfo>;
+  /**
+   * Whether the DFX API knows the address, proven by the signature over its login message. It leaves the open session out,
+   * opens none, and rejects when the API gives no clear answer.
+   */
+  addressKnown: (address: string, signature: string) => Promise<boolean>;
   authenticate: (
     address: string,
     signature: string,
@@ -89,17 +98,38 @@ async function addToAccount(call: ApiCall, data: SignInRequest, addTo: AddToAcco
   return answer.accessToken;
 }
 
-// The released @dfx.swiss/react (1.11.0) returns only the static message of `auth/signMessage` and cannot send a
-// challenge with the sign-in. Until the release of DFXswiss/packages#294 (`useAuth().getSignInfo` and the trailing
-// `challenge` of `authenticate`), these two calls go through the SDK's own `call` with the request of that SDK change;
-// with that release, `useAuth` replaces this hook. The SDK cannot send the key of a pending invite (`inviteKey`,
-// DFXswiss/backend#6886) either, so a sign-in that carries one goes through this call too, with or without a challenge.
+// Leaves the open session out; a 401 neither clears nor repeats it (the wallet locks when the DFX session ends).
+const WITHOUT_SESSION = { token: false, skipAuthHandling: true } as const;
+
+// The one bridge for the sign-in calls the released @dfx.swiss/react (1.11.0) lacks: they go through the SDK's own
+// `call` with the request of the SDK change that adds them. Each call leaves with the release of its change:
+// - DFXswiss/packages#294 (merged, not released): `GET auth/signMessage` with its challenge, and `POST auth` with the
+//   challenge (`useAuth().getSignInfo` and the trailing `challenge` of `useAuth().authenticate`);
+// - the SDK change for the account of a new login address (DFXswiss/packages, after this one): `POST auth/addressStatus`
+//   of `addressKnown` (`useAuth().addressStatus`), and `POST auth` with `accountId` and the token of that account in
+//   `addToAccount` (the trailing `accountId` and `token` of `useAuth().authenticate`).
+// No SDK change exists yet for the requests without the open session (`withoutSession`) and for the key of a pending
+// invite (`inviteKey`, DFXswiss/backend#6886): those stay here.
 export function useSignInChallenge(): SignInChallengeInterface {
   const { call } = useApi();
 
   const getSignInfo = useCallback(
-    (address: string): Promise<SignInfo> =>
-      call<SignInfo>({ url: `auth/signMessage?address=${encodeURIComponent(address)}`, method: 'GET' }),
+    (address: string, withoutSession?: boolean): Promise<SignInfo> =>
+      call<SignInfo>({
+        url: `auth/signMessage?address=${encodeURIComponent(address)}`,
+        method: 'GET',
+        ...(withoutSession && WITHOUT_SESSION),
+      }),
+    [call],
+  );
+
+  const addressKnown = useCallback(
+    async (address: string, signature: string): Promise<boolean> => {
+      const data: AddressStatusRequest = { address, signature };
+      return readAddressKnown(
+        await call<unknown>({ url: ADDRESS_STATUS_PATH, method: 'POST', data, ...WITHOUT_SESSION }),
+      );
+    },
     [call],
   );
 
@@ -163,5 +193,5 @@ export function useSignInChallenge(): SignInChallengeInterface {
     [call],
   );
 
-  return useMemo(() => ({ getSignInfo, authenticate }), [getSignInfo, authenticate]);
+  return useMemo(() => ({ getSignInfo, addressKnown, authenticate }), [getSignInfo, addressKnown, authenticate]);
 }
