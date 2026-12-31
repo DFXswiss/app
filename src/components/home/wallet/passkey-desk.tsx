@@ -580,6 +580,22 @@ export function enabledFamilies(config: WalletConfig, bitcoinNetwork: PasskeyBit
   );
 }
 
+const isRecord = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// What a config answer offers. An answer without the record `families`, or whose `networks` is no record, says nothing
+// about the offer: it throws and counts like a failed request, so nothing of an earlier answer is taken as confirmed. An
+// answer without `networks` is a valid one that offers no network.
+export function walletOffer(
+  config: WalletConfig,
+  bitcoinNetwork: PasskeyBitcoinNetwork,
+): { enabled: ReceiveFamily[]; policy: WalletNetworkAvailability } {
+  const { families, networks }: { families?: unknown; networks?: unknown } = config ?? {};
+  if (!isRecord(families) || (networks !== undefined && !isRecord(networks))) {
+    throw new Error('wallet-api answered a malformed config');
+  }
+  return { enabled: enabledFamilies(config, bitcoinNetwork), policy: walletNetworkAvailability(config) };
+}
+
 // The Lightning address: wallet-api's feature lightningAddress and its own network Lightning (independent of the network
 // Spark). wallet-api refuses it itself where the Spark family it is made with is off (passkey-lightning-address.tsx).
 export function lightningOffered(config: WalletConfig): boolean {
@@ -1113,11 +1129,13 @@ export default function PasskeyDesk({
     // wallet-api's switch bitcoinSpeedUp decides what is offered: a failed read of the newest load switches the offer
     // off, as without the feature; an older load answering late leaves it as it is. No read changes how shown rows are
     // read (passkey-speed-up-state.ts).
-    let config: Awaited<ReturnType<typeof api.getConfig>>;
+    let config: WalletConfig;
+    let offer: ReturnType<typeof walletOffer>;
     try {
       config = await api.getConfig();
+      offer = walletOffer(config, session.bitcoinNetwork);
     } catch (caught) {
-      // No config answer: the network and bank pages say so with Try again instead of loading without end.
+      // No config answer, or a malformed one: the network and bank pages say so with Try again instead of loading without end.
       if (newest() && isLive(session)) {
         followWalletConfig(undefined);
         setConfigFailed(session.token);
@@ -1131,9 +1149,9 @@ export default function PasskeyDesk({
     if (!newest() || !isLive(session)) return;
     setConfigFailed(undefined);
     followWalletConfig(config);
-    const enabled = enabledFamilies(config, session.bitcoinNetwork);
+    const { enabled, policy } = offer;
     setFamilies(enabled);
-    setNetworkPolicy(walletNetworkAvailability(config));
+    setNetworkPolicy(policy);
     setBitcoinFamily(config.families.bitcoin === true);
     setOpaqueIds(opaqueTxLinks(config));
     setWalletConfig(config);

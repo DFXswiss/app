@@ -665,6 +665,7 @@ describe('PasskeyNetworkReceive', () => {
             networks={networks}
             sources={sources(withEvm ? { evm } : {})}
             onBuy={jest.fn()}
+            onDone={jest.fn()}
           />
         </main>
       );

@@ -189,7 +189,14 @@ describe('the kinds of Receive in the glass design', () => {
       />
     );
     render(
-      glass(<PasskeyNetworkReceive mode="mainnet" networks={['bitcoin', 'spark']} sources={{ ...sources, evm }} />),
+      glass(
+        <PasskeyNetworkReceive
+          mode="mainnet"
+          networks={['bitcoin', 'spark']}
+          sources={{ ...sources, evm }}
+          onDone={jest.fn()}
+        />,
+      ),
     );
     const kinds = within(screen.getByRole('group', { name: 'Network' })).getAllByRole('button');
     expect(kinds.map((kind) => kind.textContent)).toEqual(['On-Chain', 'Spark', 'EVM']);
@@ -205,7 +212,12 @@ describe('the kinds of Receive in the glass design', () => {
   it('names the sole network beside the EVM address and opens it at once', () => {
     render(
       glass(
-        <PasskeyNetworkReceive mode="mainnet" networks={['bitcoin']} sources={{ ...sources, evm: <p>EVM view</p> }} />,
+        <PasskeyNetworkReceive
+          mode="mainnet"
+          networks={['bitcoin']}
+          sources={{ ...sources, evm: <p>EVM view</p> }}
+          onDone={jest.fn()}
+        />,
       ),
     );
     expect(address()).toHaveAttribute('aria-label', BITCOIN);

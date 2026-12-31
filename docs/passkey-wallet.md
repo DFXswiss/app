@@ -956,8 +956,9 @@ Netzen und Assets, die DFX nicht führt, in dieser Wallet nicht erscheinen. Ist 
 EVM: `@dfx.swiss/wallet` meldet die Adresse nur mit diesem Netz bei wallet-api an.
 
 Schlägt die neueste Anfrage an `GET /v1/wallet/config` fehl, gilt EVM als aus, auch auf einer offenen Seite: Adresse,
-QR-Code und Hinweis verschwinden, bis eine spätere Antwort EVM wieder anbietet. Bitcoin, Spark und Lightning behalten
-dabei wie bisher die letzte Antwort.
+QR-Code und Hinweis verschwinden, bis eine spätere Antwort EVM wieder anbietet. Eine Antwort ohne das Objekt `families`
+oder mit einem `networks`, das kein Objekt ist, zählt wie eine fehlgeschlagene Anfrage. Bitcoin, Spark und Lightning
+behalten dabei wie bisher die letzte Antwort.
 
 Die EVM-Adresse erscheint auf **Receive** und auf der Startseite erst, wenn `syncAddresses` von `@dfx.swiss/wallet` in
 dieser Sitzung genau diese Adresse als bei wallet-api gespeichert geliefert hat; wallet-api zeigt nur Zahlungen an

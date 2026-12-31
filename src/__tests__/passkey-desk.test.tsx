@@ -11596,6 +11596,76 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
     });
 
+    // Answers with status 200 that say nothing about the offer: they count like a failed request.
+    const MALFORMED: [string, unknown][] = [
+      ['without anything', {}],
+      ['that is null', null],
+      ['that is a list', []],
+      ['whose families are null', { families: null, networks: { Ethereum: true } }],
+      ['whose families are a list', { families: ['evm'], networks: { Ethereum: true } }],
+      ['whose networks are null', { families: { evm: true }, networks: null }],
+      ['whose networks are a list', { families: { evm: true }, networks: ['Ethereum'] }],
+      ['whose networks are a text', { families: { evm: true }, networks: 'Ethereum' }],
+    ];
+    const refresh = async () => {
+      const calls = mockGetConfig.mock.calls.length;
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(mockGetConfig.mock.calls.length).toBeGreaterThan(calls));
+      await act(async () => undefined);
+    };
+
+    it.each(MALFORMED)(
+      'takes the EVM address off an open Receive page on a config %s, until a valid one offers it',
+      async (_name, malformed) => {
+        offer(...EVM_IDS);
+        await home(MAINNET);
+        await openEvm();
+        expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+        expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
+
+        mockGetConfig.mockResolvedValueOnce(malformed);
+        await refresh();
+        expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+        expectNoEvmAddress();
+
+        await refresh();
+        expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning', 'EVM']);
+        await click('EVM');
+        expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+        expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
+      },
+    );
+
+    it.each(MALFORMED)('keeps EVM off when a config %s follows a failed request', async (_name, malformed) => {
+      offer(...EVM_IDS);
+      await home(MAINNET);
+      await openEvm();
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      await refresh();
+      expectNoEvmAddress();
+
+      mockGetConfig.mockResolvedValueOnce(malformed);
+      await refresh();
+      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+      expectNoEvmAddress();
+
+      await refresh();
+      expect(networkButtons()).toContain('EVM');
+    });
+
+    it('offers no network and no EVM on a config without networks, or whose entries are not true', async () => {
+      offer(...EVM_IDS);
+      await home(MAINNET);
+      await openEvm();
+      const families = { bitcoin: true, spark: true, evm: true };
+      for (const networks of [undefined, { Ethereum: 'true', Base: 1 }]) {
+        mockGetConfig.mockResolvedValueOnce({ families, networks });
+        await refresh();
+        expectNoEvmAddress();
+        expect(screen.queryByRole('button', { name: 'EVM' })).toBeNull();
+      }
+    });
+
     it('keeps the open Bitcoin address when the newest config request fails', async () => {
       offer(...EVM_IDS);
       await home(MAINNET);
