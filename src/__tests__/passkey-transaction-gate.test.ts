@@ -163,6 +163,29 @@ describe('confirmTransactionWithPasskey', () => {
     expect(sendFailureText(failure)).toBe(userMessage);
   });
 
+  // An address of the payment is not synced yet or cannot be followed, or the spend lock is held (wallet-api#430).
+  it.each<[number, string, boolean, string]>([
+    [409, 'AccountSyncPending', true, 'Your wallet is still being synchronised. Please try again in a few seconds.'],
+    [409, 'TooManyAddresses', false, 'This wallet has asked for too many addresses. Please try again in a few days.'],
+    [503, 'SpendLockBusy', true, 'Another payment of your wallet is being prepared. Please try again in a moment.'],
+  ])(
+    "hands on wallet-api's refusal of the begin that is no failure of the passkey: %s %s",
+    async (statusCode, code, retryable, userMessage) => {
+      const refusal = Object.assign(new Error(code), { statusCode, code, userMessage, retryable });
+      const auth = gateAuth(
+        true,
+        jest.fn(async () => Promise.reject(refusal)),
+      );
+      const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+      expect(failure).toBe(refusal);
+      expect(prepareEnded(failure)).toBe(false);
+      expect(sendFailureText(failure)).toBe(userMessage);
+      // Also without wallet-api's sentence no text blames the passkey.
+      expect(passkeyErrorText({ statusCode, code })).not.toMatch(/passkey/i);
+      expect(auth.forgetFeature).not.toHaveBeenCalled();
+    },
+  );
+
   it('never says that nothing was sent, nor prepares again, for a payment that was submitted already', async () => {
     const auth = gateAuth(
       true,

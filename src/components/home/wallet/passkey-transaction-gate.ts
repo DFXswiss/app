@@ -83,8 +83,17 @@ const CANCELLED = new Set([
 // refusal from a package that passes it on).
 const FEATURE_OFF = new Set(['confirmation-unavailable', 'WalletFeatureDisabled']);
 
-// wallet-api refused the begin because of an earlier payment, not because of the passkey.
-const EARLIER_PAYMENT = new Set(['PaymentUnresolved', 'OpenCryptoPayUnresolved', 'OpenCryptoPayNotRecoverable']);
+// wallet-api refused the begin for a reason that has nothing to do with the passkey (DFXswiss/wallet-api#430): an
+// earlier payment is not decided, an address of the payment is not synced yet or cannot be followed, or another request
+// of the wallet holds the spend lock for a moment.
+const NOT_THE_PASSKEY = new Set([
+  'PaymentUnresolved',
+  'OpenCryptoPayUnresolved',
+  'OpenCryptoPayNotRecoverable',
+  'AccountSyncPending',
+  'TooManyAddresses',
+  'SpendLockBusy',
+]);
 
 /** Whether a failed confirmation says wallet-api's feature is off now; the kept state is then forgotten. */
 export function transactionGateFeatureOff(error: unknown): boolean {
@@ -135,10 +144,9 @@ function gateError(error: unknown): Error {
       ...(typeof reason === 'string' ? { reason } : {}),
     });
   }
-  // An earlier payment is not decided yet: another one of the account, or one of the same payment request. wallet-api's
-  // refusal goes on as it is, so the page shows its sentence as it does when the check before the signature answers it,
-  // and this payment is released.
-  if (typeof code === 'string' && EARLIER_PAYMENT.has(code)) return error as Error;
+  // wallet-api's refusal goes on as it is, so the page shows its sentence as it does when the check before the signature
+  // answers it. This payment is released, and none of these codes prepares it again.
+  if (typeof code === 'string' && NOT_THE_PASSKEY.has(code)) return error as Error;
   // The payment was submitted already, so the text of a failed confirmation ("Nothing was sent") would be wrong.
   if (code === 'PrepareAlreadySubmitted') return Object.assign(new Error(PASSKEY_ERROR_OUTCOME_UNKNOWN), { code });
   return new Error(

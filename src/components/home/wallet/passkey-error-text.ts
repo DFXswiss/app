@@ -164,12 +164,13 @@ export const PASSKEY_ERROR_SPEED_UP_ANCESTRY =
 // or cancellation), so the sentence names neither.
 export const PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT =
   'This transaction is a payment your account sent. It cannot be sped up as an incoming transaction here.';
-// TooManyAddresses (409) of a speed-up, for either of its causes in wallet-api (src/bitcoin/bitcoin-limits.ts): the
+// TooManyAddresses (409), for either of its causes in wallet-api (src/bitcoin/bitcoin-limits.ts): the
 // account asked for more than 1,000 addresses within 30 days (an address leaves the count 30 days after its last
 // request), or new addresses of an account with a waiting request would take the requests of all accounts that wait for
 // their first sync over their cap (they leave it once synced). Either ends by itself, so the sentence asks to try again
-// later and names no cause. Only the speed-up names it (SPEED_UP_ERROR_TEXTS); send, sell and cancel keep their general
-// sentence, as before the speed-up.
+// later and names no cause. wallet-api answers it to a prepare and, since DFXswiss/wallet-api#430, also to the check, the
+// begin of the confirmation and the submit of a prepared payment; without a text a second confirmation it stops would
+// read as a failure of the passkey.
 export const PASSKEY_ERROR_TOO_MANY_ADDRESSES =
   'The service cannot follow more addresses for this wallet right now. Please try again later.';
 // PsbtTooLarge of a speed-up: the coins it would add (outgoing) or the transaction it pays for (incoming) do not fit
@@ -465,7 +466,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   SubmitPayloadInvalid: null,
   // Too many submits in a short time (429); BitcoinSend retries it and then reports submit-unknown.
   SubmitRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  TooManyAddresses: null,
+  TooManyAddresses: PASSKEY_ERROR_TOO_MANY_ADDRESSES,
   TooManyDescriptors: null,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
@@ -1261,7 +1262,6 @@ export const SPEED_UP_ERROR_TEXTS: Readonly<Record<string, string>> = {
   InsufficientFunds: PASSKEY_ERROR_SPEED_UP_FUNDS,
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_SPEED_UP_CHAIN,
   PaymentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
-  TooManyAddresses: PASSKEY_ERROR_TOO_MANY_ADDRESSES,
 };
 
 // The text of an error of the speed-up: its own text where the code means something else there, else the common one.

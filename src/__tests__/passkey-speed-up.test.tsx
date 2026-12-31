@@ -6126,7 +6126,7 @@ describe('the helpers of the review', () => {
     pin(errorTexts.PASSKEY_ERROR_SPEED_UP_TOO_SMALL).toBe(
       'Too little of this incoming amount would remain after the network fee at this fee rate.',
     );
-    pin(errorTexts.SPEED_UP_ERROR_TEXTS.TooManyAddresses).toBe(
+    pin(errorTexts.PASSKEY_ERROR_TOO_MANY_ADDRESSES).toBe(
       'The service cannot follow more addresses for this wallet right now. Please try again later.',
     );
     pin(REPLACED_BY_FASTER).toBe('Replaced by the faster transaction');

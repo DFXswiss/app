@@ -166,6 +166,21 @@ describe('passkey submit failure', () => {
     }
   });
 
+  // An address of the payment is not synced (DFXswiss/wallet-api#430): nothing was queued and the payment is not over.
+  it.each<[string, boolean, string]>([
+    ['AccountSyncPending', true, 'Your wallet is still being synchronised. Please try again in a few seconds.'],
+    ['TooManyAddresses', false, 'This wallet has asked for too many addresses. Please try again in a few days.'],
+  ])('never prepares again for %s, and offers the signed payment again only when it passes', (code, retry, text) => {
+    const refusal = { statusCode: 409, code, userMessage: text, retryable: retry };
+    const refused = submitError('submit-refused', refusal);
+    for (const error of [apiAnswer(refusal), refused, { code: 'confirmation-failed', cause: apiAnswer(refusal) }]) {
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+    }
+    expect(paymentFailure(refused)).toEqual({ text, retry });
+    expect(sendFailureText(apiAnswer(refusal))).toBe(text);
+  });
+
   it("reads wallet-api's refusal from a submit error or from a refused request, only with both fields", () => {
     const refusal = { statusCode: 409, code: 'PaymentUnresolved', userMessage: 'Wait.', retryable: true };
     expect(paymentRefusal(submitError('submit-refused', refusal))).toEqual({ userMessage: 'Wait.', retryable: true });

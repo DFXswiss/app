@@ -3190,17 +3190,21 @@ describe('PasskeySendPanel after a failed submit', () => {
       expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
     });
 
-    // Another payment of the account, or another payment of the same payment request.
-    it.each(['PaymentUnresolved', 'OpenCryptoPayUnresolved', 'OpenCryptoPayNotRecoverable'])(
-      'is not prepared again while an earlier payment is not decided (%s)',
-      async (code) => {
-        const { send } = await startRuns([{ review: REVIEW, end: coded(code, 409) }]);
-        confirmReview();
-        await screen.findByTestId('passkey-send-confirmed-error');
-        await settled();
-        expect(send).toHaveBeenCalledTimes(1);
-      },
-    );
+    // Another payment of the account, another payment of the same payment request, or an address that is not synced.
+    it.each([
+      'PaymentUnresolved',
+      'OpenCryptoPayUnresolved',
+      'OpenCryptoPayNotRecoverable',
+      'AccountSyncPending',
+      'TooManyAddresses',
+    ])('is not prepared again for a refusal that does not end it (%s)', async (code) => {
+      const { send } = await startRuns([{ review: REVIEW, end: coded(code, 409) }]);
+      confirmReview();
+      expect(await screen.findByTestId('passkey-send-confirmed-error')).not.toHaveTextContent(/passkey/i);
+      await settled();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
+    });
 
     it('names the changed amount of a payment that sends everything', async () => {
       const less = { ...REVIEW, amount: 14_800, fee: 341 };

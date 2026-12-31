@@ -7,8 +7,8 @@ import {
   settle,
   type TradeFitOptions,
 } from './helpers/trade-fit';
-import { openWalletSell, SELL_PAYABLE, type SellScenario } from './helpers/wallet-sell-fixtures';
-import type { DeskRouteOptions } from './helpers/passkey-wallet';
+import { openWalletSell, SELL_PAYABLE, sellQuote, type SellScenario } from './helpers/wallet-sell-fixtures';
+import { fulfillJson, type DeskRouteOptions } from './helpers/passkey-wallet';
 
 /**
  * The DFX Web Wallet's own sale on /wallet/sell (switch walletSellFlow): the amount, the review and the confirmation.
@@ -429,6 +429,43 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await expect(page.getByTestId('wallet-sell-send-error')).toBeVisible({ timeout: 60_000 });
     await shot(page, 'wallet-sell-send-error-390.png');
     await fits(page, 'send error');
+  });
+
+  // The DFX API pays out less at the confirmation than the confirmed offer: nothing is paid, and the review shows the
+  // new offer for a new confirmation.
+  test('step 2 when the offer changed at the confirmation', async ({ page }) => {
+    await openForm(page, 'ok');
+    await openReview(page);
+    const summary = page.getByTestId('wallet-sell-summary');
+    await expect(summary).toContainText('42.17');
+    // Registered last, so it answers before the offer of the sale's own routes.
+    await page.route(/\/v1\/sell\/paymentInfos/, (route) =>
+      fulfillJson(route, sellQuote(Number(SELL_PAYABLE), 'CHF', { id: 816, estimatedAmount: 41.93 })),
+    );
+    await page.getByTestId('wallet-sell-confirm').click();
+    await expect(page.getByTestId('wallet-sell-send-error')).toHaveText(
+      'The offer for this sale changed. Nothing was sent. Check it and confirm again.',
+      { timeout: 60_000 },
+    );
+    await expect(summary).toContainText('41.93');
+    await expect(page.getByTestId('wallet-sell-confirm')).toBeEnabled();
+    await shot(page, 'wallet-sell-quote-changed-390.png');
+    await fits(page, 'offer changed');
+  });
+
+  // wallet-api answers that the confirmed payment can no longer be sent (410 PrepareExpired): the sale stays on the
+  // review, and the next confirmation prepares its payment again.
+  test('step 2 when the payment of the sale can no longer be sent', async ({ page }) => {
+    await openForm(page, 'ok', { desk: { submit: 'expired' } });
+    await openReview(page);
+    await page.getByTestId('wallet-sell-confirm').click();
+    await expect(page.getByTestId('wallet-sell-send-error')).toHaveText(
+      'The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.',
+      { timeout: 60_000 },
+    );
+    await expect(page.getByTestId('wallet-sell-confirm')).toBeEnabled();
+    await shot(page, 'wallet-sell-prepare-ended-390.png');
+    await fits(page, 'payment ended');
   });
 
   test('a payment wallet-api lets wait is kept with Try again', async ({ page }) => {
