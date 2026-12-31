@@ -44,6 +44,7 @@ import {
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
   PASSKEY_ERROR_SWAP_CAP,
   resetUnshownErrorCode,
+  speedUpErrorMessage,
   SPARK_SEND_REFUSAL_TEXTS,
   SPARK_SEND_SWAP_ERROR_TEXTS,
   WALLET_API_ERROR_TEXTS,
@@ -682,6 +683,24 @@ describe('wrapped errors', () => {
     markPasswordConfirmation(unknown);
     expect(passkeyErrorMessage(unknown)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  // DFXswiss/wallet-api#430, src/common/wallet-error-catalog.ts: the reason decides between waiting and the ways on.
+  it('says that exactly this payment was already sent, only with the reason alreadySent', () => {
+    const sentence =
+      'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.';
+    const sent = Object.assign(apiError('PaymentUnresolved', 409), { reason: 'alreadySent' });
+    for (const error of [sent, { cause: sent }, new WalletError('confirmation-failed', 'x', { cause: sent })]) {
+      expect(passkeyErrorMessage(error)).toBe(sentence);
+      expect(speedUpErrorMessage(error)).toBe(sentence);
+      expect(passkeyErrorCode(error)).toBe('PaymentUnresolved');
+    }
+    const waiting =
+      'Another payment from your account is still being sent. Please wait until it is sent or has failed.';
+    expect(passkeyErrorMessage(apiError('PaymentUnresolved', 409))).toBe(waiting);
+    // The reason of another code decides nothing.
+    const other = Object.assign(apiError('InsufficientFunds', 422), { reason: 'alreadySent' });
+    expect(passkeyErrorMessage(other)).toBe(passkeyErrorMessage(apiError('InsufficientFunds', 422)));
   });
 
   it("takes wallet-api's answer under passkey-refused", () => {

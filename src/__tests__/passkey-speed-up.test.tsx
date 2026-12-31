@@ -92,6 +92,7 @@ import { ApiException } from '@dfx.swiss/core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import {
+  PASSKEY_ERROR_ALREADY_SENT,
   PASSKEY_ERROR_FEE_RATE,
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
   PASSKEY_ERROR_SPEED_UP_ANCESTRY,
@@ -254,6 +255,7 @@ import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
 import { FeatureFlags } from '../config/feature-flags';
 import {
+  ALREADY_SENT,
   AnswerGuard,
   feesOf,
   MODEL,
@@ -1816,6 +1818,33 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
         expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
         expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(text);
       }
+    },
+  );
+
+  // DFXswiss/wallet-api#430: the faster version would be exactly a transaction that was sent already. The review ends with
+  // that sentence instead of the one that asks to wait, and prepares nothing again by itself.
+  it.each([false, true])(
+    'ends the review when exactly this speed-up was already sent (after a confirmed one ended: %s)',
+    async (again) => {
+      const sent = stateRefusal(
+        refusal(ALREADY_SENT.status, ALREADY_SENT.code, {
+          reason: ALREADY_SENT.reason,
+          retryable: ALREADY_SENT.retryable,
+        }),
+        ALREADY_SENT.state,
+      );
+      if (!again) mockPrepareSpeedUp.mockRejectedValueOnce(sent);
+      await renderPage();
+      await openReview();
+      if (again) {
+        mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2')).mockRejectedValueOnce(sent);
+        mockGate.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'PrepareExpired' }));
+        fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+        await settle();
+      }
+      expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_ALREADY_SENT);
+      expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(again ? 3 : 1);
     },
   );
 

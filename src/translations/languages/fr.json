@@ -1530,6 +1530,7 @@
     "Confirm on your {{device}} when it asks you to": "Confirmez sur votre {{device}} lorsqu’il vous le demande",
     "Your {{device}} is connected. Check the address on the device before you use it.": "Votre {{device}} est connecté. Vérifiez l’adresse sur l’appareil avant de l’utiliser.",
     "Another payment from your account is still being sent. Please wait until it is sent or has failed.": "Un autre paiement de votre compte est encore en cours d’envoi. Veuillez attendre qu’il soit envoyé ou qu’il ait échoué.",
+    "Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.": "Exactement ce paiement a déjà été envoyé, il n’est donc pas envoyé une nouvelle fois. S’il n’est pas encore confirmé, accélérez-le ou annulez-le là où le wallet le propose, ou choisissez des frais de réseau plus élevés.",
     "This payment was not sent. Nothing left your wallet.": "Ce paiement n’a pas été envoyé. Rien n’a quitté votre wallet.",
     "This payment was already submitted and can no longer be cancelled.": "Ce paiement a déjà été soumis et ne peut plus être annulé.",
     "This payment was already submitted. Please check its status before you pay again.": "Ce paiement a déjà été transmis. Veuillez vérifier son statut avant de payer à nouveau.",

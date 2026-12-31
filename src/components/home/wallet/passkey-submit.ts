@@ -125,13 +125,15 @@ export function sendEnded(error: unknown): boolean {
 }
 
 // wallet-api's answers that the transaction of a payment is out already (DFXswiss/wallet-api#430): it was submitted
-// (409 PrepareAlreadySubmitted, before the signature), or it was sped up and the faster version is in a block (409
-// PaymentSpedUp, at the submit). No page prepares such a payment again, and a page of one order offers no second payment
-// of it.
+// (409 PrepareAlreadySubmitted, before the signature), it was sped up and the faster version is in a block (409
+// PaymentSpedUp, at the submit), or the prepare built exactly a transaction that was sent before (409 PaymentUnresolved
+// with `reason` `alreadySent`). No page prepares such a payment again by itself, and a page of one order offers no second
+// payment of it.
 const ALREADY_OUT = new Set<unknown>(['PrepareAlreadySubmitted', 'PaymentSpedUp']);
 
 export function paymentAlreadyOut(error: unknown): boolean {
-  return ALREADY_OUT.has(endCode(error));
+  const code = endCode(error);
+  return ALREADY_OUT.has(code) || (code === 'PaymentUnresolved' && endReason(error) === 'alreadySent');
 }
 
 // The same, or the payment was cancelled in a block (409 PaymentCancelled, its coins are back): the payment has an end

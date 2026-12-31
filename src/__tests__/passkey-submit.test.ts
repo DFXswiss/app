@@ -22,6 +22,7 @@ import {
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
 import {
+  PASSKEY_ERROR_ALREADY_SENT,
   PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_PREPARE_ENDED,
   PASSKEY_ERROR_SIGN_CHECK_REFUSED,
@@ -209,6 +210,27 @@ describe('passkey submit failure', () => {
     // An unknown outcome says neither.
     expect(paymentAlreadyOut(submitError('submit-unknown', refusal))).toBe(false);
     for (const none of [undefined, null, code]) expect(paymentSettled(none)).toBe(false);
+  });
+
+  // The prepare built exactly a transaction that was sent already (DFXswiss/wallet-api#430): out as well, unlike the same
+  // code while another payment is still being sent.
+  it('reads PaymentUnresolved with the reason alreadySent as a payment that is out', () => {
+    const refusal = { statusCode: 409, code: 'PaymentUnresolved', userMessage: 'Already sent.', retryable: false };
+    const sent = { ...refusal, reason: 'alreadySent' };
+    for (const error of [apiAnswer(sent), { code: 'confirmation-failed', cause: apiAnswer(sent) }]) {
+      expect(paymentAlreadyOut(error)).toBe(true);
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+    }
+    expect(paymentFailure(apiAnswer(sent))).toEqual({ text: 'Already sent.', retry: false });
+    // Without wallet-api's sentence the app's own text is the same sentence.
+    expect(paymentCause(apiAnswer({ code: 'PaymentUnresolved', reason: 'alreadySent' }))).toBe(
+      PASSKEY_ERROR_ALREADY_SENT,
+    );
+    for (const reason of [undefined, 'something-new']) {
+      expect(paymentAlreadyOut(apiAnswer({ ...refusal, reason }))).toBe(false);
+    }
+    expect(paymentAlreadyOut(submitError('submit-unknown', sent))).toBe(false);
   });
 
   // 503 ChainSyncStale (DFXswiss/wallet-api#430): the package repeats the submit, then keeps the answer only as the cause.

@@ -71,6 +71,7 @@ import {
   liveVersionOf,
 } from '../components/home/wallet/passkey-cancel-payment';
 import {
+  PASSKEY_ERROR_ALREADY_SENT,
   PASSKEY_ERROR_CANCEL_CONFIRMED,
   PASSKEY_ERROR_CANCEL_MISMATCH,
   PASSKEY_ERROR_CONFIRMATION_CANCELLED,
@@ -740,6 +741,35 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_CANCEL_MISMATCH);
     expect(mockSend).not.toHaveBeenCalled();
   });
+
+  // DFXswiss/wallet-api#430: the replacement would be exactly a transaction that was sent already, for example the same
+  // cancellation from another device: waiting may never end, so the sentence names the ways on.
+  it.each(['opened', 'prepared again'])(
+    'says that exactly this cancellation was already sent, and prepares nothing by itself (%s)',
+    async (when) => {
+      const sent = Object.assign(new ApiException(409, 'PaymentUnresolved', 'PaymentUnresolved'), {
+        reason: 'alreadySent',
+        retryable: false,
+      });
+      const again = when === 'prepared again';
+      if (again) {
+        mockPrepare.mockResolvedValueOnce(PREPARED);
+        mockSend.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'PrepareExpired' }));
+      }
+      mockPrepare.mockRejectedValueOnce(sent);
+      await renderPage();
+      await openReview();
+      if (again) {
+        fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+        await settle();
+        await settle();
+      }
+      expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_ALREADY_SENT);
+      expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+      expect(mockPrepare).toHaveBeenCalledTimes(again ? 2 : 1);
+      expect(mockSend).toHaveBeenCalledTimes(again ? 1 : 0);
+    },
+  );
 
   // SEC-276: the device bounds the replacement's fee by the higher of the fast limit and the replacement limit of the
   // payment it replaces (checkCancelFee).

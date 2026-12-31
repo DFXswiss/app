@@ -49,6 +49,10 @@ export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
 // wallet-api's own sentence of the code (DFXswiss/wallet-api#430): the payment is out, so the text never asks to try again.
 export const PASSKEY_ERROR_ALREADY_SUBMITTED =
   'This payment was already submitted. Please check its status before you pay again.';
+// wallet-api's own sentence of 409 PaymentUnresolved with `reason` `alreadySent` (DFXswiss/wallet-api#430): the prepare
+// built exactly a transaction that was sent already. Waiting, as the code's own text asks, may never end for it.
+export const PASSKEY_ERROR_ALREADY_SENT =
+  'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.';
 export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
 export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
 // A custom fee rate (switch walletCustomFee) that the device refuses before wallet-api is asked (no multiple of 0.1
@@ -1055,7 +1059,7 @@ const STATUS_TEXTS: Readonly<Record<number, string>> = {
   504: PASSKEY_ERROR_UNREACHABLE,
 };
 
-type ErrorLink = { code?: string; status?: number; message?: string };
+type ErrorLink = { code?: string; reason?: string; status?: number; message?: string };
 
 let lastUnshown: string | undefined;
 
@@ -1072,7 +1076,8 @@ function link(value: Record<string, unknown>): ErrorLink {
   const name = typeof value.name === 'string' && has(WALLET_PACKAGE_ERROR_TEXTS, value.name) ? value.name : undefined;
   const status = typeof value.statusCode === 'number' ? value.statusCode : undefined;
   const message = typeof value.message === 'string' ? value.message : undefined;
-  return { code: code ?? name, status, message };
+  const reason = typeof value.reason === 'string' ? value.reason : undefined;
+  return { code: code ?? name, reason, status, message };
 }
 
 // The error and the errors it wraps, outermost first.
@@ -1125,6 +1130,15 @@ function chosenCode(codes: string[]): string | undefined {
 export function passkeyErrorCode(error: unknown): string | undefined {
   const codes = codesOf(error);
   return chosenCode(codes) ?? codes[0];
+}
+
+// Whether wallet-api refused a prepare because it built exactly a transaction that was sent already (409
+// PaymentUnresolved with `reason` `alreadySent`). Without that reason another payment is still being sent.
+export function passkeyAlreadySent(error: unknown): boolean {
+  return (
+    passkeyErrorCode(error) === 'PaymentUnresolved' &&
+    chain(error).some((item) => item.code === 'PaymentUnresolved' && item.reason === 'alreadySent')
+  );
 }
 
 // A password the wallet package could not open the seed with (EncryptedSecretUnreadableError `slot-auth-failed`). Here
@@ -1226,6 +1240,7 @@ export function passkeyErrorText(error: unknown): string | undefined {
   if (chosen !== undefined && PASSKEY_WORDED_CONFIRMATION_CODES.has(chosen) && passwordConfirmationMarked(error)) {
     return PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED;
   }
+  if (passkeyAlreadySent(error)) return PASSKEY_ERROR_ALREADY_SENT;
   if (chosen !== undefined) {
     const text = codeText(chosen);
     if (text !== null) return text;

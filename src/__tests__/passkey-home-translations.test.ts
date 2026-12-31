@@ -775,6 +775,8 @@ it('translates the STG/DEV simulation texts in German, French and Italian', () =
 // shows them through these keys, so each must be translated, and the earlier wording must not stay behind.
 const walletApiRefusalKeys = [
   'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+  // PaymentUnresolved with the reason alreadySent (DFXswiss/wallet-api#430, src/common/wallet-error-catalog.ts).
+  'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.',
   'This payment was already submitted and can no longer be cancelled.',
   'This payment was already submitted. Please check its status before you pay again.',
   'Another version of this payment takes its place.',

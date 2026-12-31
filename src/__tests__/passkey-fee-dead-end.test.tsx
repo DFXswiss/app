@@ -351,6 +351,33 @@ describe('a refused prepare keeps every way on (16:05 and 15:54 UTC)', () => {
     expect(screen.queryByRole('button', { name: CHANGE_AMOUNT })).not.toBeInTheDocument();
   });
 
+  // DFXswiss/wallet-api#430: the prepare built exactly a transaction that was sent already.
+  it('names a payment that was already sent, prepares nothing by itself and keeps the choice of a higher fee', async () => {
+    const sentence =
+      'Exactly this payment was already sent, so it is not sent again. If it is not confirmed yet, speed it up or cancel it where the wallet offers this, or choose a higher network fee.';
+    const sent = Object.assign(refusal('PaymentUnresolved', sentence), { statusCode: 409, reason: 'alreadySent' });
+    expect(refusalRemedy(sent)).toBe('higher');
+    expect(refusalRemedy(refusal('PaymentUnresolved', 'Wait.', true))).toBeUndefined();
+    expect(isLowerFeeRefusal(sent)).toBe(false);
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
+      if (input.feeRate === 'fast') throw sent;
+      await confirm({ destination: ADDR, amount: Number(input.amount), fee: 705, feeRate: 5, change: 0 });
+      return new Promise(() => undefined);
+    });
+    await renderSend(send);
+    enterAmount('4000');
+    await continueTo('passkey-send-review-error');
+    const notice = screen.getByTestId('passkey-send-review-error');
+    expect(notice).toHaveTextContent(sentence);
+    expect(notice).not.toHaveTextContent('Nothing was sent.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CHANGE_AMOUNT })).not.toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /^Ultra/ }));
+    await screen.findByRole('button', { name: 'Confirm and send' });
+    expect(send.mock.calls.map(([input]) => input.feeRate)).toEqual(['fast', { ultra: 5 }]);
+  });
+
   it('keeps the screen of a refusal no fee or amount resolves as it was', async () => {
     const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async () => {
       throw refusal('TooManyUnconfirmedAncestors', 'Wait for a confirmation.');

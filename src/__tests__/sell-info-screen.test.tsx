@@ -493,6 +493,10 @@ describe('SellInfoScreen', () => {
     // DFXswiss/wallet-api#430: the payment of this order is out already, before the signature or at the submit.
     it.each([
       ['PrepareAlreadySubmitted', (refusal: Record<string, unknown>) => coded('PrepareAlreadySubmitted', refusal)],
+      [
+        'PaymentUnresolved',
+        (refusal: Record<string, unknown>) => coded('PaymentUnresolved', { ...refusal, reason: 'alreadySent' }),
+      ],
       ['PaymentSpedUp', (refusal: Record<string, unknown>) => coded('submit-refused', { refusal })],
     ])('shows the sentence of %s and offers no second payment', async (code, failure) => {
       const userMessage = `wallet-api says ${code}`;

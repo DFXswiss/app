@@ -990,9 +990,12 @@ function ImportDetail(props: {
     return undefined;
   };
 
-  // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
+  // Try again after a failure that kept the signed payment: submit() of that payment, never a new send(). Only when
+  // wallet-api then says that the prepared payment ended without being sent (prepareEnded) is it prepared again once, with
+  // the destination and amount of its review, and its new review is confirmed anew.
   const resubmit = (kept: KeptPayment) =>
     act(async () => {
+      let ended: EndedReview | undefined;
       // Like a send, a resubmit runs to its end before a lock ends the session (passkey-guard.ts).
       const release = holdWalletLock();
       const settle = sending(kept.review);
@@ -1002,16 +1005,23 @@ function ImportDetail(props: {
         const result = await retryKeptPayment(kept.sender, kept.failure);
         finish({ txid: result.txid }, kept.sender, kept.review);
       } catch (caught) {
-        // A submit failure, also the final refusal of an outcome that says nothing was sent (retryKeptPayment): its
-        // text, and Try again only where it can succeed.
-        if (submitFailureCode(caught)) return finish({ error: caught }, kept.sender, kept.review);
-        // Any other failure leaves the signed payment kept as it was.
-        record({ kind: 'kept', payment: kept });
-        throw caught;
+        if (prepareEnded(caught) && !closed.current) {
+          record(undefined);
+          ended = { ...kept.review, note: endedNote(caught) };
+        } else if (submitFailureCode(caught)) {
+          // A submit failure, also the final refusal of an outcome that says nothing was sent (retryKeptPayment): its
+          // text, and Try again only where it can succeed.
+          finish({ error: caught }, kept.sender, kept.review);
+        } else {
+          // Any other failure leaves the signed payment kept as it was.
+          record({ kind: 'kept', payment: kept });
+          throw caught;
+        }
       } finally {
         settle();
         release();
       }
+      if (ended) await attempt({ destination: ended.destination, amount: ended.amount }, ended);
     });
 
   const button = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';

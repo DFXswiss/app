@@ -942,15 +942,32 @@ describe('FiatBalanceScreen', () => {
     });
 
     // DFXswiss/wallet-api#430: the payment of the sale is out already, so neither a second payment nor a transfer by hand.
-    it('offers no second payment of a sale that is paid already', async () => {
+    it.each([
+      [
+        'at the submit',
+        'Another version of this payment takes its place.',
+        (userMessage: string) =>
+          Object.assign(submitError('submit-refused'), {
+            refusal: { code: 'PaymentSpedUp', userMessage, retryable: false },
+          }),
+      ],
+      [
+        'at the prepare',
+        'Exactly this payment was already sent, so it is not sent again.',
+        (userMessage: string) =>
+          Object.assign(new Error('PaymentUnresolved'), {
+            statusCode: 409,
+            code: 'PaymentUnresolved',
+            reason: 'alreadySent',
+            userMessage,
+            retryable: false,
+          }),
+      ],
+    ])('offers no second payment of a sale that is paid already (%s)', async (_when, sentence, failure) => {
       setOpenPasskey(WALLET);
-      const refusal = {
-        code: 'PaymentSpedUp',
-        userMessage: 'Another version of this payment takes its place.',
-        retryable: false,
-      };
-      await failAfterSigning(Object.assign(submitError('submit-refused'), { refusal }));
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Another version of this payment');
+      await failAfterSigning(failure(sentence));
+      expect(screen.getByTestId('error-hint')).toHaveTextContent(`[home] ${sentence}`);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
       expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
