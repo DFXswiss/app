@@ -5856,9 +5856,9 @@ describe('PasskeyDesk', () => {
     await renderDesk({}, '/wallet/send/address');
     const props = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
     await act(async () => {
-      await expect(
-        props.send({ destination: PAY, amount: '1', feeRate: 'normal' }, async () => true),
-      ).rejects.toBe(failure);
+      await expect(props.send({ destination: PAY, amount: '1', feeRate: 'normal' }, async () => true)).rejects.toBe(
+        failure,
+      );
     });
 
     const session = getOpenPasskey() as OpenPasskey;

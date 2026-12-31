@@ -85,10 +85,7 @@ import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
 import { FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { followWalletConfig } from '../components/home/wallet/passkey-speed-up-state';
-import PasskeyTxDetail, {
-  CANCELLATION_TEXTS,
-  TX_LOAD_ERROR,
-} from '../components/home/wallet/passkey-tx-detail';
+import PasskeyTxDetail, { CANCELLATION_TEXTS, TX_LOAD_ERROR } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';

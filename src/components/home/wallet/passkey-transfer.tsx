@@ -453,7 +453,7 @@ export const DESTINATION_UNSUPPORTED = 'This destination cannot be paid from thi
 export const PAY_WITH_LIGHTNING = 'Pay with Lightning';
 export const BITCOIN_PAYMENT_KEPT =
   'Your last Bitcoin payment may have been sent. Go back and submit it again before you make another Bitcoin payment.';
-export const AMOUNT_FROM_CODE ='The amount comes from the scanned or pasted code.';
+export const AMOUNT_FROM_CODE = 'The amount comes from the scanned or pasted code.';
 // The one send field takes Lightning as well while the wallet has its view: a Bitcoin address then goes on-chain, and
 // the amount step says so, so nobody mistakes it for a Lightning payment.
 export const SEND_ON_CHAIN = 'Bitcoin (on-chain)';
@@ -3202,7 +3202,12 @@ export function PasskeySendPanel({
               ) : null}
               {/* The kept payment holds Bitcoin back, never Lightning: another balance. */}
               {mayBeSent && lightning && checkDestination ? (
-                <button type="button" className={quiet} data-testid="passkey-send-lightning-scan" onClick={scanLightning}>
+                <button
+                  type="button"
+                  className={quiet}
+                  data-testid="passkey-send-lightning-scan"
+                  onClick={scanLightning}
+                >
                   {t(PAY_WITH_LIGHTNING)}
                 </button>
               ) : null}

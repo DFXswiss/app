@@ -831,7 +831,7 @@ export default function PasskeyTxDetail({
     !speedUp &&
     !(view.status === 'found' && view.sending && view.sending !== 'broadcast');
   // The outcome of the payment is open and no version of it is on the chain: both designs ask not to pay again.
-  const openOutcome = view.status === 'found' && view.sending !== undefined && openState !== undefined;
+  const openOutcome = view.status === 'found' && view.sending !== undefined && outcomeOpen(payment);
   const shown =
     state && justSent && state.status === OUTGOING_TITLES.broadcast
       ? { ...state, title: HISTORY_TITLES[state.row.direction], status: null }
