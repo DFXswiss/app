@@ -351,6 +351,8 @@ describe('WalletBuyFlow', () => {
     ]) {
       update(quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', fault } }));
       expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent(text);
+      // DFX refuses every sign-in here, so Bitcoin is no way out either.
+      expect(screen.getByTestId('wallet-buy-evm-login')).not.toHaveTextContent('Bitcoin');
       expect(primary()).toBeDisabled();
     }
     for (const [fault, text] of [

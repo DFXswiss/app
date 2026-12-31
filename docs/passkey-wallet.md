@@ -2003,7 +2003,7 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   | `ACCOUNT_UPDATE_IN_PROGRESS` (409)                              | **Your DFX account is being updated, so the EVM address of this wallet was not added yet. Nothing was ordered. Please try again.**                                    | **Try again**      |
   | `INVALID_SIGNATURE` (400), `INVALID_CREDENTIALS` (401)          | **DFX did not accept the signature of the EVM address of this wallet. Nothing was ordered. Please try again.**                                                        | **Try again**      |
   | `IP_COUNTRY_NOT_ALLOWED` (403)                                  | **DFX does not allow a sign-in from the country of your internet connection, so the EVM address of this wallet cannot be used.** mit dem Hinweis auf den DFX-Support  | nichts             |
-  | `LOGIN_DENIED` (403)                                            | **DFX does not allow a sign-in with the EVM address of this wallet. Nothing was ordered. Choose Bitcoin, or contact DFX support.**                                    | Bitcoin            |
+  | `LOGIN_DENIED` (403)                                            | **DFX does not allow a sign-in with the EVM address of this wallet. Nothing was ordered. If you have questions, contact DFX support.**                                | nichts             |
   | jede andere Ablehnung, auch ohne Code (zum Beispiel 401 allein) | **The EVM address of this wallet could not be added to your DFX account.** mit dem Rest dieses allgemeinen Textes; die Anmeldung der Wallet gilt nicht als abgelaufen | **Try again**      |
 
   Meldet die DFX API `false`, schickt die Wallet nichts und zeigt den Text von `ACCOUNT_CANNOT_ADD_ADDRESS`. Hat das
@@ -2018,7 +2018,8 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   die DFX braucht, meldet die Wallet neu an, und zwar ohne die alte Sitzung, wie die Support-Seiten nach einer
   Zusammenführung. Hat inzwischen ein anderer Tab ein anderes DFX-Konto angemeldet, fragt sie vorher wie immer. Gemerkt
   wird das Token nur, bis die App neu geladen wird; danach meldet erst die nächste Ablehnung die Sitzung wieder als
-  beendet.
+  beendet. Kommt die Ablehnung erst, wenn die Seite schon verlassen ist, bleibt sie ohne Folge: Die jetzt offene Seite
+  ändert sich nicht und meldet sich nicht neu an, und erst der nächste EVM-Auftrag trifft wieder auf die Ablehnung.
 
 - **Eine DFX API ohne `canAddLoginAddress`:** Sie kennt `accountId` nicht, behandelt ein ungültiges Token bei
   `POST /v1/auth` wie keine Anmeldung und würde ein zweites Konto anlegen. Dort gilt der eigene Schutz der Wallet: Die

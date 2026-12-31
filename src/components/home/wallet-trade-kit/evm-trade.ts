@@ -85,7 +85,7 @@ export const EVM_LOGIN_TEXTS: Record<EvmLoginFault, string> = {
   country:
     'DFX does not allow a sign-in from the country of your internet connection, so the EVM address of this wallet cannot be used. Nothing was ordered. If you have questions, contact DFX support.',
   blocked:
-    'DFX does not allow a sign-in with the EVM address of this wallet. Nothing was ordered. Choose Bitcoin, or contact DFX support.',
+    'DFX does not allow a sign-in with the EVM address of this wallet. Nothing was ordered. If you have questions, contact DFX support.',
   failed:
     'The EVM address of this wallet could not be added to your DFX account. Nothing was ordered. Please try again.',
   refused: 'DFX did not accept the EVM address of this wallet for this order. Nothing was ordered. Please try again.',

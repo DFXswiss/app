@@ -1190,7 +1190,10 @@ describe('WalletSellFlow for an EVM asset', () => {
       ['blocked', 'DFX does not allow a sign-in with the EVM address of this wallet.'],
     ]) {
       const refused = show(evmQuote({ state: { kind: 'evmLogin', fault } }));
-      expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent(text);
+      const message = screen.getByTestId('wallet-sell-evm-login');
+      expect(message).toHaveTextContent(text);
+      // Only an address the account cannot take leaves Bitcoin; the other two refuse every sign-in.
+      expect(message.textContent?.includes('Choose Bitcoin')).toBe(fault === 'denied');
       expect(primary()).toBeDisabled();
       refused.unmount();
     }

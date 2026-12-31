@@ -520,7 +520,7 @@ describe('leaving the page', () => {
   async function leaveDuring(url: string, method: 'receiveBuy' | 'confirmBuy' = 'receiveBuy'): Promise<unknown> {
     const answer = answers[url];
     let release: (() => void) | undefined;
-    answers[url] = (config) => new Promise((resolve) => (release = () => resolve(answer(config))));
+    answers[url] = (config) => new Promise<void>((resolve) => (release = () => resolve())).then(() => answer(config));
     const { result, unmount } = renderHook(() => useEvmTrade(evm()));
     const outcome = result.current[method](1 as never).catch((error: unknown) => error);
     for (let i = 0; i < 50 && release === undefined; i++) await Promise.resolve();
@@ -552,6 +552,18 @@ describe('leaving the page', () => {
     expect(calls('buy/paymentInfos')).toHaveLength(0);
     await expect(leaveDuring('auth', 'confirmBuy')).resolves.toMatchObject({ fault: 'failed' });
     expect(calls('buy/paymentInfos/1/confirm')).toHaveLength(0);
+  });
+
+  // The report would keep or sign in again the page the customer opened since then.
+  it.each([
+    ['SESSION_ACCOUNT_MISMATCH', 'session'],
+    ['ACCOUNT_MERGED', 'merged'],
+  ])('does not report the session as ended once %s comes late', async (code, fault) => {
+    answers.user = () => ({ accountId: 7, capabilities: { canAddLoginAddress: true } });
+    answers.auth = refuse(401, code);
+    await expect(leaveDuring('auth')).resolves.toMatchObject({ fault });
+    expect(calls('auth')).toHaveLength(1);
+    expect(sessionEnded).not.toHaveBeenCalled();
   });
 
   it('is not what the second mount of a development build reads as', async () => {

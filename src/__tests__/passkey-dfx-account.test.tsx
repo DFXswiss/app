@@ -313,11 +313,29 @@ describe('usePasskeyDfxAccount', () => {
       expect(mockLogout).not.toHaveBeenCalled();
     });
 
-    it('leaves the session of another account alone', () => {
+    it('counts another token of the same address as its own, since only the refused one is marked', () => {
       const result = refused();
-      mockAuthToken = 'dfx-session-of-another-account';
+      mockAuthToken = 'dfx-session-of-the-same-address';
       expect(result.current.isOwnSession(keys)).toBe(true);
       expect(result.current.replacesSession(keys)).toBe(false);
+    });
+
+    it('does not own the session of another address, and replaces it only once the customer confirmed', async () => {
+      refused();
+      mockAuthToken = 'dfx-session-of-another-account';
+      mockSessionAddress = 'bcrt1qother';
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      expect(result.current.isOwnSession(keys)).toBe(false);
+      expect(result.current.isOwnSession(keys, true)).toBe(false);
+      expect(result.current.replacesSession(keys)).toBe(true);
+      await expect(result.current.connect(keys, false)).rejects.toBeInstanceOf(DfxReplaceNotConfirmed);
+      expect(mockSignerCreated).not.toHaveBeenCalled();
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+
+      await result.current.connect(keys, true);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockLogin.mock.calls[0][6]).toBe(true);
     });
   });
 

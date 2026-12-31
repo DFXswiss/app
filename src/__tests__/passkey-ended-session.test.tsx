@@ -323,6 +323,44 @@ describe('the passkey wallet after DFX refused its session for the EVM address',
     },
   );
 
+  it.each(FAULTS)(
+    'leaves the page open now as it is when %s (%s) arrives after its own page was left',
+    async (code, fault) => {
+      refuseSession(ended, code);
+      const answer = mockCall.getMockImplementation() as (config: { url: string }) => Promise<unknown>;
+      let release: () => void = () => undefined;
+      mockCall.mockImplementation((config: { url: string }) =>
+        config.url === 'auth'
+          ? new Promise<void>((resolve) => (release = resolve)).then(() => answer(config))
+          : answer(config),
+      );
+      await renderDesk('/wallet/buy');
+      await click('Order');
+      expect(sentWith('auth')).toEqual([ended]);
+
+      await go('/wallet/sell');
+      await act(async () => release());
+      expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+      expect(result()).toBe('');
+      expect(question()).toBeNull();
+      // Nor does a page opened after it sign in: nothing was marked.
+      await go('/wallet');
+      await go('/wallet/buy');
+      expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockToken).toBe(ended);
+
+      // The next order meets the refusal on its own page, and from there the way out is the usual one.
+      mockCall.mockImplementation(answer);
+      await click('Order');
+      expect(result()).toBe(fault);
+      await click('Back to wallet');
+      await go('/wallet/buy');
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockLogin.mock.calls[0][8]).toBe(true);
+    },
+  );
+
   it.each([
     ['ACCOUNT_CANNOT_ADD_ADDRESS', 'denied', 403],
     ['LOGIN_DENIED', 'blocked', 403],
