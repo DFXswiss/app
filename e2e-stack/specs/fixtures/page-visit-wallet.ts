@@ -234,7 +234,7 @@ export function walletOrigin(name: string): [path: string, text: string, keeps?:
   // Without a pair to swap (wallet-api's feature `dfxSwap`) /wallet/swap leads to /wallet, so it starts elsewhere too.
   return ['/wallet', '/wallet/swap'].includes(name)
     ? ['/wallet/receive', glassOn() ? 'Copy' : 'Bank purchase']
-    : ['/wallet', 'Your assets', 'Updated '];
+    : ['/wallet', 'Your assets'];
 }
 
 /** Leaves `page` on the page `origin` of the new wallet; gives `path` with the payment it received as its `{txid}`. */

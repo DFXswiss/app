@@ -581,7 +581,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // swap says that nothing was sent.
   SwapInvalid: null,
   // Listed by @dfx.swiss/core 2.0.0-beta.15 to beta.21: the details of one asset, and the proofs and the prepare of
-  // own-key wallets. The app does not offer these yet; their own texts come with those changes.
+  // own-key wallets (docs/own-key-wallets.md). The app does not offer these yet; their own texts come with those
+  // changes, and until then the general sentence shows and the code goes to the diagnostic.
   AssetNotFound: null,
   KeyFingerprintRepeated: null,
   ProofInvalid: null,

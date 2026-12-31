@@ -2,12 +2,12 @@
 
 /*
  * Runs the light checks of PR CI as one run of the list (`tooling/light checks`): every step of the job `lint` in
- * .github/workflows/pr.yml that runs in every mode, read from the workflow itself, so a new check is part of it.
+ * .github/workflows/pr.yml that runs in every run, read from the workflow itself, so a new check is part of it.
  *
  *   node scripts/test-runs/light-checks.js
  *
- * Left out: a step with a condition (the start rule, and the long tests of the full run, which have runs of their own),
- * a step with an id (it only decides the mode) and the installation of the packages, which the start of a run does.
+ * Left out: a step with a condition (the first step, and the checks of the rows, which
+ * need a base branch), a step with an id and the installation of the packages, which the start of a run does.
  * A value GitHub would fill in is empty here, as in a run without a base branch. Every check runs, also after a red one.
  */
 

@@ -14,7 +14,7 @@ const { finderOf, main } = require('./touched');
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');
 const RUNS = [
-  { name: 'codeql', workflow: '.github/workflows/codeql.yml', command: 'gh workflow run codeql.yml' },
+  { name: 'container', command: 'start container' },
   { name: 'e2e/buy', topics: ['buy', 'image'], files: ['buy.spec.ts'] },
   { name: 'jest/buy', tests: ['buy'] },
   { name: 'jest/buy info', topics: ['forms'], tests: ['buy-info', 'zip'] },
@@ -23,7 +23,7 @@ const RUNS = [
 const TOPICS = { buy: ['asset-input'], forms: ['src/forms/', 'zip'], image: ['Dockerfile', 'scripts/image/'] };
 const DEFINITION = { topics: TOPICS, runs: RUNS };
 
-test('a changed file touches the runs of its test file, its workflow or its topic', () => {
+test('a changed file touches the runs of its test file or its topic', () => {
   const before = [
     { name: 'jest/buy', tests: ['buy'] },
     { name: 'visual/buy', files: ['gone.spec.ts'] },
@@ -32,7 +32,8 @@ test('a changed file touches the runs of its test file, its workflow or its topi
   const runsOf = finderOf(DEFINITION, before);
   const buy = ['e2e/buy', 'jest/buy', 'visual/buy'];
   for (const [file, names] of [
-    ['.github/workflows/codeql.yml', ['codeql']],
+    // No workflow is a run.
+    ['.github/workflows/container.yml', []],
     ['e2e-stack/specs/buy.spec.ts', ['e2e/buy']],
     ['e2e/buy.spec.ts', ['visual/buy']],
     ['e2e/screenshots/baseline/buy-late.spec.ts-open-chromium-linux.png', ['visual/buy']],
@@ -102,7 +103,7 @@ const OLD = '2026-12-01T08:00:00Z,1.000,4,pass';
 const NEW = '2026-12-10T08:00:00Z,1.000,4,pass';
 
 test('it is red until each touched run has a newer green row, before and after the commit', (t) => {
-  const rows = { codeql: OLD, 'e2e/buy': '0,0,0,', 'jest/buy': OLD, 'jest/buy info': OLD, 'visual/buy': OLD };
+  const rows = { container: OLD, 'e2e/buy': '0,0,0,', 'jest/buy': OLD, 'jest/buy info': OLD, 'visual/buy': OLD };
   const { write, writeRows, commit, run } = repository(t, { rows });
   assert.deepEqual(run(), { code: 0, lines: ['0 test runs touched, 0 without a newer green result, 0 ignored'] });
 
@@ -123,7 +124,7 @@ test('it is red until each touched run has a newer green row, before and after t
 
   // Red, in the future and without a row; the age of a new row is no matter here.
   const late = '2026-12-24T12:00:01Z,1.000,4,pass';
-  writeRows({ codeql: OLD, 'e2e/buy': NEW.replace('pass', 'fail'), 'jest/buy': late, 'jest/buy info': OLD });
+  writeRows({ container: OLD, 'e2e/buy': NEW.replace('pass', 'fail'), 'jest/buy': late, 'jest/buy info': OLD });
   const { code, lines } = run();
   assert.equal(code, 1);
   assert.deepEqual(
@@ -165,7 +166,7 @@ test('a base from before the list has no rows', (t) => {
 
 const at = (day, result = 'pass') => `2026-12-${day}T08:00:00Z,1.000,4,${result}`;
 const row = (values, more = {}) => ({
-  codeql: OLD,
+  container: OLD,
   'e2e/buy': OLD,
   'jest/buy': values,
   'jest/buy info': OLD,
@@ -340,7 +341,7 @@ test('a crash of the program is no red row: exit code 2, with its reason', (t) =
 });
 
 test('an ignored run is named and holds nothing back, a wrong or expired time does not help', (t) => {
-  const rows = { codeql: OLD, 'e2e/buy': OLD, 'jest/buy': OLD, 'jest/buy info': OLD, 'visual/buy': OLD };
+  const rows = { container: OLD, 'e2e/buy': OLD, 'jest/buy': OLD, 'jest/buy info': OLD, 'visual/buy': OLD };
   const { write, writeRows, commit, run } = repository(t, { rows });
   write('src/buy.ts', '2');
   commit();

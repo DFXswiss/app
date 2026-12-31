@@ -19,7 +19,13 @@ import {
   walletTradeFrame,
   type WalletTradeKind,
 } from './wallet-trade';
-import type { SupportPage, WalletKycActions, WalletSupportActions, WalletSwapActions } from './wallet/passkey-desk';
+import type {
+  SupportPage,
+  WalletKycActions,
+  WalletSupportActions,
+  WalletSwapActions,
+  WalletTradeEvm,
+} from './wallet/passkey-desk';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -48,14 +54,18 @@ export function walletTrade(
     onDone,
     onBusy,
     onHolding,
+    evm,
   }: {
     blockchain: string;
     onDone: () => void;
     onBusy: (busy: boolean) => void;
     onHolding: (holding: boolean) => void;
+    evm?: WalletTradeEvm;
   },
 ): JSX.Element {
-  return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />;
+  return (
+    <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} evm={evm} />
+  );
 }
 
 // The swap of the passkey wallet's own page /wallet/swap, handed to the wallet from here with the trade forms, whose

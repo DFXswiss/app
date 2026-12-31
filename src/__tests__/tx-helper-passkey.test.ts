@@ -9,7 +9,7 @@ let mockSession: { address?: string } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   AssetType: { COIN: 'Coin', TOKEN: 'Token' },
-  Blockchain: { BITCOIN: 'Bitcoin' },
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   useAuthContext: () => ({ session: mockSession }),
   useSessionContext: () => ({ isLoggedIn: true, logout: jest.fn() }),
   useSell: () => ({ confirmSell: jest.fn() }),
@@ -141,6 +141,14 @@ describe('useTxHelper with the passkey wallet', () => {
     });
     // The full IBAN never leaves the device.
     expect(JSON.stringify(mockSendPasskeyPayment.mock.calls)).not.toContain('0076');
+  });
+
+  it('never pays an order of an EVM asset in Bitcoin', async () => {
+    setOpenPasskey(wallet);
+    const { result } = renderHook(() => useTxHelper());
+    const order = { ...(sell as object), asset: { blockchain: 'Ethereum' } } as never;
+    await expect(result.current.sendTransaction(order)).rejects.toThrow('An EVM order cannot be paid in Bitcoin.');
+    expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
   });
 
   it('rejects a swap before the passkey payment path is called', async () => {
