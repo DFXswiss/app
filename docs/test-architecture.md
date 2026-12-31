@@ -463,13 +463,13 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   while its owner's `user_data.paymentLinksConfig` has `allowAnonymousInvoices: true`, a setting DFX staff store and no
   customer endpoint writes; `GET /v1/paymentLink/payment` with invoice parameters answers `403` without it. The
   `/invoice` valid-recipient case, the `/invoice` case of a printed payer code that leads to `/pl` and the `/pl`
-  valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts`
-  and the `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
-  (`e2e-stack/specs/fixtures/factories.ts`); the `/invoice` valid-recipient case also checks that another owner's
-  Lightning route without it is not recognized. The payer case lets the API create the invoice and its pending payment,
-  then sets that payment to `Completed` with SQL, because the stack settles none, and expects the API's refusal; it does
-  not prove that a real payment completes the invoice. A green run does not prove how staff set it, that a route stays hidden without it on
-  `/stickers`, or the `403` of `GET /v1/paymentLink/payment` without it.
+  valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts` and the `/stickers` valid-route case of
+  `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices` (`e2e-stack/specs/fixtures/factories.ts`);
+  the `/invoice` valid-recipient case also checks that another owner's Lightning route without it is not recognized. The
+  payer case lets the API create the invoice and its pending payment, then sets that payment to `Completed` with SQL,
+  because the stack settles none, and expects the API's refusal; it does not prove that a real payment completes the
+  invoice. A green run does not prove how staff set it, that a route stays hidden without it on `/stickers`, or the
+  `403` of `GET /v1/paymentLink/payment` without it.
 - **No payment is settled through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The processes `Lightning`
   and `BuyFiatOutput` are on in the stack (`e2e-stack/compose.yml`), so a payment link on a sell route has a quote and
   the `/pl` cases of `e2e-stack/specs/payment-links.spec.ts` assert the pending payment with it, by its priced Ethereum
