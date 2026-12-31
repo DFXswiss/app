@@ -188,7 +188,7 @@ export default function PasskeyEvmSend({
     return () => setBack?.(undefined);
   }, [setBack, canLeaveRun]);
 
-  async function pay(start: Parameters<typeof payEvm>[0]): Promise<void> {
+  async function pay(kind: Review['kind'], start: Parameters<typeof payEvm>[0]): Promise<void> {
     const own: Run = { open: true };
     run.current = own;
     setFailure(undefined);
@@ -211,7 +211,7 @@ export default function PasskeyEvmSend({
       onChanged();
     } catch (error) {
       // The user went back: that is no failure.
-      if (own.open) setFailure(evmErrorText(error, assets));
+      if (own.open) setFailure(evmErrorText(error, assets, kind));
     } finally {
       if (run.current === own) {
         own.open = false;
@@ -281,7 +281,9 @@ export default function PasskeyEvmSend({
       (asset) => asset.key === chosen.key && (chosen.network === undefined || asset.network === chosen.network),
     ) ?? sendable[0];
   const outgoing = networks.flatMap((network) => accounts[network]?.value?.outgoing ?? []);
-  const shownFailure = failure ?? (progress?.status === 'refused' ? evmErrorText(progress.error, assets) : undefined);
+  const shownFailure =
+    failure ??
+    (progress?.status === 'refused' ? evmErrorText(progress.error, assets, progress.review.kind) : undefined);
   const list = (
     <EvmOutgoing
       payments={outgoing}
@@ -294,7 +296,7 @@ export default function PasskeyEvmSend({
   function replace(payment: WalletEvmPayment, kind: 'speedUp' | 'cancel'): void {
     const { network, prepareId } = payment;
     const target = { network, prepareId, kept: keptEvmPayment(prepareId) };
-    void pay((send, confirm) =>
+    void pay(kind, (send, confirm) =>
       kind === 'speedUp' ? send.speedUp({ ...target, fee: 'fast' }, confirm) : send.cancelPayment(target, confirm),
     );
   }
@@ -328,7 +330,9 @@ export default function PasskeyEvmSend({
       return;
     }
     const { network, asset: contract } = asset;
-    void pay((send, confirm) => send.send({ network, asset: contract, recipient: to, amount: units, fee }, confirm));
+    void pay('payment', (send, confirm) =>
+      send.send({ network, asset: contract, recipient: to, amount: units, fee }, confirm),
+    );
   }
 
   return (

@@ -349,8 +349,6 @@ export const PASSKEY_ERROR_EVM_REFUSED = 'This payment cannot be carried out. No
 export const PASSKEY_ERROR_EVM_WOULD_REVERT =
   'The network would not carry out this payment. Nothing was sent. Check the recipient and the amount.';
 export const PASSKEY_ERROR_EVM_FEE_FUNDS = 'The coin of this network does not cover the network fee. Nothing was sent.';
-export const PASSKEY_ERROR_EVM_NONCE_TAKEN =
-  'Another payment of this wallet has taken the place of this one. Check your payments before you send it again.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
@@ -675,7 +673,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // wallet-api does not have the wallet's EVM address yet; the address sync of the wallet brings it.
   AddressNotRegistered: PASSKEY_ERROR_SYNCING,
   AssetUnsupported: PASSKEY_ERROR_EVM_ASSET,
-  NonceTaken: PASSKEY_ERROR_EVM_NONCE_TAKEN,
+  // Of a first submit; a speed-up or a cancellation has its own sentence (EVM_REPLACEMENT_ERROR_TEXTS).
+  NonceTaken: PASSKEY_ERROR_NOT_SENT,
   WouldRevert: PASSKEY_ERROR_EVM_WOULD_REVERT,
   InsufficientFundsForFee: PASSKEY_ERROR_EVM_FEE_FUNDS,
   // Listed by @dfx.swiss/core 2.0.0-beta.48 for routes the wallet does not call: the prices of one asset, the payments

@@ -27,7 +27,11 @@ import type { EvmPaymentReview, EvmReviewer } from '@dfx.swiss/wallet';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { PASSKEY_ERROR_AMOUNT, PASSKEY_ERROR_DESTINATION } from '../components/home/wallet/passkey-error-text';
 import EvmSendEntry from '../components/home/wallet/passkey-evm-entry';
-import { EVM_ERROR_FALLBACK } from '../components/home/wallet/passkey-evm-error-text';
+import {
+  EVM_ERROR_FALLBACK,
+  EVM_ERROR_REPLACEMENT_NOT_SENT,
+  EVM_ERROR_REPLACEMENT_TAKEN,
+} from '../components/home/wallet/passkey-evm-error-text';
 import { evmOnTheWay } from '../components/home/wallet/passkey-evm-outgoing';
 import { getEvmProgress } from '../components/home/wallet/passkey-evm-payment';
 import PasskeyEvmSend, {
@@ -453,6 +457,25 @@ describe('the payments on their way', () => {
     mockSend.speedUp.mockClear();
     await press('Speed up');
     expect(mockSend.speedUp.mock.calls[0][0].kept).toEqual(evmReview().payment);
+  });
+
+  it('says that the payment changed when another version of it was submitted first', async () => {
+    outgoing(evmPayment());
+    const taken = () => Promise.reject(failure('submit-refused', { signed, cause: { code: 'NonceTaken' } }));
+    mockSend.speedUp.mockImplementation(payment(evmReview({ kind: 'speedUp' }), taken));
+    await open();
+    await press('Speed up');
+    await press('Speed up');
+    expect(screen.getByTestId('passkey-evm-failure')).toHaveTextContent(EVM_ERROR_REPLACEMENT_TAKEN);
+    expect(screen.getByTestId('passkey-evm-outgoing')).toBeInTheDocument();
+  });
+
+  it('says that the original payment is on its way when its cancellation could not be prepared', async () => {
+    outgoing(evmPayment());
+    mockSend.cancelPayment.mockRejectedValue(failure('PrepareExpired'));
+    await open();
+    await press('Cancel payment');
+    expect(screen.getByTestId('passkey-evm-failure')).toHaveTextContent(EVM_ERROR_REPLACEMENT_NOT_SENT);
   });
 
   it('cancels a payment, and then offers no speed-up of it', async () => {
