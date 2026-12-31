@@ -103,7 +103,7 @@ test('offers a Lightning payment beside a Bitcoin payment that may have been sen
     },
   });
   await registerThroughGuidance(page);
-  await expect(page.getByTestId('passkey-spark-balance')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your assets' }).getByTestId('passkey-asset-row')).toHaveCount(1);
   const amount = await openSendAmount(page);
   await amount.getByLabel('Amount (BTC)').fill('0.00015');
   await amount.getByRole('button', { name: TO_REVIEW }).click();
