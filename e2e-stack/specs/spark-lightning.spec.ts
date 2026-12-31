@@ -69,6 +69,7 @@ import type { Browser, Locator, Page, Route } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
+import { followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, pageApiFetch } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import {
@@ -115,7 +116,7 @@ import {
   type SparkWalletPage,
 } from './fixtures/spark';
 import { lnurlEncode, MERCHANT_HOST, mainnetInvoice, standInLnurlServer } from './fixtures/third-party';
-import { walletApiFeature } from './fixtures/wallet-api';
+import { walletApiFeature, walletApiFeatures } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: sparkBrowserArgs() } });
 
@@ -175,16 +176,10 @@ async function followLookups(): Promise<void> {
   test.skip(!on, `wallet-api in ${SPARK_ENV} has its LNURL lookup off: a Lightning address or an LNURL-pay is refused`);
 }
 
-/** Whether wallet-api in DEV has `feature`; one it does not name is off. Records the position on the case. */
-async function featureOn(feature: string): Promise<boolean> {
+/** Skips the case while wallet-api in DEV has `feature` off. Records the position on the case. */
+async function followFeature(feature: string): Promise<void> {
   const on = await walletApiFeature(feature, SPARK_ENV);
   test.info().annotations.push({ type: 'switch', description: `wallet-api:${feature}=${on ? 'on' : 'off'}` });
-  return on;
-}
-
-/** Skips the case while wallet-api in DEV has `feature` off. */
-async function followFeature(feature: string): Promise<void> {
-  const on = await featureOn(feature);
   test.skip(!on, `wallet-api in ${SPARK_ENV} has ${feature} off`);
 }
 
@@ -783,7 +778,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
   test('12. a payment shows by itself on the open desk, and Reload data compares the wallet with the Spark network where wallet-api offers that', async () => {
     test.setTimeout(600_000);
     const page = a.page;
-    const compares = await featureOn('sparkRefresh');
+    // A wallet-api without the route does not name the constant.
+    const compares = followWalletApiFeature(await walletApiFeatures(SPARK_ENV), 'sparkRefresh', { absentIsOff: true });
     const before = await sparkBalance(page);
     await receiveFromFaucet(a, 1_900);
     await expectSparkBalance(page, before + 1_900);

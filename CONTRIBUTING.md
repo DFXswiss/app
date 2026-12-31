@@ -906,12 +906,13 @@ build with the switch off has it.
   wallet-api answers `features.sparkRefresh: true`, no timer reads the Spark wallet, and without either it is read every
   15 seconds as before. A stream that worked for more than 30 seconds is opened again at once when it ends. The
   comparison with the Spark network (`POST /v1/wallet/spark/refresh`, `passkey-spark-refresh.ts`) does not depend on this
-  switch: it is there whenever the spark family is on and wallet-api offers it. One the visitor asks for is always sent;
+  switch: it is there whenever the spark family is on and wallet-api offers it. One the visitor asks for
+  shares the comparison that runs or is already being asked for, and is sent otherwise, however recent the last one is;
   one that starts by itself is sent at most every 10 seconds per account and page, and not while one runs or has just
   ended and the stream is open, so it does not use up the limit of the account. A background load keeps what the
   screens show until its answer is in and shows no failure: one that cannot reach wallet-api does not start the offline
-  view of `walletOfflineView` either, so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
-  it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
+  view of `walletOfflineView` either, so a sheet open on the desk stays (a load the visitor starts, such as Reload data,
+  does), and one that succeeds ends it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background

@@ -287,6 +287,25 @@ describe('SparkComparison', () => {
     expect(onRunning).toHaveBeenLastCalledWith(false);
   });
 
+  it('gives a newer comparison the state names the whole time again', async () => {
+    comparison.follow('running');
+    await flush();
+    const settled = jest.fn();
+    void comparison.ask()?.then(settled);
+    jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS - 1);
+    comparison.seen(refresh({ id: 'r2', requestedAt: LATER }));
+    jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS - 1);
+    // The same one named again gets no further time.
+    comparison.seen(refresh({ id: 'r2', requestedAt: LATER }));
+    await flush();
+    expect(settled).not.toHaveBeenCalled();
+    expect(onRunning.mock.calls).toEqual([[true]]);
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect(settled).toHaveBeenCalledWith({ kind: 'failed', code: 'timeout' });
+    expect(onRunning.mock.calls).toEqual([[true], [false]]);
+  });
+
   it('ends the wait for a session that never starts to run', async () => {
     comparison.follow('starting');
     const asked = comparison.ask();

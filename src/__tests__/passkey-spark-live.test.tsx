@@ -507,6 +507,43 @@ describe('useSparkLive', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [
+      'offline',
+      () => jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false),
+      () => window.dispatchEvent(new Event('online')),
+    ],
+    [
+      'hidden',
+      () => jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden'),
+      () => document.dispatchEvent(new Event('visibilitychange')),
+    ],
+  ])('asks nothing for the end of a comparison while the page is %s, and at once after', async (_name, away, back) => {
+    setStream(false);
+    request.mockResolvedValue({ refresh: RUNNING, joined: false });
+    state.mockResolvedValue({ wallet: {}, refresh: RUNNING });
+    const view = show(true);
+    await act(flush);
+    const spy = away();
+    await advance(5 * SPARK_COMPARE_READ_MS);
+    // An event that does not bring the page back changes nothing.
+    act(() => void back());
+    expect(state).not.toHaveBeenCalled();
+
+    spy.mockRestore();
+    act(() => void back());
+    act(() => void back());
+    expect(state).toHaveBeenCalledTimes(1);
+    await act(flush);
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(state).toHaveBeenCalledTimes(2);
+
+    view.unmount();
+    act(() => void back());
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(state).toHaveBeenCalledTimes(2);
+  });
+
   it('asks no more for the end of a comparison once the stream is back, also with an answer still on its way', async () => {
     setStream(false);
     request.mockResolvedValue({ refresh: RUNNING, joined: false });

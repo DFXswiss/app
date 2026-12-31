@@ -278,27 +278,38 @@ export function useSparkLive(
   }, [balance, payments, failed, running, streamOpen, offered, read]);
 
   // Without the stream, the end of a comparison is asked for: the state alone, once a second. What it brought to the
-  // wallet is then read once, with the payments and the sends.
+  // wallet is then read once, with the payments and the sends. A hidden or offline page asks nothing, and asks at once
+  // when it may read again.
   const asks = comparing && running && !streamOpen;
   useEffect(() => {
     if (!link || !comparison || !asks) return undefined;
     let left = false;
+    let held = false;
     let timer: ReturnType<typeof setTimeout>;
     const next = (): void => {
-      timer = setTimeout(() => {
-        const ended = (): void => {
-          if (left) return;
-          if (comparison.seen(link.extras().refresh)) read();
-          else next();
-        };
-        // A state that did not arrive is asked for again.
-        link.session.state().then(ended, ended);
-      }, SPARK_COMPARE_READ_MS);
+      timer = setTimeout(ask, SPARK_COMPARE_READ_MS);
+    };
+    const ended = (): void => {
+      if (left) return;
+      if (comparison.seen(link.extras().refresh)) read();
+      else next();
+    };
+    const ask = (): void => {
+      held = !pageReads();
+      // A state that did not arrive is asked for again.
+      if (!held) link.session.state().then(ended, ended);
+    };
+    const back = (): void => {
+      if (held) ask();
     };
     next();
+    window.addEventListener('online', back);
+    document.addEventListener('visibilitychange', back);
     return () => {
       left = true;
       clearTimeout(timer);
+      window.removeEventListener('online', back);
+      document.removeEventListener('visibilitychange', back);
     };
   }, [link, comparison, asks, read]);
 

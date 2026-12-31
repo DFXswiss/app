@@ -113,6 +113,8 @@ export class SparkComparison {
   private running = false;
   private endedAt?: number;
   private deadline?: ReturnType<typeof setTimeout>;
+  // The comparison the deadline counts for.
+  private timed?: string;
   private retry?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly options: SparkComparisonOptions) {}
@@ -234,11 +236,16 @@ export class SparkComparison {
 
   private changed(): void {
     const running = !this.disposed && (this.compares() || this.waiting.length > 0);
-    if (running === this.running) return;
+    const shown = this.running;
+    // Another comparison than the one the deadline counts for has the whole time again. It counts from the moment this
+    // device learns of it, not from `requestedAt`: a device clock that is wrong would end it at once.
+    const id = this.newest?.status === 'running' ? this.newest.id : this.timed;
+    if (running === shown && (!running || id === this.timed)) return;
     this.running = running;
+    this.timed = id;
     clearTimeout(this.deadline);
     if (running) this.deadline = setTimeout(() => this.expired(), SPARK_REFRESH_DEADLINE_MS);
-    this.options.onRunning(running);
+    if (running !== shown) this.options.onRunning(running);
   }
 
   private expired(): void {
