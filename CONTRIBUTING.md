@@ -1752,7 +1752,9 @@ judgement at a time for all release pull requests in a job-level group with `can
 group; see [Test and review protocol](#test-and-review-protocol)).
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) build and publish, and install
-packages without a dependency audit like every other workflow. Each keeps
+packages without a dependency audit like every other workflow. `prd.yml` names its actions by commit, with the version
+as a comment, and one exact Wrangler version; `scripts/deploy-prd-by-hand.sh` names the same one, which its test
+compares, so whoever raises the version changes both. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
 older deploy never goes live after a newer one).
 
@@ -2050,10 +2052,13 @@ package working, or by an accepted exception. An exception is an entry in
   "package": "the package that carries the advisory",
   "paths": ["node_modules/the-package"],
   "inDependencies": true,
-  "reason": "why it is acceptable, for example where the code runs and why it is not reachable",
+  "reason": "why it is acceptable, for example where the code runs and why it is not reachable. Re-check by YYYY-MM-DD.",
   "decision": "who accepted it, and when"
 }
 ```
+
+`reason` ends with the date by which the entry is checked again: whether a fixed version exists now, and whether the
+reason still holds.
 
 `paths` lists the install paths `npm audit --json` names for the package (its
 `nodes`; npm names them per package, not per advisory), as they were when the
