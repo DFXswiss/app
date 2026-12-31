@@ -606,7 +606,8 @@ export async function registerUnlockedDesk(
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   await account;
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  // The entry is there; the glass design keeps it behind the line of the history (openHistory).
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
 }
 
 export async function openSettings(page: Page): Promise<void> {
@@ -697,6 +698,11 @@ export async function openFold(panel: Locator, title: string): Promise<void> {
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  // Until the panel has its full height the page is too short to scroll to what it holds.
+  await panel.evaluate(async (node) => {
+    const moving = node.getAnimations({ subtree: true }).filter((animation) => animation instanceof CSSTransition);
+    await Promise.allSettled(moving.map((animation) => animation.finished));
+  });
 }
 
 // Back through the steps of a settings page to the settings it was opened from.
@@ -724,6 +730,11 @@ export const RECEIVE_PAGE = 'Receive';
 // A wallet subpage: its own route, a heading with the page title and a Back button.
 export function walletPage(page: Page, title: string | RegExp): Locator {
   return page.getByRole('region', { name: title });
+}
+
+// The code of Receive itself, without the signs in its middle, which are drawings of their own.
+export function receiveCode(within: Page | Locator): Locator {
+  return within.getByTestId('passkey-receive-qr').locator('svg:not([data-testid="passkey-qr-mark"] svg)');
 }
 
 export async function pageControls(page: Page, title: string): Promise<Locator[]> {
@@ -1119,11 +1130,11 @@ export async function expectPrimaryLook(button: Locator, enabled: boolean): Prom
   await expect
     .poll(fill)
     .toContain(enabled ? 'linear-gradient(rgb(30, 110, 247), rgb(11, 87, 207))' : 'rgb(227, 227, 233)');
-  await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 97, 116)');
+  await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 98, 120)');
 }
 
-// The buttons under the code of Receive: flat, without glass or shadow, equally wide over the whole row, and each label
-// inside its button.
+// The buttons in the card of the code of Receive: the gray glass with its edge, equally wide over the whole row, and each
+// label inside its button.
 export async function expectReceiveButtons(receive: Locator, names: string[]): Promise<Locator[]> {
   const row = receive.locator('.passkey-receive-buttons');
   await expect(row.getByRole('button')).toHaveText(names);
@@ -1143,7 +1154,8 @@ export async function expectReceiveButtons(receive: Locator, names: string[]): P
         width: box.width,
         height: box.height,
         fits: text.left >= box.left && text.right <= box.right && text.top >= box.top && text.bottom <= box.bottom,
-        flat: style.backgroundImage === 'none' && style.boxShadow === 'none' && style.backdropFilter === 'none',
+        glass: style.backgroundImage.includes('linear-gradient') && style.boxShadow.includes('inset'),
+        fill: style.backgroundColor,
       };
     });
     return { left: bounds.left, right: bounds.right, boxes };
@@ -1152,10 +1164,11 @@ export async function expectReceiveButtons(receive: Locator, names: string[]): P
   expect(boxes[0].left).toBeCloseTo(measured.left, 0);
   expect(boxes[boxes.length - 1].right).toBeCloseTo(measured.right, 0);
   for (const box of boxes) {
-    expect(box.height).toBeCloseTo(52, 0);
+    expect(box.height).toBeCloseTo(44, 0);
     expect(box.width).toBeCloseTo(boxes[0].width, 0);
     expect(box.fits).toBe(true);
-    expect(box.flat).toBe(true);
+    expect(box.glass).toBe(true);
+    expect(box.fill).toBe('rgba(118, 118, 128, 0.12)');
   }
   return buttons;
 }
@@ -1370,7 +1383,7 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }
 

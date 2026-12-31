@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './visual/fixtures';
 import {
   TO_REVIEW,
@@ -12,6 +12,7 @@ import {
   openSettings,
 } from './helpers/passkey-spec';
 import { answerSparkChallenge, openSettingsGroup, walletNetworks, WALLET_NETWORK_IDS } from './helpers/passkey-wallet';
+import { KEEP_UNLOCKED } from './helpers/wallet-texts';
 
 // The wallet of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin, which the
 // app reads from `features` of GET /v1/wallet/config; DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
@@ -168,9 +169,15 @@ async function openEmail(page: Page, offered = true, lightning = false): Promise
   return state;
 }
 
+// A button of the e-mail login. The glass design shows it on a sheet over the choice or the login card, whose buttons of
+// the same names stay behind it; the sheet comes last.
+function sheetButton(page: Page, name: string): Locator {
+  return page.getByRole('button', { name, exact: true }).last();
+}
+
 async function createAccount(page: Page, keepUnlocked = true): Promise<void> {
-  await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  if (!keepUnlocked) await page.getByLabel('Keep the wallet unlocked on this device for 7 days.').uncheck();
+  await sheetButton(page, 'Create a new wallet').click();
+  if (!keepUnlocked) await page.getByLabel(KEEP_UNLOCKED).uncheck();
   await page.getByLabel('E-mail address').fill(ADDRESS);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
@@ -290,7 +297,7 @@ async function reloadAndUnlock(page: Page): Promise<void> {
 async function logIn(page: Page, password = PASSWORD): Promise<void> {
   await page.getByLabel('E-mail address').fill(ADDRESS);
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await sheetButton(page, 'Log in').click();
 }
 
 // Lightning of an e-mail account (the spark family on): the Spark session is the handbook's (window.__dfxHandbookSpark,
@@ -401,7 +408,7 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-start.png', { fullPage: true });
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use e-mail and password instead' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-welcome.png', { fullPage: true });
     await page.getByRole('button', { name: 'Use e-mail and password instead' }).click();
@@ -480,17 +487,23 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByLabel('E-mail address')).toBeFocused();
     await expect(page).toHaveScreenshot('passkey-email-login.png', { fullPage: true });
     await page.getByLabel('E-mail address').fill('person@example');
-    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await sheetButton(page, 'Log in').click();
     await expect(page.getByText('Please enter a valid e-mail address.')).toBeVisible();
     await expect(page.getByText('Please enter the password.')).toBeVisible();
+    for (const field of ['E-mail address', 'Password']) {
+      await expect(page.getByLabel(field, { exact: true })).toHaveCSS('border', '2px solid rgb(174, 68, 95)');
+    }
     await expect(page).toHaveScreenshot('passkey-email-login-invalid.png', { fullPage: true });
-    await page.getByRole('button', { name: 'Use a passkey instead' }).click();
+    // Closing the sheet is the way back to the passkey; the choice stood behind it.
+    const sheet = page.getByRole('dialog', { name: 'Log in with e-mail and password' });
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toHaveCount(0);
     await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
   });
 
   test('creates a wallet, signs out, and opens it again with the e-mail address and the password', async ({ page }) => {
     const state = await openEmail(page);
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await sheetButton(page, 'Create a new wallet').click();
     await expect(page.getByRole('heading', { name: 'Create a wallet with e-mail and password' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-create.png', { fullPage: true });
     await page.getByLabel('Password', { exact: true }).fill('short');
@@ -501,7 +514,9 @@ test.describe('Wallet with e-mail and password', () => {
     expect(state.seed).not.toBeNull();
     // The settings of an e-mail account: Change password and Sign out, no passkey entry.
     await openSettings(page);
-    await expect(page.getByText('E-mail and password', { exact: true })).toBeVisible();
+    const account = page.getByTestId('passkey-settings-account');
+    await expect(account.getByText('Your account', { exact: true })).toBeVisible();
+    await expect(account.locator('.passkey-settings-badge')).toHaveText('E-mail and password: Unlocked');
     await expect(page.getByRole('button', { name: 'Use another passkey' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Check passkey status' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Danger zone' })).toHaveCount(0);
@@ -513,7 +528,7 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
     await expect(page).toHaveScreenshot('passkey-email-signed-out.png', { fullPage: true });
     await page.getByLabel('Password', { exact: true }).fill('not the password 0');
-    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await sheetButton(page, 'Log in').click();
     await expect(page.getByRole('alert')).toHaveText('The e-mail address or the password is not correct.', {
       timeout: 60000,
     });
@@ -578,7 +593,7 @@ test.describe('Wallet with e-mail and password', () => {
   test('says that an address has a wallet already', async ({ page }) => {
     const state = await openEmail(page);
     state.registerRefusal = { status: 409, code: 'EmailTaken' };
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await sheetButton(page, 'Create a new wallet').click();
     await page.getByLabel('E-mail address').fill(ADDRESS);
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await page.getByLabel('Confirm password').fill(PASSWORD);
@@ -593,7 +608,7 @@ test.describe('Wallet with e-mail and password', () => {
   test('shows the busy line while the wallet is secured', async ({ page }) => {
     const state = await openEmail(page);
     state.holdRegister = true;
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await sheetButton(page, 'Create a new wallet').click();
     await page.getByLabel('E-mail address').fill(ADDRESS);
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await page.getByLabel('Confirm password').fill(PASSWORD);

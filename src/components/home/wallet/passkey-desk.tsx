@@ -182,6 +182,7 @@ import {
   subscribeFiatAfterLink,
   takeFiatAfterLink,
 } from './passkey-login-link';
+import type { HistoryFold } from './passkey-history-fold';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
@@ -542,6 +543,9 @@ export interface PasskeyDeskProps {
   // Requests the code of the KYC flow (connect-wrapper.tsx). The desk calls it as soon as the KYC page is shown, beside
   // the page's DFX sign-in, so the code is not requested only after the sign-in (docs/response-time-rule.md).
   kycCode?: () => void;
+  // The KYC level of the DFX account the app holds at this moment (connect-wrapper.tsx), only to show it in the
+  // settings. Nothing is requested for it, and the desk shows it only while that session is this wallet's own.
+  kycLevel?: number;
   // A history row opens the page of `id`: what the row shows of it (none where the page may show other figures).
   onOpenTransaction?: (id: string, known?: KnownTransaction) => void;
   onCancel: () => void;
@@ -620,6 +624,10 @@ function failureRecord(errorCode: string): DiagnosticPayload {
 // remounts the desk.
 let supportFromSettings: string | undefined;
 
+// The wallet session whose history row opened a transaction page, in page memory only: the desk leaves the page for it,
+// and the next one, on the way back, finds the history unfolded. Every other arrival at the home page finds it closed.
+let historyLeftOpen: string | undefined;
+
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
 export default function PasskeyDesk({
   onCancel,
@@ -640,6 +648,7 @@ export default function PasskeyDesk({
   supportCode,
   kyc,
   kycCode,
+  kycLevel,
   onOpenTransaction,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
@@ -749,6 +758,13 @@ export default function PasskeyDesk({
   // page, so it is not a state of this component); it ends when the wallet is back on its home.
   useEffect(() => {
     if (page === 'home') askSparkOpenSends(false);
+  }, [page]);
+  // Glass design: the history folds behind one line (historyLeftOpen).
+  const [historyOpen, setHistoryOpen] = useState(() => open !== undefined && historyLeftOpen === open.token);
+  const historyFold: HistoryFold = { open: historyOpen, onToggle: () => setHistoryOpen(!historyOpen) };
+  useEffect(() => {
+    historyLeftOpen = undefined;
+    if (page !== 'home') setHistoryOpen(false);
   }, [page]);
   // The destination check of the Spark wallet, set by the Spark scope while Lightning is on.
   const sparkCheckRef = useRef<SparkDestinationCheck | undefined>(undefined);
@@ -2275,6 +2291,9 @@ export default function PasskeyDesk({
     read: (family) => readAddress(sessionKeys, family as DerivedReceiveFamily),
     note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : null),
     onCopy: (address) => void copyAddress(address),
+    // Only Bitcoin has a Receive page of this very address.
+    onShowCode: (family) =>
+      glass && family === 'bitcoin' && networkSources.bitcoin ? () => openPage('receive', true) : undefined,
   };
   const toastView = toast && (
     <div
@@ -2342,17 +2361,18 @@ export default function PasskeyDesk({
     if (ownDfx && open && canUseKeys(open) && isSupportPage(current)) return supportContent(current, open);
     // A support page reaches the screen edges (wallet-transfer.css) and keeps its content 20px from them, as the design;
     // buy and sell stay inside the page padding with 16px.
-    // In the glass design the column of the referral page has the gutter itself.
-    const inset = glass ? (current === 'referral' ? '' : 'px-4') : isSupportPage(current) ? 'px-5' : 'px-4';
+    // In the glass design the column of the referral page and of the KYC page has the gutter itself.
+    const ownGutter = glass && (current === 'referral' || current === 'kyc');
+    const inset = ownGutter ? '' : !glass && isSupportPage(current) ? 'px-5' : 'px-4';
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
-    if (ownDfx && open && isTradePage(current) && FeatureFlags.walletTradePages) {
+    if (ownDfx && open && canUseKeys(open) && isTradePage(current) && FeatureFlags.walletTradePages) {
       return trade ? (
         trade(current, {
           blockchain: bitcoinBlockchain(open.bitcoinNetwork),
           onDone: () => navigate(WALLET_PATHS.home),
           onBusy: setTradeBusy,
           onHolding: setTradeHolding,
-          evm: canUseKeys(open) ? tradeEvm(open) : undefined,
+          evm: tradeEvm(open),
         })
       ) : (
         <></>
@@ -2423,15 +2443,33 @@ export default function PasskeyDesk({
   const localChain = build === 'loc' || build === 'test';
   // What the Spark session receives: a Lightning invoice where wallet-api offers the network Lightning, the Spark
   // address where it offers the network Spark.
-  // The glass design creates no invoice: Lightning is the wallet's Lightning address there.
+  // The glass design shows no invoice form here: its Lightning page has the wallet's Lightning address.
   const sparkMethods = sparkReceiveMethods(!glass && networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
   // The glass design names the kinds On-Chain, Spark and Lightning only on Receive.
   const bitcoinName = glass && page !== 'receive' && page !== 'receive-address' ? 'Bitcoin' : 'Bitcoin Onchain';
+  // Values in the display currency for the send flows and an asked amount (switch walletFiatValues), from wallet-api's
+  // value route.
+  const sendFiat = FeatureFlags.walletFiatValues
+    ? {
+        currency: currentSymbol,
+        load: walletApi.getBtcValue,
+        // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
+        blockchain: bitcoinBlockchain(network),
+      }
+    : undefined;
   const networkSources: NetworkSources = {
+    fiat: sendFiat,
     bitcoinLabel: network === 'mainnet' || !localChain ? bitcoinName : bitcoinLabel(network),
     bitcoin:
       bitcoinEnabled && (network === 'mainnet' || localChain)
-        ? { read: () => readReceive('bitcoin'), receiveIndex, reading: accountReading }
+        ? {
+            read: () => readReceive('bitcoin'),
+            receiveIndex,
+            reading: accountReading,
+            history: account?.history,
+            complete: account?.complete,
+            historyComplete: account && 'historyComplete' in account ? account.historyComplete : undefined,
+          }
         : undefined,
     // The device derives no Spark address (DerivedReceiveFamily): the page of the network Spark shows wallet-api's
     // receive of the Spark session, its Spark address and, where the network Lightning is offered too, its invoice.
@@ -2604,6 +2642,7 @@ export default function PasskeyDesk({
         buyDisabled={busy || submissionPending}
         dfxUnreachable={noteKind === 'dfx'}
         bitcoinNote={reuseHint('passkey-receive-reuse')}
+        onDone={() => navigate(WALLET_PATHS.home)}
       />
     ) : (
       <PasskeyNetworkSend
@@ -2834,15 +2873,6 @@ export default function PasskeyDesk({
   }
 
   function bitcoinSendPanel(): JSX.Element {
-    // Values in the display currency for the send flows (switch walletFiatValues), from wallet-api's value route.
-    const sendFiat = FeatureFlags.walletFiatValues
-      ? {
-          currency: currentSymbol,
-          load: walletApi.getBtcValue,
-          // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
-          blockchain: bitcoinBlockchain(network),
-        }
-      : undefined;
     return (
       <PasskeySendPanel
         form={page === 'send-address'}
@@ -2962,7 +2992,7 @@ export default function PasskeyDesk({
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const choice = current === 'receive-choice' || current === 'send-choice';
-    const step = isSettingsPage(current) || (glass !== null && current === 'referral');
+    const step = isSettingsPage(current) || (glass !== null && (current === 'referral' || current === 'kyc'));
     const pageFont = `${current === 'referral' && !glass ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
       step ? ' passkey-step-main' : ''
     }${current === 'referral' || choice || step ? ' [font-family:var(--passkey-font)]' : ''}`;
@@ -3082,6 +3112,7 @@ export default function PasskeyDesk({
       entry && !page
         ? knownEntry(entry, translateHome, locale)
         : account && knownBitcoinTx(account, target, opaqueIds, translateHome, locale);
+    historyLeftOpen = token;
     onOpenTransaction?.(target, glass ? known() : undefined);
     if (page) openPayment(page);
     else navigate(walletTxPath(id));
@@ -3296,8 +3327,10 @@ export default function PasskeyDesk({
               onShown={setHistoryShown}
               payments={paymentsShown}
               hidden={welcome}
+              fold={historyFold}
               fallback={
                 <PasskeyWalletHistory
+                  fold={historyFold}
                   history={
                     shownHistory && {
                       ...shownHistory,
@@ -3331,6 +3364,7 @@ export default function PasskeyDesk({
         <PasskeySettingsSheet
           busy={busy || submissionPending || importSending}
           emailAccount={open.email !== undefined}
+          kycLevel={ownDfx ? kycLevel : undefined}
           expert={
             expertModeOn()
               ? {

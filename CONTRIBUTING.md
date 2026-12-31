@@ -935,9 +935,9 @@ build with the switch off has it.
   `walletGlassDesign`, Display and Wallets stay open,
   Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
   closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
-  the very bottom (owner order of 2026-12-15, #2090). With `walletGlassDesign` on, the groups Advanced (while expert
-  mode is offered) and Wallet and support stay open, and Security, Export, Help and Danger zone start closed and fold
-  whatever this switch says. It has no route and no backend request of
+  the very bottom (owner order of 2026-12-15, #2090). With `walletGlassDesign` on, Wallet and support stays
+  open, and Display, the row Expert mode (under Advanced, while expert mode is offered), Security, Export, Help and
+  Danger zone start closed and fold whatever this switch says. It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`). With
@@ -1038,7 +1038,9 @@ build with the switch off has it.
   opens the form at `/wallet/send/address`. The settings open
   `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey` as pages instead of sheets. A wallet
   known to be empty and unused shows a welcome view on `/wallet`.
-  History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
+  The history is folded behind the one line History and unfolds in place with every row; it is closed on arrival and
+  stays open on the way back from a transaction, which only the memory of the page knows (`passkey-history-fold.tsx`).
+  A row has its kind below the date or in its place when the date is missing.
   The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
   referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
   Settings offers Glass effect under Display. Turning it off keeps layout, sizes, edges and shadows with opaque
