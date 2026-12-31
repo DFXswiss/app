@@ -27,7 +27,8 @@
     "coinbaseMaturity": 100
   },
   "production": {
-    "blockIntervalSeconds": 30,
+    "normative": false,
+    "defaultBlockIntervalSeconds": 30,
     "burnAddress": "bcrt1qrz05qq6tu7senu06nzgkdrhr4dsyn7pd8rrghec0t9h2ktsc27ms6a76al"
   },
   "policy": {
@@ -45,6 +46,7 @@
     "addressPrefix": "bcrt1z"
   },
   "controlBlock": { "leafVersionBytes": 1, "pathHashBytes": 32, "maxPathHashes": 128 },
+  "merkle": { "leafTag": "TapLeaf", "branchTag": "TapBranch" },
   "leafVersion": "0xc2",
   "annexPrefix": "0x50",
   "components": [
@@ -83,7 +85,9 @@
     "scriptSuffix": "ac",
     "scriptBytes": 150,
     "hashType": "0x01",
-    "shrincsSignatures": "stateless"
+    "shrincsSignatures": "stateless",
+    "witness": ["signature", "script", "controlBlock"],
+    "annex": "none"
   },
   "node": {
     "coreVersion": "31.3",
@@ -97,7 +101,7 @@
   },
   "drafts": {
     "waystone": {
-      "title": "Waystone (Pay to Merkle Root)",
+      "title": "Waystone",
       "repository": "BitcoinWaystone/bips",
       "commit": "e656aaba7c9838165a531de302e754f3c4307cac",
       "file": "bip-waystone.md",
@@ -131,7 +135,7 @@
       "requires": []
     },
     "shrincs": {
-      "title": "SHRINCS: A Compact Hash-Based Signature Scheme (BIP 363)",
+      "title": "SHRINCS: A Compact Hash-Based Signature Scheme",
       "repository": "bitcoin/bips",
       "commit": "19e39029f73ff8a1b096ec67798d8d9675955406",
       "file": "bip-0363.md",
