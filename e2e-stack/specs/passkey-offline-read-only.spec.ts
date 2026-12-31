@@ -33,6 +33,7 @@ import {
   deskBalance,
   expectDesk,
   installPrfAuthenticator,
+  openHistory,
   openReceiveAddress,
   openSettingsGroup,
   openWallet,
@@ -133,6 +134,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await expect(notice).toContainText(OFFLINE_HINT);
 
     // The last synced state: the received payment is in the history, as a row that opens no page.
+    await openHistory(page);
     if (paid) await expect(received).toBeVisible();
     await expect(history.getByRole('button').filter({ hasText: 'Received Bitcoin' })).toHaveCount(0);
     await expect(history.getByRole('link')).toHaveCount(0);
@@ -147,6 +149,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await expect(notice).toHaveCount(0, { timeout: 30_000 });
     await expectDesk(page);
     if (paid) {
+      await openHistory(page);
       await expect(history.getByRole('button').filter({ hasText: 'Received Bitcoin' })).toBeVisible({
         timeout: 30_000,
       });

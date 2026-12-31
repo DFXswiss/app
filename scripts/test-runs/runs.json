@@ -368,6 +368,7 @@
       "topics": ["passkey opening", "passkey lock", "passkey reload"],
       "tests": [
         "connect-passkey",
+        "passkey-ended-session",
         "passkey-guard",
         "passkey-last-credential",
         "passkey-lock",
@@ -403,6 +404,7 @@
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
+        "passkey-receive-ask",
         "passkey-receive-code",
         "passkey-tx-detail",
         "passkey-wallet",
@@ -910,7 +912,12 @@
     {
       "name": "visual/passkey sign-in",
       "topics": ["passkey sign-in"],
-      "files": ["passkey-login.spec.ts", "passkey-new-entry.spec.ts", "wallet-entry.spec.ts"]
+      "files": [
+        "passkey-account-choice.spec.ts",
+        "passkey-login.spec.ts",
+        "passkey-new-entry.spec.ts",
+        "wallet-entry.spec.ts"
+      ]
     },
     {
       "name": "visual/passkey wallet",

@@ -26,6 +26,7 @@ import { IconVariant } from '@dfx.swiss/react-components';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { NavigationLink } from 'src/components/navigation-link';
+import { FeatureFlags } from 'src/config/feature-flags';
 
 function Location(): JSX.Element {
   const { pathname, search } = useLocation();
@@ -63,5 +64,41 @@ describe('NavigationLink', () => {
 
     expect(screen.getByTestId('location')).toHaveTextContent('/buy?feature=Passkey');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('switch internalPages', () => {
+    const shipped = FeatureFlags.internalPages;
+
+    afterEach(() => {
+      FeatureFlags.internalPages = shipped;
+    });
+
+    it('shows and opens the entry of a staff page while the switch is on', () => {
+      FeatureFlags.internalPages = true;
+      renderLink('/compliance', jest.fn(), '/buy');
+      fireEvent.click(screen.getByTestId('styled-link'));
+
+      expect(screen.getByTestId('location')).toHaveTextContent('/compliance');
+    });
+
+    it('shows no entry of a staff page while the switch is off', () => {
+      FeatureFlags.internalPages = false;
+      renderLink('/compliance', jest.fn(), '/buy');
+
+      expect(screen.queryByTestId('styled-link')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('icon-wallet')).not.toBeInTheDocument();
+    });
+
+    it.each(['/account', '/support', '/hardware-key', '/hardware-key/add', 'https://dfx.swiss/compliance'])(
+      'shows the entry %s in both positions',
+      (url) => {
+        for (const on of [true, false]) {
+          FeatureFlags.internalPages = on;
+          const { unmount } = renderLink(url, jest.fn(), '/buy');
+          expect(screen.getByTestId('styled-link')).toBeInTheDocument();
+          unmount();
+        }
+      },
+    );
   });
 });

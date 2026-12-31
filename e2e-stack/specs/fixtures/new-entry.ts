@@ -7,7 +7,7 @@ import { expectUnknownPage } from './switch-off';
 async function expectNoNewEntry(page: Page): Promise<void> {
   await ensurePasskeyPage();
   await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/new');
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toHaveCount(0);
 }
 
 /**

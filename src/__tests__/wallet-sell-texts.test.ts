@@ -35,6 +35,13 @@ describe('the amount of a sale', () => {
     },
   );
 
+  it('takes no more decimals than the asset has, and never more than a quote carries', () => {
+    expect(amountInput('1', '1.123456', 6)).toBe('1.123456');
+    expect(amountInput('1', '1.1234567', 6)).toBe('1');
+    expect(amountInput('1', '1,', 0)).toBe('1.');
+    expect(amountInput('1', '0.123456789', 18)).toBe('1');
+  });
+
   it('quotes only an amount above zero, with at most the decimals of bitcoin', () => {
     expect(BTC_DECIMALS).toBe(8);
     expect(quotableAmount('0.001')).toBe(0.001);
@@ -44,6 +51,19 @@ describe('the amount of a sale', () => {
     expect(quotableAmount('0')).toBeUndefined();
     expect(quotableAmount('0,1')).toBeUndefined();
     expect(quotableAmount('0.123456789')).toBeUndefined();
+  });
+
+  // A quote carries the amount as a JavaScript number: a text it would change never becomes another, larger sale.
+  it('refuses an amount a number would round, and takes the longest one it carries', () => {
+    expect(Number('999999999.99999999')).toBe(1000000000);
+    for (const lossy of ['999999999.99999999', '9007199254740993', '9'.repeat(400)]) {
+      expect(quotableAmount(lossy)).toBeUndefined();
+      expect(amountInput('999999999', lossy)).toBe('999999999');
+    }
+    expect(amountInput('9', '9999999.99999999')).toBe('9999999.99999999');
+    expect(quotableAmount('9999999.99999999')).toBe(9999999.99999999);
+    expect(quotableAmount('.00000001')).toBe(1e-8);
+    expect(amountInput('9', ',')).toBe('.');
   });
 });
 

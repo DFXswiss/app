@@ -71,7 +71,7 @@ import { apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
-import { followSwitch } from './fixtures/follow-switch';
+import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { LOC_WALLET_API_URL, passwordWalletOn, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import {
@@ -1411,7 +1411,9 @@ test.describe('Passkey wallet support', () => {
     await registerWallet(page, 'E2E support replace');
     if (!(await supportOn(page, sent))) return;
 
-    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    // DFX does not know this wallet yet, so the question follows what the DFX API allows the mail account.
+    const { question, own } = await followAccountChoice(mailSession);
+    const replace = page.getByRole('dialog', { name: question });
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Contact support/ }).click();
     await expect(replace).toBeVisible({ timeout: 30_000 });
@@ -1424,7 +1426,7 @@ test.describe('Passkey wallet support', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Contact support/ }).click();
     await expect(replace).toBeVisible({ timeout: 30_000 });
-    await replace.getByRole('button', { name: 'Continue', exact: true }).click();
+    await replace.getByRole('button', { name: own, exact: true }).click();
     await expect(walletPage(page, 'Support').getByRole('heading', { name: 'Your tickets' })).toBeVisible({
       timeout: 60_000,
     });

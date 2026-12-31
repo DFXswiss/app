@@ -11,6 +11,7 @@ import {
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { useBlockchain } from '../../../hooks/blockchain.hook';
 import { getOfferableCollectionAccount, personalIbanMismatchSentence } from '../../../util/personal-iban';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
 import { applyIbanSwitchTarget, ibanSwitchLabelKey, nextIbanSwitchTarget } from '../../payment/payment-info-buy';
@@ -19,9 +20,19 @@ import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../.
 import { COPY_FAILED, COPY_FEEDBACK_MS, writeClipboard } from '../wallet/passkey-copy';
 import { GlassDesignContext } from '../wallet/passkey-glass/context';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
-import type { WalletTradeFrame } from '../wallet/passkey-desk';
+import type { WalletTradeEvm, WalletTradeFrame } from '../wallet/passkey-desk';
+import { useEvmTrade } from '../wallet-trade-kit/evm-orders.hook';
+import {
+  assetChoices,
+  chooseAsset,
+  EVM_CONFIRM_FAILED,
+  EVM_LOGIN_TEXTS,
+  EVM_LOGIN_WAYS,
+  isEvmAsset,
+} from '../wallet-trade-kit/evm-trade';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
+import { NetworkRow } from '../wallet-trade-kit/network-row';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
 import { TradeSignInFrame as SignInFrame } from '../wallet-trade-kit/sign-in-frame';
 import { CheckIcon, ClockIcon, CopyIcon, SwapIcon } from '../wallet-trade-kit/trade-icons';
@@ -127,15 +138,17 @@ export interface WalletBuyFlowProps {
   // place of its offline view, so the transfer stays in sight and the same quote is confirmed back online. False once
   // none is held (New offer, the confirmation, leaving the page).
   onHolding: (holding: boolean) => void;
+  // The wallet's EVM side: its networks add their assets, delivered to the wallet's own EVM address. None: Bitcoin alone.
+  evm?: WalletTradeEvm;
 }
 
 // The passkey wallet's own bank purchase on /wallet/buy (switch walletBuyFlow): the amount (step 1), the bank transfer
 // (step 2) and the confirmation. It runs on the DFX API like the app's buy form (the buy exception of the wallet client
 // rule), opens no page of the app, and never scrolls (FitScreen).
-export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }: WalletBuyFlowProps): JSX.Element {
+export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding, evm }: WalletBuyFlowProps): JSX.Element {
   const { translate } = useSettingsContext();
   const glass = useContext(GlassDesignContext);
-  const quote = useWalletBuyQuote(blockchain);
+  const quote = useWalletBuyQuote(blockchain, useEvmTrade(evm));
   const [step, setStep] = useState<Step>('form');
   const [done, setDone] = useState<Done>();
   const [confirming, setConfirming] = useState(false);
@@ -494,7 +507,8 @@ function BuyForm({
   const shownCurrency = resumed ? resumed.currency.name : currencyName;
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
 
-  const assetOptions: UnitOption[] = quote.assets.map((item) => ({
+  // The held transfer's own asset stands in the menu while it is resumed, on the network it was bought on.
+  const assetOptions: UnitOption[] = assetChoices(quote.assets, resumed?.asset ?? asset).map((item) => ({
     value: item.uniqueName,
     symbol: item.name,
     name: item.description || item.name,
@@ -660,6 +674,15 @@ function BuyForm({
     );
     // Back into the wallet, which signs in again; a retry would resend the refused login.
     primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
+  } else if (state.kind === 'evmLogin') {
+    side = (
+      <TradeNotice tone="danger" testId="wallet-buy-evm-login">
+        <span>{t(EVM_LOGIN_TEXTS[state.fault])}</span>
+      </TradeNotice>
+    );
+    const way = EVM_LOGIN_WAYS[state.fault];
+    if (way === 'retry') primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
+    if (way === 'leave') primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
   } else if (state.kind === 'unrecognized') {
     side = (
       <TradeNotice
@@ -822,11 +845,16 @@ function BuyForm({
               <TradeUnit
                 options={assetOptions}
                 value={resumed ? resumed.asset.uniqueName : (asset?.uniqueName ?? '')}
-                onChange={resume ? undefined : quote.setAsset}
+                onChange={resume ? undefined : (next) => quote.setAsset(chooseAsset(quote.assets, next, asset))}
                 menuLabel={t('Choose an asset')}
                 changeLabel={(option) => t('{{name}}, change', { name: option.name })}
               />
             </div>
+            <NetworkRow
+              assets={quote.assets}
+              asset={resumed ? resumed.asset : asset}
+              onChange={resume ? undefined : quote.setAsset}
+            />
           </AmountCard>
         </>
       }
@@ -892,6 +920,7 @@ function BuyTransfer({
   onNewOffer: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const { toString } = useBlockchain();
   const glass = useContext(GlassDesignContext) !== null;
   const [tab, setTab] = useState<'text' | 'qr'>('text');
   const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
@@ -1109,6 +1138,12 @@ function BuyTransfer({
       <span className="wtk-summary-sub wtk-dense-hidden">
         {updating ? (
           <Placeholder width="14ch" />
+        ) : isEvmAsset(buy.asset) ? (
+          t('for ≈ {{amount}} {{asset}} on {{network}}', {
+            amount: cryptoAmount(buy.estimatedAmount),
+            asset: buy.asset.name,
+            network: toString(buy.asset.blockchain),
+          })
         ) : (
           t('for ≈ {{amount}} {{asset}}', { amount: cryptoAmount(buy.estimatedAmount), asset: buy.asset.name })
         )}
@@ -1255,7 +1290,8 @@ function BuyTransfer({
               paused "Check again"). */}
           {quote.confirmError && quote.confirmErrorQuoteId === buy.id && !dead && !updating ? (
             <TradeNotice tone="danger" testId="wallet-buy-confirm-error">
-              <span>{quote.confirmError}</span>
+              {/* The API's message as it came; the wallet's own sentence in the chosen language. */}
+              <span>{quote.confirmError === EVM_CONFIRM_FAILED ? t(EVM_CONFIRM_FAILED) : quote.confirmError}</span>
             </TradeNotice>
           ) : null}
         </>

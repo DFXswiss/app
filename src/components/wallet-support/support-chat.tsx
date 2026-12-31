@@ -279,7 +279,7 @@ function SupportTicketChat({
           return (
             <div key={message.id} className="flex flex-col">
               {newDay && (
-                <p className="mb-2 mt-3 text-center text-[13px] font-semibold text-dfxGray-800">
+                <p className="passkey-support-day mb-2 mt-3 text-center text-[13px] font-semibold text-dfxGray-800">
                   {new Date(message.created).toLocaleDateString(locale, {
                     weekday: 'long',
                     day: 'numeric',
@@ -380,7 +380,7 @@ function SupportTicketChat({
           event.target.value = '';
         }}
       />
-      <div className="flex items-end gap-1">
+      <div className="passkey-support-line flex items-end gap-1">
         <button
           type="button"
           className={`${SUPPORT_ICON_BUTTON} h-12`}

@@ -134,6 +134,7 @@ jest.mock('../components/url-login-gate', () => ({
 import { Blockchain } from '@dfx.swiss/react';
 import { createMemoryRouter } from 'react-router-dom';
 import type { DataRouter as Router } from 'react-router-dom';
+import { FeatureFlags } from '../config/feature-flags';
 import { setInviteSwitches } from '../util/invite-switches';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
@@ -627,6 +628,7 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
         { path: '/buy', element: null },
         { path: '/buy/sell', element: null },
         { path: '/sell', element: null },
+        { path: '/compliance', element: null },
       ],
       { initialEntries: ['/buy?session=x'] },
     ) as unknown as Router;
@@ -662,6 +664,25 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
     expect(realRouter.state.location.search).toBe(search);
     expect(realRouter.state.location.hash).toBe(hash);
     expect(unhandled).toEqual([]);
+  });
+
+  describe('to a staff page (switch internalPages)', () => {
+    const shipped = FeatureFlags.internalPages;
+
+    afterEach(() => {
+      FeatureFlags.internalPages = shipped;
+    });
+
+    it.each([
+      [true, '/compliance'],
+      [false, '/account'],
+    ])('with the switch %s, opens %s', async (on, pathname) => {
+      FeatureFlags.internalPages = on;
+      const realRouter = await startWithRedirect('/compliance');
+
+      expect(realRouter.state.location.pathname).toBe(pathname);
+      expect(unhandled).toEqual([]);
+    });
   });
 
   // Unlike React Router 6, which showed the not-found screen for it, surrounding whitespace is trimmed and the
@@ -1173,6 +1194,53 @@ describe('WalletContextProvider public API', () => {
     expect(mockAuthenticateWithChallenge.mock.calls[0][1]).toBe('passkey-signature');
     expect(mockAuthenticateWithChallenge.mock.calls[0][11]).toBe(true);
     expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
+  });
+
+  // The passkey wallet joins the account the customer chose: the app's call carries that account.
+  describe('with the account to add the address to', () => {
+    const addTo = { accountId: 7, token: 'mail-session', isCurrent: () => true };
+    const add = (login: ReturnType<typeof useWalletContext>['login']) =>
+      login(
+        WalletType.PASSKEY,
+        'bc1q-login',
+        Blockchain.BITCOIN,
+        jest.fn().mockResolvedValue('passkey-signature'),
+        undefined,
+        undefined,
+        true,
+        undefined,
+        false,
+        addTo,
+      );
+
+    it('signs in through the app call with that account', async () => {
+      mockLoggedIn = true;
+      const { result } = await ready();
+
+      await act(async () => add(result.current.login));
+
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+      expect(mockAuthenticateWithChallenge).toHaveBeenCalledTimes(1);
+      expect(mockAuthenticateWithChallenge.mock.calls[0].slice(11)).toEqual([false, addTo]);
+      expect(mockUpdateSession.mock.calls).toEqual([['challenge-session']]);
+      expect(result.current.activeWallet).toBe(WalletType.PASSKEY);
+    });
+
+    // It may have failed because the customer changed the session: the state now is the one that counts.
+    it('restores no session after a refusal', async () => {
+      mockLoggedIn = true;
+      localStorage.setItem('dfx.authenticationToken', 'mail-session');
+      mockAuthenticateWithChallenge.mockRejectedValueOnce(new Error('refused'));
+      const { result } = await ready();
+
+      await act(async () => {
+        await expect(add(result.current.login)).rejects.toThrow('refused');
+      });
+
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      localStorage.removeItem('dfx.authenticationToken');
+    });
   });
 
   // Every other sign-in that replaces a session keeps the SDK's request, with the session and its 409 repeat.
