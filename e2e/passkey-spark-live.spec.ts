@@ -245,6 +245,8 @@ async function expectAtRest(page: Page, sats = 21000): Promise<void> {
   await expect(balance(page).getByTestId('passkey-spark-sats')).toHaveText(`${sats} sats`);
   await expect.poll(async () => (await live(page)).streams).toBe(1);
   await expect(balance(page).getByRole('status').first()).toContainText('Updated');
+  // The load that `ready` started waits 250 ms (LIVE_DEBOUNCE_MS); an event during it would share it and look too fast.
+  await page.waitForTimeout(1_000);
 }
 
 /**
@@ -395,7 +397,6 @@ test.describe('Spark wallet on live events', () => {
   test('reads nothing by a timer while the stream works', async ({ page }) => {
     await openHome(page);
     await expectAtRest(page);
-    await page.waitForTimeout(1_000);
     const { reads } = await live(page);
     // Longer than the 15 s after which the wallet reads without a stream.
     await page.waitForTimeout(18_000);
