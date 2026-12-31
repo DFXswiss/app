@@ -977,6 +977,7 @@
       "files": [
         "support-dashboard-issue.spec.ts",
         "support-debug.spec.ts",
+        "support-issue-security-type.spec.ts",
         "support-issue-ticket-closed.spec.ts",
         "support-message-origin.spec.ts"
       ]
