@@ -357,6 +357,21 @@ describe('the Lightning card and the live version', () => {
     expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
   });
 
+  it('shows a failure of the timer also when its load overtakes a live load', async () => {
+    const spark = await mount();
+    spark.hold();
+    await liveEvent();
+    await timerTick();
+    expect(spark.reads.state).toBe(3);
+    spark.fail('state', 'payments', 'sends');
+    act(() => spark.release());
+    await settle();
+    expect(wallet().balance.errorCode).toBe('ServiceUnavailable');
+    expect(wallet().payments.errorCode).toBe('ServiceUnavailable');
+    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
+  });
+
   it('keeps the notice of a failed decline over live events until another load succeeds', async () => {
     const spark = await mount();
     spark.hold();
