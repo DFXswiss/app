@@ -231,7 +231,19 @@ export function writeHistoryCache(key: string, history: WalletPortfolioHistory):
   historyCache.set(key, history);
 }
 
+// The registry the desk read last: the names of the assets and networks for the details page of an asset.
+let registryCache: WalletAssetRegistry | undefined;
+
+export function readRegistryCache(): WalletAssetRegistry | undefined {
+  return registryCache;
+}
+
+export function writeRegistryCache(registry: WalletAssetRegistry): void {
+  registryCache = registry;
+}
+
 export function clearPortfolioCache(): void {
   portfolioCache.clear();
   historyCache.clear();
+  registryCache = undefined;
 }

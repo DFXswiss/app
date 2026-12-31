@@ -87,6 +87,7 @@ import {
   readPortfolioCache,
   writeHistoryCache,
   writePortfolioCache,
+  writeRegistryCache,
 } from './passkey-portfolio';
 import PasskeyPortfolioChart from './passkey-portfolio-chart';
 import PasskeyPullIndicator from './passkey-pull-indicator';
@@ -1546,6 +1547,7 @@ export default function PasskeyDesk({
           if (portfolioErrorCode(error) === FEATURE_DISABLED) return { disabled: true };
           return shown?.data ? shown : { failed: true };
         }),
+      writeRegistryCache,
     );
   }, [token, portfolioOn, portfolioReload]);
 

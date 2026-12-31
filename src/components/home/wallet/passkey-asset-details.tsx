@@ -27,7 +27,7 @@ import { PRICES_NOT_CURRENT } from './passkey-fiat-value';
 import { GlassDesignContext } from './passkey-glass/context';
 import { useLiveVersion } from './passkey-live';
 import { OFFLINE_HINT, useOnline } from './passkey-offline';
-import { formatAssetBalance, formatSyncedAt } from './passkey-portfolio';
+import { formatAssetBalance, formatSyncedAt, readRegistryCache } from './passkey-portfolio';
 import { SYNCING } from './passkey-portfolio-chart';
 import {
   fiatKey,
@@ -112,6 +112,7 @@ function focusHeading(heading: HTMLHeadingElement | null): void {
 // Price and names need no input beside the asset key. History and position are asked for in the display currency: they
 // wait for it only where nothing on this device knows it yet, which is a page opened by its link before any settings
 // answer of the session (switch walletDataCentral). To ask in a guessed currency would cost a second pair of requests.
+// Opened from the desk, the page takes the currency and the names the desk has just read and asks for neither.
 export default function PasskeyAssetDetails({
   asset,
   token,
@@ -135,7 +136,8 @@ export default function PasskeyAssetDetails({
   const refresh = useLiveVersion();
   const [currency, setCurrency] = useState(() => currencyAtHand(token));
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
-  const [registry, setRegistry] = useState<WalletAssetRegistry>();
+  const [registry, setRegistry] = useState<WalletAssetRegistry | undefined>(readRegistryCache);
+  const openedAt = useRef(refresh);
   const apiRef = useRef(api);
   apiRef.current = api;
 
@@ -152,24 +154,33 @@ export default function PasskeyAssetDetails({
     refresh,
   );
 
+  // The currency kept on wallet-api. The page opens with the one the session knows and asks only where there is none; a
+  // later refresh asks again, because another device may have changed it. Without an answer the shown one stays, else CHF,
+  // as on the desk.
   useEffect(() => {
-    if (!online) return;
+    const session = getOpenPasskey();
+    if (!online || !FeatureFlags.walletDataCentral || !session) return;
+    if (refresh === openedAt.current && knownWalletCurrency(token)) return;
     let cancelled = false;
-    // Also where a currency is at hand: another device may have changed it. Without an answer that one stays, else CHF,
-    // as on the desk.
     const answered = (value?: string): void => {
       if (!cancelled) setCurrency((shown) => (isWalletCurrency(value) ? value : (shown ?? 'CHF')));
     };
-    const session = getOpenPasskey();
-    if (FeatureFlags.walletDataCentral && session) {
-      createWalletClient()
-        .walletSettings(session)
-        .then(
-          (settings) => answered(settings.currency),
-          () => answered(),
-        );
-    }
-    // Only names: without them the page shows the key.
+    createWalletClient()
+      .walletSettings(session)
+      .then(
+        (settings) => answered(settings.currency),
+        () => answered(),
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [token, online, refresh]);
+
+  // Only names, asked for where the desk has not read them: without them the page shows the key.
+  const named = registry !== undefined;
+  useEffect(() => {
+    if (!online || named) return;
+    let cancelled = false;
     apiRef.current
       .getAssets()
       .then((value) => {
@@ -179,7 +190,7 @@ export default function PasskeyAssetDetails({
     return () => {
       cancelled = true;
     };
-  }, [token, online]);
+  }, [token, online, named]);
 
   const names = assetNames(asset, registry);
   // wallet-api does not serve the route yet, or has no balance of the asset at the moment: said, never a zero.

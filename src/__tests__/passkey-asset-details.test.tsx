@@ -38,6 +38,7 @@ import type { AssetApi } from '../components/home/wallet/passkey-asset-price';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { OFFLINE_HINT } from '../components/home/wallet/passkey-offline';
+import { clearPortfolioCache, writeRegistryCache } from '../components/home/wallet/passkey-portfolio';
 import { noteWalletCurrency, WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 import { FeatureFlags } from '../config/feature-flags';
@@ -106,6 +107,7 @@ const position: WalletAssetPosition = {
 
 const MISSING_ROUTE = { statusCode: 404, message: 'Cannot GET /v1/wallet/assets/BTC/position' };
 const DISABLED = { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' };
+const UNKNOWN_ASSET = { statusCode: 404, code: 'AssetNotFound', message: 'AssetNotFound' };
 const BROKEN = { statusCode: 500, message: 'Internal server error' };
 
 function deferred<T>() {
@@ -174,6 +176,7 @@ afterEach(() => {
   cleanup();
   FeatureFlags.walletDataCentral = dataCentral;
   setOpenPasskey(undefined);
+  clearPortfolioCache();
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
 });
 
@@ -276,11 +279,10 @@ describe('the price of an asset', () => {
   });
 
   it('says that the wallet does not know the asset, without a price or a position', async () => {
-    const unknown = { statusCode: 404, code: 'AssetNotFound', message: 'AssetNotFound' };
     client({
-      getAssetPrice: fails(unknown),
-      getAssetPriceHistory: fails(unknown),
-      getAssetPosition: fails(unknown),
+      getAssetPrice: fails(UNKNOWN_ASSET),
+      getAssetPriceHistory: fails(UNKNOWN_ASSET),
+      getAssetPosition: fails(UNKNOWN_ASSET),
     });
     await show('XYZ');
     expect(screen.getByRole('alert')).toHaveTextContent('The wallet does not know this asset.');
@@ -315,6 +317,18 @@ describe('the price of an asset', () => {
     await settle();
     expect(priceText()).toHaveTextContent('CHF 80,000.00');
     expect(getAssetPrice).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the names the desk has read and does not ask for them again', async () => {
+    writeRegistryCache(registry);
+    const api = client();
+    await show();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Bitcoin');
+    expect(screen.getAllByTestId('passkey-asset-network')[1]).toHaveTextContent('Spark');
+    act(() => publishLiveVersion());
+    await settle();
+    expect(api.getAssetPrice).toHaveBeenCalledTimes(2);
+    expect(api.getAssets).not.toHaveBeenCalled();
   });
 
   it('shows the names by their keys while the registry cannot be read', async () => {
@@ -434,6 +448,8 @@ describe('the position of the customer', () => {
   it.each([
     ['does not serve the route yet', () => fails(MISSING_ROUTE)],
     ['has the feature switched off', () => fails(DISABLED)],
+    // The position alone does not know the asset: price and chart stay.
+    ['knows no position of the asset', () => fails(UNKNOWN_ASSET)],
     [
       'has no balance at the moment',
       () => answers({ ...position, state: 'unavailable', amount: null, value: null, networks: [] }),
@@ -595,13 +611,16 @@ describe('the display currency', () => {
     expect(api.getAssetPriceHistory).toHaveBeenCalledWith('BTC', 'eur', '1w');
     expect(api.getAssetPosition).toHaveBeenCalledWith('BTC', 'eur', '1w');
     expect(priceText()).toHaveTextContent('€ 85,000.00');
+    // The currency is known: opening the page does not ask for it again.
+    expect(mockWalletSettings).not.toHaveBeenCalled();
 
-    // Another device changed it.
+    // Another device changed it: the next refresh asks.
+    act(() => publishLiveVersion());
+    expect(mockWalletSettings).toHaveBeenCalledTimes(1);
     await act(async () => settings.resolve({ currency: 'USD' }));
     expect(priceText()).toHaveTextContent('$ 95,000.00');
     expect(api.getAssetPriceHistory).toHaveBeenLastCalledWith('BTC', 'usd', '1w');
     expect(api.getAssetPosition).toHaveBeenLastCalledWith('BTC', 'usd', '1w');
-    expect(api.getAssetPrice).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the known currency when the settings cannot be read, else shows CHF', async () => {
@@ -614,6 +633,9 @@ describe('the display currency', () => {
 
     noteWalletCurrency('wallet-token', 'EUR');
     await show();
+    act(() => publishLiveVersion());
+    await settle();
+    expect(mockWalletSettings).toHaveBeenCalledTimes(2);
     expect(priceText()).toHaveTextContent('€ 85,000.00');
   });
 

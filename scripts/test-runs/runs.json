@@ -374,7 +374,9 @@
     {
       "name": "jest/passkey values",
       "tests": [
+        "passkey-asset-details",
         "passkey-asset-list",
+        "passkey-asset-price",
         "passkey-balance",
         "passkey-chart",
         "passkey-fiat",

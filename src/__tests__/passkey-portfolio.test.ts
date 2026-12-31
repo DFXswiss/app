@@ -23,8 +23,10 @@ import {
   loadPortfolioHistory,
   readHistoryCache,
   readPortfolioCache,
+  readRegistryCache,
   writeHistoryCache,
   writePortfolioCache,
+  writeRegistryCache,
 } from '../components/home/wallet/passkey-portfolio';
 import { formatMoney } from '../components/home/wallet/passkey-price';
 
@@ -291,13 +293,17 @@ describe('passkey portfolio', () => {
     expect(key).toBe('CHF:1m');
     expect(readPortfolioCache('CHF')).toBeUndefined();
     expect(readHistoryCache(key)).toBeUndefined();
+    expect(readRegistryCache()).toBeUndefined();
     writePortfolioCache('CHF', portfolio);
     writeHistoryCache(key, history);
+    writeRegistryCache(registry);
+    expect(readRegistryCache()).toBe(registry);
     expect(readPortfolioCache('CHF')).toBe(portfolio);
     expect(readPortfolioCache('EUR')).toBeUndefined();
     expect(readHistoryCache(key)).toBe(history);
     clearPortfolioCache();
     expect(readPortfolioCache('CHF')).toBeUndefined();
     expect(readHistoryCache(key)).toBeUndefined();
+    expect(readRegistryCache()).toBeUndefined();
   });
 });
