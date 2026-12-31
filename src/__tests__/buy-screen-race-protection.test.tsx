@@ -331,8 +331,7 @@ jest.mock('../components/quote-error-hint', () => ({
     const { error, showAlreadyVerifiedLink = true } = props;
     mockQuoteErrorProps(props);
     // as AlreadyVerifiedLink: the capability of the context user decides
-    const canLink = (mockUser?.capabilities as { canLinkVerifiedAccount?: unknown } | undefined)?.canLinkVerifiedAccount;
-    const showsLink = showAlreadyVerifiedLink && canLink === true;
+    const showsLink = showAlreadyVerifiedLink && (mockUser?.capabilities as any)?.canLinkVerifiedAccount === true;
 
     return (
       <div data-testid="quote-error">

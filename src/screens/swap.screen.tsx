@@ -877,7 +877,8 @@ export default function SwapScreen(): JSX.Element {
                         (hasAuthenticatedCustomer &&
                           !isActiveUserLoading &&
                           customerKycCapabilities(activeUser).canLinkVerifiedAccount)
-                      }                    />
+                      }
+                    />
                   )}
 
                   {errorMessage && (
