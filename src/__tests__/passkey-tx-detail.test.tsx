@@ -544,8 +544,18 @@ describe('PasskeyTxDetail', () => {
       expect(fact('Block height')).toHaveTextContent('Not yet in a block');
     });
 
-    it.each(['rejected', 'failed'] as const)('names no block a %s payment waits for', async (state) => {
+    // The payment can still be confirmed (outcomeOpen); its replacement, once refused, comes into no block.
+    it.each(['rejected', 'failed'] as const)('says a %s payment is in no block yet', async (state) => {
       mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [payment('r1', state)] }));
+      open();
+      await renderGlass('r1');
+      expect(fact('Status')).toHaveTextContent(/^Outcome open$/);
+      expect(fact('Block height')).toHaveTextContent('Not yet in a block');
+    });
+
+    it.each(['rejected', 'failed'] as const)('names no block a %s cancellation waits for', async (state) => {
+      const refused = { ...payment('r1', state), replacesTxid: 'p1' };
+      mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [refused] }));
       open();
       await renderGlass('r1');
       expect(fact('Status')).toBeInTheDocument();

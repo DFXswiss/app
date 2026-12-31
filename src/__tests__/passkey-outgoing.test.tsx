@@ -2,7 +2,7 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, text: string) => `«${text}»` }),
 }));
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
   CANCEL_PAYMENT,
   CANCELLING_TITLE,
@@ -104,7 +104,7 @@ describe('wallet-api payments in the history', () => {
     expect(rows[1]).toHaveTextContent('«Sent, waiting for confirmation»');
     // Refused by the network, or not sent as far as wallet-api knows: still open, so in yellow like the others.
     for (const row of [rows[2], rows[3]]) {
-      expect(row.querySelector('.text-dfxYellow-700')).toHaveTextContent('«Payment sent, outcome open»');
+      expect(within(row).getByText('«Payment sent, outcome open»')).toHaveClass('text-dfxYellow-700');
       expect(row.querySelector('.text-dfxRedBlue-400')).toBeNull();
       expect(row).not.toHaveTextContent(/Refused by the Bitcoin network|Could not be sent/);
     }

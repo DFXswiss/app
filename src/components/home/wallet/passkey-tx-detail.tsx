@@ -1354,7 +1354,7 @@ function TxFacts({
   // The status line and whether the entry waits for a block, from entryStatus (null: txStatus of the row).
   status: string | null;
   waiting: boolean;
-  // The entry changes no more: a refused transaction comes into no block, so nothing says «Not yet in a block».
+  // The entry changes no more: a refused replacement comes into no block, so nothing says «Not yet in a block».
   over: boolean;
   network: Parameters<typeof bitcoinLabel>[0];
   locale: string;
