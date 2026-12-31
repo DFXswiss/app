@@ -81,6 +81,7 @@ import {
   SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, PASSWORD_ENV, passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
+import { WALLET_NAME } from './fixtures/wallet-texts';
 import { setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -242,7 +243,7 @@ async function openNewEntry(page: Page, path: string): Promise<void> {
 
 /** Create wallet of the welcome step of /wallet/new: the desk opens on /wallet. */
 async function createFromNewEntry(page: Page, name: string): Promise<void> {
-  await page.getByLabel('Wallet name').fill(name);
+  await page.getByLabel(WALLET_NAME).fill(name);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expectDesk(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');

@@ -6,6 +6,7 @@ import {
   registerUnlockedDesk,
   repaintVisibleStage,
 } from './helpers/passkey-spec';
+import { WALLET_NAME } from './helpers/wallet-texts';
 
 // The direct entry for a new wallet, /wallet/new (switch walletNewEntry, on in test.json): the welcome step at once with
 // the switch to the login of an existing wallet, and the question about a wallet that is already open on this device,
@@ -37,7 +38,7 @@ for (const phone of [false, true]) {
     await goToNewEntry(page);
 
     await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
-    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
+    await expect(page.getByLabel(WALLET_NAME)).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
     await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
     if (phone) await expectButtonsFollowContent(page);

@@ -57,6 +57,7 @@ import { passwordWalletOn } from './fixtures/password-wallet';
 import { expectNoOfflineView, followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
+import { KEEP_UNLOCKED } from './fixtures/wallet-texts';
 
 // The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -313,7 +314,7 @@ test.describe('Offline view of a password wallet', () => {
       await page.getByRole('button', { name: 'Log in' }).click();
       await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 60_000 });
       await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-      await page.getByRole('checkbox', { name: /^Keep the wallet unlocked on this device/ }).uncheck();
+      await page.getByRole('checkbox', { name: KEEP_UNLOCKED }).uncheck();
       await page.getByRole('button', { name: 'Unlock' }).click();
       await expectDesk(page);
       await expect(notice).toHaveCount(0);
@@ -333,7 +334,7 @@ test.describe('Offline view of a password wallet', () => {
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 60_000 });
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     // The unlock step offers "Keep the wallet unlocked on this device" again; this visitor still does not keep it.
-    await page.getByRole('checkbox', { name: /^Keep the wallet unlocked on this device/ }).uncheck();
+    await page.getByRole('checkbox', { name: KEEP_UNLOCKED }).uncheck();
     await page.getByRole('button', { name: 'Unlock' }).click();
     await expectDesk(page);
     await expect(notice).toHaveCount(0);

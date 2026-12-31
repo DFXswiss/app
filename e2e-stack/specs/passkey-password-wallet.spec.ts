@@ -112,6 +112,7 @@ import {
 } from './fixtures/password-wallet';
 import { deskAfterReload, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
+import { WALLET_NAME } from './fixtures/wallet-texts';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -199,13 +200,13 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     // The visitor cancels the browser's passkey dialog: no passkey, no account, back to the welcome step.
     await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await page.getByLabel('Wallet name').fill('E2E password wallet');
+    await page.getByLabel(WALLET_NAME).fill('E2E password wallet');
     await device.setUserVerified(false);
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByLabel('Wallet name')).toHaveValue('E2E password wallet');
+    await expect(page.getByLabel(WALLET_NAME)).toHaveValue('E2E password wallet');
     expect(await device.passkeys()).toEqual([]);
     expect(requests.filter((request) => request.endsWith('/register/finish'))).toEqual([]);
 
@@ -683,7 +684,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     }
     await create.click();
     await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
-    await page.getByLabel('Wallet name').fill('E2E password error card');
+    await page.getByLabel(WALLET_NAME).fill('E2E password error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
     await submitNewPassword(page, PASSWORD);

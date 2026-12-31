@@ -184,6 +184,7 @@ import {
   switchOn,
   walletApiFeatureOn,
 } from './fixtures/password-wallet';
+import { SET_HEADING, WALLET_NAME } from './fixtures/wallet-texts';
 import { extendedKeyBody, regtestAccountTprv, regtestReceiveAddress } from './fixtures/bip84';
 import {
   bitcoinRpc,
@@ -2230,7 +2231,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // harness's wallet-api, and the desk opens.
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
-    await page.getByLabel('Wallet name').fill('E2E wallet from the error card');
+    await page.getByLabel(WALLET_NAME).fill('E2E wallet from the error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
     expect(await device.passkeys()).toHaveLength(1);
@@ -2416,7 +2417,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // Informational only: nothing to tick before the wallet is created.
     await expect(page.getByRole('checkbox')).toHaveCount(0);
 
-    await page.getByLabel('Wallet name').fill('E2E welcome wallet');
+    await page.getByLabel(WALLET_NAME).fill('E2E welcome wallet');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
   });
@@ -2856,12 +2857,12 @@ test.describe('Passkey wallet with wallet-api', () => {
       await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
       await expect(question).toBeVisible();
       await create.click();
-      await page.getByLabel('Wallet name').fill(`E2E choice ${kind}`);
+      await page.getByLabel(WALLET_NAME).fill(`E2E choice ${kind}`);
       expect(ceremonies()).toEqual([]);
       expect(await device.passkeys()).toHaveLength(0);
       await page.getByRole('button', { name: 'Create wallet' }).click();
       if (kind === 'password') {
-        await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
         await page.getByLabel('Password', { exact: true }).fill(PASSWORD_CHOICE);
         await page.getByLabel('Confirm password').fill(PASSWORD_CHOICE);
         await page.getByRole('checkbox').uncheck();

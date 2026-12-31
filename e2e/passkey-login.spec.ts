@@ -32,6 +32,7 @@ import {
   waitForPlatform,
 } from './helpers/passkey-spec';
 import { openSettingsGroup } from './helpers/passkey-wallet';
+import { KEEP_UNLOCKED, SET_HEADING, WALLET_NAME } from './helpers/wallet-texts';
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
 // CI shards instead of running one after another in one worker (a render shard timed out on them).
@@ -505,32 +506,29 @@ test.describe('Passkey login', () => {
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
-    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
-    // Self-custody as plain text and a help link (M-22); nothing to tick before Create wallet.
-    await expect(page.getByTestId('passkey-welcome-custody')).toContainText('You alone hold your bitcoin.');
-    await expect(
-      page.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' }),
-    ).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
+    await expect(page.getByLabel(WALLET_NAME)).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
+    // The glass design (on in test.json) has no sentences on self-custody here; nothing to tick before Create wallet.
+    await expect(page.getByTestId('passkey-welcome-custody')).toHaveCount(0);
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot('passkey-login-welcome.png', { fullPage: true });
 
-    await page.getByLabel('Wallet name').fill('   ');
+    await page.getByLabel(WALLET_NAME).fill('   ');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expect(page.getByRole('alert')).toHaveText('Please enter a wallet name.');
     await expect(page).toHaveScreenshot('passkey-login-welcome-invalid.png', { fullPage: true });
 
-    await page.getByLabel('Wallet name').fill('a'.repeat(65));
+    await page.getByLabel(WALLET_NAME).fill('a'.repeat(65));
     await expect(page.getByRole('alert')).toHaveText('The wallet name can have at most 64 characters.');
     await expect(page).toHaveScreenshot('passkey-login-welcome-too-long.png', { fullPage: true });
 
-    await page.getByLabel('Wallet name').fill('🔑'.repeat(22));
+    await page.getByLabel(WALLET_NAME).fill('🔑'.repeat(22));
     await expect(page.getByRole('alert')).toHaveText(
       'The wallet name is too long. Use fewer special characters or emoji.',
     );
     await expect(page).toHaveScreenshot('passkey-login-welcome-bytes.png', { fullPage: true });
 
-    await page.getByLabel('Wallet name').fill('DFX\u0007Wallet');
+    await page.getByLabel(WALLET_NAME).fill('DFX\u0007Wallet');
     await expect(page.getByRole('alert')).toHaveText('The wallet name cannot contain control characters.');
     await expect(page).toHaveScreenshot('passkey-login-welcome-control.png', { fullPage: true });
   });
@@ -547,7 +545,7 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-login-choice-phone.png');
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
-    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
+    await expect(page.getByLabel(WALLET_NAME)).toHaveValue('DFX Web Wallet 2026-11-28 09:05');
     await expectButtonsFollowContent(page);
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot('passkey-login-welcome-phone.png');
@@ -758,12 +756,8 @@ test.describe('Passkey login', () => {
 
   test('sets the password of a passkey without PRF and keeps the wallet unlocked on this device', async ({ page }) => {
     const state = await openPasswordAccount(page, 'none');
-    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible();
-    await expect(
-      page.getByLabel(
-        'Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.',
-      ),
-    ).toBeChecked();
+    await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible();
+    await expect(page.getByLabel(KEEP_UNLOCKED)).toBeChecked();
     await expect(page.getByRole('button', { name: 'Set password' })).toBeVisible();
     // The username is there for the password manager, not for the eye.
     const username = await page.getByTestId('passkey-password-username').boundingBox();
@@ -1051,7 +1045,7 @@ test.describe('Passkey login', () => {
 
   test('switches to the unlock step when the seed is stored already', async ({ page }) => {
     await openPasswordAccount(page, 'none');
-    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible();
     // wallet-api stores one seed per account: this device lost the race. The answer waits until the working state of
     // the step is photographed.
     let releaseStore: () => void = () => undefined;
@@ -1065,9 +1059,7 @@ test.describe('Passkey login', () => {
       await storeHeld;
       return fulfillJson(route, { statusCode: 409, code: 'WalletSeedExists', message: 'exists' }, 409);
     });
-    await page
-      .getByLabel('Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.')
-      .uncheck();
+    await page.getByLabel(KEEP_UNLOCKED).uncheck();
     await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
     await page.getByLabel('Confirm password').fill('correct horse battery');
     await page.getByRole('button', { name: 'Set password' }).click();
@@ -1079,21 +1071,15 @@ test.describe('Passkey login', () => {
     await expect(
       page.getByText('The password of this wallet is already set. Enter it to open the wallet.'),
     ).toBeVisible();
-    await expect(
-      page.getByLabel(
-        'Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.',
-      ),
-    ).not.toBeChecked();
+    await expect(page.getByLabel(KEEP_UNLOCKED)).not.toBeChecked();
     await expect(page).toHaveScreenshot('passkey-login-password-elsewhere.png', { fullPage: true });
   });
 
   test('refuses a wrong password at the unlock step of a stored seed', async ({ page }) => {
     await openPasswordAccount(page, 'none');
-    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible();
     // Without the tick this device keeps nothing, so the next sign-in asks for the password.
-    await page
-      .getByLabel('Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.')
-      .uncheck();
+    await page.getByLabel(KEEP_UNLOCKED).uncheck();
     await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
     await page.getByLabel('Confirm password').fill('correct horse battery');
     await page.getByRole('button', { name: 'Set password' }).click();

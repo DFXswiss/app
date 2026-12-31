@@ -24,6 +24,9 @@
 import type { Request } from '@playwright/test';
 import { expect, featureSwitch, runEnvironment, test } from '../fixtures/environment';
 
+/** The label of the wallet name on the welcome step, without and with the glass design (switch walletGlassDesign). */
+const WALLET_NAME = /Wallet name|Give your wallet a name/;
+
 test.describe('DFX Web Wallet: signed out', () => {
   test(
     'a device without a wallet is asked whether it has one and can start a new wallet',
@@ -44,7 +47,7 @@ test.describe('DFX Web Wallet: signed out', () => {
 
       // The welcome step of a new wallet; Create wallet would register one, so the test stops here.
       await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
-      await expect(page.getByLabel('Wallet name')).toBeEditable();
+      await expect(page.getByLabel(WALLET_NAME)).toBeEditable();
       await expect(page.getByRole('button', { name: 'Create wallet' })).toBeEnabled();
     },
   );
@@ -77,7 +80,7 @@ test.describe('DFX Web Wallet: signed out', () => {
         await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible({
           timeout: 30_000,
         });
-        await expect(page.getByLabel('Wallet name')).toBeEditable();
+        await expect(page.getByLabel(WALLET_NAME)).toBeEditable();
         await expect(page.getByRole('button', { name: 'Create wallet' })).toBeEnabled();
         await expect(page.getByText('Do you already have a DFX Web Wallet?')).toHaveCount(0);
       } finally {

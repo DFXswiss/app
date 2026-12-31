@@ -354,7 +354,7 @@ test.describe('Passkey wallet', () => {
       const send = walletPage(page, SCAN_PAGE);
       await expect(send.getByTestId('passkey-send-scan')).toBeVisible();
       await expect(send.getByTestId('passkey-send-scan')).toHaveJSProperty('videoWidth', 64);
-      await expect(send.getByText('Point the camera at a Bitcoin QR code', { exact: true })).toBeVisible();
+      await expect(send.getByText('Point the camera at a QR code', { exact: true })).toBeVisible();
       await expect(send.locator('.passkey-send-tiles')).toHaveCount(0);
       const camera = send.getByTestId('passkey-send-camera');
       const surface = await camera.boundingBox();

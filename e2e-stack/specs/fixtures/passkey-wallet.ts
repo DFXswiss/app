@@ -7,6 +7,7 @@ import {
 } from '../passkey-virtual-authenticator';
 import { testSwitch } from './feature-switches';
 import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
+import { SET_HEADING, WALLET_NAME } from './wallet-texts';
 
 /**
  * The passkey wallet against the real wallet-api (compose.yml). These helpers drive the screens the way a
@@ -319,7 +320,7 @@ export async function registerWallet(page: Page, walletName?: string): Promise<v
   await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
-  if (walletName !== undefined) await page.getByLabel('Wallet name').fill(walletName);
+  if (walletName !== undefined) await page.getByLabel(WALLET_NAME).fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expectDesk(page);
 }
@@ -337,9 +338,9 @@ export async function registerPasswordWallet(
 ): Promise<void> {
   await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await page.getByLabel('Wallet name').fill(walletName);
+  await page.getByLabel(WALLET_NAME).fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByLabel('Confirm password').fill(password);
   if (keepUnlocked) await page.getByRole('checkbox').check();
