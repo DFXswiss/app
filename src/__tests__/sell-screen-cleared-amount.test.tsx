@@ -2173,7 +2173,9 @@ describe('SellScreen', () => {
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
-    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+    // the standalone link is gone; the quote error hint carries its own
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('quote-error')).toHaveTextContent('I am already verified with DFX');
   });
 
   it('does not show the already-verified link once a quote request error is shown', async () => {
@@ -2182,7 +2184,7 @@ describe('SellScreen', () => {
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
-    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
   });
 
   it('keeps the address choice, the deposit address and its own layout and guard on the app page', async () => {
