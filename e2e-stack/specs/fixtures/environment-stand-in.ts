@@ -22,7 +22,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { runSwitchSet } from './feature-switches';
 import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
-import type { AllowedRequest, EnvironmentAddresses } from './test-environments';
+import { SLOW_MS, type AllowedRequest, type EnvironmentAddresses } from './test-environments';
 
 export const STAND_IN_NAME = 'stand-in';
 export const STAND_IN_COMMIT = '0123456789abcdef0123456789abcdef01234567';
@@ -215,7 +215,7 @@ export async function startStandIn(): Promise<StandIn> {
         roundTrips.delete(address);
         json(200, { challenge: `stand-in challenge for ${address}` });
       }
-    } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), 150);
+    } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), SLOW_MS + 100);
     else if (url.pathname === '/v1/delayed') setTimeout(() => json(200, { delayed: true }), 500);
     else if (url.pathname === '/v1/trickle') {
       // An answer that never completes: the headers at once, then one byte every 100 ms, so the connection is never
@@ -296,7 +296,7 @@ export function standInReads(host: string): AllowedRequest[] {
     { method: 'GET', host, path: '/version.json', why: 'the app version' },
     { method: 'GET', host, path: '/version', why: 'the API version' },
     { method: 'GET', host, path: '/v1/read', why: 'a read' },
-    { method: 'GET', host, path: '/v1/slow', why: 'a read above 100 ms' },
+    { method: 'GET', host, path: '/v1/slow', why: 'a read slower than SLOW_MS' },
     { method: 'GET', host, path: '/v1/delayed', why: 'a read that answers after the test ended' },
     { method: 'GET', host, path: '/v1/trickle', why: 'a read whose answer never completes' },
     { method: 'GET', host, path: '/v1/cut', why: 'a script whose answer breaks off in its body' },

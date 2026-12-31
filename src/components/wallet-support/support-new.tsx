@@ -60,8 +60,8 @@ export default function SupportNew({
   const { getUser } = useUser();
   const [account, setAccount] = useState<TicketAccess | 'loading' | 'failed'>('loading');
   // The tickets of the account, which the note of the form needs (a message that joins a ticket). They are read on
-  // arrival beside the account, not after it: the requests a page waits for run side by side (docs/100-ms-rule.md).
-  // Both first reads are the ones the slot started (SupportReads).
+  // arrival beside the account, not after it: the requests a page waits for run side by side
+  // (docs/response-time-rule.md). Both first reads are the ones the slot started (SupportReads).
   const { tickets, loadTickets } = useSupportChatContext();
   const [ticketsRead, setTicketsRead] = useState<'loading' | 'failed' | 'loaded'>('loading');
 

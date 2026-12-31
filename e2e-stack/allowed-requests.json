@@ -112,7 +112,7 @@
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/*",
-      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): what the open wallet reads of its own account at wallet-api (config, settings, assets, addresses, history, portfolio, its event stream and sign requests)"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): what the open wallet reads of its own account at wallet-api (config, settings, assets, addresses, history, portfolio, its event stream and sign requests), and the height of wallet-api's Bitcoin tip, which says whether it syncs the wallet's chain (fixtures/run-wallet-desk.ts)"
     },
     {
       "method": "POST",
