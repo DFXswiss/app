@@ -299,7 +299,8 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(receiving);
     await toggle.click();
-    await expect(panel).toHaveCount(0);
+    // The glass design keeps the folded panel in the page, hidden.
+    await expect(panel).toBeHidden();
 
     // Where the sync service left it: the holding and the total of the account in wallet-api's database.
     const holdings = await walletDb<{ asset_id: string; state: string; balance: string; value_chf: number }>(
@@ -323,6 +324,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
 
     // Another currency: the same holding valued in EUR (77 810.20 EUR/BTC), in the list, the chart and the card.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Display');
     await page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true }).click();
     await page.keyboard.press('Escape');
     await expect(row.filter({ hasText: /€\s?77\.81/ })).toBeVisible({ timeout: 30_000 });

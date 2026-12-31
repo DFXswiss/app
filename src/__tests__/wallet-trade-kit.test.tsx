@@ -38,6 +38,7 @@ import {
   TradeUnit,
   UnitIcon,
 } from '../components/home/wallet-trade-kit/trade-parts';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 
 // jsdom lays nothing out: each test gives the elements it measures their boxes and sizes.
 function box(element: Element, rect: Partial<DOMRect>): void {
@@ -1018,6 +1019,23 @@ describe('RateDisclosure', () => {
     expect(screen.getByTestId('wallet-trade-fees')).toHaveTextContent('Fees come with the offer.');
     fireEvent.click(toggle);
     expect(screen.queryByTestId('wallet-trade-fees')).not.toBeInTheDocument();
+  });
+
+  it('unfolds its details in the glass design like every other row of the wallet', () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <RateDisclosure texts={texts} pending={pending} />
+      </GlassDesignContext.Provider>,
+    );
+    const toggle = screen.getByRole('button', { name: /Exchange rate/ });
+    const panel = document.getElementById(toggle.getAttribute('aria-controls') as string);
+    expect(panel).toHaveClass('passkey-reveal');
+    expect(panel).not.toBeVisible();
+    expect(screen.queryByTestId('wallet-trade-fees')).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('wallet-trade-fees')).toBeVisible();
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('wallet-trade-fees')).not.toBeVisible();
   });
 
   it('shows a placeholder for the rate while it loads and says so to a screen reader', () => {

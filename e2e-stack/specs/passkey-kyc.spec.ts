@@ -523,10 +523,12 @@ test.describe('Identity verification inside the passkey wallet', () => {
       // opened again, the screen asks the API for a new code; the newest mail holds it
       const mailsBefore = await verificationMailCount(account.userDataId);
       await kyc.getByRole('button', { name: 'Continue' }).click();
-      await expect(tfa.getByPlaceholder('Email code')).toBeVisible({ timeout: 30_000 });
+      // its name stands in the field, in the glass design (switch walletGlassDesign) above it
+      const field = tfa.getByRole('spinbutton', { name: 'Email code' });
+      await expect(field).toBeVisible({ timeout: 30_000 });
 
       const code = await verificationCode(account.userDataId, mailsBefore);
-      await tfa.getByPlaceholder('Email code').fill(code);
+      await field.fill(code);
       await tfa.getByRole('button', { name: 'Next' }).click();
       await waitForRow(
         `SELECT id FROM kyc_log WHERE "userDataId" = $1 AND type = 'TfaLog' AND comment LIKE 'Strict%' LIMIT 1`,

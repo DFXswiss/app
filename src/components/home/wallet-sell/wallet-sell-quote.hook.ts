@@ -131,12 +131,14 @@ export function judgeSellAnswer(sell: Sell, amount: number): WalletSellQuoteStat
   // An answer that is no valid offer for a reason the page has no sentence for: a general sentence, never the API's
   // code as it came.
   if (!sell.isValid) return { kind: 'error', message: SELL_OFFER_INVALID, unreachable: false };
+  // Written out in full: a small amount in exponent form is none the field takes.
+  if (sell.amount > 0 && sell.amount < amount) return { kind: 'rounded', amount: new BigNumber(sell.amount).toFixed() };
   if (sell.amount !== amount) return { kind: 'error', message: SELL_OFFER_MISMATCH, unreachable: false };
   return undefined;
 }
 
 // The same for a sale of an EVM asset, whose answer must also be payable as it is: exactly this asset on this network,
-// to an address the wallet can pay (checkEvmSale). An amount DFX rounded down is offered instead of only refused.
+// to an address the wallet can pay (checkEvmSale).
 export function judgeEvmSellAnswer(
   sell: Sell,
   amount: number,
@@ -144,9 +146,6 @@ export function judgeEvmSellAnswer(
   ownAddress: string,
 ): WalletSellQuoteState | undefined {
   const problem = judgeSellAnswer(sell, amount);
-  if (problem?.kind === 'error' && sell.isValid === true && sell.amount > 0 && sell.amount < amount) {
-    return { kind: 'rounded', amount: new BigNumber(sell.amount).toFixed() };
-  }
   if (problem) return problem;
   return 'fault' in checkEvmSale({ order: sell, asset, amount, ownAddress })
     ? { kind: 'error', message: SELL_OFFER_INVALID, unreachable: false }
