@@ -117,7 +117,8 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     const lasts = () => exp * 1000 - Date.now() > SESSION_MARGIN_MS;
     // A session about to end is over for this order, and reads as the API's own refusal of it. Where the API decides on
     // the session together with the address, the wallet leaves that to it.
-    if (!addsByAccount.current && !lasts()) throw Object.assign(new Error('The DFX session is about to end.'), { statusCode: 401 });
+    if (!addsByAccount.current && !lasts())
+      throw Object.assign(new Error('The DFX session is about to end.'), { statusCode: 401 });
 
     const { message } = await call<{ message: string }>({
       url: `${AuthUrl.signMessage}?address=${encodeURIComponent(address)}`,

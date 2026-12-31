@@ -46,7 +46,10 @@ const LINK_FAULTS: Readonly<Record<string, EvmLoginFault>> = {
 // What a refusal of POST /v1/auth says of the EVM address, or undefined where the API did not answer (no connection, a
 // server fault). `named`: the request named the account, so every conflict and refusal of the account has its code;
 // without it a 409 means the address of another account.
-export function evmLinkFault(error: { statusCode?: number; code?: unknown }, named: boolean): EvmLoginFault | undefined {
+export function evmLinkFault(
+  error: { statusCode?: number; code?: unknown },
+  named: boolean,
+): EvmLoginFault | undefined {
   const { statusCode = 0, code } = error;
   if (statusCode < 400 || statusCode >= 500) return undefined;
   if (!named) return statusCode === 409 ? 'taken' : 'failed';
@@ -63,8 +66,7 @@ export const EVM_LOGIN_TEXTS: Record<EvmLoginFault, string> = {
     'The EVM address of this wallet cannot be added to your DFX account. Nothing was changed. Choose Bitcoin, or contact DFX support.',
   session:
     'Your DFX login ended before the EVM address of this wallet was added. Nothing was ordered. Go back to the wallet to sign in again.',
-  merged:
-    'Your DFX account was merged with another one. Nothing was ordered. Go back to the wallet to sign in again.',
+  merged: 'Your DFX account was merged with another one. Nothing was ordered. Go back to the wallet to sign in again.',
   busy: 'Your DFX account is being updated, so the EVM address of this wallet was not added yet. Nothing was ordered. Please try again.',
   signature:
     'DFX did not accept the signature of the EVM address of this wallet. Nothing was ordered. Please try again.',
