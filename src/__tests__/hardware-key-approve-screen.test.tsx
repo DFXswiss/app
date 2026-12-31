@@ -25,8 +25,8 @@ jest.mock('@dfx.swiss/react', () => ({
     return {
       getAuthToken: () => auth.token,
       setAuthToken: (token?: string) => {
-        mockSetToken(token);
-        auth.setToken(token);
+        // a token the mock answers has overtaken the one set here: the page renders only that one
+        auth.setToken(mockSetToken(token) ?? token);
       },
     };
   },
@@ -382,8 +382,7 @@ describe('a session replaced while the page is open', () => {
 
   it('starts no approval when another token arrives in place of the one of its own sign-in', async () => {
     mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
-    // the sign-in of the page is overtaken before the page renders its token
-    mockSetToken.mockImplementationOnce(() => queueMicrotask(() => setSession(OTHER_SESSION)));
+    mockSetToken.mockReturnValueOnce(OTHER_SESSION);
     const signIn = deferred<unknown>();
     mockAuth.verifyWebAuthnLogin.mockReturnValue(signIn.promise);
     await confirm();
@@ -708,9 +707,7 @@ describe('the two touches in the browser after the app could not confirm', () =>
     ).toBeVisible();
     await act(async () => first.resolve({ credentialId: 'login-cred' }));
 
-    expect(
-      await screen.findByText('Second touch, with the same YubiKey: it approves your new YubiKey.'),
-    ).toBeVisible();
+    expect(await screen.findByText('Second touch, with the same YubiKey: it approves your new YubiKey.')).toBeVisible();
     expect(mockAuth.verifyWebAuthnLogin).toHaveBeenCalledWith({ challenge: 'login', credentialId: 'login-cred' });
     expect(mockSetToken).toHaveBeenCalledWith(BROWSER_SESSION);
     expect(approvalToken).toBe(BROWSER_SESSION);
@@ -790,9 +787,7 @@ describe('a session proven in the browser', () => {
     await confirm(BROWSER_SESSION);
 
     expect(await heading(TITLES.touch)).toBeInTheDocument();
-    expect(
-      screen.getByText('Use the YubiKey that you already use on this site, not the new one.'),
-    ).toBeVisible();
+    expect(screen.getByText('Use the YubiKey that you already use on this site, not the new one.')).toBeVisible();
     expect(screen.queryByText(/two touches|second touch/i)).not.toBeInTheDocument();
     await act(async () => touch.resolve({ credentialId: 'cred' }));
 

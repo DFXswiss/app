@@ -1092,7 +1092,8 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
       if (path === base) return fulfillJson(route, [{ id: 1, path: scenario.provenBy ?? 'WebAuthn' }]);
       if (path === `${base}/selfApproval`) {
         const { listRefusal } = scenario;
-        if (listRefusal) return fulfillJson(route, { ...listRefusal, statusCode: listRefusal.status }, listRefusal.status);
+        if (listRefusal)
+          return fulfillJson(route, { ...listRefusal, statusCode: listRefusal.status }, listRefusal.status);
         return fulfillJson(route, scenario.waiting ?? [FIRST_KEY]);
       }
       if (path === `${base}/selfApproval/webAuthn/challenge`) {
