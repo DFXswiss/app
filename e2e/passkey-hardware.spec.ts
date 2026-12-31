@@ -412,8 +412,10 @@ test.describe('Hardware wallets', () => {
     withdrawn = true;
     // The visitor comes back to the window: the page loads the list again (passkey-live.ts).
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(page.getByRole('alert')).toHaveText('This account cannot send with your BitBox02 right now.');
+    // The send form has alert lines of its own, empty here: the overview has to be back before its sentence is read.
+    await expect(page.getByTestId('passkey-send-form')).toHaveCount(0);
     await expect(page.getByTestId('hardware-balance')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText('This account cannot send with your BitBox02 right now.');
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-hardware-account-send-withdrawn.png');
   });
