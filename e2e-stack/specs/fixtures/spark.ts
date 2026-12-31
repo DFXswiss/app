@@ -476,6 +476,50 @@ export async function scan(page: Page): Promise<void> {
   await chooseDeskAction(page, 'Send');
 }
 
+/**
+ * What the page and its camera are at: whether the camera runs, its picture size and the mean brightness of its frame
+ * (255 is the white camera of `clearCamera`; a code in front of it is darker), then the start of the visible text.
+ */
+async function scanState(page: Page): Promise<string> {
+  const state = await page.evaluate(() => {
+    const text = `text "${document.body.innerText.slice(0, 400)}"`;
+    const video = document.querySelector<HTMLVideoElement>('[data-testid="passkey-send-scan"]');
+    if (!video) return `no running camera; ${text}`;
+    const track = (video.srcObject as MediaStream | null)?.getVideoTracks()[0];
+    const size = `${video.videoWidth}x${video.videoHeight}`;
+    let brightness = 'unknown';
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 48;
+    const context = canvas.getContext('2d');
+    if (context && video.videoWidth > 0) {
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) sum += data[i];
+      brightness = String(Math.round(sum / (data.length / 4)));
+    }
+    return (
+      `camera ${size}, brightness ${brightness}, readyState ${video.readyState}, paused ${video.paused}, ` +
+      `track ${track ? `${track.readyState}${track.muted ? ' muted' : ''}` : 'none'}; ${text}`
+    );
+  });
+  return flat(state);
+}
+
+/**
+ * Waits for what a scan leads to. A camera that is refused, missing or without a picture shows no alert, so a failure
+ * here names the state of the page and its camera (`scanState`).
+ */
+export async function expectAfterScan(page: Page, shown: Locator, timeout: number): Promise<void> {
+  try {
+    await expect(shown).toBeVisible({ timeout });
+  } catch (error) {
+    const state = await scanState(page).catch((reason) => `not readable: ${String(reason)}`);
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\n\nAfter the scan: ${state}`);
+  }
+}
+
 export type SparkOffer = { amount: number; fee: number; total: number; text: string };
 
 /** The confirm step of a Lightning payment: amount, fee and total as the screen shows them, and its whole text. */
@@ -506,7 +550,7 @@ export async function scannedOffer(page: Page, sats?: number): Promise<SparkOffe
   const deviceAmount = page.getByTestId('passkey-spark-device-amount');
   const confirm = page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/);
   const ended = page.getByTestId(/^passkey-spark-(send-failed|send-off|device-error|lookup-failed|send-not-scanned)$/);
-  await expect(entry.or(deviceAmount).or(confirm).or(ended).first()).toBeVisible({ timeout: 90_000 });
+  await expectAfterScan(page, entry.or(deviceAmount).or(confirm).or(ended).first(), 90_000);
   const step = (await entry.isVisible()) ? entry : (await deviceAmount.isVisible()) ? deviceAmount : undefined;
   if (step) {
     if (sats !== undefined) await step.getByRole('textbox').first().fill(String(sats));
@@ -583,7 +627,7 @@ export async function scanEnd(page: Page, timeout = 120_000): Promise<{ view: st
     /^passkey-spark-(lookup-failed|lookup-error|device-error|send-off|send-failed|send-not-scanned)$|^passkey-ocp-(failed|error|slow)$|^passkey-send-(fallback|on-chain)$/,
   );
   const refused = page.getByRole('alert');
-  await expect(ends.or(refused).first()).toBeVisible({ timeout });
+  await expectAfterScan(page, ends.or(refused).first(), timeout);
   if (
     await ends
       .first()

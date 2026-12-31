@@ -54,6 +54,7 @@ import { mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from '
 import {
   backToDesk,
   confirmOffer,
+  expectAfterScan,
   flat,
   keepWalletAwake,
   newSparkWallet,
@@ -152,7 +153,7 @@ async function scanOffer(page: Page, link: PaymentLink) {
   await showOnCamera(link.code);
   await scan(page);
   const offer = view(page).getByTestId('passkey-ocp-offer');
-  await expect(offer).toBeVisible({ timeout: 120_000 });
+  await expectAfterScan(page, offer, 120_000);
   return offer;
 }
 
@@ -338,7 +339,7 @@ test.describe('OpenCryptoPay of the passkey wallet on the regtest chain', () => 
       const refusal = followWalletApiFeature(features, 'destinationCheck')
         ? page.getByRole('alert').first()
         : page.getByText('This is not a valid Bitcoin address.', { exact: true });
-      await expect(refusal).toBeVisible({ timeout: 60_000 });
+      await expectAfterScan(page, refusal, 60_000);
       await expect(view(page)).toHaveCount(0);
       await backToDesk(page);
 
