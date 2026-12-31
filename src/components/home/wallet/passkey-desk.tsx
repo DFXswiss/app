@@ -2836,7 +2836,7 @@ export default function PasskeyDesk({
             bitcoinDeposit={
               glass && networkSources.bitcoin ? (
                 <PasskeyOnchainReceive
-                  key={open.token}
+                  key={open?.token}
                   bitcoin={networkSources.bitcoin}
                   bitcoinLabel={networkSources.bitcoinLabel}
                   fiat={networkSources.fiat}

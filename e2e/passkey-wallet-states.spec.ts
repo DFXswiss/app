@@ -777,7 +777,10 @@ test.describe('Passkey receive and send states', () => {
     await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^0x[0-9a-fA-F]{40}$/);
     await shot(page, 'passkey-receive-evm.png');
     // Bitcoin asks for an amount here as on the page of the networks.
-    await receive.getByTestId('passkey-receive-families').getByRole('button', { name: /^Bitcoin/ }).click();
+    await receive
+      .getByTestId('passkey-receive-families')
+      .getByRole('button', { name: /^Bitcoin/ })
+      .click();
     await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bcrt1q/);
     await expect(receive.getByRole('button', { name: 'Set an amount', exact: true })).toBeVisible();
   });

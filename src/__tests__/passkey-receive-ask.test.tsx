@@ -449,10 +449,12 @@ describe('a payment that comes in while Receive is open', () => {
     await again('bitcoin', { history: [fresh, waiting, other, old] });
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
     // The known one comes back with a raised fee and the same amount: it is the known one, not a further payment, also
-    // once the announced one is withdrawn.
+    // once the announced one gets a raised fee itself and its block, or is withdrawn.
     const raised: IncomingRow = { ...waiting, txid: 'raised' };
     await again('bitcoin', { history: [fresh, raised, old] });
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    await again('bitcoin', { history: [{ ...fresh, txid: 'fresh raised', confirmed: true }, raised, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
     await again('bitcoin', { history: [raised, old] });
     expect(screen.queryByTestId('passkey-send-done')).toBeNull();
   });
