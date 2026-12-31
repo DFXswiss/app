@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { crc32 } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import {
   BASELINE_DIR,
   IMAGE_FILE,
   USAGE,
   checkRendered,
+  collect,
   dockerArgs,
   fileArgument,
   isCompletePng,
@@ -34,22 +35,43 @@ function chunk(type, data = '') {
   bytes.writeUInt32BE(crc32(body), body.length + 4);
   return bytes;
 }
-// The bytes of a complete PNG with `text` in place of its pixels (from byte 32 on), and that text again; other bytes are
-// read as text.
-const image = (text) => Buffer.concat([SIGNATURE, chunk('IHDR', 'size'), chunk('IDAT', text), chunk('IEND')]);
-const textOf = (bytes) => (isCompletePng(bytes) ? bytes.subarray(32, -16) : bytes).toString();
+// The header: the size, then 8 bits, RGB (2), and the usual compression, filters and no interlacing.
+function header(width, height, kind = [8, 2, 0, 0, 0]) {
+  const data = Buffer.alloc(13);
+  data.writeUInt32BE(width, 0);
+  data.writeUInt32BE(height, 4);
+  data.set(kind, 8);
+  return chunk('IHDR', data);
+}
+const pixels = (...bytes) => chunk('IDAT', deflateSync(Buffer.from(bytes)));
+const pngOf = (...chunks) => Buffer.concat([SIGNATURE, ...chunks, chunk('IEND')]);
+// A valid PNG of one row whose RGB values are the letters of `text`, and that text again (the image data begins at byte
+// 41); other bytes are read as text.
+function image(text) {
+  const width = Math.ceil(text.length / 3);
+  return pngOf(header(width, 1), pixels(0, ...Buffer.from(text.padEnd(width * 3))));
+}
+const textOf = (bytes) =>
+  isCompletePng(bytes) ? inflateSync(bytes.subarray(41, -16)).subarray(1).toString().trimEnd() : bytes.toString();
 // Files with the right names that are no complete PNG.
 const BROKEN = {
   empty: Buffer.alloc(0),
   text: Buffer.from('no image at all'),
   'the signature alone': SIGNATURE,
-  'cut in a chunk': image('new').subarray(0, 37),
+  'cut in a chunk': image('new').subarray(0, 45),
   'without its end': image('new').subarray(0, -12),
   'cut in its end': image('new').subarray(0, -1),
   'with bytes after its end': Buffer.concat([image('new'), Buffer.from('x')]),
-  'with a wrong checksum': image('new').fill('X', 32, 33),
-  'without a header': Buffer.concat([SIGNATURE, chunk('IDAT', 'new'), chunk('IEND')]),
-  'without pixels': Buffer.concat([SIGNATURE, chunk('IHDR', 'size'), chunk('IEND')]),
+  'with a wrong checksum': image('new').fill('X', 41, 42),
+  'without a header': pngOf(pixels(0, 1, 2, 3)),
+  'with a header of another length': pngOf(chunk('IHDR', 'size'), pixels(0, 1, 2, 3)),
+  'of another kind': pngOf(header(1, 1, [16, 2, 0, 0, 0]), pixels(0, 1, 2, 3, 4, 5, 6)),
+  'without a width': pngOf(header(0, 1), pixels(0)),
+  'without a height': pngOf(header(1, 0), pixels()),
+  'without pixels': pngOf(header(1, 1)),
+  'with text in place of its pixels': pngOf(header(1, 1), chunk('IDAT', 'new')),
+  'with a row missing': pngOf(header(1, 2), pixels(0, 1, 2, 3)),
+  'with an unknown filter': pngOf(header(1, 2), pixels(0, 1, 2, 3, 5, 1, 2, 3)),
 };
 
 test('parseArgs reads names and a part, and refuses anything else', () => {
@@ -105,13 +127,73 @@ test('the container renders into an empty directory and sees the committed basel
   assert.deepEqual(mounts, [
     '/repo:/work',
     '/work/node_modules',
-    `/tmp/r:/work/${BASELINE_DIR}`,
+    `/work/${BASELINE_DIR}`,
+    '/tmp/r:/rendered',
     `/repo/${BASELINE_DIR}:/committed:ro`,
   ]);
   assert.equal(args[args.indexOf('--platform') + 1], 'linux/arm64');
   assert.deepEqual(args.slice(args.indexOf('play@sha256:1') + 1, -3), ['bash', '-c']);
-  assert.match(args.at(-3), /--update-snapshots=all "\$@" && .*keep-matching\.config\.ts$/);
+  assert.match(args.at(-3), /--update-snapshots=all "\$@" && .*keep-matching\.config\.ts && /);
+  const step = `import { collect } from './scripts/visual/render.mjs'; collect('${BASELINE_DIR}', '/rendered');`;
+  assert.ok(args.at(-3).endsWith(` && node --input-type=module -e "${step}"`));
   assert.deepEqual(args.slice(-2), ['render', '/e2e/a\\.spec\\.ts$']);
+});
+
+// An empty directory `to` and a directory `from` with `files` (path → content).
+function staging(t, files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-collect-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const [from, to] = ['from', 'to'].map((dir) => path.join(root, dir));
+  fs.mkdirSync(to);
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(from, name)), { recursive: true });
+    fs.writeFileSync(path.join(from, name), content);
+  }
+  return { from, to };
+}
+const FILES = { '.hidden': 'h', other: 'o', shot: 's', 'sub/deep': 'd' };
+
+test('collect copies every file, a hidden one and one in a subdirectory as well', (t) => {
+  const { from, to } = staging(t, FILES);
+  collect(from, to);
+  assert.deepEqual(fs.readdirSync(to, { recursive: true }).sort(), ['.hidden', 'other', 'shot', 'sub', 'sub/deep']);
+  for (const [name, text] of Object.entries(FILES)) assert.equal(fs.readFileSync(path.join(to, name), 'utf8'), text);
+});
+
+test('collect copies only what was listed', (t) => {
+  const { from, to } = staging(t, FILES);
+  collect(from, to, () => ['shot']);
+  assert.deepEqual(fs.readdirSync(to), ['shot']);
+});
+
+// The listings are given where a disk that ignores case, or root, would not give them.
+test('collect leaves nothing copied after a collision or an error', (t) => {
+  const { from, to } = staging(t, FILES);
+  const unreadable = () => {
+    throw new Error('EACCES: permission denied, scandir');
+  };
+  for (const [source, list, reason] of [
+    [from, () => ['shot', 'other', 'Shot'], /only in case: Shot, shot$/],
+    [from, () => ['Sub', 'Sub/a', 'sub', 'sub/deep'], /only in case: Sub, sub$/],
+    [from, unreadable, /EACCES/],
+    [path.join(from, 'missing'), undefined, /ENOENT/],
+    [path.join(from, 'shot'), undefined, /ENOTDIR/],
+    [from, () => ['other', 'sub', 'sub/deep', 'vanished'], /ENOENT/],
+  ]) {
+    assert.throws(() => collect(source, to, list), reason);
+    assert.deepEqual(fs.readdirSync(to), [], String(reason));
+  }
+  fs.symlinkSync('shot', path.join(from, 'z-link'));
+  assert.throws(() => collect(from, to), /neither a file nor a directory: z-link$/);
+  assert.deepEqual(fs.readdirSync(to), []);
+});
+
+test('collect writes over no file, and removes only its own copies', (t) => {
+  const { from, to } = staging(t, FILES);
+  fs.writeFileSync(path.join(to, 'shot'), 'there before');
+  assert.throws(() => collect(from, to), /EEXIST/);
+  assert.deepEqual(fs.readdirSync(to), ['shot']);
+  assert.equal(fs.readFileSync(path.join(to, 'shot'), 'utf8'), 'there before');
 });
 
 test('checkRendered refuses files of another spec or kind and a spec without a file', () => {
@@ -127,6 +209,10 @@ test('checkRendered refuses files of another spec or kind and a spec without a f
 
 test('isCompletePng takes only a whole PNG', () => {
   assert.ok(isCompletePng(image('new')));
+  // RGBA, two rows, and the image data in two chunks.
+  const data = deflateSync(Buffer.from([0, 1, 2, 3, 4, 4, 1, 2, 3, 4]));
+  const parts = [data.subarray(0, 5), data.subarray(5)].map((part) => chunk('IDAT', part));
+  assert.ok(isCompletePng(pngOf(header(1, 2, [8, 6, 0, 0, 0]), ...parts)));
   for (const [what, bytes] of Object.entries(BROKEN)) assert.ok(!isCompletePng(bytes), what);
 });
 
@@ -178,7 +264,7 @@ function docker(files, { arch = 'arm64\n', status = 0, during = () => {} } = {})
   const spawn = (command, args) => {
     assert.equal(command, 'docker');
     if (args[0] === 'version') return { stdout: arch };
-    const dir = args.find((arg) => arg.endsWith(`:/work/${BASELINE_DIR}`)).split(':')[0];
+    const dir = args.find((arg) => arg.endsWith(':/rendered')).split(':')[0];
     assert.deepEqual(fs.readdirSync(dir), []);
     dirs.push(dir);
     for (const [name, content] of Object.entries(files)) {
@@ -221,6 +307,15 @@ test('a run of one spec changes only its baselines and lists them', (t) => {
     'notes.txt': 'kept',
   });
   assert.ok(!fs.existsSync(dirs[0]), 'the temporary directory is gone');
+});
+
+test('a new and a changed image reach the baselines by way of collect', (t) => {
+  const root = checkout(t);
+  const { from } = staging(t, { [png('a.spec.ts')]: image('new'), [png('a.spec.ts', '2')]: image('more') });
+  const { code, out } = start(['a.spec.ts'], root, docker({}, { during: (dir) => collect(from, dir) }).spawn);
+  assert.deepEqual([code, out.at(-1)], [0, '1 added, 1 changed, 0 removed, 0 kept']);
+  const after = baselines(root);
+  assert.deepEqual([after[png('a.spec.ts')], after[png('a.spec.ts', '2')]], ['new', 'more']);
 });
 
 test('a run without names also removes the baselines of a spec that is gone', (t) => {
@@ -337,6 +432,42 @@ test('a full disk leaves every baseline as it was and no temporary file', (t) =>
   const { code, err } = start(['a.spec.ts'], root, spawn);
   assert.equal(fs.writeFileSync.mock.callCount(), 2);
   assert.deepEqual([code, err], [1, ['render: ENOSPC: no space left on device, write']]);
+  assert.deepEqual(baselines(root), before);
+});
+
+// The names decide, not the disk, so this holds on one that ignores case and on one that does not.
+test('a screenshot renamed only in case is refused before anything changes', (t) => {
+  const root = checkout(t);
+  const old = path.join(root, BASELINE_DIR, png('a.spec.ts', 'shot'));
+  fs.writeFileSync(old, image('old'));
+  const before = baselines(root);
+  const rendered = { [png('a.spec.ts')]: 'new', [png('a.spec.ts', 'Shot')]: 'new' };
+  const { code, err } = start(['a.spec.ts'], root, docker(rendered).spawn);
+  assert.equal(code, 1);
+  assert.match(err.join('\n'), /only in case, .*: a\.spec\.ts-shot-chromium-linux\.png and a\.spec\.ts-Shot-/);
+  assert.deepEqual(baselines(root), before);
+  // Without the old file the same run succeeds.
+  fs.rmSync(old);
+  assert.equal(start(['a.spec.ts'], root, docker(rendered).spawn).code, 0);
+  assert.equal(baselines(root)[png('a.spec.ts', 'Shot')], 'new');
+});
+
+test('two new screenshots whose names differ only in case are refused', () => {
+  const rendered = filesOf({ [png('a.spec.ts', 'shot')]: '1', [png('a.spec.ts', 'Shot')]: '1' });
+  assert.throws(() => planChanges({ rendered, committed: new Map(), specs: ['a.spec.ts'] }), /only in case/);
+});
+
+test('a temporary file that was there before stays, and the baselines as well', (t) => {
+  const root = checkout(t);
+  // The new files are written in the order 2, 3, 1: the run makes the first, meets the second and never tries the third.
+  for (const shot of ['3', '1']) {
+    fs.writeFileSync(path.join(root, BASELINE_DIR, `.${png('a.spec.ts', shot)}.${process.pid}.tmp`), 'of another run');
+  }
+  const before = baselines(root);
+  const rendered = Object.fromEntries(['1', '2', '3'].map((shot) => [png('a.spec.ts', shot), 'new']));
+  const { code, err } = start(['a.spec.ts'], root, docker(rendered).spawn);
+  assert.equal(code, 1);
+  assert.match(err.join('\n'), /EEXIST: .*a\.spec\.ts-3-chromium-linux\.png/);
   assert.deepEqual(baselines(root), before);
 });
 

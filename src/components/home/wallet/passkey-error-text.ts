@@ -659,8 +659,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AssetWithoutPrice: null,
   // A `swap` of a prepare that wallet-api refuses, as SaleInvalid for a `sale`.
   SwapInvalid: null,
-  // The proof that a wallet with a key of its own (xpub wallet, key set) belongs to the account: the general sentence
-  // shows and the code goes to the diagnostic, but too many open challenges pass by waiting.
+  // The key proofs of a wallet of own keys (docs/own-key-wallets.md), which the app does not offer yet. Their own texts
+  // come with it; until then the general sentence shows and the code goes to the diagnostic, but too many open challenges
+  // pass by waiting.
   ProofRequired: null,
   SecondProofRequired: null,
   KeyFingerprintRepeated: null,

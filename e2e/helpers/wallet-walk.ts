@@ -133,7 +133,7 @@ async function installDfx(page: Page): Promise<void> {
         activeAddress: active,
         addresses: [active],
         mail: 'name@example.com',
-        capabilities: { canEditMail: true, createSupportTicket: { available: true } },
+        capabilities: { canEditMail: true, createSupportTicket: { available: true }, canRecommend: true },
         currency: CHF,
         language: { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
         kyc: { level: 50, status: 'Completed', hash: '' },
@@ -220,7 +220,7 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await look('home');
     const asset = page
       .getByTestId('passkey-asset-row')
-      .getByRole('button', { name: /^Bitcoin/ })
+      .getByRole('button', { name: /^Test Bitcoin/ })
       .first();
     await asset.click();
     await expect(asset).toHaveAttribute('aria-expanded', 'true');

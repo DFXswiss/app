@@ -15,8 +15,9 @@
 // - a committed linux file of a rendered spec that no test took is removed, and so is the macOS file of such a spec;
 // - without names, also the linux files of specs that left the gate are removed, in every part.
 // A spec that rendered nothing and a rendered file that is no complete PNG end the run without a change, and so does a
-// link in place of a baseline or of a directory above it: a write through it would change another file. New bytes are
-// first written beside the baselines; only when all of them are on the disk do they take their places. Within a spec
+// link in place of a baseline or of a directory above it: a write through it would change another file. Names that
+// differ only in case end it as well, two rendered ones already in the container: a disk that ignores case, as macOS has
+// by default, takes both for one file. New bytes are first written beside the baselines; only when all of them are on the disk do they take their places. Within a spec
 // that rendered, the file of a skipped test is removed like one no test takes any more, so look at every changed and
 // removed file before you commit.
 //
@@ -26,7 +27,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { crc32 } from 'node:zlib';
+import { crc32, inflateSync } from 'node:zlib';
 import gate from './gate.cjs';
 
 export const BASELINE_DIR = 'e2e/screenshots/baseline';
@@ -37,11 +38,40 @@ const LINUX = /^[A-Za-z0-9._-]+-chromium-linux\.png$/;
 const DARWIN = /^[A-Za-z0-9._-]+-chromium-darwin\.png$/;
 const PART = /^([1-9]\d?)\/([1-9]\d?)$/;
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
+const COLLECT = `import { collect } from './scripts/visual/render.mjs'; collect('${BASELINE_DIR}', '/rendered');`;
 const IN_CONTAINER = [
   'npm ci --ignore-scripts --no-audit --no-fund',
   'npx playwright test --project=chromium --update-snapshots=all "$@"',
   'npx playwright test --config scripts/visual/keep-matching.config.ts',
+  `node --input-type=module -e "${COLLECT}"`,
 ].join(' && ');
+
+const isTwin = (a, b) => a !== b && a.toLowerCase() === b.toLowerCase();
+
+/**
+ * The last step in the container: copies `from` into the directory `to`, exactly the paths that `list` gave and that
+ * were checked, hidden ones and those in subdirectories as well. It throws, so that the container fails, on names that
+ * differ only in case, on anything but files and directories and on every error; of its copies none stays then.
+ */
+export function collect(from, to, list = (dir) => fs.readdirSync(dir, { recursive: true })) {
+  const names = list(from).sort(); // A directory comes before its files.
+  const twins = names.filter((name) => names.some((other) => isTwin(name, other)));
+  if (twins.length > 0) throw new Error(`rendered names that differ only in case: ${twins.join(', ')}`);
+  const own = [];
+  try {
+    for (const name of names) {
+      const [source, target] = [from, to].map((dir) => path.join(dir, name));
+      const stats = fs.lstatSync(source);
+      if (stats.isDirectory()) fs.mkdirSync(target);
+      else if (stats.isFile()) fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      else throw new Error(`neither a file nor a directory: ${name}`);
+      own.push(target);
+    }
+  } catch (failure) {
+    for (const target of own) fs.rmSync(target, { recursive: true, force: true });
+    throw failure;
+  }
+}
 
 /** The names and the part of a call, or null for a wrong call. */
 export function parseArgs(args) {
@@ -85,30 +115,51 @@ export function fileArgument(spec) {
   return `/e2e/${spec.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}$`;
 }
 
-/** The arguments of `docker` that render `specs` of the checkout `root` into `renderedDir`. */
+/**
+ * The arguments of `docker` that render `specs` of the checkout `root` into `renderedDir`, by way of a volume of the
+ * container in place of the baselines: it tells names apart by case, which `renderedDir` may not.
+ */
 export function dockerArgs({ root, image, renderedDir, specs }) {
   return [
     ...['run', '--rm', '--ipc=host', '--platform', 'linux/arm64'],
     ...['-e', 'CI=true', '-e', 'COMMITTED_DIR=/committed', '-e', `RENDERED_DIR=/work/${BASELINE_DIR}`],
     ...['-v', `${root}:/work`, '-v', '/work/node_modules'],
-    ...['-v', `${renderedDir}:/work/${BASELINE_DIR}`],
+    ...['-v', `/work/${BASELINE_DIR}`, '-v', `${renderedDir}:/rendered`],
     ...['-v', `${path.join(root, BASELINE_DIR)}:/committed:ro`],
     ...['-w', '/work', image, 'bash', '-c', IN_CONTAINER, 'render', ...specs.map(fileArgument)],
   ];
 }
 
-/** Whether the bytes are a whole PNG: its signature, then chunks with the right checksums from IHDR to IEND. */
+/**
+ * Whether the bytes are a whole PNG of the kind a browser screenshot is (8 bits, RGB or RGBA, not interlaced): its
+ * signature, chunks with the right checksums from IHDR to IEND, and image data that unpacks to every row of its size.
+ */
 export function isCompletePng(bytes) {
   if (!bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return false;
   const types = [];
+  const data = [];
   let at = 8;
   while (at + 12 <= bytes.length && types.at(-1) !== 'IEND') {
     const end = at + 8 + bytes.readUInt32BE(at);
     if (end + 4 > bytes.length || crc32(bytes.subarray(at + 4, end)) !== bytes.readUInt32BE(end)) return false;
     types.push(bytes.toString('latin1', at + 4, at + 8));
+    if (types.at(-1) === 'IDAT') data.push(bytes.subarray(at + 8, end));
     at = end + 4;
   }
-  return at === bytes.length && types[0] === 'IHDR' && types.includes('IDAT') && types.at(-1) === 'IEND';
+  if (at !== bytes.length || types[0] !== 'IHDR' || types.at(-1) !== 'IEND' || bytes.readUInt32BE(8) !== 13)
+    return false;
+  const [width, height] = [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+  // Bit depth, colour type, compression, filter method and interlacing.
+  const channels = { '8,2,0,0,0': 3, '8,6,0,0,0': 4 }[bytes.subarray(24, 29).join()];
+  if (!channels || width === 0 || height === 0) return false;
+  try {
+    const pixels = inflateSync(Buffer.concat(data));
+    // Each row begins with the number of its filter, 0 to 4.
+    const row = 1 + width * channels;
+    return pixels.length === height * row && Array.from({ length: height }).every((_, y) => pixels[y * row] <= 4);
+  } catch {
+    return false;
+  }
 }
 
 /** Refuses a rendered file of another spec or kind or that is no complete PNG, and a spec without a rendered file. */
@@ -124,13 +175,22 @@ export function checkRendered(rendered, specs) {
 
 /**
  * The changes from the committed files (name → bytes) to the rendered ones. `gateSpecs` is given when the run had no
- * names: then the linux files of a spec outside the gate go as well.
+ * names: then the linux files of a spec outside the gate go as well. A new file whose name differs from another one only
+ * in case is refused: where the disk ignores case both are one file, and removing the old name would remove the new file.
  */
 export function planChanges({ rendered, committed, specs, gateSpecs = null }) {
   const names = [...rendered.keys()].sort();
   const isOrphan = (name) => gateSpecs !== null && LINUX.test(name) && !gateSpecs.includes(specOf(name));
+  const added = names.filter((name) => !committed.has(name));
+  const others = [...committed.keys(), ...names];
+  const twins = added.flatMap((name) => others.filter((other) => isTwin(name, other)).map((o) => `${o} and ${name}`));
+  if (twins.length > 0) {
+    throw new Error(
+      `names that differ only in case, rename the screenshot or remove the old file: ${twins.join(', ')}`,
+    );
+  }
   return {
-    added: names.filter((name) => !committed.has(name)),
+    added,
     changed: names.filter((name) => committed.has(name) && !committed.get(name).equals(rendered.get(name))),
     removed: [...committed.keys()]
       .filter((name) => (specs.includes(specOf(name)) ? !rendered.has(name) : isOrphan(name)))
@@ -157,15 +217,25 @@ function readBaselines(root) {
 }
 
 // Every new file is written beside its place first, so an error there (a full disk) leaves every baseline as it was.
-// A rename replaces a file whole and never writes into the old one.
+// A rename replaces a file whole and never writes into the old one. Only temporary files this run made are removed; the
+// ones of a killed run stay and are in .gitignore.
 function applyChanges(dir, { added, changed, removed }, rendered) {
   const files = [...added, ...changed].map((name) => ({
     target: path.join(dir, name),
     temporary: path.join(dir, `.${name}.${process.pid}.tmp`),
     bytes: rendered.get(name),
   }));
+  const own = [];
   try {
-    for (const { temporary, bytes } of files) fs.writeFileSync(temporary, bytes, { flag: 'wx', flush: true });
+    for (const { temporary, bytes } of files) {
+      const file = fs.openSync(temporary, 'wx');
+      own.push(temporary);
+      try {
+        fs.writeFileSync(file, bytes, { flush: true });
+      } finally {
+        fs.closeSync(file);
+      }
+    }
     try {
       for (const { temporary, target } of files) fs.renameSync(temporary, target);
       for (const name of removed) fs.rmSync(path.join(dir, name));
@@ -173,7 +243,7 @@ function applyChanges(dir, { added, changed, removed }, rendered) {
       throw new Error(`stopped while replacing files, see git status for the changed ones: ${failure.message}`);
     }
   } finally {
-    for (const { temporary } of files) fs.rmSync(temporary, { force: true });
+    for (const temporary of own) fs.rmSync(temporary, { force: true });
   }
 }
 

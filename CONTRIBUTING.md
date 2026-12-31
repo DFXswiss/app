@@ -721,7 +721,11 @@ build with the switch off has it.
   off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
   403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list
-  and keeps the wallet rows. `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
+  and keeps the wallet rows. The asset list has one row per entry of `holdings` of `GET /v1/wallet/portfolio`, the
+  balance of an asset over all its networks: wallet-api sums, names, orders and filters, the app does none of it and
+  names a network only in the details of a row (`holdingRows` of `passkey-portfolio.ts`). An answer without `holdings`
+  shows "Assets not available" and keeps the total and the chart.
+  `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
   switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
   the feature off; a production build ignores it.
 - The wallet's own Lightning address on the Receive screen (Spark family, wallet-api
@@ -981,7 +985,7 @@ build with the switch off has it.
   switch in this app, because they depend on wallet-api
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). They follow wallet-api's spark family alone (its switch
   `walletFamilies.spark`, read as `families.spark` of `GET /v1/wallet/config`). While that answer has the family off,
-  or before it arrives, the wallet offers no Spark family (no Lightning choice on Receive, no Lightning row on the
+  or before it arrives, the wallet offers no Spark family (no Lightning choice on Receive, nothing of Lightning on the
   home, no section Lightning payments in the History), builds no `SparkDeviceSession`, sends no request to
   `/v1/wallet/spark/*` and does not load the Breez signer module, and `login`, `register` and the address sync of
   `@dfx.swiss/wallet` register no Spark address, as the package does for every family that is off.
@@ -1772,10 +1776,12 @@ person started by hand.
   job. The test judges the commands of a step together with those of the package scripts and shell scripts it calls, up to
   five levels deep and from the directory it is in (`working-directory`, `cd`), with the hooks npm runs around a script
   and at an install (`prelint`, `postinstall`) unless `--ignore-scripts` leaves them out. A shell comment counts for
-  nothing, so an option in one switches nothing off. The test does not follow
+  nothing, so an option in one switches nothing off. The test reads commands as people usually write them and is no
+  shell: it catches an oversight, not somebody who hides a command. It does not follow
   a name or a directory held in a variable, nor a script called through a program it does not know as a wrapper (it knows
-  `timeout`, `env`, `sudo`, `xargs` and the others in `WRAPPER`), and it takes a comment inside quotes
-  (`bash -c '… # …'`) for text;
+  `timeout`, `env`, `sudo`, `xargs` and the others in `WRAPPER`), and it may misread nested quotes, a `#` in them and any
+  other unusual spelling. Such a constructed spelling is a known limit and no defect of the test; the review of the
+  workflow change covers it;
 - a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
   trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of
@@ -2433,12 +2439,6 @@ app shows the balances and values as wallet-api answers them by asset; it never 
 Receive, in the details of an asset and in a transaction. The full rule is in the
 [README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md#balances-by-asset-never-by-blockchain) of
 DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
-
-Known deviation: at app `develop` `6c7cf58` and wallet-api `develop` `7cd69a8`, `assetRows` in
-`src/components/home/wallet/passkey-portfolio.ts` makes one row per holding `<network>:<symbol>` that wallet-api
-answers, so `Bitcoin:BTC` and `Spark:BTC` are separate rows. Beside them the wallet home shows a separate row "Lightning
-(Spark)" with its own balance (`passkey-spark.tsx`, used in `passkey-desk.tsx`). The correction is a separate order and
-is not built yet.
 
 ### Wallet client rule
 
@@ -3763,8 +3763,10 @@ pull request:
   comparator at the gate's threshold), so a few pixels of noise between
   machines never rewrite the baseline of a screen you did not touch.
 - The checkout changes only after the whole run succeeded and every new file is on the disk. A link in place of a
-  baseline or of its directory and a rendered file that is no complete PNG end the run without a change, and so does a
-  spec that rendered nothing, so a spec whose tests were all skipped keeps its baselines. That protects a whole spec
+  baseline or of its directory, a rendered file that is no complete PNG and a new file whose name differs from another
+  one only in case end the run without a change. Complete means: 8-bit RGB or RGBA as the browser writes it, every
+  checksum right, and image data that unpacks to every row of the size it names. A
+  spec that rendered nothing ends the run as well, so a spec whose tests were all skipped keeps its baselines. That protects a whole spec
   only: within a spec that rendered at least one screenshot, the baseline
   of a skipped test is removed like one no test takes any more.
 - The script commits nothing. Commit the listed files, the removed ones included, with a signed commit in the checkout

@@ -1132,10 +1132,28 @@ const OWN_DIRECTORY = /\$\(dirname (?:-- )?"?\$(?:0|\{?BASH_SOURCE(?:\[0\])?\}?)
 
 // The text of a script without its comments, each up to the end of its line. As in the shell, a `#` begins one only at the
 // start of a word: not inside quotes, not after a backslash and not in the middle of a word (`a#b`, `$#`), so quoted and
-// escaped text is matched first and kept, and so is a line continuation.
+// escaped text is matched first and kept, and so is a line continuation. Quotes within a substitution (`"$(echo "a # b")"`)
+// and `${name/ #/}` are not told from a comment: where one is still open on the line at the `#` and may close after it,
+// the text is kept, so that no command is lost.
 const COMMENT = /\\\r?\n|\\[^]|'[^']*'|"(?:\\[^]|[^"\\])*"|(^|[\s;&|()])((?:\\\r?\n)*)#[^\n]*/g;
+const SUBSTITUTIONS = [
+  ['$(', ')'],
+  ['${', '}'],
+  ['`', '`'],
+];
+// A text without its closed parentheses, braces and backticks, from the inside out: what is left is still open.
+function openPart(text) {
+  const rest = text.replace(/\$?\([^()]*\)|\$?\{[^{}]*\}|`[^`]*`/g, '');
+  return rest === text ? text : openPart(rest);
+}
 const withoutComments = (script) =>
-  script.replace(COMMENT, (text, before, joined) => (before === undefined ? text : before + joined));
+  script.replace(COMMENT, (text, before, joined, offset) => {
+    if (before === undefined) return text;
+    const start = offset + before.length;
+    const line = openPart(script.slice(script.lastIndexOf('\n', start - 1) + 1, start));
+    const isUnsure = SUBSTITUTIONS.some(([open, close]) => line.includes(open) && text.includes(close, before.length));
+    return isUnsure ? text : before + joined;
+  });
 
 // Every command a `run` runs in a directory, up to five levels deep: its own, those of the package scripts and shell
 // scripts it calls, and each called file as its path from the root, so `cd e2e-stack/scripts && bash run.sh` is seen as
@@ -1194,7 +1212,9 @@ export const runsBrowser = (run, options) =>
 
 // An npm command that installs packages asks for a dependency audit, the heavy test run `security/npm audit`, unless its
 // last `--audit` or `--no-audit` keeps it from that.
-const NPM_INSTALL = new RegExp(String.raw`(?<![\w./-])npm\s+(?:-\S+(?:\s+[^\s-]\S*)??\s+)*(?:${INSTALLS})(?![\w:.-])`);
+const NPM_INSTALL = new RegExp(
+  String.raw`(?<![\w./-])npm\s+(?:-\S+(?:\s+[^\s-]\S*)??\s+)*["']?(?:${INSTALLS})(?![\w:.-])`,
+);
 export const installsWithAudit = (run, options) =>
   commandsOf(run, options).some((command) => NPM_INSTALL.test(command) && optionOf(command, 'audit') !== false);
 
@@ -1214,8 +1234,9 @@ const HEAVY_COMMAND = new RegExp(
     String.raw`\b(?:test-runs\/start|response-times\/measure)(?![\w.-])`,
     String.raw`\brelease-gate\.test\.mjs\b`,
     // Only as the script Node runs, also in quotes: not as a value of an option
-    // (`--test-coverage-include='scripts/visual/render.mjs'`), and not after `--check`, which only parses it.
-    String.raw`\bnode\s+(?:(?!--check\s)-\S+(?:\s+[^\s-]\S*)??\s+)*["']?(?:[^\s=]*\/)?render\.mjs\b`,
+    // (`--test-coverage-include='scripts/visual/render.mjs'`), and not after `--check` or `-c`, which only
+    // parse it (`-C` is another option).
+    String.raw`\bnode\s+(?:(?!(?:--check|(?-i:-c))\s)-\S+(?:\s+[^\s-]\S*)??\s+)*["']?(?:[^\s=]*\/)?render\.mjs\b`,
     String.raw`\bcodeql\s+(?:database|github)\b`,
   ].join('|'),
   'i',
@@ -2918,6 +2939,7 @@ export const MUTATIONS = [
     "cd scripts/visual && node 'render.mjs'",
     'node --no-warnings "scripts/visual/render.mjs" a.spec.ts',
     'node --check scripts/visual/render.mjs && node scripts/visual/render.mjs',
+    'node -C development scripts/visual/render.mjs',
     'npx playwright test --project=chromium --update-snapshots=all',
     'cd e2e-stack/scripts && bash run.sh',
     'cd e2e-stack && ./scripts/run.sh',
@@ -4023,6 +4045,14 @@ test('(a) a job of any workflow that installs packages with a dependency audit f
     'npm ci \\\n  # --no-audit',
     'npm ci;# --no-audit',
     "echo it\\'s\nnpm ci # isn't --no-audit",
+    "npm 'ci'",
+    'npm --prefix e2e-stack "ci"',
+    'echo "$(echo "a # b")" && npm ci',
+    'echo ${name/ #/} && npm ci',
+    'echo "`echo "a # b"`" && npm ci',
+    'npm ci --prefix "$(pwd)" # --no-audit',
+    'npm ci --prefix "$(pwd)" # --no-audit (optional)',
+    'echo "$(echo $(date) "a # b")" && npm ci',
   ]) {
     assert.match(
       light(lightGood.replace('      - run: npm test', () => `      - run: ${JSON.stringify(run)}`)).join('\n'),
@@ -4033,6 +4063,7 @@ test('(a) a job of any workflow that installs packages with a dependency audit f
   assert.equal(installsWithAudit('npm run setup', { scripts: { setup: 'npm ci' } }), true);
   for (const run of [
     'npm ci --no-audit --no-fund',
+    "npm 'ci' --no-audit",
     'npm ci --audit=false',
     'npm ci --audit false',
     'npm ci --audit --no-audit',
@@ -4071,6 +4102,7 @@ test('a heavy command or a build is found behind a new package script, an option
     'npm --prefix e2e-stack run lint',
     'node --test scripts/test-runs/start.test.js',
     'node scripts/test-runs/touched.js origin/develop',
+    'echo $(date) # see (npm audit)',
   ]) {
     assert.ok(!matches(HEAVY_COMMAND, run) && !matches(BUILD_COMMAND, run), run);
   }
@@ -4198,6 +4230,7 @@ test('(b) and (i) the light commands of this repository and those that only read
     'node --test scripts/checks/codeql-scan-report.test.mjs',
     'node scripts/test-runs/check.js',
     'node --check scripts/visual/render.mjs',
+    'node -c scripts/visual/render.mjs',
     'node --no-warnings --check "scripts/visual/render.mjs"',
     'bash -n scripts/deploy-prd-by-hand.sh',
     'shellcheck scripts/deploy-prd-by-hand.sh',
