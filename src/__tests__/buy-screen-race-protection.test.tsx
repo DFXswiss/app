@@ -696,9 +696,7 @@ describe('BuyScreen cleared amount protection', () => {
     const { rerender } = render(<BuyScreen />);
 
     await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
-    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ showAlreadyVerifiedLink: true }),
-    );
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: true }));
     expect(screen.getByRole('button', { name: 'I am already verified with DFX' })).toBeVisible();
 
     mockIsUserLoading = true;
