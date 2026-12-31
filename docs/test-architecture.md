@@ -2130,10 +2130,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   no confirm button, and at the end **Payment sent** with the amount (the real answers of the prepared send and of the
   signature reach the page only after the visitor waited); a payment that shows on the open desk without a visitor's
   action, and **Reload data** in the position of wallet-api's constant `sparkRefresh`: with it wallet-api takes the
-  comparison and the wallet says **Data reloaded.** once that has ended, without it the wallet says so after its reload
-  and never asks for one (case 12, which skips in neither position); and the refusal
-  of an expired invoice and of an LNURL over plain http. It does not prove: that the payment of case 12 came by an event
-  and not by the read every 15 seconds, how long it took, real Spark leaves, leaf swaps and FROST
+  comparison as a new one, after the one before has ended, and the wallet says **Data reloaded.** once that has ended,
+  without it the wallet says so after its reload and never asks for one (case 12, which skips in neither position; with
+  the constant and the live events the page never sets the wallet's timers of 15 and 5 seconds while the payment
+  arrives, so an event showed it); and the refusal
+  of an expired invoice and of an LNURL over plain http. It does not prove: how long the payment of case 12 took from
+  wallet-api to the screen nor, against a wallet-api without the constant, that anything but the timed read showed it,
+  real Spark leaves, leaf swaps and FROST
   signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), an
   invoice of a wallet's own Lightning address, a
   real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's

@@ -6,7 +6,7 @@ import type {
   WalletSparkState,
 } from '@dfx.swiss/core';
 import type { SparkWalletInterface } from '@dfx.swiss/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { isLiveStreamOpen, subscribeLiveStream, subscribeSparkEvents, useLiveStreamOpen } from './passkey-live';
 import {
   readSparkIncoming,
@@ -20,7 +20,8 @@ import {
 // The open Spark wallet follows wallet-api's events (passkey-live.ts, kind `spark`): each one is read at once, one read at
 // a time and one more after it for whatever arrived meanwhile. While the stream is open and wallet-api sends those events
 // (its constant `sparkRefresh`), no timer stands between an event and the screen. The timers here are the fallback only:
-// for a wallet-api without the events, while the stream is down, and to repeat a read that failed.
+// for a wallet-api without the events, while the stream is down, and to repeat a read that failed. The constant may be
+// from before wallet-api was rolled back: a missing route (404), or a state that names no `refresh`, tells that too.
 
 /** How often the wallet reads without events (an older wallet-api, or the stream is down), as before. */
 export const SPARK_FALLBACK_READ_MS = 15_000;
@@ -47,6 +48,13 @@ export interface SparkLink {
   extras: () => SparkStateExtras;
   /** Ends every follow of an invoice whose caller has left it (`stopped`), which no event tells. */
   leaveStopped: () => void;
+  /** Every follow of an invoice reads now, and waits anew by what `eventDriven()` then answers. */
+  readInvoices: () => void;
+  /** Whether wallet-api turned out to be an older one, without the events, whatever its config said. */
+  isOlder: () => boolean;
+  /** The route of the comparison is missing: an older wallet-api, for as long as this session lasts. */
+  markOlder: () => void;
+  subscribeOlder: (listener: () => void) => () => void;
 }
 
 function pageReads(): boolean {
@@ -55,14 +63,30 @@ function pageReads(): boolean {
 
 /**
  * Wraps the device's session: every read of the state is kept with its extras, and an invoice is followed by events
- * while `eventDriven()`, else every SPARK_FALLBACK_RECEIVE_MS. Everything else goes to the session as it is; each read
- * of an invoice is the session's own, with its check of the payment request.
+ * while `eventDriven()` and wallet-api is no older one, else every SPARK_FALLBACK_RECEIVE_MS. Everything else goes to
+ * the session as it is; each read of an invoice is the session's own, with its check of the payment request.
  */
 export function linkSparkSession(session: SparkWalletSession, eventDriven: () => boolean): SparkLink {
   let extras: SparkStateExtras = {};
   let asked = 0;
   let shown = 0;
-  const follows = new Set<() => void>();
+  // The route was missing: for good. The state names no `refresh`: until one does, since wallet-api may be updated again.
+  let routeMissing = false;
+  let refreshUnnamed = false;
+  const follows = new Set<{ leaveIfStopped: () => void; signal: () => void }>();
+  const olderListeners = new Set<() => void>();
+
+  const isOlder = (): boolean => routeMissing || refreshUnnamed;
+  const readInvoices = (): void => [...follows].forEach(({ signal }) => signal());
+
+  function learn(change: () => void): void {
+    const before = isOlder();
+    change();
+    if (isOlder() === before) return;
+    // They may be waiting for an event that never comes.
+    if (isOlder()) readInvoices();
+    [...olderListeners].forEach((listener) => listener());
+  }
 
   async function state(): Promise<WalletSparkState> {
     const read = ++asked;
@@ -72,6 +96,8 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       shown = read;
       const { wallet, refresh } = answer as { wallet?: { incoming?: unknown }; refresh?: unknown };
       extras = { incoming: readSparkIncoming(wallet?.incoming), refresh: readSparkRefresh(refresh) };
+      // A wallet-api with the events always names it, null before the first comparison.
+      learn(() => (refreshUnnamed = refresh === undefined));
     }
     return answer;
   }
@@ -99,7 +125,8 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       leave();
       wake?.();
     };
-    follows.add(leaveIfStopped);
+    const follow = { leaveIfStopped, signal };
+    follows.add(follow);
     // Waits for the next event; without events, and after a read that did not arrive, at most the fallback's pause.
     // With events only the end of the invoice, which no event announces, ends the wait by the clock.
     const pause = (seen: number, receive: WalletSparkReceive, lost: boolean): Promise<void> =>
@@ -109,7 +136,7 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
         const end = Number.isNaN(expiry) ? MAX_TIMEOUT_MS : expiry + RECEIVE_GRACE_MS - Date.now();
         const timer = setTimeout(
           () => wake?.(),
-          eventDriven() && !lost
+          eventDriven() && !isOlder() && !lost
             ? Math.min(Math.max(end, SPARK_FALLBACK_RECEIVE_MS), MAX_TIMEOUT_MS)
             : SPARK_FALLBACK_RECEIVE_MS,
         );
@@ -140,7 +167,7 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       }
       return last;
     } finally {
-      follows.delete(leaveIfStopped);
+      follows.delete(follow);
       leave();
     }
   }
@@ -155,7 +182,16 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       },
     }),
     extras: () => extras,
-    leaveStopped: () => [...follows].forEach((leaveIfStopped) => leaveIfStopped()),
+    leaveStopped: () => [...follows].forEach(({ leaveIfStopped }) => leaveIfStopped()),
+    readInvoices,
+    isOlder,
+    markOlder: () => learn(() => (routeMissing = true)),
+    subscribeOlder: (listener) => {
+      olderListeners.add(listener);
+      return () => {
+        olderListeners.delete(listener);
+      };
+    },
   };
 }
 
@@ -184,7 +220,67 @@ export function singleFlight(read: () => Promise<unknown>): () => void {
 export function useSparkLink(session: SparkWalletSession | undefined, offered: boolean): SparkLink | undefined {
   const offeredRef = useRef(offered);
   offeredRef.current = offered;
-  return useMemo(() => session && linkSparkSession(session, () => offeredRef.current && isLiveStreamOpen()), [session]);
+  const link = useMemo(
+    () => session && linkSparkSession(session, () => offeredRef.current && isLiveStreamOpen()),
+    [session],
+  );
+  // A later config may take the events away while an invoice waits for one.
+  useEffect(() => {
+    if (!offered) link?.readInvoices();
+  }, [link, offered]);
+  return link;
+}
+
+const noLink = (): (() => void) => () => undefined;
+
+type FailingPart = 'payments' | 'sends';
+
+// A part of the wallet without the failure of a background read: what was read before stays, and the read is repeated.
+// Before the first read there is nothing to keep, so a failure is said.
+function quiet<T extends { loadedAt: number | null; errorCode?: string }>(part: T): T {
+  if (part.errorCode === undefined || part.loadedAt === null) return part;
+  return { ...part, errorCode: undefined };
+}
+
+/**
+ * The Spark wallet as the screens show it: a failed background read is not said (CONTRIBUTING.md, `walletLiveUpdates`).
+ * The two failures the package reports in the same place after an action of the user still are, until a read succeeds:
+ * a further page of payments that did not load, and an unfinished payment that could not be declined.
+ */
+export function useQuietSparkWallet(wallet: SparkWalletInterface): SparkWalletInterface {
+  const own = useRef({ payments: { asked: false, running: 0 }, sends: { asked: false, running: 0 } });
+  const { payments, sends } = wallet;
+  useEffect(() => {
+    const parts: [FailingPart, { errorCode?: string }][] = [
+      ['payments', payments],
+      ['sends', sends],
+    ];
+    for (const [name, part] of parts) {
+      const action = own.current[name];
+      if (part.errorCode === undefined && action.running === 0) action.asked = false;
+    }
+  }, [payments, sends]);
+
+  return useMemo(() => {
+    const act = async (name: FailingPart, action: () => Promise<void>): Promise<void> => {
+      const mine = own.current[name];
+      mine.asked = true;
+      mine.running += 1;
+      try {
+        await action();
+      } finally {
+        mine.running -= 1;
+      }
+    };
+    return {
+      ...wallet,
+      balance: quiet(wallet.balance),
+      payments: own.current.payments.asked ? wallet.payments : quiet(wallet.payments),
+      sends: own.current.sends.asked ? wallet.sends : quiet(wallet.sends),
+      loadMorePayments: () => act('payments', () => wallet.loadMorePayments()),
+      declineOpenSend: (sendId: string) => act('sends', () => wallet.declineOpenSend(sendId)),
+    };
+  }, [wallet]);
 }
 
 export interface SparkLive {
@@ -197,16 +293,18 @@ export interface SparkLive {
 
 /**
  * Keeps the Spark wallet of `link` current: reads it on every event, and runs the comparison with the Spark network when
- * the session starts to run and when the user asks for it. `offered`: wallet-api has the route and sends the events.
- * `account`: the account of the open wallet.
+ * the session starts to run and when the user asks for it. `named`: wallet-api's config says that it has the route and
+ * sends the events. `account`: the account of the open wallet.
  */
 export function useSparkLive(
   link: SparkLink | undefined,
   wallet: SparkWalletInterface,
-  offered: boolean,
+  named: boolean,
   account: string,
   request: () => Promise<unknown>,
 ): SparkLive {
+  const older = useSyncExternalStore(link?.subscribeOlder ?? noLink, () => link?.isOlder() ?? false);
+  const offered = named && !older;
   const streamOpen = useLiveStreamOpen();
   const [comparing, setComparing] = useState(false);
   const [incoming, setIncoming] = useState<SparkIncoming>();
@@ -229,6 +327,7 @@ export function useSparkLive(
       live: isLiveStreamOpen,
       request: () => requestRef.current(),
       onRunning: setComparing,
+      onUnsupported: link.markOlder,
     });
     setComparison(current);
     return () => {
@@ -247,12 +346,13 @@ export function useSparkLive(
   useEffect(() => comparison?.follow(wallet.session.status), [comparison, wallet.session.status]);
 
   // The end of a read, whoever started it: the extras show together with the balance and the payments of that read.
-  const { balance, payments } = wallet;
-  const failed = balance.errorCode !== undefined || payments.errorCode !== undefined;
+  // The failure of an action of the user (useQuietSparkWallet) is no failed read: it changes no balance.
+  const { balance, payments, sends } = wallet;
   useEffect(() => {
     if (balance.loading) return;
     if (counted.current !== balance) {
       counted.current = balance;
+      const failed = [balance, payments, sends].some(({ errorCode }) => errorCode !== undefined);
       failures.current = failed ? failures.current + 1 : 0;
     }
     const extras = link ? link.extras() : {};
@@ -264,18 +364,17 @@ export function useSparkLive(
     comparison?.seen(extras.refresh);
   }, [link, balance, comparison]);
 
-  // The next read, where no event brings it. A further page of payments that failed (no read of the wallet, so not
-  // counted above) is repeated with the first pause.
+  // The next read, where no event brings it.
   useEffect(() => {
     if (balance.loading || !running) return undefined;
     let pause: number | undefined;
-    if (failed) {
-      pause = Math.min(SPARK_RETRY_READ_MS * 2 ** Math.max(failures.current - 1, 0), SPARK_FALLBACK_READ_MS);
+    if (failures.current > 0) {
+      pause = Math.min(SPARK_RETRY_READ_MS * 2 ** (failures.current - 1), SPARK_FALLBACK_READ_MS);
     } else if (!offered || !streamOpen) pause = SPARK_FALLBACK_READ_MS;
     if (pause === undefined) return undefined;
     const timer = setTimeout(read, pause);
     return () => clearTimeout(timer);
-  }, [balance, payments, failed, running, streamOpen, offered, read]);
+  }, [balance, running, streamOpen, offered, read]);
 
   // Without the stream, the end of a comparison is asked for: the state alone, once a second. What it brought to the
   // wallet is then read once, with the payments and the sends. A hidden or offline page asks nothing, and asks at once

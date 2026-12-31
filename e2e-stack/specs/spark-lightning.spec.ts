@@ -52,9 +52,12 @@
  *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
  *    prepared send and of the signature reach the page only after the visitor waited;
  * 12. a payment that shows on the open desk without a visitor's action, then Settings › Help › Reload data. Where
- *    wallet-api offers the comparison with the Spark network (its constant `sparkRefresh`), the reload asks for it and
- *    says Data reloaded once that has ended; against a wallet-api without it, the reload says Data reloaded after it read
- *    what is stored, and the wallet never asks for a comparison. The case runs in both positions.
+ *    wallet-api offers the comparison with the Spark network (its constant `sparkRefresh`), a first reload ends the
+ *    comparison under way, so the next one orders a comparison of its own (202, joined to none) and says Data reloaded
+ *    once that has ended; and where its live events reach the wallet too, the page runs none of the wallet's timed reads
+ *    while the payment arrives, so only an event can show it. Against a wallet-api without the constant the timed read
+ *    shows the payment, the reload says Data reloaded after it read what is stored, and the wallet never asks for a
+ *    comparison. The case runs in both positions.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -779,24 +782,41 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     test.setTimeout(600_000);
     const page = a.page;
     // A wallet-api without the route does not name the constant.
-    const compares = followWalletApiFeature(await walletApiFeatures(SPARK_ENV), 'sparkRefresh', { absentIsOff: true });
-    const before = await sparkBalance(page);
-    await receiveFromFaucet(a, 1_900);
-    await expectSparkBalance(page, before + 1_900);
+    const features = await walletApiFeatures(SPARK_ENV);
+    const compares = followWalletApiFeature(features, 'sparkRefresh', { absentIsOff: true });
+    const appLive = followAppSwitch('walletLiveUpdates');
+    const apiLive = followWalletApiFeature(features, 'liveUpdates');
+    const byEvents = compares && appLive && apiLive;
 
-    const since = a.requests.length;
+    const before = await sparkBalance(page);
+    const restoreTimedReads = byEvents ? await dropTimedReads(page) : undefined;
+    await receiveFromFaucet(a, 1_900);
+    // wallet-api has stored the payment by now. With the events nothing else is left that could show it, so the time is
+    // far below the age at which wallet-api ends a stream, whose successor would read everything again.
+    await expectSparkBalance(page, before + 1_900, byEvents ? 30_000 : undefined);
+    await restoreTimedReads?.();
+
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Help');
     const settings = page.getByRole('dialog', { name: 'Settings' });
-    await settings.getByRole('button', { name: 'Reload data' }).click();
+    const reload = settings.getByRole('button', { name: 'Reload data' });
+    const reloaded = settings.getByText('Data reloaded.', { exact: true });
+    await reload.click();
     // wallet-api ends every comparison after 90 s at the latest; one that failed says so instead.
-    await expect(settings.getByText('Data reloaded.', { exact: true })).toBeVisible({ timeout: 120_000 });
+    await expect(reloaded).toBeVisible({ timeout: 120_000 });
     if (compares) {
-      // One request at most: a comparison another reason started a moment before is shared without one.
-      const asked = statuses(a.requests, since, REFRESH);
-      expect(asked.length).toBeLessThanOrEqual(1);
-      expect(asked.every((status) => status === 202)).toBe(true);
-      expect(statuses(a.requests, 0, REFRESH)).toContain(202);
+      // No comparison runs any more, whoever started it: the next reload has none to share.
+      const since = a.requests.length;
+      const answered = page.waitForResponse(
+        (response) => response.request().method() === 'POST' && REFRESH.test(new URL(response.url()).pathname),
+      );
+      await reload.click();
+      const answer = await answered;
+      expect(answer.status()).toBe(202);
+      expect(await answer.json()).toMatchObject({ joined: false, refresh: { status: 'running' } });
+      // The click took the note of the first reload away: this one is of the second.
+      await expect(reloaded).toBeVisible({ timeout: 120_000 });
+      expect(statuses(a.requests, since, REFRESH)).toEqual([202]);
     } else {
       // Not when the wallet opened, not with this reload, and not in any case before.
       expect(statuses(a.requests, 0, REFRESH)).toEqual([]);
@@ -805,6 +825,29 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expectSparkBalance(page, before + 1_900);
   });
 });
+
+/**
+ * Takes the timed reads of the Spark wallet away from `page`: a timer of exactly their pauses (passkey-spark-live.ts,
+ * SPARK_FALLBACK_READ_MS and SPARK_FALLBACK_RECEIVE_MS) is never set, and those set before have run out when this
+ * returns. The app sets none while the events work; with them broken it would, and could show a payment without one.
+ * Answers how to give the timers back.
+ */
+async function dropTimedReads(page: Page): Promise<() => Promise<void>> {
+  const pauses = [15_000, 5_000];
+  await page.evaluate((dropped) => {
+    const held = window as unknown as { e2eSetTimeout?: typeof window.setTimeout };
+    const original = window.setTimeout;
+    held.e2eSetTimeout = original;
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+      dropped.includes(delay ?? 0) ? 0 : original.call(window, handler, delay, ...args)) as typeof window.setTimeout;
+  }, pauses);
+  await page.waitForTimeout(Math.max(...pauses) + 1_000);
+  return () =>
+    page.evaluate(() => {
+      const held = window as unknown as { e2eSetTimeout?: typeof window.setTimeout };
+      if (held.e2eSetTimeout) window.setTimeout = held.e2eSetTimeout;
+    });
+}
 
 /**
  * Holds the real answer of the first `method` request to the API path `path`: the request reaches the real API

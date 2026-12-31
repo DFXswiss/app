@@ -29,6 +29,7 @@ import {
   SPARK_FALLBACK_READ_MS,
   SPARK_FALLBACK_RECEIVE_MS,
   SPARK_RETRY_READ_MS,
+  useQuietSparkWallet,
   useSparkLink,
   useSparkLive,
   type SparkLink,
@@ -196,6 +197,51 @@ describe('linkSparkSession', () => {
     expect(followReceive).toHaveBeenCalledTimes(2);
   });
 
+  it('reads an invoice by the clock once wallet-api turns out to be an older one, although the stream is open', async () => {
+    const followReceive = jest.fn().mockResolvedValue(open);
+    const link = linked({ followReceive });
+    const told = jest.fn();
+    const leave = link.subscribeOlder(told);
+    const end = link.session.followReceive('i1');
+    await flush();
+    await advance(10 * SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+
+    link.markOlder();
+    link.markOlder();
+    expect(link.isOlder()).toBe(true);
+    expect(told).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    followReceive.mockResolvedValue(paid);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    await expect(end).resolves.toBe(paid);
+    leave();
+  });
+
+  it('takes a state without the comparison as an older wallet-api, until a state names it again', async () => {
+    const state = jest.fn().mockResolvedValue({ wallet: {}, refresh: null });
+    const link = linked({ state });
+    const told = jest.fn();
+    const leave = link.subscribeOlder(told);
+    await link.session.state();
+    expect(link.isOlder()).toBe(false);
+    state.mockResolvedValue({ wallet: {} });
+    await link.session.state();
+    expect(link.isOlder()).toBe(true);
+    state.mockResolvedValue({ wallet: {}, refresh: DONE });
+    await link.session.state();
+    expect(link.isOlder()).toBe(false);
+    expect(told).toHaveBeenCalledTimes(2);
+
+    // A missing route counts for the whole session.
+    leave();
+    link.markOlder();
+    await link.session.state();
+    expect(link.isOlder()).toBe(true);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
   it('lets go of an invoice the user left at once, also while it is read', async () => {
     let stopped = false;
     const followReceive = jest.fn().mockResolvedValueOnce(open);
@@ -256,6 +302,70 @@ describe('linkSparkSession', () => {
   });
 });
 
+describe('useQuietSparkWallet', () => {
+  const PARTS = ['balance', 'payments', 'sends'] as const;
+  type Failing = Partial<Record<(typeof PARTS)[number], string>>;
+  const loadMorePayments = jest.fn();
+  const declineOpenSend = jest.fn();
+
+  function read(failing: Failing = {}, loadedAt: number | null = 1): SparkWalletInterface {
+    const part = (name: (typeof PARTS)[number]) => ({ loadedAt, loading: false, errorCode: failing[name] });
+    return {
+      balance: { sats: 7, ...part('balance') },
+      payments: { items: ['p'], ...part('payments') },
+      sends: { open: ['s'], recent: [], ...part('sends') },
+      loadMorePayments,
+      declineOpenSend,
+    } as unknown as SparkWalletInterface;
+  }
+  const show = (wallet: SparkWalletInterface) =>
+    renderHook((props: { wallet: SparkWalletInterface }) => useQuietSparkWallet(props.wallet), {
+      initialProps: { wallet },
+    });
+  const codes = (wallet: SparkWalletInterface) => PARTS.map((name) => wallet[name].errorCode);
+  const ALL: Failing = { balance: 'lost', payments: 'lost', sends: 'lost' };
+
+  it('says nothing of a background read that failed and keeps what was read before', () => {
+    const view = show(read());
+    view.rerender({ wallet: read(ALL) });
+    expect(codes(view.result.current)).toEqual([undefined, undefined, undefined]);
+    expect(view.result.current.balance.sats).toBe(7);
+    expect(view.result.current.payments.items).toEqual(['p']);
+    expect(view.result.current.sends.open).toEqual(['s']);
+  });
+
+  it('says that the first read failed, as there is nothing to show yet', () => {
+    expect(codes(show(read(ALL, null)).result.current)).toEqual(['lost', 'lost', 'lost']);
+  });
+
+  it.each([
+    ['payments', 'a further page of payments', loadMorePayments, (w: SparkWalletInterface) => w.loadMorePayments()],
+    ['sends', 'the decline of a payment', declineOpenSend, (w: SparkWalletInterface) => w.declineOpenSend('s1')],
+  ] as const)(
+    'says that an action of the user failed (%s: %s), until a read succeeds',
+    async (part, _what, mock, start) => {
+      const view = show(read());
+      let end: () => void = () => undefined;
+      mock.mockReturnValue(new Promise<void>((resolve) => (end = resolve)));
+      const action = start(view.result.current);
+      expect(mock.mock.calls).toEqual([part === 'sends' ? ['s1'] : []]);
+      // The package reads the wallet during the action and names its failure after that.
+      view.rerender({ wallet: read() });
+      view.rerender({ wallet: read({ [part]: 'refused' }) });
+      end();
+      await action;
+      expect(view.result.current[part].errorCode).toBe('refused');
+      // A background read that fails takes the message away as little as it brings one for the other parts.
+      view.rerender({ wallet: read(ALL) });
+      expect(codes(view.result.current)).toEqual(PARTS.map((name) => (name === part ? 'lost' : undefined)));
+
+      view.rerender({ wallet: read() });
+      view.rerender({ wallet: read(ALL) });
+      expect(codes(view.result.current)).toEqual([undefined, undefined, undefined]);
+    },
+  );
+});
+
 describe('useSparkLive', () => {
   let state: jest.Mock;
   let refresh: jest.Mock;
@@ -263,18 +373,22 @@ describe('useSparkLive', () => {
   let wallet: SparkWalletInterface;
   let session: SparkWalletSession;
 
-  function walletWith(patch: { status?: string; loading?: boolean; errorCode?: string } = {}): SparkWalletInterface {
-    const { status = 'running', loading = false, errorCode } = patch;
+  function walletWith(
+    patch: { status?: string; loading?: boolean; failed?: 'balance' | 'payments' | 'sends' } = {},
+  ): SparkWalletInterface {
+    const { status = 'running', loading = false, failed } = patch;
+    const part = (name: string) => ({ loadedAt: 1, loading, errorCode: failed === name ? 'lost' : undefined });
     return {
       session: { status, attempt: 0 },
-      balance: { sats: 1, loading, errorCode },
-      payments: { items: [], loading },
+      balance: { sats: 1, ...part('balance') },
+      payments: { items: [], ...part('payments') },
+      sends: { open: [], recent: [], ...part('sends') },
       refresh,
     } as unknown as SparkWalletInterface;
   }
 
   beforeEach(() => {
-    state = jest.fn().mockResolvedValue({ wallet: {} });
+    state = jest.fn().mockResolvedValue({ wallet: {}, refresh: null });
     // As the package's hook: a refresh reads the state through the session.
     refresh = jest.fn(async () => void (await link?.session.state()));
     request = jest.fn().mockReturnValue(new Promise(() => undefined));
@@ -316,7 +430,7 @@ describe('useSparkLive', () => {
     act(event);
     expect(refresh).toHaveBeenCalledTimes(1);
     await act(async () => {
-      answer({ wallet: {} });
+      answer({ wallet: {}, refresh: null });
       await flush();
     });
     expect(refresh).toHaveBeenCalledTimes(2);
@@ -327,7 +441,7 @@ describe('useSparkLive', () => {
 
   it('shows what is incoming with the read that names it, and drops it when it is credited', async () => {
     const view = show(true);
-    state.mockResolvedValue({ wallet: { incoming: { count: 2, amountSats: 800 } } });
+    state.mockResolvedValue({ wallet: { incoming: { count: 2, amountSats: 800 } }, refresh: null });
     act(event);
     await report(view);
     expect(view.result.current.incoming).toEqual({ count: 2, amountSats: 800 });
@@ -338,7 +452,7 @@ describe('useSparkLive', () => {
     act(event);
     await report(view);
     expect(view.result.current.incoming).toBe(incoming);
-    state.mockResolvedValue({ wallet: { incoming: null } });
+    state.mockResolvedValue({ wallet: { incoming: null }, refresh: null });
     act(event);
     await report(view);
     expect(view.result.current.incoming).toBeUndefined();
@@ -360,6 +474,58 @@ describe('useSparkLive', () => {
     expect(view.result.current.compare !== undefined).toBe(offered);
   });
 
+  it('reads by the clock again once the route is missing (404), with the stream open: the wallet and the invoice', async () => {
+    request.mockRejectedValue(Object.assign(new Error('gone'), { statusCode: 404 }));
+    const receive = { id: 'i1', invoiceExpiresAt: null };
+    const followReceive = jest.fn().mockResolvedValue({ outcome: 'stopped', receive });
+    session = { state, followReceive } as unknown as SparkWalletSession;
+    // The invoice waits for an event before the refusal arrives.
+    wallet = walletWith({ status: 'starting' });
+    const view = show(true);
+    void link?.session.followReceive('i1');
+    await act(flush);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+
+    await report(view);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(view.result.current).toEqual({ comparing: false });
+    expect(followReceive).toHaveBeenCalledTimes(2);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(3);
+    expect(refresh).not.toHaveBeenCalled();
+    await advance(SPARK_FALLBACK_READ_MS - SPARK_FALLBACK_RECEIVE_MS);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads by the clock again when wallet-api goes back to an older one while the wallet is open', async () => {
+    const view = show(true);
+    await act(flush);
+    expect(view.result.current.compare).toBeDefined();
+    // The first event of the stream the older wallet-api opened, and its state.
+    state.mockResolvedValue({ wallet: {} });
+    act(event);
+    await report(view);
+    expect(view.result.current).toEqual({ comparing: false });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await advance(SPARK_FALLBACK_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads an open invoice by the clock once a later config names no events any more', async () => {
+    const receive = { id: 'i1', invoiceExpiresAt: null };
+    const followReceive = jest.fn().mockResolvedValue({ outcome: 'stopped', receive });
+    session = { state, followReceive } as unknown as SparkWalletSession;
+    const view = show(true);
+    void link?.session.followReceive('i1');
+    await act(flush);
+    await advance(10 * SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(1);
+    view.rerender({ offered: false, session });
+    await act(flush);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    expect(followReceive).toHaveBeenCalledTimes(3);
+  });
+
   it('reads nothing by the clock while the session does not run', async () => {
     wallet = walletWith({ status: 'paused' });
     setStream(false);
@@ -368,11 +534,20 @@ describe('useSparkLive', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it.each(['balance', 'payments', 'sends'] as const)('repeats a read whose %s alone failed', async (failed) => {
+    const view = show(true);
+    await report(view, true, { failed });
+    await advance(SPARK_RETRY_READ_MS - 1);
+    expect(refresh).not.toHaveBeenCalled();
+    await advance(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
   it('repeats a read that failed, at growing distances, although the stream works', async () => {
     const view = show(true);
     let pause = SPARK_RETRY_READ_MS;
     for (let round = 1; round <= 5; round++) {
-      await report(view, true, { errorCode: 'lost' });
+      await report(view, true, { failed: 'balance' });
       await advance(pause - 1);
       expect(refresh).toHaveBeenCalledTimes(round - 1);
       await advance(1);
@@ -386,30 +561,31 @@ describe('useSparkLive', () => {
 
   it('counts a failed read once, whatever else changes before the next one', async () => {
     const view = show(true);
-    await report(view, true, { errorCode: 'lost' });
+    await report(view, true, { failed: 'balance' });
     // The stream goes and comes back, and a further page of payments loads: none of it is the end of a read.
     for (const open of [false, true, false, true]) await act(async () => setStream(open));
     wallet = { ...wallet, payments: { ...wallet.payments } };
     view.rerender({ offered: true, session });
     await advance(SPARK_RETRY_READ_MS);
     expect(refresh).toHaveBeenCalledTimes(1);
-    await report(view, true, { errorCode: 'lost' });
+    await report(view, true, { failed: 'balance' });
     await advance(2 * SPARK_RETRY_READ_MS - 1);
     expect(refresh).toHaveBeenCalledTimes(1);
     await advance(1);
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
-  it('repeats a further page of payments that failed with the first pause', async () => {
-    const view = show(true);
-    await act(flush);
-    wallet = { ...wallet, payments: { ...wallet.payments, errorCode: 'lost' } };
-    view.rerender({ offered: true, session });
-    await advance(SPARK_RETRY_READ_MS - 1);
-    expect(refresh).not.toHaveBeenCalled();
-    await advance(1);
-    expect(refresh).toHaveBeenCalledTimes(1);
-  });
+  it.each(['payments', 'sends'] as const)(
+    'repeats nothing for an action of the user that failed (%s), whose message a read would take away',
+    async (part) => {
+      const view = show(true);
+      await act(flush);
+      wallet = { ...wallet, [part]: { ...wallet[part], errorCode: 'refused' } };
+      view.rerender({ offered: true, session });
+      await advance(10 * SPARK_FALLBACK_READ_MS);
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
 
   it('lets go of an invoice when the screen drops it and when the wallet closes', async () => {
     const receive = { id: 'i1', invoiceExpiresAt: null };

@@ -525,7 +525,9 @@ test.describe('Spark wallet with an older wallet-api', () => {
     expect((await live(page)).streams).toBe(0);
   });
 
-  test('says nothing of a route that is missing', async ({ page }) => {
+  test('says nothing of a route that is missing, and reads every 15 s again although the stream is open', async ({
+    page,
+  }) => {
     const comparison = await openHome(page, {
       answer: { status: 404, body: { statusCode: 404, code: 'NotFound', message: 'Not found' } },
     });
@@ -533,6 +535,9 @@ test.describe('Spark wallet with an older wallet-api', () => {
     const settings = await reloadData(page);
     await expect(settings.getByText('Data reloaded.', { exact: true })).toBeVisible();
     expect(comparison.requests).toBe(1);
+    const { reads } = await live(page);
+    await expect.poll(async () => (await live(page)).reads, { timeout: 20_000 }).toBeGreaterThan(reads);
+    expect((await live(page)).streams).toBe(1);
   });
 });
 

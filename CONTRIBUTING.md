@@ -904,7 +904,9 @@ build with the switch off has it.
   [Wallet client rule](#wallet-client-rule)). A `changed` event that names only the kind `spark` reads only the Spark
   data, at once and without the debounce of the other kinds (`passkey-spark-live.ts`); while the stream is open and
   wallet-api answers `features.sparkRefresh: true`, no timer reads the Spark wallet, and without either it is read every
-  15 seconds as before. A stream that worked for more than 30 seconds is opened again at once when it ends. The
+  15 seconds as before. The same holds, whatever the config said before, once the route of the comparison is missing
+  (404) or the state names no `refresh` (wallet-api was rolled back). A failed background read of the Spark wallet is
+  repeated and not said; only a first read that failed and a failed action of the visitor are. A stream that worked for more than 30 seconds is opened again at once when it ends. The
   comparison with the Spark network (`POST /v1/wallet/spark/refresh`, `passkey-spark-refresh.ts`) does not depend on this
   switch: it is there whenever the spark family is on and wallet-api offers it. One the visitor asks for
   shares the comparison that runs or is already being asked for, and is sent otherwise, however recent the last one is;

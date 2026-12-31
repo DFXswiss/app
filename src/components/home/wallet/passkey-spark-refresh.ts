@@ -100,6 +100,8 @@ export interface SparkComparisonOptions {
   request: () => Promise<unknown>;
   /** The comparison under way changed: `running` is what the wallet shows. */
   onRunning: (running: boolean) => void;
+  /** The route is missing (404): an older wallet-api, which sends no events of the Spark wallet either. */
+  onUnsupported: () => void;
 }
 
 /** Asks for comparisons of one Spark session and follows them. */
@@ -107,6 +109,8 @@ export class SparkComparison {
   private newest?: SparkRefresh;
   private waiting: ((outcome: SparkRefreshOutcome) => void)[] = [];
   private asking = false;
+  // The ends the state named while a request was on its way, by comparison: its answer may still call one running.
+  private ends = new Map<string, SparkRefresh>();
   private unsupported = false;
   private disposed = false;
   private session: SparkWalletSessionStatus = 'idle';
@@ -159,14 +163,16 @@ export class SparkComparison {
   seen(refresh: SparkRefresh | undefined, requested = false): boolean {
     if (this.disposed || !refresh) return false;
     const shown = this.running;
+    if (this.asking && refresh.status !== 'running') this.ends.set(refresh.id, refresh);
     const followed = requested || this.compares();
-    const newest = newerSparkRefresh(this.newest, refresh);
-    this.newest = newest;
+    const named = (requested && this.ends.get(refresh.id)) || refresh;
+    this.newest = newerSparkRefresh(this.newest, named);
     // Only the end of a comparison this device followed is an answer, never one the state still names from before; and
-    // while a request is on its way, its own comparison is.
-    if (newest.status !== 'running' && followed && !this.asking) {
+    // while a request is on its way, its own comparison is: its end counts, also when a newer one is known by then.
+    const end = requested && named.status !== 'running' ? named : this.newest;
+    if (end.status !== 'running' && followed && !this.asking) {
       this.endedAt = Date.now();
-      this.settle(newest.status === 'done' ? { kind: 'done' } : { kind: 'failed', code: newest.errorCode });
+      this.settle(end.status === 'done' ? { kind: 'done' } : { kind: 'failed', code: end.errorCode });
     }
     this.changed();
     return shown && !this.running;
@@ -196,6 +202,7 @@ export class SparkComparison {
   private start(again = false): void {
     if (this.disposed || this.unsupported || (this.asking && !again)) return;
     this.asking = true;
+    this.ends.clear();
     this.options.request().then(
       (answer) => {
         this.asking = false;
@@ -214,9 +221,10 @@ export class SparkComparison {
     if (this.disposed) return;
     const { statusCode, retryAfter } = (error ?? {}) as { statusCode?: unknown; retryAfter?: unknown };
     if (statusCode === 404) {
-      // A wallet-api without the route: the wallet reads what is stored, as before.
+      // A wallet-api without the route: the wallet reads what is stored, by the clock, as before.
       this.unsupported = true;
       this.settle({ kind: 'none' });
+      this.options.onUnsupported();
     } else if (statusCode === 409 && !again) {
       this.asking = true;
       this.retry = setTimeout(() => this.start(true), SPARK_REFRESH_RETRY_MS);

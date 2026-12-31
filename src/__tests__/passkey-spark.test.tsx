@@ -92,7 +92,8 @@ function walletState(
       loading: false,
       ...patch.balance,
     },
-    payments: { items: [], loading: false },
+    payments: { items: [], loadedAt: 1, loading: false },
+    sends: { open: [], recent: [], loadedAt: 1, loading: false },
     refresh: () => Promise.resolve(),
   } as unknown as Wallet;
 }
@@ -212,7 +213,7 @@ describe('PasskeySparkScope', () => {
     // requests of a third-party server for the same config (owner decision D2).
     expect(seen).toEqual({
       status: 'open',
-      wallet,
+      wallet: { ...wallet, loadMorePayments: expect.any(Function), declineOpenSend: expect.any(Function) },
       lookups: mockLookups,
       deviceLnurl: mockDeviceLnurl,
       confirmation: 'passkey',
@@ -788,12 +789,20 @@ describe('PasskeySparkBalance', () => {
     expect(screen.queryByTestId('passkey-spark-sats')).not.toBeInTheDocument();
   });
 
-  it('keeps the last balance and says so when the last read failed', async () => {
+  it('keeps the last balance and says nothing when a later read in the background failed', async () => {
     await renderBalance(walletState({ balance: { errorCode: 'PricesNotSynced' } }));
+
+    expect(screen.getByRole('status')).toHaveTextContent(/^Updated /);
+    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('2100 sats');
+  });
+
+  it('says that the balance could not be read while there is none, never the code', async () => {
+    await renderBalance(
+      walletState({ balance: { sats: null, syncedAt: null, loadedAt: null, errorCode: 'PricesNotSynced' } }),
+    );
 
     expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
     expect(screen.getByRole('status')).not.toHaveTextContent('PricesNotSynced');
-    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('2100 sats');
   });
 
   it('shows the stop reason of the session beside the last balance', async () => {

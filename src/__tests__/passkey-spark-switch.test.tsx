@@ -10,6 +10,7 @@ const mockWalletState = {
   session: { status: 'idle', attempt: 0 },
   balance: { sats: null, syncedAt: null, loading: false },
   payments: { items: [], loading: false },
+  sends: { open: [], recent: [], loading: false },
   refresh: () => Promise.resolve(),
 };
 
