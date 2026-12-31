@@ -52,6 +52,19 @@ describe('the amount of a sale', () => {
     expect(quotableAmount('0,1')).toBeUndefined();
     expect(quotableAmount('0.123456789')).toBeUndefined();
   });
+
+  // A quote carries the amount as a JavaScript number: a text it would change never becomes another, larger sale.
+  it('refuses an amount a number would round, and takes the longest one it carries', () => {
+    expect(Number('999999999.99999999')).toBe(1000000000);
+    for (const lossy of ['999999999.99999999', '9007199254740993', '9'.repeat(400)]) {
+      expect(quotableAmount(lossy)).toBeUndefined();
+      expect(amountInput('999999999', lossy)).toBe('999999999');
+    }
+    expect(amountInput('9', '9999999.99999999')).toBe('9999999.99999999');
+    expect(quotableAmount('9999999.99999999')).toBe(9999999.99999999);
+    expect(quotableAmount('.00000001')).toBe(1e-8);
+    expect(amountInput('9', ',')).toBe('.');
+  });
 });
 
 describe('the rate of a sale', () => {
