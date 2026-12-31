@@ -3,7 +3,8 @@ import { expect, test, type Page, type Route } from './visual/fixtures';
 /**
  * Handbook baselines of the payment page (/pl) with a quote, one per visual variant of where the QR code is while the
  * switch paymentPageQrByDevice is on: large on a desktop; the wallet choice on a phone, with the QR code in the payment
- * details; large on a phone when the merchant always shows it (displayQr); and no QR code for another payment standard.
+ * details; the sentence that leads there when no wallet is listed; large on a phone when the merchant always shows it
+ * (displayQr); and no QR code for another payment standard.
  * Each picture is the whole page.
  * The page opens an invoice (/pl?routeId=…); these specs answer its payment request, the payment standards and the
  * wallet list themselves. The wallets are synthetic. The phone is Playwright's touch emulation, whose pointer is coarse.
@@ -79,12 +80,17 @@ const WALLETS = [
 
 const SCAN = 'Scan the QR-Code with a compatible app to complete the payment.';
 const CHOOSE_WALLET = 'Choose your wallet to open the payment.';
+const IN_DETAILS = 'The QR code of this payment is in the payment details.';
 
 async function fulfillJson(route: Route, body: unknown): Promise<void> {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-async function openPayPage(page: Page, payRequest: Partial<typeof PAY_REQUEST> = {}): Promise<void> {
+async function openPayPage(
+  page: Page,
+  payRequest: Partial<typeof PAY_REQUEST> = {},
+  wallets: unknown[] = WALLETS,
+): Promise<void> {
   await page.clock.setFixedTime(NOW);
   await page.route('**/v1/**', (route) => {
     const url = new URL(route.request().url());
@@ -97,7 +103,7 @@ async function openPayPage(page: Page, payRequest: Partial<typeof PAY_REQUEST> =
           { id: 2, name: 'English', symbol: 'EN' },
         ]);
       case '/v1/paymentLink/walletApp':
-        return fulfillJson(route, WALLETS);
+        return fulfillJson(route, wallets);
       case '/v1/paymentLink/standard':
         return fulfillJson(route, STANDARDS);
       case '/v1/paymentLink/payment':
@@ -184,6 +190,14 @@ test.describe('Payment page on a phone', () => {
     // the row opens with its chevron, not with its text
     await page.getByText('QR Code', { exact: true }).locator('xpath=..').getByRole('img').click();
     await shoot(page, 'payment-link-qr-device-phone-details.png');
+  });
+
+  test('visual regression - no wallet listed, the sentence leads to the payment details', async ({ page }) => {
+    await openPayPage(page, {}, []);
+
+    await expect(page.getByText(IN_DETAILS, { exact: true })).toBeVisible();
+    await expect(page.getByText(CHOOSE_WALLET, { exact: true })).toHaveCount(0);
+    await shoot(page, 'payment-link-qr-device-phone-no-wallet.png');
   });
 
   test('visual regression - large QR code when the merchant always shows it', async ({ page }) => {

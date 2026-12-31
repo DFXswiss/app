@@ -465,7 +465,7 @@
   },
   "payment-link-qr-device": {
     "title": "QR-Code auf der Zahlungsseite",
-    "description": "Zahlungsseite (/pl) mit einer offenen Zahlung, jeweils die ganze Seite. Am Desktop steht der QR-Code gross auf der Seite, darunter «Scan the QR-Code with a compatible app to complete the payment.». Auf Handy und Tablet führt die Seite zur Wahl der Wallet («Choose your wallet to open the payment.»); der QR-Code bleibt in den Zahlungsdetails in der Zeile «QR Code». Hat der Händler «Always show QR code» eingeschaltet, steht der QR-Code auch auf dem Handy gross. Bei einem anderen Zahlungsstandard als OpenCryptoPay zeigt die Seite keinen QR-Code, weil er den OpenCryptoPay-Link enthält."
+    "description": "Zahlungsseite (/pl) mit einer offenen Zahlung, jeweils die ganze Seite. Am Desktop steht der QR-Code gross auf der Seite, darunter «Scan the QR-Code with a compatible app to complete the payment.». Auf Handy und Tablet führt die Seite zur Wahl der Wallet («Choose your wallet to open the payment.»); der QR-Code bleibt in den Zahlungsdetails in der Zeile «QR Code». Ist keine Wallet aufgeführt, verweist die Seite auf die Zahlungsdetails («The QR code of this payment is in the payment details.»). Hat der Händler «Always show QR code» eingeschaltet, steht der QR-Code auch auf dem Handy gross. Bei einem anderen Zahlungsstandard als OpenCryptoPay zeigt die Seite keinen QR-Code, weil er den OpenCryptoPay-Link enthält."
   },
   "spar-place-map": {
     "title": "SPAR-Standorte",

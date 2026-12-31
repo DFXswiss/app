@@ -2958,7 +2958,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   that state, and before it the opened default configuration.
 - **`e2e/payment-link-qr-device.spec.ts`: the payment, the wallets and the phone of the QR code pictures.**
   The spec answers `GET /v1/paymentLink/payment` with a synthetic quote, `GET /v1/paymentLink/standard` with two payment
-  standards, `GET /v1/paymentLink/walletApp` with two synthetic wallets and the callback of the quote, and holds
+  standards, `GET /v1/paymentLink/walletApp` with two synthetic wallets or none and the callback of the quote, and holds
   `GET /v1/lnurlp/wait/…` open. The phone is Chromium's touch emulation. A green run proves how the page looks with the
   large QR code, with the wallet choice and with another payment standard. It does not prove that the API answers this way,
   that a real phone or tablet reports a coarse pointer, or that a wallet scans the code or opens the payment.

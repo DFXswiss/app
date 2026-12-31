@@ -343,8 +343,7 @@ function PaymentLinkPage(): JSX.Element {
     paymentHasQuote(payRequest) &&
     (isQrByDevice ? showsOpenCryptoPay && (payRequest.displayQr || !isHandheld) : payRequest.displayQr);
   const showsQrRow = paymentHasQuote(payRequest) && !showsLargeQr && (isOpenCryptoPay || !isQrByDevice);
-  const hasWalletChoice =
-    !walletData && [recommendedWallets, otherWallets, semiCompatibleWallets].some((wallets) => wallets.length > 0);
+  const hasWallets = [recommendedWallets, otherWallets, semiCompatibleWallets].some((wallets) => wallets.length > 0);
 
   useLayoutOptions({ backButton: false, smallMenu: true });
 
@@ -757,9 +756,14 @@ function PaymentLinkPage(): JSX.Element {
                             )}
                           </p>
                         ) : (
-                          hasWalletChoice && (
+                          !walletData && (
                             <p className="text-base pt-3 text-dfxGray-700">
-                              {translate('screens/payment', 'Choose your wallet to open the payment.')}
+                              {translate(
+                                'screens/payment',
+                                hasWallets
+                                  ? 'Choose your wallet to open the payment.'
+                                  : 'The QR code of this payment is in the payment details.',
+                              )}
                             </p>
                           )
                         )}

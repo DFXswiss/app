@@ -2600,6 +2600,7 @@
     "Open or paste this address in a Lightning wallet, where you enter the amount.": "Apri o incolla questo indirizzo in un wallet Lightning, dove inserisci l'importo.",
     "Tell the cashier that you want to pay with crypto and then scan the QR-Code with a compatible app to complete the payment.": "Dica al cassiere che vuole pagare con la crypto e poi scansioni il codice QR con un'app compatibile per completare il pagamento.",
     "Choose your wallet to open the payment.": "Scegli il tuo wallet per aprire il pagamento.",
+    "The QR code of this payment is in the payment details.": "Il codice QR di questo pagamento si trova nei dettagli del pagamento.",
     "Tell the cashier that you want to pay with crypto to start the payment.": "Di' al cassiere che vuoi pagare con la crypto per avviare il pagamento.",
     "Recommended apps": "Apps consigliate",
     "Compatible apps": "Apps compatibili",

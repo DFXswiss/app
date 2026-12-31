@@ -1793,6 +1793,7 @@ describe('PaymentLinkScreen', () => {
   describe('QR code by device (paymentPageQrByDevice on)', () => {
     const SCAN = 'Scan the QR-Code with a compatible app to complete the payment.';
     const CHOOSE = 'Choose your wallet to open the payment.';
+    const IN_DETAILS = 'The QR code of this payment is in the payment details.';
     const CASHIER = 'Tell the cashier that you want to pay with crypto to start the payment.';
     const originalMatchMedia = window.matchMedia;
 
@@ -1857,6 +1858,7 @@ describe('PaymentLinkScreen', () => {
 
       expectQrInDetails();
       expect(screen.getByText(CHOOSE)).toBeInTheDocument();
+      expect(screen.queryByText(IN_DETAILS)).not.toBeInTheDocument();
       expect(screen.getByText('RECOMMENDED APPS')).toBeInTheDocument();
     });
 
@@ -1873,13 +1875,14 @@ describe('PaymentLinkScreen', () => {
       },
     );
 
-    it('asks for no wallet choice on a phone when no wallet is listed', () => {
+    it('leads to the QR code in the payment details on a phone when no wallet is listed', () => {
       onDevice('phone');
       mockWalletsHook.recommendedWallets = [];
 
       renderScreen();
 
       expectQrInDetails();
+      expect(screen.getByText(IN_DETAILS)).toBeInTheDocument();
       expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
     });
 
@@ -1894,6 +1897,7 @@ describe('PaymentLinkScreen', () => {
       await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
       expectQrInDetails();
       expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+      expect(screen.queryByText(IN_DETAILS)).not.toBeInTheDocument();
     });
 
     it.each([
@@ -1937,17 +1941,23 @@ describe('PaymentLinkScreen', () => {
       expectLargeQr();
     });
 
-    it.each([
-      ['a payable wallet', { metaMaskPayment: { state: 'Payable', amount: 3, asset: 'USDC', blockchain: 'Ethereum' } }],
-      ['a wallet error', { metaMaskError: 'Please connect MetaMask' }],
-      ['a held report', { isMetaMaskReportHeld: true }],
-    ])('keeps the QR code in the payment details on a desktop with %s', (_case, state) => {
-      Object.assign(mockPaymentLinkContext, state);
+    describe.each([[false], [true]])('with displayQr %s in an in-app wallet', (displayQr) => {
+      it.each([
+        [
+          'a payable wallet',
+          { metaMaskPayment: { state: 'Payable', amount: 3, asset: 'USDC', blockchain: 'Ethereum' } },
+        ],
+        ['a wallet error', { metaMaskError: 'Please connect MetaMask' }],
+        ['a held report', { isMetaMaskReportHeld: true }],
+      ])('keeps the QR code in the payment details on a desktop with %s', (_case, state) => {
+        mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr });
+        Object.assign(mockPaymentLinkContext, state);
 
-      renderScreen();
+        renderScreen();
 
-      expectQrInDetails();
-      expect(screen.queryByText('RECOMMENDED APPS')).not.toBeInTheDocument();
+        expectQrInDetails();
+        expect(screen.queryByText('RECOMMENDED APPS')).not.toBeInTheDocument();
+      });
     });
 
     it.each([['desktop'], ['phone']])('names no QR code at the counter without a quote on a %s', (device) => {
