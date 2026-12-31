@@ -18,9 +18,11 @@ import {
   LIVE_HEARTBEAT_TIMEOUT_MS,
   LIVE_STABLE_MS,
   liveUpdatesOffered,
+  publishAssetChange,
   publishLiveVersion,
   startLiveUpdates,
   subscribeLiveVersion,
+  useAssetVersion,
   useLiveVersion,
   usePasskeyLiveUpdates,
 } from '../components/home/wallet/passkey-live';
@@ -122,6 +124,25 @@ describe('the live version', () => {
     const before = result.current;
     act(() => publishLiveVersion());
     expect(result.current).toBe(before + 1);
+  });
+
+  it('raises the version of one part of one asset only, and leaves the live version as it is', () => {
+    const { result, unmount } = renderHook(() => ({
+      price: useAssetVersion('BTC', 'price'),
+      history: useAssetVersion('BTC', 'history'),
+      other: useAssetVersion('ETH', 'price'),
+    }));
+    const live = getLiveVersion();
+    expect(result.current).toEqual({ price: 0, history: 0, other: 0 });
+    act(() => publishAssetChange('BTC', 'price'));
+    act(() => publishAssetChange('BTC', 'price'));
+    act(() => publishAssetChange('BTC', 'history'));
+    expect(result.current).toEqual({ price: 2, history: 1, other: 0 });
+    expect(getLiveVersion()).toBe(live);
+    expect(refreshes).not.toHaveBeenCalled();
+    unmount();
+    publishAssetChange('BTC', 'price');
+    expect(result.current.price).toBe(2);
   });
 });
 
@@ -294,6 +315,37 @@ describe('startLiveUpdates with the stream', () => {
     expect(refreshes).toHaveBeenCalledTimes(2);
     expect(calls).toHaveLength(1);
   });
+
+  it('hands the news of assets to the pages of these assets at once, and loads no other screen', () => {
+    const { result } = renderHook(() => ({
+      price: useAssetVersion('test:BTC', 'price'),
+      history: useAssetVersion('test:BTC', 'history'),
+      other: useAssetVersion('ZCHF', 'price'),
+    }));
+    stop = startLiveUpdates('token', true);
+    const { handlers } = lastCall();
+    handlers.onOpen();
+    act(() => handlers.onEvent({ event: 'assets', data: '{"price":["ETH","test:BTC"],"history":[]}' }));
+    expect(result.current).toEqual({ price: 1, history: 0, other: 0 });
+    act(() => handlers.onEvent({ event: 'assets', data: '{"price":["test:BTC"],"history":["test:BTC"]}' }));
+    expect(result.current).toEqual({ price: 2, history: 1, other: 0 });
+    act(() => {
+      jest.advanceTimersByTime(LIVE_DEBOUNCE_MS);
+    });
+    expect(refreshes).not.toHaveBeenCalled();
+  });
+
+  it.each(['no json', 'null', '[]', '{"price":"test:DGC"}', '{"price":[1,null],"history":{}}'])(
+    'takes no news from data of another form (%s) and keeps the stream',
+    (data) => {
+      const { result } = renderHook(() => useAssetVersion('test:DGC', 'price'));
+      stop = startLiveUpdates('token', true);
+      const { handlers } = lastCall();
+      expect(() => act(() => handlers.onEvent({ event: 'assets', data }))).not.toThrow();
+      expect(result.current).toBe(0);
+      expect(handlers.signal.aborted).toBe(false);
+    },
+  );
 
   it('opens no stream while the tab is hidden, and opens it with a load once it shows', async () => {
     visibility = 'hidden';

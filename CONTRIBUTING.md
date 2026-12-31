@@ -910,7 +910,10 @@ build with the switch off has it.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
   that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
   defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
-  it finds is logged.
+  it finds is logged. The page of an asset (`/wallet/asset/:asset`) loads with these events like the other
+  screens. The event `assets` (DFXswiss/wallet-api#422) names the assets with a new price or a new history; on it only
+  the page of such an asset loads, the price with the position or the chart, and at once. While wallet-api does not send
+  it, a new price reaches the open page only with its next load, which is a defect under points 1 to 3.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and

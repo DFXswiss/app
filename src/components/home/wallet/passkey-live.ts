@@ -7,9 +7,10 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // Live updates of the open passkey wallet (switch walletLiveUpdates, src/config/features/). wallet-api pushes an event
 // whenever the data of the session changes (GET /v1/wallet/events, its feature liveUpdates): a payment in the mempool,
 // a confirmation, a replacement, a dropped payment, a new entry of the DFX account history, the state of an outgoing
-// payment. Every event raises the live version below, and every screen of the open wallet that shows wallet-api data
+// payment. Each of these raises the live version below, and every screen of the open wallet that shows wallet-api data
 // (the desk with its account, outgoing payments, history and portfolio, and the transaction pages) loads its data again
-// in the background when it changes, keeping what it shows until the answer is in.
+// in the background when it changes, keeping what it shows until the answer is in. The event `assets`, a new price or
+// history of assets, loads only the page of such an asset (publishAssetChange below).
 //
 // The stream runs while the wallet is open and the tab is visible: a hidden tab closes it, a visible one opens it again
 // and loads once. Each `ready` (the first event of every stream, also after a reconnect) loads once, so nothing missed
@@ -53,6 +54,54 @@ export function publishLiveVersion(): void {
 /** The live version, for a screen that loads its data again when it changes. */
 export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
+}
+
+// News of one asset, beside the live version: a new price or a new history of an asset loads only what shows it, on the
+// page of that asset (passkey-asset-details.tsx), and no other screen. The event `assets` of the stream names them by
+// asset key: {"price":["BTC","ETH"],"history":["ETH"]} (DFXswiss/wallet-api#422, docs/asset-prices.md, "Live event"). It
+// goes to every open wallet about once a minute and carries no price. A wallet-api without it sends none; what a broken
+// stream missed comes with the load after its next `ready`.
+export type AssetPart = 'price' | 'history';
+const ASSET_PARTS: readonly AssetPart[] = ['price', 'history'];
+
+const assetVersions = new Map<string, number>();
+const assetListeners = new Set<() => void>();
+const assetPartKey = (asset: string, part: AssetPart) => `${part}:${asset}`;
+
+/** Tells the page of `asset` (wallet-api's asset key) that this part of its data changed: it loads the part again. */
+export function publishAssetChange(asset: string, part: AssetPart): void {
+  const key = assetPartKey(asset, part);
+  assetVersions.set(key, (assetVersions.get(key) ?? 0) + 1);
+  assetListeners.forEach((listener) => listener());
+}
+
+// Hands on the data of one event `assets`. Data of another form names no asset.
+function publishAssetNews(data: string): void {
+  let news: unknown;
+  try {
+    news = JSON.parse(data);
+  } catch {
+    return;
+  }
+  for (const part of ASSET_PARTS) {
+    const assets = (news as Partial<Record<AssetPart, unknown>> | null)?.[part];
+    if (!Array.isArray(assets)) continue;
+    assets.forEach((asset: unknown) => {
+      if (typeof asset === 'string') publishAssetChange(asset, part);
+    });
+  }
+}
+
+function subscribeAssetVersions(listener: () => void): () => void {
+  assetListeners.add(listener);
+  return () => {
+    assetListeners.delete(listener);
+  };
+}
+
+/** The version of one part of an asset, for the page that loads the part again when it changes. */
+export function useAssetVersion(asset: string, part: AssetPart): number {
+  return useSyncExternalStore(subscribeAssetVersions, () => assetVersions.get(assetPartKey(asset, part)) ?? 0);
 }
 
 /** Whether wallet-api offers the event stream (its feature `liveUpdates`, passkey-wallet-features.ts). */
@@ -157,8 +206,10 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
         stopPoll();
       },
       onActivity: () => armHeartbeat(current),
-      onEvent: ({ event }) => {
+      onEvent: ({ event, data }) => {
         if (event === 'ready' || event === 'changed') refresh();
+        // At once: wallet-api has already merged the news of 100 ms.
+        else if (event === 'assets') publishAssetNews(data);
       },
     }).then(
       () => ended(current, openedAt, undefined),

@@ -25,7 +25,7 @@ import PasskeyAssetPriceChart from './passkey-asset-price-chart';
 import { DEFAULT_PERIOD, PERIOD_LABELS, type WalletPeriod } from './passkey-chart';
 import { PRICES_NOT_CURRENT } from './passkey-fiat-value';
 import { GlassDesignContext } from './passkey-glass/context';
-import { useLiveVersion } from './passkey-live';
+import { useAssetVersion, useLiveVersion } from './passkey-live';
 import { OFFLINE_HINT, useOnline } from './passkey-offline';
 import { formatAssetBalance, formatSyncedAt, readRegistryCache } from './passkey-portfolio';
 import { SYNCING } from './passkey-portfolio-chart';
@@ -134,6 +134,10 @@ export default function PasskeyAssetDetails({
   // event of wallet-api and the focus (passkey-live.ts).
   const online = useOnline();
   const refresh = useLiveVersion();
+  // News of this asset alone reads only what shows it: a new price also changes the value of the position. All these
+  // versions only rise, so each sum changes with either of its two.
+  const priceRefresh = refresh + useAssetVersion(asset, 'price');
+  const historyRefresh = refresh + useAssetVersion(asset, 'history');
   const [currency, setCurrency] = useState(() => currencyAtHand(token));
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [registry, setRegistry] = useState<WalletAssetRegistry | undefined>(readRegistryCache);
@@ -141,17 +145,17 @@ export default function PasskeyAssetDetails({
   const apiRef = useRef(api);
   apiRef.current = api;
 
-  const price = useAssetRead(online ? () => api.getAssetPrice(asset) : undefined, asset, refresh);
+  const price = useAssetRead(online ? () => api.getAssetPrice(asset) : undefined, asset, priceRefresh);
   const history = useAssetRead(
     online && currency ? () => api.getAssetPriceHistory(asset, fiatKey(currency), period) : undefined,
     `${asset}:${currency}:${period}`,
-    refresh,
+    historyRefresh,
   );
   // The period of the position changes only its price change, which the chart already names: one period is enough.
   const position = useAssetRead(
     online && currency ? () => api.getAssetPosition(asset, fiatKey(currency), DEFAULT_PERIOD) : undefined,
     `${token}:${asset}:${currency}`,
-    refresh,
+    priceRefresh,
   );
 
   // The currency kept on wallet-api. The page opens with the one the session knows and asks only where there is none; a

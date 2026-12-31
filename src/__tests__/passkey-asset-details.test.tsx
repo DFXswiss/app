@@ -36,7 +36,7 @@ import PasskeyAssetDetails, {
 } from '../components/home/wallet/passkey-asset-details';
 import type { AssetApi } from '../components/home/wallet/passkey-asset-price';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { publishAssetChange, publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { OFFLINE_HINT } from '../components/home/wallet/passkey-offline';
 import { clearPortfolioCache, writeRegistryCache } from '../components/home/wallet/passkey-portfolio';
 import { noteWalletCurrency, WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
@@ -683,6 +683,51 @@ describe('the page of an open wallet', () => {
     expect(priceText()).toHaveTextContent('CHF 81,000.00');
     expect(api.getAssetPriceHistory).toHaveBeenCalledTimes(2);
     expect(api.getAssetPosition).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the price and the position again with news of its price, and the chart with news of its history', async () => {
+    const api = client();
+    await show();
+    const reads = () =>
+      [api.getAssetPrice, api.getAssetPriceHistory, api.getAssetPosition].map((read) => read.mock.calls.length);
+    expect(reads()).toEqual([1, 1, 1]);
+
+    api.getAssetPrice.mockResolvedValue({ ...price, chf: 81000 });
+    api.getAssetPosition.mockResolvedValue({ ...position, value: 1250 });
+    act(() => publishAssetChange('BTC', 'price'));
+    // In the background: what the page shows stays until the answer is in.
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+    await settle();
+    expect(priceText()).toHaveTextContent('CHF 81,000.00');
+    expect(fact('Value')).toHaveTextContent('CHF 1,250.00');
+    expect(reads()).toEqual([2, 1, 2]);
+
+    api.getAssetPriceHistory.mockResolvedValue({
+      ...history,
+      change: { absolute: 90, percent: 4, from: 1_780_000_000, to: 1_780_600_000, wholePeriod: true },
+    });
+    act(() => publishAssetChange('BTC', 'history'));
+    await settle();
+    expect(screen.getByTestId('passkey-asset-change')).toHaveTextContent('(+4.00 %)');
+    expect(reads()).toEqual([2, 2, 2]);
+
+    // News of another asset is none of this page.
+    act(() => publishAssetChange('ETH', 'price'));
+    act(() => publishAssetChange('ETH', 'history'));
+    await settle();
+    expect(reads()).toEqual([2, 2, 2]);
+  });
+
+  it('asks nothing for news of its asset while the browser is offline', async () => {
+    const api = client();
+    await show();
+    goOnline(false);
+    act(() => publishAssetChange('BTC', 'price'));
+    await settle();
+    expect(api.getAssetPrice).toHaveBeenCalledTimes(1);
+    goOnline(true);
+    await settle();
+    expect(api.getAssetPrice).toHaveBeenCalledTimes(2);
   });
 
   it('keeps what it shows when a read in the background fails, with the time of the price', async () => {
