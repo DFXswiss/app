@@ -16,6 +16,7 @@ import {
   deskAccountAnswer,
   deskOutgoing,
   openDesk,
+  openHistory,
   registerThroughGuidance,
 } from './helpers/passkey-wallet';
 
@@ -134,22 +135,19 @@ test('shows the payments wallet-api still sends, or whose outcome is open, as ro
   // There is no list of its own: each payment is a row of the history with its state.
   await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
   const history = page.getByRole('region', { name: 'History' });
-  const preview = history.getByRole('button').and(history.getByTestId('passkey-history-row'));
-  await expect(preview).toHaveCount(2);
-  await expect(preview.nth(0)).toHaveAccessibleName(/Being sent/);
-  await expect(preview.nth(1)).toHaveAccessibleName(/Payment sent, outcome open/);
-  await expect(preview.nth(0)).toBeVisible();
-  await expect(preview.nth(1)).toBeVisible();
-  await expect(history.getByText('Received Bitcoin', { exact: true })).toHaveCount(0);
+  const rows = history.getByRole('button').and(history.getByTestId('passkey-history-row'));
+  await openHistory(page);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toHaveAccessibleName(/Being sent/);
+  await expect(rows.nth(1)).toHaveAccessibleName(/Payment sent, outcome open/);
+  await expect(rows.nth(2)).toHaveAccessibleName(/Received Bitcoin/);
+  await expect(rows.nth(0)).toBeVisible();
+  await expect(rows.nth(1)).toBeVisible();
   await waitForGlassRest(page);
   await expect(page).toHaveScreenshot('passkey-home-outgoing.png', { fullPage: true });
-  await history.getByRole('button', { name: 'Show all', exact: true }).click();
-  await expect(preview).toHaveCount(3);
-  await expect(history.getByText('Received Bitcoin', { exact: true })).toHaveClass('sr-only');
-  await expect(preview.nth(2)).toHaveAccessibleName(/Received Bitcoin/);
 
   // A tap on a row opens the payment's transaction page with the same state.
-  await preview.nth(0).click();
+  await rows.nth(0).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await history.getByRole('button', { name: /Payment sent, outcome open/ }).click();

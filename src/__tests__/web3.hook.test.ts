@@ -94,7 +94,7 @@ const chains: ChainCase[] = [
     chain: {
       chainId: '0x89',
       chainName: 'Polygon Mainnet',
-      nativeCurrency: { name: 'Matic Token', symbol: 'MATIC', decimals: 18 },
+      nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 },
       rpcUrls: ['https://polygon-rpc.com/'],
       blockExplorerUrls: ['https://polygonscan.com/'],
     },

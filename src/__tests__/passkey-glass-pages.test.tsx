@@ -250,7 +250,7 @@ describe('the parts of a page', () => {
     expect(copy).toHaveBeenCalledTimes(1);
   });
 
-  it('holds a fold open while something inside waits, and keeps its content out while it is closed', () => {
+  it('holds a fold open while something inside waits, and keeps its content out until it is opened', () => {
     const { rerender } = render(
       <GlassDisclosure title="Fold" sub="Line">
         content
@@ -260,7 +260,7 @@ describe('the parts of a page', () => {
     press('Fold Line');
     expect(screen.getByText('content')).toBeVisible();
     press('Fold Line');
-    expect(screen.queryByText('content')).not.toBeInTheDocument();
+    expect(screen.getByText('content')).not.toBeVisible();
     rerender(
       <GlassDisclosure title="Fold" open>
         content

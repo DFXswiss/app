@@ -1038,7 +1038,7 @@ export default function PasskeyTxDetail({
           <button
             ref={cancelButton}
             type="button"
-            className={`${button} ${glass ? 'mt-3' : 'mt-4'} flex w-full items-center justify-center border border-dfxGray-500`}
+            className={`${button} ${glass ? 'mt-3 bg-dfxRedBlue-400 text-white' : 'mt-4 border border-dfxGray-500'} flex w-full items-center justify-center`}
             onClick={() => {
               setCancelNote(undefined);
               setSpeedUpEnd(undefined);
