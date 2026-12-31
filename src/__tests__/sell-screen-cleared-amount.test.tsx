@@ -2593,6 +2593,94 @@ describe('SellScreen', () => {
       expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: 11, estimatedAmount: 240 }));
     });
 
+    describe('when the confirmed offer no longer holds', () => {
+      const confirm = () =>
+        act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+      const answer = (req: any, change: Record<string, unknown>) => ({
+        ...quoteFor(req),
+        asset: btc,
+        depositAddress: DEPOSIT,
+        ...change,
+      });
+
+      beforeEach(async () => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockResolvedValue('wallet-txid');
+        renderWallet();
+        await flushQuote();
+        mockReceiveFor.mockClear();
+      });
+
+      it('shows exactly the offer it was compared with, without asking for a third one', async () => {
+        // Every answer pays out less than the one before: only the compared one may show.
+        let payout = 241;
+        mockReceiveFor.mockImplementation((req: any) => {
+          payout -= 1;
+          return Promise.resolve(answer(req, { estimatedAmount: payout }));
+        });
+        await confirm();
+        await flushQuote();
+        expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('240');
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it('names what stands before the sale when that offer says it', async () => {
+        mockReceiveFor.mockImplementation((req: any) =>
+          Promise.resolve(answer(req, { isValid: false, error: 'KycRequired' })),
+        );
+        await confirm();
+        expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+        expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+      });
+
+      it('asks again for an offer of another asset than the one chosen', async () => {
+        mockReceiveFor.mockImplementationOnce((req: any) => Promise.resolve(answer(req, { asset: eth })));
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(answer(req, { estimatedAmount: 239 })));
+        await confirm();
+        await flushQuote();
+        expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(1);
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('239');
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it('keeps an amount entered while that offer was asked for', async () => {
+        let resolve: (value: unknown) => void = () => undefined;
+        mockReceiveFor.mockImplementationOnce(() => new Promise((done) => (resolve = done)));
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(answer(req, { estimatedAmount: 500 })));
+        await confirm();
+        await act(async () => {
+          fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.002' } });
+        });
+        await act(async () => {
+          resolve(answer({ amount: 0.001 }, { estimatedAmount: 240 }));
+          for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        });
+        await flushQuote();
+        expect(screen.getByTestId('input-amount')).toHaveValue('0.002');
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('500');
+        expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 0.002 }));
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [{ statusCode: 500, message: 'Price service down' }, 'Price service down', 'Retry'],
+        [{ statusCode: 401, message: 'Unauthorized' }, 'Your login has expired. Please sign in again.', 'Login'],
+      ])('shows the error of the offer request itself: %p', async (error, text, button) => {
+        mockReceiveFor.mockRejectedValue(error);
+        await confirm();
+        expect(screen.getByText(text)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: button })).toBeInTheDocument();
+        expect(screen.queryByText(WALLET_SELL_FAILED)).not.toBeInTheDocument();
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+    });
+
     // The DFX API answers the amount to sell rounded down to five significant digits and the payout to the cent, so the
     // answered amount asked again would pay out less at the same price.
     describe('with the rounding of the DFX API', () => {

@@ -63,6 +63,7 @@ const mockOrder = {
   isValid: true,
 } as never;
 const onRequote = jest.fn();
+const onQuoteFailed = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -90,7 +91,7 @@ describe('a sale the device refused before the signature', () => {
         .mockRejectedValueOnce(Object.assign(new Error('internal detail'), { code }))
         .mockResolvedValueOnce('txid');
       const setErrorMessage = jest.fn();
-      const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote }));
+      const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote, onQuoteFailed }));
 
       await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('failed'));
       expect(result.current.walletError).toBe(text);
@@ -110,7 +111,9 @@ describe('a sale the device refused before the signature', () => {
 
   it('names what ended the payment when wallet-api says it', async () => {
     mockSend.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'PrepareExpired', reason: 'superseded' }));
-    const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage: jest.fn(), onRequote }));
+    const { result } = renderHook(() =>
+      useSellPayment({ wallet: true, setErrorMessage: jest.fn(), onRequote, onQuoteFailed }),
+    );
     await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('failed'));
     expect(result.current.walletError).toBe(
       `screens/sell:${SALE_PREPARE_ENDED} screens/home:A newer payment was prepared in this wallet, for example on another device.`,
@@ -120,7 +123,7 @@ describe('a sale the device refused before the signature', () => {
   it("offers the manual transfer on the app's /sell, without the wallet's sentence", async () => {
     mockSend.mockRejectedValueOnce(Object.assign(new Error('internal detail'), { code: 'prepare-expired' }));
     const setErrorMessage = jest.fn();
-    const { result } = renderHook(() => useSellPayment({ wallet: false, setErrorMessage, onRequote }));
+    const { result } = renderHook(() => useSellPayment({ wallet: false, setErrorMessage, onRequote, onQuoteFailed }));
     await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('failed'));
     expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${SELL_FAILED_MANUAL}`);
     expect(result.current.walletError).toBeUndefined();
@@ -130,7 +133,7 @@ describe('a sale the device refused before the signature', () => {
   it('shows the general failure of the wallet page for an error without a known cause', async () => {
     mockSend.mockRejectedValueOnce(new Error('internal detail'));
     const setErrorMessage = jest.fn();
-    const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote }));
+    const { result } = renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote, onQuoteFailed }));
     await act(async () => expect(await result.current.pay(mockOrder, ACCOUNT, CHF)).toBe('failed'));
     expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
     expect(result.current.walletError).toBeUndefined();

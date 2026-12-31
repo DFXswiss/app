@@ -78,6 +78,15 @@ jest.mock('../hooks/sell-shared.hook', () => ({
   SELL_FORM_LOAD_FAILED: 'The sell form could not be loaded. Please try again.',
   WALLET_SELL_UNAVAILABLE: 'Selling from this wallet is not available yet.',
   useSellPayment: (...args: unknown[]) => mockPayment(...args),
+  // Its cases are in sell-shared.test.tsx.
+  sellQuoteFailure: (error: { statusCode?: number; message: string }) =>
+    error.statusCode === 401
+      ? { kind: 'expired' }
+      : {
+          kind: 'error',
+          message: error.message,
+          unreachable: error.statusCode === undefined || error.statusCode >= 500,
+        },
 }));
 jest.mock('../hooks/sell-address-check.hook', () => ({
   ...jest.requireActual('../hooks/sell-address-check.hook'),
@@ -127,6 +136,11 @@ const mockTrade = {
 const mockUseEvmTrade = jest.fn();
 const mockJudgeEvm = jest.fn();
 jest.mock('../components/home/wallet-trade-kit/evm-orders.hook', () => ({
+  EvmLoginError: class extends Error {
+    constructor(readonly fault: string) {
+      super(fault);
+    }
+  },
   useEvmTrade: (evm: unknown) => {
     mockUseEvmTrade(evm);
     return mockTrade;
@@ -142,6 +156,8 @@ import WalletSellFlow, {
   WALLET_SALE_KYC_TEXTS,
 } from '../components/home/wallet-sell/wallet-sell-flow';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
+import { EVM_LOGIN_TEXTS } from '../components/home/wallet-trade-kit/evm-trade';
 
 const CHF = { name: 'CHF' };
 const EUR = { name: 'EUR' };
@@ -571,6 +587,17 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-error')).not.toHaveTextContent('DFX could not be reached');
   });
 
+  it('offers the amount DFX rounded down to, and takes it over with one press', () => {
+    const value = quote({ amount: '0.12345678', state: { kind: 'rounded', amount: '0.12345' } });
+    show(value);
+    expect(screen.getByTestId('wallet-sell-rounded')).toHaveTextContent('DFX can quote 0.12345 BTC for this sale.');
+    expect(screen.queryByTestId('wallet-sell-error')).toBeNull();
+    expect(primary()).toHaveTextContent('Use 0.12345 BTC');
+    fireEvent.click(primary());
+    expect(value.setAmount).toHaveBeenCalledWith('0.12345');
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
   it('leads back into the wallet when the DFX login expired', () => {
     const { onDone } = show(quote({ state: { kind: 'expired' } }));
     expect(screen.getByTestId('wallet-sell-expired')).toHaveTextContent('Your login has expired.');
@@ -865,6 +892,33 @@ describe('WalletSellFlow', () => {
     return waitFor(() =>
       expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment from your wallet failed.'),
     );
+  });
+
+  it.each([
+    ['refused the login', () => ({ statusCode: 401, message: 'x' }), 'Your login has expired. Please sign in again.'],
+    [
+      'could not be reached',
+      () => ({ statusCode: 503, message: 'x' }),
+      'DFX cannot be reached right now. Please try again in a moment.',
+    ],
+    ['refused the request', () => ({ statusCode: 400, message: 'Asset not sellable' }), 'Asset not sellable'],
+    ['did not take the EVM address', () => new EvmLoginError('taken'), EVM_LOGIN_TEXTS.taken],
+  ])('names why on the review when DFX %s at the confirmation, and can be tried again', async (_case, error, text) => {
+    mockQuote.mockReturnValue(quote());
+    const pay = jest.fn();
+    mockPayment.mockImplementation(({ onQuoteFailed }: { onQuoteFailed: (error: unknown) => void }) => ({
+      ...payment(),
+      pay: pay.mockImplementation(async () => {
+        onQuoteFailed(error());
+        return 'failed';
+      }),
+    }));
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(text);
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(2);
   });
 
   // The payment that answers "the confirmed offer no longer holds" with `newest` on the first click, then pays.

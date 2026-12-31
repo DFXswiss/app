@@ -209,16 +209,15 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     onBusy: wallet?.onBusy,
     setErrorMessage,
     externalTransactionId,
-    // The confirmed quote no longer holds and nothing was sent: the form asks for its quote again and shows it.
-    onRequote: () => {
-      setQuoteChanged(true);
-      setRetryToken((token) => token + 1);
-    },
+    onRequote: showRequote,
+    onQuoteFailed: showQuoteFailure,
   });
   // The note beside the new quote, until the customer confirms again.
   const [quoteChanged, setQuoteChanged] = useState(false);
   // The side the shown final quote was asked by: its confirmation asks the DFX API the same again (saleQuoteHolds).
   const quoteAskedRef = useRef<SaleAsked>();
+  // The quoteGeneration of the quote the running payment confirmed: a form edited since has a quote of its own.
+  const confirmedGeneration = useRef<number>();
 
   // form
   const { control, handleSubmit, setValue, resetField } = useForm<FormData>({ mode: 'onTouched' });
@@ -506,29 +505,6 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     // The first (plain) quote: its amounts and rate stay when the exact price fails or is not asked for.
     let plainQuote: Sell | undefined;
 
-    // Writes a quote's other side into the form. A field the customer emptied meanwhile needs no check here: emptying
-    // it moves quoteGeneration in the same commit, so every caller has returned on the generation check already.
-    function showQuote(info: Sell): void {
-      if (validatedData?.sideToUpdate === Side.SPEND) {
-        const nextAmount = info.amount.toString();
-        if (enteredAmountLiveRef.current !== nextAmount) {
-          isExactPriceWriteRef.current = true;
-          setVal('amount', nextAmount);
-        } else {
-          isExactPriceWriteRef.current = false;
-        }
-      } else {
-        const nextTarget = info.estimatedAmount.toString();
-        if (selectedTargetAmountLiveRef.current !== nextTarget) {
-          isExactPriceWriteRef.current = true;
-          setVal('targetAmount', nextTarget);
-        } else {
-          isExactPriceWriteRef.current = false;
-        }
-      }
-      setPaymentInfo(info);
-    }
-
     setIsLoading(validatedData.sideToUpdate);
     receiveSellQuote(receiveFor, data, (sell) => {
       if (!isRunning || !sell || generation !== quoteGeneration.current) return false;
@@ -559,9 +535,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         if (plainQuote) showQuote(plainQuote);
         else setPaymentInfo(undefined);
         setIsQuoteFinal(false);
-        const failure = sellQuoteFailure(error);
-        // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
-        setErrorMessage(failure.kind === 'expired' ? SESSION_EXPIRED_ERROR : failure.message);
+        showQuoteFailure(error);
       })
       .finally(() => {
         if (isRunning && generation === quoteGeneration.current) setIsLoading(undefined);
@@ -577,6 +551,48 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   useEffect(() => {
     if (heldQuote && !exceedsWalletBalance(heldQuote)) setRetryToken((token) => token + 1);
   }, [heldQuote, balances, walletPays]);
+
+  // Writes a quote's other side into the form. A field the customer emptied meanwhile needs no check here: emptying
+  // it moves quoteGeneration in the same commit, so every caller has returned on the generation check already.
+  function showQuote(info: Sell): void {
+    if (validatedData?.sideToUpdate === Side.SPEND) {
+      const nextAmount = info.amount.toString();
+      if (enteredAmountLiveRef.current !== nextAmount) {
+        isExactPriceWriteRef.current = true;
+        setVal('amount', nextAmount);
+      } else {
+        isExactPriceWriteRef.current = false;
+      }
+    } else {
+      const nextTarget = info.estimatedAmount.toString();
+      if (selectedTargetAmountLiveRef.current !== nextTarget) {
+        isExactPriceWriteRef.current = true;
+        setVal('targetAmount', nextTarget);
+      } else {
+        isExactPriceWriteRef.current = false;
+      }
+    }
+    setPaymentInfo(info);
+  }
+
+  // The confirmed quote no longer holds and nothing was sent: the form shows exactly the quote it was compared with.
+  // Asking once more could answer yet another price. Only a form edited meanwhile, or an answer for another asset than
+  // the form's, asks for its quote again.
+  function showRequote(newest: Sell): void {
+    setQuoteChanged(true);
+    if (confirmedGeneration.current !== quoteGeneration.current || newest.asset.id !== validatedData?.asset.id) {
+      setRetryToken((token) => token + 1);
+      return;
+    }
+    validateSell(newest);
+    showQuote(newest);
+  }
+
+  function showQuoteFailure(error: ApiError): void {
+    const failure = sellQuoteFailure(error);
+    // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
+    setErrorMessage(failure.kind === 'expired' ? SESSION_EXPIRED_ERROR : failure.message);
+  }
 
   function validateSell(sell: Sell): void {
     setCustomAmountError(undefined);
@@ -696,6 +712,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       return;
     if (selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private')) return;
     setQuoteChanged(false);
+    confirmedGeneration.current = quoteGeneration.current;
     void pay(paymentInfo, selectedBankAccount, selectedCurrency, quoteAskedRef.current);
   }
 

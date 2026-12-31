@@ -337,10 +337,11 @@ describe('useSellPayment', () => {
     const setErrorMessage = jest.fn();
     const onBusy = jest.fn();
     const onRequote = jest.fn();
+    const onQuoteFailed = jest.fn();
     const hook = renderHook(() =>
-      useSellPayment({ wallet, onBusy, setErrorMessage, onRequote, externalTransactionId: 'ext-1' }),
+      useSellPayment({ wallet, onBusy, setErrorMessage, onRequote, onQuoteFailed, externalTransactionId: 'ext-1' }),
     );
-    return { ...hook, setErrorMessage, onBusy, onRequote };
+    return { ...hook, setErrorMessage, onBusy, onRequote, onQuoteFailed };
   }
 
   it('asks the DFX API for the quote again at the confirmation and pays the newest order that holds', async () => {
@@ -401,11 +402,16 @@ describe('useSellPayment', () => {
     expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
-  it('sends nothing when the DFX API gives no quote at the confirmation', async () => {
-    mockReceiveFor.mockRejectedValue(new Error('down'));
-    const { result, setErrorMessage } = pay();
+  it('sends nothing when the DFX API gives no quote at the confirmation, and hands over its error', async () => {
+    const down = Object.assign(new Error('down'), { statusCode: 500 });
+    mockReceiveFor.mockRejectedValue(down);
+    const { result, setErrorMessage, onQuoteFailed } = pay();
     await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
-    expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
+    expect(onQuoteFailed).toHaveBeenCalledWith(down);
+    // No failure of the wallet's payment: none was started.
+    expect(setErrorMessage).toHaveBeenLastCalledWith(undefined);
+    expect(result.current.walletError).toBeUndefined();
+    expect(result.current.isProcessing).toBe(false);
     expect(mockSend).not.toHaveBeenCalled();
   });
 
@@ -466,10 +472,12 @@ describe('useSellPayment', () => {
     const show = (evm?: typeof route) => {
       const setErrorMessage = jest.fn();
       const onRequote = jest.fn();
+      const onQuoteFailed = jest.fn();
       return {
-        ...renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote, evm })),
+        ...renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote, onQuoteFailed, evm })),
         setErrorMessage,
         onRequote,
+        onQuoteFailed,
       };
     };
     beforeEach(() => {
@@ -506,6 +514,15 @@ describe('useSellPayment', () => {
       expect(evmPay).not.toHaveBeenCalled();
     });
 
+    it('sends nothing when that quote cannot be asked for, and hands over the error', async () => {
+      const refused = new Error('login refused');
+      evmReceive.mockRejectedValue(refused);
+      const { result, onQuoteFailed } = show(route);
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+      expect(onQuoteFailed).toHaveBeenCalledWith(refused);
+      expect(evmPay).not.toHaveBeenCalled();
+    });
+
     it('pays and submits again on the EVM side only, and Bitcoin as before', async () => {
       evmPay.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
       evmResubmit.mockResolvedValue('0xhash');
@@ -535,7 +552,7 @@ describe('useSellPayment', () => {
 
   it('works without a Back to hold', async () => {
     const { result } = renderHook(() =>
-      useSellPayment({ wallet: false, setErrorMessage: jest.fn(), onRequote: jest.fn() }),
+      useSellPayment({ wallet: false, setErrorMessage: jest.fn(), onRequote: jest.fn(), onQuoteFailed: jest.fn() }),
     );
     await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
   });

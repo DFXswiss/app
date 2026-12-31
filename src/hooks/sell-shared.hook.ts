@@ -307,8 +307,9 @@ export interface SellPayment {
 // The payment of a sell from the paying wallet. `wallet`: the passkey wallet's own page /wallet/sell, which never ends
 // in a manual transfer; its `onBusy` holds the wallet's Back while a payment runs or waits to be submitted again.
 // `setErrorMessage` shows the general failure on the screen. `onRequote`: the passkey wallet's confirmed quote no longer
-// holds (saleQuoteHolds); the screen shows the new quote for a new confirmation. `externalTransactionId` goes with that
-// quote as with the screen's own.
+// holds (saleQuoteHolds); the screen shows the new quote for a new confirmation. `onQuoteFailed`: the request for that
+// quote failed and nothing was sent; the screen shows the error as one of its own quote requests.
+// `externalTransactionId` goes with that quote as with the screen's own.
 // `evm`: how the wallet's page asks again for the quote of an order of an EVM asset (with the wallet's EVM address, to
 // which the DFX API binds such an order) and pays it. Such an order never takes the way of the wallet's Bitcoin, also
 // without `evm`: it is refused then.
@@ -317,6 +318,7 @@ export function useSellPayment({
   onBusy,
   setErrorMessage,
   onRequote,
+  onQuoteFailed,
   externalTransactionId,
   evm,
 }: {
@@ -324,6 +326,7 @@ export function useSellPayment({
   onBusy?: (busy: boolean) => void;
   setErrorMessage: (message: string | undefined) => void;
   onRequote: (quote: Sell) => void;
+  onQuoteFailed: (error: ApiError) => void;
   externalTransactionId?: string;
   evm?: {
     receive: (info: SellPaymentInfo) => Promise<Sell>;
@@ -480,14 +483,22 @@ export function useSellPayment({
       if (activeWallet === WalletType.PASSKEY && canSendTransaction()) {
         const { asset, currency: payout } = confirmed;
         const iban = (account as BankAccount).iban;
-        const newest = await (evmOrder(confirmed) ? evmRoute().receive : receiveFor)({
-          ...asked,
-          asset,
-          currency: payout,
-          iban,
-          externalTransactionId,
-          exactPrice: true,
-        });
+        const receive = evmOrder(confirmed) ? evmRoute().receive : receiveFor;
+        let newest: Sell;
+        try {
+          newest = await receive({
+            ...asked,
+            asset,
+            currency: payout,
+            iban,
+            externalTransactionId,
+            exactPrice: true,
+          });
+        } catch (error) {
+          // No payment was started: the DFX API's answer to the quote, never a failure of the wallet's payment.
+          onQuoteFailed(error as ApiError);
+          return 'failed';
+        }
         if (!saleQuoteHolds(newest, confirmed)) {
           onRequote(newest);
           return 'requoted';

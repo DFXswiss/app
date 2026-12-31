@@ -1,4 +1,4 @@
-import { BankAccount, Blockchain, Sell, TransactionError, TransactionType, Utils } from '@dfx.swiss/react';
+import { ApiError, BankAccount, Blockchain, Sell, TransactionError, TransactionType, Utils } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import {
   Fragment,
@@ -17,6 +17,7 @@ import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/
 import {
   SELL_FORM_LOAD_FAILED,
   WALLET_SELL_UNAVAILABLE,
+  sellQuoteFailure,
   useSellPayment,
   type KeptSellPayment,
   type SellPayment,
@@ -34,7 +35,7 @@ import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
 import type { WalletEvmPayments, WalletTradeEvm, WalletTradeFrame } from '../wallet/passkey-desk';
-import { useEvmTrade } from '../wallet-trade-kit/evm-orders.hook';
+import { EvmLoginError, useEvmTrade } from '../wallet-trade-kit/evm-orders.hook';
 import { assetChoices, chooseAsset, EVM_LOGIN_TEXTS, isEvmAsset } from '../wallet-trade-kit/evm-trade';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
@@ -128,6 +129,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     onBusy,
     setErrorMessage: setPayError,
     onRequote: showRequote,
+    onQuoteFailed: showQuoteFailure,
     evm: { receive: trade.receiveSell, pay: payEvm, resubmit: trade.resubmit },
   });
   // While a payment is kept or went through, the page shows no offer: none is asked for behind that view.
@@ -198,6 +200,23 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     } else {
       setStep('form');
       quote.retry();
+    }
+  }
+
+  // The offer could not be asked for again at the confirmation and nothing was sent: the review says why, in the words
+  // the form has for its own offer request.
+  function showQuoteFailure(error: ApiError): void {
+    if (error instanceof EvmLoginError) {
+      setPayError(translate('screens/buy', EVM_LOGIN_TEXTS[error.fault]));
+      return;
+    }
+    const failure = sellQuoteFailure(error);
+    if (failure.kind === 'expired') {
+      setPayError(translate('general/errors', 'Your login has expired. Please sign in again.'));
+    } else if (failure.unreachable) {
+      setPayError(translate('screens/home', 'DFX cannot be reached right now. Please try again in a moment.'));
+    } else {
+      setPayError(translate('screens/sell', failure.message));
     }
   }
 
@@ -505,7 +524,13 @@ function SellForm({
         <span>{s('DFX can quote {{amount}} {{asset}} for this sale.', values)}</span>
       </TradeNotice>
     );
-    primary = { label: s('Use {{amount}} {{asset}}', values), onClick: () => quote.setAmount(amount) };
+    primary = {
+      label: s('Use {{amount}} {{asset}}', values),
+      onClick: () => {
+        onAmount();
+        quote.setAmount(amount);
+      },
+    };
   } else {
     // Nothing says an offer is loading while none is asked for (idle): above the balance the line under the amount
     // names the reason and the area asks for another amount, without an account it asks to choose one, and without an
