@@ -399,6 +399,10 @@
     "title": "Support-Ticket Formular: Art «Sicherheit»",
     "description": "Kunden-Supportformular mit geöffneter Liste «Art der Anfrage» auf Deutsch, Englisch, Französisch und Italienisch: Die Art «Sicherheit» steht zuunterst, wenn die API meldet, dass sie solche Tickets annimmt. Ohne diese Meldung (auch eine ältere API) fehlt sie in der Liste."
   },
+  "support-staff-security-type": {
+    "title": "Support-Mitarbeitende: Art «Sicherheit»",
+    "description": "Die Ticketart «Security» auf den Seiten der Mitarbeitenden: gewählt im Formular für ein neues Ticket, im Filter der DFX-Ticketliste und im Filter der RealUnit-Ticketliste. Die Seiten bieten sie nur an, wenn die API meldet, dass sie solche Tickets annimmt."
+  },
   "support-issue-ticket-closed": {
     "title": "Support-Ticket Formular geschlossen",
     "description": "Bietet die API dem angemeldeten Konto kein Support-Ticket an und nennt sie keine fehlende Voraussetzung (auch eine ältere API ohne diese Angabe), zeigt /support/issue statt des Formulars den Hinweis, dass für dieses Konto kein Support-Ticket erstellt werden kann. Fehlt nur die Konto-Mail, führt die Seite stattdessen zur Mail-Erfassung."
