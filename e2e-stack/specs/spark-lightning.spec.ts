@@ -135,6 +135,7 @@ import {
   showOnCamera,
   sparkBalance,
   sparkBalanceShown,
+  sparkValueShown,
   sparkBrowserArgs,
   sparkConfig,
   sparkLookupsOn,
@@ -162,7 +163,7 @@ const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 /** wallet-api in DEV itself, past front-api (compose.tests.yml), as fixtures/wallet-api.ts names it. */
 const WALLET_API_DEV_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
 
-// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441): 2.0.0-beta.21 has it. It is never
+// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441): 2.0.0-beta.22 has it. It is never
 // read from the screen: with the wrong value case 12 fails, or cases 11 and 13 to 16.
 const CANCEL_SEND: boolean = true;
 
@@ -612,7 +613,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
     // The balance in sats and its value in CHF, as wallet-api holds them.
     await expectSparkBalance(page, 3000 + secondSats);
-    await expect(page.getByTestId('passkey-spark-fiat')).toHaveText(/^CHF [0-9.,'’]+$/, { timeout: 60_000 });
+    await expect(sparkValueShown(page)).toBeVisible({ timeout: 60_000 });
     // The two payments: stored by the sync service, and listed on the desk.
     const stored = await sparkPayments(a.accountId);
     expect(stored.filter((row) => row.direction === 'receive').map((row) => row.amount_sats)).toEqual(

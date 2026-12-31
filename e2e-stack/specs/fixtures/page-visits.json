@@ -565,8 +565,7 @@
   },
   "/wallet": {
     "as": "wallet",
-    "text": "Your assets",
-    "keeps": "Updated "
+    "text": "Your assets"
   },
   "/wallet/block-passkey": {
     "as": "wallet",

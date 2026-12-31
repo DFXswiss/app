@@ -357,7 +357,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.18). `null`: known, but the person can do nothing specific, so
+// test checks the installed 2.0.0-beta.19). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -586,13 +586,6 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // key or the account kind of a request the package built wrongly: nothing the person can fix.
   EmailLoginNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   LoginProofInvalid: null,
-  // Binding a hardware wallet to the account and the key sets of a multisig (core beta.18): the app has neither, so none
-  // of them reaches a page here.
-  KeyFingerprintRepeated: null,
-  ProofInvalid: null,
-  ProofRateLimited: null,
-  ProofRequired: null,
-  SecondProofRequired: null,
   ConfirmPublicKeyInvalid: null,
   EmailAccountRequired: null,
   // wallet-api feature transactionPasskeyConfirmation: a signed submit without a confirmation (wallet-api switched the
@@ -654,6 +647,14 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
+  // Listed by @dfx.swiss/core 2.0.0-beta.19: the key proofs of a wallet of own keys (docs/own-key-wallets.md), which the
+  // app does not offer yet. Their own texts come with it; until then the general sentence shows and the code goes to the
+  // diagnostic.
+  KeyFingerprintRepeated: null,
+  ProofInvalid: null,
+  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  ProofRequired: null,
+  SecondProofRequired: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
