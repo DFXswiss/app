@@ -13,9 +13,10 @@ const { ROOT } = require('./update');
 
 const HOUR_MS = 60 * 60 * 1000;
 const hoursAgo = (hours) => new Date(Date.now() - hours * HOUR_MS).toISOString();
-const HEADER = 'endpoint,duration_ms,measured_at,ignored_until';
-const withUntil = (row) => (row.split(',').length === 3 ? `${row},` : row);
-const csv = (...rows) => `${[HEADER, ...rows.map(withUntil)].join('\n')}\n`;
+const HEADER = 'endpoint,duration_ms,measured_at,ignored_until,max_ms,max_reason';
+// A row of a measurement alone gets no ignored time, and one without a maximum the default.
+const whole = (row) => row + ({ 3: ',,500,', 4: ',500,' }[row.split(',').length] ?? '');
+const csv = (...rows) => `${[HEADER, ...rows.map(whole)].join('\n')}\n`;
 const ENDPOINTS = ['/a', '/b/{id}', '/c'];
 const VISITED = { '/a': {}, '/b/{id}': {} };
 
@@ -76,9 +77,9 @@ describe('what is measured', () => {
     assert.match(output, /\nresponse-time \S+ 23\.456ms 200 \/b\/\{id\}$/);
     assert.deepEqual(started, ['/b/{id}']);
     const rows = text.split('\n');
-    assert.equal(rows[1], `${fresh},`);
+    assert.equal(rows[1], whole(fresh));
     assert.match(rows[2], /^\/b\/\{id\},23\.5,/);
-    assert.equal(rows[3], `${other},`);
+    assert.equal(rows[3], whole(other));
   });
 
   test('no ignored page, which is named, and none whose ignored_until is wrong', async () => {
@@ -88,6 +89,15 @@ describe('what is measured', () => {
 
     assert.deepEqual(started, []);
     assert.equal(output, `1 pages ignored:\n- /a until ${until}\nNothing is due.`);
+  });
+
+  test('no page whose maximum is missing or without a reason: a measurement corrects neither', async () => {
+    const row = `3.0,${hoursAgo(1)}`;
+    const text = csv(`/a,${row},,,`, `/b/{id},${row},,900,`, `/c,${row}`);
+    const { started, output } = await run({ text });
+
+    assert.deepEqual(started, []);
+    assert.equal(output, 'Nothing is due.');
   });
 
   test('exactly the named pages, also when they are not due', async () => {
@@ -109,8 +119,8 @@ describe('what is measured', () => {
     assert.equal(code, 1);
     assert.deepEqual(started, ['/a', '/b/{id}']);
     assert.match(text, /^\/a,23\.5,/m);
-    assert.match(text, /^\/b\/\{id\},0,0,$/m);
-    assert.ok(text.includes(`${other},\n`), text);
+    assert.match(text, /^\/b\/\{id\},0,0,,500,$/m);
+    assert.ok(text.includes(`${whole(other)}\n`), text);
   });
 
   test('--list names the due pages and starts nothing', async () => {
@@ -136,7 +146,7 @@ describe('what is not measured is said', () => {
     });
 
     assert.equal(code, 1);
-    assert.ok(text.includes(`${old},\n`), text);
+    assert.ok(text.includes(`${whole(old)}\n`), text);
     assert.match(output, /1 of 2 pages measured; commit the new entries in docs\/response-times\/\./);
     assert.match(output, /the old row stays:\n- \/a /);
   });
@@ -154,7 +164,7 @@ describe('what is not measured is said', () => {
     assert.equal(code, 1);
     assert.deepEqual(started, ['/a', '/b/{id}']);
     assert.match(text, /^\/a,23\.5,/m);
-    assert.match(text, /^\/c,0,0,$/m);
+    assert.match(text, /^\/c,0,0,,500,$/m);
   });
 
   test('an unknown page, a page beside --list and a file that cannot be read start nothing', async () => {

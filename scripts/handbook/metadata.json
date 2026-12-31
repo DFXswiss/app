@@ -153,7 +153,7 @@
   },
   "compliance-bank-tx-unassigned": {
     "title": "Compliance: Unzugeordnete Bankeingänge",
-    "description": "Liste unzugeordneter Bankeingänge mit hervorgehobener Lastschrift-Zeile und das aufgeklappte Zuordnungsformular für die Admin-Rolle, dazu die Liste für die Support-Rolle: mit Zuordnen in jeder Zeile, solange die Mitarbeiter-Zuordnung eingeschaltet ist, sonst nur lesend. Sendet die API die Kaufrouten des vorgeschlagenen Kunden, wählt das Formular Kunde und Kaufroute aus einer Liste: der vorgeschlagene Kunde mit mehreren Kaufrouten, die Kundensuche mit dem zum Absender passenden Namen zuerst und ein Kunde ohne aktive Kaufroute, der nicht gespeichert werden kann."
+    "description": "Liste unzugeordneter Bankeingänge mit hervorgehobener Lastschrift-Zeile und der Bestätigung durch den Kunden, für die Support-Rolle nur lesend, dazu der Dialog zum erneuten Senden der Mail. Nur die Admin-Rolle weist zu. Prüft die API eine Zuweisung vor dem Speichern, zeigt das Formular einen Vorschlag mit seinem Grund, den der Admin selbst übernimmt, und nach «Zuweisung prüfen» die Gutschrift, den Kunden und die Kaufroute nebeneinander: mit Warnungen, mit dem Grund, aus dem sich eine Zuweisung nicht speichern lässt, oder mit der Meldung, dass die Prüfung gescheitert ist. Gespeichert wird erst nach der Bestätigung im Dialog, der in einem Satz sagt, was mit der Zahlung geschieht und an wen sie geht. Hat sich die Zuweisung seit der Prüfung geändert, sagt die Seite, dass nichts gespeichert wurde, und zeigt die neue Prüfung; ist die Gutschrift inzwischen zugewiesen, steht das über der Liste. Prüft die API nicht, speichert das Formular Typ und Kauf-ID wie eingegeben."
   },
   "compliance-call-queue-outcome": {
     "title": "Compliance: Call-Queue-Outcome",

@@ -1,8 +1,8 @@
 // The first reads of a support page (the tickets, the account, the ticket of the chat). The slot of the support pages
 // (components/home/wallet-support.tsx) starts them as soon as it shows, with the SDK the app has loaded already, beside
 // the request of the pages' code; so the data of a page never waits for its code, also when the code was not loaded
-// yet (docs/100-ms-rule.md: the code a page needs is requested beside its data, not after it). The page takes each read
-// once on arrival; its Try again reads anew.
+// yet (docs/response-time-rule.md: the code a page needs is requested beside its data, not after it). The page takes
+// each read once on arrival; its Try again reads anew.
 export type SupportRead = 'tickets' | 'account' | 'ticket';
 
 export class SupportReads {
