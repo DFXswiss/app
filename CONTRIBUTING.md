@@ -721,7 +721,9 @@ build with the switch off has it.
   off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
   403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list
-  and keeps the wallet rows. The asset list has one row per entry of `holdings` of `GET /v1/wallet/portfolio`, the
+  and keeps the wallet rows. With Lightning on (the spark family below) the home without the asset list names no amount of
+  the Bitcoin account, neither as a row nor as the balance chart, because it would be one network of the asset Bitcoin
+  alone: the wallet rows say "Assets not available" and keep the addresses. The asset list has one row per entry of `holdings` of `GET /v1/wallet/portfolio`, the
   balance of an asset over all its networks: wallet-api sums, names, orders and filters, the app does none of it and
   names a network only in the details of a row (`holdingRows` of `passkey-portfolio.ts`). An answer without `holdings`
   shows "Assets not available" and keeps the total and the chart.
@@ -974,12 +976,10 @@ build with the switch off has it.
   and a pull in the installed app and their absence in a tab.
 - `walletAssetIcons` (icons in "Your assets" of the DFX Web Wallet): when it is on, each asset row starts with the icon
   the app's asset selectors show for the asset's symbol (`DfxAssetIcon` of `@dfx.swiss/react-components`; a fiat balance the
-  icon of its currency, an asset without an icon a neutral circle), a subtitle that only repeats the name (compared
-  without case and outer spaces) is left out, and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
+  icon of its currency, an asset without an icon a neutral circle), and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
   icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
-  it is off, the rows show as before. In the glass design (`walletGlassDesign`) a repeated subtitle is hidden in both
-  positions, and an expanded row always says "Address". It has no route, menu entry or backend request of its own;
+  it is off, the rows show as before. In the glass design (`walletGlassDesign`) an expanded row always says "Address". It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 - Spark and Lightning in the DFX Web Wallet (the device session, the Lightning balance, receiving and paying) have no
   switch in this app, because they depend on wallet-api
@@ -2436,7 +2436,9 @@ a function strictly requires, each place with its reason.** This is binding:
 blockchain.** This is binding for every asset and every network family, whatever the position of any feature switch. The
 app shows the balances and values as wallet-api answers them by asset; it never sums or groups holdings itself (see
 [Where the logic lives](#where-the-logic-lives)). The network is shown where the user acts or checks: in Send, in
-Receive, in the details of an asset and in a transaction. The full rule is in the
+Receive, in the details of an asset and in a transaction. Where wallet-api answers no balance by asset, the overview says
+"Assets not available" and shows no balance of a single network in its place; a network that needs a word there (Lightning
+or a test network that is not reachable) has a notice without an amount. The full rule is in the
 [README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md#balances-by-asset-never-by-blockchain) of
 DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
 
