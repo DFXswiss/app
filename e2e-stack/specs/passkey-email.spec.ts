@@ -72,6 +72,7 @@ import {
   walletApiPost,
   walletDb,
 } from './fixtures/wallet-api';
+import { KEEP_UNLOCKED } from './fixtures/wallet-texts';
 import { refusePromptBeforeClick } from './passkey-virtual-authenticator';
 import { NO_RECORDING } from './fixtures/no-recording';
 
@@ -109,14 +110,19 @@ async function openEmailStep(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeVisible();
 }
 
+/*
+ * The glass design shows the e-mail login on a sheet over the choice or the login card, whose buttons "Create a new
+ * wallet" and "Log in" stay behind it: the button of the sheet is the last of its name.
+ */
+
 /** The create step: address, password twice, wallet name; returns wallet-api's account id from its answer. */
 async function createEmailWallet(page: Page, address: string, keepUnlocked: boolean): Promise<string> {
-  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
   await page.getByLabel('E-mail address').fill(address);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
   await page.getByLabel('Wallet name').fill('E2E e-mail wallet');
-  const keep = page.getByLabel('Keep the wallet unlocked on this device for 7 days.');
+  const keep = page.getByLabel(KEEP_UNLOCKED);
   if (keepUnlocked) await keep.check();
   else await keep.uncheck();
   const registered = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/email/register'));
@@ -133,7 +139,7 @@ async function logInWithEmail(page: Page, address: string, password: string): Pr
   const field = page.getByLabel('E-mail address');
   if ((await field.inputValue()) !== address) await field.fill(address);
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await page.getByRole('button', { name: 'Log in', exact: true }).last().click();
 }
 
 /** Settings › Sign out: the e-mail step shows again, with the address this tab knows. */
@@ -353,7 +359,7 @@ test.describe('Wallet with e-mail and password', () => {
     await openEmailStep(page);
     await createEmailWallet(page, address, true);
     await signOut(page, address);
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await page.getByLabel('Confirm password').fill(PASSWORD);
     await page.getByRole('button', { name: 'Create wallet' }).click();

@@ -141,7 +141,14 @@ describe('the kinds of Receive in the glass design', () => {
 
   it('opens On-Chain at once and shows Spark and Lightning the same way, without an invoice', async () => {
     render(
-      glass(<PasskeyNetworkReceive mode="mainnet" networks={['bitcoin', 'spark', 'lightning']} sources={sources} />),
+      glass(
+        <PasskeyNetworkReceive
+          mode="mainnet"
+          networks={['bitcoin', 'spark', 'lightning']}
+          sources={sources}
+          onDone={jest.fn()}
+        />,
+      ),
     );
     const kinds = within(screen.getByRole('group', { name: 'Network' })).getAllByRole('button');
     expect(kinds.map((kind) => kind.textContent)).toEqual(['On-Chain', 'Spark', 'Lightning']);
@@ -158,7 +165,9 @@ describe('the kinds of Receive in the glass design', () => {
   });
 
   it('names the kind where there is no choice', async () => {
-    render(glass(<PasskeyNetworkReceive mode="mainnet" networks={['lightning']} sources={sources} />));
+    render(
+      glass(<PasskeyNetworkReceive mode="mainnet" networks={['lightning']} sources={sources} onDone={jest.fn()} />),
+    );
     await act(async () => undefined);
     expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
     expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Lightning');

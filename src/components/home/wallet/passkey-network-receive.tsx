@@ -27,6 +27,10 @@ import {
   type NetworkMode,
   type WalletNetwork,
 } from './passkey-network-mode';
+import type { SendFiat } from './passkey-fiat-value';
+import type { QrSign } from './passkey-qr-mark';
+import { OnchainAsk, type AskView, type IncomingRow } from './passkey-receive-ask';
+import type { ReceiveRequest } from './passkey-receive-request';
 import type { OpenPasskey } from './passkey-session';
 import { CHOICE_OFF, CHOICE_ON, ReceiveDeposit, ReceiveDfxNotice, useReceiveMain } from './passkey-transfer';
 import { useSendPageStep } from './passkey-wallet-page';
@@ -158,9 +162,16 @@ export function PasskeyDepositView({
   state,
   buy,
   dfxUnreachable,
+  sign,
+  request,
+  amount,
 }: {
   label: string;
   state: DepositState;
+  // Glass design only: the sign of the network in the code, the asked amount and the row that asks for one.
+  sign?: QrSign;
+  request?: ReceiveRequest;
+  amount?: ReactNode;
   // Mainnet only: Bank purchase, usable once the address shows.
   buy?: { onClick: () => void; disabled: boolean };
   dfxUnreachable: boolean;
@@ -203,6 +214,9 @@ export function PasskeyDepositView({
   }
   return (
     <ReceiveDeposit
+      sign={sign}
+      request={request}
+      amount={amount}
       shown={ready?.address}
       whole={ready?.whole === true}
       notice={
@@ -374,7 +388,18 @@ export interface NetworkSources {
   // chain of a hosted environment under a Mainnet name.
   // `reading`: the account read that names the receive index is in flight; once it ended without an index, the deposit
   // view says that the receive address is not known yet instead of loading.
-  bitcoin?: { read: () => string; receiveIndex: number | undefined; reading: boolean };
+  // `history`: the rows the desk already holds, so the page can say that a payment came in; `complete` false while
+  // wallet-api still syncs the account, so rows may be missing; `historyComplete` false where wallet-api cut the list.
+  bitcoin?: {
+    read: () => string;
+    receiveIndex: number | undefined;
+    reading: boolean;
+    history?: readonly IncomingRow[];
+    complete?: boolean;
+    historyComplete?: boolean;
+  };
+  // Values in the display currency for an asked amount (glass design), as on the send page.
+  fiat?: SendFiat;
   // Spark is wallet-api's: its invoice and its Spark address come from wallet-api's receive answer, on the network
   // wallet-api runs on (passkey-spark-receive.tsx). The device derives no Spark address.
   spark?: { view: ReactNode };
@@ -452,6 +477,7 @@ export function PasskeyNetworkReceive({
   buyDisabled = false,
   dfxUnreachable = false,
   bitcoinNote,
+  onDone,
 }: {
   mode: NetworkMode;
   // The networks wallet-api offers in the mode (networksOf).
@@ -466,6 +492,8 @@ export function PasskeyNetworkReceive({
   dfxUnreachable?: boolean;
   // A note of Bitcoin Onchain under its deposit view (every receive address used), only while Bitcoin shows.
   bitcoinNote?: ReactNode;
+  // Done of a payment that came in while the page was open: back to the wallet.
+  onDone: () => void;
 }): JSX.Element {
   const t = useT();
   // The glass design opens the first network at once and names its kinds On-Chain, Spark and Lightning in the choice only.
@@ -484,6 +512,36 @@ export function PasskeyNetworkReceive({
     />
   );
   const unavailable = (network: WalletNetwork) => view(network)({ status: 'unavailable' });
+  // The glass design buys from the selection behind Receive; its card has the sign of the network, and On-Chain an
+  // asked amount.
+  const glassView =
+    (network: 'bitcoin' | 'lightning') =>
+    ({ state, request, amount }: AskView): JSX.Element => (
+      <PasskeyDepositView
+        label={label(network)}
+        state={state}
+        dfxUnreachable={dfxUnreachable}
+        sign={network === 'bitcoin' ? 'onchain' : 'lightning'}
+        request={request}
+        amount={amount}
+      />
+    );
+  const onchainView = (state: DepositState) =>
+    glass ? (
+      <OnchainAsk
+        state={state}
+        fiat={sources.fiat}
+        history={sources.bitcoin?.history}
+        complete={sources.bitcoin?.complete !== false}
+        whole={sources.bitcoin?.historyComplete !== false}
+        onDone={onDone}
+      >
+        {glassView('bitcoin')}
+      </OnchainAsk>
+    ) : (
+      view('bitcoin')(state)
+    );
+  const lightningView = (state: DepositState) => (glass ? glassView('lightning')({ state }) : view('lightning')(state));
 
   function deposit(network: WalletNetwork): JSX.Element {
     if (network === 'bitcoin') {
@@ -492,7 +550,7 @@ export function PasskeyNetworkReceive({
           read={sources.bitcoin.read}
           version={sources.bitcoin.receiveIndex}
           reading={sources.bitcoin.reading}
-          render={view(network)}
+          render={onchainView}
         />
       ) : (
         unavailable(network)
@@ -518,7 +576,7 @@ export function PasskeyNetworkReceive({
         );
       }
       return sources.lightning ? (
-        <LightningDeposit read={sources.lightning} render={view(network)} />
+        <LightningDeposit read={sources.lightning} render={lightningView} />
       ) : (
         unavailable(network)
       );

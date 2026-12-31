@@ -439,7 +439,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     // No authenticator on this device: nothing of the e-mail account asks the browser for a passkey.
     await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
     await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
     await page.getByLabel('E-mail address').fill(`spark-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`);
     await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByLabel('Confirm password').fill(password);
@@ -682,7 +682,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     // An e-mail account keeps its seed under its wallet password; no authenticator on this device.
     await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
     await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
     await page
       .getByLabel('E-mail address')
       .fill(`spark-ln-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`);

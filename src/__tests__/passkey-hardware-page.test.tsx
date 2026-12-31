@@ -475,8 +475,8 @@ describe('PasskeyHardwarePage', () => {
           <PasskeyHardwarePage platform={platform} />
         </GlassDesignContext.Provider>,
       );
-    const address = () => screen.getByRole('region', { name: 'Hardware wallet address' });
-    const show = () => screen.getByRole('button', { name: /^Show address: / });
+    const row = () => screen.getByRole('button', { name: /^Bitcoin account/ });
+    const panel = () => document.getElementById(row().getAttribute('aria-controls') as string) as HTMLElement;
 
     it('returns to the settings from the selection, and without the glass design only to the wallet', async () => {
       setOpenPasskey(session());
@@ -514,10 +514,11 @@ describe('PasskeyHardwarePage', () => {
       back();
       await act(async () => late.resolve({ items: [wallet()] }));
       expect(screen.getByRole('group', { name: 'Devices' })).toBeInTheDocument();
-      expect(show()).toBeInTheDocument();
+      expect(row()).toHaveAttribute('aria-expanded', 'false');
+      expect(panel()).not.toBeVisible();
     });
 
-    it('names a connect button by its way alone and opens the address of the connected account on its own page', async () => {
+    it('names a connect button by its way alone and unfolds the address of the connected account in its row', async () => {
       const device = opened;
       getWallets.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [wallet()] });
       setOpenPasskey(session());
@@ -527,50 +528,71 @@ describe('PasskeyHardwarePage', () => {
       expect(connect).toHaveTextContent(/^USB$/);
       await act(async () => fireEvent.click(connect));
 
-      expect(within(address()).getByTestId('hardware-receive-address')).toHaveTextContent(ADDRESS);
-      expect(screen.queryByRole('group', { name: 'Devices' })).not.toBeInTheDocument();
+      // The guide stays: the address is no page of its own.
+      expect(guideOf('Ledger')).toBeInTheDocument();
+      expect(row()).toHaveAttribute('aria-expanded', 'true');
+      const shown = within(panel()).getByTestId('hardware-receive-address');
+      expect(shown).toBeVisible();
+      // In full, in groups of four.
+      expect(shown).toHaveAttribute('aria-label', ADDRESS);
+      expect(shown.textContent?.split(' ').join('')).toBe(ADDRESS);
+      expect(shown.textContent?.split(' ')[0]).toBe(ADDRESS.slice(0, 4));
       const checking = deferred<string>();
       device.showAddress.mockReturnValueOnce(checking.promise);
-      const check = within(address()).getByRole('button', { name: 'Check the address on the device' });
+      const check = within(panel()).getByRole('button', { name: 'Check the address on the device' });
       fireEvent.click(check);
-      expect(address()).toHaveTextContent('Compare the address on the device with the one shown here.');
+      expect(panel()).toHaveTextContent('Compare the address on the device with the one shown here.');
       expect(check).toBeDisabled();
+      expect(row()).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
       await act(async () => checking.resolve(ADDRESS));
-      expect(address()).toHaveTextContent('The device shows the same address.');
+      expect(panel()).toHaveTextContent('The device shows the same address.');
+
+      // Another address on the device keeps its warning.
       device.showAddress.mockResolvedValueOnce('bc1qsomethingelse');
       await act(async () => fireEvent.click(check));
-      expect(within(address()).getByRole('alert')).toHaveTextContent(
+      expect(within(panel()).getByRole('alert')).toHaveTextContent(
         'The device shows another address. Do not use this address.',
       );
-      device.showAddress.mockResolvedValueOnce(ADDRESS);
-      await act(async () => fireEvent.click(check));
 
-      // Back to the guide; the account is listed there and opens its address again, without the last answer.
-      back();
-      expect(guideOf('Ledger')).toBeInTheDocument();
+      // Closed and opened again, the row shows the address without the last answer.
+      fireEvent.click(row());
+      expect(panel()).not.toBeVisible();
+      fireEvent.click(row());
+      expect(panel()).toBeVisible();
+      expect(within(panel()).queryByRole('alert')).not.toBeInTheDocument();
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(show()).toHaveTextContent(/^Show address$/);
-      fireEvent.click(show());
-      expect(address()).not.toHaveTextContent('The device shows the same address.');
     });
 
     it('shows the address without its check while the device is not connected, and says when there is none', async () => {
       getWallets.mockResolvedValue({ items: [wallet()] });
       setOpenPasskey(session());
       const first = renderGlass();
-      await waitFor(() => expect(show()).toBeInTheDocument());
-      fireEvent.click(show());
-      expect(address()).toHaveTextContent(ADDRESS);
-      expect(screen.queryByRole('button', { name: 'Check the address on the device' })).not.toBeInTheDocument();
-      expect(within(address()).getAllByRole('button')).toHaveLength(1);
+      await waitFor(() => expect(row()).toBeInTheDocument());
+      fireEvent.click(row());
+      expect(within(panel()).getByTestId('hardware-receive-address')).toBeVisible();
+      expect(within(panel()).queryByRole('button', { name: /Check/ })).not.toBeInTheDocument();
+      expect(panel()).toHaveTextContent('Connect the device of this account to check the address on it.');
+
+      // The address is copied in full and without the gaps of its groups; the row says so until it is closed.
+      const writeText = jest.fn(() => Promise.resolve());
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+      await act(async () => fireEvent.click(within(panel()).getByRole('button', { name: 'Copy address' })));
+      expect(writeText.mock.calls).toEqual([[ADDRESS]]);
+      expect(within(panel()).getByRole('status')).toHaveTextContent('Address copied');
+      fireEvent.click(row());
+      fireEvent.click(row());
+      expect(within(panel()).queryByRole('status')).not.toBeInTheDocument();
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      expect(row()).toHaveTextContent('Up to date');
       first.unmount();
 
-      getWallets.mockResolvedValue({ items: [wallet({ addresses: [] })] });
+      getWallets.mockResolvedValue({ items: [wallet({ addresses: [], syncState: 'syncing' })] });
       renderGlass();
-      await waitFor(() => expect(show()).toBeInTheDocument());
-      fireEvent.click(show());
-      expect(address()).toHaveTextContent('This account has no address yet. Try again in a moment.');
+      await waitFor(() => expect(row()).toBeInTheDocument());
+      expect(row()).toHaveTextContent('Still loading this account');
+      fireEvent.click(row());
+      expect(panel()).toHaveTextContent('This account has no address yet. Try again in a moment.');
     });
   });
 
