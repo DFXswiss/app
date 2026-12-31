@@ -39,7 +39,7 @@ const UNKNOWN_MERCHANT = 'DFX does not know this merchant. Please check your inv
 const REFUSED =
   'This invoice is already paid or cannot be paid here. Please check the invoice number and the amount, or contact the merchant.';
 const TOO_MANY = 'Too many invoices are being opened right now. Please reload the page in a few minutes.';
-const TECHNICAL ='Something went wrong. Please try again. If the issue persists please reach out to our support.';
+const TECHNICAL = 'Something went wrong. Please try again. If the issue persists please reach out to our support.';
 
 const PUBLIC_URL = process.env.REACT_APP_PUBLIC_URL;
 const configuredPayerMode = FeatureFlags.invoicePayerMode;
