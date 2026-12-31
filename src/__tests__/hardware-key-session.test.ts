@@ -2,6 +2,7 @@
 
 import {
   ADMIN_HARDWARE_KEY_PROOF_ROLES,
+  HARDWARE_KEY_APPROVE_ROUTE,
   HARDWARE_KEY_ROLES,
   HARDWARE_KEY_ROUTE,
   hardwareKeyTarget,
@@ -32,6 +33,23 @@ describe('hardwareKeyTarget', () => {
   ])('has no target for %s', (_name, state) => {
     expect(hardwareKeyTarget(state)).toBeUndefined();
   });
+
+  // the approval of a YubiKey registered on the dashboard needs a proven session: the one page under the staff sign-in
+  // that it returns to
+  it.each([HARDWARE_KEY_APPROVE_ROUTE, '/Hardware-Key/Approve/', '/hardware-key/approve?lang=en'])(
+    'returns to the approval page (%s)',
+    (target) => {
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+      expect(isHardwareKeyPath(target)).toBe(true);
+    },
+  );
+
+  it.each(['//hardware-key/approve', '/hardware-key/approve/step', '/hardware-key/approved'])(
+    'does not return to a look-alike of the approval page (%s)',
+    (target) => {
+      expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBeUndefined();
+    },
+  );
 
   it('keeps a look-alike that is no page of the staff sign-in', () => {
     expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBe('/admin/hardware-keys');
@@ -94,6 +112,7 @@ describe('readHardwareKeySession', () => {
       role: 'Compliance',
       pending: false,
       proven: true,
+      provenKeyId: 3,
       coveredRole: true,
       expiresAt: 2_000_000,
     });

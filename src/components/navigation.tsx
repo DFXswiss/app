@@ -392,6 +392,16 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
+              {/* the page itself says so when the API does not offer the approval: the menu asks for no status */}
+              {isStaffSession(session && getAuthToken()) && (
+                <NavigationLink
+                  icon={IconVariant.SETTINGS}
+                  label={translate('screens/hardware-key', 'Approve your YubiKey for the dashboard')}
+                  url="/hardware-key/approve"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
               {staffAreas.canOpenAdminArea && (
                 <NavigationLink
                   icon={IconVariant.MENU}

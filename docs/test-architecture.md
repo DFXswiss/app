@@ -4148,8 +4148,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   proves that the balances are read dEURO first, wherever the pay request lists dEURO, and which asset is chosen. It
   does not prove what a wallet reports or that a payment is sent.
 - **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
-  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap`, `/hardware-key/add` and `/admin/hardware-keys`
-  with synthetic unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`,
+  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap`, `/hardware-key/add`, `/hardware-key/approve` and
+  `/admin/hardware-keys` with synthetic unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`,
   `hardwareKey`, `/v2/user` and the boot lists with fixtures, and answers `http://127.0.0.1:48217` (status, sign,
   attestation) or refuses the connection. A green run proves that each state of the gate and the admin lists and
   dialogs render those fixtures, also the renewal over `/sitemap` shortly before the proof runs out, both on its
@@ -4175,6 +4175,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
   answers whose body never arrives; it does not prove how a browser's `fetch` ends such a read.
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
+  `src/__tests__/hardware-key-approve-screen.test.tsx` does so for the page that approves a YubiKey registered on the
+  dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper and browser prompt; a green run
+  proves which screen each answer and refusal code leads to, not that the API offers the routes, that a helper signs the
+  namespace of the approval or that the approved key opens the dashboard.
   The staff sign-in has no switch of this app; it follows the API's switch `hardwareKeyLogin` through the status
   answer `required` and the pending session the API mints only while that switch is on. `hardware-key-gate.test.tsx`
   covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
@@ -4509,6 +4513,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   entries "Hardware keys" (proven admin) and "Add a further YubiKey" (proven session) are clicked, not opened by URL;
   the entry "Staff sign-in" of a pending session has no full-stack case, since every page sends that session to
   `/hardware-key` before the menu can be opened (`navigation.test.tsx` covers it).
+  `/hardware-key/approve` (wallet 9440) proves the session through the helper, stays on the page and follows the signal
+  `keySelfApproval` the run's API answers: without it the page says it is not available and calls no approval route,
+  with it the list is empty. No case approves a key there, so a green run does not prove an approval.
   The admin page approves and rejects a Pending key and revokes an active key on `api` (which runs `hardwareKeyLogin`
   as backend `src/config/environments/loc.ts` sets it). The admin role check for a non-admin role runs on `api` only:
   the gate proves first (by itself), then the page's role check refuses.

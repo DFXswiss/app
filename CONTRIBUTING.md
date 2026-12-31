@@ -459,7 +459,7 @@ build with the switch off has it.
   every page sends such a session to `/hardware-key`, right after the sign-in as well, except `/hardware-key` itself
   and every path below it (a page there may work with the first factor alone), and the staff sign-in opens the page
   the session wanted after the proof (from a sign-in page the page that sent the person to sign in, else the staff
-  home of the role; never a page under `/hardware-key`) (`usePendingHardwareKeyRedirect`,
+  home of the role; never a page under `/hardware-key` except `/hardware-key/approve`) (`usePendingHardwareKeyRedirect`,
   `src/__tests__/pending-hardware-key-redirect.hook.test.tsx`). No screen asks
   the API for another token with a pending one (`usePendingHardwareKeySession`): neither `/connect`
   (`POST /v1/user/change`, a custody address) nor the Safe (custody address and switch), the address choice of
@@ -477,6 +477,16 @@ build with the switch off has it.
   screen. Through the DFX YubiKey app the sign-in still registers only the first YubiKey of an account without a key and
   the account's own Pending key; in the browser it registers the first YubiKey and, for an account whose key works only
   through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12).
+- `/hardware-key/approve` (staff approve the YubiKey they registered on the dashboard with the YubiKey that already
+  counts) has no switch of this app either. Its menu entry ("Approve your YubiKey for the dashboard", every staff
+  session) and its sitemap entry are always there; the page asks `GET /v1/auth/hardwareKey/status` and offers the
+  approval only while the answer has `keySelfApproval: true`. Absent, `false` or malformed means not offered: the page
+  says so and calls no approval route. It has a `HardwareKeyGate` of its own in `src/App.tsx`, apart from the staff
+  pages, and it is the one deliberate exception to a switch that takes the staff pages out of the app: it stays
+  reachable then, because staff need it to move to the dashboard. It is also the one page under `/hardware-key` the
+  staff sign-in returns to after the proof (`HARDWARE_KEY_APPROVE_ROUTE` in `src/util/hardware-key-session.ts`).
+  `src/__tests__/app-routes.test.tsx` pins both. The page serves the move only and is removed later by an order of its
+  own.
 - `walletManagement` (the wallet list and Add wallet: addresses, extended public keys, descriptors, private keys and
   recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
   `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes

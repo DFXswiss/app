@@ -182,6 +182,8 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   9438: 'Compliance',
   // 9439: the prompt of the WebAuthn path that starts by itself, on a page in the background that comes to the front
   9439: 'Compliance',
+  // 9440: the page that approves a YubiKey registered on the dashboard (/hardware-key/approve)
+  9440: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

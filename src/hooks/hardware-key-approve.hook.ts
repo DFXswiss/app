@@ -1,0 +1,349 @@
+import { ApiError, useAuthContext, useSessionContext } from '@dfx.swiss/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useWalletContext } from 'src/contexts/wallet.context';
+import {
+  getHelperStatus,
+  HardwareKeyHelperError,
+  HELPER_PROBE_TIMEOUT_MS,
+  helperSignsNamespace,
+  signWithHelper,
+} from 'src/util/hardware-key-helper';
+import { readHardwareKeySession } from 'src/util/hardware-key-session';
+import {
+  getHardwareKeyAssertion,
+  HardwareKeyWebAuthnAssertion,
+  HardwareKeyWebAuthnError,
+  HardwareKeyWebAuthnLoginOptions,
+  isWebAuthnSupported,
+} from 'src/util/hardware-key-webauthn';
+import {
+  HardwareKey,
+  HardwareKeyErrorCode,
+  HardwareKeyPath,
+  HardwareKeySelfApproval,
+  HardwareKeyStatus,
+  offersSelfApproval,
+  useHardwareKeyAuth,
+  useHardwareKeySelfApproval,
+} from './hardware-key.hook';
+import { useNavigation } from './navigation.hook';
+
+// The approval of a YubiKey registered on the dashboard, by the person who registered it, with a YubiKey that counts
+// already (/hardware-key/approve). The page stands behind the proof gate. It asks the API whether it offers the approval
+// (offersSelfApproval) and calls none of its routes otherwise. Only an explicit choice and a click confirm anything, and
+// nothing polls: the result comes from the answer of the approval itself.
+//
+// The proof of the confirmation follows the session: one proven in the browser confirms there with one touch. Every other
+// session asks the local helper first, as the gate does. A helper that does not answer, has no YubiKey or does not sign
+// in the namespace of this approval cannot confirm it; the page then offers the browser when the account has a WebAuthn
+// key that counts (one touch to sign in there, one to approve), else it says that this device cannot confirm.
+export type HardwareKeyApproveStep =
+  | 'checking'
+  | 'not-offered' // the API does not offer the approval
+  | 'not-staff'
+  | 'none' // no key of the account waits
+  | 'choose' // one key or several keys wait
+  | 'working' // the helper signs, or an answer is checked
+  | 'touch' // the browser waits for the touch
+  | 'browser' // the helper cannot confirm: a button starts the two touches in the browser
+  | 'cannot-confirm' // neither the helper nor the browser can confirm on this device
+  | 'cancelled'
+  | 'wrong-key'
+  | 'approved'
+  | 'already-approved'
+  | 'gone' // the key is no key of this account any more
+  | 'not-allowed' // an admin has to approve this key
+  | 'session-expired'
+  | 'error';
+
+interface ApproveState {
+  step: HardwareKeyApproveStep;
+  keys: HardwareKeySelfApproval[];
+  chosen?: HardwareKeySelfApproval;
+  // the touch of a confirmation that needs two of them; undefined when one is enough
+  touch?: 'first' | 'second';
+}
+
+export interface HardwareKeyApprove extends ApproveState {
+  choose: (key: HardwareKeySelfApproval) => void;
+  confirm: () => void;
+  confirmInBrowser: () => void;
+  tryAgain: () => void; // the same confirmation again, after a cancelled touch or a wrong key
+  reload: () => void; // reads the status and the list again
+  signInAgain: () => void;
+}
+
+const STALE = Symbol('stale');
+
+// The API has no WebAuthn key of the account to ask for: told by the refused options, before any touch.
+const NO_BROWSER_KEY = Symbol('no-browser-key');
+
+const NO_BROWSER_KEY_CODES: unknown[] = [HardwareKeyErrorCode.NOT_REGISTERED, HardwareKeyErrorCode.APPROVAL_PENDING];
+
+const codeOf = (error: unknown): string | undefined => (error as Partial<ApiError> | undefined)?.code;
+const statusOf = (error: unknown): number | undefined => (error as Partial<ApiError> | undefined)?.statusCode;
+
+// The step of a refusal.
+export function approveErrorStep(error: unknown): HardwareKeyApproveStep {
+  if (error === NO_BROWSER_KEY) return 'cannot-confirm';
+  if (error instanceof HardwareKeyWebAuthnError) {
+    if (error.kind === 'cancelled') return 'cancelled';
+    return error.kind === 'unsupported' ? 'cannot-confirm' : 'error';
+  }
+
+  switch (codeOf(error)) {
+    case HardwareKeyErrorCode.STATUS_CONFLICT:
+      return 'already-approved';
+    case HardwareKeyErrorCode.NOT_FOUND:
+      return 'gone';
+    case HardwareKeyErrorCode.SELF_APPROVAL_NOT_ALLOWED:
+      return 'not-allowed';
+    case HardwareKeyErrorCode.NOT_REGISTERED:
+    case HardwareKeyErrorCode.PENDING:
+    case HardwareKeyErrorCode.REJECTED:
+    case HardwareKeyErrorCode.REVOKED:
+    case HardwareKeyErrorCode.APPROVAL_PENDING:
+    case HardwareKeyErrorCode.SIGNATURE_INVALID:
+    case HardwareKeyErrorCode.CLIENT_DATA_INVALID:
+    case HardwareKeyErrorCode.COUNTER_REGRESSION:
+      return 'wrong-key';
+    case HardwareKeyErrorCode.PROOF_REQUIRED:
+    case HardwareKeyErrorCode.SESSION_MISMATCH:
+      return 'session-expired';
+    case HardwareKeyErrorCode.WEBAUTHN_UNAVAILABLE:
+      return 'cannot-confirm';
+    case HardwareKeyErrorCode.CHALLENGE_INVALID:
+      // a 401 as well, but the session is fine: the challenge ran out, a new try asks for a new one
+      return 'error';
+  }
+  return statusOf(error) === 401 ? 'session-expired' : 'error';
+}
+
+type Guard = <T>(promise: Promise<T>) => Promise<T>;
+
+export function useHardwareKeyApprove(): HardwareKeyApprove {
+  const { getAuthToken, setAuthToken } = useAuthContext();
+  const { isLoggedIn, logout } = useSessionContext();
+  const { isInitialized } = useWalletContext();
+  const { navigate } = useNavigation();
+  const auth = useHardwareKeyAuth();
+  const approval = useHardwareKeySelfApproval();
+
+  const token = getAuthToken();
+  const session = useMemo(() => readHardwareKeySession(token), [token]);
+  const hasToken = Boolean(token);
+  const staff = session != null && (session.pending || session.coveredRole);
+  const provenKeyId = session?.provenKeyId;
+
+  // the functions of the contexts and of the API may be new in every render: the callbacks read the latest ones
+  const latest = useRef({ auth, approval, provenKeyId, setAuthToken, navigate });
+  latest.current = { auth, approval, provenKeyId, setAuthToken, navigate };
+
+  const [state, setState] = useState<ApproveState>({ step: 'checking', keys: [] });
+  const attempt = useRef(0);
+  const promptAbort = useRef<AbortController | undefined>(undefined);
+  // the last confirmation ran in the browser: "Try again" repeats it there
+  const inBrowser = useRef(false);
+  // what the last load told: the account has a WebAuthn key that counts, and the ids of its WebAuthn keys
+  const browserKeys = useRef<{ counts: boolean; ids: number[] }>({ counts: false, ids: [] });
+  // the approval that follows a sign-in in the browser, once the page holds the new token
+  const followUp = useRef<{ token: string; keyId: number } | undefined>(undefined);
+
+  const move = useCallback(
+    (step: HardwareKeyApproveStep, touch?: ApproveState['touch']) => setState((prev) => ({ ...prev, step, touch })),
+    [],
+  );
+
+  // Ends the running attempt: its late answer moves nothing, and its open prompt closes.
+  const endAttempt = useCallback(() => {
+    attempt.current++;
+    promptAbort.current?.abort();
+    promptAbort.current = undefined;
+  }, []);
+
+  const startAttempt = useCallback((): Guard => {
+    endAttempt();
+    const id = attempt.current;
+    return (promise) =>
+      promise.then(
+        (value) => {
+          if (id !== attempt.current) throw STALE;
+          return value;
+        },
+        (error) => {
+          throw id !== attempt.current ? STALE : error;
+        },
+      );
+  }, [endAttempt]);
+
+  const fail = useCallback(
+    (error: unknown) => {
+      if (error !== STALE) move(approveErrorStep(error));
+    },
+    [move],
+  );
+
+  const load = useCallback(async () => {
+    const guard = startAttempt();
+    setState({ step: 'checking', keys: [] });
+    try {
+      // an API without the hardware-key routes offers nothing
+      const status = await guard(
+        latest.current.auth.getStatus().catch((e): HardwareKeyStatus | undefined => {
+          if (statusOf(e) === 404) return undefined;
+          throw e;
+        }),
+      );
+      if (!status || !offersSelfApproval(status)) return move('not-offered');
+      // the gate opens without a proof only for a session the API asks for none: no staff account any more
+      if (latest.current.provenKeyId == null) return move('not-staff');
+
+      const [keys, ownKeys] = await guard(
+        Promise.all([latest.current.approval.getSelfApprovals(), latest.current.auth.getOwnKeys()]),
+      );
+      browserKeys.current = {
+        counts: status.paths.includes(HardwareKeyPath.WEBAUTHN),
+        ids: ownKeys.filter((key) => key.path === HardwareKeyPath.WEBAUTHN).map((key) => key.id),
+      };
+      setState({ step: keys.length ? 'choose' : 'none', keys });
+    } catch (e) {
+      fail(e);
+    }
+  }, [fail, move, startAttempt]);
+
+  useEffect(() => {
+    if (!isInitialized) return;
+    if (!isLoggedIn || !hasToken) return void latest.current.navigate('/login', { setRedirect: true });
+    if (!staff) {
+      endAttempt();
+      return move('not-staff');
+    }
+    void load();
+  }, [isInitialized, isLoggedIn, hasToken, staff, endAttempt, load, move]);
+
+  useEffect(() => endAttempt, [endAttempt]);
+
+  // Only the answer of the approval itself says that the key counts now.
+  const finish = useCallback((key: HardwareKey) => move(key.approved === true ? 'approved' : 'error'), [move]);
+
+  // --- HELPER --- //
+
+  const offerBrowser = useCallback(
+    () => move(browserKeys.current.counts && isWebAuthnSupported() ? 'browser' : 'cannot-confirm'),
+    [move],
+  );
+
+  const approveWithHelper = useCallback(
+    async (keyId: number) => {
+      inBrowser.current = false;
+      const guard = startAttempt();
+      move('working');
+      try {
+        const helper = await guard(getHelperStatus(HELPER_PROBE_TIMEOUT_MS));
+        if (!helper.keyPresent) return offerBrowser();
+        const { challenge, message, namespace } = await guard(
+          latest.current.approval.createSelfApprovalChallenge(keyId),
+        );
+        // only in the namespace the API names, and only with a helper that lists it
+        if (!helperSignsNamespace(helper, namespace)) return offerBrowser();
+        const signature = await guard(signWithHelper(message, namespace));
+        finish(await guard(latest.current.approval.verifySelfApproval({ keyId, challenge, signature })));
+      } catch (e) {
+        if (e instanceof HardwareKeyHelperError) return offerBrowser();
+        fail(e);
+      }
+    },
+    [fail, finish, move, offerBrowser, startAttempt],
+  );
+
+  // --- BROWSER --- //
+
+  const askForTouch = useCallback(
+    async (
+      guard: Guard,
+      getOptions: () => Promise<HardwareKeyWebAuthnLoginOptions>,
+      touch?: ApproveState['touch'],
+    ): Promise<HardwareKeyWebAuthnAssertion & { challenge: string }> => {
+      move('touch', touch);
+      const options = await guard(getOptions()).catch((e) => {
+        throw NO_BROWSER_KEY_CODES.includes(codeOf(e)) ? NO_BROWSER_KEY : e;
+      });
+      const abort = new AbortController();
+      promptAbort.current = abort;
+      const assertion = await guard(getHardwareKeyAssertion(options, abort.signal));
+      promptAbort.current = undefined;
+      move('working');
+      return { challenge: options.challenge, ...assertion };
+    },
+    [move],
+  );
+
+  const approveInBrowser = useCallback(
+    async (keyId: number, touch?: ApproveState['touch']) => {
+      inBrowser.current = true;
+      const guard = startAttempt();
+      try {
+        const { createSelfApprovalWebAuthnOptions } = latest.current.approval;
+        const assertion = await askForTouch(guard, () => createSelfApprovalWebAuthnOptions(keyId), touch);
+        finish(await guard(latest.current.approval.verifySelfApprovalWebAuthn({ keyId, ...assertion })));
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [askForTouch, fail, finish, startAttempt],
+  );
+
+  // The approval in the browser needs a session proven there. The new token reaches the API client with the next render,
+  // so the approval follows in the effect below.
+  const signInInBrowser = useCallback(
+    async (keyId: number) => {
+      inBrowser.current = true;
+      const guard = startAttempt();
+      try {
+        const assertion = await askForTouch(guard, () => latest.current.auth.createWebAuthnLoginOptions(), 'first');
+        const { accessToken } = await guard(latest.current.auth.verifyWebAuthnLogin(assertion));
+        followUp.current = { token: accessToken, keyId };
+        latest.current.setAuthToken(accessToken);
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [askForTouch, fail, startAttempt],
+  );
+
+  useEffect(() => {
+    const next = followUp.current;
+    if (!next || next.token !== token) return;
+    followUp.current = undefined;
+    void approveInBrowser(next.keyId, 'second');
+  }, [token, approveInBrowser]);
+
+  // --- ACTIONS --- //
+
+  const chosenId = state.chosen?.id;
+  const run = useCallback(
+    (browser: boolean) => {
+      if (chosenId == null) return;
+      const provenInBrowser = browserKeys.current.ids.some((id) => id === latest.current.provenKeyId);
+      if (provenInBrowser) return void approveInBrowser(chosenId);
+      void (browser ? signInInBrowser(chosenId) : approveWithHelper(chosenId));
+    },
+    [chosenId, approveInBrowser, approveWithHelper, signInInBrowser],
+  );
+
+  const signInAgain = useCallback(async () => {
+    endAttempt();
+    latest.current.navigate('/login', { setRedirect: true });
+    await logout();
+  }, [endAttempt, logout]);
+
+  return {
+    ...state,
+    choose: (chosen) => setState((prev) => ({ ...prev, chosen })),
+    confirm: () => run(false),
+    confirmInBrowser: () => run(true),
+    tryAgain: () => run(inBrowser.current),
+    reload: () => void load(),
+    signInAgain: () => void signInAgain(),
+  };
+}

@@ -7,7 +7,7 @@ import { DeletedAddressGate } from './components/deleted-address-notice';
 import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
-import { ADMIN_HARDWARE_KEY_PROOF_ROLES } from './util/hardware-key-session';
+import { ADMIN_HARDWARE_KEY_PROOF_ROLES, HARDWARE_KEY_ROLES } from './util/hardware-key-session';
 import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
@@ -148,6 +148,7 @@ const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
 const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
+const HardwareKeyApproveScreen = lazyScreen(() => import('./screens/hardware-key-approve.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
 const WalletPartnerDashboardScreen = lazyScreen(() => import('./screens/wallet-partner-dashboard.screen'));
@@ -682,6 +683,18 @@ export const Routes = [
         // as well: no gate, the page asks for no proof
         path: 'hardware-key/add',
         element: withSuspense(<HardwareKeyAddScreen />),
+      },
+      {
+        // staff approve the YubiKey they registered on the dashboard. The staff pages move there, so this page is the one
+        // deliberate exception to every switch that turns the staff pages of this app off: it stays reachable. It is
+        // therefore declared apart from the staff routes, with its own gate instead of withHardwareKey; the key gives
+        // that gate its own identity. The page is removed later by an order of its own
+        path: 'hardware-key/approve',
+        element: withSuspense(
+          <HardwareKeyGate key="hardware-key-approve" proofFor={HARDWARE_KEY_ROLES}>
+            <HardwareKeyApproveScreen />
+          </HardwareKeyGate>,
+        ),
       },
       {
         path: 'admin/hardware-keys',

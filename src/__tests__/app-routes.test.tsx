@@ -548,6 +548,7 @@ describe('App routes', () => {
       'kyc/log',
       'file/download',
       'admin/hardware-keys',
+      'hardware-key/approve',
       'support/debug',
     ])('puts the staff route %s behind the gate', (path) => {
       expect(gated).toContain(path);
@@ -590,7 +591,7 @@ describe('App routes', () => {
   // The staff sign-in has no switch of this app: the API's switch hardwareKeyLogin only decides whether the proof is
   // required, and the API serves the hardware-key routes in both positions.
   describe('staff sign-in routes', () => {
-    const paths = ['hardware-key', 'hardware-key/add', 'admin/hardware-keys'];
+    const paths = ['hardware-key', 'hardware-key/add', 'hardware-key/approve', 'admin/hardware-keys'];
 
     // the page for a further YubiKey works with the pending session, so no gate may ask it for a proof first
     it('serves /hardware-key/add without the gate, as a screen of its own', () => {
@@ -604,6 +605,40 @@ describe('App routes', () => {
     it.each(paths)('serves /%s without a switch loader of the app', (path) => {
       expect(findRoute(Routes as RouteObject[], path).loader).toBeUndefined();
     });
+  });
+
+  // The staff pages move to the dashboard, and this page approves the YubiKey registered there: it is the one deliberate
+  // exception to every switch that turns staff pages of this app off, and stays reachable behind the proof gate.
+  describe('approval of a YubiKey registered on the dashboard', () => {
+    // every switch that turns staff pages of this app off: a new one is one line here
+    const staffPageSwitches: (keyof typeof FeatureFlags)[] = ['debugQuery'];
+    const original = { ...FeatureFlags };
+    const route = () => findRoute(Routes as RouteObject[], 'hardware-key/approve');
+
+    afterEach(() => {
+      Object.assign(FeatureFlags, original);
+    });
+
+    it('asks every staff role for the proof of a key, with a gate of its own identity', () => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');
+      const gate = (route().element as JSX.Element).props.children as JSX.Element;
+
+      expect(gate.type).toBe(HardwareKeyGate);
+      expect(gate.key).toBe('hardware-key-approve');
+      expect(gate.props.proofFor).toEqual(['Admin', 'SuperAdmin', 'Compliance', 'Support', 'RealUnit', 'Marketing']);
+      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-key-approve.screen');
+    });
+
+    it.each(staffPageSwitches.flatMap((name) => [[name, true] as const, [name, false] as const]))(
+      'stays reachable while %s is %s: no loader of the app answers for it',
+      (name, on) => {
+        FeatureFlags[name] = on;
+
+        expect(route().element).toBeTruthy();
+        expect(route().loader).toBeUndefined();
+      },
+    );
   });
 
   describe('switch debugQuery', () => {

@@ -1,0 +1,276 @@
+import {
+  SpinnerSize,
+  StyledButton,
+  StyledButtonColor,
+  StyledButtonWidth,
+  StyledLoadingSpinner,
+} from '@dfx.swiss/react-components';
+import { useEffect, useRef, type JSX } from 'react';
+import { HardwareKeyIllustration } from 'src/components/hardware-key/hardware-key-illustration';
+import { useSettingsContext } from 'src/contexts/settings.context';
+import { HardwareKeyApprove, useHardwareKeyApprove } from 'src/hooks/hardware-key-approve.hook';
+import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import { formatSwissDateTime } from 'src/util/utils';
+
+const NS = 'screens/hardware-key';
+
+interface StepAction {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}
+
+interface StepContent {
+  title: string;
+  text: string;
+  busy?: boolean;
+  plugged?: boolean;
+  details?: string;
+  primary?: StepAction;
+  secondary?: StepAction;
+}
+
+// The page on which staff approve the YubiKey they registered on the dashboard, with a YubiKey that counts already
+// (/hardware-key/approve). It serves the move of the staff pages to the dashboard and is removed later by an order of its
+// own.
+export default function HardwareKeyApproveScreen(): JSX.Element {
+  const { translate } = useSettingsContext();
+  useLayoutOptions({ title: translate(NS, 'Approve your YubiKey for the dashboard') });
+  const approve = useHardwareKeyApprove();
+  const content = useStepContent(approve);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // every new state is announced: the heading takes the focus, so a screen reader reads it
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [approve.step]);
+
+  if (!content) {
+    return (
+      <div role="status" aria-label={translate('general/actions', 'Loading')} className="flex justify-center py-10">
+        <StyledLoadingSpinner size={SpinnerSize.LG} />
+      </div>
+    );
+  }
+
+  return (
+    <section
+      className="flex flex-col items-center gap-5 w-full max-w-md mx-auto py-6 text-center"
+      aria-labelledby="hardware-key-approve-title"
+      aria-busy={content.busy === true}
+      data-testid={`hardware-key-approve-${approve.step}`}
+    >
+      <HardwareKeyIllustration plugged={content.plugged} />
+      <h2
+        id="hardware-key-approve-title"
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-xl font-bold text-dfxBlue-800 outline-none"
+      >
+        {content.title}
+      </h2>
+      <p className="text-base text-dfxBlue-800">{content.text}</p>
+      {approve.step === 'choose' && <KeyChoice approve={approve} />}
+      {content.details && <p className="text-sm text-dfxGray-800">{content.details}</p>}
+      {content.busy && <StyledLoadingSpinner size={SpinnerSize.MD} />}
+      {content.primary && (
+        <StyledButton
+          label={content.primary.label}
+          onClick={content.primary.onClick}
+          disabled={content.primary.disabled}
+          width={StyledButtonWidth.FULL}
+        />
+      )}
+      {content.secondary && (
+        <StyledButton
+          label={content.secondary.label}
+          onClick={content.secondary.onClick}
+          width={StyledButtonWidth.FULL}
+          color={StyledButtonColor.STURDY_WHITE}
+        />
+      )}
+    </section>
+  );
+}
+
+// The keys that wait, each with its code and the time of its registration. None is chosen for the person, also not a
+// single one: the choice is part of the comparison.
+function KeyChoice({ approve }: { approve: HardwareKeyApprove }): JSX.Element {
+  const { translate } = useSettingsContext();
+
+  return (
+    <fieldset className="flex flex-col gap-3 w-full">
+      <legend className="mb-2 w-full text-base font-bold text-dfxBlue-800">
+        {translate(NS, 'Which registration do you want to approve?')}
+      </legend>
+      {approve.keys.map((key) => (
+        <label
+          key={key.id}
+          className="flex items-center gap-4 w-full rounded-lg border border-dfxGray-300 bg-white p-4 text-left cursor-pointer"
+        >
+          <input
+            type="radio"
+            name="hardware-key-approve"
+            className="h-5 w-5 shrink-0"
+            checked={approve.chosen?.id === key.id}
+            onChange={() => approve.choose(key)}
+          />
+          <span className="flex flex-col min-w-0">
+            <span className="text-sm text-dfxGray-800">{translate(NS, 'Comparison code')}</span>
+            <span className="font-mono text-lg font-bold text-dfxBlue-800 break-all">{key.comparisonCode}</span>
+            <span className="text-sm text-dfxGray-800">
+              {translate(NS, 'Registered on {{created}}', { created: formatSwissDateTime(key.created) })}
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate(NS, key);
+  const reload = { label: t('Check again'), onClick: approve.reload };
+  const tryAgain = { label: t('Try again'), onClick: approve.tryAgain };
+  const toList = { label: t('Back to the list'), onClick: approve.reload };
+
+  switch (approve.step) {
+    case 'checking':
+      return undefined;
+
+    case 'not-offered':
+      return {
+        title: t('This is not available at the moment'),
+        text: t(
+          'You cannot approve a YubiKey here yourself at the moment. If your new YubiKey waits for approval, ask a DFX administrator.',
+        ),
+      };
+
+    case 'not-staff':
+      return {
+        title: t('This page is for staff accounts'),
+        text: t('Only a staff account approves a YubiKey here. Your account holds no staff role.'),
+      };
+
+    case 'none':
+      return {
+        title: t('No registration waits for you'),
+        text: t('Register your YubiKey on the dashboard first. Then come back to this page and press "Check again".'),
+        primary: reload,
+      };
+
+    case 'choose':
+      return {
+        title: t('Approve your YubiKey for the dashboard'),
+        text: t('Compare the code here with the code the dashboard shows you. Both must be exactly the same.'),
+        details: t(
+          'Approve only a registration that you made yourself just now, and only when both codes are the same. If the codes differ, or you registered nothing, approve nothing and tell a DFX administrator.',
+        ),
+        primary: { label: t('Approve this YubiKey'), onClick: approve.confirm, disabled: !approve.chosen },
+      };
+
+    case 'working':
+      return {
+        title: t('Checking your YubiKey'),
+        text: t('This takes a few seconds. You do not need to do anything.'),
+        busy: true,
+        plugged: true,
+      };
+
+    case 'touch':
+      return {
+        title: t('Touch your YubiKey'),
+        text: t('Touch the gold contact of your YubiKey now. Your browser may show its own window for this.'),
+        details:
+          approve.touch &&
+          (approve.touch === 'first'
+            ? t('This is the first of two touches: it signs you in.')
+            : t('This is the second touch: it approves your YubiKey.')),
+        busy: true,
+        plugged: true,
+      };
+
+    case 'browser':
+      return {
+        title: t('Confirm in your browser'),
+        text: t(
+          'The DFX YubiKey app on this computer cannot confirm this approval, so this step uses your browser. Press the button and touch your YubiKey twice: once to sign in, once to approve.',
+        ),
+        plugged: true,
+        primary: { label: t('Confirm with a touch'), onClick: approve.confirmInBrowser },
+        secondary: toList,
+      };
+
+    case 'cannot-confirm':
+      return {
+        title: t('This device cannot confirm the approval yet'),
+        text: t(
+          'Nothing was approved. Ask a DFX administrator to approve your YubiKey, or open this page on a device where you sign in by touching your YubiKey in the browser.',
+        ),
+        primary: toList,
+      };
+
+    case 'cancelled':
+      return {
+        title: t('The confirmation was cancelled'),
+        text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
+        details: t('Nothing was approved. If your YubiKey does not react here, ask a DFX administrator to approve it.'),
+        primary: tryAgain,
+        secondary: toList,
+      };
+
+    case 'wrong-key':
+      return {
+        title: t('This is not your registered YubiKey'),
+        text: t('Nothing was approved. Use the YubiKey with which you sign in here, and try again.'),
+        primary: tryAgain,
+        secondary: toList,
+      };
+
+    case 'approved':
+      return {
+        title: t('Your YubiKey is approved'),
+        text: t('It counts from now on. Go back to the dashboard: it continues by itself.'),
+        details: approve.chosen && `${t('Comparison code')}: ${approve.chosen.comparisonCode}`,
+        plugged: true,
+      };
+
+    case 'already-approved':
+      return {
+        title: t('This YubiKey is already approved'),
+        text: t('There is nothing left to do here. Go back to the dashboard.'),
+        secondary: toList,
+      };
+
+    case 'gone':
+      return {
+        title: t('This registration no longer exists'),
+        text: t('Nothing was approved. Register your YubiKey on the dashboard again, then come back to this page.'),
+        primary: toList,
+      };
+
+    case 'not-allowed':
+      return {
+        title: t('A DFX administrator has to approve this YubiKey'),
+        text: t('You cannot approve it yourself. Please ask a DFX administrator.'),
+        secondary: toList,
+      };
+
+    case 'session-expired':
+      return {
+        title: t('Please sign in again'),
+        text: t('Your sign-in no longer counts for this step. Sign in again; you will come back to this page.'),
+        primary: { label: t('Sign in again'), onClick: approve.signInAgain },
+      };
+
+    case 'error':
+      return {
+        title: t('This step could not be completed'),
+        text: t(
+          'Please check your internet connection and try again. The list then shows which registrations still wait.',
+        ),
+        primary: { label: t('Try again'), onClick: approve.reload },
+      };
+  }
+}

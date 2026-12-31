@@ -620,11 +620,14 @@ describe('Navigation', () => {
     });
 
     // the page for a further YubiKey (owner decision 2026-12-12): for every staff session, also a pending one whose
-    // person lost the YubiKey, never for a customer
-    describe('link to a further YubiKey', () => {
+    // person lost the YubiKey, never for a customer; the approval of a YubiKey registered on the dashboard likewise,
+    // whose page has its own gate. Neither depends on the capabilities of GET /v2/user that open the staff areas
+    describe.each([
+      ['Add a further YubiKey', '/hardware-key/add'],
+      ['Approve your YubiKey for the dashboard', '/hardware-key/approve'],
+    ])('link "%s"', (LABEL, url) => {
       const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
       const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
-      const LABEL = 'Add a further YubiKey';
 
       afterEach(() => {
         mockToken = undefined;
@@ -634,14 +637,14 @@ describe('Navigation', () => {
         ['a pending staff session', { role: 'Account' }, { role: 'Account', hardwareKeyUser: 4 }],
         ['a proven staff session', { role: 'Compliance' }, { role: 'Compliance', hardwareKey: 2 }],
         ['a staff role token without a proof', { role: 'Support' }, { role: 'Support' }],
-      ])('leads %s to /hardware-key/add', (_, session, claims) => {
+      ])('leads %s there', (_, session, claims) => {
         mockSession = session;
         mockToken = jwt(claims);
         renderNavigation({ title: 'Login' });
         openMenu();
 
         const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === LABEL);
-        expect(link).toHaveAttribute('data-url', '/hardware-key/add');
+        expect(link).toHaveAttribute('data-url', url);
         fireEvent.click(link as HTMLElement);
         expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
       });
@@ -727,7 +730,7 @@ describe('Navigation', () => {
         openMenu();
 
         expect(linkLabels()).not.toEqual(
-          expect.arrayContaining([expect.stringMatching(/^(Hardware keys|Staff sign-in|Add a further YubiKey)$/)]),
+          expect.arrayContaining([expect.stringMatching(/^(Hardware keys|Staff sign-in|Add a further YubiKey|Approve your YubiKey.*)$/)]),
         );
       });
     });

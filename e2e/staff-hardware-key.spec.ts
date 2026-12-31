@@ -5,7 +5,8 @@ import { withStaffCapabilities } from './helpers/staff-capabilities';
  * Handbook baselines: the hardware-key gate in front of the staff areas and the admin page of the staff YubiKeys.
  *
  * Routes: /compliance (as the example of a staff area behind the gate), /sitemap (renewal over an open screen),
- * /hardware-key/add (a further YubiKey), /admin/hardware-keys.
+ * /hardware-key/add (a further YubiKey), /hardware-key/approve (the approval of a YubiKey registered on the dashboard),
+ * /admin/hardware-keys.
  *
  * Every API answer, the local signing helper (http://127.0.0.1:48217) and the WebAuthn answers of the browser are
  * SYNTHETIC: the spec answers them with page.route(...) and a stub of navigator.credentials only to bring each screen
@@ -1043,6 +1044,155 @@ test.describe('Page for a further YubiKey', () => {
     await expect(page.getByText('gilt sofort', { exact: false })).toHaveCount(0);
     await expect(page.getByText('Er wartet auf die Freigabe durch einen Admin', { exact: false })).toHaveCount(0);
     await shot(page, 'hardware-key-add-24-added-status-unknown.png');
+  });
+});
+
+test.describe('Approval of a YubiKey registered on the dashboard', () => {
+  test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
+
+  const CHOOSE = 'Deinen YubiKey für das Dashboard freigeben';
+  const APPROVE = 'Diesen YubiKey freigeben';
+  const FIRST_KEY = { id: 31, comparisonCode: 'K7QM-2XRP', created: '2026-12-06T09:20:00.000Z' };
+  const SECOND_KEY = { id: 32, comparisonCode: 'B4TN-9WLC', created: '2026-12-05T14:45:00.000Z' };
+
+  interface ApprovalScenario extends Scenario {
+    offered?: boolean; // the API's signal keySelfApproval (default: true)
+    waiting?: (typeof FIRST_KEY)[]; // default: one key
+    provenBy?: Path; // the key of the session (default: WebAuthn, which confirms with one touch)
+    refusal?: { status: number; code?: string }; // the refused confirmation
+  }
+
+  // opens the page with a proven session; every approval route answers synthetically
+  async function openApproval(page: Page, scenario: ApprovalScenario = {}): Promise<void> {
+    await installSyntheticApi(page, scenario);
+    const base = '/v1/auth/hardwareKey';
+    // registered later, so it answers before the routes above; what it does not know goes on to them
+    await page.route(`**${base}**`, (route) => handle(route));
+    await page.route(`**${base}/**`, (route) => handle(route));
+    await page.goto(`/hardware-key/approve?session=${provenAdminToken(12 * 3600)}`);
+
+    async function handle(route: Route): Promise<void> {
+      const path = new URL(route.request().url()).pathname;
+      if (path === `${base}/status`) {
+        return fulfillJson(route, {
+          required: true,
+          keyState: 'Active',
+          fingerprint: FINGERPRINT,
+          proven: true,
+          paths: scenario.paths ?? ['Piv', 'WebAuthn'],
+          approvalRequired: true,
+          keySelfApproval: scenario.offered ?? true,
+          nextStep: 'Done',
+        });
+      }
+      if (path === base) return fulfillJson(route, [{ id: 1, path: scenario.provenBy ?? 'WebAuthn' }]);
+      if (path === `${base}/selfApproval`) return fulfillJson(route, scenario.waiting ?? [FIRST_KEY]);
+      if (path === `${base}/selfApproval/webAuthn/challenge`) {
+        return fulfillJson(route, {
+          challenge: 'CgsM',
+          rpId: 'localhost',
+          allowCredentials: [{ type: 'public-key', id: 'BwgJ' }],
+          userVerification: 'discouraged',
+          timeout: 60000,
+        });
+      }
+      if (path === `${base}/selfApproval/webAuthn/verify`) {
+        const { refusal } = scenario;
+        if (refusal) return fulfillJson(route, { ...refusal, statusCode: refusal.status }, refusal.status);
+        return fulfillJson(route, { ...REGISTERED_CREDENTIAL, id: FIRST_KEY.id, approved: true });
+      }
+      return route.fallback();
+    }
+  }
+
+  async function confirmFirst(page: Page, scenario: ApprovalScenario, heading: string): Promise<void> {
+    await openApproval(page, scenario);
+    await page.getByRole('radio', { name: new RegExp(FIRST_KEY.comparisonCode) }).check();
+    await page.getByRole('button', { name: APPROVE }).click();
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+  }
+
+  test('01 one key waits, nothing is chosen yet', async ({ page }) => {
+    await openApproval(page);
+    await expect(page.getByRole('heading', { name: CHOOSE })).toBeVisible();
+    await expect(page.getByRole('radio')).not.toBeChecked();
+    await expect(page.getByRole('button', { name: APPROVE })).toBeDisabled();
+    await shot(page, 'hardware-key-approve-01-one-key.png');
+  });
+
+  test('02 several keys wait, one is chosen', async ({ page }) => {
+    await openApproval(page, { waiting: [FIRST_KEY, SECOND_KEY] });
+    await page.getByRole('radio', { name: new RegExp(SECOND_KEY.comparisonCode) }).check();
+    await expect(page.getByRole('button', { name: APPROVE })).toBeEnabled();
+    await shot(page, 'hardware-key-approve-02-several-keys.png');
+  });
+
+  test('03 nothing waits', async ({ page }) => {
+    await openApproval(page, { waiting: [] });
+    await expect(page.getByRole('heading', { name: 'Keine Registrierung wartet auf dich' })).toBeVisible();
+    await shot(page, 'hardware-key-approve-03-none.png');
+  });
+
+  test('04 the API does not offer the approval', async ({ page }) => {
+    await openApproval(page, { offered: false });
+    await expect(page.getByRole('heading', { name: 'Das ist im Moment nicht verfügbar' })).toBeVisible();
+    await shot(page, 'hardware-key-approve-04-not-offered.png');
+  });
+
+  test('05 the browser waits for the touch', async ({ page }) => {
+    await confirmFirst(page, { webAuthn: 'pending' }, TOUCH);
+    await shot(page, 'hardware-key-approve-05-touch.png');
+  });
+
+  test('06 the touch was cancelled', async ({ page }) => {
+    await confirmFirst(page, { webAuthn: 'cancel' }, CANCELLED);
+    await shot(page, 'hardware-key-approve-06-cancelled.png');
+  });
+
+  test('07 approved', async ({ page }) => {
+    await confirmFirst(page, {}, 'Dein YubiKey ist freigegeben');
+    await shot(page, 'hardware-key-approve-07-approved.png');
+  });
+
+  const REFUSALS: [string, string, NonNullable<ApprovalScenario['refusal']>, string][] = [
+    [
+      '08',
+      'wrong-key',
+      { status: 403, code: 'HardwareKeyNotRegistered' },
+      'Das ist nicht dein registrierter YubiKey',
+    ],
+    [
+      '09',
+      'already-approved',
+      { status: 409, code: 'HardwareKeyStatusConflict' },
+      'Dieser YubiKey ist bereits freigegeben',
+    ],
+    ['10', 'gone', { status: 404, code: 'HardwareKeyNotFound' }, 'Diese Registrierung gibt es nicht mehr'],
+    [
+      '11',
+      'not-allowed',
+      { status: 403, code: 'HardwareKeySelfApprovalNotAllowed' },
+      'Ein DFX-Administrator muss diesen YubiKey freigeben',
+    ],
+    ['12', 'sign-in-again', { status: 403, code: 'HardwareKeyProofRequired' }, 'Bitte melde dich erneut an'],
+    ['13', 'error', { status: 500 }, 'Dieser Schritt konnte nicht abgeschlossen werden'],
+  ];
+  for (const [number, name, refusal, heading] of REFUSALS) {
+    test(`${number} the confirmation is refused: ${name}`, async ({ page }) => {
+      await confirmFirst(page, { refusal }, heading);
+      await shot(page, `hardware-key-approve-${number}-${name}.png`);
+    });
+  }
+
+  test('14 the DFX YubiKey app cannot confirm: the touches in the browser', async ({ page }) => {
+    await confirmFirst(page, { provenBy: 'Piv', helper: 'down' }, 'In deinem Browser bestätigen');
+    await shot(page, 'hardware-key-approve-14-browser.png');
+  });
+
+  test('15 this device cannot confirm the approval yet', async ({ page }) => {
+    const heading = 'Dieses Gerät kann die Freigabe noch nicht bestätigen';
+    await confirmFirst(page, { provenBy: 'Piv', helper: 'down', paths: ['Piv'] }, heading);
+    await shot(page, 'hardware-key-approve-15-cannot-confirm.png');
   });
 });
 

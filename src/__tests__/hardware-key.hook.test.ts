@@ -11,9 +11,12 @@ import {
   HardwareKey,
   HardwareKeyPath,
   HardwareKeyState,
+  HardwareKeyStatus,
   HardwareKeyWebAuthnRegistrationResult,
+  offersSelfApproval,
   useHardwareKeyAdmin,
   useHardwareKeyAuth,
+  useHardwareKeySelfApproval,
 } from 'src/hooks/hardware-key.hook';
 
 // the API's HardwareKeyDto: the own registration answers the key without account and person
@@ -141,6 +144,63 @@ describe('useHardwareKeyAuth', () => {
       data: assertion,
       skipAuthHandling: true,
     });
+  });
+});
+
+describe('useHardwareKeySelfApproval', () => {
+  const assertion = { credentialId: 'id', clientDataJSON: 'cd', authenticatorData: 'ad', signature: 's' };
+
+  it('lists the keys that wait without the automatic logout on 401', async () => {
+    const { result } = renderHook(() => useHardwareKeySelfApproval());
+    await expect(result.current.getSelfApprovals()).resolves.toBe('answer');
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'auth/hardwareKey/selfApproval',
+      method: 'GET',
+      skipAuthHandling: true,
+    });
+  });
+
+  type Api = ReturnType<typeof useHardwareKeySelfApproval>;
+  it.each<[string, (api: Api) => Promise<unknown>, unknown]>([
+    ['challenge', (api) => api.createSelfApprovalChallenge(5), { keyId: 5 }],
+    [
+      'verify',
+      (api) => api.verifySelfApproval({ keyId: 5, challenge: 'c', signature: 's' }),
+      { keyId: 5, challenge: 'c', signature: 's' },
+    ],
+    ['webAuthn/challenge', (api) => api.createSelfApprovalWebAuthnOptions(5), { keyId: 5 }],
+    [
+      'webAuthn/verify',
+      (api) => api.verifySelfApprovalWebAuthn({ keyId: 5, challenge: 'c', ...assertion }),
+      { keyId: 5, challenge: 'c', ...assertion },
+    ],
+  ])('posts to selfApproval/%s', async (path, send, data) => {
+    const { result } = renderHook(() => useHardwareKeySelfApproval());
+    await expect(send(result.current)).resolves.toBe('answer');
+    expect(mockCall).toHaveBeenCalledWith({
+      url: `auth/hardwareKey/selfApproval/${path}`,
+      method: 'POST',
+      data,
+      skipAuthHandling: true,
+    });
+  });
+});
+
+// fail-closed: only the exact signal of the API offers the approval
+describe('offersSelfApproval', () => {
+  it.each<[boolean, string, unknown]>([
+    [true, 'true', { keySelfApproval: true }],
+    [false, 'false', { keySelfApproval: false }],
+    [false, 'an absent field', {}],
+    [false, 'null', { keySelfApproval: null }],
+    [false, 'a text', { keySelfApproval: 'true' }],
+    [false, 'a number', { keySelfApproval: 1 }],
+    [false, 'an object', { keySelfApproval: { available: true } }],
+    [false, 'a status that is a text', 'status'],
+    [false, 'no status', undefined],
+    [false, 'an empty answer', null],
+  ])('answers %s for %s', (offered, _name, status) => {
+    expect(offersSelfApproval(status as HardwareKeyStatus)).toBe(offered);
   });
 });
 

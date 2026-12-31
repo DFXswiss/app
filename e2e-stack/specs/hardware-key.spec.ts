@@ -38,6 +38,9 @@
  * /hardware-key/add. A blocked staff user gets the blocked screen, and a signature the API refuses gets
  * its own screen.
  *
+ * /hardware-key/approve (the approval of a YubiKey registered on the dashboard) proves the session and then follows the
+ * signal keySelfApproval of this run's API; no case approves a key there.
+ *
  * A pending session goes from every page to the staff sign-in by itself - from the home page, from /buy and from
  * /account - and the staff sign-in opens the page it wanted after the proof, or the staff home from the home page; no
  * page asks the API for another token with the pending one (POST /v1/user/change), which looped on DEV before
@@ -1888,6 +1891,35 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByRole('heading', { name: 'Active keys' })).toBeVisible();
       await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
     });
+  });
+
+  // The page follows the API's signal keySelfApproval in the position this API answers: without the signal it says so and
+  // calls none of the approval routes; with it, it lists the waiting keys of the account, here none
+  test('/hardware-key/approve proves the session first, then follows the signal of the API', async ({ page }) => {
+    const staff = await staffWithKey(page, 9440);
+    const approvalRequests: string[] = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (request.method() !== 'OPTIONS' && pathname.includes('/auth/hardwareKey/selfApproval')) {
+        approvalRequests.push(`${request.method()} ${pathname}`);
+      }
+    });
+
+    await gotoWithSession(page, '/hardware-key/approve', staff.jwt);
+
+    await provenByHelper(page);
+    expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+    await waitForPath(page, '/hardware-key/approve', 'the page stays after the proof');
+    const status = await apiGet<{ keySelfApproval?: unknown }>('auth/hardwareKey/status', {
+      jwt: (await authToken(page)) as string,
+    });
+    if (status.keySelfApproval === true) {
+      await expect(page.getByRole('heading', { name: 'No registration waits for you' })).toBeVisible();
+      expect(approvalRequests).toEqual([expect.stringMatching(/^GET .*\/auth\/hardwareKey\/selfApproval$/)]);
+    } else {
+      await expect(page.getByRole('heading', { name: 'This is not available at the moment' })).toBeVisible();
+      expect(approvalRequests).toEqual([]);
+    }
   });
 
   test('/admin/hardware-keys is denied to a non-admin role', async ({ page }) => {
