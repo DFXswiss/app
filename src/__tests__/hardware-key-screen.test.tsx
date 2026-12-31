@@ -29,6 +29,7 @@ jest.mock('src/components/hardware-key/hardware-key-gate', () => ({
 
 import { render, screen } from '@testing-library/react';
 import type { JSX } from 'react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import HardwareKeyScreen, { STAFF_HOME } from 'src/screens/hardware-key.screen';
 import { HARDWARE_KEY_ROLES } from 'src/util/hardware-key-session';
 
@@ -37,7 +38,14 @@ const ready = (dashboard: { available: boolean; missingPrerequisite?: string }) 
   capabilities: { dashboard },
 });
 
+// the landing while the staff pages are off: hardware-key-internal-pages.test.tsx
+const shippedInternalPages = FeatureFlags.internalPages;
+afterAll(() => {
+  FeatureFlags.internalPages = shippedInternalPages;
+});
+
 beforeEach(() => {
+  FeatureFlags.internalPages = true;
   mockSession = { role: 'Compliance' };
   mockIsLoggedIn = true;
   mockIsInitialized = true;
