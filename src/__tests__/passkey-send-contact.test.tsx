@@ -223,6 +223,14 @@ describe.each([
     const notice = screen.getByTestId('passkey-send-destination-error');
     expect(notice).toHaveTextContent(DESTINATION_REFUSED);
     expect(notice).toHaveTextContent(reason);
+    // A name never stands without its whole address. The design without glass is back at the camera and names no contact.
+    if (glass) {
+      expect(notice).toHaveTextContent('Anna');
+      expect(within(notice).getByText(ADDR)).toBeVisible();
+    } else {
+      expect(notice).not.toHaveTextContent('Anna');
+      expect(name()).toBeNull();
+    }
     expect(screen.queryByRole('button', { name: 'Confirm and send' })).toBeNull();
     expect(send).not.toHaveBeenCalled();
   });

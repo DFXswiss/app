@@ -1296,7 +1296,7 @@ export function DangerNotice({
         <circle cx="12" cy="12" r="9" />
         <path d="M12 8v4m0 4h.01" />
       </svg>
-      <div className="min-w-0">
+      <div className="min-w-0 break-words">
         <strong className="mb-1 block text-base font-semibold leading-[24px]">{title}</strong>
         {hint ? <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">{hint}</p> : null}
         {extra ? <p className="mt-1 text-sm font-normal leading-[20px] text-dfxBlue-800">{extra}</p> : null}
@@ -3555,12 +3555,14 @@ export function PasskeySendPanel({
         }}
         notices={
           <>
-            {/* The field shows the reason of a text entered there; the address of a contact was never in it. */}
+            {/* The field shows the reason of a text entered there; the address of a contact was never in it, so it stands
+                here in full beside the name. */}
             {contactName !== undefined && destinationError !== undefined ? (
               <DangerNotice
                 testId="passkey-send-destination-error"
                 title={`${contactName}: ${t(DESTINATION_REFUSED)}`}
                 hint={t(destinationError)}
+                extra={recipientText}
               />
             ) : null}
             {onChainFallback !== undefined ? (
