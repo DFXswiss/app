@@ -6,7 +6,8 @@
  * file with the entries on top.
  *
  *   node scripts/response-times/update.js [file ...]   renew the file from recorded requests ("-" reads stdin)
- *   node scripts/response-times/update.js --check      fail when the file is not what this script writes
+ *   node scripts/response-times/update.js --check      fail when the file is not what this script writes, or a
+ *                                                      maximum is missing or above the default without a reason
  *   node scripts/response-times/update.js --ignore <endpoint> <time>   ignore the row until then (2027-01-10T00:00:00Z)
  *   node scripts/response-times/update.js --unignore <endpoint>        end that
  *   node scripts/response-times/update.js --show       print the list with its entries
@@ -29,26 +30,36 @@
  * (routes.js) reach the file, so no path a client sent can. Not taken, but counted in the output: a refused or failed
  * request (a status below 200 or from 400), which did not do the work of its endpoint, one that ended `aborted` or was
  * an open `stream`, a name without a row (a HEAD request, `<method> unmatched`, a removed endpoint) and a time that does
- * not exist or is still to come (the clock of the server ahead of this one). How many of them took longer than the bound
- * is a line of its own, so the file never hides them silently; an open stream is not among those, its time is no answer
- * time.
+ * not exist or is still to come (the clock of the server ahead of this one). How many of them took longer than the
+ * maximum of their endpoint is a line of its own, so the file never hides them silently; an open stream is not among
+ * those, its time is no answer time.
  *
- * `ignored_until` follows the rule of scripts/test-runs/list.js (`ignoreState`); a value within the bound empties it, one
- * over it leaves it. The release gate has that file beside this one (.github/workflows/release-gate-main.yml).
+ * `max_ms` is the maximum response time of the endpoint, `max_reason` why it is above the default (DEFAULT_MAX_MS in
+ * scripts/test-runs/entries.js; docs/response-time-rule.md). Both are edited by hand, in the CSV file: no measurement
+ * and no option of this script changes them, and an endpoint the code adds gets the default. A row without a maximum
+ * and one above the default without a reason are wrong. In a file with the header from before these columns every row
+ * has the default, and one that holds these columns all the same cannot be read.
+ *
+ * `ignored_until` follows the rule of scripts/test-runs/list.js (`ignoreState`); a value within the maximum of its row
+ * empties it, one over it leaves it. The release gate has that file beside this one
+ * (.github/workflows/release-gate-main.yml).
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { TIMES, readList, write } = require('../test-runs/entries');
+const { DEFAULT_MAX_MS, TIMES, readList, write } = require('../test-runs/entries');
 const { IGNORE_PROBLEMS, ignoreState, refusalOf } = require('../test-runs/list');
 const { listEndpoints } = require('./routes');
 
 const ROOT = path.resolve(__dirname, '../..');
 const FILE = path.join(ROOT, 'docs', 'response-times.csv');
-const OLD_HEADER = 'endpoint,duration_ms,measured_at';
-const HEADER = `${OLD_HEADER},ignored_until`;
-const NEVER = { duration: '', measuredAt: '', ignoredUntil: '' };
-const BOUND_MS = 100;
+const HEADER = TIMES.header;
+const OLD_HEADER = 'endpoint,duration_ms,measured_at,ignored_until';
+const NEVER = { duration: '', measuredAt: '', ignoredUntil: '', max: String(DEFAULT_MAX_MS), reason: '' };
+const LIMIT_PROBLEMS = {
+  unlimited: 'has no maximum',
+  unreasoned: `has a maximum above the default of ${DEFAULT_MAX_MS} ms without a reason`,
+};
 
 const TIME = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z`;
 const ENDPOINT = String.raw`(?:[A-Z-]+ )?/[\w/{}.*-]*`;
@@ -63,17 +74,38 @@ const RECORD = new RegExp(
 );
 // eslint-disable-next-line no-control-regex -- the colour codes of a terminal
 const COLOUR = /\x1b\[[0-9;]*m/g;
-// A measurement, or `0,0` for an endpoint that was never measured, and what may follow as `ignored_until`.
-const ROW = new RegExp(`^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|0,0)(?:,([^,]*))?$`);
+// A measurement, or `0,0` for an endpoint that was never measured, and what may follow: `ignored_until`,
+// and behind it `max_ms` and `max_reason`, a text without a comma, a quotation mark and a control character. A carriage
+// return is one of those: other readers of CSV end the row there, and what follows it would be a row of its own.
+const ROW = new RegExp(
+  `^(${ENDPOINT}),(?:(\\d+\\.\\d),(${TIME})|0,0)(?:,([^,]*)(?:,([1-9]\\d{0,8})?,([^,"\\p{Cc}\\p{Zl}\\p{Zp}]*))?)?$`,
+  'u',
+);
+
+// The parts of a row in a file with this header, null for a line that is none. The header from before `max_ms` names no
+// maximum, so a row with one below it is none either: read without it, a maximum without a reason would pass.
+function matchRow(header, line) {
+  const match = ROW.exec(line);
+  return header === OLD_HEADER && match?.[6] !== undefined ? null : match;
+}
 
 const pathOf = (endpoint) => endpoint.slice(endpoint.indexOf('/'));
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const byPath = (a, b) => compare(pathOf(a), pathOf(b)) || compare(a, b);
 
-// One decimal, and never a value over the bound that reads as one within it.
-function formatDuration(ms) {
+// The maximum of a row in milliseconds; the default for one that names none, which `limitProblem` reports.
+const maxOf = ({ max }) => Number(max) || DEFAULT_MAX_MS;
+
+// What is wrong with the maximum of a row, as a key of LIMIT_PROBLEMS, '' for nothing.
+function limitProblem({ max, reason }) {
+  if (!max) return 'unlimited';
+  return Number(max) > DEFAULT_MAX_MS && !reason.trim() ? 'unreasoned' : '';
+}
+
+// One decimal, and never a value over the maximum that reads as one within it.
+function formatDuration(ms, max = DEFAULT_MAX_MS) {
   const rounded = ms.toFixed(1);
-  return ms > BOUND_MS && Number(rounded) <= BOUND_MS ? (BOUND_MS + 0.1).toFixed(1) : rounded;
+  return ms > max && Number(rounded) <= max ? (max + 0.1).toFixed(1) : rounded;
 }
 
 function parseCsv(text) {
@@ -83,17 +115,20 @@ function parseCsv(text) {
 
   const rows = new Map();
   for (const line of lines) {
-    const match = ROW.exec(line);
+    const match = matchRow(header, line);
     if (!match || (match[3] && !isPastTime(match[3]))) throw new Error(`not a row: ${line}`);
     if (rows.has(match[1])) throw new Error(`two rows for ${match[1]}`);
-    rows.set(match[1], { duration: match[2] ?? '', measuredAt: match[3] ?? '', ignoredUntil: match[4] ?? '' });
+    const [, endpoint, duration = '', measuredAt = '', ignoredUntil = '', max = '', reason = ''] = match;
+    const limit = header === HEADER ? { max, reason } : { max: NEVER.max, reason: NEVER.reason };
+    rows.set(endpoint, { duration, measuredAt, ignoredUntil, ...limit });
   }
   return rows;
 }
 
 function formatCsv(rows) {
   const lines = [...rows].map(
-    ([endpoint, row]) => `${endpoint},${row.duration || 0},${row.measuredAt || 0},${row.ignoredUntil}`,
+    ([endpoint, row]) =>
+      `${endpoint},${row.duration || 0},${row.measuredAt || 0},${row.ignoredUntil},${row.max},${row.reason}`,
   );
   return `${[HEADER, ...lines].join('\n')}\n`;
 }
@@ -144,15 +179,16 @@ function renew(rows, endpoints, records, now = Date.now()) {
       const isSameTime = record.measuredAt === row.measuredAt;
       if (record.measuredAt > row.measuredAt || (isSameTime && record.ms > Number(row.duration))) {
         next.set(record.endpoint, {
-          duration: formatDuration(record.ms),
+          ...row,
+          duration: formatDuration(record.ms, maxOf(row)),
           measuredAt: record.measuredAt,
-          ignoredUntil: record.ms > BOUND_MS ? row.ignoredUntil : '',
+          ignoredUntil: record.ms > maxOf(row) ? row.ignoredUntil : '',
         });
       }
       continue;
     }
     skipped[!isPast ? 'time' : isComplete ? 'unknown' : 'incomplete'] += 1;
-    if (record.end !== 'stream' && record.ms > BOUND_MS) skipped.slow += 1;
+    if (record.end !== 'stream' && record.ms > maxOf(row ?? NEVER)) skipped.slow += 1;
   }
   return { rows: next, skipped };
 }
@@ -166,11 +202,11 @@ const inState = (rows, state, now) =>
 
 function summarize(rows, now = Date.now()) {
   const measured = [...rows.values()].filter((row) => row.duration !== '');
-  const over = measured.filter((row) => Number(row.duration) > BOUND_MS);
-  return `${rows.size} endpoints, ${measured.length} measured, ${over.length} over ${BOUND_MS} ms, ${inState(rows, 'ignored', now).length} ignored`;
+  const over = measured.filter((row) => Number(row.duration) > maxOf(row));
+  return `${rows.size} endpoints, ${measured.length} measured, ${over.length} over their maximum, ${inState(rows, 'ignored', now).length} ignored`;
 }
 
-// Sets or empties the last column of one row.
+// Sets or empties `ignored_until` of one row.
 function setIgnored(rows, args, endpoints, now) {
   const [option, endpoint, until = ''] = args;
   const isSet = option === '--ignore';
@@ -213,9 +249,14 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
   for (const endpoint of inState(rows, 'ignored', now)) {
     log(`- ${endpoint}: ignored until ${rows.get(endpoint).ignoredUntil}, ${resultOf(rows.get(endpoint))}`);
   }
-  const wrong = Object.keys(IGNORE_PROBLEMS).flatMap((state) =>
-    inState(rows, state, now).map((endpoint) => `- ${endpoint}: ${IGNORE_PROBLEMS[state]}`),
-  );
+  const wrong = [
+    ...Object.keys(IGNORE_PROBLEMS).flatMap((state) =>
+      inState(rows, state, now).map((endpoint) => `- ${endpoint}: ${IGNORE_PROBLEMS[state]}`),
+    ),
+    ...[...rows]
+      .filter(([, row]) => limitProblem(row))
+      .map(([endpoint, row]) => `- ${endpoint}: ${LIMIT_PROBLEMS[limitProblem(row)]}`),
+  ];
   wrong.forEach((line) => log(line));
 
   if (isCheck) {
@@ -230,7 +271,9 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
         `${skipped.unknown} without a row, ${skipped.time} with a time that does not exist or is to come`,
     );
     if (skipped.slow)
-      log(`${skipped.slow} of those not taken took longer than ${BOUND_MS} ms, open streams not counted`);
+      log(
+        `${skipped.slow} of those not taken took longer than the maximum of their endpoint, open streams not counted`,
+      );
   }
   if (isIntoFile) require('../test-runs/fold').fold(TIMES, file, after);
   else write(TIMES, file, after, read);
@@ -238,16 +281,18 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
 }
 
 module.exports = {
-  BOUND_MS,
   FILE,
   HEADER,
+  LIMIT_PROBLEMS,
   OLD_HEADER,
   ROOT,
-  ROW,
   byPath,
   formatCsv,
   formatDuration,
+  limitProblem,
   main,
+  matchRow,
+  maxOf,
   parseCsv,
   parseRecords,
   renew,
