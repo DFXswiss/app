@@ -604,7 +604,8 @@ export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainn
 export async function leaveToDesk(page: Page, region: Locator): Promise<void> {
   await region.getByRole('button', { name: 'Back' }).click();
   if (glassOn(page)) {
-    const choice = page.locator('.passkey-action-choice');
+    // Only on the page of the action: the welcome view of an empty wallet shows the same list on the desk, without Back.
+    const choice = deskChoice(page, 'Receive').or(deskChoice(page, 'Send'));
     // A selection still seen while it closes has no Back any more a moment later: look again instead of waiting for it.
     await expect(async () => {
       if (await choice.isVisible())

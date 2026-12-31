@@ -52,10 +52,7 @@ function repository(t, runs) {
   write('e2e/visual/live-backend-specs.json', '[{ "file": "live.spec.ts", "reason": "x" }]');
   write('e2e/home.spec.ts', 'await expect(page).toHaveScreenshot();');
   write('e2e/live.spec.ts', 'await expect(page).toHaveScreenshot();');
-  write(
-    '.github/workflows/visual-update.yml',
-    'concurrency:\n  group: heavy:visual-update:x\n    container:\n      image: play@sha256:1\n',
-  );
+  write('scripts/visual/image.json', '{ "image": "play@sha256:1" }');
   for (const name of ['buy-info', 'buy', 'sell']) write(`src/__tests__/${name}.test.ts`, '');
   write('src/buy.ts', '');
   const definition = {
@@ -121,7 +118,7 @@ test('every kind of heavy part is found in the repository', () => {
   ]) {
     assert.ok(parts.includes(part), part);
   }
-  // No workflow is one: the long one that stays judges nothing, and the CI start rule refuses any other.
+  // No workflow is one, and the CI start rule refuses any.
   assert.deepEqual(
     parts.filter((part) => part.startsWith('.github/')),
     [],
