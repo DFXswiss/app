@@ -1230,17 +1230,7 @@ describe('WalletContextProvider public API', () => {
     const passkey = (login: Login) => login(WalletType.PASSKEY, 'bc1q-login', Blockchain.BITCOIN, sign());
     // over the session of another account, without that session (passkey-dfx-account.ts, connect)
     const passkeyWithoutSession = (login: Login) =>
-      login(
-        WalletType.PASSKEY,
-        'bc1q-login',
-        Blockchain.BITCOIN,
-        sign(),
-        undefined,
-        undefined,
-        true,
-        undefined,
-        true,
-      );
+      login(WalletType.PASSKEY, 'bc1q-login', Blockchain.BITCOIN, sign(), undefined, undefined, true, undefined, true);
     // added to the account the customer chose (passkey-dfx-account.ts, addToAccount)
     const passkeyAddTo = (login: Login) =>
       login(
