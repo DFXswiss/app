@@ -23,7 +23,7 @@ Every test exists once. `e2e-stack/test-environments.json` has one line per spec
 "new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
 ```
 
-`ci` is the test stack in Docker, run by the Full-stack E2E workflow; `dev`, `stg` and `prd` are the running
+`ci` is the test stack in Docker, run outside the CI by the full-stack runs; `dev`, `stg` and `prd` are the running
 development, staging and production systems. The light check requires a line for every spec file and names the line
 to add. A run treats a spec file without its line as `ci` only (never dev, stg or prd) and prints a notice naming it.
 A line without its file, a missing or unknown value, a duplicate line or lines out of order stop every run and name
@@ -293,16 +293,16 @@ review, with the owners `.github/CODEOWNERS` names. How the guard works and what
 
 Every run is logged as JSON lines: the run (environment, start, end, result, app and API version), each test (with its
 topic, above) and step, each console error or warning, and each request on its own line with method, address, status,
-size and its times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured
-is `null`. Tokens, cookies, authorization headers and sensitive query values are removed first. An incomplete log fails
-the run, and so does a version that cannot be read; a test waits for its requests still running before its log is
-written, except those of the page of the run's wallet: each of them is logged where it ends, in the test then running,
-else in the next test or after the last test, and only the close of that page at the end of the run waits for them
-([`e2e-stack/README.md`, "The run's wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A failed test keeps its
-screenshot; no trace is recorded (with its recording on, a page on dev stopped answering after a navigation). A blocked
-error report of the app (POST /v1/log/clientError) stays blocked, and its line names what the app reported: type,
-message, route and build, redacted, never the account or the stack. A run with nothing switched on says so and ends with
-exit code 3, no pass.
+size and its times (connection, first byte, download, total). A request above the default maximum response time (500 ms,
+`docs/response-time-rule.md`) is marked; a time nobody measured is `null`. Tokens, cookies, authorization headers and
+sensitive query values are removed first. An incomplete log fails the run, and so does a version that cannot be read; a
+test waits for its requests still running before its log is written, except those of the page of the run's wallet: each
+of them is logged where it ends, in the test then running, else in the next test or after the last test, and only the
+close of that page at the end of the run waits for them ([`e2e-stack/README.md`, "The run's
+wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A failed test keeps its screenshot; no trace is recorded
+(with its recording on, a page on dev stopped answering after a navigation). A blocked error report of the app (POST
+/v1/log/clientError) stays blocked, and its line names what the app reported: type, message, route and build, redacted,
+never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no pass.
 
 ## The first three tests
 

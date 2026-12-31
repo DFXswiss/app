@@ -14,11 +14,13 @@
  *                                               each only an entry has
  *
  * runs.json beside this file is the one definition: the name of a run, and either its spec files, which its group (the
- * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it; its
- * command starts the same work here. A run of `jest` names the beginnings of its test files' names (`tests`); a file
- * belongs to the longest one that fits. `topics` says which code a run belongs to (touched.js).
+ * name up to the `/`) starts with the command of that group, or a command of its own. A run of `jest` names the
+ * beginnings of its test files' names (`tests`); a file belongs to the longest one that fits. `topics` says which code
+ * a run belongs to (touched.js).
  *
- * Heavy is what the heavy workflows and the full run of PR CI run. What is started by hand against live services or real
+ * No heavy run takes place in the CI of a pull request or a branch: they run in the nightly measuring run
+ * (.agent/measuring.json) and with start.js, and the CI judges their rows alone. No workflow is a run, and
+ * scripts/checks/ci-start-rule.test.mjs refuses one. What is started by hand against live services or real
  * wallets is no part of the list: the project `local` of e2e/, e2e/synpress, e2e/wallet-login, a run of the harness on
  * dev, stg or prd, and the Waystone acceptance. What is heavy is read from the code, so nothing heavy is without a run
  * and no run is about something that is gone:
@@ -31,10 +33,8 @@
  *   e2e run holds the time of its tests alone;
  * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
  * - `jest`: every Jest test file, so no run is the whole suite;
- * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but those of these groups and those whose
- *   result judges nothing (NO_VERDICT): visual-update.yml renders new baselines, and codeql.yml and pr-review-bot.yml end
- *   green whatever they find, since they only report it (alerts, a comment on a pull request);
- * - what PR CI runs in the full run alone (.github/workflows/pr.yml), each command a run;
+ * - the commands of OTHER_COMMANDS: the long tests of the CI tooling, the two builds, the handbook image and the two
+ *   security scans, which are green when the scan ended, whatever it found;
  * - the light checks of PR CI together (light-checks.js): a pull request runs them before its merge, a release has only
  *   this run of them.
  *
@@ -65,12 +65,23 @@ const ROW = new RegExp(
 // Where the test files of a group are, and where its command looks for them.
 const GROUPS = {
   jest: { directory: 'src/', argument: 'src/' },
-  e2e: { directory: 'e2e-stack/specs/', argument: 'specs/', workflow: '.github/workflows/full-stack-e2e.yml' },
-  visual: { directory: 'e2e/', argument: 'e2e/', workflow: '.github/workflows/visual.yml' },
+  e2e: { directory: 'e2e-stack/specs/', argument: 'specs/' },
+  visual: { directory: 'e2e/', argument: 'e2e/' },
 };
 const LIGHT_CHECKS = 'node scripts/test-runs/light-checks.js';
 const STACK_SETUP = 'node scripts/test-runs/start.js "e2e/stack setup"';
-const NO_VERDICT = ['visual-update.yml', 'codeql.yml', 'pr-review-bot.yml'].map((file) => `.github/workflows/${file}`);
+// Heavy commands no test file stands for, each a run.
+const OTHER_COMMANDS = [
+  'bash scripts/deploy-prd-by-hand.test.sh',
+  'node --test scripts/checks/release-gate.test.mjs',
+  'npm run build:dev',
+  'npm run widget:dev',
+  'bash scripts/handbook/image-smoke.sh',
+  'bash scripts/checks/codeql-scan.sh',
+  'bash scripts/checks/npm-audit.sh',
+];
+// The pinned image the visual runs compare in, and scripts/visual/render.mjs makes the baselines in.
+const IMAGE = 'scripts/visual/image.json';
 const NO_HEAVY_SPEC = /(^|\/)(route-coverage|response-times)\.spec\.ts$|\.unit\.spec\.ts$/;
 
 const IGNORE_DAYS = 30;
@@ -126,11 +137,11 @@ function loadDefinition(root) {
 function commandOf(run, commands, root) {
   if (run.command) return run.command;
   const files = run.files.map((file) => GROUPS[groupOf(run)].argument + file).join(' ');
-  const image = () => /^\s+image: (\S+)$/m.exec(read(root, GROUPS.visual.workflow))[1];
+  const image = () => JSON.parse(read(root, IMAGE)).image;
   return commands[groupOf(run)].replace('{image}', image).replace('{files}', files);
 }
 
-// Everything heavy in the code, as the names a run claims it by: a test file, a workflow or a command.
+// Everything heavy in the code, as the names a run claims it by: a test file or a command.
 function heavyParts(root) {
   const { gateSpecs, liveBackendSpecs } = require('../visual/gate.cjs');
   const places = JSON.parse(read(root, 'e2e-stack/test-environments.json'));
@@ -140,31 +151,17 @@ function heavyParts(root) {
     liveBackendSpecs(path.join(root, 'e2e/visual/live-backend-specs.json')),
   );
 
-  const leftOut = [...Object.values(GROUPS).map(({ workflow }) => workflow), ...NO_VERDICT];
-  const workflows = fs
-    .readdirSync(path.join(root, '.github/workflows'))
-    .filter((file) => !file.startsWith('heavy-cancel-'))
-    .map((file) => `.github/workflows/${file}`)
-    .filter((file) => /^ {2}group: heavy:/m.test(read(root, file)) && !leftOut.includes(file));
-
-  const prCi = read(root, '.github/workflows/pr.yml');
-  const fullRunSteps = prCi.matchAll(
-    /^ {8}if: steps\.mode\.outputs\.full == 'true'\n(?: {8}env:\n(?: {10}.*\n)+)? {8}run: (.*)$/gm,
-  );
-
   return [
     ...harness.map((spec) => GROUPS.e2e.directory + spec),
     ...gate.map((spec) => GROUPS.visual.directory + spec),
-    ...workflows,
-    ...[...fullRunSteps].map((step) => step[1]),
+    ...OTHER_COMMANDS,
     LIGHT_CHECKS,
     STACK_SETUP,
     ...jestTests(root).map((file) => GROUPS.jest.directory + file),
   ];
 }
 
-const claimsOf = (run) =>
-  run.files ? run.files.map((file) => GROUPS[groupOf(run)].directory + file) : [run.workflow ?? run.command];
+const claimsOf = (run) => (run.files ? run.files.map((file) => GROUPS[groupOf(run)].directory + file) : [run.command]);
 
 // What is wrong between the definition and the code, one line each.
 function problemsOf(runs, parts, topics) {
