@@ -134,8 +134,13 @@ export interface PasskeyDfxAccount {
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
   // The open DFX session is this wallet's own: signed in through the passkey wallet with the DFX login address of
-  // these keys. The wallet's buy and sell pages show their form only then.
-  isOwnSession: (keys: KeyRing) => boolean;
+  // these keys. The wallet's buy and sell pages show their form only then. One that DFX refused (sessionEnded) counts
+  // only with `endedToo`: for the page that says so, until the customer leaves it.
+  isOwnSession: (keys: KeyRing, endedToo?: boolean) => boolean;
+  // DFX refused `token`, a session of this wallet, as ended or as one of a merged account, although it still reads as the
+  // wallet's own. While it is the open session, the next sign-in of the wallet renews it as `connect` does with `renew`.
+  // Nothing is signed in, signed out or asked here.
+  sessionEnded: (token: string) => void;
   // The page came through an invitation link that the passkey wallet's own sign-in has not carried yet: the wallet
   // signs in at once, so the DFX account it opens is recorded as that invitation on the server and not only in this
   // browser. Over an open DFX session of another account (a mail sign-in, a launch) it asks first, like every sign-in.
@@ -217,6 +222,10 @@ export function evmLogin(keys: KeyRing): EvmLogin {
   };
 }
 
+// The DFX session of the wallet that DFX refused last (sessionEnded), in the memory of this page load. It means only that
+// very token: a new sign-in, of this wallet or of another account, leaves it without effect.
+let endedSession: string | undefined;
+
 // Buy, sell, KYC and the order of a swap stay on the DFX API, so the passkey wallet needs a DFX customer session next to its
 // wallet-api session. The two tokens are separate: this one is the SDK customer session.
 // `invitation`: the page came through an invitation link, as the caller outside the wallet folder read it.
@@ -232,21 +241,29 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   const sparkLogin = useRef<SparkLogin | undefined>(undefined);
   const invitationDue = (): boolean => invitation && !invitationCarried.current;
 
-  function isOwnSession(keys: KeyRing): boolean {
-    return isLoggedIn && activeWallet === WalletType.PASSKEY && session?.address === dfxLoginAddress(keys);
+  const renewalDue = (): boolean => endedSession !== undefined && getAuthToken() === endedSession;
+
+  function isOwnSession(keys: KeyRing, endedToo = false): boolean {
+    return (
+      isLoggedIn &&
+      activeWallet === WalletType.PASSKEY &&
+      session?.address === dfxLoginAddress(keys) &&
+      (endedToo || !renewalDue())
+    );
   }
 
   function replacesSession(keys: KeyRing, renew = false): boolean {
-    const own = isOwnSession(keys);
+    const own = isOwnSession(keys, true);
     // over the wallet's own session no sign-in happens, unless an invitation is due or the sign-in is a renewal
-    if (own && !invitationDue() && !renew) return false;
+    if (own && !invitationDue() && !renew && !renewalDue()) return false;
     // this tab's SDK state, or the token stored on this device now, which another tab may have signed in meanwhile
     return (isLoggedIn && !own) || replacesStoredSession(WalletType.PASSKEY, dfxLoginAddress(keys));
   }
 
-  async function connect(keys: KeyRing, replaceConfirmed: boolean, renew = false): Promise<void> {
+  async function connect(keys: KeyRing, replaceConfirmed: boolean, renewal = false): Promise<void> {
     const address = dfxLoginAddress(keys);
     const due = invitationDue();
+    const renew = renewal || renewalDue();
     if (!due && !renew && isOwnSession(keys)) return;
     // SEC-275: over the live session of another account (a mail sign-in, a launch) this sign-in replaces that session,
     // so it carries only what this page load's own link brought, never what an earlier visit or that account stored
@@ -274,7 +291,9 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   }
 
   function accountToAddTo(keys: KeyRing): DfxOpenAccount | undefined {
-    return !invitationDue() && replacesSession(keys) ? loginAddress.openAccount() : undefined;
+    // The account of an ended session is none to add to: it is the wallet's own, whose renewal opens the account the
+    // address belongs to now.
+    return !invitationDue() && !renewalDue() && replacesSession(keys) ? loginAddress.openAccount() : undefined;
   }
 
   function accountLoaded(): Promise<void> {
@@ -438,6 +457,9 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     swapOrder,
     disconnect,
     isOwnSession,
+    sessionEnded: (token) => {
+      endedSession = token;
+    },
     invitationPending: invitationDue(),
   };
 }

@@ -72,3 +72,12 @@ export function kycDataFacts(info: object | undefined): KycDataFacts {
     personalDataComplete: facts?.personalDataComplete === true,
   };
 }
+
+/**
+ * The country the API derived from the address of the request (ISO symbol of a KYC session answer), to preselect a
+ * country field. A missing value (unknown country, older API) means no preselection: the field starts empty.
+ */
+export function kycConnectionCountry(info: object | undefined): string | undefined {
+  const connectionCountry = (info as { connectionCountry?: unknown } | undefined)?.connectionCountry;
+  return typeof connectionCountry === 'string' ? connectionCountry : undefined;
+}
