@@ -1,7 +1,9 @@
 import {
+  forgetSparkStarts,
   newerSparkRefresh,
   readSparkIncoming,
   readSparkRefresh,
+  SPARK_AUTOMATIC_FLOOR_MS,
   SPARK_COMPARE_FAILED,
   SPARK_COMPARE_LIMIT,
   SPARK_COMPARE_TIMEOUT,
@@ -68,6 +70,14 @@ describe('SparkComparison', () => {
   let request: jest.Mock;
   let onRunning: jest.Mock;
   let comparison: SparkComparison;
+  let live: boolean;
+
+  const open = (account = 'account-1') => new SparkComparison({ account, live: () => live, request, onRunning });
+  // The session stops running and runs again, as after a return to the foreground.
+  function comeBack(): void {
+    comparison.follow('paused');
+    comparison.follow('running');
+  }
 
   async function flush(): Promise<void> {
     for (let round = 0; round < 5; round++) await Promise.resolve();
@@ -77,7 +87,9 @@ describe('SparkComparison', () => {
     jest.useFakeTimers();
     request = jest.fn().mockResolvedValue({ refresh: refresh(), joined: false });
     onRunning = jest.fn();
-    comparison = new SparkComparison({ request, onRunning });
+    live = true;
+    forgetSparkStarts();
+    comparison = open();
   });
 
   afterEach(() => {
@@ -93,12 +105,72 @@ describe('SparkComparison', () => {
     await flush();
     expect(request).toHaveBeenCalledTimes(1);
     expect(onRunning.mock.calls).toEqual([[true]]);
-    comparison.seen(refresh({ status: 'done' }));
+    expect(comparison.seen(refresh())).toBe(false);
+    expect(comparison.seen(refresh({ status: 'done' }))).toBe(true);
+    expect(comparison.seen(refresh({ status: 'done' }))).toBe(false);
     expect(onRunning.mock.calls).toEqual([[true], [false]]);
 
-    comparison.follow('paused');
-    comparison.follow('running');
+    jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS);
+    comeBack();
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends a comparison nobody asked for at most every 10 s, also after the wallet was opened again', async () => {
+    live = false;
+    comparison.follow('running');
+    await flush();
+    comparison.seen(refresh({ status: 'done' }));
+    for (let back = 0; back < 10; back++) comeBack();
+    jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS - 1);
+    comeBack();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    comparison.dispose();
+    comparison = open();
+    comparison.follow('running');
+    expect(request).toHaveBeenCalledTimes(1);
+    // Another account has a floor, and a limit at wallet-api, of its own.
+    const other = open('account-2');
+    other.follow('running');
+    expect(request).toHaveBeenCalledTimes(2);
+    other.dispose();
+
+    jest.advanceTimersByTime(1);
+    comeBack();
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends none by itself while one runs or has just ended, as long as the events arrive', async () => {
+    comparison.follow('running');
+    await flush();
+    jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS);
+    comeBack();
+    expect(request).toHaveBeenCalledTimes(1);
+    // Its end, 10 s after its start.
+    comparison.seen(refresh({ status: 'done' }));
+    comeBack();
+    expect(request).toHaveBeenCalledTimes(1);
+    // Without the events this device may have missed what came since.
+    live = false;
+    comeBack();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('always sends the comparison the user asks for', async () => {
+    comparison.follow('running');
+    await flush();
+    comparison.seen(refresh({ status: 'done' }));
+    void comparison.ask();
+    expect(request).toHaveBeenCalledTimes(2);
+    await flush();
+
+    // Asked for while the session starts again: the user's, not an automatic one.
+    comparison.dispose();
+    comparison = open();
+    comparison.follow('starting');
+    void comparison.ask();
+    comparison.follow('running');
+    expect(request).toHaveBeenCalledTimes(3);
   });
 
   it('shares one comparison between all who ask while it runs', async () => {
@@ -198,8 +270,8 @@ describe('SparkComparison', () => {
     comparison.follow('running');
     await expect(comparison.ask()).resolves.toEqual({ kind: 'none' });
     expect(comparison.ask()).toBeUndefined();
-    comparison.follow('paused');
-    comparison.follow('running');
+    jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS);
+    comeBack();
     expect(request).toHaveBeenCalledTimes(1);
   });
 
@@ -232,10 +304,9 @@ describe('SparkComparison', () => {
     comparison.dispose();
     await expect(asked).resolves.toEqual({ kind: 'none' });
     expect(onRunning).toHaveBeenLastCalledWith(false);
-    jest.advanceTimersByTime(SPARK_REFRESH_RETRY_MS);
-    comparison.seen(refresh());
-    comparison.follow('paused');
-    comparison.follow('running');
+    jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS);
+    expect(comparison.seen(refresh())).toBe(false);
+    comeBack();
     expect(comparison.ask()).toBeUndefined();
     expect(request).toHaveBeenCalledTimes(1);
   });

@@ -995,6 +995,20 @@ describe('PasskeyDesk', () => {
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
       });
 
+      it('compares nothing while the desk is busy, when the reload does not run either', async () => {
+        open();
+        await renderHome();
+        const button = reloadButton();
+        // The second click comes before the screen shows the first one's reload.
+        await act(async () => {
+          button.click();
+          button.click();
+        });
+        expect(compare).toHaveBeenCalledTimes(1);
+        expect(mockGetAccount).toHaveBeenCalledTimes(2);
+        await finish({ kind: 'done' });
+      });
+
       it.each([
         ['failed', { kind: 'failed', code: 'no-session' }, SPARK_COMPARE_FAILED],
         ['took too long', { kind: 'failed', code: 'timeout' }, SPARK_COMPARE_TIMEOUT],

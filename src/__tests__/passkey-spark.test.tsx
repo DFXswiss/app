@@ -55,7 +55,7 @@ import {
   type PasskeySpark,
   type SparkCompare,
 } from '../components/home/wallet/passkey-spark';
-import { SPARK_COMPARING } from '../components/home/wallet/passkey-spark-refresh';
+import { forgetSparkStarts, SPARK_COMPARING } from '../components/home/wallet/passkey-spark-refresh';
 
 type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
 
@@ -148,6 +148,7 @@ async function settle(): Promise<void> {
 
 beforeEach(() => {
   seen = undefined;
+  forgetSparkStarts();
   delete window.__dfxHandbookSpark;
   // One object per test, as the package's hook keeps its state object while nothing changed.
   mockUseSparkWallet.mockReturnValue(walletState());
@@ -562,6 +563,7 @@ describe('the comparison with the Spark network', () => {
     ['a passkey session', passkey()],
     ['an e-mail session, whose seed its password opens', passkey({ email: { address: 'person@example.com' } })],
     ['a password session', passkey({ password: true } as never)],
+    ['a session that names no account', passkey({ accountId: undefined })],
   ])('starts by itself once %s runs, shows while it runs and ends with its result', async (_name, open) => {
     const session = device();
     mockSparkSession.mockReturnValue(session);

@@ -2092,9 +2092,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   The page's `fetch` of `GET /v1/wallet/events` is answered by a `ReadableStream` the spec feeds, the Spark session is
   the handbook's (`window.__dfxHandbookSpark`), whose reads answer at once from values the spec sets, and
   `page.route` answers `POST /v1/wallet/spark/refresh`. A green run proves that each event, a stream opened again and the
-  end of a comparison reach the screen (the time of each is written to the output and judged by no case), that no timer reads the Spark wallet while the stream works, that repeated reloads share one comparison, that limit and
-  failure are said, and that an older wallet-api works as before; it does not prove when wallet-api learns of a payment
-  or sends the event, the time its reads take, nor the device's own Spark session.
+  end of a comparison reach the screen (the time of each is written to the output and judged by no case), that no timer
+  reads the Spark wallet while the stream works, that repeated reloads share one comparison, that limit and failure are
+  said, and that an older wallet-api works as before; it does not prove when wallet-api learns of a payment or sends the
+  event, the time its reads take, nor the device's own Spark session.
 - **`e2e-stack/specs/spark-lightning.spec.ts`: Lightning and Spark against wallet-api's Spark simulator, and a
   third-party LNURL server that is a route of the browser.**
   The cases run the DEV build of the app against wallet-api in DEV, whose sync service (`wallet-sync-dev`) runs
@@ -2116,7 +2117,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   reason while one it needs is off (the spark family for every case, `destinationCheck` for every case that starts a
   payment from a scan, the LNURL lookup `walletLookups.lnurl` for the Lightning address and the LNURL-pay, which
   `GET /v1/wallet/config` does not name and the case reads from the refusal of the lookup route,
-  `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
+  `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases); the case of a DFX payment link and case 12
+  run in both positions of their own switch. A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history (in the glass design instead: two
   payments to the wallet's Spark address, with balance and history, and no invoice form on Receive); payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
@@ -2126,8 +2128,12 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   payment screen of a send: while it is prepared the receiver and the amount as values and fee and total as grey bars, after
   the yes the confirmed total and fee without a grey bar, both waits with the progress and its long-wait line and
   no confirm button, and at the end **Payment sent** with the amount (the real answers of the prepared send and of the
-  signature reach the page only after the visitor waited); and the refusal
-  of an expired invoice and of an LNURL over plain http. It does not prove: real Spark leaves, leaf swaps and FROST
+  signature reach the page only after the visitor waited); a payment that shows on the open desk without a visitor's
+  action, and **Reload data** in the position of wallet-api's constant `sparkRefresh`: with it wallet-api takes the
+  comparison and the wallet says **Data reloaded.** once that has ended, without it the wallet says so after its reload
+  and never asks for one (case 12, which skips in neither position); and the refusal
+  of an expired invoice and of an LNURL over plain http. It does not prove: that the payment of case 12 came by an event
+  and not by the read every 15 seconds, how long it took, real Spark leaves, leaf swaps and FROST
   signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), an
   invoice of a wallet's own Lightning address, a
   real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's

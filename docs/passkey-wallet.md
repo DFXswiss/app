@@ -973,10 +973,16 @@ läuft, also beim Öffnen, beim Entsperren und bei der Rückkehr in den Vordergr
 **Reload data**, den Knopf **Reload wallet** oder den Zug nach unten. wallet-api führt ihn ausserhalb der Anfrage aus und
 meldet sein Ende als Ereignis. Solange er läuft, steht **Comparing with the Spark network…** in der Lightning-Zeile, bei
 **Reload data** auch in den Einstellungen; dort folgt **Data reloaded.** Weitere Klicks und andere Geräte des Kontos
-teilen den laufenden Abgleich. Scheitert ein gewünschter Abgleich, sagt die Wallet das: **The comparison with the Spark
-network failed. Please try again in a moment.**, nach zu langer Dauer **The comparison with the Spark network took too
-long. Please try again in a moment.** und beim Limit des Kontos **The wallet was compared with the Spark network too
-often. Try again in … seconds.** Ein Abgleich, der von selbst startete, meldet keinen Fehler. Ohne `sparkRefresh` in
+teilen den laufenden Abgleich. Von selbst startet er für ein Konto höchstens alle 10 Sekunden je offene Seite, und gar
+nicht, solange der Stream steht und ein Abgleich läuft oder vor weniger als 10 Sekunden endete: wallet-api erlaubt einem
+Konto zehn Starts pro Minute über alle Geräte, und die bleiben so für **Reload data** frei. Ein gewünschter Abgleich
+startet immer. Ohne Stream fragt die Wallet einmal pro Sekunde nur den Stand des Abgleichs ab und liest Guthaben,
+Zahlungen und Sendungen nach seinem Ende einmal neu.
+
+Scheitert ein gewünschter Abgleich, sagt die Wallet das: **The comparison with the Spark network failed. Please try
+again in a moment.**, nach zu langer Dauer **The comparison with the Spark network took too long. Please try again in a
+moment.** und beim Limit des Kontos **The wallet was compared with the Spark network too often. Try again in …
+seconds.** Ein Abgleich, der von selbst startete, meldet keinen Fehler. Ohne `sparkRefresh` in
 `features` der Konfiguration von wallet-api oder wenn die Route fehlt (404), lädt **Reload data** nur die gespeicherten
 Daten, ohne Meldung.
 
@@ -1987,8 +1993,8 @@ sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wa
 Ultra** oder **Hardware wallets**.
 
 Unter **Help** lädt **Reload data** Guthaben und Verlauf neu und vergleicht, wenn Lightning an ist, die Spark-Wallet mit
-dem Spark-Netzwerk (Abschnitt «Live-Ereignisse und Abgleich mit dem Spark-Netzwerk»). Mit **Check passkey status** siehst du, wie viele
-Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
+dem Spark-Netzwerk (Abschnitt «Live-Ereignisse und Abgleich mit dem Spark-Netzwerk»). Mit **Check passkey status**
+siehst du, wie viele Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
 
 **Sign out** steht ganz unten in den Einstellungen, ausserhalb jeder Gruppe, und sperrt die Wallet.
 

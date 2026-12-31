@@ -70,7 +70,32 @@ export const SPARK_REFRESH_DEADLINE_MS = 95_000;
 /** wallet-api did not know the device session yet (409): the package announces it again, and the request goes once more. */
 export const SPARK_REFRESH_RETRY_MS = 1_000;
 
+/**
+ * A comparison nobody asked for is sent at most this often per account. wallet-api allows an account ten starts a minute
+ * over all its devices; without this floor a page that goes back and forth, or a session that keeps being retried, uses
+ * them up and the user's own reload is refused.
+ */
+export const SPARK_AUTOMATIC_FLOOR_MS = 10_000;
+
+// When this page last sent such a comparison, by account. In memory only: a new session of the same account (locked and
+// opened again) keeps the floor, and nothing is stored on the device for it (CONTRIBUTING.md, "The device never stores
+// wallet data").
+const automaticStarts = new Map<string, number>();
+
+/** For tests: as after a new page load. */
+export function forgetSparkStarts(): void {
+  automaticStarts.clear();
+}
+
+function justNow(at: number | undefined): boolean {
+  return at !== undefined && Math.abs(Date.now() - at) < SPARK_AUTOMATIC_FLOOR_MS;
+}
+
 export interface SparkComparisonOptions {
+  /** The account of the open wallet, for the floor of the comparisons nobody asked for. */
+  account: string;
+  /** Whether wallet-api's events arrive now: then this device learns of every change without a comparison. */
+  live: () => boolean;
   /** POST /v1/wallet/spark/refresh of the open wallet; answers wallet-api's body. */
   request: () => Promise<unknown>;
   /** The comparison under way changed: `running` is what the wallet shows. */
@@ -86,6 +111,7 @@ export class SparkComparison {
   private disposed = false;
   private session: SparkWalletSessionStatus = 'idle';
   private running = false;
+  private endedAt?: number;
   private deadline?: ReturnType<typeof setTimeout>;
   private retry?: ReturnType<typeof setTimeout>;
 
@@ -93,12 +119,16 @@ export class SparkComparison {
 
   /**
    * The state of the device session. When it starts to run (the wallet was opened or unlocked, or came back to the
-   * foreground) a comparison starts by itself; how that one ends is not said to anybody.
+   * foreground) a comparison starts by itself, unless one was just made (`due`); how that one ends is not said to
+   * anybody. Where the user already waits for one, it is the user's and always starts.
    */
   follow(session: SparkWalletSessionStatus): void {
     const before = this.session;
     this.session = session;
-    if (session === 'running' && before !== 'running') this.start();
+    if (session === 'running' && before !== 'running') {
+      const asked = this.waiting.length > 0 && !this.compares();
+      if (asked || this.due()) this.start();
+    }
     // Without a session that comes up, nothing can be compared for those who wait for one.
     if ((session === 'stopped' || session === 'retrying') && !this.asking && !this.compares()) {
       this.settle({ kind: 'failed', code: null });
@@ -120,18 +150,24 @@ export class SparkComparison {
     return answer;
   }
 
-  /** The newest comparison an answer of wallet-api named (its state, or the answer of the request). */
-  seen(refresh: SparkRefresh | undefined, requested = false): void {
-    if (this.disposed || !refresh) return;
+  /**
+   * The newest comparison an answer of wallet-api named (its state, or the answer of the request). Answers whether the
+   * wallet stopped showing a running comparison with it.
+   */
+  seen(refresh: SparkRefresh | undefined, requested = false): boolean {
+    if (this.disposed || !refresh) return false;
+    const shown = this.running;
     const followed = requested || this.compares();
     const newest = newerSparkRefresh(this.newest, refresh);
     this.newest = newest;
     // Only the end of a comparison this device followed is an answer, never one the state still names from before; and
     // while a request is on its way, its own comparison is.
     if (newest.status !== 'running' && followed && !this.asking) {
+      this.endedAt = Date.now();
       this.settle(newest.status === 'done' ? { kind: 'done' } : { kind: 'failed', code: newest.errorCode });
     }
     this.changed();
+    return shown && !this.running;
   }
 
   /** The wallet closed: nobody waits any longer. */
@@ -144,6 +180,15 @@ export class SparkComparison {
 
   private compares(): boolean {
     return this.newest?.status === 'running';
+  }
+
+  // Whether a comparison nobody asked for is sent now, and notes that it is. While the events arrive, one that runs or
+  // has just ended covers this moment; without them only the floor holds, since the page may have missed something.
+  private due(): boolean {
+    if (this.options.live() && (this.compares() || justNow(this.endedAt))) return false;
+    if (justNow(automaticStarts.get(this.options.account))) return false;
+    automaticStarts.set(this.options.account, Date.now());
+    return true;
   }
 
   private start(again = false): void {

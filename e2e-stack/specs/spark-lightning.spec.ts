@@ -11,7 +11,8 @@
  * takes every scanned text as a Bitcoin address; the cases of a Lightning address or an LNURL-pay need its LNURL lookup
  * (`walletLookups.lnurl`), without which its destination check refuses such a code; the passkey confirmation needs
  * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, the case is
- * skipped with that reason; the payment link case runs in both positions of the lookup.
+ * skipped with that reason; the payment link case runs in both positions of the lookup, and case 12 in both positions of
+ * `sparkRefresh`.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -50,9 +51,10 @@
  *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
  *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
  *    prepared send and of the signature reach the page only after the visitor waited;
- * 12. a payment that shows on the open desk without a visitor's action, then Settings › Help › Reload data, which asks
- *    wallet-api for a comparison with the Spark network and says Data reloaded once that has ended (wallet-api's
- *    constant `sparkRefresh`; skipped against a wallet-api without it).
+ * 12. a payment that shows on the open desk without a visitor's action, then Settings › Help › Reload data. Where
+ *    wallet-api offers the comparison with the Spark network (its constant `sparkRefresh`), the reload asks for it and
+ *    says Data reloaded once that has ended; against a wallet-api without it, the reload says Data reloaded after it read
+ *    what is stored, and the wallet never asks for a comparison. The case runs in both positions.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -173,10 +175,16 @@ async function followLookups(): Promise<void> {
   test.skip(!on, `wallet-api in ${SPARK_ENV} has its LNURL lookup off: a Lightning address or an LNURL-pay is refused`);
 }
 
-/** Skips the case while wallet-api in DEV has `feature` off. Records the position on the case. */
-async function followFeature(feature: string): Promise<void> {
+/** Whether wallet-api in DEV has `feature`; one it does not name is off. Records the position on the case. */
+async function featureOn(feature: string): Promise<boolean> {
   const on = await walletApiFeature(feature, SPARK_ENV);
   test.info().annotations.push({ type: 'switch', description: `wallet-api:${feature}=${on ? 'on' : 'off'}` });
+  return on;
+}
+
+/** Skips the case while wallet-api in DEV has `feature` off. */
+async function followFeature(feature: string): Promise<void> {
+  const on = await featureOn(feature);
   test.skip(!on, `wallet-api in ${SPARK_ENV} has ${feature} off`);
 }
 
@@ -772,10 +780,10 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(sends.map((send) => [send.status, send.amount_sat])).toEqual([['published', '1200']]);
   });
 
-  test('12. a payment shows by itself on the open desk, and Reload data compares the wallet with the Spark network', async () => {
+  test('12. a payment shows by itself on the open desk, and Reload data compares the wallet with the Spark network where wallet-api offers that', async () => {
     test.setTimeout(600_000);
     const page = a.page;
-    await followFeature('sparkRefresh');
+    const compares = await featureOn('sparkRefresh');
     const before = await sparkBalance(page);
     await receiveFromFaucet(a, 1_900);
     await expectSparkBalance(page, before + 1_900);
@@ -787,11 +795,16 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await settings.getByRole('button', { name: 'Reload data' }).click();
     // wallet-api ends every comparison after 90 s at the latest; one that failed says so instead.
     await expect(settings.getByText('Data reloaded.', { exact: true })).toBeVisible({ timeout: 120_000 });
-    // One request at most: a comparison another reason started a moment before is shared without one.
-    const asked = statuses(a.requests, since, REFRESH);
-    expect(asked.length).toBeLessThanOrEqual(1);
-    expect(asked.every((status) => status === 202)).toBe(true);
-    expect(statuses(a.requests, 0, REFRESH)).toContain(202);
+    if (compares) {
+      // One request at most: a comparison another reason started a moment before is shared without one.
+      const asked = statuses(a.requests, since, REFRESH);
+      expect(asked.length).toBeLessThanOrEqual(1);
+      expect(asked.every((status) => status === 202)).toBe(true);
+      expect(statuses(a.requests, 0, REFRESH)).toContain(202);
+    } else {
+      // Not when the wallet opened, not with this reload, and not in any case before.
+      expect(statuses(a.requests, 0, REFRESH)).toEqual([]);
+    }
     await page.keyboard.press('Escape');
     await expectSparkBalance(page, before + 1_900);
   });

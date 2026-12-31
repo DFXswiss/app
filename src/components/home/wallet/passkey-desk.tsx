@@ -1230,8 +1230,10 @@ export default function PasskeyDesk({
 
   // Switch walletPullToRefresh: the reload button and a pull on the home of the installed app run the reload of
   // «Reload data» (run and reloadWallet). No sheet is open to hold a note, so a failure shows as a toast, as the first
-  // load's does; a reload the visitor left (another page or session) shows nothing.
+  // load's does; a reload the visitor left (another page or session) shows nothing. While the desk is busy nothing
+  // reloads, so nothing is compared either.
   function refreshHome(): void {
+    if (busyRef.current) return;
     const asked = getOpenPasskey();
     void compareSpark()?.then((failure) => {
       if (failure !== undefined && asked && isLive(asked) && currentPage.current === 'home') displayToast(failure);

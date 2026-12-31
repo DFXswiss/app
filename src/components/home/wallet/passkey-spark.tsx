@@ -216,7 +216,9 @@ function SparkLink({
     // No read by the package's timer: useSparkLive reads on wallet-api's events, and by a timer only without them.
     refreshMs: 0,
   });
-  const { comparing, incoming, compare } = useSparkLive(link, wallet, refreshOffered, () => requestSparkRefresh(token));
+  const { comparing, incoming, compare } = useSparkLive(link, wallet, refreshOffered, accountId ?? token, () =>
+    requestSparkRefresh(token),
+  );
   useEffect(() => {
     if (!compareRef) return undefined;
     compareRef.current = compare;

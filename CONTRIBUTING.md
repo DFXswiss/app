@@ -35,8 +35,10 @@ to display what arrives without delay, restore a broken stream and fetch what it
 wallet-api's `GET /v1/wallet/events` for the DFX Web Wallet, the third named exception of the
 [Wallet client rule](#wallet-client-rule). On a reload the app has to order a fresh comparison from the API and show
 that it is running; the API has to accept the order and answer immediately, compare with the source outside the
-request, and deliver the result over the stream. Only the Spark wallet has such a call
-(`POST /v1/wallet/spark/refresh`); everywhere else a reload reads only what the API stored last, which is a defect. This section loosens no other rule: the response times, the
+request, and deliver the result over the stream. The app does this for the Spark wallet only, and only with a
+wallet-api that has the call (`POST /v1/wallet/spark/refresh`, DFXswiss/wallet-api#444, named by
+`features.sparkRefresh` of its config). With an older wallet-api, and for everything else, a reload reads only what the
+API stored last, which is a defect. This section loosens no other rule: the response times, the
 [authority of the app](#the-app-holds-no-authority) and the list of allowed connections keep applying. That the stream
 stays open is required here; its response time is bound as the response-time rule of this repository defines it. Where
 another text of this repository describes an event that reaches the user through a timer or a poll, this section comes
@@ -904,15 +906,18 @@ build with the switch off has it.
   wallet-api answers `features.sparkRefresh: true`, no timer reads the Spark wallet, and without either it is read every
   15 seconds as before. A stream that worked for more than 30 seconds is opened again at once when it ends. The
   comparison with the Spark network (`POST /v1/wallet/spark/refresh`, `passkey-spark-refresh.ts`) does not depend on this
-  switch: it is there whenever the spark family is on and wallet-api offers it. A background load keeps what the screens show until its answer is in and
-  shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
-  so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
+  switch: it is there whenever the spark family is on and wallet-api offers it. One the visitor asks for is always sent;
+  one that starts by itself is sent at most every 10 seconds per account and page, and not while one runs or has just
+  ended and the stream is open, so it does not use up the limit of the account. A background load keeps what the
+  screens show until its answer is in and shows no failure: one that cannot reach wallet-api does not start the offline
+  view of `walletOfflineView` either, so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
   it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads, `src/__tests__/passkey-spark-live.test.tsx` and `src/__tests__/passkey-spark-refresh.test.ts` the Spark part, and
-  `e2e/passkey-spark-live.spec.ts` records its time from the event to the screen. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+  `e2e/passkey-spark-live.spec.ts` records its time from the event to the screen.
+  `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
   that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
   defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
