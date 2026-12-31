@@ -582,7 +582,8 @@ describe('the keys that wait', () => {
 
 describe('the list while the page is open', () => {
   const LEFT = 'The YubiKey you chose no longer waits for approval. Nothing is chosen now.';
-  const codes = () => screen.queryAllByRole('radio').map((radio) => (radio as HTMLInputElement).labels?.[0].textContent);
+  const codes = () =>
+    screen.queryAllByRole('radio').map((radio) => (radio as HTMLInputElement).labels?.[0].textContent);
   const followed = () => waitFor(() => expect(openStreams()).toHaveLength(1));
 
   async function openEmpty(): Promise<void> {

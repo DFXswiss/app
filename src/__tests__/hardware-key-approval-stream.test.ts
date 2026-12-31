@@ -186,7 +186,15 @@ it.each([
   await follow();
 
   let calls = 1;
-  for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, APPROVAL_STREAM_RETRY_MAX_MS, APPROVAL_STREAM_RETRY_MAX_MS]) {
+  for (const delay of [
+    1_000,
+    2_000,
+    4_000,
+    8_000,
+    16_000,
+    APPROVAL_STREAM_RETRY_MAX_MS,
+    APPROVAL_STREAM_RETRY_MAX_MS,
+  ]) {
     await pass(delay - 1);
     expect(fetchMock).toHaveBeenCalledTimes(calls);
     await pass(1);
