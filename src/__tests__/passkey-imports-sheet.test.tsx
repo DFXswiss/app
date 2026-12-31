@@ -609,13 +609,13 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
     expect(mockFollowed.txid).toBe('c'.repeat(64));
 
-    // The payment's row comes from the account answer of this import; no answer names no payment.
+    // The payment's row comes from the account answer of this import; a failed read rejects, so it is repeated.
     const row = { txid: 'c'.repeat(64), status: 'queued', broadcastAt: null };
     (imports.account as jest.Mock).mockResolvedValueOnce({ outgoing: [row] });
     await expect(mockFollowed.load(row.txid)).resolves.toEqual(row);
     expect(imports.account).toHaveBeenLastCalledWith('one');
     (imports.account as jest.Mock).mockRejectedValueOnce(new Error('offline'));
-    await expect(mockFollowed.load(row.txid)).resolves.toBeUndefined();
+    await expect(mockFollowed.load(row.txid)).rejects.toThrow('offline');
   });
 
   it('shows a refusal of Try again as an open outcome, whatever the row says of the network, and offers no new payment', async () => {
