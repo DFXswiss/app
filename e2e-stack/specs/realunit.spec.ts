@@ -44,7 +44,7 @@ import {
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
-import { followSwitch } from './fixtures/follow-switch';
+import { followSecurityIssue, followSwitch } from './fixtures/follow-switch';
 import { expectStaffPagesClosed } from './fixtures/staff-pages';
 import { recordRequests } from './fixtures/switch-off';
 
@@ -1144,6 +1144,28 @@ test.describe('RealUnit area', () => {
     await expect(row.getByRole('cell')).toHaveCount(columns.length);
 
     assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The filter offers the ticket type SecurityIssue exactly when the API signals it.
+  test('/realunit/support filters by SecurityIssue exactly when the API signals the type', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const isOffered = await followSecurityIssue(jwt);
+    const customer = await createUser({ tag: 'ru-support-security' });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    const otherName = `E2E RealUnit other ticket ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'GenericIssue', name: otherName, client: 'realunit-app' });
+
+    await openScreen(page, '/realunit/support', jwt);
+    await expect(page.getByText(otherName, { exact: true })).toBeVisible({ timeout: 15000 });
+    const typeSelect = page.locator('select').filter({ has: page.locator('option[value="GenericIssue"]') });
+    await expect(typeSelect.locator('option[value="SecurityIssue"]')).toHaveCount(isOffered ? 1 : 0);
+    if (!isOffered) return;
+
+    const name = `E2E RealUnit security ticket ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'SecurityIssue', name, client: 'realunit-app' });
+    await typeSelect.selectOption({ label: 'Security' });
+    await expect(page.getByText(name, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(otherName, { exact: true })).toHaveCount(0);
   });
 
   test('/realunit/support/issue/:id with implausible id shows clean ErrorHint', async ({ page }) => {
