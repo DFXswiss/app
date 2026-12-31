@@ -4,14 +4,18 @@
 // before App is required, so the test checks App.tsx's own wiring, not the screens.
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readdirSync, readFileSync } from 'fs';
+import { join, relative } from 'path';
 import { PropsWithChildren, type JSX } from 'react';
 import { createMemoryRouter, LoaderFunctionArgs, RouteObject, RouterProvider } from 'react-router-dom';
 import { WALLET_ROUTES, WALLET_SCREEN_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
+import { isInternalPage } from '../config/internal-pages';
 import { isOwnPage, useBackNavigation, useTrackAppHistory } from '../hooks/back-navigation.hook';
 
 type AppModule = typeof import('../App');
+
+// What a visit of a route rendered, in order: the hardware-key gate and the screens (switch internalPages).
+const mockRendered: string[] = [];
 
 jest.mock('@dfx.swiss/react', () => ({
   DfxContextProvider: ({ children }: PropsWithChildren) => children,
@@ -62,14 +66,23 @@ jest.mock('../components/layout-wrapper', () => ({
   LayoutWrapper: ({ children }: PropsWithChildren) => children,
 }));
 jest.mock('../components/hardware-key/hardware-key-gate', () => ({
-  HardwareKeyGate: ({ children }: PropsWithChildren) => children,
+  HardwareKeyGate: ({ children }: PropsWithChildren) => {
+    mockRendered.push('gate');
+    return children;
+  },
 }));
 jest.mock('../components/realunit/workspace', () => ({
-  RealunitWorkspace: ({ children }: PropsWithChildren) => children,
+  RealunitWorkspace: jest.requireActual('react-router-dom').Outlet,
 }));
 jest.mock('../components/root-route', () => ({ __esModule: true, default: () => <div>root route</div> }));
 jest.mock('../screens/home.screen', () => ({ __esModule: true, default: () => null }));
-jest.mock('../screens/error.screen', () => ({ __esModule: true, default: () => null }));
+jest.mock('../screens/error.screen', () => ({
+  __esModule: true,
+  default: () => {
+    mockRendered.push('error page');
+    return null;
+  },
+}));
 jest.mock('../screens/compliance-user.screen', () => ({ __esModule: true, default: () => null }));
 
 // Each lazily imported screen is replaced by a module with the screen file's real export names,
@@ -91,7 +104,10 @@ for (const { path } of lazyScreenLoads) {
       name,
       path === 'screens/wallet-partner-dashboard.screen' && name === 'default'
         ? () => <div data-testid="wallet-partner-dashboard-screen" />
-        : () => null,
+        : () => {
+            mockRendered.push(path);
+            return null;
+          },
     ]),
   );
   screenStubs.set(path, stubs);
@@ -103,6 +119,15 @@ for (const { path } of lazyScreenLoads) {
 const { Routes, lazyScreenImports, featureRoute } = require('../App') as AppModule;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { FeatureFlags } = require('../config/feature-flags') as typeof import('../config/feature-flags');
+
+// Every test starts with the staff pages on and switches them off itself (switch internalPages).
+const shippedInternalPages = FeatureFlags.internalPages;
+beforeEach(() => {
+  FeatureFlags.internalPages = true;
+});
+afterAll(() => {
+  FeatureFlags.internalPages = shippedInternalPages;
+});
 
 function searchRoute(routes: RouteObject[], path: string): RouteObject | undefined {
   for (const route of routes) {
@@ -655,6 +680,153 @@ describe('App routes', () => {
     });
   });
 
+  // before the visits of every page below, which load the screens
+  it('shows the loading spinner while a lazy screen is loading', () => {
+    const { unmount } = render(<>{findRoute(Routes as RouteObject[], 'sitemap').element}</>);
+
+    expect(screen.getByText('loading')).toBeInTheDocument();
+    unmount();
+  });
+
+  // The switch covers every route behind the hardware-key gate and nothing else. Every page of the real route table is
+  // opened in both positions, so a route that gets the gate later and is not covered fails here.
+  describe('switch internalPages', () => {
+    const originalDebugQuery = FeatureFlags.debugQuery;
+    const originalFetch = global.fetch;
+    const mockFetch = jest.fn();
+
+    beforeEach(() => {
+      FeatureFlags.debugQuery = true;
+      mockFetch.mockReset();
+      global.fetch = mockFetch;
+    });
+
+    afterEach(() => {
+      FeatureFlags.debugQuery = originalDebugQuery;
+      global.fetch = originalFetch;
+    });
+
+    // Every page of the table: a route without children, an index route as the path of its parent.
+    function pagesOf(routes: RouteObject[], parent = ''): string[] {
+      return routes.flatMap((route) => {
+        const path = [parent, route.path?.replace(/^\/+/, '')].filter(Boolean).join('/');
+        return route.children ? pagesOf(route.children, path) : [path];
+      });
+    }
+
+    const pages = pagesOf(Routes as RouteObject[]);
+    const addressOf = (page: string) => `/${page.replace(/:\w+/g, 'p1').replace(/\*/g, 'x')}`;
+
+    // Opens the address as the first page of the tab and answers what the app rendered.
+    async function visit(address: string, internalPages: boolean) {
+      FeatureFlags.internalPages = internalPages;
+      mockRendered.length = 0;
+      const router = createMemoryRouter(Routes as RouteObject[], { initialEntries: [address] });
+      const view = render(<RouterProvider router={router} useTransitions={false} />);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      const [error] = Object.values(router.state.errors ?? {});
+      const result = {
+        location: router.state.location.pathname,
+        // the status of a refused route; any other error as it is
+        status: error?.status ?? error,
+        rendered: Array.from(new Set(mockRendered)),
+      };
+      view.unmount();
+      router.dispose();
+      return result;
+    }
+
+    const closed = (address: string) => ({ location: address, status: 404, rendered: ['error page'] });
+
+    it('finds the staff pages and the customer pages (the scan itself works)', () => {
+      expect(new Set(pages).size).toBe(pages.length);
+      expect(pages).toEqual(
+        expect.arrayContaining(['', 'account', 'support/tickets', 'compliance', 'compliance/*', 'realunit']),
+      );
+    });
+
+    it.each(pages)('covers the page "/%s" exactly when it is behind the gate', async (page) => {
+      const address = addressOf(page);
+      const on = await visit(address, true);
+      const off = await visit(address, false);
+      const isGated = on.rendered.includes('gate');
+
+      // on: the gate, then its screen
+      if (isGated) expect(on).toEqual({ location: address, status: undefined, rendered: ['gate', expect.any(String)] });
+      // off: neither the gate nor the screen; a page without the gate is the same in both positions
+      expect(off).toEqual(isGated ? closed(address) : on);
+      expect(mockFetch).not.toHaveBeenCalled();
+
+      // the links and redirects know the same pages by their address
+      expect({ page, isInternal: isInternalPage(address) }).toEqual({ page, isInternal: isGated });
+    });
+
+    it('answers a staff page in another case like the router matches it', async () => {
+      expect((await visit('/Compliance/User/7', true)).rendered).toContain('gate');
+      expect(await visit('/Compliance/User/7', false)).toEqual(closed('/Compliance/User/7'));
+    });
+
+    it('closes a staff page that is reached by a navigation as well', async () => {
+      FeatureFlags.internalPages = false;
+      const router = createMemoryRouter(Routes as RouteObject[], { initialEntries: ['/account'] });
+      const view = render(<RouterProvider router={router} useTransitions={false} />);
+      await act(async () => {
+        await router.navigate('/realunit/quotes');
+      });
+
+      expect(mockRendered).toContain('error page');
+      expect(mockRendered).not.toContain('gate');
+      view.unmount();
+      router.dispose();
+    });
+
+    it.each([
+      [true, true, undefined],
+      [true, false, 404],
+      [false, true, 404],
+      [false, false, 404],
+    ])('opens /support/debug with debugQuery %s and internalPages %s: status %s', async (debugQuery, on, status) => {
+      FeatureFlags.debugQuery = debugQuery;
+      const result = await visit('/support/debug', on);
+
+      expect(result.status).toBe(status);
+      expect(result.rendered.includes('gate')).toBe(status === undefined);
+    });
+
+    // A loader makes a navigation wait: while the switch is on, a staff route has exactly the loader it declares.
+    it('adds no loader to a route while the switch is on', () => {
+      const loaded = (routes: RouteObject[]): (string | undefined)[] =>
+        routes.flatMap((route) => [
+          ...(route.loader && isInternalPage(route.path ?? '') ? [route.path] : []),
+          ...loaded(route.children ?? []),
+        ]);
+
+      expect(loaded(Routes as RouteObject[])).toEqual(['support/debug']);
+    });
+
+    // The gate is rendered by the route table alone, where the switch sees it; the staff sign-in is the gate itself.
+    it('has the gate nowhere but in the route table and the staff sign-in', () => {
+      const root = join(__dirname, '..');
+      const filesOf = (dir: string): string[] =>
+        readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+          entry.isDirectory()
+            ? entry.name === '__tests__'
+              ? []
+              : filesOf(join(dir, entry.name))
+            : [join(dir, entry.name)],
+        );
+      const withGate = filesOf(root)
+        .filter((file) => file.endsWith('.tsx') && /<HardwareKeyGate[\s>]/.test(readFileSync(file, 'utf8')))
+        .map((file) => relative(root, file));
+
+      expect(withGate.sort()).toEqual(['App.tsx', 'screens/hardware-key.screen.tsx']);
+    });
+  });
+
   describe('/partner-dashboard', () => {
     it('mounts its screen without an app switch: the API signal of the company sign-in decides inside it', async () => {
       const route = findRoute(Routes as RouteObject[], 'partner-dashboard');
@@ -664,13 +836,6 @@ describe('App routes', () => {
       expect(await screen.findByTestId('wallet-partner-dashboard-screen')).toBeInTheDocument();
       unmount();
     });
-  });
-
-  it('shows the loading spinner while a lazy screen is loading', () => {
-    const { unmount } = render(<>{findRoute(Routes as RouteObject[], 'sitemap').element}</>);
-
-    expect(screen.getByText('loading')).toBeInTheDocument();
-    unmount();
   });
 });
 
@@ -769,6 +934,21 @@ describe('the way back of every route', () => {
     ['/dashboard/financial/history/expenses', '/dashboard/financial/history'],
     ['/compliance/no-such-page', '/compliance'],
   ])('opened directly, %s leads back to %s', async (path, parent) => {
+    const { router, view } = await open([path]);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
+
+    expect(router.state.location.pathname).toBe(parent);
+    view.unmount();
+  });
+
+  // The error page of a closed staff page (switch internalPages) leads to a page that opens.
+  it.each([
+    ['/compliance/user/7/kyc-step/9', '/'],
+    ['/support/dashboard/issue/3', '/support'],
+    ['/realunit/quotes/5', '/'],
+    ['/buy/info', '/buy'],
+  ])('with the staff pages off, %s leads back to %s', async (path, parent) => {
+    FeatureFlags.internalPages = false;
     const { router, view } = await open([path]);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
 

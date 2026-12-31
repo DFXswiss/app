@@ -17,6 +17,7 @@ import {
   useBackNavigation,
   useTrackAppHistory,
 } from 'src/hooks/back-navigation.hook';
+import { FeatureFlags } from 'src/config/feature-flags';
 
 // The way back of a page (CONTRIBUTING.md, "Navigation: the way back"): back one step with a page of the app before
 // it, else to the nearest parent page, never nowhere.
@@ -71,7 +72,14 @@ function probeRoutes(): { path: string; element: JSX.Element }[] {
 }
 
 describe('useBackNavigation', () => {
+  const shippedInternalPages = FeatureFlags.internalPages;
+
+  afterAll(() => {
+    FeatureFlags.internalPages = shippedInternalPages;
+  });
+
   beforeEach(() => {
+    FeatureFlags.internalPages = true;
     mockNavigate.mockReset();
     window.history.replaceState(null, '', '/');
   });
@@ -172,6 +180,14 @@ describe('useBackNavigation', () => {
     expect(parentPage('/unknown/deep', ROUTES)).toBe('/');
     // without a route table every candidate counts
     expect(parentPage('/a/b/c')).toBe('/a/b');
+  });
+
+  it('passes over the staff pages while the switch internalPages is off', () => {
+    FeatureFlags.internalPages = false;
+    expect(parentPage('/compliance/user/7/kyc-step/9', ROUTES)).toBe('/');
+    // without a route table every other candidate counts
+    expect(parentPage('/support/dashboard/issue/3')).toBe('/support');
+    expect(parentPage('/buy/info', ROUTES)).toBe('/buy');
   });
 
   it('opens the start page when no candidate is a page of its own', () => {

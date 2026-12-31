@@ -12,6 +12,7 @@ jest.mock('src/contexts/app-handling.context', () => ({
 
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { useNavigation } from 'src/hooks/navigation.hook';
 
 let navigation: ReturnType<typeof useNavigation>;
@@ -376,6 +377,60 @@ describe('useNavigation', () => {
       navigation.navigate({ pathname: '/wallet/fiat-balance', search: '?action=payout&currency=CHF' });
     });
     expect(screen.getByTestId('search').textContent).toBe('?action=payout&currency=CHF');
+  });
+
+  // Switch internalPages: the landing after the hardware-key proof and every stored return path navigate through here.
+  describe('to a staff page (switch internalPages)', () => {
+    const shipped = FeatureFlags.internalPages;
+
+    afterEach(() => {
+      FeatureFlags.internalPages = shipped;
+    });
+
+    it.each([
+      [true, '/compliance'],
+      [false, '/account'],
+    ])('with the switch %s, a path opens %s and keeps the query of the address bar', (on, pathname) => {
+      FeatureFlags.internalPages = on;
+      renderAt('/hardware-key?lang=en');
+      act(() => {
+        navigation.navigate('/compliance', { replace: true });
+      });
+      expect(screen.getByTestId('pathname').textContent).toBe(pathname);
+      expect(screen.getByTestId('search').textContent).toBe('?lang=en');
+    });
+
+    it.each([
+      [true, '/realunit/quotes'],
+      [false, '/account'],
+    ])('with the switch %s, an object target opens %s', (on, pathname) => {
+      FeatureFlags.internalPages = on;
+      renderAt('/buy');
+      act(() => {
+        navigation.navigate({ pathname: '/realunit/quotes' });
+      });
+      expect(screen.getByTestId('pathname').textContent).toBe(pathname);
+    });
+
+    it.each([true, false])('with the switch %s, a target without a path stays on the page', (on) => {
+      FeatureFlags.internalPages = on;
+      renderAt('/buy');
+      act(() => {
+        navigation.navigate({ search: '?x=1' });
+      });
+      expect(screen.getByTestId('pathname').textContent).toBe('/buy');
+      expect(screen.getByTestId('search').textContent).toBe('?x=1');
+    });
+
+    it('goes back to the account page in place of a stored staff page that is closed', () => {
+      FeatureFlags.internalPages = false;
+      mockAppHandling.redirectPath = '/support/dashboard';
+      renderAt('/login');
+      act(() => {
+        navigation.goBack();
+      });
+      expect(screen.getByTestId('pathname').textContent).toBe('/account');
+    });
   });
 
   it('clears a named query param and replaces the current entry', () => {
