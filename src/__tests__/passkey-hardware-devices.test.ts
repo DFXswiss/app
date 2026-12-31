@@ -282,7 +282,11 @@ describe('the devices of the hardware wallet page', () => {
       act(() => {
         jest.advanceTimersByTime(EARLIER_REQUEST_AFTER_MS * 2);
       });
-      expect(view.result.current.connecting).toEqual({ device: 'bitbox02', pairingCode: 'ABCD', earlierRequest: false });
+      expect(view.result.current.connecting).toEqual({
+        device: 'bitbox02',
+        pairingCode: 'ABCD',
+        earlierRequest: false,
+      });
     });
 
     it('says nothing of it for another device, or when no request was given up', async () => {

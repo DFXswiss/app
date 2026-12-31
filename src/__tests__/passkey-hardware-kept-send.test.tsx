@@ -69,7 +69,11 @@ jest.mock('../hardware/device-transport', () => ({
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { PASSKEY_ERROR_EXPIRED } from '../components/home/wallet/passkey-error-text';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { HARDWARE_NOT_AVAILABLE, HARDWARE_OFFLINE, SEND_WITHDRAWN } from '../components/home/wallet/passkey-hardware-api';
+import {
+  HARDWARE_NOT_AVAILABLE,
+  HARDWARE_OFFLINE,
+  SEND_WITHDRAWN,
+} from '../components/home/wallet/passkey-hardware-api';
 import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
 import { CONFIRM_AGAIN } from '../components/home/wallet/passkey-hardware-send';
 import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
@@ -413,7 +417,7 @@ inBothDesigns('an account that can send no more', () => {
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
   });
 
-  it.each(withdrawals)('leads from the outcome to the overview, never to the form, when %s', async (_name, withdraw) => {
+  it.each(withdrawals)('leads from the outcome to the overview, never to the form, when %s', async (_n, withdraw) => {
     mockSubmit.mockRejectedValueOnce(failed('submit-unknown'));
     await pay();
     await newer(withdraw);
