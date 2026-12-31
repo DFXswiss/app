@@ -258,6 +258,14 @@ describe('startLiveUpdates without the stream', () => {
     expect(mockOpenStream).not.toHaveBeenCalled();
   });
 
+  it('drops a pending load when the network went before the browser says so', async () => {
+    stop = startLiveUpdates('token', false);
+    window.dispatchEvent(new Event('focus'));
+    onLine = false;
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).not.toHaveBeenCalled();
+  });
+
   it('stops listening and drops a pending load when it stops', async () => {
     stop = startLiveUpdates('token', false);
     window.dispatchEvent(new Event('focus'));

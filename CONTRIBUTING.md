@@ -909,8 +909,8 @@ build with the switch off has it.
   it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
-  `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
-  loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+  `src/__tests__/passkey-business-detail.test.tsx`, `src/__tests__/passkey-business-history.test.tsx` and
+  `src/__tests__/passkey-spark-live.test.tsx` the background loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
   that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
   defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
@@ -4925,6 +4925,6 @@ test-only start command `sync-hermetic` of wallet-api's build target `e2e`; e2e-
 `e2e-stack/specs/spark-lightning.spec.ts`, in the default project with every other spec, so a run of `Full-stack E2E`
 runs it. The DEV build of the app scans, receives, pays and confirms as a visitor does; the simulator pays and
 receives inside its own ledger, with the shapes of mainnet, and the harness runs no Spark network, Lightning node or
-Breez key of its own. Each case follows wallet-api's switches in DEV and is skipped with its reason while one it needs
-is off. What the cases leave out, and what a green run does not prove, is in the reality declaration of
+Breez key of its own. Each case follows wallet-api's switches in DEV; one that cannot run without a switch is skipped
+with its reason while that switch is off. What the cases leave out, and what a green run does not prove, is in the reality declaration of
 `docs/test-architecture.md`.

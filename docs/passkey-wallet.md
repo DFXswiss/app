@@ -957,13 +957,16 @@ unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schl�
   der aufgeklappten Wallet steht deshalb keine Lightning-Zeile.
 
 Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf
-einer Startseite ohne Liste der Vermögenswerte. Die Wallet liest es alle 15 Sekunden neu: eine
-eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im Guthaben führt; eine Zahlung an die Spark-Adresse
-zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Die Zeile **Bitcoin** der Vermögenswerte folgt nicht
-diesem Lesen, sondern dem Portfolio von wallet-api: Sie zeigt die Zahlung, sobald wallet-api sie dort eingerechnet hat
-und die Startseite das Portfolio neu lädt (mit `walletLiveUpdates` von selbst). Läuft die Sitzung nicht, zeigt die Wahl
-**Lightning** nur die Zeile **Lightning (Spark)** mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung
-und Lightning».
+einer Startseite ohne Liste der Vermögenswerte. Solange die Lightning-Sitzung läuft, liest die Wallet das Guthaben und
+die Lightning-Zahlungen nach einem Live-Ereignis neu, wie Total, Diagramm und Verlauf, und unabhängig davon alle 15
+Sekunden. Läuft gerade ein Lesen, wartet das Ereignis, bis es zu Ende ist; mehrere Ereignisse in dieser Zeit führen zu
+einem einzigen Lesen. Bis die neue Antwort da ist, bleibt stehen, was die Seite zeigt, auch wenn das Lesen nach einem
+Live-Ereignis fehlschlägt: das meldet sie nicht. Eine eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im
+Guthaben führt; eine Zahlung an die Spark-Adresse zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Die
+Zeile **Bitcoin** der Vermögenswerte folgt nicht diesem Lesen, sondern dem Portfolio von wallet-api: Sie zeigt die
+Zahlung, sobald wallet-api sie dort eingerechnet hat und die Startseite das Portfolio neu lädt (mit `walletLiveUpdates`
+von selbst). Läuft die Sitzung nicht, zeigt die Wahl **Lightning** nur die Zeile **Lightning (Spark)** mit dem Grund. Das
+Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
 
 Bekannter Mangel: Ein Lesen nach Zeitplan, wie es hier das Guthaben und die Lightning-Zahlungen aktualisiert, verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
@@ -995,9 +998,10 @@ wie er gerade ist: Aus **Pending** wird **Completed**, sobald wallet-api das mel
 
 Vor der ersten Antwort steht **Loading the Lightning payments…**, ohne Zahlungen **No Lightning payments yet.** Schlägt
 das Lesen fehl, steht **The Lightning payments could not be updated.** mit **Try again** über den zuletzt gelesenen
-Einträgen. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nächste Seite (**Loading…**, solange sie
-lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning (Spark)** nennt
-dann den Grund, neben der Liste der Vermögenswerte nicht beim Start und nicht während einer Pause. Die Bilder heissen `passkey-spark-history-*`.
+Einträgen; nur ein Lesen nach einem Live-Ereignis meldet seinen Fehler nicht. Kann wallet-api ältere Zahlungen haben,
+lädt **Show more** die nächste Seite (**Loading…**, solange sie lädt oder auf ein laufendes Lesen wartet). Läuft die
+Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning (Spark)** nennt dann den Grund, neben
+der Liste der Vermögenswerte nicht beim Start und nicht während einer Pause. Die Bilder heissen `passkey-spark-history-*`.
 
 Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-receive-*` unter «DFX Web Wallet: alle Zustände»)
 entstehen mit einer festen Spark-Sitzung des Handbuchs, nicht mit einer Sitzung des Geräts.

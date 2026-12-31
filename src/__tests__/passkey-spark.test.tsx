@@ -28,6 +28,8 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, render, screen } from '@testing-library/react';
+import type { JSX } from 'react';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
@@ -192,7 +194,13 @@ describe('PasskeySparkScope', () => {
     // requests of a third-party server for the same config (owner decision D2).
     expect(seen).toEqual({
       status: 'open',
-      wallet,
+      // "Show more" and a decline go through the scope, which orders them with the live loads
+      // (passkey-spark-live.test.tsx).
+      wallet: {
+        ...wallet,
+        loadMorePayments: expect.any(Function),
+        declineOpenSend: expect.any(Function),
+      },
       lookups: mockLookups,
       deviceLnurl: mockDeviceLnurl,
       confirmation: 'passkey',
@@ -329,6 +337,21 @@ describe('PasskeySparkScope', () => {
       await settle();
       expect(off.current).toBeUndefined();
     });
+  });
+
+  // The refresh with the package's real store is in passkey-spark-live.test.tsx; there the session never runs at the
+  // first render, here it does.
+  it('refreshes for a changed live version only, not on mount of a session that already runs', async () => {
+    mockSparkSession.mockReturnValue(device());
+    const refresh = jest.fn(() => Promise.resolve());
+    mockUseSparkWallet.mockReturnValue({ ...walletState(), payments: { loadingMore: false }, refresh });
+    render(scope(passkey(), SPARK_ON));
+    await settle();
+    expect(refresh).not.toHaveBeenCalled();
+
+    act(() => publishLiveVersion());
+    await settle();
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('closes the session when the desk unmounts', async () => {
