@@ -108,10 +108,13 @@ export function liveRetryDelay(failures: number): number {
   return delay / 2 + (Math.random() * delay) / 2;
 }
 
-/** Whether a read failed for good, as the stream ends: the session ended (401) or wallet-api refuses the read (403). */
+/**
+ * Whether a read failed for good: wallet-api refuses it with an answer the same read gets again (4xx, for example the
+ * end of the session). A timeout (408) and too many requests (429) pass.
+ */
 export function liveReadRefused(error: unknown): boolean {
   const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
-  return status === 401 || status === 403;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
 type Timer = ReturnType<typeof setTimeout>;

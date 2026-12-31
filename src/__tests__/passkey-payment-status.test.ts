@@ -237,10 +237,17 @@ describe('useSubmittedPayment', () => {
       expect(mockLoad).toHaveBeenCalledTimes(4);
     });
 
-    it.each([401, 403])('does not repeat a read wallet-api refuses with %s', async (statusCode) => {
+    it.each([400, 401, 403, 404])('does not repeat a read wallet-api refuses with %s', async (statusCode) => {
       await failedRead(Object.assign(new Error('refused'), { statusCode }));
       await advance(30_000);
       expect(mockLoad).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([0, 408, 429, 500, 503])('repeats a read that failed with %s, which can pass', async (statusCode) => {
+      const { result } = await failedRead(Object.assign(new Error('later'), { statusCode }));
+      await advance(500);
+      expect(mockLoad).toHaveBeenCalledTimes(3);
+      expect(result.current).toEqual(row('rejected', SENT_AT));
     });
 
     it('stops after the page was left', async () => {

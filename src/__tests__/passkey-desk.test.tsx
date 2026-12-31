@@ -830,6 +830,201 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  describe('when the load of a live event fails', () => {
+    const OPEN = 'Payment sent, outcome open';
+    const down = () => Object.assign(new Error('down'), { statusCode: 502 });
+    let log: jest.SpyInstance;
+    let random: jest.SpyInstance;
+    let onLine: jest.SpyInstance;
+    beforeEach(() => {
+      jest.useFakeTimers();
+      log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      random = jest.spyOn(Math, 'random').mockReturnValue(0);
+      onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true);
+    });
+    afterEach(() => {
+      [log, random, onLine].forEach((spy) => spy.mockRestore());
+      jest.useRealTimers();
+    });
+
+    const lost = () => log.mock.calls.filter(([text]) => text === LOST_LIVE_EVENT).length;
+    const settle = async () => {
+      for (let round = 0; round < 5; round += 1) await act(async () => undefined);
+    };
+    const wait = async (ms: number) => {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+      await settle();
+    };
+    const event = async (polled = false) => {
+      await act(async () => publishLiveVersion(polled));
+      await settle();
+    };
+    // From now on wallet-api names a payment of the wallet the network refused.
+    const refusePayment = async () => {
+      const answer = {
+        ...(await account(2)({ receiveAddresses: mockReceiveAddresses })),
+        outgoing: [
+          {
+            txid: 'live1',
+            prepareId: 'prep-live1',
+            status: 'rejected',
+            amount: 5000,
+            fee: 141,
+            destination: PAY,
+            createdAt: '2026-12-08T00:00:00.000Z',
+            broadcastAt: null,
+            confirmedAt: null,
+            blockHeight: null,
+            attempts: 1,
+            reason: null,
+          },
+        ],
+      };
+      mockGetAccount.mockImplementation(async () => answer);
+    };
+    // Opens the desk; the network then refuses a payment, and the load of its event fails with `error`.
+    const failedLoad = async (error: unknown = down(), polled = false) => {
+      open();
+      const view = await renderDesk();
+      await settle();
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+      await refusePayment();
+      mockGetAccount.mockRejectedValueOnce(error);
+      await event(polled);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(OPEN)).not.toBeInTheDocument();
+      return view;
+    };
+
+    it('repeats it with a growing delay until it succeeds, without another event', async () => {
+      await failedLoad();
+      mockGetAccount.mockRejectedValueOnce(down());
+      await wait(499);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+      await wait(1);
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+      await wait(999);
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+      await wait(1);
+      expect(mockGetAccount).toHaveBeenCalledTimes(4);
+      expect(screen.getByText(OPEN)).toBeInTheDocument();
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(4);
+      expect(lost()).toBe(0);
+    });
+
+    it('repeats it as well when wallet-api did not answer its config', async () => {
+      open();
+      await renderDesk();
+      await settle();
+      await refusePayment();
+      mockGetConfig.mockRejectedValueOnce(down());
+      await event();
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+      await wait(500);
+      expect(screen.getByText(OPEN)).toBeInTheDocument();
+    });
+
+    it('logs no lost event when the safety poll loads the announced change first', async () => {
+      await failedLoad();
+      await event(true);
+      expect(screen.getByText(OPEN)).toBeInTheDocument();
+      expect(lost()).toBe(0);
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not repeat a failed load of the safety poll, which announced nothing', async () => {
+      await failedLoad(down(), true);
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+      await event(true);
+      expect(lost()).toBe(1);
+    });
+
+    it.each([400, 401, 404])('does not repeat a load wallet-api refuses with %s', async (statusCode) => {
+      await failedLoad(Object.assign(new Error('refused'), { statusCode }));
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops with a newer load, and after the desk is gone', async () => {
+      const view = await failedLoad();
+      mockGetAccount.mockRejectedValueOnce(down());
+      await event();
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+      // The newer event starts the delays over.
+      await wait(500);
+      expect(mockGetAccount).toHaveBeenCalledTimes(4);
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(4);
+
+      mockGetAccount.mockRejectedValueOnce(down());
+      await event();
+      view.unmount();
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(5);
+    });
+
+    it('stops when the wallet is locked, and carries nothing over to another session', async () => {
+      await failedLoad();
+      await act(async () => setOpenPasskey(undefined));
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+      mockGetAccount.mockRejectedValueOnce(down());
+      await act(async () => void open(ring(), { token: 'another' }));
+      await settle();
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+    });
+
+    it('sends nothing while the browser is offline', async () => {
+      await failedLoad();
+      onLine.mockReturnValue(false);
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    });
+
+    // A load that started before the event does not deliver it, also when it succeeds.
+    it('repeats the load of an event that waited for a foreground load', async () => {
+      let finishFirst: (value: unknown) => void = () => undefined;
+      const before = await account(2)({ receiveAddresses: mockReceiveAddresses });
+      mockGetAccount.mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)));
+      open();
+      await renderDesk();
+      await settle();
+      await event();
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+      await refusePayment();
+      mockGetAccount.mockRejectedValueOnce(down());
+      await act(async () => finishFirst(before));
+      await settle();
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+      await wait(500);
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+      expect(screen.getByText(OPEN)).toBeInTheDocument();
+    });
+
+    it('does not repeat the load of a safety poll that waited for a foreground load', async () => {
+      let finishFirst: (value: unknown) => void = () => undefined;
+      const before = await account(2)({ receiveAddresses: mockReceiveAddresses });
+      mockGetAccount
+        .mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)))
+        .mockRejectedValueOnce(down());
+      open();
+      await renderDesk();
+      await settle();
+      await event(true);
+      await act(async () => finishFirst(before));
+      await settle();
+      await wait(60_000);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    });
+  });
+
   // Waystone is only a network of Testnet in Expert mode (passkey-testnet-assets.tsx). With the switch walletExpertMode
   // off, or an account without Expert mode, no page of the wallet shows or reads anything of it: no section, card or
   // network choice of its own comes back.

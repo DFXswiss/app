@@ -913,7 +913,9 @@ build with the switch off has it.
   [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
   shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
   so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
-  it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
+  it. A failed load of a change an event announced is repeated after 1 s, 2 s, 4 s ... up to 30 s until it succeeds, on
+  the desk, the transaction page and the pages that follow a payment; an answer that repeating cannot change (4xx other
+  than 408 and 429) ends the repetition. While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background

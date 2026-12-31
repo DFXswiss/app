@@ -1191,8 +1191,8 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
     });
 
-    it('does not repeat a read wallet-api refuses because the session ended', async () => {
-      await failedRead(Object.assign(new Error('refused'), { statusCode: 401 }));
+    it.each([400, 401, 404])('does not repeat a read wallet-api refuses with %s', async (statusCode) => {
+      await failedRead(Object.assign(new Error('refused'), { statusCode }));
       await quietHour();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
     });
