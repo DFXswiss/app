@@ -1,5 +1,5 @@
 import { useApi } from '@dfx.swiss/react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   HardwareKeyWebAuthnAssertion,
   HardwareKeyWebAuthnLoginOptions,
@@ -252,6 +252,31 @@ export function useHardwareKeySelfApproval(): {
       verifySelfApprovalWebAuthn: (dto) => post<HardwareKey>('webAuthn/verify', dto),
     };
   }, [call]);
+}
+
+// Whether the API offers the self-approval to the session of this token: the menu entry of /hardware-key/approve. Fails
+// closed: no token, no answer yet, a failed request or an answer without the exact signal means no. An answer counts only
+// for the token it was asked with.
+export function useSelfApprovalOffered(token: string | undefined): boolean {
+  const { getStatus } = useHardwareKeyAuth();
+  // the API client may be new in every render: only another token asks again
+  const latestGetStatus = useRef(getStatus);
+  latestGetStatus.current = getStatus;
+  const [offeredTo, setOfferedTo] = useState<string>();
+
+  useEffect(() => {
+    if (!token) return;
+    let isCurrent = true;
+    latestGetStatus
+      .current()
+      .then((status) => isCurrent && setOfferedTo(offersSelfApproval(status) ? token : undefined))
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [token]);
+
+  return token != null && offeredTo === token;
 }
 
 // The administration of the keys (Admin, with a proven session).

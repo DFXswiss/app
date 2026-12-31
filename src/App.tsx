@@ -7,7 +7,7 @@ import { DeletedAddressGate } from './components/deleted-address-notice';
 import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
-import { ADMIN_HARDWARE_KEY_PROOF_ROLES, HARDWARE_KEY_ROLES } from './util/hardware-key-session';
+import { ADMIN_HARDWARE_KEY_PROOF_ROLES } from './util/hardware-key-session';
 import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
@@ -688,10 +688,11 @@ export const Routes = [
         // staff approve the YubiKey they registered on the dashboard. The staff pages move there, so this page is the one
         // deliberate exception to every switch that turns the staff pages of this app off: it stays reachable. It is
         // therefore declared apart from the staff routes, with its own gate instead of withHardwareKey; the key gives
-        // that gate its own identity. The page is removed later by an order of its own
+        // that gate its own identity. The gate asks for the proof when the API's status says it is required, without a
+        // role list of the app. The page is removed later by an order of its own
         path: 'hardware-key/approve',
         element: withSuspense(
-          <HardwareKeyGate key="hardware-key-approve" proofFor={HARDWARE_KEY_ROLES}>
+          <HardwareKeyGate key="hardware-key-approve">
             <HardwareKeyApproveScreen />
           </HardwareKeyGate>,
         ),

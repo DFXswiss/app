@@ -6,7 +6,7 @@ const mockGuardedCall = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({ useApi: () => ({ call: mockCall }) }));
 jest.mock('src/hooks/guarded-api.hook', () => ({ useGuardedApi: () => ({ call: mockGuardedCall }) }));
 
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import {
   HardwareKey,
   HardwareKeyPath,
@@ -17,6 +17,7 @@ import {
   useHardwareKeyAdmin,
   useHardwareKeyAuth,
   useHardwareKeySelfApproval,
+  useSelfApprovalOffered,
 } from 'src/hooks/hardware-key.hook';
 
 // the API's HardwareKeyDto: the own registration answers the key without account and person
@@ -201,6 +202,62 @@ describe('offersSelfApproval', () => {
     [false, 'an empty answer', null],
   ])('answers %s for %s', (offered, _name, status) => {
     expect(offersSelfApproval(status as HardwareKeyStatus)).toBe(offered);
+  });
+});
+
+describe('useSelfApprovalOffered', () => {
+  const settle = () => act(async () => undefined);
+  const renderOffer = (token?: string) =>
+    renderHook((props: { token?: string }) => useSelfApprovalOffered(props.token), { initialProps: { token } });
+
+  it('offers it once the API answered the signal, and asks once for a token', async () => {
+    mockCall.mockResolvedValue({ keySelfApproval: true });
+    const { result, rerender } = renderOffer('a');
+    expect(result.current).toBe(false);
+
+    await settle();
+    rerender({ token: 'a' });
+
+    expect(result.current).toBe(true);
+    expect(mockCall.mock.calls).toEqual([[{ url: 'auth/hardwareKey/status', method: 'GET', skipAuthHandling: true }]]);
+  });
+
+  it('asks nothing without a token', async () => {
+    const { result } = renderOffer();
+    await settle();
+
+    expect(result.current).toBe(false);
+    expect(mockCall).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an answer without the signal', () => mockCall.mockResolvedValue({ required: true })],
+    ['a failed request', () => mockCall.mockRejectedValue(new Error('offline'))],
+  ])('does not offer it after %s', async (_, arrange) => {
+    arrange();
+    const { result } = renderOffer('a');
+    await settle();
+
+    expect(result.current).toBe(false);
+  });
+
+  it('lets no answer of an earlier session decide for the next one', async () => {
+    let answerFirst!: (status: unknown) => void;
+    mockCall
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce({ keySelfApproval: true })
+      .mockRejectedValueOnce(new Error('offline'));
+    const { result, rerender } = renderOffer('a');
+
+    rerender({ token: 'b' });
+    await settle();
+    await act(async () => answerFirst({ keySelfApproval: false }));
+    expect(result.current).toBe(true);
+
+    rerender({ token: 'c' });
+    expect(result.current).toBe(false);
+    await settle();
+    expect(result.current).toBe(false);
   });
 });
 

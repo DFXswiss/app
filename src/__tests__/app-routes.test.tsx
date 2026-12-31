@@ -610,33 +610,47 @@ describe('App routes', () => {
   // The staff pages move to the dashboard, and this page approves the YubiKey registered there: it is the one deliberate
   // exception to every switch that turns staff pages of this app off, and stays reachable behind the proof gate.
   describe('approval of a YubiKey registered on the dashboard', () => {
-    // every switch that turns staff pages of this app off: a new one is one line here
-    const staffPageSwitches: (keyof typeof FeatureFlags)[] = ['debugQuery'];
     const original = { ...FeatureFlags };
-    const route = () => findRoute(Routes as RouteObject[], 'hardware-key/approve');
 
     afterEach(() => {
       Object.assign(FeatureFlags, original);
     });
 
-    it('asks every staff role for the proof of a key, with a gate of its own identity', () => {
+    // Opens the address with every switch of the app in one position, also a switch added later, and answers the status
+    // with which the route table refused it (undefined: the page opens). A switched-off route answers from its loader.
+    async function refusalOf(address: string, on: boolean): Promise<number | undefined> {
+      for (const name of Object.keys(FeatureFlags)) FeatureFlags[name as keyof typeof FeatureFlags] = on;
+      const router = createMemoryRouter(Routes as RouteObject[], { initialEntries: [address] });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const [error] = Object.values(router.state.errors ?? {});
+      const matched = router.state.matches.map(({ route }) => route.path);
+      router.dispose();
+      expect(matched).toContain(address.slice(1));
+      return error?.status;
+    }
+
+    it('asks for the proof by the status of the API, without a role list, with a gate of its own identity', () => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');
-      const gate = (route().element as JSX.Element).props.children as JSX.Element;
+      const element = findRoute(Routes as RouteObject[], 'hardware-key/approve').element as JSX.Element;
+      const gate = element.props.children as JSX.Element;
 
       expect(gate.type).toBe(HardwareKeyGate);
       expect(gate.key).toBe('hardware-key-approve');
-      expect(gate.props.proofFor).toEqual(['Admin', 'SuperAdmin', 'Compliance', 'Support', 'RealUnit', 'Marketing']);
+      expect(gate.props.proofFor).toBeUndefined();
       expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-key-approve.screen');
     });
 
-    it.each(staffPageSwitches.flatMap((name) => [[name, true] as const, [name, false] as const]))(
-      'stays reachable while %s is %s: no loader of the app answers for it',
-      (name, on) => {
-        FeatureFlags[name] = on;
-
-        expect(route().element).toBeTruthy();
-        expect(route().loader).toBeUndefined();
+    // A switch that closes this page with the staff pages fails here, whatever its name. The switched staff page next to
+    // it shows that the check sees a closed page.
+    it.each([
+      [true, undefined],
+      [false, 404],
+    ])(
+      'opens with every switch of the app %s, while a switched staff page then answers %s',
+      async (on, switchedStaffPage) => {
+        expect(await refusalOf('/support/debug', on)).toBe(switchedStaffPage);
+        expect(await refusalOf('/hardware-key/approve', on)).toBeUndefined();
       },
     );
   });

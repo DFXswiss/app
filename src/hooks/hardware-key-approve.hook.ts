@@ -39,8 +39,7 @@ import { useNavigation } from './navigation.hook';
 // key that counts (one touch to sign in there, one to approve), else it says that this device cannot confirm.
 export type HardwareKeyApproveStep =
   | 'checking'
-  | 'not-offered' // the API does not offer the approval
-  | 'not-staff'
+  | 'not-offered' // the API does not offer the approval, or asks this session for no proof (a customer)
   | 'none' // no key of the account waits
   | 'choose' // one key or several keys wait
   | 'working' // the helper signs, or an answer is checked
@@ -74,6 +73,9 @@ export interface HardwareKeyApprove extends ApproveState {
 }
 
 const STALE = Symbol('stale');
+
+// A confirmation runs: it is started once.
+const BUSY_STEPS: HardwareKeyApproveStep[] = ['working', 'touch'];
 
 // The API has no WebAuthn key of the account to ask for: told by the refused options, before any touch.
 const NO_BROWSER_KEY = Symbol('no-browser-key');
@@ -132,7 +134,6 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   const token = getAuthToken();
   const session = useMemo(() => readHardwareKeySession(token), [token]);
   const hasToken = Boolean(token);
-  const staff = session != null && (session.pending || session.coveredRole);
   const provenKeyId = session?.provenKeyId;
 
   // the functions of the contexts and of the API may be new in every render: the callbacks read the latest ones
@@ -149,9 +150,17 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   // the approval that follows a sign-in in the browser, once the page holds the new token
   const followUp = useRef<{ token: string; keyId: number } | undefined>(undefined);
 
+  // the step as the callbacks know it, ahead of the render: a second click before it starts nothing again
+  const currentStep = useRef(state.step);
+
+  const show = useCallback((next: Partial<ApproveState> & Pick<ApproveState, 'step'>) => {
+    currentStep.current = next.step;
+    setState((prev) => ({ ...prev, touch: undefined, ...next }));
+  }, []);
+
   const move = useCallback(
-    (step: HardwareKeyApproveStep, touch?: ApproveState['touch']) => setState((prev) => ({ ...prev, step, touch })),
-    [],
+    (step: HardwareKeyApproveStep, touch?: ApproveState['touch']) => show({ step, touch }),
+    [show],
   );
 
   // Ends the running attempt: its late answer moves nothing, and its open prompt closes.
@@ -185,7 +194,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
 
   const load = useCallback(async () => {
     const guard = startAttempt();
-    setState({ step: 'checking', keys: [] });
+    show({ step: 'checking', keys: [], chosen: undefined });
     try {
       // an API without the hardware-key routes offers nothing
       const status = await guard(
@@ -195,8 +204,9 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
         }),
       );
       if (!status || !offersSelfApproval(status)) return move('not-offered');
-      // the gate opens without a proof only for a session the API asks for none: no staff account any more
-      if (latest.current.provenKeyId == null) return move('not-staff');
+      // The API decides what a session without a counting proof is: one it asks for the proof signs in again (its key
+      // counts no more), one it asks for none has nothing to approve here. The app reads no role for it.
+      if (!status.proven) return move(status.required ? 'session-expired' : 'not-offered');
 
       const [keys, ownKeys] = await guard(
         Promise.all([latest.current.approval.getSelfApprovals(), latest.current.auth.getOwnKeys()]),
@@ -205,21 +215,17 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
         counts: status.paths.includes(HardwareKeyPath.WEBAUTHN),
         ids: ownKeys.filter((key) => key.path === HardwareKeyPath.WEBAUTHN).map((key) => key.id),
       };
-      setState({ step: keys.length ? 'choose' : 'none', keys });
+      show({ step: keys.length ? 'choose' : 'none', keys });
     } catch (e) {
       fail(e);
     }
-  }, [fail, move, startAttempt]);
+  }, [fail, move, show, startAttempt]);
 
   useEffect(() => {
     if (!isInitialized) return;
     if (!isLoggedIn || !hasToken) return void latest.current.navigate('/login', { setRedirect: true });
-    if (!staff) {
-      endAttempt();
-      return move('not-staff');
-    }
     void load();
-  }, [isInitialized, isLoggedIn, hasToken, staff, endAttempt, load, move]);
+  }, [isInitialized, isLoggedIn, hasToken, load]);
 
   useEffect(() => endAttempt, [endAttempt]);
 
@@ -323,7 +329,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   const chosenId = state.chosen?.id;
   const run = useCallback(
     (browser: boolean) => {
-      if (chosenId == null) return;
+      if (chosenId == null || BUSY_STEPS.includes(currentStep.current)) return;
       const provenInBrowser = browserKeys.current.ids.some((id) => id === latest.current.provenKeyId);
       if (provenInBrowser) return void approveInBrowser(chosenId);
       void (browser ? signInInBrowser(chosenId) : approveWithHelper(chosenId));

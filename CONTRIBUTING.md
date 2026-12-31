@@ -478,14 +478,19 @@ build with the switch off has it.
   the account's own Pending key; in the browser it registers the first YubiKey and, for an account whose key works only
   through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12).
 - `/hardware-key/approve` (staff approve the YubiKey they registered on the dashboard with the YubiKey that already
-  counts) has no switch of this app either. Its menu entry ("Approve your YubiKey for the dashboard", every staff
-  session) and its sitemap entry are always there; the page asks `GET /v1/auth/hardwareKey/status` and offers the
-  approval only while the answer has `keySelfApproval: true`. Absent, `false` or malformed means not offered: the page
-  says so and calls no approval route. It has a `HardwareKeyGate` of its own in `src/App.tsx`, apart from the staff
-  pages, and it is the one deliberate exception to a switch that takes the staff pages out of the app: it stays
-  reachable then, because staff need it to move to the dashboard. It is also the one page under `/hardware-key` the
-  staff sign-in returns to after the proof (`HARDWARE_KEY_APPROVE_ROUTE` in `src/util/hardware-key-session.ts`).
-  `src/__tests__/app-routes.test.tsx` pins both. The page serves the move only and is removed later by an order of its
+  counts) has no switch and no role list of this app; it follows `GET /v1/auth/hardwareKey/status` alone. The approval
+  is offered only while the answer has `keySelfApproval: true`; absent, `false` or malformed means not offered: the page
+  says so and calls no approval route, and the menu entry ("Approve your YubiKey for the dashboard") is not shown. The
+  menu asks for the status when it opens, and only with a session the API marked with a hardware key (claim
+  `hardwareKey` or `hardwareKeyUser`), so the menu of a customer sends no request; no answer means no entry
+  (`useSelfApprovalOffered`). The gate of the page asks for the proof while the status says `required`, and a session
+  the API asks for no proof (`required` and `proven` false, for example a customer) sees that the approval is not
+  available. The sitemap entry is always there. The page has a `HardwareKeyGate` of its own in `src/App.tsx`, apart from
+  the staff pages, and it is the one deliberate exception to a switch that takes the staff pages out of the app: it
+  stays reachable then, because staff need it to move to the dashboard. `src/__tests__/app-routes.test.tsx` opens it
+  with every switch of the app on and off. It is also the one page under `/hardware-key` the staff sign-in returns to
+  after the proof (`HARDWARE_KEY_APPROVE_ROUTE` in `src/util/hardware-key-session.ts`, tested in
+  `src/__tests__/hardware-key-session.test.ts`). The page serves the move only and is removed later by an order of its
   own.
 - `walletManagement` (the wallet list and Add wallet: addresses, extended public keys, descriptors, private keys and
   recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no

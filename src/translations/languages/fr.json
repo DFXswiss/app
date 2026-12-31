@@ -3353,7 +3353,6 @@
     "Back to the list": "Retour à la liste",
     "This is not available at the moment": "Ceci n'est pas disponible pour le moment",
     "You cannot approve a YubiKey here yourself at the moment. If your new YubiKey waits for approval, ask a DFX administrator.": "Vous ne pouvez pas approuver vous-même une YubiKey ici pour le moment. Si votre nouvelle YubiKey attend une approbation, adressez-vous à un administrateur DFX.",
-    "Only a staff account approves a YubiKey here. Your account holds no staff role.": "Seul un compte du personnel peut approuver une YubiKey ici. Votre compte n'a aucun rôle du personnel.",
     "No registration waits for you": "Aucun enregistrement ne vous attend",
     "Register your YubiKey on the dashboard first. Then come back to this page and press \"Check again\".": "Enregistrez d'abord votre YubiKey sur le tableau de bord. Revenez ensuite sur cette page et appuyez sur « Vérifier à nouveau ».",
     "Compare the codes": "Comparez les codes",

@@ -147,12 +147,6 @@ function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
         ),
       };
 
-    case 'not-staff':
-      return {
-        title: t('This page is for staff accounts'),
-        text: t('Only a staff account approves a YubiKey here. Your account holds no staff role.'),
-      };
-
     case 'none':
       return {
         title: t('No registration waits for you'),

@@ -186,7 +186,6 @@ const TITLES = {
   none: 'No registration waits for you',
   notOffered: 'This is not available at the moment',
   signIn: 'Please sign in again',
-  staffOnly: 'This page is for staff accounts',
   touch: 'Touch your YubiKey',
   wrongKey: 'This is not your registered YubiKey',
 };
@@ -245,22 +244,31 @@ describe('the session', () => {
     expect(mockAuth.getStatus).not.toHaveBeenCalled();
   });
 
-  it('tells a customer that the page is for staff accounts, without a request', async () => {
-    renderPage(jwt({ role: 'User' }));
+  // the status of the API decides, never the role in the token
+  it.each([
+    ['a customer', { role: 'User' }],
+    ['a staff role', { role: 'Support' }],
+  ])('says calmly that nothing is offered to %s the API asks for no proof', async (_, claims) => {
+    mockAuth.getStatus.mockResolvedValue(status({ required: false, proven: false }));
+    renderPage(jwt(claims));
 
-    expect(await heading(TITLES.staffOnly)).toBeInTheDocument();
-    expect(mockAuth.getStatus).not.toHaveBeenCalled();
+    expect(await heading(TITLES.notOffered)).toBeInTheDocument();
+    expect(mockAuth.getOwnKeys).not.toHaveBeenCalled();
     expectNoApprovalRequest();
   });
 
-  it.each([
-    ['a pending session', { role: 'Account', hardwareKeyUser: 7 }],
-    ['a staff role without a proof', { role: 'Support' }],
-  ])('calls no approval route for %s', async (_, claims) => {
-    renderPage(jwt(claims));
+  it('asks for a new sign-in when the API counts the proof of the session no more', async () => {
+    mockAuth.getStatus.mockResolvedValue(status({ required: true, proven: false }));
+    renderPage();
 
-    expect(await heading(TITLES.staffOnly)).toBeInTheDocument();
+    expect(await heading(TITLES.signIn)).toBeInTheDocument();
     expectNoApprovalRequest();
+  });
+
+  it('opens for a proven session whatever role its token names', async () => {
+    renderPage(jwt({ role: 'RoleOfTheFuture', hardwareKey: PIV_KEY }));
+
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
   });
 });
 
@@ -614,6 +622,31 @@ describe('a session proven in the browser', () => {
     expect(mockAuth.createWebAuthnLoginOptions).not.toHaveBeenCalled();
   });
 
+  it('approves only the second key after the first one was chosen and cancelled', async () => {
+    mockApproval.getSelfApprovals.mockResolvedValue([FIRST, SECOND]);
+    mockApproval.createSelfApprovalWebAuthnOptions.mockImplementation((id: number) =>
+      Promise.resolve({ challenge: `approval-${id}` }),
+    );
+    mockApproval.verifySelfApprovalWebAuthn.mockResolvedValue(approvedKey(SECOND.id));
+    mockWebAuthn.get.mockRejectedValueOnce(cancelled()).mockResolvedValueOnce({ credentialId: 'cred' });
+    await confirm(BROWSER_SESSION);
+    expect(await heading(TITLES.cancelled)).toBeInTheDocument();
+    expect(mockApproval.createSelfApprovalWebAuthnOptions.mock.calls).toEqual([[FIRST.id]]);
+
+    await click('Back to the list');
+    await choose(SECOND.comparisonCode);
+    await click('Approve this YubiKey');
+
+    expect(await heading(TITLES.done)).toBeInTheDocument();
+    expect(mockApproval.createSelfApprovalWebAuthnOptions.mock.calls).toEqual([[FIRST.id], [SECOND.id]]);
+    expect(mockWebAuthn.get.mock.calls[1][0]).toEqual({ challenge: `approval-${SECOND.id}` });
+    // the only verification of the whole visit: nothing of the first key
+    expect(mockApproval.verifySelfApprovalWebAuthn.mock.calls).toEqual([
+      [{ keyId: SECOND.id, challenge: `approval-${SECOND.id}`, credentialId: 'cred' }],
+    ]);
+    expect(screen.getByText(`Comparison code: ${SECOND.comparisonCode}`)).toBeVisible();
+  });
+
   it('closes the open prompt when the page goes away, and ignores its late answer', async () => {
     const touch = deferred<unknown>();
     mockWebAuthn.get.mockReturnValue(touch.promise);
@@ -641,6 +674,27 @@ describe('a session proven in the browser', () => {
     await act(async () => list.reject(apiError(500)));
 
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+});
+
+// both clicks reach the button before the page renders again (one act)
+describe('a repeated click on the confirmation', () => {
+  it.each([
+    ['with the DFX YubiKey app', PIV_SESSION, 'createSelfApprovalChallenge', 'verifySelfApproval'],
+    ['in the browser', BROWSER_SESSION, 'createSelfApprovalWebAuthnOptions', 'verifySelfApprovalWebAuthn'],
+  ] as const)('sends one challenge and one verification %s', async (_, session, challenge, verification) => {
+    renderPage(session);
+    await choose(FIRST.comparisonCode);
+    const button = screen.getByRole('button', { name: 'Approve this YubiKey' });
+
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+
+    expect(await heading(TITLES.done)).toBeInTheDocument();
+    expect(mockApproval[challenge]).toHaveBeenCalledTimes(1);
+    expect(mockApproval[verification]).toHaveBeenCalledTimes(1);
   });
 });
 

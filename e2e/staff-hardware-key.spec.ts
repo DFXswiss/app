@@ -1189,6 +1189,16 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     await confirmFirst(page, { provenBy: 'Piv', helper: 'down', paths: ['Piv'] }, heading);
     await shot(page, 'hardware-key-approve-15-cannot-confirm.png');
   });
+
+  test('16 the menu names the page while the API offers the approval', async ({ page }) => {
+    await openApproval(page);
+    await expect(page.getByRole('heading', { name: CHOOSE })).toBeVisible();
+    await page.getByRole('button', { name: 'Menü öffnen' }).click();
+    // inside the menu: the title of the page has the same words
+    const menu = page.locator('#dfx-navigation-menu');
+    await expect(menu.getByText('Deinen YubiKey für das Dashboard freigeben', { exact: true })).toBeVisible();
+    await shot(page, 'hardware-key-approve-16-menu.png');
+  });
 });
 
 test.describe('Admin page of the staff YubiKeys', () => {
