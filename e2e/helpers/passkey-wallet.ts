@@ -1266,23 +1266,40 @@ export async function openSettingsGroup(page: Page, group: SettingsGroup): Promi
 // How long the page follows a history that unfolds (FOLLOW_MS of passkey-history-fold.tsx).
 const HISTORY_FOLLOW_MS = 500;
 
+/** Scrolls the home page to its end, where the open history stands above the dock. */
+export async function scrollToHistoryEnd(page: Page): Promise<void> {
+  await page.locator('.dfx-wallet-scroll').evaluate((box) => {
+    box.scrollTop = box.scrollHeight;
+  });
+}
+
 /**
- * Unfolds the history of the home page, as a visitor does before reading or opening an entry. The glass design folds it
- * behind one line; without that line (the look with walletGlassDesign off), or when it is open already, nothing happens.
- * The page follows the list only while it unfolds, so a case that needs its entries in the picture waits for them first.
+ * Waits until the page no longer follows the open history, then scrolls to its end. The page follows in leaps, so where
+ * it stops, a few pixels before the end, depends on the frames of the machine.
+ */
+export async function settleHistory(page: Page): Promise<void> {
+  await waitForFolds(page);
+  await page.evaluate(async (follow) => {
+    const start = performance.now();
+    while (performance.now() - start < follow) await new Promise((frame) => requestAnimationFrame(frame));
+  }, HISTORY_FOLLOW_MS);
+  await scrollToHistoryEnd(page);
+}
+
+/**
+ * Unfolds the history of the home page, as a visitor does before reading or opening an entry, and leaves the page at its
+ * end. The glass design folds it behind one line; without that line (the look with walletGlassDesign off) nothing happens.
+ * A case that needs its entries in the picture waits for them first: a row that grows later moves the end.
  */
 export async function openHistory(page: Page): Promise<void> {
   const history = page.getByRole('region', { name: 'History' });
   await expect(history).toBeVisible();
   const line = history.getByRole('button', { name: 'History', exact: true });
   if ((await line.count()) === 0) return;
+  await waitForFolds(page);
   if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
   await expect(line).toHaveAttribute('aria-expanded', 'true');
-  await waitForFolds(page);
-  await page.evaluate(async (follow) => {
-    const start = performance.now();
-    while (performance.now() - start < follow) await new Promise((frame) => requestAnimationFrame(frame));
-  }, HISTORY_FOLLOW_MS);
+  await settleHistory(page);
 }
 
 export async function openDesk(

@@ -16,6 +16,8 @@ import {
   openHistory,
   openSettingsGroup,
   registerThroughGuidance,
+  scrollToHistoryEnd,
+  waitForFolds,
   waitForPlatform,
   walletNetworks,
   WALLET_NETWORK_IDS,
@@ -155,6 +157,7 @@ async function expandAsset(page: Page, name: string): Promise<void> {
     .getByRole('button', { name: new RegExp(`^${name}`) });
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await waitForFolds(page);
 }
 
 // The value of a line of the transaction page.
@@ -2307,6 +2310,7 @@ test.describe('Passkey business history', () => {
     await navigateInApp(page, '/wallet?feature=Passkey');
     await openHistory(page);
     await expect(page.getByText('Could not load transactions.', { exact: true })).toBeVisible();
+    await scrollToHistoryEnd(page);
     await shot(page, 'passkey-business-history-error.png');
   });
 
@@ -2513,6 +2517,9 @@ test.describe('Passkey cancel payment', () => {
     await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] }, cancel: 'ok' });
     await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     const history = page.getByRole('region', { name: 'History' });
+    await expect(
+      page.getByTestId('passkey-history-row').filter({ hasText: 'Sent, waiting for confirmation' }),
+    ).toBeAttached();
     await openHistory(page);
     const row = history.getByRole('button', { name: /Sent, waiting for confirmation/ });
     await expect(row).toHaveCount(1);
@@ -2748,6 +2755,7 @@ test.describe('Passkey cancel payment', () => {
     await openLoadedWallet(page, { account: { outgoing: [cancelling, cancelled] } });
     await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     const history = page.getByRole('region', { name: 'History' });
+    await expect(page.getByTestId('passkey-history-row').filter({ hasText: 'Cancelling…' })).toBeAttached();
     await openHistory(page);
     const cancellingRow = history.getByRole('button', { name: /Cancelling…/ });
     await expect(cancellingRow).toBeVisible();
@@ -2783,7 +2791,9 @@ test.describe('Passkey cancel payment', () => {
       const row = sent({ status, ...block, cancellable: state === 'failed', cancellation: cancellation(state) });
       await openLoadedWallet(page, { account: { outgoing: [row] } });
       await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
-      await expect(page.getByTestId('passkey-cancellation')).toBeVisible();
+      const note = page.getByTestId('passkey-cancellation');
+      await note.scrollIntoViewIfNeeded();
+      await expect(note).toBeInViewport({ ratio: 1 });
       await shot(page, name);
     });
   }
@@ -3354,6 +3364,7 @@ test.describe('Passkey speed up', () => {
       account: { outgoing: [sent({ currentTxid: FASTER }), faster('broadcast')] },
     });
     const history = page.getByRole('region', { name: 'History' });
+    await expect(page.getByTestId('passkey-history-row').filter({ hasText: 'Speeding up…' })).toBeAttached();
     await openHistory(page);
     const row = history.getByRole('button', { name: /Speeding up…/ });
     await expect(row).toHaveCount(1);
@@ -3406,6 +3417,7 @@ test.describe('Passkey sale', () => {
       submit: 'refused',
     });
     const history = page.getByRole('region', { name: 'History' });
+    await expect(page.getByTestId('passkey-history-row').filter({ hasText: '≈ +10.53 EUR' })).toBeAttached();
     await openHistory(page);
     const sold = history.getByRole('button', { name: /Sold/ });
     await expect(sold).toHaveCount(1);

@@ -57,7 +57,13 @@ import {
   waitForGlassRest,
   walletPage,
 } from './helpers/passkey-spec';
-import { openHistory, openSettingsGroup, waitForFolds } from './helpers/passkey-wallet';
+import {
+  openHistory,
+  openSettingsGroup,
+  scrollToHistoryEnd,
+  settleHistory,
+  waitForFolds,
+} from './helpers/passkey-wallet';
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
 // CI shards instead of running one after another in one worker (a render shard timed out on them).
@@ -1749,11 +1755,14 @@ test.describe('Passkey wallet design', () => {
     const historyId = await historyCard.evaluate((node) => node.closest('[id]')?.id);
     await expect(line).toHaveAttribute('aria-controls', String(historyId));
     await expect(page.getByText('Payment', { exact: true })).toHaveClass(/text-dfxGray-800/);
+    await settleHistory(page);
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-history-expanded.png', { fullPage: true });
     await page.setViewportSize({ width: 1280, height: 720 });
     await expect(line).toHaveAttribute('aria-expanded', 'true');
     await expect(historyCard).toBeVisible();
+    // The page follows the list only while it unfolds, not when the window changes.
+    await scrollToHistoryEnd(page);
     await expect(page).toHaveScreenshot('passkey-wallet-history-expanded-desk.png', { fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     const scrollport = page.locator('#app-root > div.overflow-auto');
@@ -1800,6 +1809,7 @@ test.describe('Passkey wallet design', () => {
     await rows.getByRole('button', { name: /^Ether/ }).click();
     await expect(page.getByTestId('passkey-asset-network')).toHaveCount(1);
     await expect(page.getByTestId('passkey-asset-address')).toHaveCount(0);
+    await waitForFolds(page);
     await rows.getByRole('button', { name: /^Test Bitcoin/ }).click();
     await expect(page.getByTestId('passkey-asset-network')).toHaveCount(3);
     await expectBitcoinOnlyRows(page);
@@ -1837,6 +1847,7 @@ test.describe('Passkey wallet design', () => {
     await openHistory(page);
     await expect(page.getByText('Could not load transactions.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await scrollToHistoryEnd(page);
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-history-error.png', { fullPage: true });
   });
@@ -1870,6 +1881,7 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await openHistory(page);
     await expect(page.getByLabel('Loading more transactions')).toBeVisible();
+    await scrollToHistoryEnd(page);
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-history-loading.png', { fullPage: true });
   });
@@ -2083,5 +2095,6 @@ test('wallet shows the wallet-api error when the Bitcoin account cannot be loade
     'Your wallet was refreshed too often. Please try again in a minute.',
   );
   await expect(page.getByRole('region', { name: 'History' }).getByText('Not available yet')).toBeVisible();
+  await scrollToHistoryEnd(page);
   await expect(page).toHaveScreenshot('passkey-wallet-bitcoin-offline.png');
 });
