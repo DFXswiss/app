@@ -6,6 +6,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.fn(), isCopying: false }) }));
 jest.mock('@dfx.swiss/react-components', () => ({ CopyButton: () => null }));
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => undefined }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   // The recipient field checks a Bitcoin address with the package's own script check, as in passkey-transfer.test.tsx.
