@@ -382,12 +382,18 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
 
       it('opens the login sheet over the login card, and Close leads back to that card', async () => {
         await renderGlass();
+        // A click with a pointer or a key focuses the button in a browser; fireEvent does not.
+        const entry = screen.getByRole('button', { name: 'Use e-mail and password' });
+        entry.focus();
         await click('Use e-mail and password');
         expect(sheet()).toBeInTheDocument();
+        expect(screen.getByLabelText('E-mail address')).toHaveFocus();
         expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
         await click('Close');
         expect(sheet()).not.toBeInTheDocument();
         expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+        // The card stayed mounted behind the sheet, so its button has the focus again.
+        expect(entry).toHaveFocus();
         expect(mockLogin).not.toHaveBeenCalled();
       });
 
@@ -395,11 +401,14 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
         mockPathname = '/wallet';
         mockLogin.mockRejectedValue(Object.assign(new Error('NotAllowedError'), { name: 'NotAllowedError' }));
         await renderGlass();
+        const entry = screen.getByRole('button', { name: 'Use e-mail and password' });
+        entry.focus();
         await click('Use e-mail and password');
         expect(sheet()).toBeInTheDocument();
         expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
         await click('Close');
         expect(sheet()).not.toBeInTheDocument();
+        expect(entry).toHaveFocus();
         expect(mockLogin).toHaveBeenCalledTimes(1);
       });
 

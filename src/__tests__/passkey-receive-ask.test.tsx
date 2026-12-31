@@ -234,6 +234,24 @@ describe('On-Chain with an amount', () => {
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
   });
 
+  it('gives the focus back to its row when Apply, Enter or Remove hides the form', async () => {
+    await show('bitcoin');
+    await press('Set an amount');
+    amount().focus();
+    type(amount(), '0.0005');
+    await act(async () => void fireEvent.keyDown(amount(), { key: 'Enter' }));
+    const row = screen.getByRole('button', { name: 'Change amount' });
+    expect(row).toHaveFocus();
+    await press('Change amount');
+    screen.getByRole('button', { name: 'Apply' }).focus();
+    await press('Apply');
+    expect(row).toHaveFocus();
+    await press('Change amount');
+    screen.getByRole('button', { name: 'Remove' }).focus();
+    await press('Remove');
+    expect(screen.getByRole('button', { name: 'Set an amount' })).toHaveFocus();
+  });
+
   it('takes the amount in the display currency and keeps the sats over a switch of the unit', async () => {
     await show('bitcoin', { fiat: fiat() });
     await press('Set an amount');
@@ -402,6 +420,8 @@ describe('Lightning with an amount', () => {
     expect(receive).toHaveBeenCalledWith('bolt11', 50000, 'Tea');
     const waiting = () => expect(screen.getByText(SPARK_RECEIVE_TEXTS.bolt11.pending)).toBeInTheDocument();
     waiting();
+    // The row stays the same one while the code gives way to the waiting line, and keeps the focus.
+    expect(screen.getByRole('button', { name: 'Change amount' })).toHaveFocus();
     session({ status: 'pending', request: { method: 'bolt11' } });
     await again('lightning');
     waiting();

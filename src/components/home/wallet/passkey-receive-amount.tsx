@@ -1,4 +1,4 @@
-import { useId, useState, type JSX, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { browserLanguages, decimalSeparator, formatBtc, typedSeparator } from './passkey-bitcoin';
 import {
@@ -38,6 +38,7 @@ export default function PasskeyReceiveAmount({
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const id = useId();
+  const row = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [unit, setUnit] = useState<EntryUnit>('btc');
   const [input, setInput] = useState('');
@@ -63,11 +64,17 @@ export default function PasskeyReceiveAmount({
     setKept(switched.sats);
   }
 
+  // The pressed control is hidden with the form, so the focus goes to the row that opens it again.
+  function close(): void {
+    setOpen(false);
+    row.current?.focus();
+  }
+
   function apply(): void {
     if (!usable) return;
     const text = valueOf(sats);
     const trimmed = note.trim();
-    setOpen(false);
+    close();
     onApply({
       sats,
       ...(trimmed !== '' && { note: trimmed }),
@@ -80,7 +87,7 @@ export default function PasskeyReceiveAmount({
   }
 
   function remove(): void {
-    setOpen(false);
+    close();
     setInput('');
     setKept(undefined);
     setNote('');
@@ -90,6 +97,7 @@ export default function PasskeyReceiveAmount({
   return (
     <div className="passkey-receive-amount" data-testid="passkey-receive-amount">
       <button
+        ref={row}
         type="button"
         className="passkey-row"
         aria-expanded={open}

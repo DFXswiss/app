@@ -882,9 +882,9 @@ build with the switch off has it.
   `walletGlassDesign`, Display and Wallets stay open,
   Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
   closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
-  the very bottom (owner order of 2026-12-15, #2090). With `walletGlassDesign` on, the groups Advanced (while expert
-  mode is offered) and Wallet and support stay open, and Security, Export, Help and Danger zone start closed and fold
-  whatever this switch says. It has no route and no backend request of
+  the very bottom (owner order of 2026-12-15, #2090). With `walletGlassDesign` on, Wallet and support stays
+  open, and Display, the row Expert mode (under Advanced, while expert mode is offered), Security, Export, Help and
+  Danger zone start closed and fold whatever this switch says. It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`). With

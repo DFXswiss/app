@@ -1638,6 +1638,7 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await openSettingsGroup(page, 'Display');
     const eur = dialog.getByRole('button', { name: 'EUR', exact: true });
     await eur.click();
     await expect(eur).toHaveAttribute('aria-pressed', 'true');
@@ -1659,7 +1660,9 @@ test.describe('Passkey wallet design', () => {
       };
     });
     await openWallet(page);
+    await openHistory(page);
     await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
+    await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-history-empty.png', { fullPage: true });
   });
 

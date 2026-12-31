@@ -1229,8 +1229,11 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
   });
 }
 
-/** A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on. */
-export type SettingsGroup = 'Security' | 'Export' | 'Help';
+/**
+ * A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on, or in the
+ * glass design (Display only there).
+ */
+export type SettingsGroup = 'Display' | 'Security' | 'Export' | 'Help';
 
 /**
  * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
