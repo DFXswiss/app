@@ -626,6 +626,51 @@ describe('a node that does not answer', () => {
     expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["wallet-api's 503", Object.assign(new Error('x'), { statusCode: 503, code: 'WaystoneNodeUnavailable' })],
+    ['a network failure', new TypeError('Failed to fetch')],
+  ])('signs nothing when the account read ends in %s while the user confirmed', async (_case, failure) => {
+    sendingPackage();
+    const api = apiWith();
+    const confirm = jest.fn(async () => {
+      api.waystoneLiveAccount.mockRejectedValue(failure);
+      expect(await wallet.account()).toMatchObject({ kind: 'error' });
+      return { signature: 'sig' };
+    });
+    const wallet = openWallet(confirm, api);
+    await expect(wallet.send(request)).resolves.toEqual(nodeDown);
+    expect(confirm).toHaveBeenCalledWith(PAYMENT);
+    expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sends once it shows the node', true],
+    ['signs nothing once it fails', false],
+  ])('waits for an account read still under way after the confirmation: %s', async (_case, answers) => {
+    sendingPackage();
+    const api = apiWith();
+    let settle!: () => void;
+    const confirm = jest.fn(async () => {
+      api.waystoneLiveAccount.mockReturnValue(
+        new Promise((resolve, reject) => {
+          settle = () => (answers ? resolve(ACCOUNT_ANSWER) : reject(new TypeError('Failed to fetch')));
+        }),
+      );
+      void wallet.account();
+      return { signature: 'sig' };
+    });
+    const wallet = openWallet(confirm, api);
+    const sent = wallet.send(request);
+    for (let step = 0; step < 50; step += 1) await Promise.resolve();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
+    settle();
+    await expect(sent).resolves.toEqual(
+      answers ? { kind: 'ok', value: { answer: 'submit', rulesVersion: 3 } } : nodeDown,
+    );
+    expect(api.waystoneLiveSubmit).toHaveBeenCalledTimes(answers ? 1 : 0);
+  });
+
   it('sends once the node answers again', async () => {
     sendingPackage();
     const api = apiWith();

@@ -44,14 +44,12 @@ The device transport module is not wallet code. The wallet client rule allows th
 exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the module loads only the hardware signers of
 `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`, `trezor`, `bitbox02`) and
 its own files and uses no network global. The signers load their device SDK themselves (`@ledgerhq/hw-transport-*` with
-`ledger-bitcoin`, `@trezor/connect-web`, `@bitboxswiss/bitbox-api`), each only when its device is chosen. npm marks the
-earlier `bitbox-api` as deprecated in favour of `@bitboxswiss/bitbox-api`; the signer uses the successor since
-`@dfx.swiss/wallet` `2.0.0-beta.25`, and only the DFX login with a BitBox02 (`src/hooks/wallets/bitbox.hook.ts`) still
-loads `bitbox-api`. `package.json` overrides the `bitcoinjs-lib` below `@bitboxswiss/bitbox-api` with the app's own
-version (GHSA-8vv3-6qpc-gpw6).
+`ledger-bitcoin`, `@trezor/connect-web`, `@bitboxswiss/bitbox-api`), each only when its device is chosen.
 
-`close` of `bitbox-api` 0.13.0 throws while a request waits at the device, so a signer on it leaves the device open and
-the page cannot connect it again (proof 11 of section 8.2 of `docs/own-key-wallets.md`).
+`BitBox02Signer` uses `@bitboxswiss/bitbox-api` since `@dfx.swiss/wallet` `2.0.0-beta.25`: a request that waits at the
+device can be ended, and the page connects the device again (proof 11 of section 8.2 of `docs/own-key-wallets.md`). The
+BitBox02 sign-in of the login screen (`src/hooks/wallets/bitbox.hook.ts`) stays on `bitbox-api`, which npm marks as
+deprecated in favour of `@bitboxswiss/bitbox-api`.
 
 ## Device and platform
 

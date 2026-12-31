@@ -206,16 +206,24 @@ function ofGeneration<T extends { rulesVersion?: number }>(answer: T): T {
 }
 
 /**
- * Whether the node of wallet-api answers, as the newest account answer of this wallet says (`node.status`). The package
+ * Whether the node of wallet-api answers, as the newest account read of this wallet says (`node.status`). The package
  * reads the account right after it prepared a payment, so the check around the confirmation (`openWaystoneWallet`)
- * knows the state of that moment without a call of its own; before any account answer it counts as not answering.
+ * knows the state of that moment without a call of its own. Before any read, and after a read that failed (wallet-api's
+ * 503, no network, another rules generation), it counts as not answering. A read under way is not known yet: the check
+ * waits for it (the wallet reads again whenever an event or the window's focus comes, also while the user confirms).
  */
 interface NodeWatch {
-  up: boolean;
+  up: Promise<boolean>;
 }
 
-function requireNode(node: NodeWatch): void {
-  if (!node.up) throw refuse(NODE_UNAVAILABLE);
+async function requireNode(node: NodeWatch): Promise<void> {
+  let newest: Promise<boolean>;
+  let up: boolean;
+  do {
+    newest = node.up;
+    up = await newest;
+  } while (newest !== node.up);
+  if (!up) throw refuse(NODE_UNAVAILABLE);
 }
 
 /**
@@ -237,10 +245,13 @@ function sharedCalls(api: unknown, node: NodeWatch): WaystoneTripleApi | undefin
   }
   return {
     waystoneLiveAddress: async (request) => ofGeneration(await waystoneLiveAddress.call(client, request)),
-    waystoneLiveAccount: async () => {
-      const account = ofGeneration(await waystoneLiveAccount.call(client));
-      node.up = account.node?.status === 'ok';
-      return account;
+    waystoneLiveAccount: () => {
+      const read = (async () => ofGeneration(await waystoneLiveAccount.call(client)))();
+      node.up = read.then(
+        (account) => account.node?.status === 'ok',
+        () => false,
+      );
+      return read;
     },
     waystoneLivePrepare: async (request) => ofGeneration(await waystoneLivePrepare.call(client, request)),
     // Not checked here: the payment is already submitted. The package reads the answer: whatever does not show the
@@ -335,15 +346,15 @@ export function openWaystoneWallet(options: {
     return { kind: 'unavailable', reason: 'switch-off' };
   }
   if (!options.keys || options.keys.wiped) return { kind: 'unavailable', reason: 'locked' };
-  const node: NodeWatch = { up: false };
+  const node: NodeWatch = { up: Promise.resolve(false) };
   const calls = sharedCalls(options.api, node);
   if (!calls) return { kind: 'unavailable', reason: 'client' };
   // Nothing is signed while the node does not answer: neither shown for a review, nor signed when the node went away
   // while the user confirmed. The package signs only after this answered.
   const confirm: WaystoneConfirm = async (payment) => {
-    requireNode(node);
+    await requireNode(node);
     const confirmation = await options.confirm(payment);
-    requireNode(node);
+    await requireNode(node);
     return confirmation;
   };
 

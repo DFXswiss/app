@@ -55,6 +55,32 @@ export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
 }
 
+// Whether the open session has an event stream that brings its changes: true from the start of a stream wallet-api
+// offers, also while it is opened again (the safety poll loads then), false once the session has none (not offered,
+// refused with 401 or 403, switched off, or the wallet closed).
+let streamRuns = false;
+const streamListeners = new Set<() => void>();
+
+function setStreamRuns(runs: boolean): void {
+  if (streamRuns === runs) return;
+  streamRuns = runs;
+  streamListeners.forEach((listener) => listener());
+}
+
+function subscribeStreamRuns(listener: () => void): () => void {
+  streamListeners.add(listener);
+  return () => {
+    streamListeners.delete(listener);
+  };
+}
+
+const getStreamRuns = () => streamRuns;
+
+/** Whether the live version follows wallet-api's events, so a screen needs no timer of its own to see a change. */
+export function useLiveStreamRuns(): boolean {
+  return useSyncExternalStore(subscribeStreamRuns, getStreamRuns, getStreamRuns);
+}
+
 /** Whether wallet-api offers the event stream (its feature `liveUpdates`, passkey-wallet-features.ts). */
 export function liveUpdatesOffered(config: object): boolean {
   return isWalletFeatureEnabled(config, 'liveUpdates');
@@ -134,6 +160,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     clearTimeout(heartbeatTimer);
     if (error instanceof WalletStreamRefused && (error.status === 401 || error.status === 403)) {
       streamOff = true;
+      setStreamRuns(false);
       stopPoll();
       return;
     }
@@ -194,10 +221,12 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   window.addEventListener('focus', refresh);
   window.addEventListener('offline', onOffline);
   window.addEventListener('online', onOnline);
+  setStreamRuns(stream);
   connect();
 
   return () => {
     stopped = true;
+    setStreamRuns(false);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('focus', refresh);
     window.removeEventListener('offline', onOffline);

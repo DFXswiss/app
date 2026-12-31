@@ -1053,8 +1053,9 @@ list (6.5), the account view with step 7 and the writes of the new tile with ste
 be shown with the published simulator, so nothing of steps 2 to 8 may rest on a refusal at the device, nor on a hold
 longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer until `2.0.0-beta.24`: the signers of
 PKG-3 (steps 3 and 6 of section 7) have to be built on `@bitboxswiss/bitbox-api`, the maker's successor package. That
-version pins `bitcoinjs-lib` 7.0.1, which has a published advisory; PKG-3 settles it before the library reaches the
-product (`e2e-stack/README.md`, "BitBox02 simulators").
+version pins `bitcoinjs-lib` 7.0.1, which has a published advisory (GHSA-8vv3-6qpc-gpw6). The library is in the product
+since the app pins `@dfx.swiss/wallet` `2.0.0-beta.52`; an override in `package.json` installs it with the app's own,
+fixed `bitcoinjs-lib` (`e2e-stack/README.md`, "BitBox02 simulators").
 
 Results of the test run `tr-bced037fd92b` of commit `5bcf4d2f` (2026-12-29, an arm64 test VM with 8 cores, the
 simulators under emulation; 41 cases passed, none failed, 3 are `test.fixme`):
