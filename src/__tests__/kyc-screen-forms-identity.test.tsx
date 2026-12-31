@@ -271,28 +271,26 @@ const mockSettings = {
   nationalityCountries: [COUNTRY_CH, COUNTRY_DE] as Array<typeof COUNTRY_CH> | undefined,
 };
 
-jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
-jest.mock('../components/kyc-status', () => ({ KycStatusTable: () => null }));
-// the location answers asynchronously; a test can let it arrive late with lateCountryCode()
-let mockInitialCountryCode: string | undefined = 'CH';
-const mockCountryCodeSetters = new Set<(code?: string) => void>();
-jest.mock('../hooks/geo-location.hook', () => {
+// the country lists answer asynchronously; a test can let them arrive late with lateCountries()
+const mockSettingsUpdates = new Set<() => void>();
+jest.mock('../contexts/settings.context', () => {
   // babel-plugin-jest-hoist runs this factory before file imports.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const React = require('react');
   return {
-    useGeoLocation: () => {
-      const [countryCode, setCountryCode] = React.useState(mockInitialCountryCode);
+    useSettingsContext: () => {
+      const [, update] = React.useReducer((count: number) => count + 1, 0);
       React.useEffect(() => {
-        mockCountryCodeSetters.add(setCountryCode);
+        mockSettingsUpdates.add(update);
         return () => {
-          mockCountryCodeSetters.delete(setCountryCode);
+          mockSettingsUpdates.delete(update);
         };
       }, []);
-      return { countryCode };
+      return mockSettings;
     },
   };
 });
+jest.mock('../components/kyc-status', () => ({ KycStatusTable: () => null }));
 jest.mock('../hooks/guard.hook', () => ({ useUserGuard: () => undefined }));
 
 jest.mock('../hooks/kyc-helper.hook', () => ({
@@ -317,6 +315,8 @@ jest.setTimeout(30000);
 
 const PROOF = new File(['proof'], 'register.pdf', { type: 'application/pdf' });
 let activeStepName = 'ContactData';
+// the country the API names for the connection; undefined: the field is missing from the session answer
+let connectionCountry: string | undefined = 'CH';
 
 function session(stepName: string, withStepSession = true) {
   const currentStep = {
@@ -331,6 +331,7 @@ function session(stepName: string, withStepSession = true) {
     kycClients: [],
     kycSteps: [currentStep],
     currentStep,
+    ...(connectionCountry ? { connectionCountry } : {}),
   };
 }
 
@@ -376,9 +377,10 @@ async function pick(name: string, index: number) {
   });
 }
 
-async function lateCountryCode(code: string) {
+async function lateCountries(lists: Partial<Pick<typeof mockSettings, 'allowedCountries' | 'nationalityCountries'>>) {
   await act(async () => {
-    mockCountryCodeSetters.forEach((setCountryCode) => setCountryCode(code));
+    Object.assign(mockSettings, lists);
+    mockSettingsUpdates.forEach((update) => update());
   });
 }
 
@@ -426,7 +428,7 @@ async function fillPersonalData(organization = false) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockAppParams = { lang: 'EN' };
-  mockInitialCountryCode = 'CH';
+  connectionCountry = 'CH';
   activeStepName = 'ContactData';
   mockSettings.nationalityCountries = [COUNTRY_CH, COUNTRY_DE];
   mockSettings.allowedCountries = [COUNTRY_DE, COUNTRY_CH];
@@ -752,8 +754,8 @@ describe('KycScreen forms pre-filled from the link', () => {
     expect(screen.getByTestId('organizationAddress.street')).toHaveValue('Org Street');
   });
 
-  it('keeps the address the customer entered when the location arrives late', async () => {
-    mockInitialCountryCode = undefined;
+  it('keeps the address the customer entered when the country list arrives late', async () => {
+    mockSettings.allowedCountries = [COUNTRY_DE];
     mockAppParams = LINK_DATA;
     await renderStep('PersonalData');
     expect(await screen.findByTestId('address.street', undefined, { timeout: 10000 })).toHaveValue('Link Street');
@@ -763,7 +765,7 @@ describe('KycScreen forms pre-filled from the link', () => {
     await pick('address.country', 0);
     await typeField('organizationAddress.street', 'Own Org Street');
 
-    await lateCountryCode('CH');
+    await lateCountries({ allowedCountries: [COUNTRY_DE, COUNTRY_CH] });
 
     expect(screen.getByTestId('address.street')).toHaveValue('Own Street');
     expect(screen.getByTestId('address.city')).toHaveValue('Basel');
@@ -787,14 +789,14 @@ describe('KycScreen forms pre-filled from the link', () => {
     );
   });
 
-  it('fills only an empty country when the location arrives late', async () => {
-    mockInitialCountryCode = undefined;
+  it('fills only an empty country when the country list arrives late', async () => {
+    mockSettings.allowedCountries = [COUNTRY_DE];
     mockAppParams = { ...LINK_DATA, accountType: 'Personal', country: undefined };
     await renderStep('PersonalData');
     expect(await screen.findByTestId('address.street', undefined, { timeout: 10000 })).toHaveValue('Link Street');
     expect(screen.getByTestId('address.country-value')).toBeEmptyDOMElement();
 
-    await lateCountryCode('CH');
+    await lateCountries({ allowedCountries: [COUNTRY_DE, COUNTRY_CH] });
 
     expect(screen.getByTestId('address.street')).toHaveValue('Link Street');
     await clickButton('Next');
@@ -807,8 +809,8 @@ describe('KycScreen forms pre-filled from the link', () => {
     );
   });
 
-  it('keeps a country text that names none when the location arrives late', async () => {
-    mockInitialCountryCode = undefined;
+  it('keeps a country text that names none when the country list arrives late', async () => {
+    mockSettings.allowedCountries = [COUNTRY_DE];
     mockAppParams = { ...LINK_DATA, accountType: 'Personal', country: undefined };
     await renderStep('PersonalData');
     expect(await screen.findByTestId('address.street', undefined, { timeout: 10000 })).toHaveValue('Link Street');
@@ -816,7 +818,7 @@ describe('KycScreen forms pre-filled from the link', () => {
     await act(async () => {
       fireEvent.change(screen.getByTestId('address.country-search'), { target: { value: 'Schwei' } });
     });
-    await lateCountryCode('CH');
+    await lateCountries({ allowedCountries: [COUNTRY_DE, COUNTRY_CH] });
 
     expect(screen.getByTestId('address.country-value')).toBeEmptyDOMElement();
     expect(screen.getByTestId('address.country-unmatched')).toHaveTextContent('Please select a country from the list');
@@ -836,7 +838,7 @@ describe('KycScreen country autofill', () => {
   }
 
   async function fillPersonalAddressWithoutCountry() {
-    mockInitialCountryCode = undefined;
+    connectionCountry = undefined;
     await renderStep('PersonalData');
     await pick('accountType', 0);
     await screen.findByTestId('firstName', undefined, { timeout: 10000 });
@@ -974,6 +976,42 @@ describe('KycScreen legal entity data', () => {
 });
 
 describe('KycScreen nationality data', () => {
+  it('preselects the country of the connection and submits it', async () => {
+    await renderStep('NationalityData');
+    expect(screen.getByTestId('nationality-value')).toHaveTextContent('CH');
+    expect(mockSetNationalityData).not.toHaveBeenCalled();
+
+    await clickButton('Next');
+    expect(mockSetNationalityData).toHaveBeenCalledWith('kyc-code', 'step-url', { nationality: COUNTRY_CH });
+  });
+
+  it.each([
+    ['names no country', undefined],
+    ['names a country that is not offered', 'US'],
+  ])('starts empty when the API %s', async (_, country) => {
+    connectionCountry = country;
+    await renderStep('NationalityData');
+    expect(screen.getByTestId('nationality-value')).toBeEmptyDOMElement();
+  });
+
+  it('preselects the country when the country list arrives late', async () => {
+    mockSettings.nationalityCountries = undefined;
+    await renderStep('NationalityData');
+    expect(screen.getByTestId('nationality-value')).toBeEmptyDOMElement();
+
+    await lateCountries({ nationalityCountries: [COUNTRY_CH, COUNTRY_DE] });
+    expect(screen.getByTestId('nationality-value')).toHaveTextContent('CH');
+  });
+
+  it('keeps the nationality the customer chose when the country list arrives late', async () => {
+    mockSettings.nationalityCountries = [COUNTRY_DE];
+    await renderStep('NationalityData');
+    await pick('nationality', 0);
+
+    await lateCountries({ nationalityCountries: [COUNTRY_CH, COUNTRY_DE] });
+    expect(screen.getByTestId('nationality-value')).toHaveTextContent('DE');
+  });
+
   it('uses an empty list when nationality countries are unavailable', async () => {
     mockSettings.nationalityCountries = undefined;
     await renderStep('NationalityData');
