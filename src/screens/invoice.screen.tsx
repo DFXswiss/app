@@ -39,6 +39,13 @@ const relativeBaseUrl = '/pl';
 // The values of `pay` that open the page for the payer; with any other value it stays the merchant's page.
 const PAY_VALUES = ['1', 'true', 'yes'];
 
+const MAX_ROUTE_ID = 2147483647;
+
+// The API reads digits in the range of its IDs as a route ID and everything else as a label, such as `1e3`.
+function isRouteId(recipient: string): boolean {
+  return /^\d+$/.test(recipient.trim()) && Number(recipient) >= 1 && Number(recipient) <= MAX_ROUTE_ID;
+}
+
 function formKey({ recipient, invoiceId, amount }: Partial<FormData>): string {
   return JSON.stringify([recipient, invoiceId, amount]);
 }
@@ -99,6 +106,11 @@ export default function InvoiceScreen(): JSX.Element {
     setTimeout(() => recipientFieldRef.current?.focus(), 200);
   }, []);
 
+  // another printed code can open while the page stays mounted
+  useEffect(() => {
+    if (printedRecipient) setValue('recipient', printedRecipient);
+  }, [printedRecipient]);
+
   useEffect(() => {
     recipientRequest.current++;
     setValidatedRecipient(undefined);
@@ -117,6 +129,9 @@ export default function InvoiceScreen(): JSX.Element {
   }, [data?.recipient]);
 
   useEffect(() => {
+    // The check opens the invoice. Right after a change of the merchant the debounced values are still those typed for
+    // the one before, while the form is empty again.
+    if (isPayer && formKey(data ?? {}) !== formKey(form)) return;
     if (validatedRecipient && validatedRecipient === data?.recipient && data.invoiceId && data.amount)
       validatePayment(data);
   }, [data?.recipient, data?.invoiceId, data?.amount, validatedRecipient]);
@@ -131,7 +146,8 @@ export default function InvoiceScreen(): JSX.Element {
     setCurrency(undefined);
     setIsLoadingRecipient(true);
 
-    getPaymentRecipient(recipient)
+    // The SDK puts the recipient into the URL as it is, so `A+B` would ask for `A B`.
+    getPaymentRecipient(isPayer ? encodeURIComponent(recipient) : recipient)
       .then(({ currency }) => {
         if (isStale()) return;
         setErrorRecipient(undefined);
@@ -158,8 +174,9 @@ export default function InvoiceScreen(): JSX.Element {
     setIsLoadingPayment(true);
 
     const expiryDate = addYears(new Date(), 1);
+    const isId = isPayer ? isRouteId(data.recipient) : !isNaN(Number(data.recipient));
     const payment = {
-      [!isNaN(Number(data.recipient)) ? 'routeId' : 'route']: data.recipient,
+      [isId ? 'routeId' : 'route']: data.recipient,
       amount: data.amount.toString(),
       message: data.invoiceId,
     };

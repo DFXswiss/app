@@ -71,9 +71,10 @@ test.describe('Invoice page for the payer', () => {
     await page.setViewportSize(PHONE);
     await stubApi(page, MERCHANT);
     await page.goto('/invoice?pay=1&lang=en');
+    // the page focuses the empty field itself, shortly after it opened; the picture shows it with the focus
     const merchant = page.getByPlaceholder('Merchant');
+    await expect(merchant).toBeFocused();
     await merchant.fill('garden-shop');
-    await merchant.blur();
 
     await expect(page.getByRole('img', { name: 'Merchant found' })).toBeVisible();
     await expect(page.getByPlaceholder('Invoice number')).toBeEnabled();

@@ -255,22 +255,43 @@ describe('the merchant of the invoice', () => {
 describe('the way to the payment', () => {
   it.each([
     ['shop', { route: 'shop' }],
+    ['A+B & Co', { route: 'A+B & Co' }],
     ['42', { routeId: '42' }],
+    [' 42', { routeId: ' 42' }],
+    ['2147483647', { routeId: '2147483647' }],
+    // no IDs for the API: outside of their range, or no digits
+    ['0', { route: '0' }],
+    ['2147483648', { route: '2147483648' }],
+    ['1e3', { route: '1e3' }],
   ])('takes only the checked payment of %s to /pl', async (recipient, route) => {
     const { router } = await openChecked(
-      `?lightning=LNURL1FOREIGN&merchant=foreign&recipient=${recipient}&pay=1&route=foreign&routeId=7&amount=999` +
+      `?lightning=LNURL1FOREIGN&merchant=foreign&recipient=${encodeURIComponent(recipient)}&pay=1&route=foreign&routeId=7&amount=999` +
         '&message=foreign&externalId=foreign&redirect-uri=https%3A%2F%2Fexample.com&version=2',
     );
     await fillInvoice();
     fireEvent.click(payButton());
 
     expect(router.state.location.pathname).toBe('/pl');
+    expect(mockGetPaymentRecipient).toHaveBeenCalledWith(encodeURIComponent(recipient));
     const { expiryDate } = mockGetInvoicePayment.mock.calls[0][0];
     expect(mockGetInvoicePayment.mock.calls[0][0]).toEqual({ ...route, amount: '12.5', message: 'INV-1', expiryDate });
     expect([...new URLSearchParams(router.state.location.search)].sort()).toEqual(
       Object.entries({ ...route, amount: '12.5', message: 'INV-1', expiryDate: expiryDate.toISOString() }).sort(),
     );
     expect(screen.getByText('payment page')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['A+B', { route: 'A+B' }],
+    ['1e3', { routeId: '1e3' }],
+  ])('sends the recipient %s of the merchant page as before', async (recipient, route) => {
+    await openChecked(`?recipient=${encodeURIComponent(recipient)}`);
+    type('Invoice ID', 'INV-1');
+    type('Amount', '12.5');
+    await settle();
+
+    expect(mockGetPaymentRecipient).toHaveBeenCalledWith(recipient);
+    expect(mockGetInvoicePayment.mock.calls[0][0]).toMatchObject(route);
   });
 
   // the page itself keeps nothing foreign, and a parameter that comes back into its URL still stays behind
@@ -407,6 +428,42 @@ describe('answers that no longer match the form', () => {
     await settle();
     expect(payButton()).toBeDisabled();
     expect(screen.getByPlaceholderText('Invoice number')).toHaveValue('');
+  });
+
+  // the check of an invoice opens it at the API
+  it('opens no invoice of a new merchant with the values typed for the one before', async () => {
+    await openChecked('?pay=1');
+    type('Merchant', 'shop');
+    await settle();
+    await fillInvoice();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(1);
+
+    type('Merchant', 'other');
+    await settle();
+    await settle();
+    expect(screen.getByRole('img', { name: 'Merchant found' })).toBeInTheDocument();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(1);
+
+    await fillInvoice('INV-2', '3');
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(2);
+    expect(mockGetInvoicePayment.mock.calls[1][0]).toMatchObject({ route: 'other', message: 'INV-2', amount: '3' });
+  });
+
+  it('starts over when another printed code opens on the same page', async () => {
+    const { router } = await openChecked('?recipient=first&pay=1');
+    await fillInvoice();
+    expect(payButton()).toBeEnabled();
+
+    await act(async () => router.navigate('/invoice?recipient=second&pay=1'));
+    expect(screen.getByRole('group', { name: 'Merchant' })).toHaveTextContent('second');
+    expect(payButton()).toBeDisabled();
+
+    await settle();
+    expect(screen.getByPlaceholderText('Invoice number')).toHaveValue('');
+    await fillInvoice('INV-2', '3');
+    fireEvent.click(payButton());
+    const params = new URLSearchParams(router.state.location.search);
+    expect([params.get('route'), params.get('message'), params.get('amount')]).toEqual(['second', 'INV-2', '3']);
   });
 
   it('gives the link back when the payer returns to the checked values', async () => {
