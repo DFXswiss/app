@@ -51,6 +51,12 @@ async function shoot(page: Page, name: string): Promise<void> {
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
+// The payments on their way stand below the form; the wallet scrolls in its own frame, so a full-page shot cuts them off.
+async function shootOutgoing(page: Page, name: string): Promise<void> {
+  await page.getByTestId('passkey-evm-outgoing').scrollIntoViewIfNeeded();
+  await shoot(page, name);
+}
+
 for (const [device, viewport] of Object.entries(SIZES)) {
   test.describe(`sending on the EVM networks on ${device}`, () => {
     test.beforeEach(({ page }) => page.setViewportSize(viewport));
@@ -107,8 +113,7 @@ for (const [device, viewport] of Object.entries(SIZES)) {
 
     test('speeds a payment up and cancels it', async ({ page }) => {
       await openForm(page, { outgoing: 'open' });
-      await expect(page.getByTestId('passkey-evm-outgoing')).toBeVisible();
-      await shoot(page, `passkey-evm-outgoing-${device}.png`);
+      await shootOutgoing(page, `passkey-evm-outgoing-${device}.png`);
       await page.getByRole('button', { name: 'Speed up' }).click();
       await expect(page.getByRole('heading', { name: 'Speed up this payment?' })).toBeVisible();
       await shoot(page, `passkey-evm-speed-up-${device}.png`);
@@ -129,7 +134,7 @@ for (const [device, viewport] of Object.entries(SIZES)) {
           outgoing === 'cancelling' ? 'Cancelling…' : 'Being sent',
         );
         await expect(page.getByRole('button', { name: 'Speed up' })).toHaveCount(0);
-        await shoot(page, `passkey-evm-outgoing-${outgoing}-${device}.png`);
+        await shootOutgoing(page, `passkey-evm-outgoing-${outgoing}-${device}.png`);
       });
     }
 

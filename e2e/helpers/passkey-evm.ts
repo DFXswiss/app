@@ -164,9 +164,9 @@ export async function installEvmRoutes(page: Page, options: EvmRouteOptions = {}
       signing: signingOf(unsigned),
       fee: { assetId: network === 'Ethereum' ? 'Ethereum:ETH' : 'Polygon:POL', ceiling: `${ceiling}`, l1DataFee: '0' },
       fiat: {
-        chf: { amount: '700.25', fee: '0.12' },
-        eur: { amount: '748.10', fee: '0.13' },
-        usd: { amount: '880.40', fee: '0.15' },
+        chf: { amount: '700.25', fee: kind === 'payment' ? '0.12' : '0.24' },
+        eur: { amount: '748.10', fee: kind === 'payment' ? '0.13' : '0.26' },
+        usd: { amount: '880.40', fee: kind === 'payment' ? '0.15' : '0.30' },
         sourceTime: '2026-12-01T10:00:00.000Z',
         stale: false,
         testValue: false,

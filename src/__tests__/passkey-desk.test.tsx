@@ -11544,6 +11544,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await click(ROW, page('Send'));
         expect(pathname()).toBe('/wallet/send/evm');
         expect(screen.getByTestId('evm-page')).toHaveTextContent('Ethereum,Base');
+        expect(screen.getByTestId('evm-page').closest('main')).toHaveClass('passkey-page-top');
         await click('Back');
         expect(pathname()).toBe('/wallet/send/choice');
       });

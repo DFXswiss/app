@@ -2922,9 +2922,11 @@ export default function PasskeyDesk({
     const supportStage = isSupportPage(current);
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
+    // Sending on EVM keeps that distance in both designs.
     const choice = current === 'receive-choice' || current === 'send-choice';
     const step = isSettingsPage(current) || (glass !== null && current === 'referral');
-    const pageFont = `${current === 'referral' && !glass ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
+    const pageTop = (current === 'referral' && !glass) || current === 'send-evm';
+    const pageFont = `${pageTop ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
       step ? ' passkey-step-main' : ''
     }${current === 'referral' || choice || step ? ' [font-family:var(--passkey-font)]' : ''}`;
     // Rendered before the toast below, so it knows whether the failed config read stands in the frame.
