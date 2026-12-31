@@ -3910,6 +3910,12 @@
       "description": "Transaction page of an OpenCryptoPay payment on its way, with Show the state of this payment"
     },
     {
+      "id": "tx-ocp-reading",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reading",
+      "description": "The OpenCryptoPay payment opened again from its transaction page while its state is read: the outcome is not known yet, do not pay again"
+    },
+    {
       "id": "tx-ocp-reopened",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reopened",

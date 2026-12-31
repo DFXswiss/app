@@ -6380,6 +6380,7 @@ test.describe('Passkey scan to pay states', () => {
 // answers it, with every method of the link. The Bitcoin review is a real PSBT the package verifies.
 test.describe('Passkey OpenCryptoPay states', () => {
   const OCP_ID = '4b7d2c9e-1f3a-4c58-9e6b-7a8c9d0e1f2a';
+  const SENT_TXID = 'ab'.repeat(32);
   const ON_CHAIN = {
     address: SEND_DESTINATION,
     amountSats: 50_000,
@@ -6420,6 +6421,9 @@ test.describe('Passkey OpenCryptoPay states', () => {
   });
   const onChain = (status: string, patch: Partial<typeof ON_CHAIN> = {}): Record<string, unknown> =>
     ocpPayment({ status, selectedMethodId: 'bitcoin', bitcoin: { ...ON_CHAIN, ...patch } });
+  // As wallet-api does, a read with `waitSeconds` is held while the payment is on its way; the view reads without a pause.
+  const isHeld = (route: Route, payment: Record<string, unknown>): boolean =>
+    payment.status === 'submitted' && Number(new URL(route.request().url()).searchParams.get('waitSeconds')) > 0;
 
   // The view of the link, whose payment wallet-api answers on every route; 'hold' answers nothing. The page's clock
   // stands still, so the time left does not move. `refusal` is wallet-api's refusal of the prepare.
@@ -6434,7 +6438,7 @@ test.describe('Passkey OpenCryptoPay states', () => {
       destination: { ...SCAN_PAY_LINK, openCryptoPay: true },
     });
     await page.route('**/v1/wallet/open-crypto-pay/payments**', (route) => {
-      if (payment === 'hold') return undefined;
+      if (payment === 'hold' || isHeld(route, payment)) return undefined;
       return fulfillJson(route, payment, Number(payment.statusCode ?? 200));
     });
     await page.route('**/v1/wallet/open-crypto-pay/payments/*/prepare', (route) =>
@@ -6562,19 +6566,32 @@ test.describe('Passkey OpenCryptoPay states', () => {
   });
 
   // After a reload the text of the link is gone: the page of the transaction leads back to its payment.
-  test('leads from the page of a transaction to the state of its payment', async ({ page }) => {
-    const txid = 'ab'.repeat(32);
-    const sent = { ...deskOutgoing(txid, 'broadcast'), openCryptoPayId: OCP_ID };
+  async function openSentPayment(page: Page, answer: (route: Route) => unknown): Promise<Locator> {
+    const sent = { ...deskOutgoing(SENT_TXID, 'broadcast'), openCryptoPayId: OCP_ID };
     await openLoadedWallet(page, {
       config: { ...DESK_CONFIG, features: { openCryptoPay: true } },
       account: { outgoing: [sent] },
     });
-    await page.route('**/v1/wallet/open-crypto-pay/payments/**', (route) =>
-      fulfillJson(route, onChain('submitted', { txid })),
-    );
-    await navigateInApp(page, `/wallet/tx/${txid}?feature=Passkey`);
+    await page.route('**/v1/wallet/open-crypto-pay/payments/**', answer);
+    await navigateInApp(page, `/wallet/tx/${SENT_TXID}?feature=Passkey`);
     const reopen = page.getByRole('button', { name: 'Show the state of this payment', exact: true });
     await reopen.scrollIntoViewIfNeeded();
+    return reopen;
+  }
+
+  test('says that the outcome is not known while the state of a sent payment is read', async ({ page }) => {
+    const reopen = await openSentPayment(page, () => undefined);
+    await reopen.click();
+    await expect(page.getByTestId('passkey-ocp-working')).toContainText('Its outcome is not known yet.');
+    await expect(page.getByTestId('passkey-ocp-progress')).toHaveText('Checking the state of your payment…');
+    await shot(page, 'passkey-tx-ocp-reading.png');
+  });
+
+  test('leads from the page of a transaction to the state of its payment', async ({ page }) => {
+    const payment = onChain('submitted', { txid: SENT_TXID });
+    const reopen = await openSentPayment(page, (route) =>
+      isHeld(route, payment) ? undefined : fulfillJson(route, payment),
+    );
     await expect(reopen).toBeInViewport();
     await shot(page, 'passkey-tx-ocp-reopen.png');
     await reopen.click();

@@ -2079,6 +2079,8 @@
     "Choose another way to pay": "Choisir un autre moyen de paiement",
     "Your payment is being sent…": "Votre paiement est en cours d’envoi…",
     "Please do not pay again. You can leave this page; the payment goes on.": "Ne payez pas une seconde fois. Vous pouvez quitter cette page ; le paiement se poursuit.",
+    "Checking the state of your payment…": "Vérification de l’état de votre paiement…",
+    "Its outcome is not known yet. Please do not pay again before it is shown here.": "Son issue n’est pas encore connue. Ne payez pas une seconde fois avant qu’elle ne s’affiche ici.",
     "It is not clear yet whether the merchant took your payment. Do not pay again.": "On ne sait pas encore si le commerçant a accepté votre paiement. Ne payez pas une seconde fois.",
     "If this does not clear up, you can take your bitcoin back from {{time}}.": "Si la situation ne se clarifie pas, vous pourrez récupérer vos bitcoins à partir du {{time}}.",
     "You can take your bitcoin back to your own wallet. If the payment reaches the network first, it stays paid.": "Vous pouvez récupérer vos bitcoins dans votre propre wallet. Si le paiement atteint le réseau en premier, il reste payé.",
