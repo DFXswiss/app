@@ -942,9 +942,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                         (hasAuthenticatedCustomer &&
                           !isActiveUserLoading &&
                           customerKycCapabilities(activeUser).canLinkVerifiedAccount)
-                      }
-                      alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
-                    />
+                      }                    />
                   )}
 
                   {quoteErrorMessage && (

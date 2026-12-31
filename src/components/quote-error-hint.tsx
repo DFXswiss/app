@@ -181,7 +181,6 @@ export function QuoteErrorHint({
   error,
   message,
   showAlreadyVerifiedLink = true,
-  alreadyVerifiedKycLevel,
 }: {
   type: TransactionType;
   error: TransactionError;
@@ -189,8 +188,6 @@ export function QuoteErrorHint({
   message?: string;
   /** Suppresses the customer link until the standalone identity matches the quote. */
   showAlreadyVerifiedLink?: boolean;
-  /** Pins the link to the identity that produced the standalone quote. */
-  alreadyVerifiedKycLevel?: number;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const { canRequestLimitIncrease } = useKycHelper();
@@ -218,7 +215,7 @@ export function QuoteErrorHint({
             color={walletDesign && action === 'kyc' ? StyledButtonColor.RED : standalonePrimaryColor}
           />
           {(action === 'kyc' || action === 'limit' || action === 'userData') && showAlreadyVerifiedLink && (
-            <AlreadyVerifiedLink kycLevel={alreadyVerifiedKycLevel} />
+            <AlreadyVerifiedLink />
           )}
         </>
       )}

@@ -1,7 +1,11 @@
 import React, { type JSX } from 'react';
 
 let mockIsComplete = false;
-let mockUser: { accountId?: number; kyc?: { level: number } } | undefined = { kyc: { level: 0 } };
+// the capabilities as the API derives them: canLinkVerifiedAccount is true exactly at KYC level 0
+let mockUser: { accountId?: number; kyc?: { level: number }; capabilities?: object } | undefined = {
+  kyc: { level: 0 },
+  capabilities: { canLinkVerifiedAccount: true },
+};
 let mockLimit: string | undefined = '100,000 CHF';
 const mockStartStep = jest.fn();
 const mockNavigate = jest.fn();
@@ -131,7 +135,7 @@ describe('QuoteErrorHint reporting', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsComplete = false;
-    mockUser = { kyc: { level: 0 } };
+    mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockLimit = '100,000 CHF';
     Object.defineProperty(window, 'location', {
       value: { ...window.location, pathname: '/host-page' },
@@ -365,8 +369,8 @@ describe('QuoteErrorHint reporting', () => {
     });
   });
 
-  it('shows the already-verified link when kyc.level is 0 and navigates to /link', async () => {
-    mockUser = { kyc: { level: 0 } };
+  it('shows the already-verified link when the API offers canLinkVerifiedAccount and navigates to /link', async () => {
+    mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_REQUIRED} />);
 
     const link = screen.getByTestId('styled-link');
@@ -387,10 +391,8 @@ describe('QuoteErrorHint reporting', () => {
   });
 
   it('hides the already-verified action for a matched standalone identity at KYC level 20', () => {
-    renderHint(
-      <QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_REQUIRED} alreadyVerifiedKycLevel={20} />,
-      true,
-    );
+    mockUser = { kyc: { level: 20 }, capabilities: { canLinkVerifiedAccount: false } };
+    renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_REQUIRED} />, true);
 
     expect(screen.queryByTestId('styled-link')).not.toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -410,8 +412,8 @@ describe('QuoteErrorHint reporting', () => {
     expect(screen.queryByTestId('styled-link')).not.toBeInTheDocument();
   });
 
-  it('hides the already-verified link when kyc.level is not 0', async () => {
-    mockUser = { kyc: { level: 1 } };
+  it('hides the already-verified link when the API names no canLinkVerifiedAccount, also at level 0', async () => {
+    mockUser = { kyc: { level: 0 } };
     renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_REQUIRED} />);
 
     expect(screen.queryByTestId('styled-link')).not.toBeInTheDocument();

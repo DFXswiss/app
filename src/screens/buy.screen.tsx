@@ -1281,9 +1281,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
                           (hasAuthenticatedCustomer &&
                             !isActiveUserLoading &&
                             customerKycCapabilities(activeUser).canLinkVerifiedAccount)
-                        }
-                        alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
-                      />
+                        }                      />
                     )}
 
                     {isUnrecognizedBlocked && (

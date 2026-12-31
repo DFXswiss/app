@@ -3342,7 +3342,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **The sell KYC-0 link visual answers the API itself.** `e2e/sell-process.spec.ts` (`Sell Process - KYC level 0
 without bank account`) passes a synthetic unsigned JWT as `session` and fulfils the bootstrap GETs (`/v1/language`,
   `/v1/fiat`, `/v1/asset`, `/v1/country`, `/v1/setting/infoBanner`), `GET /v1/bankAccount` with an empty list,
-  `GET /v1/sell/address-check` with `Ok`, `GET /v2/user` with KYC level 0 and `POST /v1/log/clientError`. Unmatched
+  `GET /v1/sell/address-check` with `Ok`, `GET /v2/user` with KYC level 0 and the capability
+  `canLinkVerifiedAccount` the API derives from it (the link reads the capability, not the level) and
+  `POST /v1/log/clientError`. Unmatched
   `/v1/**` and `/v2/**` calls get `501`. A green run proves how `/sell` renders the "I am already verified with DFX"
   link below the IBAN selection for those answers. It does not prove production auth, that the API returns them, or
   that the link works; the full-stack case in `e2e-stack/specs/sell-swap.spec.ts` follows it.

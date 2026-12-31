@@ -312,7 +312,8 @@ jest.mock('../components/quote-error-hint', () => ({
     return (
       <div data-testid="quote-error">
         {props.error}
-        {props.showAlreadyVerifiedLink && props.alreadyVerifiedKycLevel === 0 && (
+        {/* as AlreadyVerifiedLink: the capability of the context user decides */}
+        {props.showAlreadyVerifiedLink && (mockUser?.capabilities as any)?.canLinkVerifiedAccount === true && (
           <span>I am already verified with DFX</span>
         )}
       </div>
@@ -832,7 +833,6 @@ describe('SwapScreen', () => {
       expect.objectContaining({
         error: 'KycRequired',
         showAlreadyVerifiedLink: false,
-        alreadyVerifiedKycLevel: 20,
       }),
     );
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
@@ -871,7 +871,6 @@ describe('SwapScreen', () => {
       expect.objectContaining({
         error: 'KycRequired',
         showAlreadyVerifiedLink: true,
-        alreadyVerifiedKycLevel: 0,
       }),
     );
     expect(screen.getByText('I am already verified with DFX')).toBeInTheDocument();
@@ -891,12 +890,8 @@ describe('SwapScreen', () => {
     );
     await flushQuote();
 
-    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        showAlreadyVerifiedLink: false,
-        alreadyVerifiedKycLevel: undefined,
-      }),
-    );
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
+    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
   it('shows a balance error when the quote exceeds the wallet balance', async () => {

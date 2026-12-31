@@ -877,9 +877,7 @@ export default function SwapScreen(): JSX.Element {
                         (hasAuthenticatedCustomer &&
                           !isActiveUserLoading &&
                           customerKycCapabilities(activeUser).canLinkVerifiedAccount)
-                      }
-                      alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
-                    />
+                      }                    />
                   )}
 
                   {errorMessage && (

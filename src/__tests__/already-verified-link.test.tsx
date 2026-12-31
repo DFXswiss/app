@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 
-let mockUser: { kyc: { level: number } } | undefined;
+let mockUser: { kyc: { level: number }; capabilities?: object } | undefined;
 const mockNavigate = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -25,19 +25,17 @@ jest.mock('../hooks/navigation.hook', () => ({
 
 import { AlreadyVerifiedLink } from '../components/already-verified-link';
 
-function DefaultLink(): JSX.Element {
-  return AlreadyVerifiedLink();
-}
-
+// The API derives canLinkVerifiedAccount from the KYC level (true exactly at level 0); the link reads only the
+// capability, so the level beside it decides nothing.
 describe('AlreadyVerifiedLink', () => {
   beforeEach(() => {
     mockUser = undefined;
     mockNavigate.mockReset();
   });
 
-  it('uses the default props and links an unverified context user', () => {
-    mockUser = { kyc: { level: 0 } };
-    render(<DefaultLink />);
+  it('links an account the API still lets link', () => {
+    mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
+    render(<AlreadyVerifiedLink />);
 
     const link = screen.getByRole('button', { name: 'screens/kyc:I am already verified with DFX' });
     expect(link).toHaveAttribute('data-dark', 'true');
@@ -45,14 +43,14 @@ describe('AlreadyVerifiedLink', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/link', { setRedirect: true });
   });
 
-  it('does not use an unlinked context user when the incoming KYC level is 20', () => {
-    mockUser = { kyc: { level: 0 } };
-    render(<AlreadyVerifiedLink kycLevel={20} />);
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  });
-
-  it.each([undefined, 30, 50])('renders nothing for a non-actionable level %s', (kycLevel) => {
-    render(<AlreadyVerifiedLink kycLevel={kycLevel} />);
+  it.each([
+    ['no user', undefined],
+    ['a verified account', { kyc: { level: 30 }, capabilities: { canLinkVerifiedAccount: false } }],
+    ['an older API without the capability at level 0', { kyc: { level: 0 } }],
+    ['a value that is not true', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: 'true' } }],
+  ])('renders nothing for %s', (_, user) => {
+    mockUser = user;
+    render(<AlreadyVerifiedLink />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

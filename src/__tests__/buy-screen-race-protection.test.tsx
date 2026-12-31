@@ -328,10 +328,11 @@ jest.mock('../components/private-asset-hint', () => ({
 }));
 jest.mock('../components/quote-error-hint', () => ({
   QuoteErrorHint: (props: any) => {
-    const { error, showAlreadyVerifiedLink = true, alreadyVerifiedKycLevel } = props;
+    const { error, showAlreadyVerifiedLink = true } = props;
     mockQuoteErrorProps(props);
-    const level = alreadyVerifiedKycLevel ?? mockUser?.kyc.level;
-    const showsLink = showAlreadyVerifiedLink && level === 0;
+    // as AlreadyVerifiedLink: the capability of the context user decides
+    const canLink = (mockUser?.capabilities as { canLinkVerifiedAccount?: unknown } | undefined)?.canLinkVerifiedAccount;
+    const showsLink = showAlreadyVerifiedLink && canLink === true;
 
     return (
       <div data-testid="quote-error">
@@ -697,7 +698,7 @@ describe('BuyScreen cleared amount protection', () => {
 
     await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
     expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ showAlreadyVerifiedLink: true, alreadyVerifiedKycLevel: 0 }),
+      expect.objectContaining({ showAlreadyVerifiedLink: true }),
     );
     expect(screen.getByRole('button', { name: 'I am already verified with DFX' })).toBeVisible();
 
