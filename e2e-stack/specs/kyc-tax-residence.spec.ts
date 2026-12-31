@@ -31,7 +31,8 @@
  * values for these four countries at boot, before the API restart: Switzerland takes no TIN (NotIssued for both),
  * Austria takes a TIN in the format 99-999/9999 (optional for individuals, required for entities), and the Netherlands
  * requires one of individuals in the format of 9 digits; Germany requires one of individuals, without a format, and the
- * case of an optional TIN sets that level from Required to Optional by SQL and writes it back afterwards. The browser
+ * case of an optional TIN sets that level from Required to Optional by SQL and writes it back afterwards. scripts/up.sh
+ * also sets the CARF settings (carfEnable, carfReciprocal) of Austria and the Netherlands, for the FAQ case. The browser
  * gets the country list from front-api's database route (compose.yml: FRONT_API_DB_ROUTES lists /v1/country), which
  * reads the TIN columns from the API's database; the schema has them only from an API with DFXswiss/backend#6927, and
  * front-api answers 503 without them: the cases that depend on the levels check the browser's own GET /v1/country
@@ -181,6 +182,13 @@ interface CountryTinSettings {
   tinIndividual: string;
   tinEntity: string;
   tinFormatDescription: string | null;
+}
+
+// The CARF settings of a country as GET /v1/country names them; an API from before them sends neither.
+interface CarfCountry {
+  name: string;
+  carfEnable?: boolean | null;
+  carfReciprocal?: boolean | null;
 }
 
 // The values scripts/up.sh writes (the backend's SeedCountryTaxSettings).
@@ -945,19 +953,31 @@ test.describe('KYC step TaxResidence', () => {
     );
     await openStep(page, user.jwt);
 
-    const countries = (await (await countryAnswer).json()) as {
-      name: string;
-      carfEnable?: boolean | null;
-      carfReciprocal?: boolean | null;
-    }[];
-    const states = countries.filter((c) => c.carfEnable === true && c.carfReciprocal === true).map((c) => c.name);
+    const receiving = (countries: CarfCountry[]): string[] =>
+      countries.filter((c) => c.carfEnable === true && c.carfReciprocal === true).map((c) => c.name);
+    const served = receiving((await (await countryAnswer).json()) as CarfCountry[]);
+    const apiCountries = await apiGet<CarfCountry[]>('/country');
+    const states = receiving(apiCountries);
     const question = page.getByRole('button', { name: 'Which states receive transaction data?', exact: true });
     test
       .info()
-      .annotations.push({ type: 'switch', description: `dfx-api:carfStates=${states.length ? 'on' : 'off'}` });
-    if (!states.length) {
+      .annotations.push(
+        { type: 'switch', description: `dfx-api:carfStates=${states.length ? 'on' : 'off'}` },
+        { type: 'switch', description: `front-api:carfStates=${served.length ? 'on' : 'off'}` },
+      );
+    if (!served.length) {
+      await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeVisible();
       await expect(question).toHaveCount(0);
-      return;
+      // an API without the settings: the FAQ stays away, and there is nothing more to check
+      if (!states.length) return;
+
+      // front-api's own read of the countries does not select the settings yet, the API sends them: the form then
+      // opens with the API's own list, so the FAQ is checked against the real settings either way
+      await page.route(
+        (url) => url.pathname === '/v1/country',
+        async (route) => route.fulfill({ response: await route.fetch(), json: apiCountries }),
+      );
+      await openStep(page, user.jwt);
     }
 
     const statement = page.getByText(/^The automatic transmission of transaction data concerns only customers/);

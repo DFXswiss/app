@@ -1254,7 +1254,16 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   depends on them. The browser reads them through front-api's database route `/v1/country`, which reads the TIN columns
   the API's schema has only from DFXswiss/backend#6927 on: the cases that depend on the levels check the browser's own
   `/v1/country` answer and fail with that cause on an API without them. A green run does **not** prove that the migration writes these values, nor the settings of any other
-  country; they are copied from the migration by hand and change only with this block.
+  country; they are copied from the migration by hand and change only with this block. The same block sets
+  `carfEnable` and `carfReciprocal` of Austria and the Netherlands, for the case of the FAQ below the form.
+- **The FAQ of the tax self-certification depends on what front-api's country list carries.** The FAQ shows only when
+  the browser's `/v1/country` answer names states with `carfEnable` and `carfReciprocal` both true. That answer comes
+  from front-api's database route here, which selects its columns itself. While it does not select these two, the FAQ
+  case of `e2e-stack/specs/kyc-tax-residence.spec.ts` checks that the FAQ is absent, then answers the browser's
+  `/v1/country` with the API's own list and checks the FAQ with it (annotation `front-api:carfStates=off`), and
+  `e2e-stack/specs/kyc.spec.ts` compares the two country lists without the two fields. A green run with that annotation
+  does **not** prove that a customer behind front-api's database route sees the FAQ. No run proves the settings the
+  API's migrations write, nor the real list of states.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at

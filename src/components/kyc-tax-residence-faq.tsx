@@ -47,6 +47,7 @@ export const TaxResidenceFaqs: TaxResidenceFaqEntry[] = [
     answer: [
       'The automatic transmission of transaction data concerns only customers who are liable to tax in one of the following states:',
       'If you are not liable to tax in any of these states, your transaction data is not transmitted automatically. For a passive entity, the tax residences of its controlling persons count as well.',
+      'If an organisation declares that it has no tax residence, the country in which it is actually managed or in which it has its address counts.',
       'The list shows the current status. It can change when Switzerland agrees the exchange with further states.',
     ],
     statesAfter: 0,

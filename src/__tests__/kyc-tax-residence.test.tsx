@@ -906,6 +906,29 @@ describe('the declaration "no tax residence"', () => {
     expect(data.controllingPersons[0]).not.toHaveProperty('noTaxResidence');
     expect(data.controllingPersons[1]).not.toHaveProperty('taxResidences');
   });
+
+  it('opens a renewal as last declared, and asks the country again when it is taken back', async () => {
+    await openForm({
+      accountType: 'Organization',
+      birthdayRequired: false,
+      ...ALLOWED,
+      prefill: {
+        source: 'SelfCertification',
+        entityType: 'ExcludedPerson',
+        entityCriterion: 'CentralBank',
+        noTaxResidence: true,
+      },
+    });
+    expect(screen.getByRole('checkbox', { name: 'The organisation has no tax residence' })).toBeChecked();
+    expect(screen.queryByTestId('taxResidences.0.country-field')).not.toBeInTheDocument();
+
+    await tick('The organisation has no tax residence');
+    expect(screen.getByTestId('taxResidences.0.country-field')).toBeInTheDocument();
+    await tickConfirmation();
+    expect(next()).toBeDisabled();
+    await pick('taxResidences.0.country:CH');
+    await waitFor(() => expect(next()).toBeEnabled());
+  });
 });
 
 describe('an organization', () => {
