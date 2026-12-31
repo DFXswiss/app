@@ -2589,6 +2589,7 @@
     "Invoice number": "Numéro de facture",
     "DFX does not know this merchant. Please check your invoice or contact the merchant.": "DFX ne connaît pas ce commerçant. Veuillez vérifier votre facture ou contacter le commerçant.",
     "This invoice is already paid or cannot be paid here. Please check the invoice number and the amount, or contact the merchant.": "Cette facture est déjà payée ou ne peut pas être payée ici. Veuillez vérifier le numéro de facture et le montant ou contacter le commerçant.",
+    "Too many invoices are being opened right now. Please reload the page in a few minutes.": "Trop de factures sont ouvertes en ce moment. Veuillez recharger la page dans quelques minutes.",
     "Recipient not found": "Bénéficiaire non trouvé",
     "Route": "Route",
     "External IDs (comma separated)": "IDs externes (séparés par des virgules)",

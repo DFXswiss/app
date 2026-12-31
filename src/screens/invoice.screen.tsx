@@ -43,11 +43,6 @@ function formKey({ recipient, invoiceId, amount }: Partial<FormData>): string {
   return JSON.stringify([recipient, invoiceId, amount]);
 }
 
-// The API refused this invoice itself; no answer (0), too many requests and a server fault are no such refusal.
-function isRefusal({ statusCode }: ApiError): boolean {
-  return statusCode >= 400 && statusCode < 500 && statusCode !== 429;
-}
-
 export default function InvoiceScreen(): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { getInvoicePayment, getPaymentRecipient } = usePaymentRoutes();
@@ -64,7 +59,7 @@ export default function InvoiceScreen(): JSX.Element {
   const [callback, setCallback] = useState<string>();
   const [checkedKey, setCheckedKey] = useState<string>();
   const [errorPayment, setErrorPayment] = useState<string>();
-  const [isPaymentRefused, setIsPaymentRefused] = useState(false);
+  const [refusalStatus, setRefusalStatus] = useState<number>();
   const [errorRecipient, setErrorRecipient] = useState<string>();
   const [errorLookup, setErrorLookup] = useState<string>();
   const [isLoadingPayment, setIsLoadingPayment] = useState(false);
@@ -112,6 +107,7 @@ export default function InvoiceScreen(): JSX.Element {
     setErrorPayment(undefined);
     setCallback(undefined);
     setCurrency(undefined);
+    if (isPayer) setIsLoadingRecipient(false);
     resetField('invoiceId');
     resetField('amount');
   }, [data?.recipient]);
@@ -147,7 +143,7 @@ export default function InvoiceScreen(): JSX.Element {
         if (isPayer && error.statusCode !== 404) setErrorLookup(error.message || 'Unknown Error');
         else setErrorRecipient(recipient);
       })
-      .finally(() => setIsLoadingRecipient(false));
+      .finally(() => !isStale() && setIsLoadingRecipient(false));
   }
 
   async function validatePayment(data: FormData) {
@@ -155,7 +151,7 @@ export default function InvoiceScreen(): JSX.Element {
     const isStale = () => isPayer && request !== paymentRequest.current;
 
     setErrorPayment(undefined);
-    setIsPaymentRefused(false);
+    setRefusalStatus(undefined);
     setErrorRecipient(undefined);
     setCallback(undefined);
     setCheckedKey(formKey(data));
@@ -180,10 +176,24 @@ export default function InvoiceScreen(): JSX.Element {
       })
       .catch((error: ApiError) => {
         if (isStale()) return;
-        setIsPaymentRefused(isRefusal(error));
+        setRefusalStatus(error.statusCode);
         setErrorPayment(error.message || 'Unknown Error');
       })
-      .finally(() => setIsLoadingPayment(false));
+      .finally(() => !isStale() && setIsLoadingPayment(false));
+  }
+
+  // What the payer reads when the API refuses the invoice; no answer (0) and a server fault are technical errors.
+  function payerRefusal(statusCode = 0): string | undefined {
+    if (statusCode === 429)
+      return translate(
+        'screens/payment',
+        'Too many invoices are being opened right now. Please reload the page in a few minutes.',
+      );
+    if (statusCode >= 400 && statusCode < 500)
+      return translate(
+        'screens/payment',
+        'This invoice is already paid or cannot be paid here. Please check the invoice number and the amount, or contact the merchant.',
+      );
   }
 
   function openPayment() {
@@ -207,6 +217,7 @@ export default function InvoiceScreen(): JSX.Element {
 
   const recipientLabel = translate('screens/payment', isPayer ? 'Merchant' : 'Recipient');
   const invoiceIdLabel = translate('screens/payment', isPayer ? 'Invoice number' : 'Invoice ID');
+  const refusal = isPayer ? payerRefusal(refusalStatus) : undefined;
   const checkIcon = <DfxIcon icon={IconVariant.CHECK} size={IconSize.MD} color={IconColor.BLUE} />;
   const payerCheckIcon = (
     <span role="img" aria-label={translate('screens/payment', 'Merchant found')}>
@@ -241,7 +252,6 @@ export default function InvoiceScreen(): JSX.Element {
             <div
               role="group"
               aria-labelledby={merchantLabelId}
-              aria-invalid={!!errorRecipient}
               aria-describedby={errorRecipient && merchantErrorId}
               aria-busy={isLoadingRecipient}
               className="w-full text-start pl-3"
@@ -314,12 +324,9 @@ export default function InvoiceScreen(): JSX.Element {
             ))}
           {errorLookup && <ErrorHint message={errorLookup} />}
           {paymentError &&
-            (isPayer && isPaymentRefused ? (
+            (refusal ? (
               <p role="alert" className="text-dfxGray-800 text-sm">
-                {translate(
-                  'screens/payment',
-                  'This invoice is already paid or cannot be paid here. Please check the invoice number and the amount, or contact the merchant.',
-                )}
+                {refusal}
               </p>
             ) : (
               <ErrorHint message={paymentError} />

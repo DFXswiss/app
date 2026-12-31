@@ -933,7 +933,7 @@
     },
     {
       "name": "visual/payment links",
-      "topics": ["payment links"],
+      "topics": ["payment links", "invoice"],
       "files": [
         "invoice-payer.spec.ts",
         "merchant-page.spec.ts",

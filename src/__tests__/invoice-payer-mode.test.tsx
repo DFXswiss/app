@@ -38,7 +38,8 @@ const GUIDE = 'Enter the invoice number and the amount exactly as they are print
 const UNKNOWN_MERCHANT = 'DFX does not know this merchant. Please check your invoice or contact the merchant.';
 const REFUSED =
   'This invoice is already paid or cannot be paid here. Please check the invoice number and the amount, or contact the merchant.';
-const TECHNICAL = 'Something went wrong. Please try again. If the issue persists please reach out to our support.';
+const TOO_MANY = 'Too many invoices are being opened right now. Please reload the page in a few minutes.';
+const TECHNICAL ='Something went wrong. Please try again. If the issue persists please reach out to our support.';
 
 const PUBLIC_URL = process.env.REACT_APP_PUBLIC_URL;
 const configuredPayerMode = FeatureFlags.invoicePayerMode;
@@ -92,6 +93,9 @@ async function fillInvoice(invoiceNumber = 'INV-1', amount = '12.5'): Promise<vo
 }
 
 const payButton = () => screen.getByRole('button', { name: 'Continue to payment' });
+
+// the spinner of the components has no accessible name; it is the only drawing of the page with circles
+const spinner = (container: HTMLElement) => container.querySelector('svg circle');
 
 beforeAll(() => i18n.use(initReactI18next).init({ lng: 'en', resources: {}, interpolation: { escapeValue: false } }));
 
@@ -169,7 +173,7 @@ describe('the merchant of the invoice', () => {
 
     const merchant = screen.getByRole('group', { name: 'Merchant' });
     expect(merchant).toHaveTextContent('shop');
-    expect(merchant).toHaveAttribute('aria-invalid', 'false');
+    expect(merchant).not.toHaveAccessibleDescription();
     expect(screen.queryByPlaceholderText('Merchant')).not.toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Merchant found' })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('Invoice number')).toBeDisabled();
@@ -203,7 +207,7 @@ describe('the merchant of the invoice', () => {
     await openChecked();
 
     const merchant = screen.getByRole('group', { name: 'Merchant' });
-    expect(merchant).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(UNKNOWN_MERCHANT);
     expect(merchant).toHaveAccessibleDescription(UNKNOWN_MERCHANT);
     expect(screen.queryByText(TECHNICAL)).not.toBeInTheDocument();
     // no text for merchants and no detail of the API
@@ -223,7 +227,7 @@ describe('the merchant of the invoice', () => {
     expect(screen.getByText(TECHNICAL)).toBeInTheDocument();
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(screen.queryByText(UNKNOWN_MERCHANT)).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Merchant' })).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByRole('group', { name: 'Merchant' })).not.toHaveAccessibleDescription();
   });
 
   it('shows every failed lookup to the merchant as before', async () => {
@@ -323,7 +327,30 @@ describe('the way to the payment', () => {
     expect(payButton()).toBeDisabled();
   });
 
-  it.each([0, 429, 500, 503])('shows a check that failed as a failure (%s)', async (statusCode) => {
+  it('asks the payer to come back when too many invoices are opened', async () => {
+    const message = 'Too many new anonymous invoices for this route';
+    mockGetInvoicePayment.mockRejectedValue({ statusCode: 429, message });
+    await openChecked();
+    await fillInvoice();
+
+    expect(screen.getByRole('alert')).toHaveTextContent(TOO_MANY);
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(screen.queryByText(TECHNICAL)).not.toBeInTheDocument();
+    expect(payButton()).toBeDisabled();
+  });
+
+  it('shows the merchant the message of the API for a refusal, as before', async () => {
+    mockGetInvoicePayment.mockRejectedValue({ statusCode: 409, message: 'Payment complete' });
+    await openChecked('?recipient=shop');
+    type('Invoice ID', 'INV-1');
+    type('Amount', '12.5');
+    await settle();
+
+    expect(screen.getByText('Payment complete')).toBeInTheDocument();
+    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
+  });
+
+  it.each([0, 500, 503])('shows a check that failed as a failure (%s)', async (statusCode) => {
     mockGetInvoicePayment.mockRejectedValue({ statusCode, message: 'No answer' });
     await openChecked();
     await fillInvoice();
@@ -453,6 +480,46 @@ describe('answers that no longer match the form', () => {
     await fillInvoice();
     fireEvent.click(payButton());
     expect(new URLSearchParams(router.state.location.search).get('route')).toBe('second');
+  });
+
+  it('keeps the spinner of the newest merchant when an older answer arrives late', async () => {
+    const { container } = await openChecked('?pay=1');
+    const older = openAnswer(mockGetPaymentRecipient);
+    type('Merchant', 'first');
+    await settle();
+    const newest = openAnswer(mockGetPaymentRecipient);
+    type('Merchant', 'second');
+    await settle();
+
+    await older.resolve({ currency: { name: 'EUR' } });
+    expect(spinner(container)).toBeInTheDocument();
+    await newest.resolve({ currency: { name: 'CHF' } });
+    expect(spinner(container)).not.toBeInTheDocument();
+  });
+
+  it('stops the spinner of the merchant once the field is empty', async () => {
+    const { container } = await openChecked('?pay=1');
+    openAnswer(mockGetPaymentRecipient);
+    type('Merchant', 'first');
+    await settle();
+    expect(spinner(container)).toBeInTheDocument();
+
+    type('Merchant', '');
+    await settle();
+    expect(spinner(container)).not.toBeInTheDocument();
+  });
+
+  it('keeps the spinner of the newest check when an older answer arrives late', async () => {
+    const { container } = await openChecked();
+    const older = openAnswer(mockGetInvoicePayment);
+    await fillInvoice('INV-1', '1');
+    const newest = openAnswer(mockGetInvoicePayment);
+    await fillInvoice('INV-1', '2');
+
+    await older.resolve({ quote: {} });
+    expect(spinner(container)).toBeInTheDocument();
+    await newest.resolve({ quote: {} });
+    expect(spinner(container)).not.toBeInTheDocument();
   });
 
   it('shows no merchant as found once the field is empty', async () => {

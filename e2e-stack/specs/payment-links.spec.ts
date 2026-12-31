@@ -2028,7 +2028,8 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByPlaceholder('John Doe')).toHaveCount(isPayer ? 0 : 1);
     if (isPayer) {
       await expect(page.getByRole('group', { name: 'Merchant' })).toContainText(String(pl.routeId));
-      expect(new URL(page.url()).search, 'a reload opens the same page').toBe(`?recipient=${pl.routeId}&pay=1`);
+      // the page clears the foreign parameter; a reload then opens the same page
+      await expect(page).toHaveURL((url) => url.search === `?recipient=${pl.routeId}&pay=1`);
       await page.reload();
       await waitForPublicPath(page, '/invoice');
       await expect(page.getByText('Pay invoice', { exact: true }).first()).toBeVisible();
@@ -2037,7 +2038,7 @@ test.describe('Payment links / routes / invoice', () => {
     await fillInvoice();
     await expect(toPayment).toBeEnabled({ timeout: 15000 });
 
-    // The pay request /pl itself sends with the parameters it was opened with.
+    // The pay request /pl itself sends: the parameters it was opened with, and its own `timeout`.
     const payRequest = page.waitForResponse(
       (response) => response.url().includes('/paymentLink/payment?') && response.request().method() === 'GET',
     );
@@ -2047,7 +2048,7 @@ test.describe('Payment links / routes / invoice', () => {
     expect(payResponse.status(), 'GET /paymentLink/payment must answer with a quote').toBe(200);
     await expectPayRequestWithQuote(payResponse, 22);
     const sent = new URL(payResponse.url()).searchParams;
-    expect([...sent.keys()].sort()).toEqual(['amount', 'expiryDate', 'message', 'routeId']);
+    expect([...sent.keys()].sort()).toEqual(['amount', 'expiryDate', 'message', 'routeId', 'timeout']);
     expect(sent.get('routeId')).toBe(String(pl.routeId));
     expect(sent.get('message')).toBe(invoiceNumber);
     expect(sent.get('amount')).toBe('22');
