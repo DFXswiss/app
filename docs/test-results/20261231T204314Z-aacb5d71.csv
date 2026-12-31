@@ -1,0 +1,11 @@
+aacb5d71,2026-12-31T17:45:16Z,16.016,8,pass,,handbook image
+aacb5d71,2026-12-31T17:46:20Z,7.411,8,pass,,jest/passkey business
+aacb5d71,2026-12-31T17:47:12Z,7.604,8,pass,,jest/passkey networks
+aacb5d71,2026-12-31T17:48:09Z,13.549,8,pass,,jest/passkey settings
+aacb5d71,2026-12-31T17:49:11Z,9.608,8,pass,,jest/passkey wallet
+aacb5d71,2026-12-31T17:50:04Z,9.218,8,pass,,jest/tooling
+aacb5d71,2026-12-31T17:51:03Z,5.931,8,pass,,jest/wallet client
+aacb5d71,2026-12-31T17:51:51Z,26.164,8,pass,,jest/wallet connections
+aacb5d71,2026-12-31T17:52:19Z,299.652,8,fail,,visual/passkey settings
+aacb5d71,2026-12-31T17:57:19Z,525.366,8,fail,,visual/passkey wallet states
+aacb5d71,2026-12-31T18:06:05Z,110.415,8,fail,,visual/sign-in
