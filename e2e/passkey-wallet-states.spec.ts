@@ -1082,7 +1082,8 @@ test.describe('Passkey receive and send states', () => {
     ],
   ] as const) {
     test(`shows a payment whose passkey confirmation ended as ${name}`, async ({ page }) => {
-      const { cancelPasskey, ...routes } = { cancelPasskey: false, submit: 'ok' as const, ...options };
+      const defaults = { cancelPasskey: false, submit: 'ok' as const };
+      const { cancelPasskey, ...routes } = { ...defaults, ...options };
       await openLoadedWallet(page, { prepare: true, ...routes });
       await preparePayment(page);
       if (cancelPasskey) await cancelNextPasskey(page);
@@ -3366,7 +3367,7 @@ test.describe('Passkey sale', () => {
     ...(confirmed ? { time: 1764324600, height: 412, confirmations: 1 } : {}),
     netAmount: -26_043,
     fee: 43,
-    direction: 'outgoing',
+    direction: 'outgoing' as const,
     sale: SALE,
   });
   const cancellation = (state: string) => ({

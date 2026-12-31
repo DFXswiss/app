@@ -531,8 +531,7 @@ export function PasskeyNetworkReceive({
     ) : (
       view('bitcoin')(state)
     );
-  const lightningView = (state: DepositState) =>
-    glass ? glassView('lightning')({ state }) : view('lightning')(state);
+  const lightningView = (state: DepositState) => (glass ? glassView('lightning')({ state }) : view('lightning')(state));
 
   function deposit(network: WalletNetwork): JSX.Element {
     if (network === 'bitcoin') {

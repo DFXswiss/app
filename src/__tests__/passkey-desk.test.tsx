@@ -9497,7 +9497,7 @@ describe('PasskeyDesk with the portfolio', () => {
     open();
     await renderDesk({}, '/wallet', true);
     const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
-    await click(/^Bitcoin/, row);
+    await click(/^Test Bitcoin/, row);
     await click(/^Show QR code/, row);
     expect(pathname()).toBe('/wallet/receive');
   });
