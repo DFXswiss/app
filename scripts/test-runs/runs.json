@@ -474,7 +474,8 @@
         "support",
         "template-",
         "ticket-note",
-        "transaction-document-error"
+        "transaction-document-error",
+        "vip-star"
       ]
     },
     {
