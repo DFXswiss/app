@@ -21,6 +21,7 @@ import {
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
+  openHistory,
   openSettingsGroup,
   registerPasswordWallet,
   registerWallet,
@@ -402,14 +403,15 @@ export async function reopenOutgoing(page: Page): Promise<void> {
 }
 
 /**
- * Expands the desk's history as a visitor does until `row` is in it: the desk shows a preview, two entries with «Show
- * all» in the glass design (switch walletGlassDesign) and five with «Show more» without it. The button shows the loaded
+ * Expands the desk's history as a visitor does until `row` is in it: in the glass design (switch walletGlassDesign) it is
+ * one line that unfolds (openHistory), without it the desk shows five entries with «Show more». Then it shows the loaded
  * page (wallet-api's pages hold HISTORY_PAGE_SIZE, 20, entries) and scrolling to its end loads the next one
  * (passkey-wallet-history.tsx). Returns whether the row is shown; false once the whole history is shown without it.
  */
 export async function expandHistoryUntil(page: Page, row: Locator): Promise<boolean> {
   const history = page.getByRole('region', { name: 'History' });
-  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
+  await openHistory(page);
+  const more = history.getByRole('button', { name: 'Show more', exact: true });
   const loading = page.getByLabel('Loading more transactions');
   for (let step = 0; step < 50; step += 1) {
     if (await row.first().isVisible()) return true;
@@ -417,8 +419,8 @@ export async function expandHistoryUntil(page: Page, row: Locator): Promise<bool
       await more.click();
       continue;
     }
-    // Once expanded, the glass design's button reads «Show less» and stands below the scrolling rows: no entry.
-    const entries = history.getByRole('button').filter({ hasNotText: /^Show less$/ });
+    // The line that folds the history of the glass design is no entry.
+    const entries = history.getByRole('button').filter({ hasNotText: /^History$/ });
     const before = await entries.count();
     if (before === 0) return false;
     await entries.last().scrollIntoViewIfNeeded();

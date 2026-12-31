@@ -1,5 +1,5 @@
 import { PASSWORD_MIN_LENGTH } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
@@ -11,6 +11,7 @@ import {
   passkeyErrorCode,
   passkeyLoginErrorText,
 } from './passkey-error-text';
+import { GlassDesignContext } from './passkey-glass/context';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import {
   normalizePasskeyEmail,
@@ -24,6 +25,7 @@ import {
   PASSKEY_PASSWORD_NO_RECOVERY,
   PASSKEY_PASSWORD_WORKING,
   PasskeyPasswordField,
+  PasskeyRememberShort,
   passkeyEmailError,
   passkeyNewPasswordError,
   passkeyPasswordWrong,
@@ -35,6 +37,7 @@ import {
   passkeyWalletNameRejected,
   PASSKEY_WALLET_NAME_REJECTED,
 } from './passkey-wallet-name';
+import PasskeySheet from './passkey-sheet';
 import { EMAIL_LOGIN_FEATURE, useWalletFeature } from './passkey-wallet-features';
 import { PASSKEY_CREATE_WALLET, PASSKEY_WALLET_NAME_HINT, PASSKEY_WALLET_NAME_LABEL } from './passkey-welcome';
 
@@ -173,6 +176,7 @@ export default function PasskeyEmailStep({
   backAtTopLeft = true,
 }: PasskeyEmailStepProps): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const min = String(PASSWORD_MIN_LENGTH);
   const max = String(PASSKEY_WALLET_NAME_MAX);
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
@@ -218,6 +222,88 @@ export default function PasskeyEmailStep({
   const shown = (value: string | undefined, values?: Record<string, string>) =>
     touched && value !== undefined ? t(value, values) : undefined;
 
+  const addressField = (
+    <PasskeyPasswordField
+      id="passkey-email-address"
+      type="email"
+      label={t(PASSKEY_EMAIL_LABEL)}
+      value={address}
+      autoComplete="username"
+      onChange={setAddress}
+      onEnter={submit}
+      disabled={busy}
+      error={shown(addressError)}
+      inputRef={addressRef}
+    />
+  );
+  const passwordField = (
+    <PasskeyPasswordField
+      id="passkey-email-password"
+      label={t(PASSKEY_PASSWORD_LABEL)}
+      value={password}
+      autoComplete={create ? 'new-password' : 'current-password'}
+      onChange={setPassword}
+      onEnter={submit}
+      disabled={busy}
+      hint={create ? t(PASSKEY_PASSWORD_HINT, { min }) : undefined}
+      error={shown(passwordError, { min })}
+      inputRef={passwordRef}
+    />
+  );
+  const rememberShort = (
+    <PasskeyRememberShort
+      id="passkey-email-remember"
+      days={rememberDays}
+      checked={remember}
+      disabled={busy}
+      onChange={onRememberChange}
+    />
+  );
+  const progress = busy ? (
+    <p role="status" className="text-center text-base leading-[1.5] text-dfxGray-800">
+      {t(create ? PASSKEY_PASSWORD_WORKING : PASSKEY_EMAIL_CHECKING)}
+    </p>
+  ) : null;
+  const failure =
+    !busy && error !== undefined ? <PasskeyFlowNotice tone="danger" body={t(error.key, error.values)} /> : null;
+  const buttons = (
+    <>
+      <PasskeyFlowButton
+        tone="primary"
+        label={t(create ? PASSKEY_CREATE_WALLET : PASSKEY_EMAIL_LOGIN)}
+        onClick={submit}
+        disabled={busy}
+      />
+      <PasskeyFlowButton
+        tone="secondary"
+        label={t(create ? PASSKEY_EMAIL_TO_LOGIN : PASSKEY_EMAIL_TO_CREATE)}
+        onClick={() => onSwitch(normalizePasskeyEmail(address))}
+        disabled={busy}
+      />
+    </>
+  );
+
+  // The glass design logs in on a sheet over the login card (connect-passkey.tsx shows that card behind it). Closing it
+  // is the way back to the passkey login; while a step runs it gives it up.
+  if (glass && !create) {
+    return (
+      <PasskeySheet title={t(PASSKEY_EMAIL_LOGIN_HEADING)} onClose={onBack}>
+        <div className="grid gap-4" data-testid="passkey-email-login">
+          {notice !== undefined ? <PasskeyFlowNotice body={t(notice.key, notice.values)} /> : null}
+          {endedPayment !== undefined ? <PasskeyFlowNotice tone="danger" body={t(endedPayment)} /> : null}
+          <div className="passkey-step-card grid gap-4 p-4">
+            {addressField}
+            {passwordField}
+          </div>
+          {rememberShort}
+          {progress}
+          {failure}
+          <div className="grid gap-2">{buttons}</div>
+        </div>
+      </PasskeySheet>
+    );
+  }
+
   return (
     <PasskeyFlowFrame
       variant={create ? 'signup' : 'start'}
@@ -226,18 +312,7 @@ export default function PasskeyEmailStep({
       back={backAtTopLeft ? { label: t(PASSKEY_EMAIL_TO_PASSKEY), onClick: onBack } : undefined}
       actions={
         <>
-          <PasskeyFlowButton
-            tone="primary"
-            label={t(create ? PASSKEY_CREATE_WALLET : PASSKEY_EMAIL_LOGIN)}
-            onClick={submit}
-            disabled={busy}
-          />
-          <PasskeyFlowButton
-            tone="secondary"
-            label={t(create ? PASSKEY_EMAIL_TO_LOGIN : PASSKEY_EMAIL_TO_CREATE)}
-            onClick={() => onSwitch(normalizePasskeyEmail(address))}
-            disabled={busy}
-          />
+          {buttons}
           {/* Outside a wallet page: an alternative path, not a way back (it gives a running step up, as the arrow did). */}
           {backAtTopLeft ? null : (
             <PasskeyFlowButton tone="secondary" label={t(PASSKEY_EMAIL_TO_PASSKEY)} onClick={onBack} />
@@ -261,30 +336,8 @@ export default function PasskeyEmailStep({
           {t(create ? PASSKEY_EMAIL_CREATE_INTRO : PASSKEY_EMAIL_LOGIN_INTRO)}
         </p>
         {create ? <PasskeyFlowNotice body={t(PASSKEY_PASSWORD_NO_RECOVERY)} /> : null}
-        <PasskeyPasswordField
-          id="passkey-email-address"
-          type="email"
-          label={t(PASSKEY_EMAIL_LABEL)}
-          value={address}
-          autoComplete="username"
-          onChange={setAddress}
-          onEnter={submit}
-          disabled={busy}
-          error={shown(addressError)}
-          inputRef={addressRef}
-        />
-        <PasskeyPasswordField
-          id="passkey-email-password"
-          label={t(PASSKEY_PASSWORD_LABEL)}
-          value={password}
-          autoComplete={create ? 'new-password' : 'current-password'}
-          onChange={setPassword}
-          onEnter={submit}
-          disabled={busy}
-          hint={create ? t(PASSKEY_PASSWORD_HINT, { min }) : undefined}
-          error={shown(passwordError, { min })}
-          inputRef={passwordRef}
-        />
+        {addressField}
+        {passwordField}
         {create ? (
           <>
             <PasskeyPasswordField
@@ -335,26 +388,26 @@ export default function PasskeyEmailStep({
             </div>
           </>
         ) : null}
-        <label
-          htmlFor="passkey-email-remember"
-          className="flex items-start gap-3 text-left text-sm leading-[1.43] text-dfxBlue-800"
-        >
-          <input
-            id="passkey-email-remember"
-            type="checkbox"
-            className="mt-0.5 h-4 w-4 shrink-0 accent-dfxBlue-800"
-            checked={remember}
-            disabled={busy}
-            onChange={(event) => onRememberChange(event.target.checked)}
-          />
-          <span>{t(PASSKEY_EMAIL_REMEMBER, { days: String(rememberDays) })}</span>
-        </label>
-        {busy ? (
-          <p role="status" className="text-center text-base leading-[1.5] text-dfxGray-800">
-            {t(create ? PASSKEY_PASSWORD_WORKING : PASSKEY_EMAIL_CHECKING)}
-          </p>
-        ) : null}
-        {!busy && error !== undefined ? <PasskeyFlowNotice tone="danger" body={t(error.key, error.values)} /> : null}
+        {glass ? (
+          rememberShort
+        ) : (
+          <label
+            htmlFor="passkey-email-remember"
+            className="flex items-start gap-3 text-left text-sm leading-[1.43] text-dfxBlue-800"
+          >
+            <input
+              id="passkey-email-remember"
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-dfxBlue-800"
+              checked={remember}
+              disabled={busy}
+              onChange={(event) => onRememberChange(event.target.checked)}
+            />
+            <span>{t(PASSKEY_EMAIL_REMEMBER, { days: String(rememberDays) })}</span>
+          </label>
+        )}
+        {progress}
+        {failure}
       </div>
     </PasskeyFlowFrame>
   );
