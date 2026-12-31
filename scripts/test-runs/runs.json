@@ -49,6 +49,7 @@
     "partner dashboard": ["src/wallet-partner-dashboard/", "partner-dashboard", "payment-summary-capability"],
     "passkey cancel": ["passkey-cancel"],
     "passkey email": ["passkey-email"],
+    "passkey evm": ["passkey-evm", "wallet-client-evm", "src/__fixtures__/evm-wallet"],
     "passkey exit": ["passkey-exit"],
     "passkey imports": ["passkey-imports"],
     "passkey lock": ["passkey-lock"],
@@ -902,6 +903,7 @@
       ]
     },
     { "name": "visual/partner dashboard", "topics": ["partner dashboard"], "files": ["partner-dashboard.spec.ts"] },
+    { "name": "visual/passkey evm", "topics": ["passkey evm"], "files": ["passkey-evm.spec.ts"] },
     {
       "name": "visual/passkey settings",
       "topics": ["passkey settings", "passkey imports"],

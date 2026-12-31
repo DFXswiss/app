@@ -1594,6 +1594,38 @@ purchase** und **To bank**); ein Verkauf an
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 DFX Web Wallet nicht bezahlt.
 
+### Auf Ethereum und den EVM-Netzen senden (/wallet/send/evm)
+
+Die Wallet bietet das Senden auf Ethereum und den weiteren EVM-Netzen auf Mainnet an, solange wallet-api in
+`GET /v1/wallet/config` die Familie `evm` (`families.evm`) und mindestens eines ihrer Netze (`networks`) als
+eingeschaltet meldet. Fehlt die Angabe oder lässt sich die Konfiguration nicht laden, gilt sie als ausgeschaltet. Die App
+hat dafür keinen eigenen Schalter. Mit `walletGlassDesign` steht die Zeile **Send on Ethereum & EVM** auf der
+Auswahlseite von **Send**, sonst der gleichnamige Knopf auf der Sendeseite.
+
+![Formular zum Senden auf den EVM-Netzen auf dem Telefon](../screenshots/baseline/passkey-evm.spec.ts-passkey-evm-form-phone-chromium-linux.png)
+
+Die Vermögenswerte und die Namen der Netze stammen aus `GET /v1/wallet/assets`; die App führt keine eigene Liste. Das
+Formular nimmt den Vermögenswert, das Netzwerk, den Empfänger, den Betrag und die Netzwerkgebühr (**Slow**, **Normal**,
+**Fast**). **Maximum** überlässt den Betrag wallet-api; die Prüfung zeigt ihn. Deckt die Währung des Netzwerks die Gebühr
+nicht, nennt die Meldung diese Währung und den fehlenden Betrag.
+
+`EvmSend` von `@dfx.swiss/wallet` führt jede Zahlung in einem Aufruf aus: wallet-api bereitet die Transaktion vor, das
+Gerät prüft sie gegen das Eingegebene, die Wallet zeigt sie zur Prüfung, die Bestätigung mit dem Passkey oder in einem
+E-Mail-Konto mit dem Wallet-Passwort folgt wie bei Bitcoin (`transactionPasskeyConfirmation`), dann signiert das Gerät
+und sendet die Transaktion an wallet-api. Sperrt die Wallet vorher oder meldet sie sich ab, wird nichts signiert.
+
+![Prüfung einer Zahlung auf einem EVM-Netz auf dem Telefon](../screenshots/baseline/passkey-evm.spec.ts-passkey-evm-review-phone-chromium-linux.png)
+
+Bleibt die Antwort auf das Senden aus, behält der Tab die signierte Zahlung im Speicher und zeigt **The payment may have
+been sent.** **Try again** sendet dieselbe Zahlung noch einmal und fragt sonst wallet-api, was aus ihr wurde. Bis dahin
+beginnt keine neue Zahlung auf den EVM-Netzen. Auf dem Gerät wird nichts gespeichert.
+
+Unter dem Formular stehen die Zahlungen, die noch in keinem Block sind. **Speed up** ersetzt eine Zahlung durch dieselbe
+mit der schnellen Gebühr, **Cancel payment** durch eine, die nichts bewegt. Beide erscheinen nur, wenn wallet-api sie als
+möglich meldet; sonst steht dort deren Grund. Das Gerät prüft die Zahlung, die ersetzt wird, vor der Signatur.
+
+![Zahlung unterwegs mit Speed up und Cancel payment auf dem Telefon](../screenshots/baseline/passkey-evm.spec.ts-passkey-evm-outgoing-phone-chromium-linux.png)
+
 ### Prüfung vor der Signatur
 
 Zwischen deiner Bestätigung (der Prüfung und, mit `transactionPasskeyConfirmation`, dem Passkey oder dem Passwort) und

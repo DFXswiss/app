@@ -12,7 +12,8 @@
     "wallet-buy-flow.spec.ts",
     "passkey-new-entry.spec.ts",
     "passkey-expert-mode.spec.ts",
-    "passkey-wallet-support.spec.ts"
+    "passkey-wallet-support.spec.ts",
+    "passkey-evm.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -23,6 +24,7 @@
     "/wallet/send": "send-camera",
     "/wallet/send/address": "desk-send-manual-empty",
     "/wallet/send/choice": "choice-send-phone",
+    "/wallet/send/evm": "evm-form-desk",
     "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
     "/wallet/wallets": "wallets-list",
@@ -6013,6 +6015,228 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-complete",
       "description": "Verify identity: the completed status with Continue back to the page that opened it"
+    },
+    {
+      "id": "evm-choice-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-choice-desk",
+      "description": "Selection of Send with the row Send on Ethereum & EVM, while wallet-api reports the family evm and one of its networks as on (desktop)"
+    },
+    {
+      "id": "evm-choice-phone",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-choice-phone",
+      "description": "Selection of Send with the row Send on Ethereum & EVM, while wallet-api reports the family evm and one of its networks as on (phone)"
+    },
+    {
+      "id": "evm-form-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-form-desk",
+      "description": "Sending on the EVM networks: the empty form with asset, network, recipient, amount, available balance and network fee (desktop)"
+    },
+    {
+      "id": "evm-form-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-form-phone",
+      "description": "Sending on the EVM networks: the empty form with asset, network, recipient, amount, available balance and network fee (phone)"
+    },
+    {
+      "id": "evm-form-maximum-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-form-maximum-desk",
+      "description": "Sending on the EVM networks: a token with Maximum and the fast fee chosen (desktop)"
+    },
+    {
+      "id": "evm-form-maximum-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-form-maximum-phone",
+      "description": "Sending on the EVM networks: a token with Maximum and the fast fee chosen (phone)"
+    },
+    {
+      "id": "evm-form-field-error-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-form-field-error-desk",
+      "description": "Sending on the EVM networks: Continue without a recipient (desktop)"
+    },
+    {
+      "id": "evm-form-field-error-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-form-field-error-phone",
+      "description": "Sending on the EVM networks: Continue without a recipient (phone)"
+    },
+    {
+      "id": "evm-fee-missing-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-fee-missing-desk",
+      "description": "Sending on the EVM networks: the coin of the network does not cover the fee, with the missing amount (desktop)"
+    },
+    {
+      "id": "evm-fee-missing-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-fee-missing-phone",
+      "description": "Sending on the EVM networks: the coin of the network does not cover the fee, with the missing amount (phone)"
+    },
+    {
+      "id": "evm-review-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-review-desk",
+      "description": "Sending on the EVM networks: the review of the transaction the device checked (desktop)"
+    },
+    {
+      "id": "evm-review-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-review-phone",
+      "description": "Sending on the EVM networks: the review of the transaction the device checked (phone)"
+    },
+    {
+      "id": "evm-sending-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-sending-desk",
+      "description": "Sending on the EVM networks: the confirmed payment while it is submitted (desktop)"
+    },
+    {
+      "id": "evm-sending-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-sending-phone",
+      "description": "Sending on the EVM networks: the confirmed payment while it is submitted (phone)"
+    },
+    {
+      "id": "evm-sent-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-sent-desk",
+      "description": "Sending on the EVM networks: the payment was sent, with its hash (desktop)"
+    },
+    {
+      "id": "evm-sent-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-sent-phone",
+      "description": "Sending on the EVM networks: the payment was sent, with its hash (phone)"
+    },
+    {
+      "id": "evm-assets-failed-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-assets-failed-desk",
+      "description": "Sending on the EVM networks: the assets could not be loaded, with Try again (desktop)"
+    },
+    {
+      "id": "evm-assets-failed-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-assets-failed-phone",
+      "description": "Sending on the EVM networks: the assets could not be loaded, with Try again (phone)"
+    },
+    {
+      "id": "evm-outgoing-desk",
+      "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-outgoing-desk",
+      "description": "Payments on their way: one with Speed up and Cancel payment (desktop)"
+    },
+    {
+      "id": "evm-outgoing-phone",
+      "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-outgoing-phone",
+      "description": "Payments on their way: one with Speed up and Cancel payment (phone)"
+    },
+    {
+      "id": "evm-outgoing-cancelling-desk",
+      "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-outgoing-cancelling-desk",
+      "description": "Payments on their way: one that is being cancelled, without Speed up (desktop)"
+    },
+    {
+      "id": "evm-outgoing-cancelling-phone",
+      "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-outgoing-cancelling-phone",
+      "description": "Payments on their way: one that is being cancelled, without Speed up (phone)"
+    },
+    {
+      "id": "evm-outgoing-refused-desk",
+      "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-outgoing-refused-desk",
+      "description": "Payments on their way: one wallet-api offers neither to speed up nor to cancel, with its reason (desktop)"
+    },
+    {
+      "id": "evm-outgoing-refused-phone",
+      "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-outgoing-refused-phone",
+      "description": "Payments on their way: one wallet-api offers neither to speed up nor to cancel, with its reason (phone)"
+    },
+    {
+      "id": "evm-speed-up-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-speed-up-desk",
+      "description": "The review of a speed-up of a payment on an EVM network (desktop)"
+    },
+    {
+      "id": "evm-speed-up-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-speed-up-phone",
+      "description": "The review of a speed-up of a payment on an EVM network (phone)"
+    },
+    {
+      "id": "evm-cancel-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-cancel-desk",
+      "description": "The review of the cancellation of a payment on an EVM network (desktop)"
+    },
+    {
+      "id": "evm-cancel-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-cancel-phone",
+      "description": "The review of the cancellation of a payment on an EVM network (phone)"
+    },
+    {
+      "id": "evm-cancel-sent-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-cancel-sent-desk",
+      "description": "The cancellation of a payment on an EVM network was sent (desktop)"
+    },
+    {
+      "id": "evm-cancel-sent-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-cancel-sent-phone",
+      "description": "The cancellation of a payment on an EVM network was sent (phone)"
+    },
+    {
+      "id": "evm-classic-form-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-classic-form-desk",
+      "description": "Classic design: the form of sending on the EVM networks (desktop)"
+    },
+    {
+      "id": "evm-classic-form-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-classic-form-phone",
+      "description": "Classic design: the form of sending on the EVM networks (phone)"
+    },
+    {
+      "id": "evm-classic-review-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-classic-review-desk",
+      "description": "Classic design: the review of a payment on an EVM network (desktop)"
+    },
+    {
+      "id": "evm-classic-review-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-classic-review-phone",
+      "description": "Classic design: the review of a payment on an EVM network (phone)"
+    },
+    {
+      "id": "evm-unknown",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-unknown-phone",
+      "description": "Sending on the EVM networks: the submit got no answer, the payment may have been sent; Try again submits the same payment (phone)"
+    },
+    {
+      "id": "evm-classic-entry-desk",
+      "source": "src/components/home/wallet/passkey-evm-entry.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-classic-entry-desk",
+      "description": "Classic design: the Send page with the entry Send on Ethereum & EVM (desktop)"
+    },
+    {
+      "id": "evm-classic-entry-phone",
+      "source": "src/components/home/wallet/passkey-evm-entry.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-classic-entry-phone",
+      "description": "Classic design: the Send page with the entry Send on Ethereum & EVM (phone)"
     }
   ]
 }
