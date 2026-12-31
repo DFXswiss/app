@@ -1,3 +1,4 @@
+import { accountPermissionsForRole, staffUserForRole } from 'src/__fixtures__/staff-capabilities';
 import { staffAccountPermissions, staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 
 const NO_SESSION_CAPABILITIES = {
@@ -10,6 +11,7 @@ const NO_SESSION_CAPABILITIES = {
   canSendAmlNote: false,
   canTransferMessageFileToKycFile: false,
   canAssignBankTx: false,
+  canPreviewBankTxAssignment: false,
   canHandleReplySuggestions: false,
   supportDepartments: [],
   supportNoteDepartments: [],
@@ -41,6 +43,7 @@ describe('staffSessionCapabilities', () => {
         canSendAmlNote: true,
         canTransferMessageFileToKycFile: true,
         canAssignBankTx: true,
+        canPreviewBankTxAssignment: true,
         canHandleReplySuggestions: true,
         supportDepartments: ['Support', 'Compliance', 'Marketing', 'Cooperation'],
         supportNoteDepartments: ['Support', 'Compliance', 'Marketing'],
@@ -71,6 +74,7 @@ describe('staffSessionCapabilities', () => {
         canUseDebugQuery: {},
         canManuallySetAmlPass: [true],
         canSendAmlNote: 'true',
+        canPreviewBankTxAssignment: 'true',
       },
     };
 
@@ -83,6 +87,36 @@ describe('staffSessionCapabilities', () => {
         capabilities: { supportDepartments: ['Support', '', 7, null], supportNoteDepartments: 'Support' },
       }),
     ).toMatchObject({ supportDepartments: ['Support'], supportNoteDepartments: [] });
+  });
+});
+
+// The API's answer per role as the other tests stand it in: the readers must find every field of it.
+describe('the staff answers of the test fixture', () => {
+  it.each([
+    ['Admin', true, true, 4, 3, 8, 5],
+    ['SuperAdmin', true, true, 4, 3, 8, 5],
+    ['Compliance', false, true, 2, 0, 6, 4],
+    ['Support', false, true, 1, 0, 0, 0],
+    ['Debug', false, true, 0, 0, 0, 0],
+    ['User', false, false, 0, 0, 0, 0],
+  ])(
+    'grants %s what the API grants the role',
+    (role, admin, debug, departments, noteDepartments, userDataFields, organizationFields) => {
+      const capabilities = staffSessionCapabilities(staffUserForRole(role));
+      expect(capabilities.canAssignBankTx).toBe(admin);
+      expect(capabilities.canPreviewBankTxAssignment).toBe(admin);
+      expect(capabilities.canUseDebugQuery).toBe(debug);
+      expect(capabilities.supportDepartments).toHaveLength(departments);
+      expect(capabilities.supportNoteDepartments).toHaveLength(noteDepartments);
+
+      const permissions = staffAccountPermissions(accountPermissionsForRole(role));
+      expect(permissions.editableUserDataFields).toHaveLength(userDataFields);
+      expect(permissions.editableOrganizationFields).toHaveLength(organizationFields);
+    },
+  );
+
+  it('answers no user without a session', () => {
+    expect(staffUserForRole(undefined)).toBeUndefined();
   });
 });
 

@@ -539,7 +539,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   that could not be read); for the page while the wallet signs in it holds `GET /v1/auth/signMessage` open, and for the
   failed sign-in (`passkey-support-dfx-error`) it answers it 503; for the code of the support pages that did not load
   it aborts the script chunks the page requests. That state (**The support could not be loaded.** with **Try again**)
-  has no baseline: a declared visual variant without one, decided by the owner, because develop's visual update fails
+  has no baseline: a declared visual variant without one, decided by the owner, because rendering the spec on develop fails
   on its own country-hint tests, so no render of it can be committed; the spec still drives it and checks its text and
   Try again. Declared visual variants without a baseline as well, which the spec does not shoot: the spinner of the slot
   while the code of the support pages loads (decided by the owner); `/wallet/support/new` while it reads the account;
@@ -1004,7 +1004,8 @@ beneficial owner …`, `/kyc manual identification …`) inserts, through `creat
   `e2e-stack/specs/fixtures/factories.ts`, an InProgress `kyc_step` NationalityData, BeneficialOwner or Ident of
   type Manual as the starting state and opens it with `/kyc?code=…&step=…`. A green run does **not** prove that the
   API opens these steps for a customer after the earlier steps of the KYC ladder.
-- **The beneficial owner case SQL-seeds a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` (`seedStrictTfa`) inserts a
+- **The beneficial owner cases SQL-seed a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` and the two onboarding cases of
+  `e2e-stack/specs/kyc-tax-residence.spec.ts` (`seedStrictTfa` in `e2e-stack/specs/fixtures/strict-tfa.ts`) insert a
   `kyc_log` TfaLog `Strict (App)` for the addresses the browser's requests reach the API from (front-api, or the
   tests container), because the API asks for a strict 2FA as soon as a BeneficialOwner step is open. A green run does
   **not** prove the 2FA step in front of the beneficial owner form; the 2FA screen itself is covered in
@@ -1050,6 +1051,14 @@ orders the unassigned-transaction mail again` and `… offers no resend for a cr
   there. A green run does **not** prove that the job sends the mail and stamps the new mail date, that a bank data
   approval binds the credit and sends the first mail, that the mail reaches the customer, nor that an identification
   sets the clerk name.
+- **The full-stack assignment spec of an unassigned credit SQL-writes the credit and its amounts.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/bank-tx/unassigned assigns a credit to a buy route as
+Admin`) books the credit with the `createBankTx` factory and sets its transaction amount, its currency and its charge
+  with SQL, because no bank statement is imported. The assignment runs through the screen and `PUT /v1/bankTx/:id`:
+  with the check and its confirmation where the API sends `canPreviewBankTxAssignment` in `GET /v2/user`, as typed
+  where it does not. A green run does **not** prove which of the two ways ran unless its report shows it, nor that an
+  imported bank statement leaves a credit in that state, that the AML check of the purchase runs, or that the API
+  refuses a changed assignment (409); the unit tests of the screen cover what the page does then.
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
   directly so `LIMIT_EXCEEDED` does not hide payment info. A green run does **not** prove that a
@@ -1141,7 +1150,12 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the form with the keyboard alone (Tab, typing, Space, Enter). The spec finds every control of the tax residence
   form and of the staff tab by its role and accessible name; it finds the heading that opens the Pending Reviews
   section by its text, and in the Safe cases the amount field of the order form by its placeholder and the target
-  asset of the swap by the picker's text. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
+  asset of the swap by the picker's text. In two cases a company first answers its onboarding steps OperationalActivity
+  and BeneficialOwner in the real app (both open steps are inserted by SQL as well) and then completes the tax step.
+  Each records whether the API handed these answers to the form (`prefill` of `GET /v2/kyc/data/tax/:id`, annotation
+  `dfx-api:taxResidencePrefill`): with them it enters only what is missing, without them everything, so a green run
+  proves the prefilled form only with the annotation `on`. A self-certification that is renewed is **not** proven here:
+  the unit tests cover its form. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
   create the customer's bank account through the API first. The case of `/swap` is written the same way and does
@@ -1576,6 +1590,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   prove that the API returns merchant info for a route or answers `404` and `400` as assumed, that the
   payment endpoints return those payloads, that a real MetaMask signs and sends the transaction, or that it
   rejects a pending request with that text.
+  Known defect: the page learns of a payment and of its outcome through timers. While no payment is pending it asks the
+  API again on a 3-second interval, which skips a tick while a request still runs (`src/hooks/polling.ts`); 3 seconds
+  after an answer of the wait for the outcome it loads the payment request again, unless that answer closed the page
+  (`src/contexts/payment-link.context.tsx`). This breaks the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The rejected address switch visual spec answers the user and the switch itself.**
   `e2e/connect-address-switch.spec.ts` authenticates with a synthetic unsigned JWT without an address, fulfils
   `GET /v2/user` with one synthetic address (and with none in the custody case) and the bootstrap GETs,
@@ -1769,7 +1788,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `e2e-stack/specs/passkey-wallet.spec.ts` exercise the dock against the harness services with one connection failure
   planted in the browser (see "wallet-api in the harness" below).
 - **`e2e/passkey-wallet.spec.ts`: send and receive baselines.**
-  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture). The form inside `/wallet/sell` is the app's sell screen with its own baselines; the form inside `/wallet/buy` is the wallet's own bank purchase while the switch `walletBuyFlow` is on (its baselines and fixtures: "The wallet buy flow visuals answer the DFX API themselves" below) and the app's buy screen while it is off.
+  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from `scripts/visual/render.mjs` like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture). The form inside `/wallet/sell` is the app's sell screen with its own baselines; the form inside `/wallet/buy` is the wallet's own bank purchase while the switch `walletBuyFlow` is on (its baselines and fixtures: "The wallet buy flow visuals answer the DFX API themselves" below) and the app's buy screen while it is off.
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**
   The states spec uses its own copy of the wallet-api fixtures: a Bitcoin-only config that, unlike the config of
   `e2e/helpers/passkey-spec.ts` above (which names no feature), switches wallet-api's `transactionPasskeyConfirmation`
@@ -3952,6 +3971,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   treats their answers. It does not prove that a real wallet answers like that object, the chain mapping, the
   SDK's enum values, the real poll timing, the detection of a wallet app by its user agent, or that a page
   reload happens.
+  Known defect: `waitForCallsStatus` asks the wallet for the status of the calls up to 120 times, with a pause of one
+  second after each answer that is not final, so the confirmation reaches the user through a timer, which breaks the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The injected wallet request test replaces the injected provider.**
   `src/hooks/wallets/__tests__/injected-rpc.test.ts` runs the requests of `injected-rpc.ts` with the real viem
   against in-memory EIP-1193 and legacy `sendAsync`/`send` providers with fixed answers and failures, and a
@@ -3959,6 +3981,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   parameters the wallet receives (the ones web3 1.x sent), how results are formatted and how failures are passed
   on. It does not prove that a real wallet answers like those objects, that a transaction reaches a chain, or the
   real poll timing.
+  Known defect: `waitForReceipt` asks the wallet for the receipt once and then up to 751 more times, with a pause of one
+  second before each of them, which breaks the same
+  [hard rule](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The Solana wallet hook test replaces the wallet adapters and the Solana hook.**
   `src/hooks/wallets/__tests__/solana-wallets.hook.test.ts` runs `usePhantom` and `useTrustSol` against
   hand-written Phantom and Trust adapter objects that answer or reject `connect`, `signMessage` and
@@ -4157,6 +4182,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
   with and without the pending claim; a green run proves what the app does with those answers, not that the API gives
   them.
+  Known defect: while a key waits for the approval of an admin, the gate asks the API again by itself, and each re-check
+  starts 15 seconds after the previous one ended (`HARDWARE_KEY_POLL_MS`), so the approval reaches the waiting person
+  through a timer, which breaks the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
   Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the
@@ -4278,7 +4307,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     of the gate the page shows ("Checking your YubiKey" never); after another admin approved the key, the next re-check
     by itself shows the confirmation with the hint, still without a request to the helper. The page is visible without
     focus, so its prompt waits; once the spec gives the page the focus, the prompt starts by itself and the touch signs
-    in (one login row, the role token names the key);
+    in (one login row, the role token names the key). Known defect, here and in every case below in which a re-check by
+    itself shows the approval or the revocation: that news waits for a timer, since a re-check starts 15 seconds after
+    the previous one ended, which breaks the
+    [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
   - the same wait of an outdated helper after the browser registration, but the helper is quit (the stand-in helper's
     mode `down`) and "Check again" is pressed: its status read answers and the waiting screen stays; that check
     forgets the outdated helper, so after another admin approved the key the next re-check by itself shows the
