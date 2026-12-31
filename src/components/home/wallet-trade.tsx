@@ -4,7 +4,7 @@ import { Component, lazy, Suspense, useContext, useEffect, type JSX, type ReactN
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { walletBuyFlowOn } from '../../config/feature-flags';
 import { useSettingsContext } from '../../contexts/settings.context';
-import type { WalletTradeFrame } from './wallet/passkey-desk';
+import type { WalletTradeEvm, WalletTradeFrame } from './wallet/passkey-desk';
 import { GlassDesignContext } from './wallet/passkey-glass/context';
 import { walletSellFlowOn } from './wallet/passkey-sell-switch';
 import { walletPage } from './wallet/passkey-wallet-routes';
@@ -217,18 +217,20 @@ function WalletFlowSlot({
   onDone,
   onBusy,
   onHolding,
+  evm,
 }: {
   sale: boolean;
   blockchain: Blockchain;
   onDone: () => void;
   onBusy: (busy: boolean) => void;
   onHolding: (holding: boolean) => void;
+  evm?: WalletTradeEvm;
 }): JSX.Element {
   const { BuyFlow, SellFlow } = flows;
   return sale ? (
-    <SellFlow blockchain={blockchain} onDone={onDone} onBusy={onBusy} />
+    <SellFlow blockchain={blockchain} onDone={onDone} onBusy={onBusy} evm={evm} />
   ) : (
-    <BuyFlow blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />
+    <BuyFlow blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} evm={evm} />
   );
 }
 
@@ -238,6 +240,7 @@ export function WalletTrade({
   onDone,
   onBusy,
   onHolding,
+  evm,
 }: {
   kind: WalletTradeKind;
   // The DFX chain name the wallet names for its network.
@@ -246,6 +249,8 @@ export function WalletTrade({
   onBusy: (busy: boolean) => void;
   // The wallet's own bank purchase holds a transfer (WalletTradeActions of passkey-desk.tsx).
   onHolding: (holding: boolean) => void;
+  // The wallet's EVM side. Only the wallet's own flows take it: the app's forms below stay with the wallet's Bitcoin.
+  evm?: WalletTradeEvm;
 }): JSX.Element {
   const glass = useContext(GlassDesignContext);
   const wallet: WalletTradeMode = { blockchain: blockchain as Blockchain, onDone, onBusy };
@@ -261,6 +266,7 @@ export function WalletTrade({
             onDone={onDone}
             onBusy={onBusy}
             onHolding={onHolding}
+            evm={evm}
           />
         </Suspense>
       </TradeCodeBoundary>

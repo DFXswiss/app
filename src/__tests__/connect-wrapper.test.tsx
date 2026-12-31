@@ -500,6 +500,9 @@ require(path);`,
     const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
     expect(form.type).toBe(WalletTrade);
     expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
+    const evm = { address: '0xe0', networks: ['Ethereum'], signLogin: jest.fn() };
+    const withEvm = walletTrade('buy', { blockchain: 'Bitcoin', onDone, onBusy, onHolding, evm });
+    expect(withEvm.props).toMatchObject({ evm });
   });
 
   it('hands the support pages to the passkey connector for /wallet/support and below', async () => {

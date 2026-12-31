@@ -12,7 +12,7 @@ import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 import { preloadWalletSupport, WalletSupport } from './wallet-support';
 import { preloadWalletKyc, WalletKyc } from './wallet-kyc';
 import { WalletBuyPreload, WalletTrade, walletTradeFits, walletTradeFrame, type WalletTradeKind } from './wallet-trade';
-import type { SupportPage, WalletKycActions, WalletSupportActions } from './wallet/passkey-desk';
+import type { SupportPage, WalletKycActions, WalletSupportActions, WalletTradeEvm } from './wallet/passkey-desk';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -41,14 +41,18 @@ export function walletTrade(
     onDone,
     onBusy,
     onHolding,
+    evm,
   }: {
     blockchain: string;
     onDone: () => void;
     onBusy: (busy: boolean) => void;
     onHolding: (holding: boolean) => void;
+    evm?: WalletTradeEvm;
   },
 ): JSX.Element {
-  return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />;
+  return (
+    <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} evm={evm} />
+  );
 }
 
 // The support pages of the passkey wallet, handed to the wallet from here, outside the wallet folder: they run on the
