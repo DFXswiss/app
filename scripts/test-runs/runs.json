@@ -937,6 +937,7 @@
         "merchant-page.spec.ts",
         "payment-link-assign.spec.ts",
         "payment-link-in-app-wallet.spec.ts",
+        "payment-link-qr-device.spec.ts",
         "payment-routes-deposit.spec.ts"
       ]
     },
