@@ -2009,6 +2009,8 @@
     "The server named another destination than the code you scanned. Nothing was paid. Please scan the code again.": "Le serveur a indiqué une autre destination que le code scanné. Rien n’a été payé. Veuillez scanner le code à nouveau.",
     "This payment cannot be continued here: this device does not hold the code it was started with. Decline it, or scan the code again to pay.": "Ce paiement ne peut pas être poursuivi ici : cet appareil ne détient pas le code avec lequel il a été lancé. Refusez-le ou scannez à nouveau le code pour payer.",
     "Scan the code again": "Scanner à nouveau le code",
+    "Pay with Lightning": "Payer avec Lightning",
+    "Your last Bitcoin payment may have been sent. Go back and submit it again before you make another Bitcoin payment.": "Votre dernier paiement Bitcoin a peut-être été envoyé. Revenez en arrière et soumettez-le à nouveau avant d’effectuer un autre paiement Bitcoin.",
     "This payment is not bound to a code scanned on this device. Nothing was paid. Please scan the code again.": "Ce paiement n’est lié à aucun code scanné sur cet appareil. Rien n’a été payé. Veuillez scanner le code à nouveau.",
     "Waystone": "Waystone",
     "Bitcoin (Waystone)": "Bitcoin (Waystone)",

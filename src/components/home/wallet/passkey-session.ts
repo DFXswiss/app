@@ -109,6 +109,8 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
   // until that send releases it, so a new login cannot paint or replace the payment.
   const dropOutcome = Boolean(deskSend?.kind === 'desk' && !deskSend.operation && !sameSession(next, deskSend.session));
   if (dropOutcome) deskSend = undefined;
+  // The outcome a sale put aside belongs to its session as well.
+  if (behindSale && !sameSession(next, behindSale.session)) behindSale = undefined;
   listeners.forEach((listener) => listener());
   if (dropOutcome) publishDeskSend();
 }
@@ -136,7 +138,8 @@ export function subscribeOpenPasskey(listener: () => void): () => void {
 // One payment for this tab, beside the open passkey. Not written to web storage.
 // `operation` is the lock, taken only after the user confirms and only while that session is still open.
 // A desk payment keeps its accepted outcome so the desk can show it again after a remount. A DFX sell
-// payment keeps no desk progress and disappears when it settles.
+// payment keeps no desk progress and disappears when it settles; the desk outcome it found in the slot comes back then
+// (`behindSale`), so a signed payment that may have been sent keeps its Try again.
 export interface DeskSendRecord {
   kind: 'desk';
   session: OpenPasskey;
@@ -154,6 +157,8 @@ export interface SellPaymentRecord {
 export type PasskeyPaymentRecord = DeskSendRecord | SellPaymentRecord;
 
 let deskSend: PasskeyPaymentRecord | undefined;
+// The finished desk outcome a running sale put aside.
+let behindSale: DeskSendRecord | undefined;
 // A revoke uses this instead of the desk busy ref: that ref also covers a bank sign-in, which may still
 // overlap a confirmation. This flag stays set across a desk unmount until the revoke finishes.
 let deskRevocation = false;
@@ -177,6 +182,8 @@ export function getDeskSend(): PasskeyPaymentRecord | undefined {
 function reservePayment(record: PasskeyPaymentRecord): boolean {
   const { session } = record;
   if (deskRevocation || !sameSession(current, session) || deskSend?.operation) return false;
+  // Without an operation the slot holds nothing or a finished desk outcome of this session.
+  behindSale = record.kind === 'sell' ? (deskSend as DeskSendRecord | undefined) : undefined;
   deskSend = record;
   publishDeskSend();
   return true;
@@ -202,12 +209,23 @@ export function settleDeskSend(session: OpenPasskey, operation: Promise<unknown>
 
 export function settleSellPayment(session: OpenPasskey, operation: Promise<unknown>): void {
   if (deskSend?.kind !== 'sell' || deskSend.operation !== operation || !sameSession(deskSend.session, session)) return;
-  deskSend = undefined;
+  deskSend = behindSale;
+  behindSale = undefined;
   publishDeskSend();
 }
 
-// Drops a finished outcome for this session. An in-flight send, or another session's record, stays.
+// The desk outcome of this session that a running sale put aside; undefined while no sale runs.
+export function deskOutcomeBehindSale(session: OpenPasskey | undefined): unknown {
+  return behindSale && sameSession(session, behindSale.session) ? behindSale.progress : undefined;
+}
+
+// Drops a finished outcome for this session, also one a running sale put aside. An in-flight send, or another session's
+// record, stays.
 export function clearDeskSendProgress(session: OpenPasskey | undefined): void {
+  if (behindSale && sameSession(session, behindSale.session)) {
+    behindSale = undefined;
+    publishDeskSend();
+  }
   if (!session || deskSend?.kind !== 'desk' || deskSend.operation || !sameSession(deskSend.session, session)) return;
   deskSend = undefined;
   publishDeskSend();

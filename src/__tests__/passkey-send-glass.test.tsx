@@ -706,6 +706,41 @@ describe('review and result', () => {
     expect(screen.queryByTestId('passkey-send-form')).toBeNull();
   });
 
+  it('opens the camera with its own fields for a Lightning payment beside the kept one, never the form', async () => {
+    const setBack = jest.fn();
+    const failure = Object.assign(new Error('no answer'), { code: 'submit-unknown', prepared: {}, signed: {} });
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <SendPageStepContext.Provider value={{ report: jest.fn(), setBack, setBusy: jest.fn() } as never}>
+          <PasskeySendPanel
+            form
+            loadFees={async () => undefined as never}
+            send={pays()}
+            resubmit={jest.fn()}
+            onDone={jest.fn()}
+            network="regtest"
+            checkDestination={jest.fn()}
+            lightning={() => null}
+            progress={{
+              status: 'failed',
+              input: { destination: ADDR, amount: '15000', feeRate: 'normal' },
+              review: REVIEW,
+              error: 'The payment may have been sent.',
+              failure,
+            }}
+          />
+        </SendPageStepContext.Provider>
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    await press('Pay with Lightning');
+    expect(screen.getByRole('button', { name: 'Paste' })).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-send-form')).toBeNull();
+    await act(async () => (setBack.mock.calls.at(-1)?.[0] as () => void)());
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.queryByTestId('passkey-send-form')).toBeNull();
+  });
+
   it('marks the value of the fee while its price is not current', async () => {
     const fiat = { chf: { amount: '12.00', fee: '0.23' }, sourceTime: '2026-12-01T00:00:00Z', stale: true };
     await toReview({ send: pays({ ...REVIEW, fiat } as never), fiat: chf() });

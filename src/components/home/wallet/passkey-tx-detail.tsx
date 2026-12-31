@@ -34,7 +34,7 @@ import { COPY_FEEDBACK_MS } from './passkey-copy';
 import { GlassDesignContext } from './passkey-glass/context';
 import { CopyGlyph } from './passkey-glass/copy-glyph';
 import { CopyIconButton } from './passkey-glass/page-parts';
-import { useLiveVersion } from './passkey-live';
+import { accountNews, liveVersionPolled, noteNews, useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import {
@@ -45,7 +45,6 @@ import {
   OUTGOING_TITLES,
   outgoingTitle,
 } from './passkey-outgoing';
-import { PAYMENT_WATCH_BOUND_MS, PAYMENT_WATCH_MS } from './passkey-payment-status';
 import {
   SALE_CANCEL,
   SALE_CANCEL_HINT,
@@ -137,10 +136,8 @@ const NOTE_TEST_IDS: Record<string, string> = {
   [PAYMENT_OPEN_HINT]: 'passkey-tx-open',
 };
 export const TX_LOAD_ERROR = 'Could not load the transaction.';
-// How often the page reads wallet-api's answer again while the transaction it shows waits for a block.
-export const TX_REFRESH_MS = 30_000;
-// wallet-api's statuses that end a payment: the page stops asking for news of it. A refused payment whose outcome is
-// open is not over (outcomeOpen), only a refused replacement or child is.
+// wallet-api's statuses that end a payment. A refused payment whose outcome is open is not over (outcomeOpen), only a
+// refused replacement or child is.
 const FINAL_SENDING: WalletBitcoinOutgoing['status'][] = ['rejected', 'failed', 'replaced'];
 // wallet-api's statuses of a payment it still sends: not final, whatever the chain view says.
 const OPEN_SENDING: WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast'];
@@ -278,10 +275,10 @@ export function entryStatus(
   };
 }
 
-// Whether the shown entry is over (the page stops reading wallet-api again). wallet-api updates its chain view and its
-// outbox in separate jobs, so one answer may hold a confirmed chain row while the outbox still sends the payment or
-// waits for its cancellation: the page keeps reading until both agree. A payment with an open outcome is not over before
-// a block holds it.
+// Whether the shown entry is over (it changes no more). wallet-api updates its chain view and its outbox in separate
+// jobs, so one answer may hold a confirmed chain row while the outbox still sends the payment or waits for its
+// cancellation: it is over once both agree, and each of the two changes is an event of its own. A payment with an open
+// outcome is not over before a block holds it.
 function overOf(
   row: PasskeyBitcoinHistoryRow,
   payment: WalletBitcoinOutgoing | undefined,
@@ -548,6 +545,7 @@ export default function PasskeyTxDetail({
   // replacement or the state of the payment change on the open page, and a failed read keeps what it shows.
   const live = useLiveVersion();
   const liveSeen = useRef(live);
+  const news = useRef<string | undefined>(undefined);
   // wallet-api's bitcoinSpeedUp as the last read config says: the page renders again when it changes.
   const speedUpOn = useSpeedUpEnabled();
   // Whether the shown answer counts as read after the last close or send, the condition of every button. With the
@@ -573,12 +571,13 @@ export default function PasskeyTxDetail({
     if (!session) return;
     const liveRun = liveSeen.current !== live;
     liveSeen.current = live;
+    const polled = liveRun && liveVersionPolled();
     // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
     const started = ++readStarts.current;
     // Cancelled, or older than the review's opening answer the page took meanwhile: this read sets nothing.
     const stale = () => cancelled || started <= supersededUpTo.current;
-    // The poll while the transaction waits for a block and a live event read in the background.
+    // A refresh the page asks for itself (refreshView) and a live event read in the background.
     const sameId = viewId.current === id;
     viewId.current = id;
     const quiet = (background.current || liveRun) && sameId;
@@ -621,6 +620,7 @@ export default function PasskeyTxDetail({
       opaqueRef.current = opaque;
       const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
       if (stale()) return;
+      noteNews(news, accountNews(answer), polled);
       setView(viewOfAnswer(answer, id, opaque));
     })()
       // Whether this attempt's read succeeded is kept with it (`readAfterClose` above decides what that offers).
@@ -647,11 +647,9 @@ export default function PasskeyTxDetail({
     setRefresh((n) => n + 1);
   }
 
-  // While the shown transaction waits for a block, the page reads wallet-api's answer again, so it shows the
-  // confirmation (status, date, block height) and stops offering Cancel payment without a reload. It stops once the
-  // transaction is in a block or will never be, while the review of Cancel payment is open (the review's own answer
-  // tells), while the browser is offline (nothing is sent then), and when the page is left. A payment whose cancellation
-  // waits for a block is read again until the cancellation or the payment is in one.
+  // The page follows the shown transaction by the live events alone (`live` above; no timer, CONTRIBUTING.md, hard rule):
+  // wallet-api announces a block, a refusal, a replacement and the end of a cancellation, and the page then shows the new
+  // status, date and block height and stops offering Cancel payment without a reload.
   const payment = view.status === 'found' ? view.payment : undefined;
   const payments = view.status === 'found' ? view.payments : [];
   const row = view.status === 'found' ? view.row : undefined;
@@ -740,28 +738,6 @@ export default function PasskeyTxDetail({
           ),
         }
       : undefined;
-  const waiting = entry !== undefined && (!entry.over || child?.state === 'pending' || child?.state === 'cancelling');
-  // A payment with an open outcome may never be in a block, so the page reads it as the page after the send does
-  // (passkey-payment-status.ts): once a minute, for at most an hour after its last change. A live event, or opening the
-  // page again, reads it later as well.
-  const openState = payment && !speedUp && outcomeOpen(payment) ? `${payment.txid} ${payment.status}` : undefined;
-  const openSince = useRef<{ state: string; at: number } | undefined>(undefined);
-  useEffect(() => {
-    if (openState !== openSince.current?.state) {
-      openSince.current = openState === undefined ? undefined : { state: openState, at: Date.now() };
-    }
-  }, [openState]);
-  useEffect(() => {
-    if (!waiting || reviewing || !online) return;
-    const timer = setInterval(
-      () => {
-        const since = openSince.current?.at;
-        if (since === undefined || Date.now() - since <= PAYMENT_WATCH_BOUND_MS) refreshView();
-      },
-      openState === undefined ? TX_REFRESH_MS : PAYMENT_WATCH_MS,
-    );
-    return () => clearInterval(timer);
-  }, [waiting, reviewing, online, openState]);
 
   // wallet-api can name a speed-up or a cancellation refused after its submit: the page's state then says so, and the note
   // that it was sent goes, also when a later answer no longer lists it.

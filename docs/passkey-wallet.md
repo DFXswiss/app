@@ -509,12 +509,9 @@ Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet, in Titel un
 gesendet oder wartet auf Bestätigung (**Cancelling…**), die Zahlung ist storniert und der Betrag zurück
 (**Cancelled**), die Zahlung wurde zuerst bestätigt und ist deshalb nicht storniert (**Sent Bitcoin**, Status
 **Confirmed**), oder das Netzwerk hat die Stornierung abgelehnt (**Sent, waiting for confirmation**); dann bietet die
-Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Seite den Stand von wallet-api alle
-30 Sekunden neu.
-
-Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
-[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
-Ohne den Ereignisstrom von wallet-api hängt die Seite daran, und was es findet, wird nicht als Mangel protokolliert.
+Seite **Cancel payment** erneut an. Die offene Seite folgt jeder Änderung über den Ereignisstrom von wallet-api, ohne
+Lesen nach Zeitplan
+([harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
 
 ![Stornierung wartet auf Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-pending-chromium-linux.png)
 
@@ -1541,7 +1538,11 @@ Seite zurück, steht nur noch die Meldung, und **Send** auf der Startseite begin
 `submit-unknown` verlässt **Back** die Seite, ohne das ausgefüllte Formular zu zeigen, denn die Zahlung kann schon
 unterwegs sein: Die App hält die signierte Zahlung für diese Sitzung fest, und **Send** zeigt sie wieder mit **Try
 again**, auch wenn ein neuer Versuch schon auf dem Gerät scheitert. Sie liegt nur im Speicher des Tabs, nicht im
-Browserspeicher; nach einem Neuladen ist sie weg. Ob eine zweite Zahlung abgelehnt
+Browserspeicher; nach einem Neuladen ist sie weg. Ein Verkauf dazwischen lässt sie stehen. Lightning gibt kein Bitcoin
+dieser Zahlung aus und bleibt erreichbar: Ist es verfügbar, steht unter **Try again** auch **Pay with Lightning**, und
+der Hinweis auf eine nicht abgeschlossene Lightning-Zahlung führt zu ihrer Liste. Ein Bitcoin-Ziel nimmt die Kamera dort
+nicht an (**Your last Bitcoin payment may have been sent. Go back and submit it again before you make another Bitcoin
+payment.**), und **Back** führt zur festgehaltenen Zahlung zurück. Ob eine zweite Zahlung abgelehnt
 wird, solange eine eingereichte offen ist, entscheidet nicht die App, sondern wallet-api (CONTRIBUTING.md, «Where
 the logic lives»): sie antwortet dann mit ihrem Satz, und die offene Zahlung steht im Verlauf der Startseite. Nach einer
 fehlgeschlagenen Zahlung lädt die Startseite die Kontoantwort neu.
@@ -1571,21 +1572,22 @@ dort mit dem Namen des Netzes über dem Haken, mit dem Abstand zum oberen Rand, 
 lang zum Haken, und eine Zeile unter der Gruppe sagt **Transaction ID copied**, sichtbar und für Screenreader; lehnt
 der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** führt zur Wallet-Startseite zurück.
 
-wallet-api nimmt eine Zahlung an, bevor das Bitcoin-Netz sie annimmt. Solange **Payment sent** offen ist, liest die Seite
-deshalb den Stand der Zahlung bei wallet-api: anfangs alle paar Sekunden, danach einmal pro Minute, bis die Zahlung
-bestätigt ist, in jedem Stand höchstens eine Stunde nach der letzten Änderung (kennt wallet-api die Zahlung noch nicht:
-nach dem ersten Lesen). Danach liest sie nur noch bei einer Live-Meldung der Wallet, nach einer Unterbrechung der
-Verbindung oder wenn du sie neu öffnest. Ist die Zahlung bestätigt oder ersetzt, steht unter **Status** ihr Stand wie im
-Verlauf, zum Beispiel **Confirmed**. Genauso lange lesen der Verkauf, der Verkauf auf das Guthaben und die Zahlung aus
-einer importierten Wallet.
+wallet-api nimmt eine Zahlung an, bevor das Bitcoin-Netz sie annimmt. Solange **Payment sent** offen ist, folgt die Seite
+deshalb dem Stand der Zahlung: wallet-api meldet jede Änderung über seinen Ereignisstrom, und die Seite liest den neuen
+Stand sofort. Ein Lesen nach Zeitplan gibt es nicht. Bricht der Strom ab, öffnet ihn die App von selbst wieder und holt
+nach, was sie verpasst hat, ebenso wenn das Gerät wieder online ist oder der Tab wieder sichtbar wird. Ist die Zahlung
+bestätigt oder ersetzt, steht unter **Status** ihr Stand wie im Verlauf, zum Beispiel **Confirmed**. Genauso folgen der
+Verkauf (auch ausserhalb der Wallet unter `/sell` und `/sell/info`), der Verkauf auf das Guthaben und die Zahlung aus
+einer importierten Wallet. Bietet wallet-api den Ereignisstrom nicht an, lesen die Seiten nur beim Öffnen und bei einer
+Rückkehr zum Fenster.
 
 Lehnt das Netz die Zahlung ab, gleich beim Senden oder später, kann sie trotzdem noch bestätigt werden: Ein früherer
 Versuch kann das Netz erreicht haben, auch wenn wallet-api darauf keine Antwort bekam (`broadcastAt` ist dann leer).
 wallet-api nennt bisher kein Merkmal, das dies ausschliesst. Deshalb sagt keine dieser Seiten, dass nichts die Wallet
 verlassen hat, und keine bietet eine neue Zahlung an: Sie zeigen **Payment sent, outcome open** (beim Verkauf **Sale
 sent, outcome open**) und verweisen auf den Verlauf. Unter **Status** steht nach dem Senden **Outcome open**. Der Verlauf
-und die Transaktionsseite nennen denselben Stand; die Transaktionsseite bittet ebenfalls, nicht noch einmal zu zahlen,
-und liest ihn einmal pro Minute, höchstens eine Stunde nach der letzten Änderung. Eine abgelehnte Stornierung oder
+und die Transaktionsseite nennen denselben Stand und folgen ihm über den Ereignisstrom; die Transaktionsseite bittet
+ebenfalls, nicht noch einmal zu zahlen. Eine abgelehnte Stornierung oder
 Beschleunigung und eine Zahlung an die eigene Wallet, die eine eingehende beschleunigt, heissen weiter **Refused by the
 Bitcoin network** oder **Could not be sent**: Sie führen zu keiner zweiten Zahlung. Der Verlauf
 einer importierten Wallet zeigt keinen Stand einer Zahlung; dort sagt die Seite, dass die Zahlung im Verlauf steht, wenn
@@ -1943,7 +1945,8 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
   preparation** und der Satz, dass DFX nach dem Eingang auf das gewählte Konto auszahlt. Mit `walletGlassDesign` stehen
   gleich nach dem Senden **Bitcoin sent to DFX** und **Waiting for the Bitcoin network**. Der Hinweis auf eine
   Benachrichtigung per E-Mail steht nur, wenn das Konto eine E-Mail-Adresse hat. Meldet wallet-api die Zahlung als
-  abgelehnt, nicht gesendet oder storniert, steht nur dieser Stand dort, ohne Haken, Erlös und Auszahlungssatz.
+  storniert, steht nur dieser Stand dort, ohne Haken, Erlös und Auszahlungssatz; meldet es sie als abgelehnt oder nicht
+  gesendet, bleibt der Ausgang offen («Zahlungsbestätigung»).
   **Done** (ohne `walletGlassDesign` **To the wallet**) führt zurück zur Wallet-Startseite.
 
 Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Verkaufen an, steht dort wie ohne den Schalter **Selling

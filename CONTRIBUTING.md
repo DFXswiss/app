@@ -632,7 +632,8 @@ build with the switch off has it.
   its exact price, what an answer means, the balance and the payment from the wallet), and neither has a route of its
   own: both ask the DFX API's sell quote (`PUT /v1/sell/paymentInfos` and its exact price) and the account's bank
   accounts, and pay through wallet-api. Both follow a sent payment's state at wallet-api
-  (`useSubmittedPayment` of `src/components/home/wallet/passkey-payment-status.ts`, the account answer). A payment it
+  (`useSubmittedPayment` of `src/components/home/wallet/passkey-payment-status.ts`: the account answer, read again on
+  every live event of `walletLiveUpdates`, never on a timer). A payment it
   names as refused or not sent can still be confirmed, since no field proves that it never reached the network
   (`sentNotFinal` of `src/components/home/wallet/passkey-submit.ts`): the confirmation stays, says that the outcome is
   open and offers no new sale. Only the position on shows the other states; a cancelled payment shows it alone,
@@ -898,9 +899,12 @@ build with the switch off has it.
 - `walletLiveUpdates` (live updates of the open DFX Web Wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
-  when the window gets the focus or the tab becomes visible, and, while wallet-api's `GET /v1/wallet/config` answers
-  `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
-  and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
+  when the window gets the focus or the tab becomes visible, and, unless wallet-api's `GET /v1/wallet/config` answers
+  without `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is
+  visible (after a failed read of the config the stream itself is asked, and a 403 ends it). The pages outside the wallet
+  that follow a payment of its open session (`/sell`, `/sell/info` and the fiat balance page, `useSubmittedPayment`) run
+  the same live updates until the payment is settled; every page of one session shares one stream. They load
+  on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
   [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
   shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
@@ -911,9 +915,11 @@ build with the switch off has it.
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
-  that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
-  defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
-  it finds is logged.
+  that runs without the stream is a defect. The load every 60 seconds is the safety net of point 6 of that rule: a broken
+  stream is opened again after at most 30 seconds and its `ready` delivers what was missed, and a change of the balance,
+  the chain rows or a payment that the load finds first is logged as a defect of the event path (`noteNews`, without data
+  of the wallet). It does not yet compare the merged history, the portfolio and the fiat balances, which remains a defect
+  under point 8.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and

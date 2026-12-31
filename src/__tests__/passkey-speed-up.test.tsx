@@ -228,7 +228,6 @@ import PasskeyTxDetail, {
   outgoingRow,
   TX_LOAD_ERROR,
   TX_NOT_FOUND,
-  TX_REFRESH_MS,
 } from '../components/home/wallet/passkey-tx-detail';
 import {
   CUSTOM_APPLY_HINT,
@@ -3219,23 +3218,15 @@ describe('the page: guards of its reads, its pairs and its offers', () => {
     expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
   });
 
-  it('keeps reading while the outbox says the cancellation of a payment never sped up waits, after its chain row is in a block', async () => {
-    jest.useFakeTimers();
-    jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
-    try {
-      mockReceiveAccount.mockResolvedValue(
-        account([outRow(P, true)], [payment({ cancellation: cancel('pending'), ...waiting }), cancelRow]),
-      );
-      await renderPage();
-      const reads = mockReceiveAccount.mock.calls.length;
-      await act(async () => {
-        jest.advanceTimersByTime(TX_REFRESH_MS);
-      });
-      await settle();
-      expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
-    } finally {
-      jest.useRealTimers();
-    }
+  it('reads on an event while the outbox says the cancellation of a payment never sped up waits, after its chain row is in a block', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow(P, true)], [payment({ cancellation: cancel('pending'), ...waiting }), cancelRow]),
+    );
+    await renderPage();
+    const reads = mockReceiveAccount.mock.calls.length;
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
   });
 
   // How the review ends: Keep, a sent speed-up, or a refusal that ends it.
@@ -7297,37 +7288,28 @@ describe('the incoming side: an incoming payment and its child, every reachable 
     },
   );
 
-  // While the child waits or is being cancelled, the incoming payment's page reads wallet-api again, also once the
-  // incoming payment is in a block; it stops once the child (or its cancellation) is.
+  // While the child waits or is being cancelled, the incoming payment's page follows it by the live events, also once the
+  // incoming payment is in a block, and reads nothing on a timer.
   it.each([
     ['waits', kid()],
     ['is being cancelled', kid({ cancellation: cancellationOf('pending'), ...api('CancelPending', false) })],
-  ])('reads wallet-api again while the child %s', async (_state, waiting) => {
+  ])('reads wallet-api again on an event while the child %s', async (_state, waiting) => {
     jest.useFakeTimers();
-    jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     const incoming = { ...chainOf(PARENT, 0, 120, 'incoming'), netAmount: 60_000, speedUp: PARENT_DONE };
     mockReceiveAccount.mockResolvedValue(account([incoming], [waiting]));
     try {
       await renderPage(PARENT);
-      expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
       await act(async () => {
-        jest.advanceTimersByTime(TX_REFRESH_MS);
+        jest.advanceTimersByTime(60 * 60_000);
       });
       await settle();
-      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
       mockReceiveAccount.mockResolvedValue(
         account([incoming, chainOf(CHILD, 1_664, 121)], [kid({ status: 'confirmed', blockHeight: 121, ...DONE })]),
       );
-      await act(async () => {
-        jest.advanceTimersByTime(TX_REFRESH_MS);
-      });
+      await act(async () => publishLiveVersion());
       await settle();
-      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
-      await act(async () => {
-        jest.advanceTimersByTime(TX_REFRESH_MS * 3);
-      });
-      await settle();
-      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
     }
@@ -8236,31 +8218,23 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
     expect(cards.getByTestId('passkey-tx-original')).toHaveTextContent(P);
   });
 
-  it('titles the page of a sped-up payment after the cancellation in a block while the outbox still says it waits, and keeps reading', async () => {
-    jest.useFakeTimers();
-    jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
-    try {
-      mockReceiveAccount.mockResolvedValue(
-        account(
-          [chainOf(X, 2_000, 121)],
-          [
-            payment({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
-            // A faster version the network refused: the payment was sped up, so the chain view decides.
-            faster({ status: 'rejected' }),
-            payment({ txid: X, replacesTxid: P, replacementKind: 'cancel', status: 'broadcast', fee: 2_000 }),
-          ],
-        ),
-      );
-      await renderPage(P);
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Cancelled');
-      await act(async () => {
-        jest.advanceTimersByTime(TX_REFRESH_MS);
-      });
-      await settle();
-      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
-    } finally {
-      jest.useRealTimers();
-    }
+  it('titles the page of a sped-up payment after the cancellation in a block while the outbox still says it waits, and reads on an event', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [chainOf(X, 2_000, 121)],
+        [
+          payment({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
+          // A faster version the network refused: the payment was sped up, so the chain view decides.
+          faster({ status: 'rejected' }),
+          payment({ txid: X, replacesTxid: P, replacementKind: 'cancel', status: 'broadcast', fee: 2_000 }),
+        ],
+      ),
+    );
+    await renderPage(P);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Cancelled');
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
   });
 });
 

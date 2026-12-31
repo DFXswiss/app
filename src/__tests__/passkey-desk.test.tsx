@@ -326,7 +326,7 @@ import { GlassChoiceContext } from '../components/home/wallet/passkey-glass/choi
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason, walletClosedInTab } from '../components/home/wallet/passkey-lock';
-import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { followWalletConfig, speedUpEnabled } from '../components/home/wallet/passkey-speed-up-state';
 import { walletSupportEntryOn } from '../components/home/wallet/passkey-support-switch';
 import {
@@ -777,6 +777,44 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
     await waitFor(() => expect(mockGetBalanceHistory.mock.calls.length).toBeGreaterThan(charts));
     expect(totalButton().textContent).toBe(total);
+  });
+
+  // Point 6 of the hard rule on events (CONTRIBUTING.md): a change only the safety poll found is a lost event.
+  it('logs a change of the account only the safety poll found, and none an event announced', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lost = () => log.mock.calls.filter(([text]) => text === LOST_LIVE_EVENT).length;
+    const sent = (status: string) => ({
+      txid: 'live1',
+      prepareId: 'prep-live1',
+      status,
+      amount: 5000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: null,
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+    });
+    const answers = async (status: string) =>
+      mockGetAccount.mockResolvedValueOnce({
+        ...(await account(2)({ receiveAddresses: mockReceiveAddresses })),
+        outgoing: [sent(status)],
+      });
+    try {
+      open();
+      await renderDesk();
+      await answers('queued');
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(mockGetAccount).toHaveBeenCalledTimes(2));
+      expect(lost()).toBe(0);
+      await answers('broadcast');
+      await act(async () => publishLiveVersion(true));
+      await waitFor(() => expect(lost()).toBe(1));
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it('keeps what it shows and says nothing when the load of a live event fails', async () => {
@@ -5806,6 +5844,34 @@ describe('PasskeyDesk', () => {
     });
     await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThan(accountCalls));
     expect(mockPasskeySend).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a signed payment that may have been sent on Send during a sale and after it', async () => {
+    const failure = Object.assign(new Error('submit failed'), { code: 'submit-unknown', prepared: {}, signed: {} });
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: ReviewCheck) => {
+      await check(preparedPayment(), CHANGE);
+      throw failure;
+    });
+    open();
+    await renderDesk({}, '/wallet/send/address');
+    const props = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    await act(async () => {
+      await expect(
+        props.send({ destination: PAY, amount: '1', feeRate: 'normal' }, async () => true),
+      ).rejects.toBe(failure);
+    });
+
+    const session = getOpenPasskey() as OpenPasskey;
+    const sale = Promise.resolve({ txid: 'sale' });
+    act(() => void expect(reserveSellPayment(session, sale)).toBe(true));
+    const shown = () => (mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps).progress;
+    expect(shown()).toMatchObject({ status: 'failed', failure });
+    act(() => settleSellPayment(session, sale));
+
+    // Send opens the kept payment with Try again, never an empty form.
+    await browse('/wallet');
+    await click('Send');
+    expect(shown()).toMatchObject({ status: 'failed', failure });
   });
 
   it('settles a failed resubmit with its text, skips the reload once the wallet closed and needs an open wallet', async () => {

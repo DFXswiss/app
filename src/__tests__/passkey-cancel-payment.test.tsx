@@ -80,16 +80,14 @@ import {
   WALLET_PACKAGE_ERROR_TEXTS,
 } from '../components/home/wallet/passkey-error-text';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
-import { PAYMENT_WATCH_BOUND_MS, PAYMENT_WATCH_MS } from '../components/home/wallet/passkey-payment-status';
 import { FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { followWalletConfig } from '../components/home/wallet/passkey-speed-up-state';
 import PasskeyTxDetail, {
   CANCELLATION_TEXTS,
   TX_LOAD_ERROR,
-  TX_REFRESH_MS,
 } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
 import de from '../translations/languages/de.json';
@@ -1101,9 +1099,16 @@ function expectConfirmed(): void {
   expect(fact('Block height')).toHaveTextContent('980198');
 }
 
-async function tick(ms = TX_REFRESH_MS): Promise<void> {
+// wallet-api announces a change of the account.
+async function announce(): Promise<void> {
+  await act(async () => publishLiveVersion());
+  await settle();
+}
+
+// An hour without an event: no timer of the page reads anything.
+async function quietHour(): Promise<void> {
   await act(async () => {
-    jest.advanceTimersByTime(ms);
+    jest.advanceTimersByTime(60 * 60_000);
   });
   await settle();
 }
@@ -1124,72 +1129,73 @@ describe('the transaction page follows wallet-api while the payment waits for a 
     onLine.mockRestore();
   });
 
-  it('shows the confirmation once wallet-api has it, without a reload, and then stops asking', async () => {
+  it('shows the confirmation once wallet-api announces it, without a reload, and reads nothing on a timer', async () => {
     await renderPage();
     expect(fact('Status')).toHaveTextContent('Unconfirmed');
     expect(fact('Date')).toHaveTextContent('Not yet in a block');
     expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
 
-    // Still unconfirmed at the first read in the background: the page stays as it is and keeps asking.
-    await tick();
+    // Still unconfirmed at the first event: the page stays as it is.
+    await quietHour();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
+    await announce();
     expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
     expect(fact('Status')).toHaveTextContent('Unconfirmed');
     expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
 
     // A block holds it now: status, date and block height follow, and Cancel payment is gone.
     mockReceiveAccount.mockResolvedValue(confirmedAccount());
-    await tick();
+    await announce();
     expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
     expectConfirmed();
     expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
 
     // Confirmed: nothing more is asked.
-    await tick(TX_REFRESH_MS * 3);
+    await quietHour();
     expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
   });
 
-  it('keeps the page when a read in the background fails, and tries again', async () => {
+  it('keeps the page when a read in the background fails, and reads again on the next event', async () => {
     await renderPage();
     mockReceiveAccount.mockRejectedValueOnce(new Error('unreachable'));
-    await tick();
+    await announce();
     expect(screen.queryByText(TX_LOAD_ERROR)).not.toBeInTheDocument();
     expect(fact('Status')).toHaveTextContent('Unconfirmed');
     mockReceiveAccount.mockResolvedValue(confirmedAccount());
-    await tick();
+    await announce();
     expectConfirmed();
   });
 
-  it('asks nothing while the browser is offline, and again once it is back online', async () => {
-    onLine.mockReturnValue(false);
+  // Point 6 of the hard rule on events (CONTRIBUTING.md): a change only the safety poll found is a lost event.
+  it('logs a change only the safety poll found, and nothing while it finds none', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     await renderPage();
-    const reads = mockReceiveAccount.mock.calls.length;
-    await tick(TX_REFRESH_MS * 3);
-    expect(mockReceiveAccount).toHaveBeenCalledTimes(reads);
-
-    onLine.mockReturnValue(true);
+    await act(async () => publishLiveVersion(true));
+    await settle();
+    expect(log).not.toHaveBeenCalled();
     mockReceiveAccount.mockResolvedValue(confirmedAccount());
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
-    await tick();
+    await act(async () => publishLiveVersion(true));
+    await settle();
     expectConfirmed();
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+    log.mockRestore();
   });
 
-  it('asks nothing while the review of Cancel payment is open, nor after the page was left', async () => {
+  it('reads on an event after the review of Cancel payment closed, and nothing after the page was left', async () => {
     const view = await renderPage();
     await openReview();
-    await tick(TX_REFRESH_MS * 3);
+    await quietHour();
     expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: CANCEL_KEEP }));
     await settle();
-    // Keep payment read wallet-api's answer again; the poll then goes on.
+    // Keep payment read wallet-api's answer again.
     expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
-    await tick();
+    await announce();
     expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
 
     view.unmount();
-    await tick(TX_REFRESH_MS * 3);
+    await announce();
     expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
   });
 
@@ -1199,41 +1205,23 @@ describe('the transaction page follows wallet-api while the payment waits for a 
     outgoing: [payment({ status, cancellable: false })],
   });
 
-  it('asks nothing more for a payment wallet-api calls replaced', async () => {
-    mockReceiveAccount.mockResolvedValue(ended('replaced'));
-    await renderPage();
-    await tick(TX_REFRESH_MS * 3);
-    expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
-  });
-
-  // It can still be confirmed (outcomeOpen): the bound of the page after the send, passkey-payment-status.ts.
+  // It can still be confirmed (outcomeOpen): wallet-api announces each change of it.
   it.each([
     ['rejected', 'failed'],
     ['failed', 'rejected'],
-  ])('reads a payment that is %s once a minute, for an hour after its last change', async (status, next) => {
-    const minutes = async (count: number) => {
-      for (let minute = 0; minute < count; minute += 1) await tick(PAYMENT_WATCH_MS);
-    };
-    const hour = PAYMENT_WATCH_BOUND_MS / PAYMENT_WATCH_MS;
+  ])('follows a payment that is %s by its events alone, up to its confirmation', async (status, next) => {
     mockReceiveAccount.mockResolvedValue(ended(status));
     await renderPage();
-    await tick(PAYMENT_WATCH_MS - 1);
+    await quietHour();
     expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
-    await tick(1);
-    expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
-    await minutes(hour + 5);
-    expect(mockReceiveAccount).toHaveBeenCalledTimes(hour + 1);
 
-    // Another state, read with a live update, starts the hour anew; a block ends it.
-    mockReceiveAccount.mockClear();
     mockReceiveAccount.mockResolvedValue(ended(next));
-    await act(async () => publishLiveVersion());
-    await settle();
-    await minutes(hour + 5);
-    expect(mockReceiveAccount).toHaveBeenCalledTimes(hour + 1);
+    await announce();
+    expect(screen.getByTestId('passkey-tx-open')).toBeInTheDocument();
+    await quietHour();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
     mockReceiveAccount.mockResolvedValue(confirmedAccount());
-    await act(async () => publishLiveVersion());
-    await settle();
+    await announce();
     expectConfirmed();
     expect(screen.queryByTestId('passkey-tx-open')).not.toBeInTheDocument();
   });
@@ -1294,8 +1282,8 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       expectCancelling();
       expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
 
-      // Still waiting: the page keeps asking.
-      await tick();
+      // An event while it still waits.
+      await announce();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
       expectCancelling();
 
@@ -1308,7 +1296,7 @@ describe('the transaction page follows wallet-api while the payment waits for a 
           replacement('confirmed'),
         ],
       });
-      await tick();
+      await announce();
       expect(heading()).toHaveTextContent('Cancelled');
       expect(fact('Status')).toHaveTextContent('Cancelled');
       expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(
@@ -1316,7 +1304,7 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       );
       expect(amount()).not.toHaveClass('text-[#8A5A00]');
       // Over: nothing more is asked.
-      await tick(TX_REFRESH_MS * 3);
+      await quietHour();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
     });
 
@@ -1337,17 +1325,17 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       expect(heading()).toHaveTextContent('Cancelled');
       expect(fact('Status')).toHaveTextContent('Cancelled');
       expect(amount()).not.toHaveClass('text-[#8A5A00]');
-      // The outbox still says `broadcast`: the page keeps reading until wallet-api marks the payment replaced.
-      await tick();
+      // The outbox still says `broadcast`; the event of the payment marked replaced follows.
+      await announce();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
       mockReceiveAccount.mockResolvedValue({
         history: [],
         historyComplete: true,
         outgoing: [payment({ status: 'replaced', cancellable: false, cancellation: cancellation('cancelled') })],
       });
-      await tick();
+      await announce();
       expect(fact('Status')).toHaveTextContent('Cancelled');
-      await tick(TX_REFRESH_MS * 3);
+      await quietHour();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
     });
 
@@ -1370,15 +1358,15 @@ describe('the transaction page follows wallet-api while the payment waits for a 
           replacement('failed'),
         ],
       });
-      await tick();
+      await announce();
       expect(heading()).toHaveTextContent('Sent Bitcoin');
       expectConfirmed();
       expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(CANCELLATION_TEXTS.confirmedFirst);
-      await tick(TX_REFRESH_MS * 3);
+      await quietHour();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
     });
 
-    it('never says «Cancelling…» next to a payment in a block while the outbox lags, and reads on until it agrees', async () => {
+    it('never says «Cancelling…» next to a payment in a block while the outbox lags, and follows the outbox by its event', async () => {
       mockReceiveAccount.mockResolvedValue(pendingAccount());
       await renderPage();
       expectCancelling();
@@ -1391,7 +1379,7 @@ describe('the transaction page follows wallet-api while the payment waits for a 
           replacement('broadcast'),
         ],
       });
-      await tick();
+      await announce();
       expect(heading()).toHaveTextContent('Sent Bitcoin');
       expectConfirmed();
       expect(heading()).not.toHaveTextContent('Cancelling…');
@@ -1407,8 +1395,8 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       expect(screen.queryByText(/^Unconfirmed$/)).not.toBeInTheDocument();
       expect(screen.queryByText('Refund to your wallet')).not.toBeInTheDocument();
       expect(screen.queryByText(/0\.00038181 BTC/)).not.toBeInTheDocument();
-      // The outbox has not caught up: the page keeps reading.
-      await tick();
+      // An event before the outbox caught up.
+      await announce();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
 
       mockReceiveAccount.mockResolvedValue({
@@ -1423,10 +1411,10 @@ describe('the transaction page follows wallet-api while the payment waits for a 
           }),
         ],
       });
-      await tick();
+      await announce();
       expect(heading()).toHaveTextContent('Sent Bitcoin');
       expectConfirmed();
-      await tick(TX_REFRESH_MS * 3);
+      await quietHour();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
     });
 
@@ -1436,16 +1424,16 @@ describe('the transaction page follows wallet-api while the payment waits for a 
 
       // The chain view has the payment in a block; the outbox still says `broadcast` and `cancellable`.
       mockReceiveAccount.mockResolvedValue({ ...confirmedAccount(), outgoing: [payment()] });
-      await tick();
+      await announce();
       expectConfirmed();
       expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
-      await tick();
+      await announce();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
 
       mockReceiveAccount.mockResolvedValue(confirmedAccount());
-      await tick();
+      await announce();
       expectConfirmed();
-      await tick(TX_REFRESH_MS * 3);
+      await quietHour();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
     });
 
@@ -1475,12 +1463,12 @@ describe('the transaction page follows wallet-api while the payment waits for a 
         if (confirmed) {
           // In a block and nothing left in the outbox: over, nothing more is asked.
           expectConfirmed();
-          await tick(TX_REFRESH_MS * 3);
+          await quietHour();
           expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
         } else {
           // Still waiting for a block: the page reads wallet-api again.
           expect(fact('Status')).toHaveTextContent('Unconfirmed');
-          await tick();
+          await announce();
           expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
         }
       },

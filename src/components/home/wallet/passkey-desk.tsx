@@ -45,7 +45,7 @@ import {
   type WalletDisplayHistory,
 } from './passkey-offline';
 import { historyWithPayments, outgoingOfHistoryRow, pendingBitcoinRow, shownOutgoing } from './passkey-outgoing';
-import { useLiveVersion } from './passkey-live';
+import { accountNews, liveVersionPolled, noteNews, useLiveVersion } from './passkey-live';
 import { followWalletConfig } from './passkey-speed-up-state';
 import {
   DEFAULT_PERIOD,
@@ -110,6 +110,7 @@ import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   clearDeskSendProgress,
+  deskOutcomeBehindSale,
   getDeskSend,
   getOpenPasskey,
   keptSellPayment,
@@ -741,6 +742,9 @@ export default function PasskeyDesk({
   // meanwhile; see foregroundLoad.
   const foregroundLoads = useRef(0);
   const livePending = useRef(false);
+  // Whether the running background load was asked for by the safety poll, and what the last account answer said.
+  const livePolled = useRef(false);
+  const accountSeen = useRef<string | undefined>(undefined);
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
@@ -1087,6 +1091,7 @@ export default function PasskeyDesk({
       });
     }
     if (!isLive(session)) return;
+    noteNews(accountSeen, accountNews(answer), background && livePolled.current);
     setAccount(answer);
     setChartSource({ blockchain, addresses: answer.addresses.map((row) => row.address), session });
     if (answer.complete === false && attempt < ACCOUNT_RETRIES) {
@@ -1340,6 +1345,7 @@ export default function PasskeyDesk({
   useEffect(() => {
     if (liveSeen.current === live) return;
     liveSeen.current = live;
+    livePolled.current = liveVersionPolled();
     liveRefresh();
   }, [live]);
 
@@ -1724,7 +1730,8 @@ export default function PasskeyDesk({
   const sendProgress =
     open && deskSend?.kind === 'desk' && sameSession(deskSend.session, open)
       ? (deskSend.progress as SendProgress | undefined)
-      : undefined;
+      : // While a sale holds the payment slot, the outcome the desk showed before it stays the outcome of Send.
+        (deskOutcomeBehindSale(open) as SendProgress | undefined);
 
   // The outcome lives outside this instance, so a desk that mounts after the send settles still announces it
   // once. The send pages show the result themselves; every other page uses the toast.

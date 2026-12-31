@@ -448,7 +448,12 @@ export const DESTINATION_CHECKING = 'Checking the destination…';
 export const DESTINATION_REFUSED = 'This destination cannot be used';
 // wallet-api named a family this wallet cannot pay with (Lightning without its switch, its family or its session).
 export const DESTINATION_UNSUPPORTED = 'This destination cannot be paid from this wallet.';
-export const AMOUNT_FROM_CODE = 'The amount comes from the scanned or pasted code.';
+// A Bitcoin payment that may have been sent is kept: Lightning, which spends none of its coins, can still be paid from
+// its page, a second Bitcoin payment cannot.
+export const PAY_WITH_LIGHTNING = 'Pay with Lightning';
+export const BITCOIN_PAYMENT_KEPT =
+  'Your last Bitcoin payment may have been sent. Go back and submit it again before you make another Bitcoin payment.';
+export const AMOUNT_FROM_CODE ='The amount comes from the scanned or pasted code.';
 // The one send field takes Lightning as well while the wallet has its view: a Bitcoin address then goes on-chain, and
 // the amount step says so, so nobody mistakes it for a Lightning payment.
 export const SEND_ON_CHAIN = 'Bitcoin (on-chain)';
@@ -2209,8 +2214,10 @@ export function PasskeySendPanel({
   const [stage, setStage] = useState<PanelStage>(() => {
     if (progress?.status === 'submitting') return 'submitting';
     if (progress?.status === 'done') return 'done';
+    // The unfinished Lightning payments were asked for: a kept Bitcoin payment waits behind them (leaveLightning).
+    if (lightningResume && lightning) return 'lightning';
     if (progress?.status === 'failed') return 'send-failed';
-    return lightningResume && lightning ? 'lightning' : formFirst ? 'amount' : 'camera';
+    return formFirst ? 'amount' : 'camera';
   });
   // What wallet-api answered for the text that is paid over Lightning; undefined for a payment of before.
   const [handover, setHandover] = useState<WalletDestination>();
@@ -2458,14 +2465,17 @@ export function PasskeySendPanel({
 
   // A payment that may have been sent never leads back to the filled form: a new payment could be made from it while the
   // kept one is confirmed. Back leaves the page, which shows the kept payment with Try again when it opens again.
-  const mayBeSent = stage === 'send-failed' && submitFailureCode(submitFailure) === 'submit-unknown';
+  // `kept` stays while the page shows Lightning in front of it (scanLightning, showLightning): every way out of those
+  // steps leads back to the kept payment, and no Bitcoin destination is taken there.
+  const kept = submitFailureCode(submitFailure) === 'submit-unknown';
+  const mayBeSent = stage === 'send-failed' && kept;
 
   useLayoutEffect(() => {
     if (!setSendBack) return undefined;
     const handler =
       stage === 'lightning'
         ? () => (lightningBackRef.current ?? leaveLightningRef.current)()
-        : formFirst && stage === 'camera'
+        : (formFirst || kept) && stage === 'camera'
           ? leaveScan
           : (stage === 'amount' || stage === 'preparing') && !formFirst
             ? () => goToScanRef.current()
@@ -2477,7 +2487,7 @@ export function PasskeySendPanel({
               : undefined;
     setSendBack(handler);
     return () => setSendBack(undefined);
-  }, [stage, setSendBack, formFirst, mayBeSent]);
+  }, [stage, setSendBack, formFirst, kept]);
 
   useEffect(() => {
     if (!reportSendStep || (stage !== 'review' && stage !== 'review-error' && stage !== 'send-failed')) return;
@@ -2804,13 +2814,21 @@ export function PasskeySendPanel({
   // A value the recipient field handed on: with wallet-api's destination check its answer decides the path, without it
   // the value is the Bitcoin recipient.
   function selectDestination(value: string): void {
-    setSendError(undefined);
     if (checkDestination) {
       void resolveDestination(checkDestination, value);
       return;
     }
+    if (kept) {
+      refuseDestination(BITCOIN_PAYMENT_KEPT);
+      return;
+    }
     acceptRecipient(value);
     setStage('amount');
+  }
+
+  function refuseDestination(reason: string): void {
+    setDestinationError(reason);
+    setCaptureKey((key) => key + 1);
   }
 
   // Asks wallet-api what the text is; its answer decides the path. Only the newest text counts. A refused text brings
@@ -2829,8 +2847,7 @@ export function PasskeySendPanel({
       if (generation !== destinationGenRef.current) return;
       // wallet-api's sentence for the user, as for a refused payment; the app reads no code.
       setChecking(false);
-      setDestinationError(paymentErrorText(caught));
-      setCaptureKey((key) => key + 1);
+      refuseDestination(paymentErrorText(caught));
       return;
     }
     if (generation !== destinationGenRef.current) return;
@@ -2842,27 +2859,34 @@ export function PasskeySendPanel({
     try {
       bound = bindScannedDestination(value, answer, network);
     } catch {
-      setDestinationError(DESTINATION_NOT_SCANNED);
-      setCaptureKey((key) => key + 1);
+      refuseDestination(DESTINATION_NOT_SCANNED);
       return;
     }
     if (bound.paid.kind === 'bitcoinAddress') {
-      acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
+      if (kept) refuseDestination(BITCOIN_PAYMENT_KEPT);
+      else acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
     } else if (answer.family === 'spark' && lightning) {
       setHandover(answer);
       setStage('lightning');
     } else {
-      setDestinationError(DESTINATION_UNSUPPORTED);
-      setCaptureKey((key) => key + 1);
+      refuseDestination(DESTINATION_UNSUPPORTED);
     }
   }
 
-  // From the camera to the form without a scanned code: a check that is still on its way no longer changes the page.
+  // From the camera to the form (or the kept payment) without a scanned code: a check that is still on its way no longer
+  // changes the page.
   function leaveScan(): void {
     destinationGenRef.current += 1;
     setChecking(false);
     setDestinationError(undefined);
-    setStage('amount');
+    setStage(kept ? 'send-failed' : 'amount');
+  }
+
+  // From the kept payment to the camera, for a Lightning destination only.
+  function scanLightning(): void {
+    setHandover(undefined);
+    setDestinationError(undefined);
+    setStage('camera');
   }
 
   // From the hint of the camera page: the Lightning view without a destination. A check that is still on its way
@@ -2876,13 +2900,13 @@ export function PasskeySendPanel({
   }
 
   // The page was opened for the unfinished Lightning payments, but the Lightning view was not there yet when it
-  // mounted (the wallet's configuration arrived later): it opens once, from the camera page only.
+  // mounted (the wallet's configuration arrived later): it opens once, from the page Send opened on.
   const lightningOn = lightning !== undefined;
   const resumedRef = useRef(false);
   useEffect(() => {
     if (!lightningResume || !lightningOn || resumedRef.current) return;
     resumedRef.current = true;
-    if (stage === 'camera' || (formFirst && stage === 'amount')) showLightning();
+    if (stage === 'camera' || mayBeSent || (formFirst && stage === 'amount')) showLightning();
   }, [lightningResume, lightningOn]);
 
   useEffect(() => {
@@ -2903,8 +2927,14 @@ export function PasskeySendPanel({
     setStage('camera');
   }
 
-  // The way back of the Lightning view: to the camera, or to the form the page opened on.
+  // The way back of the Lightning view: to the kept Bitcoin payment, else to the camera, or to the form the page opened
+  // on.
   function leaveLightning(): void {
+    if (kept) {
+      setHandover(undefined);
+      setStage('send-failed');
+      return;
+    }
     goToScan();
     if (formFirst) setStage('amount');
   }
@@ -3160,15 +3190,23 @@ export function PasskeySendPanel({
               </button>
             )
           ) : stage === 'send-failed' ? (
-            retryable && resubmit ? (
-              <button
-                type="button"
-                className={primary}
-                onClick={() => void retrySubmit(resubmit, review as SendReview)}
-              >
-                {t('Try again')}
-              </button>
-            ) : null
+            <>
+              {retryable && resubmit ? (
+                <button
+                  type="button"
+                  className={primary}
+                  onClick={() => void retrySubmit(resubmit, review as SendReview)}
+                >
+                  {t('Try again')}
+                </button>
+              ) : null}
+              {/* The kept payment holds Bitcoin back, never Lightning: another balance. */}
+              {mayBeSent && lightning && checkDestination ? (
+                <button type="button" className={quiet} data-testid="passkey-send-lightning-scan" onClick={scanLightning}>
+                  {t(PAY_WITH_LIGHTNING)}
+                </button>
+              ) : null}
+            </>
           ) : (
             <>
               <button
@@ -3242,6 +3280,7 @@ export function PasskeySendPanel({
             extra={sendError === PAYMENT_REFUSED ? translatedRefusal(submitFailure) : undefined}
           />
         ) : null}
+        {mayBeSent && lightning && lightningOpen ? lightningOpen(showLightning) : null}
         {review || customRetry || feeRetry ? (
           <>
             {review && !glass ? (
@@ -3791,7 +3830,8 @@ export function PasskeySendPanel({
       scrollRef={scrollRef}
       busy={sellBusy || checking}
       onSelect={selectDestination}
-      onManual={glass ? leaveScan : undefined}
+      // Without the form behind it (a kept payment) the camera keeps its own fields for pasting and typing.
+      onManual={glass && !kept ? leaveScan : undefined}
       // wallet-api's destination check decides what a text is; without it the field takes Bitcoin recipients only.
       check={checkDestination ? undefined : recipientReason}
       texts={lightning ? SEND_RECIPIENT_TEXTS_ANY : undefined}
