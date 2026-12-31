@@ -313,18 +313,21 @@ describe.each([
     // Array.from: `mock.calls` and what its map answers are arrays of Jest's own realm, which toStrictEqual refuses.
     const sent = () => Array.from(change.mock.calls, ([request]) => [request.url, request.data]);
 
-    it.each(['before', 'after'])('keeps the newer address when only the name is changed %s it arrives', async (when) => {
-      const rename = () => type('Name', 'Benno');
-      const onChoose = await editBen(ben('Ben', NEWER), when === 'before' ? rename : undefined);
-      if (when === 'after') rename();
-      expect(screen.getByLabelText('Name')).toHaveValue('Benno');
-      expect(screen.getByLabelText('Address')).toHaveValue(NEWER);
-      expect(overtaken()).toBeNull();
-      await press('Save');
-      expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno' }]]);
-      await press(/^Benno/);
-      expect(onChoose.mock.calls).toEqual([[{ name: 'Benno', address: NEWER }]]);
-    });
+    it.each(['before', 'after'])(
+      'keeps the newer address when only the name is changed %s it arrives',
+      async (when) => {
+        const rename = () => type('Name', 'Benno');
+        const onChoose = await editBen(ben('Ben', NEWER), when === 'before' ? rename : undefined);
+        if (when === 'after') rename();
+        expect(screen.getByLabelText('Name')).toHaveValue('Benno');
+        expect(screen.getByLabelText('Address')).toHaveValue(NEWER);
+        expect(overtaken()).toBeNull();
+        await press('Save');
+        expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno' }]]);
+        await press(/^Benno/);
+        expect(onChoose.mock.calls).toEqual([[{ name: 'Benno', address: NEWER }]]);
+      },
+    );
 
     it('keeps a changed address, says what is saved now and replaces it only by the save', async () => {
       await editBen(ben('Ben', NEWER), () => type('Address', 'bc1qmine'));
@@ -1162,9 +1165,7 @@ describe.each([
         design(
           glass,
           <PasskeyContactSaving token={token}>
-            <PasskeySaveSparkContact
-              destination={{ kind: 'sparkAddress', family: 'spark', normalized: 'spark1new' }}
-            />
+            <PasskeySaveSparkContact destination={{ kind: 'sparkAddress', family: 'spark', normalized: 'spark1new' }} />
           </PasskeyContactSaving>,
         );
       mockSpark = { status: 'open', wallet: { sending: { stage: 'idle' } } };
