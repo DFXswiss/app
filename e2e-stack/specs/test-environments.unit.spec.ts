@@ -82,6 +82,12 @@ test.describe("the desk of the run's new wallet (fixtures/run-wallet-desk.ts)", 
     for (const [status, body, named] of [
       [503, '{"code":"PricesNotSynced"}', '503 PricesNotSynced'],
       [503, 'backend-api unavailable', '503, neither'],
+      // Only the code itself counts, not the same word elsewhere in a malformed answer.
+      [503, '{"message":"ChainNotSynced"}', '503 ChainNotSynced, neither'],
+      [503, '{"error":"ChainNotSynced"}', '503 ChainNotSynced, neither'],
+      [503, '{"code":["ChainNotSynced"]}', '503 ChainNotSynced, neither'],
+      [503, '"ChainNotSynced"', '503, neither'],
+      [503, 'null', '503, neither'],
       [500, '{"code":"ChainNotSynced"}', '500 ChainNotSynced'],
       [404, '', '404, neither'],
       [200, '', '200, neither'],
