@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { NavigateOptions, To, useLocation, useNavigate } from 'react-router-dom';
+import { openPageOrAccount } from '../config/internal-pages';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { anchoredReturnPath } from '../util/login-return';
 import { relativeUrl } from '../util/utils';
@@ -67,15 +68,19 @@ export function useNavigation(): NavigationInterface {
       }
     }
 
+    // A closed staff page (switch `internalPages`) gives way to the account page: the landing after the hardware-key
+    // proof and every stored return path come through here.
     switch (typeof to) {
       case 'number':
         return navigateTo(to);
 
       case 'string':
-        return navigateTo(relativeUrl({ path: to, params: new URLSearchParams(search) }), options);
+        return navigateTo(relativeUrl({ path: openPageOrAccount(to), params: new URLSearchParams(search) }), options);
 
       default:
         const params = addParams(new URLSearchParams(to.search), options?.clearParams);
+
+        if (to.pathname) to.pathname = openPageOrAccount(to.pathname);
 
         to.search = `?${params}`;
         return navigateTo(to, options);

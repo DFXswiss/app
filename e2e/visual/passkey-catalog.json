@@ -12,7 +12,8 @@
     "wallet-buy-flow.spec.ts",
     "passkey-new-entry.spec.ts",
     "passkey-expert-mode.spec.ts",
-    "passkey-wallet-support.spec.ts"
+    "passkey-wallet-support.spec.ts",
+    "passkey-account-choice.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -433,6 +434,24 @@
       "source": "src/components/home/wallet/passkey-login-account.tsx",
       "baseline": "passkey-login.spec.ts-login-passkey-replace",
       "description": "/login/passkey over the DFX login of another account: the question Switch your DFX login? with Cancel and Continue"
+    },
+    {
+      "id": "login-passkey-account-choice",
+      "source": "src/components/home/wallet/passkey-account-question-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-login-passkey-account-choice",
+      "description": "/login/passkey with a wallet DFX does not know, over the DFX login of an account that may take it: the choice between that account and a separate one"
+    },
+    {
+      "id": "login-passkey-separate-account",
+      "source": "src/components/home/wallet/passkey-separate-account-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-login-passkey-separate-account",
+      "description": "/login/passkey after the chosen account did not take the wallet: the reason and Open a separate account, which only that click opens"
+    },
+    {
+      "id": "login-passkey-separate-account-mobile",
+      "source": "src/components/home/wallet/passkey-separate-account-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-login-passkey-separate-account-mobile",
+      "description": "The same question on a phone"
     },
     {
       "id": "login-passkey-declined",
@@ -906,7 +925,25 @@
       "id": "assets-registry",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-assets",
-      "description": "Several registry assets; a custom token is left out"
+      "description": "One row per asset with the sum of its networks: Test Bitcoin on two test networks, and Ether"
+    },
+    {
+      "id": "assets-networks",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-asset-networks",
+      "description": "The expanded row of Bitcoin: its balance on Bitcoin and on Spark, the only place of the overview that names a network"
+    },
+    {
+      "id": "assets-network-syncing",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-asset-network-syncing",
+      "description": "Bitcoin while Spark still syncs: Syncing… instead of an amount; the details name the network that syncs"
+    },
+    {
+      "id": "assets-no-holdings",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-no-holdings",
+      "description": "Assets not available where wallet-api answers no balance per asset, with its total and chart"
     },
     {
       "id": "assets-fiat",
@@ -931,6 +968,12 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-offline.spec.ts-passkey-offline-assets",
       "description": "Offline (switch walletOfflineView): the last synced state with the asset list, read-only, with \"Last synchronized on\""
+    },
+    {
+      "id": "desk-offline-no-holdings",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-offline.spec.ts-passkey-offline-no-holdings",
+      "description": "Offline with the copy of an earlier app, which has its assets per network: the total stays, the asset list says that it is not available"
     },
     {
       "id": "desk-offline-bitcoin",
@@ -1042,9 +1085,9 @@
     },
     {
       "id": "history-populated",
-      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "source": "src/components/home/wallet/passkey-history-fold.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-populated",
-      "description": "The first two transactions and Show all"
+      "description": "The history folded behind its one line"
     },
     {
       "id": "history-expanded",
@@ -1093,6 +1136,36 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-reuse",
       "description": "Reused-address hint on the receive page"
+    },
+    {
+      "id": "receive-amount",
+      "source": "src/components/home/wallet/passkey-receive-amount.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-amount",
+      "description": "Receive: the row Set an amount unfolded with amount, currency and note"
+    },
+    {
+      "id": "receive-asked",
+      "source": "src/components/home/wallet/passkey-receive-code.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-asked",
+      "description": "Receive with an amount: amount, value and note above the code of the payment link"
+    },
+    {
+      "id": "receive-code-mark",
+      "source": "src/components/home/wallet/passkey-qr-mark.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share",
+      "description": "The Bitcoin logo with the network's black sign in the middle of the code (phone)"
+    },
+    {
+      "id": "receive-incoming",
+      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-incoming",
+      "description": "An incoming payment in place of the code: Payment on its way"
+    },
+    {
+      "id": "receive-incoming-confirmed",
+      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-incoming-confirmed",
+      "description": "An incoming payment in place of the code: Payment received"
     },
     {
       "id": "receive-copied",
@@ -2652,7 +2725,7 @@
       "id": "hardware-receive",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-receive",
-      "description": "The receive address of a device account, without a connected device"
+      "description": "The row of a device account unfolded: its receive address in full, without a connected device"
     },
     {
       "id": "hardware-receive-check",
@@ -2983,6 +3056,30 @@
       "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session-desktop",
       "description": "The same question on a desktop width"
+    },
+    {
+      "id": "account-choice",
+      "source": "src/components/home/wallet/passkey-account-choice-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-passkey-account-choice",
+      "description": "The question before the first DFX sign-in of a wallet DFX does not know, over the live DFX session of an account the DFX API lets take it: the masked account, Add to this account or Open a separate account (neither preselected) and Cancel, on a phone"
+    },
+    {
+      "id": "account-choice-desktop",
+      "source": "src/components/home/wallet/passkey-account-choice-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-passkey-account-choice-desktop",
+      "description": "The same choice on a desktop width"
+    },
+    {
+      "id": "replace-session-notice",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-passkey-replace-session-notice",
+      "description": "Asked again after DFX refused to add the wallet to the chosen account: why, and Cancel or Continue"
+    },
+    {
+      "id": "replace-session-notice-desktop",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-account-choice.spec.ts-passkey-replace-session-notice-desktop",
+      "description": "The same question with its reason on a desktop width"
     },
     {
       "id": "trade-sell-dfx-error",
@@ -3810,7 +3907,7 @@
       "id": "spark-home-balance",
       "source": "src/components/home/wallet/passkey-spark.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance",
-      "description": "Home with the Lightning balance of wallet-api and the time of its last sync (spark family on)"
+      "description": "Home without the asset list (registry off) with the Lightning balance of wallet-api and the time of its last sync (spark family on)"
     },
     {
       "id": "spark-home-balance-fiat",
@@ -3936,7 +4033,19 @@
       "id": "spark-home-portfolio",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-portfolio",
-      "description": "Home with the Lightning wallet in wallet-api's total and as the asset BTC on Spark of Your assets"
+      "description": "Home with the Lightning wallet in wallet-api's total and in the one row of Bitcoin, without a balance of its own"
+    },
+    {
+      "id": "spark-notice-retrying",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-retrying",
+      "description": "Beside the asset list: Lightning is not reachable right now, without a balance"
+    },
+    {
+      "id": "spark-notice-stopped",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-stopped-in-use",
+      "description": "Beside the asset list: why the Spark session stopped (every stop reason in the same place), without a balance"
     },
     {
       "id": "business-history-lightning",
@@ -5088,7 +5197,19 @@
       "id": "expert-desk-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-off",
-      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice"
+      "description": "Settings: Expert mode unfolded and off, no network choice"
+    },
+    {
+      "id": "expert-desk-settings-closed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-closed",
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title"
+    },
+    {
+      "id": "expert-desk-settings-mainnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-mainnet",
+      "description": "Settings: Expert mode on with Mainnet, the network as a block of its own"
     },
     {
       "id": "expert-desk-settings-testnet",
@@ -5160,7 +5281,19 @@
       "id": "expert-phone-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-off",
-      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice (phone)"
+      "description": "Settings: Expert mode unfolded and off, no network choice (phone)"
+    },
+    {
+      "id": "expert-phone-settings-closed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-closed",
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title (phone)"
+    },
+    {
+      "id": "expert-phone-settings-mainnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-mainnet",
+      "description": "Settings: Expert mode on with Mainnet, the network as a block of its own (phone)"
     },
     {
       "id": "expert-phone-settings-testnet",

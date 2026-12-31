@@ -68,6 +68,7 @@ import {
   expectSignInUnreachable,
   installPrfAuthenticator,
   loginWallet,
+  openHistory,
   openReceiveAddress,
   registerWallet,
   reloadUntilShown,
@@ -327,6 +328,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     if (merged) await removeOwnTitleFlags(page);
     await reloadIntoOfflineView(page);
 
+    await openHistory(page);
     const history = page.getByTestId('passkey-offline-desk').getByRole('region', { name: 'History' });
     const row = history.getByTestId('passkey-history-row').filter({ hasText: amount });
     await expect(row).toBeVisible();

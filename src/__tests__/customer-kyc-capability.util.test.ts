@@ -1,6 +1,7 @@
 import {
   customerKycCapabilities,
   isMissing,
+  kycConnectionCountry,
   kycDataFacts,
   MissingPrerequisite,
 } from 'src/util/customer-kyc-capability.util';
@@ -114,5 +115,19 @@ describe('kycDataFacts', () => {
     ['non-boolean facts', { contactDataComplete: 'true', personalDataComplete: 1 }],
   ])('counts %s as not complete, whatever the level', (_, info) => {
     expect(kycDataFacts(info)).toEqual({ contactDataComplete: false, personalDataComplete: false });
+  });
+});
+
+describe('kycConnectionCountry', () => {
+  it('reads the country of a KYC session answer', () => {
+    expect(kycConnectionCountry({ kycLevel: 0, connectionCountry: 'CH' })).toBe('CH');
+  });
+
+  it.each([
+    ['no answer', undefined],
+    ['an answer without the field', { kycLevel: 0 }],
+    ['a value that is no string', { connectionCountry: { symbol: 'CH' } }],
+  ])('names no country for %s', (_, info) => {
+    expect(kycConnectionCountry(info)).toBeUndefined();
   });
 });

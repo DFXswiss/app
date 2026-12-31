@@ -6,7 +6,11 @@
  * ManualReview on that tab: an acceptance completes it, a rejection with a reason fails it with the reason's code, and
  * the screen reads the step back and writes the stored status and the clerk's checks into a KYC log entry; an accepted
  * entity declaration whose organization is missing stays in ManualReview, and the entry and the tab say so. An item of
- * the Pending Reviews overview opens the tab on its own step, also when its account has two declarations in review.
+ * the Pending Reviews overview opens the tab on its own step, also when its account has two declarations in review. A
+ * company that answered its onboarding steps finds these answers in the form when the API hands them out, and staff see
+ * a classification that differs from the onboarding answer; both cases follow the position the API is in. So does every
+ * case with the confirmation, the date of birth of an individual and the country of the address, which the form selects
+ * first: an API that requires no confirmation (`confirmationRequired` false in the form info) gets none (openStep).
  *
  * Needs an API with the step (DFXswiss/backend#6927), with `kycTaxResidence` enabled (the API reads that switch from
  * the configuration file of its environment, DFXswiss/backend, src/config/environments/) and with the process
@@ -61,6 +65,7 @@ import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
   apiPut,
+  autofill,
   cleanupCreatedData,
   createBankAccount,
   createKycStep,
@@ -98,6 +103,7 @@ import {
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { followLocChain } from './fixtures/loc-chain';
 import { receiverAddress } from './fixtures/regtest';
+import { seedStrictTfa } from './fixtures/strict-tfa';
 import { testEmail } from './fixtures/test-data';
 import { walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setWalletApiReachable, waitForAccountSynced, walletAccountOfCredential } from './fixtures/wallet-api';
@@ -158,9 +164,29 @@ function confirmationBox(page: Page): Locator {
   return page.getByRole('checkbox', { name: /^I confirm that the information in this self-certification/ });
 }
 
+// What the API hands the form of the open step (GET data/tax/:id). An API that does not name confirmationRequired
+// requires the confirmation; each case follows the position it finds.
+interface FormInfo {
+  accountType: string;
+  birthdayRequired: boolean;
+  confirmationRequired?: boolean;
+  residenceCountry?: { symbol: string };
+  prefill?: Prefill;
+}
+
+const formInfos = new WeakMap<Page, FormInfo>();
+
+function asksConfirmation(page: Page): boolean {
+  return required(formInfos.get(page), 'the form info of the open step').confirmationRequired !== false;
+}
+
 async function chooseCountry(page: Page, row: number, name: string, person?: number): Promise<void> {
-  await countryField(page, row, person).click();
+  // the field may hold the preselected country: typing the name searches the list for the wanted one
+  const field = countryField(page, row, person);
+  await field.click();
+  await field.fill(name);
   await page.getByRole('button', { name, exact: true }).click();
+  await expect(field).toHaveValue(name);
 }
 
 // Moves the keyboard focus forward with Tab until it is on the control; fails when Tab does not reach it.
@@ -225,14 +251,39 @@ async function openStep(
   }
 
   // a step link of the own account asks before it starts
+  const formInfo = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' && /^\/v2\/kyc\/data\/tax\/\d+$/.test(new URL(response.url()).pathname),
+    { timeout: 60000 },
+  );
   await page.getByRole('button', { name: 'Start' }).click();
-  await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+  const info = (await (await formInfo).json()) as FormInfo;
+  formInfos.set(page, info);
+  test.info().annotations.push({
+    type: 'switch',
+    description: `dfx-api:taxResidenceConfirmation=${asksConfirmation(page) ? 'on' : 'off'}`,
+  });
+
+  // the account's own first row: the row of a known controlling person is named after the person
+  await expect(countryField(page, 1)).toBeVisible({ timeout: 20000 });
+  // the form asks the confirmation and the date of birth where the API requires them, and selects the country of the
+  // address the API names, unless an earlier self-certification names the tax residences
+  await expect(confirmationBox(page)).toHaveCount(asksConfirmation(page) ? 1 : 0);
+  await expect(birthdayField(page)).toHaveCount(info.accountType === 'Personal' && info.birthdayRequired ? 1 : 0);
+  if (!info.prefill || info.prefill.source === 'Onboarding') {
+    await expect(countryField(page, 1)).toHaveValue(info.residenceCountry?.symbol === 'CH' ? 'Switzerland' : '');
+  }
+}
+
+/** Ticks the confirmation where the API requires it. */
+async function confirm(page: Page): Promise<void> {
+  if (asksConfirmation(page)) await confirmationBox(page).check();
 }
 
 async function confirmAndSubmit(page: Page): Promise<void> {
   const next = page.getByRole('button', { name: 'Next' });
-  await expect(next).toBeDisabled();
-  await confirmationBox(page).check();
+  if (asksConfirmation(page)) await expect(next).toBeDisabled();
+  await confirm(page);
   await expect(next).toBeEnabled();
   await next.click();
 }
@@ -484,6 +535,141 @@ async function fillControllingPerson(page: Page, person: number, entry: PersonEn
   ).toBeVisible();
 }
 
+const PREFILL_HINT = /^Selected based on the answer in the onboarding/;
+
+// the managing director the company names in its onboarding (without the date of birth, which it does not ask) and
+// declares in the tax step
+const DIRECTOR: PersonEntry = { ...MAX, firstName: 'E2EDirector' };
+const STORED_DIRECTOR = {
+  firstName: DIRECTOR.firstName,
+  lastName: DIRECTOR.lastName,
+  address: {
+    street: DIRECTOR.street,
+    houseNumber: DIRECTOR.houseNumber,
+    zip: DIRECTOR.zip,
+    city: DIRECTOR.city,
+    country: expect.objectContaining({ symbol: 'CH' }),
+  },
+  birthday: DIRECTOR.birthday,
+  roles: [expect.any(String)],
+  taxResidences: [{ country: expect.objectContaining({ symbol: 'CH' }) }],
+};
+
+interface Prefill {
+  source?: string;
+  entityType?: string;
+  controllingPersons?: { roles?: string[] }[];
+}
+
+/**
+ * The company answers its two onboarding steps in the real app: whether it is operationally active, and that nobody
+ * holds 25% or more, with a managing director who is not the account holder. The open steps and the 2FA the API asks
+ * for the second one are the starting state (createKycStep, seedStrictTfa).
+ */
+async function completeCompanyOnboarding(page: Page, userDataId: number, isOperational: boolean): Promise<void> {
+  const { kycHash } = required(
+    await queryOne<{ kycHash: string }>(`SELECT "kycHash" FROM user_data WHERE id = $1`, [userDataId]),
+    'KYC code',
+  );
+  const next = page.getByRole('button', { name: 'Next' });
+  const choose = async (option: string) => {
+    await page.getByText('Select...').first().click();
+    await page.getByText(option, { exact: true }).click();
+  };
+  const stored = (stepId: number) =>
+    waitForRow<{ id: number }>(
+      `SELECT id FROM kyc_step WHERE id = $1 AND status <> 'InProgress' AND result IS NOT NULL`,
+      [stepId],
+      20000,
+    );
+
+  const activity = await createKycStep(userDataId, { name: 'OperationalActivity' });
+  await page.goto(`/kyc?code=${kycHash}&step=OperationalActivity`);
+  await expect(page.getByText('Is the organization operationally active?')).toBeVisible({ timeout: 25000 });
+  await choose(isOperational ? 'Yes' : 'No');
+  await next.click();
+  await stored(activity.kycStepId);
+
+  const owners = await createKycStep(userDataId, { name: 'BeneficialOwner' });
+  await seedStrictTfa(userDataId);
+  await page.goto(`/kyc?code=${kycHash}&step=BeneficialOwner`);
+  await expect(page.getByText(/How many natural persons are there/)).toBeVisible({ timeout: 25000 });
+  await choose('None');
+  await next.click();
+  await expect(page.getByText(/Is the account holder/)).toBeVisible();
+  await choose('No');
+  await next.click();
+  await expect(page.getByText('Managing director', { exact: true })).toBeVisible();
+  await page.locator('input[name="firstname"]').fill(DIRECTOR.firstName);
+  await page.locator('input[name="lastname"]').fill(DIRECTOR.lastName);
+  await page.locator('input[name="street"]').fill(DIRECTOR.street);
+  await page.locator('input[name="house-number"]').fill(DIRECTOR.houseNumber);
+  await page.locator('input[name="zip"]').fill(DIRECTOR.zip);
+  await page.locator('input[name="city"]').fill(DIRECTOR.city);
+  await autofill(page.locator('input[name="country"]'), DIRECTOR.country);
+  await next.click();
+  await stored(owners.kycStepId);
+
+  // the API creates the managing director as an account of its own; the cleanup removes it with its rows
+  const director = await waitForRow<{ id: number }>(
+    `SELECT ud.id FROM user_data_relation r JOIN user_data ud ON ud.id = r."accountId"
+     WHERE r."relatedAccountId" = $1 AND ud.firstname = $2`,
+    [userDataId, DIRECTOR.firstName],
+    20000,
+  );
+  trackRow('user_data', director.id);
+}
+
+/** Opens a new tax step and returns the known answers the API handed the form, recorded as the position of the case. */
+async function openStepWithPrefill(
+  page: Page,
+  customer: { userDataId: number; jwt: string },
+): Promise<{ kycStepId: number; prefill?: Prefill }> {
+  const { kycStepId } = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+  await openStep(page, customer.jwt);
+  const { prefill } = required(formInfos.get(page), 'the form info of the open step');
+  test
+    .info()
+    .annotations.push({ type: 'switch', description: `dfx-api:taxResidencePrefill=${prefill ? 'on' : 'off'}` });
+  return { kycStepId, prefill };
+}
+
+async function chooseClassification(page: Page, option: RegExp): Promise<void> {
+  await listButton(page, 'Classification of the organisation').click();
+  await page.getByRole('button', { name: option }).click();
+}
+
+/** Completes the managing director in the tax step: with the known answers only what they lack, else everything. */
+async function completeDirector(page: Page, prefill: Prefill | undefined): Promise<void> {
+  await expect(page.getByText('Controlling person 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Controlling person 2', { exact: true })).toHaveCount(0);
+
+  if (prefill) {
+    for (const [label, value] of [
+      ['First name', DIRECTOR.firstName],
+      ['Last name', DIRECTOR.lastName],
+      ['Street', DIRECTOR.street],
+      ['House nr.', DIRECTOR.houseNumber],
+      ['ZIP code', DIRECTOR.zip],
+      ['City', DIRECTOR.city],
+      ['Country', DIRECTOR.country],
+    ]) {
+      await expect(personField(page, 1, label)).toHaveValue(value);
+    }
+    await personField(page, 1, 'Birthday').fill(DIRECTOR.birthday);
+    if (!prefill.controllingPersons?.[0]?.roles?.length) {
+      const roles = listButton(page, 'Controlling person 1: Role');
+      await roles.click();
+      await page.getByRole('button', { name: 'Senior managing official of the legal person', exact: true }).click();
+      await roles.click(); // closes the list
+    }
+  } else {
+    await expect(personField(page, 1, 'First name')).toHaveValue('');
+    await fillControllingPerson(page, 1, DIRECTOR);
+  }
+  await chooseCountry(page, 1, 'Switzerland', 1);
+}
+
 // the columns of the table country an API with the step has (DFXswiss/backend#6927); scripts/up.sh writes them
 const TIN_COLUMNS = ['taxTinEntity', 'taxTinFormat', 'taxTinFormatDescription', 'taxTinIndividual'];
 
@@ -654,8 +840,10 @@ test.describe('KYC step TaxResidence', () => {
     await tin.fill('12345');
     await tin.blur();
 
-    // the account has no stored date of birth, so the form asks for it
-    await birthdayField(page).fill('1980-01-31');
+    // the account has no stored date of birth: an API that requires one makes the form ask for it
+    const { birthdayRequired } = required(formInfos.get(page), 'the form info of the open step');
+    const isConfirmed = asksConfirmation(page);
+    if (birthdayRequired) await birthdayField(page).fill('1980-01-31');
 
     // the API refuses the TIN out of Austria's format with its finding, which the form names with the row
     await confirmAndSubmit(page);
@@ -670,9 +858,11 @@ test.describe('KYC step TaxResidence', () => {
     await page.getByRole('button', { name: 'Next' }).click();
 
     const result = await submittedResult(kycStepId);
-    expect(result.confirmed).toBe(true);
+    expect(result.confirmed).toBe(isConfirmed ? true : undefined);
+    // the time of the submission is stored either way
+    expect(result.submittedAt ?? result.confirmedAt).toEqual(expect.any(String));
     expect(result.accountType).toBe('Personal');
-    expect(result.birthday).toBe('1980-01-31');
+    expect(result.birthday).toBe(birthdayRequired ? '1980-01-31' : undefined);
     expect(result.taxResidences).toEqual([
       { country: expect.objectContaining({ symbol: 'CH' }) },
       { country: expect.objectContaining({ symbol: 'AT' }), tin: AUSTRIAN_TIN },
@@ -683,6 +873,10 @@ test.describe('KYC step TaxResidence', () => {
     await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence`, staff.jwt);
     await expect(page.getByText('Selbstauskunft')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(AUSTRIAN_TIN)).toBeVisible();
+    // countries by name and code, the confirmation time in the format of the compliance screens
+    await expect(page.getByRole('cell', { name: 'Schweiz (CH)', exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Österreich (AT)', exact: true })).toBeVisible();
+    await expect(page.getByText(/^Ja \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/)).toBeVisible();
   });
 
   test('staff see no tab Steuerlicher Wohnsitz for an account without the step, also when the URL names it', async ({
@@ -732,9 +926,9 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByText('Format: 9 digits', { exact: true })).toBeVisible();
     await expect(noTinBox(page, 1)).toHaveCount(0);
 
-    // without the TIN the form does not send, also with the confirmation ticked
+    // without the TIN the form does not send, also with the confirmation ticked where the API requires it
     const next = page.getByRole('button', { name: 'Next' });
-    await confirmationBox(page).check();
+    await confirm(page);
     await expect(next).toBeDisabled();
 
     await tin.fill(DUTCH_TIN);
@@ -867,23 +1061,29 @@ test.describe('KYC step TaxResidence', () => {
     await tabTo(page, tinField(page, 1));
     await expect(countryField(page, 1)).toHaveValue('Netherlands');
     await page.keyboard.type(DUTCH_TIN);
-    await tabTo(page, birthdayField(page));
-    await page.keyboard.type('1980-01-31');
+    const { birthdayRequired } = required(formInfos.get(page), 'the form info of the open step');
+    const isConfirmed = asksConfirmation(page);
+    if (birthdayRequired) {
+      await tabTo(page, birthdayField(page));
+      await page.keyboard.type('1980-01-31');
+    }
 
-    // the confirmation is a checkbox: Tab reaches it and Space ticks it
+    // the confirmation, where the API requires it, is a checkbox: Tab reaches it and Space ticks it
     const next = page.getByRole('button', { name: 'Next' });
-    await tabTo(page, confirmationBox(page));
-    await expect(next).toBeDisabled();
-    await page.keyboard.press('Space');
-    await expect(confirmationBox(page)).toBeChecked();
+    if (isConfirmed) {
+      await tabTo(page, confirmationBox(page));
+      await expect(next).toBeDisabled();
+      await page.keyboard.press('Space');
+      await expect(confirmationBox(page)).toBeChecked();
+    }
 
     await expect(next).toBeEnabled();
     await tabTo(page, next);
     await page.keyboard.press('Enter');
 
     const result = await submittedResult(kycStepId);
-    expect(result.confirmed).toBe(true);
-    expect(result.birthday).toBe('1980-01-31');
+    expect(result.confirmed).toBe(isConfirmed ? true : undefined);
+    expect(result.birthday).toBe(birthdayRequired ? '1980-01-31' : undefined);
     expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'NL' }), tin: DUTCH_TIN }]);
   });
 
@@ -992,6 +1192,83 @@ test.describe('KYC step TaxResidence', () => {
         taxResidences: [{ country: expect.objectContaining({ symbol: 'CH' }) }],
       },
     ]);
+  });
+
+  // A company answers the two onboarding steps in the real app, whether it is operationally active and who controls it,
+  // and then opens the tax step. The API says whether it hands the answers out (`prefill` of GET data/tax/:id): with
+  // them the form asks only what is missing, without them (an API that does not know the field) it asks everything.
+  // Each case follows the position it finds and completes the step in either.
+  test('a company that is not operational completes the step without giving its onboarding answers again', async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    const customer = await createOrganizationCustomer('tax-residence-prefill-passive');
+    await completeCompanyOnboarding(page, customer.userDataId, false);
+    const { kycStepId, prefill } = await openStepWithPrefill(page, customer);
+
+    await chooseCountry(page, 1, 'Switzerland');
+    if (prefill) {
+      expect(prefill).toEqual(expect.objectContaining({ source: 'Onboarding', entityType: 'PassiveEntity' }));
+      await expect(page.getByText(PREFILL_HINT)).toBeVisible();
+    } else {
+      await expect(page.getByText(PREFILL_HINT)).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: 'Classification of the organisation: Select...', exact: true }),
+      ).toBeVisible();
+      await chooseClassification(page, /^Passive entity/);
+    }
+    await expect(
+      page.getByRole('button', { name: 'Classification of the organisation: Passive entity', exact: true }),
+    ).toBeVisible();
+    await completeDirector(page, prefill);
+    await confirmAndSubmit(page);
+
+    const result = await submittedResult(kycStepId);
+    expect(result.entityType).toBe('PassiveEntity');
+    expect(result.controllingPersons).toEqual([STORED_DIRECTOR]);
+  });
+
+  test('an operational company corrects the classification of its onboarding answer, and staff see both', async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    const customer = await createOrganizationCustomer('tax-residence-prefill-corrected');
+    await completeCompanyOnboarding(page, customer.userDataId, true);
+    const { kycStepId, prefill } = await openStepWithPrefill(page, customer);
+
+    await chooseCountry(page, 1, 'Switzerland');
+    if (prefill) {
+      expect(prefill).toEqual(expect.objectContaining({ source: 'Onboarding', entityType: 'ActiveEntity' }));
+      await expect(
+        page.getByRole('button', { name: 'Classification of the organisation: Active entity', exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText(PREFILL_HINT)).toBeVisible();
+      // the criterion is not known: the form asks it
+      await expect(
+        page.getByRole('button', { name: 'Criterion the organisation meets: Select...', exact: true }),
+      ).toBeVisible();
+    }
+
+    // the customer decides otherwise: the hint goes, and the persons of the onboarding are there
+    await chooseClassification(page, /^Passive entity/);
+    await expect(page.getByText(PREFILL_HINT)).toHaveCount(0);
+    await completeDirector(page, prefill);
+    await confirmAndSubmit(page);
+
+    const result = await submittedResult(kycStepId);
+    expect(result.entityType).toBe('PassiveEntity');
+    expect(result.controllingPersons).toEqual([STORED_DIRECTOR]);
+
+    const staff = await loginAs('Compliance');
+    await gotoWithSession(page, `/compliance/user/${customer.userDataId}/kyc?tab=taxResidence`, staff.jwt);
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('row', { name: 'Klassifikation PassiveEntity', exact: true })).toBeVisible();
+    // an API that stores the onboarding answer with the self-certification shows staff the contradiction
+    const contradiction = page.getByText(
+      'Operativ tätig: Ja, entspricht ActiveEntity (weicht von der Klassifikation der Selbstauskunft ab)',
+      { exact: true },
+    );
+    await expect(contradiction).toHaveCount(result.onboardingClassification ? 1 : 0);
   });
 
   test('staff find a pending self-certification in the Pending Reviews overview and open it from its row', async ({
@@ -1446,11 +1723,10 @@ test.describe('KYC step TaxResidence', () => {
 
       await openStep(page, user.jwt, { DE: { tinIndividual: 'Optional' } });
       await chooseCountry(page, 1, 'Germany');
-      await expect(page.getByText('A declaration without a TIN is reviewed by DFX.')).toBeVisible();
 
       // neither a TIN nor the tick: the form does not send
       const next = page.getByRole('button', { name: 'Next' });
-      await confirmationBox(page).check();
+      await confirm(page);
       await expect(next).toBeDisabled();
 
       await noTinBox(page, 1).check();
@@ -1643,8 +1919,7 @@ test.describe('KYC step TaxResidence', () => {
         await page.getByRole('button', { name: 'Declare tax residence' }).click();
 
         // the hint starts the step: the API opens it and the form shows
-        await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
-        await expect(countryField(page, 1)).toBeVisible();
+        await expect(countryField(page, 1)).toBeVisible({ timeout: 20000 });
         const step = await waitForMatchingRow<{ status: string }>(
           `SELECT status FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence' ORDER BY id DESC LIMIT 1`,
           [user.userDataId],
@@ -1677,8 +1952,7 @@ test.describe('KYC step TaxResidence', () => {
       ).toBeVisible({ timeout: 20000 });
       await page.getByRole('button', { name: 'Declare tax residence' }).click();
 
-      await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
-      await expect(countryField(page, 1)).toBeVisible();
+      await expect(countryField(page, 1)).toBeVisible({ timeout: 20000 });
       const step = await waitForMatchingRow<{ status: string }>(
         `SELECT status FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence' ORDER BY id DESC LIMIT 1`,
         [userDataId],

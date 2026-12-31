@@ -28,7 +28,7 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { RefObject, useEffect, useRef, useState, type JSX } from 'react';
+import { Fragment, PropsWithChildren, RefObject, useEffect, useRef, useState, type JSX } from 'react';
 import {
   Control,
   FieldError,
@@ -40,6 +40,7 @@ import {
   useWatch,
 } from 'react-hook-form';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useCountryField } from '../hooks/country-field.hook';
 import {
   ShownFinding,
   TaxResidenceForm,
@@ -52,7 +53,6 @@ import {
   currentFindings,
   emptyControllingPerson,
   emptyResidence,
-  emptyTaxResidenceForm,
   getApiFindings,
   isTaxResidenceFormComplete,
   isValidBirthday,
@@ -63,6 +63,15 @@ import {
   toShownFindings,
   toTaxResidenceData,
 } from '../util/tax-residence';
+import {
+  TaxPrefillSource,
+  hasResidenceCountry,
+  hasTaxResidencePrefill,
+  initialTaxResidenceForm,
+  isConfirmationRequired,
+  readResidenceCountry,
+  readTaxResidencePrefill,
+} from '../util/tax-residence-prefill';
 import { CheckboxRow } from './checkbox-row';
 import { ErrorHint } from './error-hint';
 
@@ -78,10 +87,11 @@ export interface KycTaxResidenceProps {
 }
 
 // The KYC step TaxResidence: the tax self-certification of the crypto AEOI (CARF). The form follows what the API
-// hands out for the step (GET data/tax/:id: the account type and whether the date of birth is asked); a 404 means
-// the step is switched off or no longer open.
+// hands out for the step (GET data/tax/:id: the account type, whether the date of birth and the confirmation are asked,
+// the country of the residence address and, for an organization, what is known already); a 404 means the step is
+// switched off or no longer open.
 export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, countries } = useSettingsContext();
   const { getTaxResidenceData } = useKyc();
   const { code, step, onBack } = props;
 
@@ -138,7 +148,11 @@ export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
     );
   }
 
-  if (!info) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
+  // the form takes what is known once, when it opens: a prefill and the residence country name countries by id, so they
+  // wait for the country list
+  if (!info || (!countries.length && (hasTaxResidencePrefill(info.data) || hasResidenceCountry(info.data)))) {
+    return <StyledLoadingSpinner size={SpinnerSize.LG} />;
+  }
 
   return <TaxResidenceFormView {...props} url={info.url} info={info.data} />;
 }
@@ -201,6 +215,14 @@ const roleTexts = (): Record<ControllingPersonRole, string> => ({
   [ControllingPersonRole.ARRANGEMENT_OTHER]: 'Other controlling person of another legal arrangement',
 });
 
+// where a classification selected in advance comes from
+const prefillTexts: Record<TaxPrefillSource, string> = {
+  [TaxPrefillSource.ONBOARDING]:
+    'Selected based on the answer in the onboarding on whether the organisation is operationally active. Please check it, because the tax definition differs: a holding company of operating subsidiaries can be an active entity without being operationally active itself, and an operationally active company can be a passive entity if at least 50% of its income or assets are passive.',
+  [TaxPrefillSource.SELF_CERTIFICATION]:
+    'Selected based on the last tax self-certification of the organisation. Please check whether it still applies.',
+};
+
 // error keys the shared validation texts know; every other message of a rule below is already translated
 const SharedErrorKeys = ['required', 'date_format'];
 
@@ -221,15 +243,14 @@ function nameWithValue(name: string, value: string): string {
   return `${name}: ${value}`;
 }
 
-function countryFilter(item: Country, search?: string): boolean {
-  return !search || [item.name, item.symbol].some((w) => w.toLowerCase().includes(search.toLowerCase()));
-}
-
-function countryMatch(item: Country, search?: string): boolean {
-  return item.name.toLowerCase() === search?.toLowerCase();
+// Mounts its children anew whenever `on` changes. The key stands in a component of its own, because the Form of the
+// component library replaces the key of every element it reaches by the element's position.
+function MountedAnew({ on, children }: PropsWithChildren<{ on: number }>): JSX.Element {
+  return <Fragment key={on}>{children}</Fragment>;
 }
 
 // A list of tax residences (of the account or of a controlling person): 1 to MaxTaxResidences rows, each country once.
+// The first row has no title of its own; the accessible names and the findings call it "Tax residence 1".
 // The TIN of a row follows the level of its country for the person type of the list (tinRequirement): Required a TIN
 // field, Optional a TIN field or the tick "no TIN received", NotIssued neither.
 function ResidenceList({
@@ -255,6 +276,7 @@ function ResidenceList({
   getFieldState: UseFormGetFieldState<TaxResidenceForm>;
 }): JSX.Element {
   const { translate, countries } = useSettingsContext();
+  const countryField = useCountryField(countries);
   const { fields, append, remove } = useFieldArray({ control, name: path as 'taxResidences' });
   const rows = useWatch({ control, name: path as 'taxResidences' });
 
@@ -305,9 +327,14 @@ function ResidenceList({
 
         return (
           <StyledVerticalStack key={field.id} gap={2} full>
-            <StyledHorizontalStack gap={2} spanAcross>
-              <p className="text-dfxGray-700 text-sm font-semibold text-start ml-3">{rowTitle}</p>
-              {fields.length > 1 && (
+            {fields.length > 1 && (
+              <StyledHorizontalStack gap={2} spanAcross>
+                {i > 0 ? (
+                  <p className="text-dfxGray-700 text-sm font-semibold text-start ml-3">{rowTitle}</p>
+                ) : (
+                  // keeps the button on the right
+                  <span />
+                )}
                 <StyledButton
                   type="button"
                   width={StyledButtonWidth.MIN}
@@ -315,8 +342,8 @@ function ResidenceList({
                   label={translate('general/actions', 'Remove')}
                   onClick={() => remove(i)}
                 />
-              )}
-            </StyledHorizontalStack>
+              </StyledHorizontalStack>
+            )}
             <StyledSearchDropdown<Country>
               {...bind(`${path}.${i}.country`)}
               rootRef={rootRef}
@@ -324,10 +351,8 @@ function ResidenceList({
               label={translate('screens/kyc', 'Country of tax residence')}
               aria-label={nameIn(rowName, translate('screens/kyc', 'Country of tax residence'))}
               placeholder={translate('general/actions', 'Select') + '...'}
-              items={countries.filter((c) => !taken.includes(c.id))}
-              labelFunc={(item) => item.name}
-              filterFunc={countryFilter}
-              matchFunc={countryMatch}
+              {...countryField}
+              items={countryField.items.filter((c) => !taken.includes(c.id))}
               full
               smallLabel
             />
@@ -349,18 +374,13 @@ function ResidenceList({
                   </p>
                 )}
                 {level === TaxTinRequirement.OPTIONAL && (
-                  <>
-                    <CheckboxRow
-                      checked={noTin}
-                      onChange={(checked) => setNoTin(i, checked)}
-                      name={nameIn(rowName, translate('screens/kyc', 'I have not received a TIN from this country'))}
-                    >
-                      {translate('screens/kyc', 'I have not received a TIN from this country')}
-                    </CheckboxRow>
-                    <p className="text-dfxGray-700 text-xs text-start ml-3">
-                      {translate('screens/kyc', 'A declaration without a TIN is reviewed by DFX.')}
-                    </p>
-                  </>
+                  <CheckboxRow
+                    checked={noTin}
+                    onChange={(checked) => setNoTin(i, checked)}
+                    name={nameIn(rowName, translate('screens/kyc', 'I have not received a TIN from this country'))}
+                  >
+                    {translate('screens/kyc', 'I have not received a TIN from this country')}
+                  </CheckboxRow>
                 )}
               </StyledVerticalStack>
             )}
@@ -397,7 +417,9 @@ function TaxResidenceFormView({
   const context: TaxResidenceFormContext = {
     isOrganization,
     birthdayRequired: !isOrganization && info.birthdayRequired,
+    confirmationRequired: isConfirmationRequired(info),
   };
+  const countryField = useCountryField(countries);
 
   const [isUpdating, setIsUpdating] = useState(false);
   // the findings of a refused submission (ordinary, correctable answers of the API: shown, never reported), or the
@@ -405,10 +427,17 @@ function TaxResidenceFormView({
   const [findings, setFindings] = useState<ShownFinding[]>([]);
   const [submitError, setSubmitError] = useState<string>();
 
-  const { control, handleSubmit, setValue, getValues, getFieldState, formState, trigger } = useForm<TaxResidenceForm>({
-    mode: 'onTouched',
-    defaultValues: emptyTaxResidenceForm(),
-  });
+  // what the API knows already, read once when the form opens: a later render or a reload of the country list never
+  // overwrites what the customer entered
+  const [prefill] = useState(() => readTaxResidencePrefill(info, countries));
+
+  const { control, handleSubmit, setValue, getValues, getFieldState, formState, trigger, unregister } =
+    useForm<TaxResidenceForm>({
+      mode: 'onTouched',
+      defaultValues: initialTaxResidenceForm(prefill, readResidenceCountry(info, countries)),
+    });
+  // counts how often the criterion was dropped; each time its list is mounted anew (see below)
+  const [criterionResets, setCriterionResets] = useState(0);
 
   const personList = useFieldArray({ control, name: 'controllingPersons' });
   const form = useWatch({ control }) as TaxResidenceForm;
@@ -421,10 +450,15 @@ function TaxResidenceFormView({
     setFindings((shown) => currentFindings(shown, form));
   }, [form]);
 
-  // a criterion belongs to one classification, so a new classification starts without one; a passive entity starts
-  // with one controlling person
+  // A criterion belongs to one classification, so a new classification starts without one. A field of react-hook-form
+  // that opened with a value shows it again when it is set to undefined, so a known criterion goes with its default
+  // value (unregister), and its list is mounted anew. A passive entity starts with one controlling person. The persons
+  // stay in the form while another classification is chosen, so switching back shows them as they were.
   useEffect(() => {
-    if (form.entityCriterion) setValue('entityCriterion', undefined);
+    if (form.entityCriterion && !criteriaOf(entityType).includes(form.entityCriterion)) {
+      unregister('entityCriterion');
+      setCriterionResets((resets) => resets + 1);
+    }
     if (entityType === TaxEntityType.PASSIVE_ENTITY && !personList.fields.length) {
       personList.append(emptyControllingPerson(), { shouldFocus: false });
     }
@@ -546,30 +580,25 @@ function TaxResidenceFormView({
       translate={formError}
     >
       <StyledVerticalStack gap={6} full center>
-        <p className="text-dfxGray-700 text-start w-full">
-          {translate(
-            'screens/kyc',
-            isOrganization
-              ? 'Under the automatic exchange of information on crypto-assets, DFX must know every country in which the organisation is resident for tax purposes, its tax identification number (TIN) where this form asks for it, and its classification.'
-              : 'Under the automatic exchange of information on crypto-assets, DFX must know every country in which you are resident for tax purposes and your tax identification number (TIN) where this form asks for it.',
-          )}
-        </p>
-
-        <StyledVerticalStack gap={2} full>
-          <p className="text-dfxGray-700 text-xs font-semibold uppercase text-start ml-3">
-            {translate('screens/kyc', 'Tax residences')}
+        {isOrganization && (
+          <p className="text-dfxGray-700 text-start w-full">
+            {translate(
+              'screens/kyc',
+              'Under the automatic exchange of information on crypto-assets, DFX must know every country in which the organisation is resident for tax purposes, its tax identification number (TIN) where this form asks for it, and its classification.',
+            )}
           </p>
-          <ResidenceList
-            path="taxResidences"
-            isEntity={isOrganization}
-            control={control}
-            bind={bind}
-            rootRef={rootRef}
-            setValue={setValue}
-            trigger={trigger}
-            getFieldState={getFieldState}
-          />
-        </StyledVerticalStack>
+        )}
+
+        <ResidenceList
+          path="taxResidences"
+          isEntity={isOrganization}
+          control={control}
+          bind={bind}
+          rootRef={rootRef}
+          setValue={setValue}
+          trigger={trigger}
+          getFieldState={getFieldState}
+        />
 
         {context.birthdayRequired && (
           <StyledInput
@@ -605,28 +634,44 @@ function TaxResidenceFormView({
                 {translate('screens/kyc', entityTypeTexts()[entityType].description)}
               </p>
             )}
+            {/* only while the classification is the one selected in advance: another one is the customer's own choice */}
+            {prefill?.entityType && entityType === prefill.entityType && (
+              <p className="text-dfxGray-700 text-xs text-start ml-3">
+                {translate('screens/kyc', prefillTexts[prefill.source])}
+              </p>
+            )}
           </StyledVerticalStack>
         )}
 
         {isOrganization && needsCriterion(entityType) && (
-          <StyledDropdown<TaxEntityCriterion>
-            {...bind('entityCriterion')}
-            rootRef={rootRef}
-            label={translate('screens/kyc', 'Criterion the organisation meets')}
-            aria-label={nameWithValue(
-              translate('screens/kyc', 'Criterion the organisation meets'),
-              form.entityCriterion ? translate('screens/kyc', criterionTexts()[form.entityCriterion]) : selectText,
-            )}
-            placeholder={selectText}
-            items={criteriaOf(entityType)}
-            labelFunc={(item) => translate('screens/kyc', criterionTexts()[item])}
-            full
-            smallLabel
-          />
+          <MountedAnew on={criterionResets}>
+            <StyledDropdown<TaxEntityCriterion>
+              {...bind('entityCriterion')}
+              rootRef={rootRef}
+              label={translate('screens/kyc', 'Criterion the organisation meets')}
+              aria-label={nameWithValue(
+                translate('screens/kyc', 'Criterion the organisation meets'),
+                form.entityCriterion ? translate('screens/kyc', criterionTexts()[form.entityCriterion]) : selectText,
+              )}
+              placeholder={selectText}
+              items={criteriaOf(entityType)}
+              labelFunc={(item) => translate('screens/kyc', criterionTexts()[item])}
+              full
+              smallLabel
+            />
+          </MountedAnew>
         )}
 
         {isOrganization && entityType === TaxEntityType.PASSIVE_ENTITY && (
           <StyledVerticalStack gap={6} full>
+            {!!prefill?.controllingPersons.length && (
+              <p className="text-dfxGray-700 text-xs text-start ml-3">
+                {translate(
+                  'screens/kyc',
+                  'Persons known from earlier answers are already entered. Please check them, complete what is missing, and add or remove persons if needed: the onboarding only asks for owners of 25% or more, but every person who controls the organisation must be declared here.',
+                )}
+              </p>
+            )}
             {personList.fields.map((field, p) => {
               const prefix = `controllingPersons.${p}` as const;
               const personTitle = translate('screens/kyc', 'Controlling person {{number}}', { number: p + 1 });
@@ -698,10 +743,7 @@ function TaxResidenceFormView({
                     rootRef={rootRef}
                     autocomplete="off"
                     placeholder={translate('general/actions', 'Select') + '...'}
-                    items={countries}
-                    labelFunc={(item) => item.name}
-                    filterFunc={countryFilter}
-                    matchFunc={countryMatch}
+                    {...countryField}
                     full
                     smallLabel
                   />
@@ -753,12 +795,14 @@ function TaxResidenceFormView({
           </StyledVerticalStack>
         )}
 
-        <CheckboxRow checked={form.confirmed} onChange={(checked) => setValue('confirmed', checked)} centered>
-          {translate(
-            'screens/kyc',
-            'I confirm that the information in this self-certification is correct and complete. I will inform DFX of any change of circumstances that makes it incorrect or incomplete within 30 days and provide an updated self-certification.',
-          )}
-        </CheckboxRow>
+        {context.confirmationRequired && (
+          <CheckboxRow checked={form.confirmed} onChange={(checked) => setValue('confirmed', checked)} centered>
+            {translate(
+              'screens/kyc',
+              'I confirm that the information in this self-certification is correct and complete. I will inform DFX of any change of circumstances that makes it incorrect or incomplete within 30 days and provide an updated self-certification.',
+            )}
+          </CheckboxRow>
+        )}
 
         {findings.length > 0 && (
           <div role="alert" className="w-full flex flex-col gap-1 text-start">

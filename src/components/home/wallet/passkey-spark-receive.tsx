@@ -53,7 +53,7 @@ export const LABEL = 'grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBl
 export const PRIMARY =
   'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
 export const QUIET =
-  'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  'min-h-[44px] w-full rounded-[12px] border-0 bg-white px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
 // The amount field takes whole sats, as the send page does; an empty field asks for an invoice without an amount.
 // Anything else is not sent: whether an amount can be received is wallet-api's decision.
@@ -313,7 +313,7 @@ export default function PasskeySparkReceive({
       </div>
     );
   } else if (glass && method === 'sparkAddress') {
-    return <ReceiveDeposit shown={receiving.paymentRequest} whole={false} />;
+    return <ReceiveDeposit shown={receiving.paymentRequest} whole={false} sign="spark" />;
   } else {
     const { paymentRequest, receive, invoiceExpiresAt } = receiving;
     body = (

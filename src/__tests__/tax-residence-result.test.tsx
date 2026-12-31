@@ -3,6 +3,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { TaxResidenceResult } from 'src/components/compliance/tax-residence-result';
 import { KycStepInfo } from 'src/hooks/compliance.hook';
+import { formatDateTime } from 'src/util/compliance-helpers';
 
 const step = (result?: unknown, comment?: string): KycStepInfo => ({
   id: 1,
@@ -55,18 +56,29 @@ describe('TaxResidenceResult', () => {
     expect(screen.getByText('Selbstauskunft')).toBeInTheDocument();
     expect(rowValue('Gründe der manuellen Prüfung')).toHaveTextContent('TaxResidenceVerifiedCountryMismatch');
     expect(rowValue('Kontotyp bei Abgabe')).toHaveTextContent('Personal');
-    expect(rowValue('Land der Wohnsitzadresse')).toHaveTextContent('CH');
+    expect(rowValue('Land der Wohnsitzadresse')).toHaveTextContent(/^Schweiz \(CH\)$/);
     expect(rowValue('Geburtsdatum')).toHaveTextContent('1980-01-31');
-    expect(rowValue('Bestätigt')).toHaveTextContent('Ja (2026-12-15T10:00:00.000Z)');
+    // the format of the other compliance screens, in the time zone of the browser
+    expect(rowValue('Bestätigt').textContent).toBe(`Ja (${formatDateTime('2026-12-15T10:00:00.000Z')})`);
+    expect(rowValue('Bestätigt')).toHaveTextContent(/^Ja \(\d{2}\.\d{2}\.2026, \d{2}:\d{2}:\d{2}\)$/);
     const residences = within(rowValue('Steuerliche Wohnsitze')).getAllByRole('row').slice(1);
     // a country without a TIN, a TIN, and the declaration "no TIN received" of an optional TIN
     expect(residences.map((r) => r.textContent)).toEqual([
-      'CHkeine TIN',
-      'DE12345678901',
-      'ATkeine TIN erhalten (erklärt)',
+      'Schweiz (CH)keine TIN',
+      'Deutschland (DE)12345678901',
+      'Österreich (AT)keine TIN erhalten (erklärt)',
     ]);
     expect(screen.queryByText('Klassifikation')).not.toBeInTheDocument();
     expect(screen.queryByText(/Beherrschende Person/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a code without a known name', 'XO'],
+    ['a code that is no region', 'not a code'],
+  ])('shows the code alone for %s', (_case, symbol) => {
+    render(<TaxResidenceResult step={step({ residenceCountry: { id: 4, symbol }, confirmed: true })} />);
+
+    expect(rowValue('Land der Wohnsitzadresse').textContent).toBe(symbol);
   });
 
   it('shows the classification and the controlling persons of an organization', () => {
@@ -113,7 +125,8 @@ describe('TaxResidenceResult', () => {
     ).toEqual(
       expect.arrayContaining([
         'Ada Lovelace',
-        'Main Street 1, 8000 Zurich, CH',
+        'Main Street 1, 8000 Zurich, Schweiz (CH)',
+        'Deutschland (DE)',
         '1980-01-31',
         'Ownership, SeniorManagingOfficial',
       ]),
@@ -124,6 +137,66 @@ describe('TaxResidenceResult', () => {
         .getAllByRole('cell')
         .map((c) => c.textContent),
     ).toEqual(expect.arrayContaining(['Name', '-', 'Adresse', 'Geburtsdatum', 'Rollen', 'Steuerliche Wohnsitze']));
+  });
+
+  describe('the onboarding answer on the operational activity', () => {
+    const LABEL = 'Angabe im Onboarding';
+    const NOTE = '(weicht von der Klassifikation der Selbstauskunft ab)';
+    const organization = (fields: object) => step({ accountType: 'Organization', confirmed: true, ...fields });
+
+    it.each([
+      ['ActiveEntity', false, 'PassiveEntity', 'Nein'],
+      ['PassiveEntity', true, 'ActiveEntity', 'Ja'],
+      ['ExcludedPerson', true, 'ActiveEntity', 'Ja'],
+    ])('stands in red beside %s when it suggests another one', (entityType, isOperational, suggested, answer) => {
+      render(
+        <TaxResidenceResult
+          step={organization({
+            entityType,
+            onboardingClassification: { isOperational, entityType: suggested, kycStepId: 7 },
+          })}
+        />,
+      );
+
+      expect(rowValue('Klassifikation')).toHaveTextContent(new RegExp(`^${entityType}$`));
+      expect(rowValue(LABEL).textContent).toBe(`Operativ tätig: ${answer}, entspricht ${suggested} ${NOTE}`);
+      expect(rowValue(LABEL).firstChild).toHaveClass('text-dfxRed-100');
+    });
+
+    it('stands plain beside the same classification', () => {
+      render(
+        <TaxResidenceResult
+          step={organization({
+            entityType: 'ActiveEntity',
+            onboardingClassification: { isOperational: true, entityType: 'ActiveEntity', kycStepId: 7 },
+          })}
+        />,
+      );
+
+      expect(rowValue(LABEL).textContent).toBe('Operativ tätig: Ja, entspricht ActiveEntity');
+      expect(rowValue(LABEL).firstChild).not.toHaveClass('text-dfxRed-100');
+    });
+
+    it.each([
+      ['a result of an older API', { entityType: 'ActiveEntity' }],
+      ['a null', { entityType: 'ActiveEntity', onboardingClassification: null }],
+      ['an answer without a classification', { entityType: 'ActiveEntity', onboardingClassification: {} }],
+      ['a result without a classification', { onboardingClassification: { entityType: 'ActiveEntity' } }],
+    ])('is not shown for %s', (_case, fields) => {
+      render(<TaxResidenceResult step={organization(fields)} />);
+      expect(screen.queryByText(LABEL)).not.toBeInTheDocument();
+    });
+
+    it('shows the review reason of a contradiction as a reason of the review, not of a rejection', () => {
+      render(
+        <TaxResidenceResult step={step({ confirmed: true }, 'EntitySelfCertification;TaxEntityOnboardingMismatch')} />,
+      );
+
+      expect(rowValue('Gründe der manuellen Prüfung')).toHaveTextContent(
+        /^EntitySelfCertification;TaxEntityOnboardingMismatch$/,
+      );
+      expect(screen.queryByText('Ablehnungsgründe')).not.toBeInTheDocument();
+    });
   });
 
   // the API adds the reason codes of a staff fail to the codes of the review job in the stored comment
@@ -155,6 +228,23 @@ describe('TaxResidenceResult', () => {
 
     expect(screen.queryByText('Gründe der manuellen Prüfung')).not.toBeInTheDocument();
     expect(screen.queryByText('Ablehnungsgründe')).not.toBeInTheDocument();
+  });
+
+  it('shows a self-certification without a confirmation and without a date of birth', () => {
+    render(
+      <TaxResidenceResult
+        step={step({
+          accountType: 'Personal',
+          residenceCountry: { id: 1, symbol: 'CH' },
+          taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
+          submittedAt: '2027-01-15T10:00:00.000Z',
+        })}
+      />,
+    );
+
+    expect(within(rowValue('Steuerliche Wohnsitze')).getAllByRole('row')[1]).toHaveTextContent('Schweiz (CH)keine TIN');
+    expect(rowValue('Bestätigt')).toHaveTextContent(/^Nein$/);
+    expect(screen.queryByText('Geburtsdatum')).not.toBeInTheDocument();
   });
 
   it('shows an unconfirmed record without states', () => {

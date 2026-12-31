@@ -7,6 +7,7 @@ import {
   expectDesk,
   glassOn,
   installPrfAuthenticator,
+  openHistory,
   openReceiveAddress,
   openSendAmount,
   registerWallet,
@@ -298,8 +299,9 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 
 /**
  * The row of the wallet's regtest coin in «Your assets» while it holds `sats`, valued in `currency` as wallet-api's
- * portfolio values it (the price mock's price): for 200 000 sats "Bitcoin Regtest 0.002 BTC CHF 145.03". The row shows
- * that the payment arrived and what it is worth.
+ * portfolio values it (the price mock's price): for 200 000 sats "Test Bitcoin 0.002 BTC CHF 145.03". The row shows
+ * that the payment arrived and what it is worth. The coins of the test networks are one asset of their own in
+ * wallet-api's holdings (`test:BTC`, DFXswiss/wallet-api#417), apart from the real Bitcoin.
  *
  * The total balance is no such sign on DEV's profile. wallet-api's total never adds a test coin to real money
  * (countedHoldings, src/portfolio/portfolio-model.ts of DFXswiss/wallet-api): it counts the test networks only while
@@ -312,7 +314,7 @@ export function fundedCoinRow(page: Page, sats: number | bigint, currency: Fiat 
   const value = escapeRegExp(englishMoney(fiatOf(sats, currency)));
   return page
     .getByRole('region', { name: 'Your assets' })
-    .locator('[data-testid="passkey-asset-row"][data-source="chain"]')
+    .locator('[data-testid="passkey-asset-row"][data-asset="test:BTC"]')
     .filter({ hasText: new RegExp(`(^|[^\\d.])${escapeRegExp(btcOf(sats))} BTC`) })
     .filter({ hasText: new RegExp(`${escapeRegExp(CURRENCY_SYMBOLS[currency])}\\s?${value}(?![\\d])`) });
 }
@@ -564,6 +566,7 @@ export function paymentRow(
 export async function reopenPayment(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
+  await openHistory(page);
   const row = paymentRow(page).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();

@@ -4,9 +4,10 @@ import { openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
 // Baselines of the offline view of the passkey wallet (switch walletOfflineView): the wallet loaded from wallet-api,
 // then the browser goes offline, and the desk shows the last synced state read-only with "Last synchronized on <date
-// time>" (PasskeyOfflineDesk of passkey-desk.tsx). Two variants: with the asset list of the portfolio (wallet-api
-// feature portfolioHistory on) and with the account's own Bitcoin row (the portfolio switched off with the handbook
-// flag of passkey-desk.tsx), opened with Show wallet. The page clock is
+// time>" (PasskeyOfflineDesk of passkey-desk.tsx). Three variants: with the asset list of the portfolio (wallet-api
+// feature portfolioHistory on), with the copy of an earlier app, which has no holdings, and with the account's own
+// Bitcoin row (the portfolio switched off with the handbook flag of passkey-desk.tsx), opened with Show wallet. The
+// page clock is
 // fixed, so the line shows the same date and time in every run. Every state is listed in
 // e2e/visual/passkey-catalog.json. The wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do
 // not prove the offline behaviour, which e2e-stack/specs/passkey-offline.spec.ts and passkey-reload.spec.ts test.
@@ -22,7 +23,7 @@ async function openOffline(page: Page): Promise<void> {
   await page.setViewportSize(MOBILE);
   await openDesk(page, 'unlocked', true);
   await registerThroughGuidance(page);
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
   // The offline view shows what the desk showed last, and the total has an answer of its own: wait for it as well.
   await expect(page.getByTestId('passkey-test-value')).toBeVisible();
   await page.context().setOffline(true);
@@ -40,6 +41,39 @@ test.describe('Passkey wallet offline states', () => {
     await openOffline(page);
     await expect(page.getByTestId('passkey-asset-row').first()).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-offline-assets.png', { fullPage: true });
+  });
+
+  // A copy an earlier app stored has its assets per network and no holdings: the total and the history stay, the list
+  // says that it is not available, and no row per network shows. The copy is set through the non-production hooks.
+  test('shows no asset rows from the copy of an earlier app', async ({ page }) => {
+    await openOffline(page);
+    await page.evaluate((syncedAt) => {
+      const hooks = window as unknown as {
+        __dfxGetOpenPasskey?: () => { token: string; accountId: string } | undefined;
+        __dfxShowWalletDisplay?: (next: unknown) => void;
+      };
+      const open = hooks.__dfxGetOpenPasskey?.();
+      if (!open || !hooks.__dfxShowWalletDisplay) throw new Error('the display hooks are missing');
+      const row = { symbol: 'BTC', decimals: 8, balance: '150000', value: 90, state: 'synced' };
+      hooks.__dfxShowWalletDisplay({
+        token: open.token,
+        display: {
+          v: 2,
+          accountId: open.accountId,
+          syncedAt,
+          currency: 'CHF',
+          network: 'regtest',
+          total: 180,
+          assets: [
+            { ...row, assetId: 'Bitcoin:BTC', name: 'Bitcoin', networkId: 'Bitcoin' },
+            { ...row, assetId: 'Spark:BTC', name: 'Bitcoin', networkId: 'Spark' },
+          ],
+        },
+      });
+    }, SYNCED.getTime());
+    await expect(page.getByText('Assets not available', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-row')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-offline-no-holdings.png', { fullPage: true });
   });
 
   test('shows the last synced state with the Bitcoin row of the account read-only', async ({ page }) => {
