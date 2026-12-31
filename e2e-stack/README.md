@@ -483,7 +483,10 @@ from the checkout every time; there is no prebuilt image of them.
 The desk loads the wallet when it opens, when the visitor chooses Settings › Reload data and through its
 live updates (switch `walletLiveUpdates`, on in `test.json`): on every wallet-api event, on each `ready` of
 the stream, every 60 s while the stream is down, when the window gets the focus and when the tab becomes
-visible again. `reloadUntilShown(page, locator)` does what a visitor
+visible again. Under the
+[hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+the load every 60 s is a defect, because it runs in place of the stream, so the user depends on it, and logs no
+event it finds; so is a state that no event announces. `reloadUntilShown(page, locator)` does what a visitor
 would do until a state shows up, also one that no event announces. wallet-api
 answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
 refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with
@@ -1050,9 +1053,10 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
   duration, result, app and API version), one per test (with its `topic`: area, group, label, order), per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
-  above 100 ms; a server's answer time measured separately only in a line of timing `guard`, while a failed or timed-out line of timing
-  `total-only` counts the guard's whole handling of the request) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
-  removed first. An incomplete log fails the run. A failed test keeps its screenshot in
+  above the default maximum response time, `DEFAULT_MAX_MS` in `scripts/test-runs/entries.js`; a server's answer time
+  measured separately only in a line of timing `guard`, while a failed or timed-out line of timing `total-only` counts
+  the guard's whole handling of the request) and per console error or warning. Tokens, cookies, authorization headers
+  and sensitive query values are removed first. An incomplete log fails the run. A failed test keeps its screenshot in
   `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
   reported (type, message, route and build, redacted; never the account or the stack).

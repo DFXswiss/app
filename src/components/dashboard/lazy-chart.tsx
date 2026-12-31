@@ -54,10 +54,10 @@ function inDark(options: ApexOptions | undefined): ApexOptions {
 }
 
 // Draws an ApexChart only once its place comes near the visible area, so a page with many charts draws the visible ones
-// at once and not all of them in one go, within the 100 ms of a page. Until then a placeholder of the same height
-// holds the layout. Without IntersectionObserver the chart is drawn at once. Until the chart is drawn, its element
-// carries `data-drawing`: the page measurement (e2e-stack/specs/response-times.spec.ts) waits for every such element in
-// view.
+// at once and not all of them in one go, within the maximum response time of the page. Until then a placeholder of the
+// same height holds the layout. Without IntersectionObserver the chart is drawn at once. Until the chart is drawn, its
+// element carries `data-drawing`: the page measurement (e2e-stack/specs/response-times.spec.ts) waits for every such
+// element in view.
 export default function LazyChart({ alwaysLight, ...props }: ChartProps): JSX.Element {
   const { isDark } = useThemeContext();
   const dark = isDark && !alwaysLight;

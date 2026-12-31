@@ -89,7 +89,7 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
   the accounts whose wallet holds an address when a transaction of that address is seen and at the end of an address
   sync.
 - The sync service derives and watches 20 unused addresses after the last used one on each chain of a descriptor.
-- wallet-api's `docs/100-ms-rule.md` lists two routes these flows use as known violations of its response time rule:
+- wallet-api's `docs/response-time-rule.md` listed two routes these flows use as known violations before 2026-12-30:
   `submit`, of the Bitcoin and of the Ultra routes, waits inside the request for the broadcaster of the sync service,
   and `POST account` of the Bitcoin routes writes on every request.
 
@@ -353,6 +353,11 @@ What the checks of the client do not find, and what does:
   when the view is opened and on "Reload data", the control both pages have (APP-1, APP-2). While `receiveMissing` is
   `scanning` the view loads the wallet again every five seconds by itself, also without live updates: an `xpub` wallet
   that was used before advances by one window of addresses with each read.
+  Under the [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+  both timed loads are defects to be repaired. The load every 60 seconds does not yet meet point 6 of that rule: it runs
+  in place of the stream while the stream is down, so the user depends on it, and no event it finds is logged. The load
+  every five seconds stands in for an event: the end of a scan has to reach the view as an event of wallet-api, and no
+  read of the view may be what drives the scan.
 - **RCV-5** "Check on BitBox02" shows the same address on the device: for A the address of the account, for B and C the
   address of the registered multisig account. The page compares the address the device returns with the address of its
   request, the one at the index it asked for, and not with the address the view shows by then; a difference reads "The
@@ -542,14 +547,16 @@ a device account releases it (API-6), and a multisig payment is offered with "Di
 
 ### 5.1 wallet-api
 
-Every route answers from the database of wallet-api only and within 100 ms (section 6.6), except the two known
-violations that 6.6 names, which stay open defects of wallet-api. A new field and a new route change nothing for an app
-that does not know them. These items change what an existing route does: API-1 (the account view of an account without a
-key set), API-3 (a key set without a proof no longer prepares, and the refusal of KEY-6), API-4 (the fields `watchOnly`,
-`readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet), API-7 (which change address a payment takes),
-API-8 (60 minutes in place of ten), API-9 (a lower bound of inputs), API-12 (a refusal of the delete) and API-14
-(`prepare` of an account without the proof). No app in use is affected, because no app registers a key set, prepares a
-payment of one or sends from an `xpub` wallet today.
+Every route answers from the database of wallet-api only and within its maximum response time, that of its row in
+wallet-api's list (section 6.6). The two calls that 6.6 names were recorded as violations before 2026-12-30, against the
+bounds of that time; since then they are judged like every other one, by the maximum of their row. The recorded figure
+of the account view is within it, and that of `submit` stays a violation (`docs/response-time-inventory.md`). A new
+field and a new route change nothing for an app that does not know them. These items change what an existing route does:
+API-1 (the account view of an account without a key set), API-3 (a key set without a proof no longer prepares, and the
+refusal of KEY-6), API-4 (the fields `watchOnly`, `readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet),
+API-7 (which change address a payment takes), API-8 (60 minutes in place of ten), API-9 (a lower bound of inputs),
+API-12 (a refusal of the delete) and API-14 (`prepare` of an account without the proof). No app in use is affected,
+because no app registers a key set, prepares a payment of one or sends from an `xpub` wallet today.
 
 - **API-1 Account view of Ultra wallets.** `POST /v1/wallet/ultra/:blockchain/account` without `id` answers 200 also for
   an account without a key set, with `wallets: []`, and 404 `DescriptorNotRegistered` only for an `id` the account does
@@ -592,10 +599,10 @@ payment of one or sends from an `xpub` wallet today.
 - **API-8 Lifetime and listing.** A prepared payment of an Ultra wallet can be submitted for 60 minutes; the time is a
   setting of the deployment with that default. The view of an Ultra wallet lists its prepared payments that can still
   be submitted as `prepared`, `[{ preparedId, expiresAt, destination, amount, fee }]`.
-- **API-9 Inputs.** A prepared payment of an Ultra wallet has at most as many inputs as wallet-api verifies within 100
-  ms: the bound is the highest number of inputs whose signatures `combine` verifies within 100 ms at a volume like
-  production's (6.6), a constant beside `MAX_INPUTS`. More answers `TooManyInputs` with `max`, the highest amount one
-  payment of the wallet can send.
+- **API-9 Inputs.** A prepared payment of an Ultra wallet has at most as many inputs as wallet-api verifies within
+  the maximum response time of `combine`: the bound is the highest number of inputs whose signatures `combine` verifies
+  within that time at a volume like production's (6.6), a constant beside `MAX_INPUTS`. More answers `TooManyInputs`
+  with `max`, the highest amount one payment of the wallet can send.
 - **API-10 Remove a key set.** `POST /v1/wallet/ultra/:blockchain/descriptor/delete` `{ id }` answers 204 and deletes
   the registration with its binding, its addresses and the ownership of POP-6; 409 `WalletPaymentPending` while a
   payment of it is prepared or queued; 404 `DescriptorNotRegistered` for an id the account does not hold. The id is in
@@ -925,24 +932,25 @@ exactly.
 ### 6.6 Response times
 
 - Every route of 5.1 is measured at a volume like production's and has its row in wallet-api's list of response times; a
-  request over 100 ms is a defect there and is repaired. The measurement of `combine` gives the bound of API-9.
-- `/wallet/hardware` and `/wallet/ultra` are measured as `docs/100-ms-rule.md` says; a figure over the bound is entered
-  in `docs/100-ms-inventory.md`.
+  request over the maximum of its row (500 ms by default) is a defect there and is repaired. The measurement of
+  `combine` gives the bound of API-9.
+- `/wallet/hardware` and `/wallet/ultra` are measured as `docs/response-time-rule.md` says; a figure over the maximum of
+  the page is entered in `docs/response-time-inventory.md`.
 - The request `/wallet/hardware` waits for is the wallet list, and the one `/wallet/ultra` waits for is the Ultra
-  account view; each answers within 50 ms at its server and starts as soon as the tab holds the config that reports its
-  feature. An opened account of `/wallet/hardware` waits for its account view (HW-2), which starts with the click; a
-  reload of an open account asks the list and that view side by side. Where a page has to wait for the config first,
-  that order is measured and entered in `docs/100-ms-inventory.md`.
+  account view; each answers within the maximum of its endpoint and starts as soon as the tab holds the config that
+  reports its feature. An opened account of `/wallet/hardware` waits for its account view (HW-2), which starts with the
+  click; a reload of an open account asks the list and that view side by side. Where a page has to wait for the config
+  first, that order is measured and entered in `docs/response-time-inventory.md`.
 - Every request the app adds to what it sends (the challenge and proof calls, `prepare` of a multisig payment and with
-  `importId`, `combine`, both removals and the cancel) is held to 100 ms end to end at front-api. The pull requests of
-  steps 4 and 7 measure each one at a volume like production's and enter it in `docs/100-ms-inventory.md`, with its
-  figures or, where only a held heavy run delivers them, under "Not measured while the heavy runs are held"
-  (CONTRIBUTING.md, "Every page and every API call within 100 ms").
-- Two requests of these flows are known violations of wallet-api's rule (section 2): `submit`, which waits for the
-  broadcaster, and the account view of the Bitcoin routes. The pull requests of steps 4 and 7 enter them in
-  `docs/100-ms-inventory.md` under "Known violations and calls at the bound", with the figures wallet-api publishes,
-  their source and their cause, as the existing rows of `POST submit` and `POST account` do, and under "Not measured
-  while the heavy runs are held" where none is published.
+  `importId`, `combine`, both removals and the cancel) is held to the maximum of its endpoint end to end at front-api.
+  The pull requests of steps 4 and 7 measure each one at a volume like production's and enter it in
+  `docs/response-time-inventory.md`, with its figures or, where only a held heavy run delivers them, under "Not measured
+  while the heavy runs are held" (CONTRIBUTING.md, "Every page and every API call within its maximum response time").
+- Two requests of these flows were recorded as violations of wallet-api's rule before 2026-12-30 (section 2): `submit`,
+  which waits for the broadcaster, and the account view of the Bitcoin routes. Where they are over the maximum
+  of their endpoint, the pull requests of steps 4 and 7 enter them in `docs/response-time-inventory.md` under "Known
+  violations", with the figures wallet-api publishes, their source and their cause, as the existing row of `POST submit`
+  does, and under "Not measured while the heavy runs are held" where none is published.
 - A prompt on a device is no request and has no bound.
 
 ### 6.7 What the tests do not prove
