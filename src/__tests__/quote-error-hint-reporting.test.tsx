@@ -415,7 +415,10 @@ describe('QuoteErrorHint reporting', () => {
   // A missing or malformed canLinkVerifiedAccount counts as false, also at KYC level 0: the level decides nothing.
   it.each([
     ['names no canLinkVerifiedAccount', { kyc: { level: 0 } }],
-    ['sends a malformed canLinkVerifiedAccount', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: 'true' } }],
+    [
+      'sends a malformed canLinkVerifiedAccount',
+      { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: 'true' } },
+    ],
   ])('hides the already-verified link at level 0 when the API %s', (_, user) => {
     mockUser = user;
     renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_REQUIRED} />);
