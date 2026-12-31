@@ -1140,15 +1140,16 @@ der Stift neben dem Namen öffnet ihn zum Ändern. wallet-api prüft Namen und A
 steht der Grund im Formular, und ihr Feld ist markiert. Gehört die Adresse schon einem Kontakt, öffnest du diesen
 Kontakt von dort. **Save** sendet nur, was du geändert hast. Hat inzwischen ein anderes Gerät dasselbe Feld geändert,
 nennt das Formular den Stand, den dein Speichern ersetzen würde. Hat es den Kontakt gelöscht, führt die Wallet zur Liste
-zurück und sagt, dass es ihn nicht mehr gibt. **Delete contact** fragt auf der Seite nach, bevor der Kontakt gelöscht ist; deine Zahlungen bleiben,
-wie sie sind.
+zurück und sagt, dass es ihn nicht mehr gibt. **Delete contact** fragt auf der Seite nach, bevor der Kontakt gelöscht
+ist; deine Zahlungen bleiben, wie sie sind.
 
 ![Add contact mit einer abgelehnten Adresse und markiertem Feld](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-add-refused-chromium-linux.png)
 
 Tippst du beim Senden auf einen Kontakt, öffnet sich das Formular mit seiner Adresse. Hat er mehrere Adressen, wählst du
 eine. Eine Adresse, die deine Wallet jetzt nicht bezahlen kann, bleibt sichtbar und nennt den Grund. Die gewählte
 Adresse durchläuft dieselbe Prüfung wie eine eingefügte. Formular, Prüfung und Ergebnis zeigen den Namen immer zusammen
-mit der ganzen Adresse. Im Netzwerk Testnet (Expert mode) öffnet ein Kontakt die Senden-Seite von Testnet. Sie sendet
+mit der ganzen Adresse. Lehnt die Prüfung sie ab, stehen Name und ganze Adresse in einem eigenen Hinweis; die
+Fehlermeldung nennt nur den Grund. Im Netzwerk Testnet (Expert mode) öffnet ein Kontakt die Senden-Seite von Testnet. Sie sendet
 nur mit Waystone und nimmt nur dessen Adressen (`bcrt1z…`) an; solche speichert das Kontaktbuch noch nicht. Darum lehnt
 sie die Adresse eines Kontakts heute mit diesem Grund ab.
 
@@ -1163,6 +1164,23 @@ Adresse ist schon ausgefüllt, du gibst nur den Namen ein. Für eine Rechnung od
 
 wallet-api speichert die Kontakte bei deinem Wallet-Konto. Der Browser speichert keinen: Er liest die Liste jedes Mal
 neu, und weder Name noch Adresse stehen in der Adresszeile oder in einem Protokoll der App.
+
+**Ausnahme von der Ereignisregel** (`CONTRIBUTING.md`, «Hard rule: every event reaches the user in under one second»,
+Punkt 7): Eine Änderung auf einem anderen Gerät erreicht das offene Kontaktbuch nicht als Ereignis.
+
+- **Quelle:** der Kontaktspeicher von wallet-api (Routen `/v1/wallet/contacts`, DFXswiss/wallet-api#416).
+- **Beleg** (wallet-api `develop`, Stand `b99a693b`): `src/live-events/live-events.channel.ts` kennt nur die Arten
+  `chain`, `history`, `fiat`, `portfolio` und `deuroFrankencoin`. `src/contacts/contacts.store.ts` und
+  `src/contacts/contacts.service.ts` senden kein `NOTIFY`, und `src/migrations/1799492160000-WalletContacts.ts` legt für
+  `wallet_contact` und `wallet_contact_address` keinen Trigger an. `GET /v1/wallet/events` meldet deshalb keinen
+  geänderten Kontakt.
+- **Schnellster verbleibender Weg:** Die Seite liest die Liste ohne Timer neu, sobald sie wieder sichtbar ist oder den
+  Fokus erhält, der Browser wieder online ist, der Ereignisstrom der Wallet neu beginnt oder irgendein Ereignis meldet
+  (`passkey-live.ts`, Schalter `walletLiveUpdates`). Sie liest sie auch unmittelbar, bevor eine gewählte Adresse zum
+  Senden geht. Fehlt die Adresse dann, sagt die Wallet das und zahlt nicht. Schlägt ein Lesen fehl, bleibt die Liste
+  stehen, und die Seite nennt den Grund. **Try again** liest neu und zeigt bis zur Antwort **Loading…**. Bleibt die
+  Seite ohne einen solchen Anlass offen, zeigt sie eine fremde Änderung erst beim nächsten.
+- **Entscheid:** Der Owner entscheidet über diese Ausnahme vor dem Merge.
 
 ### Zielprüfung und Lightning
 

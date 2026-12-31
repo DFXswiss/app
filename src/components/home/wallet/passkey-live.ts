@@ -30,6 +30,7 @@ export const LIVE_BACKOFF_MAX_MS = 30_000;
 export const LIVE_STABLE_MS = 30_000;
 
 let liveVersion = 0;
+let eventVersion = 0;
 const liveListeners = new Set<() => void>();
 
 /** Raised by every (debounced) refresh of the open wallet; screens load their data again when it changes. */
@@ -44,15 +45,30 @@ export function subscribeLiveVersion(listener: () => void): () => void {
   };
 }
 
-/** Raises the live version at once: every screen of the open wallet loads its data again. */
-export function publishLiveVersion(): void {
+/**
+ * Raises the live version at once: every screen of the open wallet loads its data again. `polled`: only the safety poll
+ * asked for it, so the event version stays.
+ */
+export function publishLiveVersion(polled = false): void {
   liveVersion += 1;
+  if (!polled) eventVersion += 1;
   liveListeners.forEach((listener) => listener());
 }
 
 /** The live version, for a screen that loads its data again when it changes. */
 export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
+}
+
+const getEventVersion = (): number => eventVersion;
+
+/**
+ * The live version without the safety poll: it changes on every event of the stream, on each `ready`, on focus, when the
+ * tab shows again and when the browser is online again. For a screen that no timer may load (the contact book, whose
+ * source sends no events).
+ */
+export function useLiveEventVersion(): number {
+  return useSyncExternalStore(subscribeLiveVersion, getEventVersion, getEventVersion);
 }
 
 /** Whether wallet-api offers the event stream (its feature `liveUpdates`, passkey-wallet-features.ts). */
@@ -82,12 +98,22 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   // no stream, no retry, no poll and no load; the `online` event starts them again.
   const online = () => navigator.onLine !== false;
 
-  function refresh(): void {
+  // Whether only the safety poll asked for the pending load.
+  let polled = true;
+
+  function schedule(): void {
     if (stopped || refreshTimer !== undefined || !online()) return;
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      if (online()) publishLiveVersion();
+      const onlyPolled = polled;
+      polled = true;
+      if (online()) publishLiveVersion(onlyPolled);
     }, LIVE_DEBOUNCE_MS);
+  }
+
+  function refresh(): void {
+    polled = false;
+    schedule();
   }
 
   function stopPoll(): void {
@@ -98,7 +124,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   // The safety poll, only while the stream is down.
   function startPoll(): void {
     if (pollTimer !== undefined) return;
-    pollTimer = setInterval(refresh, LIVE_FALLBACK_POLL_MS);
+    pollTimer = setInterval(schedule, LIVE_FALLBACK_POLL_MS);
   }
 
   function armHeartbeat(current: AbortController): void {

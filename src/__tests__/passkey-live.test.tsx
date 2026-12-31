@@ -21,6 +21,7 @@ import {
   publishLiveVersion,
   startLiveUpdates,
   subscribeLiveVersion,
+  useLiveEventVersion,
   useLiveVersion,
   usePasskeyLiveUpdates,
 } from '../components/home/wallet/passkey-live';
@@ -122,6 +123,32 @@ describe('the live version', () => {
     const before = result.current;
     act(() => publishLiveVersion());
     expect(result.current).toBe(before + 1);
+  });
+
+  // For a screen that no timer may load (the contact book).
+  it('has a version without the safety poll: an event in its debounce counts, a poll alone does not', async () => {
+    const { result } = renderHook(() => ({ live: useLiveVersion(), event: useLiveEventVersion() }));
+    const before = result.current;
+    stop = startLiveUpdates('token', true);
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    await advance(LIVE_FALLBACK_POLL_MS - 1);
+    lastCall().handlers.onActivity();
+    await advance(1 + LIVE_DEBOUNCE_MS);
+    expect(result.current).toEqual({ live: before.live + 1, event: before.event });
+
+    lastCall().handlers.onEvent({ event: 'ready', data: '{}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(result.current).toEqual({ live: before.live + 2, event: before.event + 1 });
+
+    // The poll asks first, the focus joins its pending load.
+    await advance(LIVE_FALLBACK_POLL_MS - 2 * LIVE_DEBOUNCE_MS);
+    lastCall().handlers.onActivity();
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(result.current).toEqual({ live: before.live + 3, event: before.event + 2 });
   });
 });
 
@@ -256,6 +283,14 @@ describe('startLiveUpdates without the stream', () => {
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(1);
     expect(mockOpenStream).not.toHaveBeenCalled();
+  });
+
+  it('drops a pending load when the network goes before the browser tells it', async () => {
+    stop = startLiveUpdates('token', false);
+    window.dispatchEvent(new Event('focus'));
+    onLine = false;
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).not.toHaveBeenCalled();
   });
 
   it('stops listening and drops a pending load when it stops', async () => {

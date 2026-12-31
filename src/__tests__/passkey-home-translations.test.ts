@@ -725,6 +725,7 @@ const contactKeys = [
   'Belongs to a network that is not in use now.',
   'Cannot be paid from this wallet at the moment.',
   'This contact no longer exists.',
+  'This address is no longer saved in this contact. Choose an address.',
   'This contact was changed in the meantime. If you save, your entry replaces what is saved now:',
   'This name is too long or not valid. Enter another name.',
   'Enter at least one address.',

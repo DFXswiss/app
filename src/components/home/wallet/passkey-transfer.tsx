@@ -2215,10 +2215,23 @@ export function PasskeySendPanel({
   const [recipientText, setRecipientText] = useState(progress?.review.destination ?? contact?.address);
   const contactName = contact !== undefined && recipientText === contact.address ? contact.name : undefined;
   const contactLine = contactName === undefined ? null : <PasskeyContactName name={contactName} />;
+  const [destinationError, setDestinationError] = useState<string>();
+  // The contact whose address was refused, with the whole address: the page's own words about it stand beside the alert,
+  // which names neither.
+  const refusedContact =
+    contactName !== undefined && destinationError !== undefined ? (
+      <div
+        role="note"
+        data-testid="passkey-send-refused-contact"
+        className="rounded-[16px] bg-dfxGray-300 px-4 py-3 text-left"
+      >
+        {contactLine}
+        <p className="break-all font-mono text-sm leading-[1.43] text-dfxBlue-800">{recipientText}</p>
+      </div>
+    ) : null;
   // What wallet-api answered for the text that is paid over Lightning; undefined for a payment of before.
   const [handover, setHandover] = useState<WalletDestination>();
   const [checking, setChecking] = useState(false);
-  const [destinationError, setDestinationError] = useState<string>();
   // The amount field holds the amount wallet-api read from the code (a BIP-21 amount), until the user changes it.
   const [amountFromCode, setAmountFromCode] = useState(false);
   // The address of a code whose Lightning part is not paid: wallet-api's reason (owner decision of 2026-12-17: never
@@ -3579,15 +3592,16 @@ export function PasskeySendPanel({
         }}
         notices={
           <>
-            {/* The field shows the reason of a text entered there; the address of a contact was never in it, so it stands
-                here in full beside the name. */}
-            {contactName !== undefined && destinationError !== undefined ? (
-              <DangerNotice
-                testId="passkey-send-destination-error"
-                title={`${contactName}: ${t(DESTINATION_REFUSED)}`}
-                hint={t(destinationError)}
-                extra={recipientText}
-              />
+            {/* The field shows the reason of a text entered there; the address of a contact was never in it. */}
+            {refusedContact && destinationError !== undefined ? (
+              <>
+                {refusedContact}
+                <DangerNotice
+                  testId="passkey-send-destination-error"
+                  title={t(DESTINATION_REFUSED)}
+                  hint={t(destinationError)}
+                />
+              </>
             ) : null}
             {onChainFallback !== undefined ? (
               <p role="note" className="wtk-notice" data-testid="passkey-send-fallback" data-reason={onChainFallback}>
@@ -3848,6 +3862,7 @@ export function PasskeySendPanel({
               {t(DESTINATION_CHECKING)}
             </p>
           ) : null}
+          {refusedContact}
           {destinationError !== undefined ? (
             <DangerNotice
               testId="passkey-send-destination-error"

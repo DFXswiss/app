@@ -1174,6 +1174,7 @@
     "Belongs to a network that is not in use now.": "Appartiene a una rete che al momento non è in uso.",
     "Cannot be paid from this wallet at the moment.": "Al momento non può essere pagato da questo wallet.",
     "This contact no longer exists.": "Questo contatto non esiste più.",
+    "This address is no longer saved in this contact. Choose an address.": "Questo indirizzo non è più salvato in questo contatto. Scegli un indirizzo.",
     "This contact was changed in the meantime. If you save, your entry replaces what is saved now:": "Questo contatto è stato modificato nel frattempo. Se salvi, i dati inseriti sostituiscono quelli salvati ora:",
     "This name is too long or not valid. Enter another name.": "Questo nome è troppo lungo o non valido. Inserisci un altro nome.",
     "Enter at least one address.": "Inserisci almeno un indirizzo.",

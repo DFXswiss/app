@@ -223,18 +223,35 @@ describe.each([
   ])('shows %s and pays nothing', async (_case, checkDestination, reason) => {
     await open({ checkDestination: checkDestination as Panel['checkDestination'] });
     const notice = screen.getByTestId('passkey-send-destination-error');
-    expect(notice).toHaveTextContent(DESTINATION_REFUSED);
-    expect(notice).toHaveTextContent(reason);
-    // A name never stands without its whole address. The design without glass is back at the camera and names no contact.
-    if (glass) {
-      expect(notice).toHaveTextContent('Anna');
-      expect(within(notice).getByText(ADDR)).toBeVisible();
-    } else {
-      expect(notice).not.toHaveTextContent('Anna');
-      expect(name()).toBeNull();
-    }
+    // The alert says the refusal and its reason alone; the contact stands beside it, its name with the whole address.
+    expect(notice).toHaveAttribute('role', 'alert');
+    expect(notice.textContent).toBe(`${DESTINATION_REFUSED}${reason}`);
+    const contact = screen.getByTestId('passkey-send-refused-contact');
+    expect(contact).toHaveAttribute('role', 'note');
+    expect(notice).not.toContainElement(contact);
+    expect(within(contact).getByTestId('passkey-send-contact')).toHaveTextContent('Anna');
+    expect(within(contact).getByText(ADDR)).toBeVisible();
+    expect(contact.textContent).toBe(`Anna${ADDR}`);
     expect(screen.queryByRole('button', { name: 'Confirm and send' })).toBeNull();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('takes the refused contact away with the next recipient', async () => {
+    await open({ checkDestination: jest.fn(bitcoin).mockRejectedValueOnce(new Error('refused')) });
+    expect(screen.getByTestId('passkey-send-refused-contact')).toBeVisible();
+    if (glass) {
+      await act(
+        async () => void fireEvent.change(screen.getByLabelText('Bitcoin address'), { target: { value: OTHER } }),
+      );
+    } else {
+      await press('Enter');
+      const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+      fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: OTHER } });
+      await act(async () => void fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
+    }
+    expect(screen.queryByTestId('passkey-send-refused-contact')).toBeNull();
+    expect(name()).toBeNull();
+    expect(screen.getByTestId('passkey-send-recipient')).toBeVisible();
   });
 
   // wallet-api answers a Lightning address with the URL behind it as `normalized`: the user sees the address, not the URL.

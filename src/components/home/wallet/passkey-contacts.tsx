@@ -3,6 +3,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { shortMiddle } from './passkey-bitcoin';
 import type { ChosenContact } from './passkey-contact-choice';
 import {
+  CONTACT_ADDRESS_GONE,
   CONTACT_GONE,
   contactAnswerLost,
   contactKind,
@@ -23,12 +24,16 @@ import {
 } from './passkey-contacts-api';
 import { GlassDesignContext } from './passkey-glass/context';
 import { GlassIcon } from './passkey-glass/page-parts';
+import { useLiveEventVersion } from './passkey-live';
 import PasskeySheet from './passkey-sheet';
 import { GLASS_CONTACT_ICON, GLASS_EDIT_ICON } from './passkey-wallet-icons';
 
 // The contact book of the wallet (/wallet/contacts, both designs): the list with its search, a contact's addresses to
 // choose from, adding, editing and deleting. wallet-api stores and checks everything (passkey-contacts-api.ts); this
 // page keeps the list only while it is shown. It needs no key of the wallet, so every kind of account has it alike.
+// wallet-api sends no event when a contact changes (docs/passkey-wallet.md, "Kontakte"), so a change of another device
+// is read at every occasion there is, never on a timer: an event or a new start of the wallet's stream, the page shown
+// or focused again, the browser online again (passkey-live.ts), and before an address goes to the send page.
 
 const PRIMARY =
   'min-h-[52px] w-full rounded-[12px] border-0 bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
@@ -364,9 +369,10 @@ export function PasskeyContactForm({
 }
 
 // `contact` is the newest state the page knows. `gone`: the step before ended because its contact no longer exists.
+// `changed`: the address the user chose is no longer one of the contact.
 type View =
   | { name: 'list'; gone?: boolean }
-  | { name: 'choose'; contact: Contact }
+  | { name: 'choose'; contact: Contact; changed?: boolean }
   | { name: 'form'; contact?: Contact }
   | { name: 'delete'; contact: Contact };
 
@@ -381,7 +387,9 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   const t = useText();
   const [view, setView] = useState<View>({ name: 'list' });
   const [book, setBook] = useState<ContactBook>();
+  // Why the last reading of the list failed, and why wallet-api refused to delete.
   const [error, setError] = useState<string>();
+  const [refused, setRefused] = useState<string>();
   const [search, setSearch] = useState('');
   // What just happened, for the live region of the list.
   const [message, setMessage] = useState<string>();
@@ -390,27 +398,65 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   const turn = useRef(0);
   // A change failed in a way that leaves the list known here in doubt (contactListStale).
   const stale = useRef(false);
+  // The last reading failed or counts no longer, so the list may miss a change: the way back to it reads again.
+  const behind = useRef(false);
+  // What waits for the newest reading: the result of a change, and the address the user chose to pay.
+  const result = useRef<string | undefined>(undefined);
+  const wanted = useRef<{ id: string; address: string } | undefined>(undefined);
+  // The address whose reading runs, and whether the user asked for the list again.
+  const [waiting, setWaiting] = useState<string>();
+  const [again, setAgain] = useState(false);
+  // Whether the wallet can send is asked when the answer is there, not when the user chose.
+  const choose = useRef(onChoose);
+  choose.current = onChoose;
 
-  // Answers whether this reading is still the newest one.
-  async function load(): Promise<boolean> {
-    const mine = ++turn.current;
+  // The newest reading ended: what waited for it is due.
+  function settle(): typeof wanted.current {
+    const asked = wanted.current;
+    wanted.current = undefined;
+    setWaiting(undefined);
+    setAgain(false);
+    if (result.current) setMessage(result.current);
+    result.current = undefined;
+    return asked;
+  }
+
+  function take(answer: ContactBook): void {
+    behind.current = false;
     setError(undefined);
+    setBook(answer);
+    const asked = settle();
+    const find = (id: string) => answer.contacts.find((contact) => contact.id === id);
+    const holder = asked && find(asked.id);
+    const item = holder?.addresses.find(({ address }) => address === asked?.address);
+    // Only an address that wallet-api just answered as payable goes on to the send page.
+    if (holder && item && contactUsable(item) && choose.current) {
+      choose.current({ name: holder.name, address: item.address });
+      return;
+    }
+    // An open step goes on with the contact as it is now, and ends when the contact is gone.
+    setView((step) => {
+      const id = asked?.id ?? ('contact' in step ? step.contact?.id : undefined);
+      if (id === undefined) return step;
+      const contact = find(id);
+      if (!contact) return { name: 'list', gone: true };
+      return asked ? { name: 'choose', contact, changed: !item } : ({ ...step, contact } as View);
+    });
+  }
+
+  // `quiet`: nobody asked for it, so the page keeps what it says until the answer.
+  async function load(quiet = false): Promise<void> {
+    const mine = ++turn.current;
+    if (!quiet) setError(undefined);
     try {
       const answer = await loadContacts(token);
-      if (mine === turn.current) {
-        setBook(answer);
-        // An open step goes on with the contact as it is now, and ends when the contact is gone.
-        setView((step) => {
-          if (!('contact' in step) || !step.contact) return step;
-          const { id } = step.contact;
-          const contact = answer.contacts.find((item) => item.id === id);
-          return contact ? { ...step, contact } : { name: 'list', gone: true };
-        });
-      }
+      if (mine === turn.current) take(answer);
     } catch (caught) {
-      if (mine === turn.current) setError(contactRefusal(caught).text);
+      if (mine !== turn.current) return;
+      behind.current = true;
+      settle();
+      setError(contactRefusal(caught).text);
     }
-    return mine === turn.current;
   }
 
   useEffect(() => {
@@ -420,9 +466,23 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
     };
   }, []);
 
+  // While a contact is being deleted nothing is read: the list is read after it anyway.
+  const live = useLiveEventVersion();
+  const seen = useRef(live);
+  useEffect(() => {
+    if (seen.current === live) return;
+    seen.current = live;
+    if (!busy) void load(true);
+  }, [live]);
+
   function show(next: View): void {
     setError(undefined);
+    setRefused(undefined);
     setMessage(undefined);
+    result.current = undefined;
+    wanted.current = undefined;
+    setWaiting(undefined);
+    setAgain(false);
     setView(next);
   }
 
@@ -435,16 +495,16 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
 
   // Reads the list again. While the known one is in doubt it is not shown meanwhile, nor when the reading fails: the page
   // says that it loads, or why it could not, as when it opens.
-  function reread(): Promise<boolean> {
+  function reread(): void {
     if (stale.current) setBook(undefined);
     stale.current = false;
-    return load();
+    void load();
   }
 
   // Back to the list without a change.
   function list(): void {
     show({ name: 'list' });
-    if (stale.current) void reread();
+    if (stale.current || behind.current) reread();
   }
 
   // Back to the list after a change, which the list shows already: it is read again, as wallet-api answers it now, and
@@ -452,15 +512,15 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   // at all once a newer change has begun, whose own result counts.
   function changed(text: string): void {
     show({ name: 'list' });
-    void reread().then((newest) => {
-      if (newest) setMessage(text);
-    });
+    result.current = text;
+    reread();
   }
 
   async function remove(contact: Contact): Promise<void> {
     const mine = ++turn.current;
+    behind.current = true;
     setBusy(true);
-    setError(undefined);
+    setRefused(undefined);
     try {
       await deleteContact(token, contact.id);
       if (mine !== turn.current) return;
@@ -468,24 +528,32 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
       changed('Contact deleted.');
     } catch (caught) {
       stale.current = stale.current || contactListStale(caught);
-      if (mine === turn.current) setError(contactRefusal(caught).text);
+      if (mine === turn.current) setRefused(contactRefusal(caught).text);
     }
     setBusy(false);
+  }
+
+  // The list is read right before an address goes to the send page: one that another device changed or deleted meanwhile
+  // is never paid (take), and without an answer nothing goes on.
+  function pay({ id }: Contact, address: string): void {
+    wanted.current = { id, address };
+    setWaiting(address);
+    void load();
   }
 
   // One address that can be paid goes on at once; several, or one that cannot, are shown to choose from.
   function pick(contact: Contact): void {
     const [only, ...more] = contact.addresses;
-    if (onChoose && more.length === 0 && only && contactUsable(only))
-      onChoose({ name: contact.name, address: only.address });
+    if (onChoose && more.length === 0 && only && contactUsable(only)) pay(contact, only.address);
     else show({ name: 'choose', contact });
   }
 
-  const alert = error ? (
-    <p role="alert" className={ALERT}>
-      {t(error)}
-    </p>
-  ) : null;
+  const alertOf = (text?: string) =>
+    text ? (
+      <p role="alert" className={ALERT}>
+        {t(text)}
+      </p>
+    ) : null;
 
   if (view.name === 'form') {
     const { contact } = view;
@@ -506,6 +574,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
         onOpen={(owner) => {
           // The form just read this contact: a reading requested before may not know it yet and counts no longer.
           turn.current += 1;
+          behind.current = true;
           put(owner);
           show({ name: 'form', contact: owner });
         }}
@@ -527,7 +596,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
           <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
             {t('Only the contact is deleted. Your payments stay as they are.')}
           </p>
-          {alert}
+          {alertOf(refused)}
           <Foot>
             <button type="button" className={DANGER} disabled={busy} onClick={() => void remove(contact)}>
               {t(busy ? 'Deleting…' : 'Delete')}
@@ -547,6 +616,10 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
       <PasskeySheet title={t('Choose an address')} onBack={list} onClose={list}>
         <div>
           <p className="mb-3 text-base font-semibold [overflow-wrap:anywhere]">{contact.name}</p>
+          <p role="status" className="sr-only">
+            {waiting === undefined ? '' : t('Loading…')}
+          </p>
+          {alertOf(error ?? (view.changed ? CONTACT_ADDRESS_GONE : undefined))}
           <Rows label={t('Addresses')}>
             {contact.addresses.map((item) => (
               <li key={item.id} className={ITEM}>
@@ -554,9 +627,10 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
                   type="button"
                   className={ROW}
                   disabled={!onChoose || !contactUsable(item)}
-                  onClick={() => onChoose?.({ name: contact.name, address: item.address })}
+                  aria-busy={waiting === item.address || undefined}
+                  onClick={() => pay(contact, item.address)}
                 >
-                  <AddressText item={item} />
+                  <AddressText item={item} waiting={waiting === item.address} />
                 </button>
               </li>
             ))}
@@ -571,36 +645,41 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
     );
   }
 
-  const wanted = search.trim().toLowerCase();
+  const typed = search.trim().toLowerCase();
   const found = contacts.filter(
     (contact) =>
-      contact.name.toLowerCase().includes(wanted) ||
-      contact.addresses.some((item) => item.address.toLowerCase().includes(wanted)),
+      contact.name.toLowerCase().includes(typed) ||
+      contact.addresses.some((item) => item.address.toLowerCase().includes(typed)),
   );
   const empty = book?.contacts.length === 0;
   // The result of an earlier change says nothing about the contact that is gone.
-  const result = view.gone ? undefined : message;
+  const done = view.gone ? undefined : message;
   return (
     <PasskeySheet title={t('Contacts')} onClose={list}>
       <div data-testid="passkey-contacts">
-        <p role="status" className={result ? 'mb-3 text-sm font-semibold text-dfxGreen-300' : 'sr-only'}>
-          {result
-            ? t(result)
-            : wanted !== '' && found.length > 0
-              ? t('Contacts found: {{count}}', { count: String(found.length) })
-              : ''}
+        <p role="status" className={done ? 'mb-3 text-sm font-semibold text-dfxGreen-300' : 'sr-only'}>
+          {done
+            ? t(done)
+            : waiting !== undefined
+              ? t('Loading…')
+              : typed !== '' && found.length > 0
+                ? t('Contacts found: {{count}}', { count: String(found.length) })
+                : ''}
         </p>
-        {view.gone ? (
-          <p role="alert" className={ALERT}>
-            {t(CONTACT_GONE)}
-          </p>
-        ) : null}
-        {alert}
+        {view.gone ? alertOf(CONTACT_GONE) : null}
+        {alertOf(error)}
         {error ? (
-          <button type="button" className={SECONDARY} onClick={() => void load()}>
+          <button
+            type="button"
+            className={SECONDARY}
+            onClick={() => {
+              setAgain(true);
+              void load();
+            }}
+          >
             {t('Try again')}
           </button>
-        ) : book === undefined ? (
+        ) : book === undefined || again ? (
           <p role="status" className="my-3 text-dfxGray-800">
             {t('Loading…')}
           </p>
@@ -636,7 +715,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
                 {found.map((contact) => (
                   <li key={contact.id} className={ITEM}>
                     <button type="button" className={ROW} onClick={() => pick(contact)}>
-                      <ContactText contact={contact} />
+                      <ContactText contact={contact} waiting={waiting} />
                     </button>
                     <button
                       type="button"
@@ -664,21 +743,23 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   );
 }
 
-// An address in full, what it is and, when it cannot be paid now, why.
-function AddressText({ item }: { item: ContactAddress }): JSX.Element {
+// An address in full, what it is and, when it cannot be paid now, why. `waiting`: the list is read before it is paid.
+function AddressText({ item, waiting }: { item: ContactAddress; waiting: boolean }): JSX.Element {
   const t = useText();
   const kind = contactKind(item.kind);
   return (
     <span className="min-w-0 flex-1">
       {kind ? <span className="block text-base font-medium">{t(kind)}</span> : null}
       <span className="block break-all font-mono text-sm leading-[1.43]">{item.address}</span>
+      {waiting ? <span className={SUB}>{t('Loading…')}</span> : null}
       {contactUsable(item) ? null : <span className={SUB}>{t(contactReason(item.reason))}</span>}
     </span>
   );
 }
 
-// A contact in the list: its name and its one address, or how many it has.
-function ContactText({ contact }: { contact: Contact }): JSX.Element {
+// A contact in the list: its name and its one address, or how many it has. While the list is read before `waiting` is
+// paid, the line of that address says so in its place, so no row moves under the finger.
+function ContactText({ contact, waiting }: { contact: Contact; waiting?: string }): JSX.Element {
   const t = useText();
   const [only, ...more] = contact.addresses;
   return (
@@ -688,7 +769,9 @@ function ContactText({ contact }: { contact: Contact }): JSX.Element {
         <span className={SUB}>{t('{{count}} addresses', { count: String(contact.addresses.length) })}</span>
       ) : only ? (
         <>
-          <span className={`${SUB} font-mono`}>{shortMiddle(only.address)}</span>
+          <span className={`${SUB} font-mono`}>
+            {waiting === only.address ? t('Loading…') : shortMiddle(only.address)}
+          </span>
           {contactUsable(only) ? null : <span className={SUB}>{t(contactReason(only.reason))}</span>}
         </>
       ) : null}

@@ -74,6 +74,7 @@ export function contactUsable({ usable }: ContactAddress): boolean {
 }
 
 export const CONTACT_GONE = 'This contact no longer exists.';
+export const CONTACT_ADDRESS_GONE = 'This address is no longer saved in this contact. Choose an address.';
 
 // wallet-api's refusals, each with what the user can do. A code that is not here shows wallet-api's own sentence.
 const MESSAGES: Record<string, string> = {

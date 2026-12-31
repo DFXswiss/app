@@ -13,6 +13,16 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 }));
 let mockSpark: unknown;
 jest.mock('../components/home/wallet/passkey-spark', () => ({ usePasskeySpark: () => mockSpark }));
+// The wallet's one event stream: a case opens it and sends its events.
+let mockSendEvent: (event: { event: string; data: string }) => void;
+jest.mock('../util/wallet-event-stream', () => ({
+  ...jest.requireActual('../util/wallet-event-stream'),
+  openWalletEventStream: (_token: string, handlers: { onOpen: () => void; onEvent: typeof mockSendEvent }) => {
+    handlers.onOpen();
+    mockSendEvent = handlers.onEvent;
+    return new Promise(() => undefined);
+  },
+}));
 
 import type { WalletDestination } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -26,6 +36,7 @@ import PasskeySaveSparkContact from '../components/home/wallet/passkey-contact-s
 import PasskeyContacts from '../components/home/wallet/passkey-contacts';
 import type { Contact } from '../components/home/wallet/passkey-contacts-api';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
+import { LIVE_DEBOUNCE_MS, publishLiveVersion, startLiveUpdates } from '../components/home/wallet/passkey-live';
 import { SheetPageContext } from '../components/home/wallet/passkey-sheet';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 
@@ -125,19 +136,20 @@ describe.each([
   async function open(props: Partial<Parameters<typeof PasskeyContacts>[0]> = {}) {
     const onChoose = jest.fn();
     const onClose = jest.fn();
-    const view = render(
+    const at = (more: typeof props) =>
       design(
         glass,
         <PasskeyWalletPage title="Contacts" onBack={onClose}>
           <SheetPageContext.Provider value>
-            <PasskeyContacts token={TOKEN} onChoose={onChoose} {...props} />
+            <PasskeyContacts token={TOKEN} onChoose={onChoose} {...more} />
           </SheetPageContext.Provider>
         </PasskeyWalletPage>,
-      ),
-    );
+      );
+    const view = render(at(props));
     await act(async () => undefined);
-    return { ...view, onChoose, onClose };
+    return { ...view, at, onChoose, onClose };
   }
+  const readings = () => mockRequest.mock.calls.filter(([, request]) => request.method === 'GET').length;
 
   it('lists the contacts in the order of wallet-api and leaves by Back', async () => {
     const { onClose } = await open();
@@ -172,9 +184,9 @@ describe.each([
       [`Spark address${SPARK}Cannot be paid from this wallet at the moment.`, true],
       ['new-kind', false],
     ]);
-    fireEvent.click(rows[1]);
+    await act(async () => void fireEvent.click(rows[1]));
     expect(onChoose).not.toHaveBeenCalled();
-    fireEvent.click(rows[0]);
+    await act(async () => void fireEvent.click(rows[0]));
     expect(onChoose).toHaveBeenCalledWith({ name: 'Ben', address: 'ben@dfx.swiss' });
     await press('Edit contact');
     expect(heading()).toHaveTextContent('Edit contact');
@@ -324,6 +336,7 @@ describe.each([
         expect(overtaken()).toBeNull();
         await press('Save');
         expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno' }]]);
+        read = () => Promise.resolve({ contacts: [ben('Benno', NEWER)], limits });
         await press(/^Benno/);
         expect(onChoose.mock.calls).toEqual([[{ name: 'Benno', address: NEWER }]]);
       },
@@ -459,8 +472,14 @@ describe.each([
       type('Search contacts', BTC);
       expect(screen.getByText('No contact found')).toBeVisible();
       type('Search contacts', '');
+      // It is paid only once the list was read.
+      await press(/^Anna/);
+      expect(onChoose).not.toHaveBeenCalled();
+      const now = [{ ...ANNA, addresses: [address('bc1qnew')] }, BEN, CLOSED, NONE];
+      read = () => Promise.resolve({ contacts: now, limits });
       await press(/^Anna/);
       expect(onChoose.mock.calls).toEqual([[{ name: 'Anna', address: 'bc1qnew' }]]);
+      read = reading;
 
       await press('Edit Anna');
       expect(screen.getByLabelText('Address')).toHaveValue('bc1qnew');
@@ -482,6 +501,8 @@ describe.each([
       type('Address', 'bc1qcarl');
       await press('Save');
       expect(names()).toEqual(['Edit Anna', 'Edit Ben', 'Edit Carl', 'Edit Clara', 'Edit Dora']);
+      const carl = { id: 'new', name: 'Carl', addresses: [address('bc1qcarl')] };
+      read = () => Promise.resolve({ contacts: [ANNA, carl], limits });
       await press(/^Carl/);
       expect(onChoose).toHaveBeenCalledWith({ name: 'Carl', address: 'bc1qcarl' });
     });
@@ -625,10 +646,11 @@ describe.each([
     );
     newest();
     await press(/^Anna Two/);
-    expect(onChoose.mock.calls).toEqual([[{ name: 'Anna Two', address: 'bc1qtwo' }]]);
+    expect(onChoose).not.toHaveBeenCalled();
     // The reading after the second change counts.
     const now = { ...ANNA, name: 'Anna Two', addresses: [address('bc1qtwo')] };
     await act(async () => second.resolve({ contacts: [now, BEN], limits }));
+    expect(onChoose.mock.calls).toEqual([[{ name: 'Anna Two', address: 'bc1qtwo' }]]);
     newest();
     expect(screen.queryByRole('button', { name: 'Edit Dora' })).toBeNull();
   });
@@ -705,7 +727,6 @@ describe.each([
 
   describe('after a change whose answer was lost', () => {
     const lost = () => Object.assign(new Error('Network error: x'), { statusCode: 0 });
-    const readings = () => mockRequest.mock.calls.filter(([, request]) => request.method === 'GET').length;
     const nothingOffered = () => {
       expect(heading()).toHaveTextContent('Contacts');
       expect(screen.queryByRole('list')).toBeNull();
@@ -752,9 +773,10 @@ describe.each([
       nothingOffered();
       expect(screen.getByText('Loading…')).toHaveAttribute('role', 'status');
       await act(async () => answer.resolve({ contacts: stored, limits }));
+      expect(readings()).toBe(2);
       await press(name);
       expect(onChoose.mock.calls).toEqual([[expect.objectContaining({ address: paid })]]);
-      expect(readings()).toBe(2);
+      expect(readings()).toBe(3);
     });
 
     it.each(cases)('says when that reading fails after a %s', async (_change, fill, stored, name, paid) => {
@@ -963,6 +985,226 @@ describe.each([
     expect(button(/^Anna/)).toBeVisible();
   });
 
+  // wallet-api sends no event for a contact: a change of another device is read at the occasions the page has.
+  describe('when another device changed the contacts', () => {
+    const LIMITED = 'Too many changes in a short time.';
+    const limited = () => Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }));
+    const ANNETTE: Contact = { ...ANNA, name: 'Annette', addresses: [address('bc1qnow')] };
+    const event = () => act(async () => publishLiveVersion());
+
+    it.each<[string, () => void]>([
+      ['the window gets the focus', () => window.dispatchEvent(new Event('focus'))],
+      ['the page shows again', () => document.dispatchEvent(new Event('visibilitychange'))],
+      ['the browser is online again', () => window.dispatchEvent(new Event('online'))],
+      ['the event stream starts again', () => mockSendEvent({ event: 'ready', data: '{}' })],
+      ['the event stream names a change', () => mockSendEvent({ event: 'changed', data: '{"kinds":["chain"]}' })],
+    ])('shows the list as it is now once %s', async (_occasion, occur) => {
+      await open();
+      jest.useFakeTimers();
+      const stop = startLiveUpdates(TOKEN, true);
+      try {
+        contacts = [ANNETTE];
+        expect(readings()).toBe(1);
+        occur();
+        await act(async () => void jest.advanceTimersByTime(LIVE_DEBOUNCE_MS));
+        expect(readings()).toBe(2);
+        expect(button('Edit Annette')).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Edit Anna' })).toBeNull();
+      } finally {
+        stop();
+        jest.useRealTimers();
+      }
+    });
+
+    it('is read by no timer: the safety poll of the wallet leaves the contacts alone', async () => {
+      await open();
+      await act(async () => publishLiveVersion(true));
+      expect(readings()).toBe(1);
+    });
+
+    it('keeps the list and says so when that reading fails, until one answers', async () => {
+      await open();
+      read = limited;
+      await event();
+      expect(screen.getByRole('alert')).toHaveTextContent(LIMITED);
+      expect(button('Edit Anna')).toBeVisible();
+      // A reading nobody asked for changes nothing on the page before its answer.
+      const quiet = deferred<unknown>();
+      read = () => quiet.promise;
+      await event();
+      expect(screen.getByRole('alert')).toHaveTextContent(LIMITED);
+      expect(screen.queryByText('Loading…')).toBeNull();
+      // One the user asks for says that it runs; the list stays below it.
+      const asked = deferred<unknown>();
+      read = () => asked.promise;
+      await press('Try again');
+      expect(screen.getByText('Loading…')).toHaveAttribute('role', 'status');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(button('Edit Anna')).toBeVisible();
+      await act(async () => quiet.resolve({ contacts: [BEN], limits }));
+      expect(button('Edit Anna')).toBeVisible();
+      expect(screen.getByText('Loading…')).toBeVisible();
+      await act(async () => asked.resolve({ contacts: [ANNETTE], limits }));
+      expect(screen.queryByText('Loading…')).toBeNull();
+      expect(button('Edit Annette')).toBeVisible();
+    });
+
+    it('takes the alert away once a reading nobody asked for answers', async () => {
+      await open();
+      read = limited;
+      await event();
+      read = () => Promise.resolve({ contacts: [ANNETTE], limits });
+      await event();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(button('Edit Annette')).toBeVisible();
+    });
+
+    it('announces a saved contact also when a newer reading takes the place of the one after the save', async () => {
+      await open();
+      read = () => new Promise(() => undefined);
+      await press('Edit Anna');
+      await press('Save');
+      expect(screen.queryByText('Contact saved.')).toBeNull();
+      read = () => Promise.resolve({ contacts, limits });
+      await event();
+      expect(screen.getByText('Contact saved.')).toHaveAttribute('role', 'status');
+    });
+
+    it('reads the list again on Back when a reading failed behind the form', async () => {
+      await open();
+      await press('Edit Ben');
+      read = limited;
+      await event();
+      expect(heading()).toHaveTextContent('Edit contact');
+      read = () => Promise.resolve({ contacts: [ANNETTE], limits });
+      await press('Back');
+      expect(readings()).toBe(3);
+      expect(button('Edit Annette')).toBeVisible();
+    });
+
+    it('reads nothing while a contact is being deleted, and the list after it', async () => {
+      await open();
+      await press('Edit Anna');
+      await press('Delete contact');
+      const answer = deferred<unknown>();
+      change.mockReturnValueOnce(answer.promise);
+      await press('Delete');
+      await event();
+      expect(readings()).toBe(1);
+      await act(async () => answer.reject(refusal('ContactsRateLimited', { statusCode: 429 })));
+      expect(screen.getByRole('alert')).toHaveTextContent(LIMITED);
+      expect(button('Delete')).toBeEnabled();
+      // A reading that answers now leaves the refusal of the delete where it is.
+      contacts = [ANNETTE];
+      await event();
+      expect(screen.getByRole('alert')).toHaveTextContent(LIMITED);
+      expect(screen.getByText('Delete Annette?')).toBeVisible();
+      await press('Cancel');
+      await press('Back');
+      expect(button('Edit Annette')).toBeVisible();
+    });
+
+    // The way to the send page: from the list for a contact with one address, else from the choice of its addresses.
+    describe.each<[string, Contact, RegExp | undefined]>([
+      ['the list', ANNA, undefined],
+      ['its addresses', { ...ANNA, addresses: [address(BTC), address('bc1qmore')] }, /^Bitcoin address bc1qw508/],
+    ])('and an address is chosen from %s', (_from, anna, row) => {
+      const pressed = () => button(row ?? /^Anna/);
+      async function choose() {
+        contacts = [anna, BEN];
+        const view = await open();
+        if (row) await press(/^Anna/);
+        const answer = deferred<unknown>();
+        read = () => answer.promise;
+        await press(row ?? /^Anna/);
+        return { ...view, answer };
+      }
+      const answered = (answer: { resolve: (value: unknown) => void }, ...now: Contact[]) =>
+        act(async () => answer.resolve({ contacts: now, limits }));
+
+      it('hands it on only once the list is read, with the name of now', async () => {
+        const { onChoose, answer } = await choose();
+        expect(onChoose).not.toHaveBeenCalled();
+        expect(pressed()).toHaveTextContent('Loading…');
+        expect(screen.getAllByRole('status')[0]).toHaveTextContent('Loading…');
+        await answered(answer, { ...anna, name: 'Annette' }, BEN);
+        expect(onChoose.mock.calls).toEqual([[{ name: 'Annette', address: BTC }]]);
+        expect(screen.queryByText('Loading…')).toBeNull();
+      });
+
+      it('pays no address that vanished: it says so and shows the ones of now', async () => {
+        const { onChoose, answer } = await choose();
+        await answered(answer, { ...anna, addresses: [address('bc1qnow')] }, BEN);
+        expect(onChoose).not.toHaveBeenCalled();
+        expect(heading()).toHaveTextContent('Choose an address');
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'This address is no longer saved in this contact. Choose an address.',
+        );
+        const rows = within(screen.getByRole('list', { name: 'Addresses' })).getAllByRole('button');
+        expect(rows.map((item) => item.textContent)).toEqual(['Bitcoin addressbc1qnow']);
+        expect(document.body).not.toHaveTextContent(BTC);
+      });
+
+      it('pays no address of a contact that is gone', async () => {
+        const { onChoose, answer } = await choose();
+        await answered(answer, BEN);
+        expect(onChoose).not.toHaveBeenCalled();
+        expect(heading()).toHaveTextContent('Contacts');
+        expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
+        expect(screen.queryByRole('button', { name: /Anna/ })).toBeNull();
+      });
+
+      it('pays no address that cannot be paid any more, and says why', async () => {
+        const { onChoose, answer } = await choose();
+        await answered(answer, { ...anna, addresses: [address(BTC, { usable: false, reason: 'otherNetwork' })] });
+        expect(onChoose).not.toHaveBeenCalled();
+        expect(button(/^Bitcoin address/)).toBeDisabled();
+        expect(button(/^Bitcoin address/)).toHaveTextContent('Belongs to a network that is not in use now.');
+        expect(screen.queryByRole('alert')).toBeNull();
+      });
+
+      it('pays nothing when the list cannot be read, says why, and tries again on the next press', async () => {
+        const { onChoose, answer } = await choose();
+        await act(async () => answer.reject(refusal('ContactsRateLimited', { statusCode: 429 })));
+        expect(onChoose).not.toHaveBeenCalled();
+        expect(screen.getByRole('alert')).toHaveTextContent(LIMITED);
+        expect(pressed()).not.toHaveTextContent('Loading…');
+        read = () => Promise.resolve({ contacts: [anna], limits });
+        await press(row ?? /^Anna/);
+        expect(onChoose.mock.calls).toEqual([[{ name: 'Anna', address: BTC }]]);
+      });
+
+      it('pays nothing once the wallet cannot send any more', async () => {
+        const { onChoose, answer, rerender, at } = await choose();
+        rerender(at({ onChoose: undefined }));
+        await answered(answer, anna);
+        expect(onChoose).not.toHaveBeenCalled();
+        expect(heading()).toHaveTextContent('Choose an address');
+        expect(button(/^Bitcoin address bc1qw508/)).toBeDisabled();
+      });
+
+      it('follows the newest reading when an event comes meanwhile', async () => {
+        const { onChoose, answer } = await choose();
+        const newer = deferred<unknown>();
+        read = () => newer.promise;
+        await event();
+        await answered(answer, anna);
+        expect(onChoose).not.toHaveBeenCalled();
+        await answered(newer, { ...anna, addresses: [address('bc1qnow')] });
+        expect(onChoose).not.toHaveBeenCalled();
+        expect(button(/^Bitcoin address bc1qnow/)).toBeVisible();
+      });
+
+      it('forgets the choice when the user goes elsewhere before the answer', async () => {
+        const { onChoose, answer } = await choose();
+        await press(row ? 'Edit contact' : 'Edit Anna');
+        await answered(answer, anna);
+        expect(onChoose).not.toHaveBeenCalled();
+        expect(heading()).toHaveTextContent('Edit contact');
+      });
+    });
+  });
+
   it('drops every answer that arrives after the page was left', async () => {
     const list = deferred<unknown>();
     mockRequest.mockReturnValueOnce(list.promise);
@@ -1073,8 +1315,6 @@ describe.each([
       await press('Save');
       expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
     });
-
-    const readings = () => mockRequest.mock.calls.filter(([, request]) => request.method === 'GET').length;
 
     it('names the paid address as saved only when the stored contact has it', async () => {
       offer();
