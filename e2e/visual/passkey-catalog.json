@@ -1072,9 +1072,9 @@
     },
     {
       "id": "receive-choose",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-choose",
-      "description": "Several families, none chosen"
+      "description": "Bitcoin open, the EVM address as a further choice"
     },
     {
       "id": "receive-family-spark",
@@ -1083,10 +1083,22 @@
       "description": "Several families where wallet-api offers Spark without Lightning: the Spark family is named Spark (desktop)"
     },
     {
+      "id": "receive-evm-choose",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-evm-choose",
+      "description": "EVM chosen: the choice of its network"
+    },
+    {
       "id": "receive-evm",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-evm",
-      "description": "EVM address chosen"
+      "description": "EVM address on the chosen network with the warning that names the networks it receives on"
+    },
+    {
+      "id": "receive-evm-desktop",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-evm-desktop",
+      "description": "EVM address on the chosen network with its warning (desktop)"
     },
     {
       "id": "receive-reuse",

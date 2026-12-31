@@ -10866,6 +10866,11 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
             'Spark',
             'Lightning',
             'Ethereum',
+            'BinanceSmartChain',
+            'Polygon',
+            'Arbitrum',
+            'Optimism',
+            'Base',
             'Waystone',
           ].map((id) => [id, ids.includes(id)]),
         ),
@@ -11128,15 +11133,26 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.getByTestId('send-panel')).toBeInTheDocument();
     });
 
-    it('with the switch walletExpertMode off and only the EVM address: its receive panel, no network page, no Bitcoin', async () => {
+    // Exactly these EVM networks on, with the EVM family as wallet-api names it (undefined: no entry).
+    const evmOffer = async (evm: boolean | undefined, ...ids: string[]) => {
+      offer(...ids);
+      const config = await mockGetConfig();
+      mockGetConfig.mockResolvedValue({ ...config, families: { bitcoin: true, spark: true, evm } });
+    };
+    const evmAddress = () => ring().evm().address;
+
+    it('with the switch walletExpertMode off and only the EVM address: its address with the warning at once, no Bitcoin', async () => {
       FeatureFlags.walletExpertMode = false;
       offer('Ethereum');
       await home(OFF);
       await click('Receive');
-      expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
+      expect(screen.queryByTestId('receive-panel')).toBeNull();
       expect(screen.queryByTestId('passkey-no-network')).toBeNull();
-      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { families: string[] };
-      expect(props.families).toEqual(['evm']);
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Ethereum');
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', evmAddress());
+      expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('This address receives on: Ethereum.');
+      expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
       expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
       await browse('/wallet/receive/address');
       expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent('Bitcoin Onchain is not available');
@@ -11145,40 +11161,64 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     });
 
     it.each([
-      ['Bitcoin and the EVM address', ['Bitcoin', 'Ethereum'], ['evm', 'bitcoin']],
-      ['Spark and the EVM address', ['Spark', 'Ethereum'], ['evm', 'spark']],
-    ])(
-      'with the switch walletExpertMode off: %s keep the receive panel, so the EVM address stays reachable',
-      async (_name, ids, families) => {
-        FeatureFlags.walletExpertMode = false;
-        offer(...ids);
-        await home(OFF);
-        await click('Receive');
-        expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
-        expect(screen.queryByTestId('passkey-no-network')).toBeNull();
-        const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { families: string[] };
-        expect(props.families).toEqual(families);
-      },
-    );
-
-    it('with the switch walletExpertMode off, Bitcoin off: Lightning and the EVM address both stay on the receive panel', async () => {
+      ['Bitcoin and the EVM address', ['Bitcoin', 'Ethereum'], ['Bitcoin Onchain', 'EVM']],
+      ['Spark and the EVM address', ['Spark', 'Ethereum'], ['Spark', 'EVM']],
+      ['Lightning and the EVM address', ['Lightning', 'Ethereum'], ['Lightning', 'EVM']],
+    ])('with the switch walletExpertMode off: %s are choices of the network page', async (_name, ids, names) => {
       FeatureFlags.walletExpertMode = false;
-      offer('Lightning', 'Ethereum');
+      offer(...ids);
       await home(OFF);
       await click('Receive');
-      expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
-      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as {
-        families: string[];
-        readLightningAddress?: unknown;
-        spark: React.ReactElement;
-      };
-      // The EVM address and the Spark family (one session serving Lightning); no Bitcoin.
-      expect(props.families).toEqual(['evm', 'spark']);
-      expect(props.readLightningAddress).toEqual(expect.any(Function));
-      // Without the network Spark the Spark family receives by Lightning invoice only.
-      render(props.spark);
-      expect(screen.getAllByTestId('spark-receive').at(-1)).toHaveAttribute('data-methods', 'bolt11');
-      expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('receive-panel')).toBeNull();
+      expect(networkButtons()).toEqual(names);
+      expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+      await click('EVM');
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', evmAddress());
+    });
+
+    it.each([true, false])('asks for the EVM network and names all that are on (Expert mode %s)', async (expert) => {
+      FeatureFlags.walletExpertMode = expert;
+      offer('Bitcoin', 'Ethereum', 'BinanceSmartChain', 'Base');
+      await home(expert ? MAINNET : OFF);
+      await click('Receive');
+      await click('EVM');
+      const evm = screen.getByRole('group', { name: 'EVM network' });
+      expect(
+        within(evm)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['Ethereum', 'BNB Smart Chain', 'Base']);
+      expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+      await click('Base');
+      expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Base');
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', evmAddress());
+      expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('Ethereum, BNB Smart Chain, Base.');
+    });
+
+    it.each([
+      ['the EVM family is off', false, ['Bitcoin', 'Lightning', 'Ethereum', 'Base']],
+      ['wallet-api does not name the EVM family', undefined, ['Bitcoin', 'Lightning', 'Ethereum', 'Base']],
+      ['Ethereum is off, where the address is not registered', true, ['Bitcoin', 'Lightning', 'Base']],
+    ])('shows nothing of EVM on Receive where %s', async (_name, evm, ids) => {
+      await evmOffer(evm, ...ids);
+      await home(MAINNET);
+      await click('Receive');
+      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Lightning']);
+      expect(screen.queryByText(/EVM|Ethereum|Base/)).toBeNull();
+    });
+
+    it('takes the EVM address off an open Receive page once wallet-api switches the family off', async () => {
+      await evmOffer(true, 'Bitcoin', 'Lightning', 'Ethereum', 'Base');
+      await home(MAINNET);
+      await click('Receive');
+      await click('EVM');
+      await click('Ethereum');
+      expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
+      await evmOffer(false, 'Bitcoin', 'Lightning', 'Ethereum', 'Base');
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Lightning']));
+      expect(screen.queryByTestId('passkey-evm-warning')).toBeNull();
+      expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
     });
 
     // The four combinations of the networks Spark and Lightning: the one Spark session serves either; a Lightning
@@ -11218,7 +11258,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         offer('Bitcoin', 'Ethereum');
         await home(OFF);
         await click('Receive');
-        expect(panel().families).toEqual(['evm', 'bitcoin']);
+        expect(networkButtons()).toEqual(['Bitcoin Onchain', 'EVM']);
         expect(screen.queryByTestId('spark-receive')).toBeNull();
         await browse('/wallet/send');
         expect(send().lightning).toBeUndefined();
@@ -11780,29 +11820,24 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       });
     });
 
-    it.each([true, false])('keeps the family choice after a Bitcoin link (glass %s)', async (glass) => {
-      FeatureFlags.walletExpertMode = false;
-      offer('Bitcoin', 'Ethereum');
-      open(ring(), { bitcoinNetwork: 'mainnet' });
-      await renderDesk({}, '/wallet/receive?network=bitcoin', glass);
-      const { PasskeyReceivePanel } = jest.requireActual<typeof import('../components/home/wallet/passkey-transfer')>(
-        '../components/home/wallet/passkey-transfer',
-      );
-      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as Parameters<typeof PasskeyReceivePanel>[0];
-      const panel = render(<PasskeyReceivePanel {...props} />);
-      const view = within(panel.container);
-      expect(view.getByRole('button', { name: 'Bitcoin' })).toHaveAttribute('aria-pressed', String(glass));
-      if (glass) {
-        const address = await view.findByTestId('passkey-receive-address');
-        expect(address).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
-      } else {
-        expect(view.queryByTestId('passkey-receive-address')).toBeNull();
-      }
-      await click('EVM', panel.container);
-      panel.rerender(<PasskeyReceivePanel {...props} families={[...props.families]} />);
-      expect(view.getByRole('button', { name: 'EVM' })).toHaveAttribute('aria-pressed', 'true');
-      expect(await view.findByTestId('passkey-receive-address')).toHaveAttribute('aria-label', ring().evm().address);
-    });
+    it.each([true, false])(
+      'opens Bitcoin for its link and keeps the EVM address a choice (glass %s)',
+      async (glass) => {
+        FeatureFlags.walletExpertMode = false;
+        offer('Bitcoin', 'Ethereum');
+        open(ring(), { bitcoinNetwork: 'mainnet' });
+        await renderDesk({}, '/wallet/receive?network=bitcoin', glass);
+        expect(networkButtons()).toEqual([glass ? 'On-Chain' : 'Bitcoin Onchain', 'EVM']);
+        expect(await screen.findByTestId('passkey-receive-address')).toHaveAttribute(
+          'aria-label',
+          'bcrt1qreceiveaddress2',
+        );
+        await click('EVM');
+        expect(screen.getByRole('button', { name: 'EVM' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', ring().evm().address);
+        expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
+      },
+    );
 
     it.each([
       ['Receive', '/wallet/receive', true],
@@ -11949,7 +11984,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
 
     it('with the switch walletExpertMode off and Bitcoin off: the receive panel gets no bank purchase', async () => {
       FeatureFlags.walletExpertMode = false;
-      offer('Spark', 'Ethereum');
+      offer('Spark', 'Lightning');
       await home(OFF);
       await click('Receive');
       expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
@@ -11960,7 +11995,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     it.each([
       [['Bitcoin', 'Spark', 'Lightning'], true, false],
       [['Bitcoin', 'Spark', 'Lightning'], false, true],
-      [['Lightning', 'Ethereum'], true, true],
+      [['Lightning', 'Ethereum'], true, false],
+      [['Lightning', 'Ethereum'], false, false],
     ])('without Expert mode and with %j: glass %s keeps the family panel: %s', async (ids, glass, panel) => {
       FeatureFlags.walletExpertMode = false;
       offer(...ids);
@@ -11968,10 +12004,6 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await renderDesk({}, '/wallet/receive', glass);
       expect(screen.queryByTestId('receive-panel') !== null).toBe(panel);
       expect(screen.queryByTestId('passkey-network-choice') !== null).toBe(!panel);
-      if (panel && glass) {
-        const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { spark: unknown };
-        expect(props.spark).toBeNull();
-      }
     });
 
     it('with the switch walletExpertMode off: a Send link to an offered network opens the one destination field', async () => {

@@ -907,8 +907,15 @@ kennt oder in diesem Build nicht zulässt, baut die Wallet keine Spark-Sitzung a
 
 Mit `walletGlassDesign` zeigt **Receive** unter **Spark** die Spark-Adresse und unter **Lightning** die
 Lightning-Adresse der Wallet, beide mit QR-Code, **Copy** und **Share**; eine Lightning-Rechnung erstellt die Wallet
-dort nicht. Der QR-Code der Lightning-Adresse enthält ihren Zahlungslink (Abschnitt Expertenmodus). Eine Wallet mit einer
-EVM-Adresse behält die Wahl der Familien und zeigt dort unter **Spark** die Spark-Adresse.
+dort nicht. Der QR-Code der Lightning-Adresse enthält ihren Zahlungslink (Abschnitt Expertenmodus).
+
+Bietet wallet-api die Familie `evm` und das Netz `Ethereum` an, hat **Receive** auf Mainnet zusätzlich die Wahl
+**EVM**, mit und ohne `walletGlassDesign` und ohne Schalter der App. Die Wallet hat auf allen EVM-Netzen dieselbe
+Adresse. Sind in `networks` mehrere EVM-Netze an (Ethereum, BNB Smart Chain, Polygon, Arbitrum, Optimism, Base), wählt
+man zuerst das Netz, danach stehen dessen Name, der QR-Code und die Adresse; **Change network** führt zur Wahl zurück.
+Unter der Adresse nennt ein Hinweis alle EVM-Netze, die wallet-api als an meldet, und sagt, dass Assets auf anderen
+Netzen und Assets, die DFX nicht führt, in dieser Wallet nicht erscheinen. Ist `Ethereum` aus, zeigt die Wallet nichts von
+EVM: `@dfx.swiss/wallet` meldet die Adresse nur mit diesem Netz bei wallet-api an.
 
 Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**. Mit dem Schalter
 `walletExpertMode` (auf
@@ -2243,14 +2250,15 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
 - **Welche Netze angeboten werden, entscheidet allein wallet-api:** `GET /v1/wallet/config` nennt in `networks` jedes
   Netz der Registry mit seinem Bezeichner (`Bitcoin`, `BitcoinMutinynet`, `BitcoinTestnet4`, `BitcoinRegtest`, `Spark`,
-  `Lightning`, `Ethereum`, `Waystone`) und seinem wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
+  `Lightning`, `Ethereum`, `BinanceSmartChain`, `Polygon`, `Arbitrum`, `Optimism`, `Base`, `Waystone`) und seinem
+  wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
   `@dfx.swiss/core` (`walletNetworkAvailability`, `isWalletNetworkEnabled`, DFXswiss/packages#398), und
   `@dfx.swiss/wallet` meldet bei wallet-api Adressen nur für die Netze an, deren Eintrag `true` ist, sobald die Antwort
   `networks` enthält; ohne Tabelle (eine wallet-api vor DFXswiss/wallet-api#233) meldet das Paket wie zuvor nach
   `families` an, und die App bietet trotzdem kein Netz an. Die App hat dafür keinen Schalter, keine Liste und keinen Vorgabewert: ein fehlender, ungültiger, unbekannter oder falscher Eintrag gibt
   keinen Zugang, und eine wallet-api ohne `networks` bietet kein Netz an. Bitcoin Onchain gilt mit dem Eintrag der Kette,
   auf der die Sitzung läuft (`Bitcoin`, auf einer Regtest-Sitzung `BitcoinRegtest`), Spark und Lightning je mit ihrem
-  eigenen Eintrag, die EVM-Adresse mit `Ethereum`, Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
+  eigenen Eintrag, die EVM-Adresse mit `Ethereum` (Receive nennt dazu jedes EVM-Netz, dessen Eintrag `true` ist), Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
   DEV-Host). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
   das nicht angeboten wird, hat keine Wahl, keine Zeile, kein Guthaben, keinen Verlauf, kein Linkziel und keine Anfrage
   (kein Konto von Bitcoin beim Start und bei jedem Neuladen, kein Mutinynet-Konto, kein Waystone-Konto, keine

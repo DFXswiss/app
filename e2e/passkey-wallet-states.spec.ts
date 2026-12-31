@@ -721,7 +721,7 @@ test.describe('Passkey trade page states', () => {
 });
 
 test.describe('Passkey receive and send states', () => {
-  test('shows the receive page with several families before and after a choice', async ({ page }) => {
+  test('shows the EVM address of the receive page: network choice, address and warning', async ({ page }) => {
     await openWallet(page, {
       config: {
         networks: {
@@ -729,9 +729,14 @@ test.describe('Passkey receive and send states', () => {
           BitcoinMutinynet: true,
           BitcoinTestnet4: true,
           BitcoinRegtest: true,
-          Spark: true,
-          Lightning: true,
+          Spark: false,
+          Lightning: false,
           Ethereum: true,
+          BinanceSmartChain: true,
+          Polygon: true,
+          Arbitrum: true,
+          Optimism: true,
+          Base: true,
           Waystone: true,
         },
         families: { bitcoin: true, evm: true, spark: false },
@@ -739,12 +744,30 @@ test.describe('Passkey receive and send states', () => {
     });
     await navigateInApp(page, '/wallet/receive');
     const receive = region(page, 'Receive');
-    await expect(receive.getByRole('button', { name: 'EVM', exact: true })).toBeVisible();
-    await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
+    const evm = receive.getByRole('button', { name: 'EVM', exact: true });
+    const address = page.getByTestId('passkey-receive-address');
+    await expect(evm).toBeVisible();
+    await expect(address).toHaveCount(1);
     await shot(page, 'passkey-receive-choose.png');
-    await receive.getByRole('button', { name: 'EVM', exact: true }).click();
-    await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^0x[0-9a-fA-F]{40}$/);
+    await evm.click();
+    const networks = receive.getByRole('group', { name: 'EVM network' });
+    await expect(networks.getByRole('button')).toHaveText([
+      'Ethereum',
+      'BNB Smart Chain',
+      'Polygon',
+      'Arbitrum',
+      'Optimism',
+      'Base',
+    ]);
+    await expect(address).toHaveCount(0);
+    await shot(page, 'passkey-receive-evm-choose.png');
+    await networks.getByRole('button', { name: 'Base', exact: true }).click();
+    await expect(address).toHaveAttribute('aria-label', /^0x[0-9a-fA-F]{40}$/);
+    await expect(page.getByTestId('passkey-evm-warning')).toContainText('Ethereum, BNB Smart Chain, Polygon');
     await shot(page, 'passkey-receive-evm.png');
+    await page.setViewportSize(DESKTOP);
+    await expect(address).toBeVisible();
+    await shot(page, 'passkey-receive-evm-desktop.png');
   });
 
   test('shows no address on the receive page before wallet-api named a receive index', async ({ page }) => {
