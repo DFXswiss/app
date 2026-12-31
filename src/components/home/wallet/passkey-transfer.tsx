@@ -3616,9 +3616,7 @@ export function PasskeySendPanel({
           >
             {contactLine}
             <span data-testid="passkey-send-recipient">
-              {contactName === undefined
-                ? shortMiddle(destination || (recipientText ?? ''))
-                : destination || recipientText}
+              {contactName === undefined ? shortMiddle(destination) : destination || recipientText}
             </span>
           </span>
           <button type="button" className="min-h-[44px] px-2 text-sm font-semibold text-dfxBlue-800" onClick={goToScan}>
