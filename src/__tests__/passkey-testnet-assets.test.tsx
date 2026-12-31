@@ -20,7 +20,7 @@ import type { JSX } from 'react';
 import { FeatureFlags } from '../config/feature-flags';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { resetModeState } from '../components/home/wallet/passkey-network-mode';
-import { TESTNET_NOTICE } from '../components/home/wallet/passkey-network-receive';
+import { TESTNET_NOTICE, WAYSTONE_DRAFTS_NOTICE } from '../components/home/wallet/passkey-network-receive';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTestnetAssets, {
   mutinynetExplorerLink,
@@ -106,6 +106,17 @@ describe('PasskeyTestnetAssets', () => {
     await act(async () => undefined);
     expect(screen.getByRole('note')).toHaveTextContent('Testnet · coins without value');
     expect(screen.queryByText(TESTNET_NOTICE)).toBeNull();
+  });
+
+  it.each([
+    ['with Waystone, that its rules are drafts', BOTH, ` ${WAYSTONE_DRAFTS_NOTICE}`],
+    ['without Waystone, nothing about it', ['mutinynet'] as const, ''],
+  ])('has the full notice without the glass design: %s', async (_case, networks, drafts) => {
+    render(<PasskeyTestnetAssets networks={networks} open={LOCKED} walletApi={{}} online />);
+    await act(async () => undefined);
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-testnet-notice').textContent).toBe(`${TESTNET_NOTICE}${drafts}`);
+    expect(screen.queryByText('Testnet · coins without value')).toBeNull();
   });
 
   it('keeps the rows apart: Mutinynet not offered (404 EsploraNotConfigured) leaves Waystone usable', async () => {
