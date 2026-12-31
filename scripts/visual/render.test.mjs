@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { crc32 } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import {
   BASELINE_DIR,
   IMAGE_FILE,
@@ -34,22 +34,43 @@ function chunk(type, data = '') {
   bytes.writeUInt32BE(crc32(body), body.length + 4);
   return bytes;
 }
-// The bytes of a complete PNG with `text` in place of its pixels (from byte 32 on), and that text again; other bytes are
-// read as text.
-const image = (text) => Buffer.concat([SIGNATURE, chunk('IHDR', 'size'), chunk('IDAT', text), chunk('IEND')]);
-const textOf = (bytes) => (isCompletePng(bytes) ? bytes.subarray(32, -16) : bytes).toString();
+// The header: the size, then 8 bits, RGB (2), and the usual compression, filters and no interlacing.
+function header(width, height, kind = [8, 2, 0, 0, 0]) {
+  const data = Buffer.alloc(13);
+  data.writeUInt32BE(width, 0);
+  data.writeUInt32BE(height, 4);
+  data.set(kind, 8);
+  return chunk('IHDR', data);
+}
+const pixels = (...bytes) => chunk('IDAT', deflateSync(Buffer.from(bytes)));
+const pngOf = (...chunks) => Buffer.concat([SIGNATURE, ...chunks, chunk('IEND')]);
+// A valid PNG of one row whose RGB values are the letters of `text`, and that text again (the image data begins at byte
+// 41); other bytes are read as text.
+function image(text) {
+  const width = Math.ceil(text.length / 3);
+  return pngOf(header(width, 1), pixels(0, ...Buffer.from(text.padEnd(width * 3))));
+}
+const textOf = (bytes) =>
+  isCompletePng(bytes) ? inflateSync(bytes.subarray(41, -16)).subarray(1).toString().trimEnd() : bytes.toString();
 // Files with the right names that are no complete PNG.
 const BROKEN = {
   empty: Buffer.alloc(0),
   text: Buffer.from('no image at all'),
   'the signature alone': SIGNATURE,
-  'cut in a chunk': image('new').subarray(0, 37),
+  'cut in a chunk': image('new').subarray(0, 45),
   'without its end': image('new').subarray(0, -12),
   'cut in its end': image('new').subarray(0, -1),
   'with bytes after its end': Buffer.concat([image('new'), Buffer.from('x')]),
-  'with a wrong checksum': image('new').fill('X', 32, 33),
-  'without a header': Buffer.concat([SIGNATURE, chunk('IDAT', 'new'), chunk('IEND')]),
-  'without pixels': Buffer.concat([SIGNATURE, chunk('IHDR', 'size'), chunk('IEND')]),
+  'with a wrong checksum': image('new').fill('X', 41, 42),
+  'without a header': pngOf(pixels(0, 1, 2, 3)),
+  'with a header of another length': pngOf(chunk('IHDR', 'size'), pixels(0, 1, 2, 3)),
+  'of another kind': pngOf(header(1, 1, [16, 2, 0, 0, 0]), pixels(0, 1, 2, 3, 4, 5, 6)),
+  'without a width': pngOf(header(0, 1), pixels(0)),
+  'without a height': pngOf(header(1, 0), pixels()),
+  'without pixels': pngOf(header(1, 1)),
+  'with text in place of its pixels': pngOf(header(1, 1), chunk('IDAT', 'new')),
+  'with a row missing': pngOf(header(1, 2), pixels(0, 1, 2, 3)),
+  'with an unknown filter': pngOf(header(1, 2), pixels(0, 1, 2, 3, 5, 1, 2, 3)),
 };
 
 test('parseArgs reads names and a part, and refuses anything else', () => {
@@ -127,6 +148,10 @@ test('checkRendered refuses files of another spec or kind and a spec without a f
 
 test('isCompletePng takes only a whole PNG', () => {
   assert.ok(isCompletePng(image('new')));
+  // RGBA, two rows, and the image data in two chunks.
+  const data = deflateSync(Buffer.from([0, 1, 2, 3, 4, 4, 1, 2, 3, 4]));
+  const parts = [data.subarray(0, 5), data.subarray(5)].map((part) => chunk('IDAT', part));
+  assert.ok(isCompletePng(pngOf(header(1, 2, [8, 6, 0, 0, 0]), ...parts)));
   for (const [what, bytes] of Object.entries(BROKEN)) assert.ok(!isCompletePng(bytes), what);
 });
 
@@ -337,6 +362,42 @@ test('a full disk leaves every baseline as it was and no temporary file', (t) =>
   const { code, err } = start(['a.spec.ts'], root, spawn);
   assert.equal(fs.writeFileSync.mock.callCount(), 2);
   assert.deepEqual([code, err], [1, ['render: ENOSPC: no space left on device, write']]);
+  assert.deepEqual(baselines(root), before);
+});
+
+// The names decide, not the disk, so this holds on one that ignores case and on one that does not.
+test('a screenshot renamed only in case is refused before anything changes', (t) => {
+  const root = checkout(t);
+  const old = path.join(root, BASELINE_DIR, png('a.spec.ts', 'shot'));
+  fs.writeFileSync(old, image('old'));
+  const before = baselines(root);
+  const rendered = { [png('a.spec.ts')]: 'new', [png('a.spec.ts', 'Shot')]: 'new' };
+  const { code, err } = start(['a.spec.ts'], root, docker(rendered).spawn);
+  assert.equal(code, 1);
+  assert.match(err.join('\n'), /only in case, .*: a\.spec\.ts-shot-chromium-linux\.png and a\.spec\.ts-Shot-/);
+  assert.deepEqual(baselines(root), before);
+  // Without the old file the same run succeeds.
+  fs.rmSync(old);
+  assert.equal(start(['a.spec.ts'], root, docker(rendered).spawn).code, 0);
+  assert.equal(baselines(root)[png('a.spec.ts', 'Shot')], 'new');
+});
+
+test('two new screenshots whose names differ only in case are refused', () => {
+  const rendered = filesOf({ [png('a.spec.ts', 'shot')]: '1', [png('a.spec.ts', 'Shot')]: '1' });
+  assert.throws(() => planChanges({ rendered, committed: new Map(), specs: ['a.spec.ts'] }), /only in case/);
+});
+
+test('a temporary file that was there before stays, and the baselines as well', (t) => {
+  const root = checkout(t);
+  // The new files are written in the order 2, 3, 1: the run makes the first, meets the second and never tries the third.
+  for (const shot of ['3', '1']) {
+    fs.writeFileSync(path.join(root, BASELINE_DIR, `.${png('a.spec.ts', shot)}.${process.pid}.tmp`), 'of another run');
+  }
+  const before = baselines(root);
+  const rendered = Object.fromEntries(['1', '2', '3'].map((shot) => [png('a.spec.ts', shot), 'new']));
+  const { code, err } = start(['a.spec.ts'], root, docker(rendered).spawn);
+  assert.equal(code, 1);
+  assert.match(err.join('\n'), /EEXIST: .*a\.spec\.ts-3-chromium-linux\.png/);
   assert.deepEqual(baselines(root), before);
 });
 
