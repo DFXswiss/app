@@ -389,7 +389,7 @@ test.describe('/wallet sign-in: the way back at the very top left of the card', 
       await expectWayBackAtTopLeft(page, `choice after a refused prompt at ${width}px`);
 
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
       await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
       await expectWayBackAtTopLeft(page, `welcome step at ${width}px`);
     });

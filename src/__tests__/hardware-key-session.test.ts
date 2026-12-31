@@ -1,5 +1,6 @@
 // Reading the hardware-key claims of a session token: pending token, proven token, covered roles and expiry.
 
+import { FeatureFlags } from 'src/config/feature-flags';
 import {
   ADMIN_HARDWARE_KEY_PROOF_ROLES,
   HARDWARE_KEY_APPROVE_ROUTE,
@@ -51,8 +52,30 @@ describe('hardwareKeyTarget', () => {
     },
   );
 
-  it('keeps a look-alike that is no page of the staff sign-in', () => {
-    expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBe('/admin/hardware-keys');
+  describe('switch internalPages', () => {
+    const shipped = FeatureFlags.internalPages;
+
+    afterEach(() => {
+      FeatureFlags.internalPages = shipped;
+    });
+
+    it('keeps a look-alike that is no page of the staff sign-in', () => {
+      FeatureFlags.internalPages = true;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBe('/admin/hardware-keys');
+    });
+
+    it('has no staff page as target while they are off, and keeps a customer page', () => {
+      FeatureFlags.internalPages = false;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBeUndefined();
+      expect(hardwareKeyTarget({ hardwareKeyTarget: '/compliance/user/7?tab=kyc' })).toBeUndefined();
+      expect(hardwareKeyTarget({ hardwareKeyTarget: '/buy?asset-out=BTC' })).toBe('/buy?asset-out=BTC');
+    });
+
+    // the one exception of the switch: staff need the page to move to the dashboard
+    it('returns to the approval page while the staff pages are off', () => {
+      FeatureFlags.internalPages = false;
+      expect(hardwareKeyTarget({ hardwareKeyTarget: HARDWARE_KEY_APPROVE_ROUTE })).toBe(HARDWARE_KEY_APPROVE_ROUTE);
+    });
   });
 });
 

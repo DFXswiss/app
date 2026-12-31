@@ -1,13 +1,23 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import type { DataRouter as Router } from 'react-router-dom';
-import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
+import {
+  Children,
+  ComponentType,
+  PropsWithChildren,
+  ReactNode,
+  Suspense,
+  isValidElement,
+  lazy,
+  useRef,
+  type JSX,
+} from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
 import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
-import { ADMIN_HARDWARE_KEY_PROOF_ROLES } from './util/hardware-key-session';
+import { ADMIN_HARDWARE_KEY_PROOF_ROLES, HARDWARE_KEY_APPROVE_ROUTE } from './util/hardware-key-session';
 import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
@@ -686,10 +696,9 @@ export const Routes = [
       },
       {
         // staff approve the YubiKey they registered on the dashboard. The staff pages move there, so this page is the one
-        // deliberate exception to every switch that turns the staff pages of this app off: it stays reachable. It is
-        // therefore declared apart from the staff routes, with its own gate instead of withHardwareKey; the key gives
-        // that gate its own identity. The gate asks for the proof when the API's status says it is required, without a
-        // role list of the app. The page is removed later by an order of its own
+        // deliberate exception to the switch `internalPages` (switchInternalPages below): it stays reachable while they
+        // are off. The key gives its gate an identity of its own. The gate asks for the proof when the API's status says
+        // it is required, without a role list of the app. The page is removed later by an order of its own
         path: 'hardware-key/approve',
         element: withSuspense(
           <HardwareKeyGate key="hardware-key-approve">
@@ -896,6 +905,8 @@ export const Routes = [
   },
 ];
 
+switchInternalPages(Routes);
+
 export enum Service {
   BUY = 'buy',
   SELL = 'sell',
@@ -969,6 +980,34 @@ function App({ routerFactory, params }: AppProps) {
 export function featureRoute(feature: Feature): null {
   if (!FeatureFlags[feature]) throw new Response('Not Found', { status: 404, statusText: 'Not Found' });
   return null;
+}
+
+// The one place that ties the switch `internalPages` to the staff pages: every route with HardwareKeyGate in its
+// element is covered, also one added later, so no route names the switch itself. While it is off, such a route (and
+// with it its children) answers 404 before the gate, the screen or a request of either starts. While it is on, the
+// route keeps exactly the loader it declares, or none: a loader of its own would make every navigation to a staff page
+// wait for it. The table is adjusted in place because scripts and tests read `Routes` as a literal list.
+// The one exception is HARDWARE_KEY_APPROVE_ROUTE: staff need that page to move to the dashboard.
+function switchInternalPages(routes: RouteObject[]): void {
+  for (const route of routes) {
+    if (route.children) switchInternalPages(route.children);
+    if (`/${route.path}` === HARDWARE_KEY_APPROVE_ROUTE || !holdsHardwareKeyGate(route.element)) continue;
+
+    const { loader } = route;
+    Object.defineProperty(route, 'loader', {
+      configurable: true,
+      enumerable: true,
+      get: () => (FeatureFlags.internalPages ? loader : () => featureRoute('internalPages')),
+    });
+  }
+}
+
+function holdsHardwareKeyGate(node: ReactNode): boolean {
+  return Children.toArray(node).some(
+    (child) =>
+      isValidElement<PropsWithChildren>(child) &&
+      (child.type === HardwareKeyGate || holdsHardwareKeyGate(child.props.children)),
+  );
 }
 
 function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
