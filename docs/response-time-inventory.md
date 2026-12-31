@@ -334,7 +334,7 @@ it does, those entries stay here, and DFXswiss/app#2601 names them as gaps.
   purchase, once the owner releases the heavy runs. Entered by DFXswiss/app#2174.
 - **Page `/invoice?recipient=<route>&pay=1` (the invoice page for the payer, switch invoicePayerMode), with the call it
   waits for, `GET /v1/paymentLink/recipient`.** Reason: the row `/invoice` of `docs/response-times.csv` times the page of
-  the merchant on the small page stack (24.1 ms); a figure of the payer's page at a volume like production's can only
+  the merchant on the small page stack (31.4 ms); a figure of the payer's page at a volume like production's can only
   come from a full-stack E2E run with such a volume, and those runs are held. Run that delivers the figure: the
   full-stack E2E with a volume like production's, through the payer cases of `e2e-stack/specs/payment-links.spec.ts`,
   once the owner releases the heavy runs. Entered by DFXswiss/app#2737.
