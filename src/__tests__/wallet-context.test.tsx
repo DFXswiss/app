@@ -134,6 +134,7 @@ jest.mock('../components/url-login-gate', () => ({
 import { Blockchain } from '@dfx.swiss/react';
 import { createMemoryRouter } from 'react-router-dom';
 import type { DataRouter as Router } from 'react-router-dom';
+import { FeatureFlags } from '../config/feature-flags';
 import { setInviteSwitches } from '../util/invite-switches';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
@@ -627,6 +628,7 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
         { path: '/buy', element: null },
         { path: '/buy/sell', element: null },
         { path: '/sell', element: null },
+        { path: '/compliance', element: null },
       ],
       { initialEntries: ['/buy?session=x'] },
     ) as unknown as Router;
@@ -662,6 +664,25 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
     expect(realRouter.state.location.search).toBe(search);
     expect(realRouter.state.location.hash).toBe(hash);
     expect(unhandled).toEqual([]);
+  });
+
+  describe('to a staff page (switch internalPages)', () => {
+    const shipped = FeatureFlags.internalPages;
+
+    afterEach(() => {
+      FeatureFlags.internalPages = shipped;
+    });
+
+    it.each([
+      [true, '/compliance'],
+      [false, '/account'],
+    ])('with the switch %s, opens %s', async (on, pathname) => {
+      FeatureFlags.internalPages = on;
+      const realRouter = await startWithRedirect('/compliance');
+
+      expect(realRouter.state.location.pathname).toBe(pathname);
+      expect(unhandled).toEqual([]);
+    });
   });
 
   // Unlike React Router 6, which showed the not-found screen for it, surrounding whitespace is trimmed and the
