@@ -2131,8 +2131,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history (in the glass design instead: two
   payments to the wallet's Spark address, with balance and history, and an amount asked over Lightning, whose invoice the
-  faucet pays and the open Receive page shows paid with the amount; the page learns that by the repeated read of
-  `@dfx.swiss/wallet`, since wallet-api sends no event for it); payments started from a QR image
+  faucet pays and the open Receive page shows paid with the amount; known defect: the page learns that by the repeated read
+  of `@dfx.swiss/wallet` every five seconds, not by an event); payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
   itself; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password

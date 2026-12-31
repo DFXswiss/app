@@ -847,7 +847,13 @@ Betrag wieder weg. Der Code, **Copy** und **Share** enthalten dann bei **On-Chai
 Spark-Sitzung fehlt die Zeile dort. Eine Spark-Adresse trägt keinen Betrag, darum gibt es die Zeile unter **Spark** nicht.
 Trifft eine Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach der
 Bestätigung **Payment received**, mit Betrag, Netz, Notiz und Status. Für Spark und für eine Zahlung an die
-Lightning-Adresse ohne Betrag zeigt die Seite das nicht.
+Lightning-Adresse ohne Betrag zeigt die Seite das nicht. Ist die Rechnung abgelaufen oder kann das Paket sie nicht mehr
+nachlesen, bietet die Seite sie nicht mehr an, nur **New invoice**. Kürzt wallet-api einen langen Verlauf, gilt nur eine
+noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint.
+
+Bekannter Mangel: Auch hier liest das Paket die offene Rechnung alle fünf Sekunden nach. Das verletzt die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
+die Zahlung muss als Ereignis in unter einer Sekunde ankommen.
 
 ![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
 
