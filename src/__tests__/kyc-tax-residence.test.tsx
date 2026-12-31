@@ -835,6 +835,79 @@ describe('an optional TIN', () => {
   });
 });
 
+describe('the declaration "no tax residence"', () => {
+  const ALLOWED = { noTaxResidenceAllowed: true };
+  const tick = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('checkbox', { name }));
+    });
+  };
+
+  it.each([
+    ['an API that leaves the field out', PERSONAL],
+    ['an API that does not take it', { ...PERSONAL, noTaxResidenceAllowed: false }],
+  ])('is not offered for %s', async (_case, info) => {
+    await openForm(info);
+    expect(screen.queryByText('I have no tax residence')).not.toBeInTheDocument();
+  });
+
+  it('replaces the countries and TINs of an individual, also after a message in a row', async () => {
+    await openForm({ ...PERSONAL, ...ALLOWED });
+    await pick('taxResidences.0.country:DE');
+    await type('taxResidences.0.tin', '');
+    expect(screen.getByTestId('taxResidences.0.tin-error')).toBeInTheDocument();
+
+    await tick('I have no tax residence');
+    expect(screen.queryByTestId('taxResidences.0.country-field')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add another country of tax residence' })).not.toBeInTheDocument();
+    expect(next()).toBeDisabled();
+
+    await confirmAndSubmit();
+    expect(mockSetTaxResidenceData).toHaveBeenCalledWith('CODE', 'tax-url', { noTaxResidence: true, confirmed: true });
+    expect(onDone).toHaveBeenCalled();
+  });
+
+  it('brings the rows back as they were when it is taken back, and asks them again', async () => {
+    await openForm({ ...PERSONAL, ...ALLOWED });
+    await pick('taxResidences.0.country:DE');
+    await type('taxResidences.0.tin', '12345678901');
+    await tick('I have no tax residence');
+    await tick('I have no tax residence');
+
+    expect(screen.getByTestId('taxResidences.0.country-value')).toHaveTextContent('DE');
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('12345678901');
+    await confirmAndSubmit();
+    expect(mockSetTaxResidenceData).toHaveBeenCalledWith('CODE', 'tax-url', {
+      taxResidences: [{ country: { id: 2 }, tin: '12345678901' }],
+      confirmed: true,
+    });
+  });
+
+  it('is declared by an organization and by each controlling person on its own', async () => {
+    await openForm({ accountType: 'Organization', birthdayRequired: false, ...ALLOWED });
+    await tick('The organisation has no tax residence');
+    await pick('entityType:PassiveEntity');
+    await click('Add another controlling person');
+    await fillPerson(0);
+    await fillPerson(1);
+    await tick('Controlling person 2: This person has no tax residence');
+
+    expect(screen.getByTestId('controllingPersons.0.taxResidences.0.country-field')).toBeInTheDocument();
+    expect(screen.queryByTestId('controllingPersons.1.taxResidences.0.country-field')).not.toBeInTheDocument();
+
+    await confirmAndSubmit();
+    const [, , data] = mockSetTaxResidenceData.mock.calls[0];
+    expect(data).toMatchObject({
+      noTaxResidence: true,
+      controllingPersons: [{ taxResidences: [{ country: { id: 1 } }] }, { noTaxResidence: true }],
+    });
+    expect(data).not.toHaveProperty('taxResidences');
+    expect(data.controllingPersons[0]).not.toHaveProperty('noTaxResidence');
+    expect(data.controllingPersons[1]).not.toHaveProperty('taxResidences');
+  });
+});
+
 describe('an organization', () => {
   const ORGANIZATION = { accountType: 'Organization', birthdayRequired: true };
 

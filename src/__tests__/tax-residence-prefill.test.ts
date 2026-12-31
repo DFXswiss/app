@@ -6,6 +6,7 @@ import {
   TaxPrefillSource,
   hasTaxResidencePrefill,
   initialTaxResidenceForm,
+  isNoTaxResidenceAllowed,
   readTaxResidencePrefill,
 } from '../util/tax-residence-prefill';
 import { emptyControllingPerson, emptyResidence, emptyTaxResidenceForm } from '../util/tax-residence';
@@ -49,6 +50,7 @@ const OWNER_FORM = {
   birthday: '',
   roles: ['Ownership'],
   taxResidences: [emptyResidence()],
+  noTaxResidence: false,
 };
 
 describe('a form info without a usable prefill', () => {
@@ -88,6 +90,7 @@ describe('a prefill from the onboarding', () => {
       entityType,
       entityCriterion: undefined,
       taxResidences: [],
+      noTaxResidence: false,
       controllingPersons: [],
     });
   });
@@ -110,6 +113,7 @@ describe('a prefill from the onboarding', () => {
       entityType: undefined,
       entityCriterion: undefined,
       taxResidences: [],
+      noTaxResidence: false,
       controllingPersons: [OWNER_FORM],
     });
   });
@@ -124,6 +128,7 @@ describe('a prefill from the onboarding', () => {
   it('opens the form with it, unconfirmed and with the tax residences still to be entered', () => {
     expect(initialTaxResidenceForm(onboarding({ entityType: 'PassiveEntity', controllingPersons: [OWNER] }))).toEqual({
       taxResidences: [emptyResidence()],
+      noTaxResidence: false,
       entityType: 'PassiveEntity',
       entityCriterion: undefined,
       controllingPersons: [OWNER_FORM],
@@ -158,6 +163,7 @@ describe('a prefill from the last self-certification', () => {
         { country: DE, tin: '12', noTin: false },
         { country: EO, tin: '', noTin: true },
       ],
+      noTaxResidence: false,
       controllingPersons: [
         { ...OWNER_FORM, birthday: '1980-01-31', taxResidences: [{ country: OP, tin: '', noTin: true }] },
       ],
@@ -205,6 +211,55 @@ describe('a prefill from the last self-certification', () => {
     ]);
     // a controlling person follows the level of individuals
     expect(person?.controllingPersons[0].taxResidences).toEqual([{ country: EO, tin: '', noTin: false }]);
+  });
+});
+
+describe('the declaration "no tax residence"', () => {
+  const person = { origin: 'SelfCertification', lastName: 'Lovelace', taxResidences: [], noTaxResidence: true };
+  const prefill = {
+    source: 'SelfCertification',
+    taxResidences: [],
+    noTaxResidence: true,
+    controllingPersons: [person],
+  };
+  const readWith = (noTaxResidenceAllowed: unknown, value: object = prefill) =>
+    readTaxResidencePrefill({ ...info(value), noTaxResidenceAllowed }, COUNTRIES);
+
+  it('is offered only when the API says that it takes it', () => {
+    expect(isNoTaxResidenceAllowed({ noTaxResidenceAllowed: true })).toBe(true);
+    for (const value of [undefined, {}, { noTaxResidenceAllowed: false }, { noTaxResidenceAllowed: 'yes' }])
+      expect(isNoTaxResidenceAllowed(value)).toBe(false);
+  });
+
+  it('is taken over from the last self-certification, with an empty row to go back to', () => {
+    expect(initialTaxResidenceForm(readWith(true))).toMatchObject({
+      noTaxResidence: true,
+      taxResidences: [emptyResidence()],
+      controllingPersons: [{ lastName: 'Lovelace', noTaxResidence: true, taxResidences: [emptyResidence()] }],
+    });
+    // the declaration alone is something known
+    expect(readWith(true, { ...prefill, controllingPersons: [] })).toMatchObject({ noTaxResidence: true });
+  });
+
+  it('is not taken over where the form offers no tick for it, from the onboarding, or as another value', () => {
+    expect(readWith(undefined)).toMatchObject({
+      noTaxResidence: false,
+      controllingPersons: [{ lastName: 'Lovelace', noTaxResidence: false }],
+    });
+    expect(
+      readWith(true, {
+        ...prefill,
+        source: 'Onboarding',
+        controllingPersons: [{ ...person, origin: 'BeneficialOwner' }],
+      }),
+    ).toMatchObject({ noTaxResidence: false, controllingPersons: [{ noTaxResidence: false }] });
+    expect(
+      readWith(true, {
+        ...prefill,
+        noTaxResidence: 'true',
+        controllingPersons: [{ ...person, noTaxResidence: 1 }],
+      }),
+    ).toMatchObject({ noTaxResidence: false, controllingPersons: [{ noTaxResidence: false }] });
   });
 });
 

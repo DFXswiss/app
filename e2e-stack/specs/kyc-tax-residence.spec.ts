@@ -892,6 +892,85 @@ test.describe('KYC step TaxResidence', () => {
     expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'NL' }), tin: DUTCH_TIN }]);
   });
 
+  // Both follow the position the API is in: the tick shows only where the form info says that the API takes the
+  // declaration (`noTaxResidenceAllowed`), and the FAQ only where the country list names states that receive data.
+  test('a passive entity and its controlling person declare no tax residence, and staff see it', async ({ page }) => {
+    const customer = await createOrganizationCustomer('tax-residence-declared-none');
+    const { kycStepId } = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+    const formInfo = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname === `/v2/kyc/data/tax/${kycStepId}`,
+      { timeout: 60000 },
+    );
+    await openStep(page, customer.jwt);
+    const { noTaxResidenceAllowed } = (await (await formInfo).json()) as { noTaxResidenceAllowed?: boolean };
+    const none = page.getByRole('checkbox', { name: 'The organisation has no tax residence', exact: true });
+    test.info().annotations.push({
+      type: 'switch',
+      description: `dfx-api:noTaxResidence=${noTaxResidenceAllowed ? 'on' : 'off'}`,
+    });
+    if (!noTaxResidenceAllowed) {
+      await expect(none).toHaveCount(0);
+      return;
+    }
+
+    await none.check();
+    await expect(countryField(page, 1)).toHaveCount(0);
+    await chooseClassification(page, /^Passive entity/);
+    await fillControllingPerson(page, 1, ERIKA);
+    await page
+      .getByRole('checkbox', { name: 'Controlling person 1: This person has no tax residence', exact: true })
+      .check();
+    await expect(countryField(page, 1, 1)).toHaveCount(0);
+    await confirmAndSubmit(page);
+
+    const result = await submittedResult(kycStepId);
+    expect(result).toEqual(expect.objectContaining({ taxResidences: [], noTaxResidence: true }));
+    expect(result.controllingPersons).toEqual([
+      expect.objectContaining({ lastName: ERIKA.lastName, taxResidences: [], noTaxResidence: true }),
+    ]);
+
+    const staff = await loginAs('Compliance');
+    await gotoWithSession(page, `/compliance/user/${customer.userDataId}/kyc?tab=taxResidence`, staff.jwt);
+    await expect(page.getByText('kein steuerlicher Wohnsitz (erklärt)')).toHaveCount(2, { timeout: 20000 });
+  });
+
+  test('the FAQ below the form lists the states that receive data from the country list', async ({ page }) => {
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-faq' });
+    await setPersonalAccount(user.userDataId, '1980-01-31');
+    await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+    const countryAnswer = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/country',
+      { timeout: 30000 },
+    );
+    await openStep(page, user.jwt);
+
+    const countries = (await (await countryAnswer).json()) as {
+      name: string;
+      carfEnable?: boolean | null;
+      carfReciprocal?: boolean | null;
+    }[];
+    const states = countries.filter((c) => c.carfEnable === true && c.carfReciprocal === true).map((c) => c.name);
+    const question = page.getByRole('button', { name: 'Which states receive transaction data?', exact: true });
+    test
+      .info()
+      .annotations.push({ type: 'switch', description: `dfx-api:carfStates=${states.length ? 'on' : 'off'}` });
+    if (!states.length) {
+      await expect(question).toHaveCount(0);
+      return;
+    }
+
+    const statement = page.getByText(/^The automatic transmission of transaction data concerns only customers/);
+    await expect(statement).toHaveCount(0);
+    await question.click();
+    await expect(statement).toBeVisible();
+    const listed = await statement.locator('xpath=following-sibling::ul[1]').getByRole('listitem').allTextContents();
+    expect(listed).toEqual([...states].sort((a, b) => a.localeCompare(b, 'en')));
+    // scripts/up.sh sets these two; Germany takes no part
+    expect(listed).toEqual(expect.arrayContaining(['Austria', 'Netherlands']));
+    expect(listed).not.toContain('Germany');
+  });
+
   test('an active entity declares its classification and criterion', async ({ page }) => {
     const customer = await createOrganizationCustomer('tax-residence-active');
     const { kycStepId } = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });

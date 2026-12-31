@@ -4,6 +4,7 @@ import {
   ControllingPersonRole,
   Country,
   KycStepSession,
+  KycTaxResidenceData,
   KycTaxResidenceInfo,
   MaxControllingPersons,
   MaxTaxResidences,
@@ -66,10 +67,12 @@ import {
   TaxPrefillSource,
   hasTaxResidencePrefill,
   initialTaxResidenceForm,
+  isNoTaxResidenceAllowed,
   readTaxResidencePrefill,
 } from '../util/tax-residence-prefill';
 import { CheckboxRow } from './checkbox-row';
 import { ErrorHint } from './error-hint';
+import { KycTaxResidenceFaq } from './kyc-tax-residence-faq';
 
 export interface KycTaxResidenceProps {
   rootRef: RefObject<HTMLDivElement | null>;
@@ -253,11 +256,13 @@ function countryMatch(item: Country, search?: string): boolean {
 
 // A list of tax residences (of the account or of a controlling person): 1 to MaxTaxResidences rows, each country once.
 // The TIN of a row follows the level of its country for the person type of the list (tinRequirement): Required a TIN
-// field, Optional a TIN field or the tick "no TIN received", NotIssued neither.
+// field, Optional a TIN field or the tick "no TIN received", NotIssued neither. Where the API takes it, a tick below the
+// list declares "no tax residence" instead: the rows are not shown then, and come back as they were when it is unticked.
 function ResidenceList({
   path,
   context,
   isEntity,
+  offersNoTaxResidence,
   control,
   bind,
   rootRef,
@@ -269,6 +274,7 @@ function ResidenceList({
   // the controlling person the list belongs to, as the form names it ("Controlling person 2"); none for the account
   context?: string;
   isEntity: boolean;
+  offersNoTaxResidence: boolean;
   control: Control<TaxResidenceForm>;
   bind: Bind;
   rootRef: RefObject<HTMLDivElement | null>;
@@ -279,6 +285,17 @@ function ResidenceList({
   const { translate, countries } = useSettingsContext();
   const { fields, append, remove } = useFieldArray({ control, name: path as 'taxResidences' });
   const rows = useWatch({ control, name: path as 'taxResidences' });
+
+  const noTaxResidencePath = path.replace(/taxResidences$/, 'noTaxResidence') as 'noTaxResidence';
+  const noTaxResidence = !!useWatch({ control, name: noTaxResidencePath });
+  const noTaxResidenceText = translate(
+    'screens/kyc',
+    isEntity
+      ? 'The organisation has no tax residence'
+      : context
+        ? 'This person has no tax residence'
+        : 'I have no tax residence',
+  );
 
   const tinPath = (i: number) => `${path}.${i}.tin` as `taxResidences.${number}.tin`;
   const noTinPath = (i: number) => `${path}.${i}.noTin` as `taxResidences.${number}.noTin`;
@@ -317,7 +334,7 @@ function ResidenceList({
 
   return (
     <StyledVerticalStack gap={4} full>
-      {fields.map((field, i) => {
+      {(noTaxResidence ? [] : fields).map((field, i) => {
         const taken = chosenCountryIds(rows, i);
         const country = rows[i]?.country;
         const level = tinRequirement(country, isEntity);
@@ -389,7 +406,7 @@ function ResidenceList({
           </StyledVerticalStack>
         );
       })}
-      {fields.length < MaxTaxResidences && (
+      {!noTaxResidence && fields.length < MaxTaxResidences && (
         <StyledButton
           type="button"
           width={StyledButtonWidth.FULL}
@@ -397,6 +414,15 @@ function ResidenceList({
           label={translate('screens/kyc', 'Add another country of tax residence')}
           onClick={() => append(emptyResidence(), { shouldFocus: false })}
         />
+      )}
+      {offersNoTaxResidence && (
+        <CheckboxRow
+          checked={noTaxResidence}
+          onChange={(checked) => setValue(noTaxResidencePath, checked)}
+          name={context ? nameIn(context, noTaxResidenceText) : noTaxResidenceText}
+        >
+          {noTaxResidenceText}
+        </CheckboxRow>
       )}
     </StyledVerticalStack>
   );
@@ -420,6 +446,7 @@ function TaxResidenceFormView({
     isOrganization,
     birthdayRequired: !isOrganization && info.birthdayRequired,
   };
+  const offersNoTaxResidence = isNoTaxResidenceAllowed(info);
 
   const [isUpdating, setIsUpdating] = useState(false);
   // the findings of a refused submission (ordinary, correctable answers of the API: shown, never reported), or the
@@ -546,7 +573,8 @@ function TaxResidenceFormView({
     setIsUpdating(true);
     setFindings([]);
     setSubmitError(undefined);
-    setTaxResidenceData(code, url, toTaxResidenceData(data, context))
+    // the SDK's request type does not declare "no tax residence" yet (TaxResidenceRequest); the SDK sends the data as is
+    setTaxResidenceData(code, url, toTaxResidenceData(data, context) as KycTaxResidenceData)
       .then(onDone)
       .catch((error: ApiError) => {
         const list = getApiFindings(error);
@@ -596,6 +624,7 @@ function TaxResidenceFormView({
           <ResidenceList
             path="taxResidences"
             isEntity={isOrganization}
+            offersNoTaxResidence={offersNoTaxResidence}
             control={control}
             bind={bind}
             rootRef={rootRef}
@@ -781,6 +810,7 @@ function TaxResidenceFormView({
                     path={`${prefix}.taxResidences`}
                     context={personTitle}
                     isEntity={false}
+                    offersNoTaxResidence={offersNoTaxResidence}
                     control={control}
                     bind={bind}
                     rootRef={rootRef}
@@ -851,6 +881,8 @@ function TaxResidenceFormView({
             isLoading={isUpdating || isLoading}
           />
         </StyledHorizontalStack>
+
+        <KycTaxResidenceFaq />
       </StyledVerticalStack>
     </Form>
   );

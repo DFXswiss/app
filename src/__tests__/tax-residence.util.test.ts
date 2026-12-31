@@ -206,6 +206,7 @@ describe('lists', () => {
   it('starts empty: one row without a country, no controlling person, not confirmed', () => {
     expect(emptyTaxResidenceForm()).toEqual({
       taxResidences: [{ country: undefined, tin: '', noTin: false }],
+      noTaxResidence: false,
       controllingPersons: [],
       confirmed: false,
     });
@@ -343,6 +344,51 @@ describe('completeness', () => {
     ]) {
       expect(isTaxResidenceFormComplete(passive([person(missing)]), ORGANIZATION)).toBe(false);
     }
+  });
+});
+
+describe('the declaration "no tax residence"', () => {
+  // the rows stay in the form, incomplete or filled, and are neither asked nor sent
+  const none = { noTaxResidence: true, taxResidences: [{ country: DE }, {}] };
+
+  it('completes the list of the account and of a controlling person, and nothing else', () => {
+    expect(isTaxResidenceFormComplete(individual(none), INDIVIDUAL)).toBe(true);
+    expect(isTaxResidenceFormComplete(individual({ ...none, noTaxResidence: false }), INDIVIDUAL)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual({ ...none, confirmed: false }), INDIVIDUAL)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual(none), NEEDS_BIRTHDAY)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual(none), ORGANIZATION)).toBe(false);
+
+    const passive = (override: Partial<ControllingPersonForm>) =>
+      individual({ ...none, entityType: TaxEntityType.PASSIVE_ENTITY, controllingPersons: [person(override)] });
+    expect(isTaxResidenceFormComplete(passive(none), ORGANIZATION)).toBe(true);
+    expect(isTaxResidenceFormComplete(passive({ ...none, city: '' }), ORGANIZATION)).toBe(false);
+    expect(isTaxResidenceFormComplete(passive({ taxResidences: none.taxResidences }), ORGANIZATION)).toBe(false);
+  });
+
+  it('is sent instead of the list, for the account and for a controlling person', () => {
+    expect(toTaxResidenceData(individual(none), INDIVIDUAL)).toEqual({ noTaxResidence: true, confirmed: true });
+
+    const passive = individual({
+      entityType: TaxEntityType.PASSIVE_ENTITY,
+      controllingPersons: [person(none), person()],
+    });
+    const { controllingPersons, ...account } = toTaxResidenceData(passive, ORGANIZATION);
+    expect(account).toMatchObject({ taxResidences: [{ country: { id: 1 } }] });
+    expect(account).not.toHaveProperty('noTaxResidence');
+    expect(controllingPersons?.[0]).toMatchObject({ lastName: 'Lovelace', noTaxResidence: true });
+    expect(controllingPersons?.[0]).not.toHaveProperty('taxResidences');
+    expect(controllingPersons?.[1]).toMatchObject({ taxResidences: [{ country: { id: 2 }, tin: '12345678901' }] });
+    expect(controllingPersons?.[1]).not.toHaveProperty('noTaxResidence');
+  });
+
+  it('drops the findings of a submission when it is ticked or taken back', () => {
+    const finding = ['confirmed must be true'];
+    const rows = individual();
+    const ticked = individual({ noTaxResidence: true });
+
+    expect(currentFindings(toShownFindings(finding, rows), ticked)).toEqual([]);
+    expect(currentFindings(toShownFindings(finding, ticked), rows)).toEqual([]);
+    expect(currentFindings(toShownFindings(finding, ticked), ticked)).toHaveLength(1);
   });
 });
 
