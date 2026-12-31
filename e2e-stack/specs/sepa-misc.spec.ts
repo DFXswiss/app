@@ -30,6 +30,7 @@ import {
   TEST_IBAN,
 } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { staffPagesOn } from './fixtures/staff-pages';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
 // in-process counter starting at FACTORY_WALLET_INDEX_BASE (100) unless `walletIndex` is
@@ -236,6 +237,7 @@ test.describe('SEPA + misc e2e', () => {
   // ---------------------------------------------------------------------------
 
   test('plain User is denied /sepa, /sepa/manual, /blockchain/tx', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa', '/sepa/manual', '/blockchain/tx'))) return;
     const customer = await createUser({
       walletIndex: nextWalletIndex(),
       tag: 'sepa-deny',
@@ -275,6 +277,7 @@ test.describe('SEPA + misc e2e', () => {
   // ---------------------------------------------------------------------------
 
   test('/sepa renders SEPA upload form for Admin', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa'))) return;
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa', jwt);
 
@@ -289,6 +292,7 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   test('/sepa Manual entry navigates to /sepa/manual', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa', '/sepa/manual'))) return;
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa', jwt);
     await page.getByRole('button', { name: 'Manual entry' }).click();
@@ -296,6 +300,7 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   test('/sepa XML upload stores bank_tx', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa'))) return;
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa', jwt);
 
@@ -363,6 +368,7 @@ test.describe('SEPA + misc e2e', () => {
   // ---------------------------------------------------------------------------
 
   test('/sepa/manual renders transaction/account/counterparty form for Admin', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa/manual'))) return;
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa/manual', jwt);
 
@@ -383,6 +389,7 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   test('/sepa/manual invalid IBAN names the reason on Upload and sends nothing', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa/manual'))) return;
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa/manual', jwt);
 
@@ -402,6 +409,7 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   test('/sepa/manual valid form upload stores bank_tx', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa/manual'))) return;
     // The screen sends the form fields as JSON to POST bankTx/manual; the API validates them and builds the camt.053
     // statement itself, so the browser sends no statement file.
     test.setTimeout(45000);
@@ -467,6 +475,7 @@ test.describe('SEPA + misc e2e', () => {
   test('/sepa/manual remittance the API refuses shows its message, keeps the form and stores nothing', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa/manual'))) return;
     test.setTimeout(45000);
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa/manual', jwt);
@@ -514,6 +523,7 @@ test.describe('SEPA + misc e2e', () => {
   // and the API stores it as text in bank_tx.country (backend sepa-parser.service.ts getRelatedPartyInfo /
   // getAddress: `country: this.toString(address?.Ctry)`). The country is optional on this form.
   test('/sepa/manual stores a counterparty country autofilled in French as its symbol', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa/manual'))) return;
     test.setTimeout(45000);
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa/manual', jwt);
@@ -531,6 +541,7 @@ test.describe('SEPA + misc e2e', () => {
   test('/sepa/manual with an unknown counterparty country shows the hint and uploads without a country', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/sepa/manual'))) return;
     test.setTimeout(45000);
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/sepa/manual', jwt);
@@ -590,6 +601,7 @@ test.describe('SEPA + misc e2e', () => {
   // ---------------------------------------------------------------------------
 
   test('/blockchain/tx renders contract signing form for Admin', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/blockchain/tx'))) return;
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/blockchain/tx', jwt);
 
@@ -607,6 +619,7 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   test('/blockchain/tx rejects non-JSON file and stays disabled without valid JSON', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/blockchain/tx'))) return;
     const { jwt } = await loginAs('Admin');
     await openScreen(page, '/blockchain/tx', jwt);
 
@@ -635,6 +648,7 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   test('/blockchain/tx submit fails on offline RPC (expected — fixme the on-chain step)', async ({ page }) => {
+    if (!(await staffPagesOn(page, 'Admin', '/blockchain/tx'))) return;
     // The screen's own flow after a successful sign call opens a direct JsonRpcProvider to a real
     // RPC endpoint and awaits the transaction receipt (`provider.waitForTransaction`). The page
     // fixture answers every off-stack request with a fake empty 200 instead of a network error

@@ -12,6 +12,7 @@ import type { Locator, Page, Response } from '@playwright/test';
 import { expect, loginAs, openScreen, test } from './fixtures';
 import { apiPut } from './fixtures/api-client';
 import { cleanupCreatedData, createSupportIssue, createUser } from './fixtures/factories';
+import { staffPagesOn } from './fixtures/staff-pages';
 
 interface StatisticsAnswer {
   periodDays: number;
@@ -81,6 +82,7 @@ test.describe('Support dashboard statistics (staff)', () => {
   test('/support/dashboard statistics tab shows the periods, the total and the trend and switches the period', async ({
     page,
   }) => {
+    if (!(await staffPagesOn(page, 'Support', '/support/dashboard'))) return;
     const { jwt } = await loginAs('Support');
     for (const n of [1, 2]) {
       // One customer per ticket: the API joins a second ticket of the same customer, type and reason to the first.

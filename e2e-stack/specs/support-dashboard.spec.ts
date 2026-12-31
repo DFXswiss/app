@@ -34,7 +34,9 @@ import {
   createTransaction,
   createUser,
 } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
+import { expectStaffPagesClosed } from './fixtures/staff-pages';
 import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 const STAFF_ROUTES = [
@@ -186,6 +188,32 @@ test.describe('Support dashboard (staff)', () => {
     await cleanupCreatedData();
   });
 
+  // Every page of this file is a staff page: each case is a function of the switch internalPages in the switch set of the
+  // run, recorded on it. The API case holds in both positions.
+  test.beforeEach(() => void followSwitch('internalPages'));
+
+  // Redirect-only coverage (below) proves the FRONTEND guard (useSupportDashboardGuard) reacts
+  // to the role claim it decodes from the JWT itself; it says nothing about the server. This
+  // call proves the server's own RoleGuard(Support) also rejects a plain, logged-in User for the
+  // same area, independently of whatever the frontend does.
+  test('plain User role is denied the underlying support API, not just the frontend route', async () => {
+    const { jwt } = await loginAs('User');
+    let status: number | undefined;
+    await apiGet('support', { jwt, expectOk: false, onStatus: (s) => (status = s) });
+    expect(status, 'GET /v1/support must reject a plain User role').toBe(403);
+  });
+
+  // While the switch is off, these cases prove the pages closed in place of the ones below, which are then not declared,
+  // never skipped.
+  if (!testSwitch('internalPages')) {
+    for (const path of STAFF_ROUTES) {
+      test(`${path} is no page of the app while the switch internalPages is off`, async ({ page }) => {
+        await expectStaffPagesClosed(page, 'Support', [path]);
+      });
+    }
+    return;
+  }
+
   test('plain customer is denied all staff support routes', async ({ page }) => {
     const customer = await createUser({ tag: 'supdash-deny', language: 'EN' });
 
@@ -229,17 +257,6 @@ test.describe('Support dashboard (staff)', () => {
           .toBe('/');
       }
     }
-  });
-
-  // Redirect-only coverage (above) proves the FRONTEND guard (useSupportDashboardGuard) reacts
-  // to the role claim it decodes from the JWT itself; it says nothing about the server. This
-  // call proves the server's own RoleGuard(Support) also rejects a plain, logged-in User for the
-  // same area, independently of whatever the frontend does.
-  test('plain User role is denied the underlying support API, not just the frontend route', async () => {
-    const { jwt } = await loginAs('User');
-    let status: number | undefined;
-    await apiGet('support', { jwt, expectOk: false, onStatus: (s) => (status = s) });
-    expect(status, 'GET /v1/support must reject a plain User role').toBe(403);
   });
 
   test('/support/dashboard overview renders and navigates to all tickets', async ({ page }) => {

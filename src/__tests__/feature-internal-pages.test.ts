@@ -122,10 +122,12 @@ describe('internal pages', () => {
 
     it.each(addresses)('answers for %s as the router matches it', async (path) => {
       const router = createBrowserRouter([
-        ...['buyCrypto/update', 'compliance/*', 'notes', 'realunit/user/:address', 'support/dashboard/*'].map((page) => ({
-          path: page,
-          id: `staff ${page}`,
-        })),
+        ...['buyCrypto/update', 'compliance/*', 'notes', 'realunit/user/:address', 'support/dashboard/*'].map(
+          (page) => ({
+            path: page,
+            id: `staff ${page}`,
+          }),
+        ),
         { path: '*', id: 'other' },
       ]);
       await router.navigate(path);
