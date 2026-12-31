@@ -38,18 +38,40 @@ const LINUX = /^[A-Za-z0-9._-]+-chromium-linux\.png$/;
 const DARWIN = /^[A-Za-z0-9._-]+-chromium-darwin\.png$/;
 const PART = /^([1-9]\d?)\/([1-9]\d?)$/;
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
-/** The shell command that copies the files of `from` to `to`, unless names there differ only in case. */
-export const collect = (from, to) =>
-  [
-    `{ ! ls ${from} | sort -f | uniq -Di | grep . || { echo 'the names above differ only in case' >&2; false; }; }`,
-    `cp -r ${from}/. ${to}`,
-  ].join(' && ');
+const COLLECT = `import { collect } from './scripts/visual/render.mjs'; collect('${BASELINE_DIR}', '/rendered');`;
 const IN_CONTAINER = [
   'npm ci --ignore-scripts --no-audit --no-fund',
   'npx playwright test --project=chromium --update-snapshots=all "$@"',
   'npx playwright test --config scripts/visual/keep-matching.config.ts',
-  collect(BASELINE_DIR, '/rendered'),
+  `node --input-type=module -e "${COLLECT}"`,
 ].join(' && ');
+
+const isTwin = (a, b) => a !== b && a.toLowerCase() === b.toLowerCase();
+
+/**
+ * The last step in the container: copies `from` into the directory `to`, exactly the paths that `list` gave and that
+ * were checked, hidden ones and those in subdirectories as well. It throws, so that the container fails, on names that
+ * differ only in case, on anything but files and directories and on every error; of its copies none stays then.
+ */
+export function collect(from, to, list = (dir) => fs.readdirSync(dir, { recursive: true })) {
+  const names = list(from).sort(); // A directory comes before its files.
+  const twins = names.filter((name) => names.some((other) => isTwin(name, other)));
+  if (twins.length > 0) throw new Error(`rendered names that differ only in case: ${twins.join(', ')}`);
+  const own = [];
+  try {
+    for (const name of names) {
+      const [source, target] = [from, to].map((dir) => path.join(dir, name));
+      const stats = fs.lstatSync(source);
+      if (stats.isDirectory()) fs.mkdirSync(target);
+      else if (stats.isFile()) fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      else throw new Error(`neither a file nor a directory: ${name}`);
+      own.push(target);
+    }
+  } catch (failure) {
+    for (const target of own) fs.rmSync(target, { recursive: true, force: true });
+    throw failure;
+  }
+}
 
 /** The names and the part of a call, or null for a wrong call. */
 export function parseArgs(args) {
@@ -161,7 +183,6 @@ export function planChanges({ rendered, committed, specs, gateSpecs = null }) {
   const isOrphan = (name) => gateSpecs !== null && LINUX.test(name) && !gateSpecs.includes(specOf(name));
   const added = names.filter((name) => !committed.has(name));
   const others = [...committed.keys(), ...names];
-  const isTwin = (a, b) => a !== b && a.toLowerCase() === b.toLowerCase();
   const twins = added.flatMap((name) => others.filter((other) => isTwin(name, other)).map((o) => `${o} and ${name}`));
   if (twins.length > 0) {
     throw new Error(
