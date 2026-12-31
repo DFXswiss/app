@@ -12,7 +12,9 @@ import { createHash } from 'node:crypto';
  */
 
 // Copies of values of harness/sources.json of waystoneinfo/waystone.info: `walletProfile` (key type, control block, script
-// prefix and size, hash type), `leafVersion`, and the sizes in `components`, `shrincs` and `keyTypes`.
+// prefix and size, hash type), `leafVersion`, and the sizes in `components`, `shrincs` and `keyTypes`. The unit test
+// (waystone-triple-witness.unit.spec.ts) holds them to the pinned copy in src/__fixtures__/waystone-standard. The header
+// bytes of secp521r1 below are of the draft; sources.json does not name them.
 export const TRIPLE_KEY_TYPE = 0x43;
 export const TRIPLE_LEAF_VERSION = 0xc2;
 export const TRIPLE_CONTROL_BLOCK = 'c2';

@@ -1,10 +1,11 @@
 /**
  * Unit test of the explorer check of the Waystone DEV acceptance (fixtures/waystone-triple-witness.ts), with which
  * waystone-dev.acceptance.ts proves from the public explorer's answers that each payment of the two wallets is a spend of
- * the triple key of the wallet profile of waystone.info (https://waystone.info/standard/). It needs no stack, no browser, no network and no live transaction, so it runs in the
- * project `coverage-gate` with the light checks (playwright.config.ts) as well as in a full run.
+ * the triple key of the wallet profile of waystone.info (https://waystone.info/standard/). It needs no stack, no browser,
+ * no network and no live transaction, so it runs in the project `coverage-gate` with the light checks
+ * (playwright.config.ts) as well as in a full run.
  *
- * Covered: an exact triple input passes, with one input and with up to eight; every component of a wrong size, another
+ * Covered: the values of the check are those of the pinned copy of the standard; an exact triple input passes, with one input and with up to eight; every component of a wrong size, another
  * key type (also the leaves of the earlier generations), a secp521r1 key or signature without its header byte, another
  * sighash, another control block, a witness of another length (an alternative path, an annex), a script the address does
  * not commit to, a spent output of another address or kind, a wrong fee, amount or extra output, and a grant paid twice
@@ -12,12 +13,15 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { waystoneStandard } from './fixtures/waystone-standard';
 import {
   grantProblems,
   TRIPLE_CONTROL_BLOCK,
   TRIPLE_KEY_TYPE,
+  TRIPLE_LEAF_VERSION,
   TRIPLE_PUBLIC_KEY_BYTES,
   TRIPLE_SCRIPT_BYTES,
+  TRIPLE_SCRIPT_PREFIX,
   TRIPLE_SIGNATURE_BYTES,
   tripleInputProblems,
   tripleProgram,
@@ -72,6 +76,29 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
     expect(Number.parseInt(tripleScript().slice(4, 6), 16)).toBe(TRIPLE_KEY_TYPE);
     expect(tripleScript().length / 2).toBe(150);
     expect(tripleSignature().length / 2).toBe(5973);
+  });
+
+  test('the values of the check are those of the pinned waystone.info standard', () => {
+    const { output, leafVersion, components, shrincs, keyTypes, walletProfile } = waystoneStandard();
+    expect(TRIPLE_KEY_TYPE).toBe(Number(walletProfile.keyType));
+    expect(TRIPLE_LEAF_VERSION).toBe(Number(leafVersion));
+    expect(TRIPLE_CONTROL_BLOCK).toBe(walletProfile.controlBlock);
+    expect(TRIPLE_SCRIPT_BYTES).toBe(walletProfile.scriptBytes);
+    expect(TRIPLE_SCRIPT_PREFIX).toBe(`${walletProfile.scriptPrefix}${walletProfile.keyType.slice(2)}`);
+    const keyType = keyTypes.find(({ id }) => id === walletProfile.keyType);
+    expect(TRIPLE_PUBLIC_KEY_BYTES).toBe(keyType?.publicKeyBytes);
+    expect(TRIPLE_SIGNATURE_BYTES).toBe(keyType?.signatureBytes);
+    // The parts this file builds its keys and signatures of, in their order.
+    expect(components.map(({ publicKeyBytes }) => publicKeyBytes)).toEqual([32, 66, 48]);
+    expect(components.map(({ signatureBytes }) => signatureBytes ?? shrincs.statelessSignatureBytes)).toEqual([
+      64, 131, 5777,
+    ]);
+    // The check itself takes an input built of the standard's own prefix, suffix, control block and hash type.
+    const script = `${walletProfile.scriptPrefix}${tripleScript().slice(4, -2)}${walletProfile.scriptSuffix}`;
+    const signature = `${tripleSignature().slice(0, -2)}${walletProfile.hashType.slice(2)}`;
+    const spk = `${output.scriptPubKeyPrefix}${tripleProgram(script)}`;
+    const witness = [signature, script, walletProfile.controlBlock];
+    expect(tripleInputProblems(input({ witness, spk }), FROM)).toEqual([]);
   });
 
   test('accepts an exact triple input and a payment with its change and a fee of 1000 sats', () => {

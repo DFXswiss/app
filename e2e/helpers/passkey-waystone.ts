@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { Page, Route } from '@playwright/test';
 import {
   bytesToHex,
@@ -106,16 +108,33 @@ interface OwnOutput {
   controlBlock: string;
 }
 
-// Copies of values of harness/sources.json of waystoneinfo/waystone.info, which alone defines them: `leafVersion`,
-// `walletProfile` (key type, script size) and the sizes of that key type in `keyTypes`.
-const LEAF_VERSION = 0xc2;
-const TRIPLE_KEY_TYPE = 0x43;
-const TRIPLE_KEY_BYTES = 147;
-const TRIPLE_SIGNATURE_BYTES = 5973;
-const TRIPLE_SCRIPT_BYTES = 150;
-/** wallet-api's name of that key type, and the one hash type of its payments (SIGHASH_ALL). */
+// The values of the wallet profile, read from the pinned copy of the standard (src/__fixtures__/waystone-standard, its
+// commit and SHA-256 in pin.json), so the fixtures hold no copy of their own.
+const STANDARD = JSON.parse(
+  readFileSync(path.join(__dirname, '../../src/__fixtures__/waystone-standard/sources.json'), 'utf8'),
+) as {
+  leafVersion: string;
+  keyTypes: { id: string; publicKeyBytes: number; signatureBytes: number }[];
+  walletProfile: {
+    keyType: string;
+    scriptPrefix: string;
+    scriptSuffix: string;
+    scriptBytes: number;
+    hashType: string;
+  };
+};
+const PROFILE = STANDARD.walletProfile;
+const TRIPLE_KEY = STANDARD.keyTypes.find(({ id }) => id === PROFILE.keyType);
+if (!TRIPLE_KEY) throw new Error(`the pinned Waystone standard has no key type ${PROFILE.keyType}`);
+const LEAF_VERSION = Number(STANDARD.leafVersion);
+const TRIPLE_KEY_TYPE = Number(PROFILE.keyType);
+const TRIPLE_KEY_BYTES = TRIPLE_KEY.publicKeyBytes;
+const TRIPLE_SIGNATURE_BYTES = TRIPLE_KEY.signatureBytes;
+const TRIPLE_SCRIPT_BYTES = PROFILE.scriptBytes;
+/** The one hash type of wallet-api's payments (SIGHASH_ALL). */
+const SIGHASH_ALL = Number(PROFILE.hashType);
+/** wallet-api's own name of the triple key; the standard does not define it. */
 const TRIPLE_KEY_NAME = 'secp256k1+secp521r1+shrincs';
-const SIGHASH_ALL = 1;
 
 function sha256(...parts: Uint8Array[]): Uint8Array {
   const hash = createHash('sha256');
@@ -133,7 +152,7 @@ function ownOutput(publicKey: string): OwnOutput {
   if (key.length !== TRIPLE_KEY_BYTES || key[0] !== TRIPLE_KEY_TYPE) {
     throw new Error(`the device registered a key of ${key.length} bytes and type ${key[0]}, not the triple key`);
   }
-  const script = new Uint8Array([0x4c, TRIPLE_KEY_BYTES, ...key, 0xac]);
+  const script = new Uint8Array([...hexToBytes(PROFILE.scriptPrefix), ...key, ...hexToBytes(PROFILE.scriptSuffix)]);
   const tag = sha256(new TextEncoder().encode('TapLeaf'));
   const merkleRoot = sha256(tag, tag, new Uint8Array([LEAF_VERSION, script.length]), script);
   return {
