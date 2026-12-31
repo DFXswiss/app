@@ -5,6 +5,7 @@ import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
+import { openPageOrAccount } from '../config/internal-pages';
 import { SignInfo, signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 import { UrlLoginGate } from '../components/url-login-gate';
 import { useStore } from '../hooks/store.hook';
@@ -314,8 +315,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         if (hasSession) {
           setWallet(appParams.type as WalletType);
           // The router refuses an external target (a scheme such as javascript:) with a rejection; the
-          // customer then stays on the current page.
-          appParams.redirect && props.router.navigate(redirectTarget(appParams.redirect)).catch(() => undefined);
+          // customer then stays on the current page. A closed staff page (switch `internalPages`) gives way to /account.
+          appParams.redirect &&
+            props.router.navigate(openPageOrAccount(redirectTarget(appParams.redirect))).catch(() => undefined);
         }
         setIsInitialized(true);
       });

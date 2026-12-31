@@ -1991,16 +1991,40 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   Seite zeigt **The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose
   Bitcoin, or contact DFX support.** Bitcoin lässt sich weiter handeln. Die Wallet meldet sich nie von selbst am
   anderen Konto an und verlangt keine Zusammenführung.
-- **Abgelaufene Sitzung:** Die DFX API behandelt ein ungültiges Token bei `POST /v1/auth` wie keine Anmeldung und würde ein
-  zweites Konto anlegen. Darum muss die Sitzung noch mindestens eine Minute gelten und mit der eigenen Bitcoin-Adresse
-  der Wallet angemeldet sein. Die Wallet holt den Anmeldetext, signiert ihn und prüft die Sitzung als letzte Anfrage
-  davor (`GET /v2/user`, höchstens zehn Sekunden). Danach prüft sie, dass das neue Token zum selben Konto und zur eigenen
-  EVM-Adresse gehört; sonst fragt sie keinen Auftrag an. Ein Auftrag gehört zu der Sitzung und der Wallet, mit denen er
-  begann: Wechselt eine davon, wird nichts mehr signiert, hinzugefügt oder angefragt, auch nicht im zweiten Versuch nach
-  einem abgelehnten Token.
+- **Genau dieses Konto (`accountId`):** Meldet `GET /v2/user` `capabilities.canAddLoginAddress` als `true`, schickt die
+  Wallet bei `POST /v1/auth` die Nummer des Kontos ihrer Sitzung als `accountId` mit. Die DFX API prüft dann Sitzung,
+  Konto und Adresse in einem Schritt: Sie fügt die Adresse genau diesem Konto hinzu oder lehnt mit einem Code ab und legt
+  nichts an. Endet die Sitzung zwischen den beiden Anfragen, entsteht so weder ein zweites Konto noch ein Auftrag. Jede
+  Ablehnung hat ihren eigenen Text, und auf keine folgt eine Anmeldung ohne die Sitzung:
+
+  | Code der DFX API                                                | Die Seite zeigt                                                                                                                                                       | Weiter mit         |
+  | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+  | `ADDRESS_LINKED_TO_OTHER_ACCOUNT` (409)                         | den Text oben zum anderen DFX-Konto                                                                                                                                   | Bitcoin            |
+  | `ACCOUNT_CANNOT_ADD_ADDRESS` (403)                              | **The EVM address of this wallet cannot be added to your DFX account. Nothing was changed. Choose Bitcoin, or contact DFX support.**                                  | Bitcoin            |
+  | `SESSION_ACCOUNT_MISMATCH` (401)                                | **Your DFX login ended before the EVM address of this wallet was added. Nothing was ordered. Go back to the wallet to sign in again.**                                | **Back to wallet** |
+  | `ACCOUNT_MERGED` (401)                                          | **Your DFX account was merged with another one. Nothing was ordered. Go back to the wallet to sign in again.**                                                        | **Back to wallet** |
+  | `ACCOUNT_UPDATE_IN_PROGRESS` (409)                              | **Your DFX account is being updated, so the EVM address of this wallet was not added yet. Nothing was ordered. Please try again.**                                    | **Try again**      |
+  | `INVALID_SIGNATURE` (400), `INVALID_CREDENTIALS` (401)          | **DFX did not accept the signature of the EVM address of this wallet. Nothing was ordered. Please try again.**                                                        | **Try again**      |
+  | jede andere Ablehnung, auch ohne Code (zum Beispiel 401 allein) | **The EVM address of this wallet could not be added to your DFX account.** mit dem Rest dieses allgemeinen Textes; die Anmeldung der Wallet gilt nicht als abgelaufen | **Try again**      |
+
+  Meldet die DFX API `false`, schickt die Wallet nichts und zeigt den Text von `ACCOUNT_CANNOT_ADD_ADDRESS`. Hat das
+  Konto die EVM-Adresse schon, meldet sie sich damit an, ohne `accountId`, denn dabei wird nichts hinzugefügt.
+
+- **Eine DFX API ohne `canAddLoginAddress`:** Sie kennt `accountId` nicht, behandelt ein ungültiges Token bei
+  `POST /v1/auth` wie keine Anmeldung und würde ein zweites Konto anlegen. Dort gilt der eigene Schutz der Wallet: Die
+  Sitzung muss noch mindestens eine Minute gelten, und die Wallet prüft sie als letzte Anfrage davor (`GET /v2/user`,
+  höchstens zehn Sekunden). Eine Lücke von Sekunden bleibt dabei, etwa wenn das Konto genau dazwischen gesperrt wird. Sie
+  schliesst sich erst mit einer DFX API, die das Feld meldet; bis sie überall ausgeliefert ist, bleibt dieser Schutz im
+  Code. Mit dem Feld entscheidet die DFX API, und die beiden Fristen halten nichts auf.
+- **In beiden Fällen:** Die Sitzung muss mit der eigenen Bitcoin-Adresse der Wallet angemeldet sein. Die Wallet holt den
+  Anmeldetext, signiert ihn und liest danach `GET /v2/user`. Sie prüft, dass das neue Token zum selben Konto und zur
+  eigenen EVM-Adresse gehört; sonst fragt sie keinen Auftrag an. Ein Auftrag gehört zu der Seite, der Sitzung und der
+  Wallet, mit denen er begann: Wird die Seite verlassen oder wechselt eine der beiden anderen, wird nichts mehr signiert,
+  hinzugefügt oder angefragt, auch nicht im zweiten Versuch nach einem abgelehnten Token.
 - **DFX nimmt das neue Token der EVM-Adresse nicht an (401):** Die Seite zeigt **DFX did not accept the EVM address of
   this wallet for this order. Nothing was ordered. Please try again.** Die Anmeldung der Wallet gilt nur dann als
-  abgelaufen, wenn DFX ihre eigene Sitzung ablehnt oder diese in weniger als einer Minute endet. Scheitert die Anmeldung
+  abgelaufen, wenn DFX ihre eigene Sitzung bei `GET /v2/user` ablehnt oder diese, bei einer DFX API ohne
+  `canAddLoginAddress`, in weniger als einer Minute endet. Scheitert die Anmeldung
   der EVM-Adresse bei **I have transferred**, steht dort, dass diese Bestätigung nicht ausgeführt wurde, statt eines
   unbekannten Ergebnisses.
 - **Verkauf:** EVM-Assets erscheinen erst, wenn die Wallet sie auch bezahlen kann (`payments` von `WalletTradeEvm` in
@@ -2009,8 +2033,12 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   (`checkEvmSale` in `wallet-trade-kit/evm-trade.ts`). Passt etwas nicht, wird nichts signiert. Fehlt die Münze des
   Netzes für die Gebühr, steht dort **This sale needs … on … for the network fee, and this wallet does not hold enough
   of it.** Die Prüfung öffnet sich erst, wenn die Wallet das beantwortet hat; kann sie es nicht, steht dort **This wallet
-  could not check the network fee for this sale. Please try again.** mit **Try again**. Verglichen wird mit dem
-  eingegebenen Betrag, nicht mit dem Betrag, den der Auftrag nennt. Rundet DFX den Betrag ab, bietet die Seite den gerundeten Betrag an (**Use …**).
+  could not check the network fee for this sale. Please try again.** mit **Try again**. Die Wallet wird bei jedem neuen
+  Betrag, sobald die Eingabe ruht, und bei jeder Wahl eines Assets neu gefragt; bis zur Antwort öffnet sich die Prüfung
+  nicht. Ihre Antwort hängt noch nicht vom Betrag ab, denn `spendable` von `WalletEvmPayments` nennt ihn nicht.
+  Verglichen wird mit dem eingegebenen Betrag, nicht mit dem Betrag, den der Auftrag nennt. Einen Betrag, den eine Zahl
+  nicht genau trägt (`999999999.99999999` würde zu `1000000000`), nimmt das Feld nicht an, auch nicht bei Bitcoin. Rundet
+  DFX den Betrag ab, bietet die Seite den gerundeten Betrag an (**Use …**).
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.

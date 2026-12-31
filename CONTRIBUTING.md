@@ -252,7 +252,8 @@ for a deactivation.
 
 The feature switches of this app are in `src/config/features/`, one file per environment: `dev.json` (Develop),
 `stg.json` (Staging), `prd.json` (Production) and `loc.json` (local development and Jest). Never add a switch here for a
-feature that depends on the backend: see [A feature switch exists only once](#a-feature-switch-exists-only-once). A new
+feature that depends on the backend: see [A feature switch exists only once](#a-feature-switch-exists-only-once), with
+`internalPages` as its one named exception. A new
 switch is on in `loc.json`, like in `dev.json`. `src/config/feature-flags.ts` names the switches and reads the file of the environment
 the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with the environment they build for
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
@@ -447,6 +448,17 @@ build with the switch off has it.
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
+- `internalPages`: the staff pages, which are all routes behind `HardwareKeyGate` in `src/App.tsx`. While it is on, they
+  work as the gate and the API decide. While it is off, each of them answers 404 like an unknown path (`featureRoute`),
+  before the gate, the screen or a request of either starts, and nothing of the app leads there: `NavigationLink` shows
+  no menu entry for them, and a redirect to one of them (the landing after the hardware-key proof, a stored return path,
+  the `redirect` parameter) opens `/account` instead. The staff sign-in (`/hardware-key`, `/hardware-key/add`), `/staff-kyc-required` and every
+  customer and partner page are the same in both positions. `/support/debug` needs `debugQuery` as well. One place ties
+  the switch to the routes (`switchInternalPages` in `src/App.tsx`): it covers every route with the gate in its element,
+  so a new staff route names no switch. The links and redirects know only an address; `src/config/internal-pages.ts`
+  lists the addresses for them. `src/__tests__/app-routes.test.tsx` walks the route table in both positions and fails
+  when a gated route is not covered or its address is not in that list. It is an app switch although the pages need the
+  API: see the exception in [A feature switch exists only once](#a-feature-switch-exists-only-once).
 - The staff sign-in with a YubiKey has no switch of this app, because it depends on the API
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). The API's switch `hardwareKeyLogin` decides
   whether the proof is required; the API serves its hardware-key routes (status, registration, sign-in and the
@@ -1144,6 +1156,10 @@ repository:
 - A feature that lives entirely in the app, and only such a feature, may have its switch in the app, in
   `src/config/features/` ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)).
 - Review: a new app switch for a feature that depends on the backend blocks the merge.
+- **The one exception:** `internalPages`. It decides only whether this frontend offers the staff pages. The API keeps
+  serving them to another frontend, so a switch of the API would take them away there as well. The switch grants
+  nothing: with it on, the API and the hardware-key gate still decide who opens a page. It is no precedent for another
+  app switch.
 - Existing app switches that break this rule are debt; each is removed only by an order of its own.
 
 Interpretation, by the session that wrote this down (the owner may correct it): a feature depends on the backend when it
