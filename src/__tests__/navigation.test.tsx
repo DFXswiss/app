@@ -730,7 +730,9 @@ describe('Navigation', () => {
         openMenu();
 
         expect(linkLabels()).not.toEqual(
-          expect.arrayContaining([expect.stringMatching(/^(Hardware keys|Staff sign-in|Add a further YubiKey|Approve your YubiKey.*)$/)]),
+          expect.arrayContaining([
+            expect.stringMatching(/^(Hardware keys|Staff sign-in|Add a further YubiKey|Approve your YubiKey.*)$/),
+          ]),
         );
       });
     });

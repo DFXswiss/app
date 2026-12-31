@@ -1155,12 +1155,7 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
   });
 
   const REFUSALS: [string, string, NonNullable<ApprovalScenario['refusal']>, string][] = [
-    [
-      '08',
-      'wrong-key',
-      { status: 403, code: 'HardwareKeyNotRegistered' },
-      'Das ist nicht dein registrierter YubiKey',
-    ],
+    ['08', 'wrong-key', { status: 403, code: 'HardwareKeyNotRegistered' }, 'Das ist nicht dein registrierter YubiKey'],
     [
       '09',
       'already-approved',

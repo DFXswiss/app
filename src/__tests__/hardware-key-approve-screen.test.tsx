@@ -272,15 +272,18 @@ describe('the signal of the API', () => {
     ['a number', status({ keySelfApproval: 1 })],
     ['an object', status({ keySelfApproval: {} })],
     ['no status at all', null],
-  ])('says calmly that the approval is not available when the signal is %s, and calls none of its routes', async (_, answer) => {
-    mockAuth.getStatus.mockResolvedValue(answer);
-    renderPage();
+  ])(
+    'says calmly that the approval is not available when the signal is %s, and calls none of its routes',
+    async (_, answer) => {
+      mockAuth.getStatus.mockResolvedValue(answer);
+      renderPage();
 
-    expect(await heading(TITLES.notOffered)).toHaveFocus();
-    expect(buttons()).toEqual([]);
-    expect(mockAuth.getOwnKeys).not.toHaveBeenCalled();
-    expectNoApprovalRequest();
-  });
+      expect(await heading(TITLES.notOffered)).toHaveFocus();
+      expect(buttons()).toEqual([]);
+      expect(mockAuth.getOwnKeys).not.toHaveBeenCalled();
+      expectNoApprovalRequest();
+    },
+  );
 
   it('counts an API without the hardware-key routes (404) as one that does not offer the approval', async () => {
     mockAuth.getStatus.mockRejectedValue(apiError(404));
@@ -319,9 +322,11 @@ describe('the keys that wait', () => {
     try {
       mockApproval.getSelfApprovals.mockResolvedValue([]);
       renderPage();
-      await act(() => jest.advanceTimersByTimeAsync(10 * 60 * 1000));
+      expect(await heading(TITLES.none)).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(10 * 60 * 1000);
+      });
 
-      expect(screen.getByRole('heading', { name: TITLES.none })).toBeInTheDocument();
       expect(mockAuth.getStatus).toHaveBeenCalledTimes(1);
       expect(mockApproval.getSelfApprovals).toHaveBeenCalledTimes(1);
     } finally {
@@ -425,10 +430,7 @@ describe('with the DFX YubiKey app', () => {
           namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss'],
         }),
     ],
-    [
-      'names no namespaces',
-      () => mockHelper.getHelperStatus.mockResolvedValue({ version: '1.0.0', keyPresent: true }),
-    ],
+    ['names no namespaces', () => mockHelper.getHelperStatus.mockResolvedValue({ version: '1.0.0', keyPresent: true })],
     [
       'refuses the namespace',
       () => mockHelper.signWithHelper.mockRejectedValue(helperError('denied', 'namespace_refused')),
@@ -550,6 +552,15 @@ describe('the two touches in the browser after the app could not confirm', () =>
       expect(mockWebAuthn.get).not.toHaveBeenCalled();
     },
   );
+
+  it('shows an error when the options get no answer, without a touch', async () => {
+    mockAuth.createWebAuthnLoginOptions.mockRejectedValue(apiError(500));
+    await confirm();
+    await click('Confirm with a touch');
+
+    expect(await heading(TITLES.error)).toBeInTheDocument();
+    expect(mockWebAuthn.get).not.toHaveBeenCalled();
+  });
 
   it('names a wrong key when the API refuses the touched one', async () => {
     mockAuth.verifyWebAuthnLogin.mockRejectedValue(apiError(403, HardwareKeyErrorCode.NOT_REGISTERED));
