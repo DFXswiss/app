@@ -73,16 +73,31 @@ function deferred<T>() {
 }
 const refusal = (code: string, more: object = {}) => Object.assign(new Error(code), { statusCode: 400, code, ...more });
 
-// wallet-api with a list that a case sets; every change goes through `change`.
+// wallet-api with a list that a case sets; every change goes through `change`, which answers the contact as sent, and
+// every reading of the list through `read`.
 let contacts: Contact[];
+let read: () => Promise<unknown>;
 const change = jest.fn();
+interface Change {
+  url: string;
+  data?: { name: string; addresses: { address: string }[] };
+}
 beforeEach(() => {
   contacts = [ANNA, BEN, CLOSED, NONE];
   mockSpark = undefined;
-  change.mockReset().mockResolvedValue({ id: 'new' });
+  change.mockReset().mockImplementation(async ({ url, data }: Change) =>
+    data
+      ? {
+          id: url.split('/')[2] ?? 'new',
+          name: data.name,
+          addresses: data.addresses.map((item) => address(item.address)),
+        }
+      : undefined,
+  );
+  read = () => Promise.resolve({ contacts, limits });
   mockRequest.mockReset().mockImplementation((token: string, request: { method: string }) => {
     expect(token).toBe(TOKEN);
-    return request.method === 'GET' ? Promise.resolve({ contacts, limits }) : change(request);
+    return request.method === 'GET' ? read() : change(request);
   });
 });
 
@@ -214,7 +229,7 @@ describe.each([
     expect(button('Saving…')).toBeDisabled();
     expect(button('Back')).toBeDisabled();
     contacts = [ANNA];
-    await act(async () => answer.resolve({ id: 'c1' }));
+    await act(async () => answer.resolve(ANNA));
     expect(change).toHaveBeenCalledWith({
       url: 'wallet/contacts',
       method: 'POST',
@@ -298,10 +313,125 @@ describe.each([
     expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
     contacts = [ANNA];
     await press('Save');
+    // The contact opens as wallet-api answers it now, not as the list showed it before.
+    contacts = [{ ...ANNA, name: 'Annette', addresses: [address('bc1qnow')] }];
     await press('Open Anna');
     expect(heading()).toHaveTextContent('Edit contact');
-    expect(screen.getByLabelText('Name')).toHaveValue('Anna');
+    expect(screen.getByLabelText('Name')).toHaveValue('Annette');
+    expect(screen.getByLabelText('Address')).toHaveValue('bc1qnow');
+    await press('Back');
+    expect(button('Edit Annette')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Edit Anna' })).toBeNull();
   });
+
+  // The reading of the list that follows every change.
+  describe.each<[string, () => Promise<unknown>]>([
+    ['is not answered yet', () => new Promise(() => undefined)],
+    ['fails', () => Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }))],
+  ])('while the reading after a change %s', (_state, reading) => {
+    const names = () =>
+      within(screen.getByRole('list', { name: 'Contacts' }))
+        .getAllByRole('button', { name: /^Edit / })
+        .map((item) => item.getAttribute('aria-label'));
+
+    it('lists, offers and changes a contact with its new address only', async () => {
+      const { onChoose } = await open();
+      read = reading;
+      await press('Edit Anna');
+      type('Address', 'bc1qnew');
+      await press('Save');
+      expect(heading()).toHaveTextContent('Contacts');
+      expect(names()).toEqual(['Edit Anna', 'Edit Ben', 'Edit Clara', 'Edit Dora']);
+      type('Search contacts', BTC);
+      expect(screen.getByText('No contact found')).toBeVisible();
+      type('Search contacts', '');
+      await press(/^Anna/);
+      expect(onChoose.mock.calls).toEqual([[{ name: 'Anna', address: 'bc1qnew' }]]);
+
+      await press('Edit Anna');
+      expect(screen.getByLabelText('Address')).toHaveValue('bc1qnew');
+      type('Name', 'Zora');
+      await press('Save');
+      expect(change).toHaveBeenLastCalledWith({
+        url: 'wallet/contacts/c1',
+        method: 'POST',
+        data: { name: 'Zora', addresses: [{ address: 'bc1qnew' }] },
+      });
+      expect(names()).toEqual(['Edit Ben', 'Edit Clara', 'Edit Dora', 'Edit Zora']);
+    });
+
+    it('lists and offers a created contact in the order of the list', async () => {
+      const { onChoose } = await open();
+      read = reading;
+      await press('Add contact');
+      type('Name', 'Carl');
+      type('Address', 'bc1qcarl');
+      await press('Save');
+      expect(names()).toEqual(['Edit Anna', 'Edit Ben', 'Edit Carl', 'Edit Clara', 'Edit Dora']);
+      await press(/^Carl/);
+      expect(onChoose).toHaveBeenCalledWith({ name: 'Carl', address: 'bc1qcarl' });
+    });
+
+    it('lists a deleted contact no more', async () => {
+      await open();
+      read = reading;
+      await press('Edit Anna');
+      await press('Delete contact');
+      await press('Delete');
+      expect(heading()).toHaveTextContent('Contacts');
+      expect(names()).toEqual(['Edit Ben', 'Edit Clara', 'Edit Dora']);
+      type('Search contacts', BTC);
+      expect(screen.getByText('No contact found')).toBeVisible();
+    });
+  });
+
+  it('goes on with the newest state of a contact that is read while a step of it is open', async () => {
+    await open();
+    const first = deferred<unknown>();
+    read = () => first.promise;
+    await press('Edit Anna');
+    await press('Save');
+    await press(/^Ben/);
+    contacts = [{ ...BEN, addresses: [address('bc1qnow'), address('bc1qmore')] }];
+    await act(async () => first.resolve({ contacts, limits }));
+    const rows = within(screen.getByRole('list', { name: 'Addresses' })).getAllByRole('button');
+    expect(rows.map((row) => row.textContent)).toEqual(['Bitcoin addressbc1qnow', 'Bitcoin addressbc1qmore']);
+    await press('Edit contact');
+    expect(screen.getByLabelText('Address 1')).toHaveValue('bc1qnow');
+
+    // A contact that is gone from the list keeps its open step; wallet-api answers what is done with it.
+    const second = deferred<unknown>();
+    read = () => second.promise;
+    await press('Save');
+    await press('Edit Ben');
+    await act(async () => second.resolve({ contacts: [], limits }));
+    expect(screen.getByLabelText('Address 1')).toHaveValue('bc1qnow');
+    await press('Delete contact');
+    expect(screen.getByText('Delete Ben?')).toBeVisible();
+  });
+
+  it.each(['false', 'true', 1, {}, null, undefined])(
+    'takes an address as payable only when wallet-api says true, not %p',
+    async (usable) => {
+      const broken = (text: string) => address(text, { usable: usable as boolean });
+      contacts = [
+        { ...ANNA, addresses: [broken(BTC)] },
+        { ...BEN, addresses: [broken('one'), address('two')] },
+      ];
+      const { onChoose } = await open();
+      const reason = 'Cannot be paid from this wallet at the moment.';
+      expect(button(/^Anna/)).toHaveTextContent(reason);
+      await press(/^Anna/);
+      expect(button(/^Bitcoin address/)).toBeDisabled();
+      expect(button(/^Bitcoin address/)).toHaveTextContent(reason);
+      await press('Back');
+      await press(/^Ben/);
+      const rows = within(screen.getByRole('list', { name: 'Addresses' })).getAllByRole('button');
+      expect(rows.map((row) => (row as HTMLButtonElement).disabled)).toEqual([true, false]);
+      expect(rows[1]).not.toHaveTextContent(reason);
+      expect(onChoose).not.toHaveBeenCalled();
+    },
+  );
 
   it('takes the duplicate of a repeated save as saved when the answer of the first was lost', async () => {
     contacts = [];

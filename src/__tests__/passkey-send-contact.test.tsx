@@ -31,6 +31,7 @@ import { shortMiddle } from '../components/home/wallet/passkey-bitcoin';
 import { PasskeyContactSaving } from '../components/home/wallet/passkey-contact-save';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
+import { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
 import {
   DESTINATION_REFUSED,
   DESTINATION_UNSUPPORTED,
@@ -75,21 +76,26 @@ describe.each([
       }),
   );
 
+  // The way back the panel names to the Back of its page (SendPageStep.setBack).
+  const setBack = jest.fn();
   async function open(extra: Partial<Panel> = {}) {
+    setBack.mockReset();
     const view = render(
       <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
-        <PasskeyContactSaving token="wallet-token">
-          <PasskeySendPanel
-            form
-            loadFees={async () => ({ rates: { fast: 3, normal: 2, slow: 1 } })}
-            send={send}
-            onDone={jest.fn()}
-            network="regtest"
-            availableSats="150000"
-            contact={ANNA}
-            {...extra}
-          />
-        </PasskeyContactSaving>
+        <SendPageStepContext.Provider value={{ report: jest.fn(), setBack, setBusy: jest.fn() } as never}>
+          <PasskeyContactSaving token="wallet-token">
+            <PasskeySendPanel
+              form
+              loadFees={async () => ({ rates: { fast: 3, normal: 2, slow: 1 } })}
+              send={send}
+              onDone={jest.fn()}
+              network="regtest"
+              availableSats="150000"
+              contact={ANNA}
+              {...extra}
+            />
+          </PasskeyContactSaving>
+        </SendPageStepContext.Provider>
       </GlassDesignContext.Provider>,
     );
     await act(async () => undefined);
@@ -153,6 +159,49 @@ describe.each([
     expect(screen.queryByTestId('passkey-send-checking')).toBeNull();
     expect(screen.getByRole('button', { name: glass ? 'Continue to review' : 'Continue' })).toBeEnabled();
   });
+
+  if (glass) {
+    it('offers no other recipient before the answer, so none can be overtaken by it', async () => {
+      await open({ checkDestination: () => new Promise(() => undefined) });
+      expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+      expect(screen.getByLabelText('Bitcoin address')).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Scan' })).toBeDisabled();
+      // Back leaves the page, and with it the check.
+      expect(setBack.mock.calls.at(-1)?.[0]).toBeUndefined();
+    });
+  } else {
+    describe.each(['Change', 'Back'])('%s before the answer', (way) => {
+      it.each<[string, (value: unknown) => Promise<unknown>]>([
+        ['success', (value) => Promise.resolve(value)],
+        ['refusal', () => Promise.reject(new Error('late'))],
+      ])('stays at the camera when a %s arrives late, and takes another recipient', async (_answer, late) => {
+        let settle: (value: unknown) => void = () => undefined;
+        const checkDestination = jest
+          .fn(bitcoin)
+          .mockImplementationOnce(() => new Promise((resolve) => (settle = resolve as typeof settle)));
+        await open({ checkDestination });
+        expect(screen.getByTestId('passkey-send-checking')).toBeVisible();
+        if (way === 'Change') await press('Change');
+        else await act(async () => setBack.mock.calls.at(-1)?.[0]());
+        expect(screen.getByTestId('passkey-send-camera')).toBeInTheDocument();
+        expect(screen.queryByTestId('passkey-send-checking')).toBeNull();
+
+        await act(async () => settle(late(await bitcoin(ADDR))));
+        expect(screen.getByTestId('passkey-send-camera')).toBeInTheDocument();
+        expect(screen.queryByTestId('passkey-send-recipient')).toBeNull();
+        expect(screen.queryByTestId('passkey-send-destination-error')).toBeNull();
+        expect(name()).toBeNull();
+
+        await press('Enter');
+        const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+        fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: OTHER } });
+        await act(async () => void fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
+        expect(screen.getByTestId('passkey-send-recipient')).toHaveTextContent(shortMiddle(OTHER));
+        expect(name()).toBeNull();
+      });
+    });
+  }
 
   it.each([
     [

@@ -8,11 +8,13 @@ import {
   contactKind,
   contactReason,
   contactRefusal,
+  contactUsable,
   createContact,
   deleteContact,
   entryRefusal,
   loadContacts,
   updateContact,
+  withContact,
   type Contact,
   type ContactAddress,
   type ContactBook,
@@ -79,7 +81,8 @@ interface ContactFormProps {
   address?: string;
   limits?: ContactBook['limits'];
   returnFocus?: HTMLElement | null;
-  onSaved: () => void;
+  // The contact as wallet-api stored it.
+  onSaved: (contact: Contact) => void;
   // The contact that has an address already, loaded to be changed.
   onOpen: (contact: Contact) => void;
   onDelete?: () => void;
@@ -154,14 +157,16 @@ export function PasskeyContactForm({
   const save = () =>
     attempt(async () => {
       const entry = { name, addresses: typed.map((field) => field.text.trim()) };
+      let saved: Contact;
       try {
-        if (contact) await updateContact(token, contact.id, entry);
-        else await createContact(token, entry, retry.current);
+        saved = contact
+          ? await updateContact(token, contact.id, entry)
+          : await createContact(token, entry, retry.current);
       } catch (caught) {
         retry.current = retry.current || contactAnswerLost(caught);
         return entryRefusal(token, caught, entry, contact);
       }
-      if (mounted.current) onSaved();
+      if (mounted.current) onSaved(saved);
       return undefined;
     });
 
@@ -337,8 +342,17 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
     setView(next);
   }
 
-  // Back to the list after a change: it is read again, as wallet-api answers it now. The result comes after the list, so
-  // the live region is there before its text.
+  const contacts = book?.contacts ?? [];
+  // The newest known state of the contact a step was opened with.
+  const newest = (contact: Contact) => contacts.find(({ id }) => id === contact.id) ?? contact;
+
+  // A contact wallet-api just answered takes its place in the list at once.
+  function put(contact: Contact): void {
+    setBook((shown) => shown && withContact(shown, contact));
+  }
+
+  // Back to the list after a change, which the list shows already: it is read again, as wallet-api answers it now, and
+  // stays as it is when that fails. The result comes after the list, so the live region is there before its text.
   function changed(text: string): void {
     show({ name: 'list' });
     void load().then(() => setMessage(text));
@@ -362,7 +376,8 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   // One address that can be paid goes on at once; several, or one that cannot, are shown to choose from.
   function pick(contact: Contact): void {
     const [only, ...more] = contact.addresses;
-    if (onChoose && more.length === 0 && only?.usable) onChoose({ name: contact.name, address: only.address });
+    if (onChoose && more.length === 0 && only && contactUsable(only))
+      onChoose({ name: contact.name, address: only.address });
     else show({ name: 'choose', contact });
   }
 
@@ -374,15 +389,21 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   ) : null;
 
   if (view.name === 'form') {
-    const { contact } = view;
+    const contact = view.contact && newest(view.contact);
     return (
       <PasskeyContactForm
         key={contact?.id ?? 'new'}
         token={token}
         contact={contact}
         limits={book?.limits}
-        onSaved={() => changed('Contact saved.')}
-        onOpen={(owner) => show({ name: 'form', contact: owner })}
+        onSaved={(saved) => {
+          put(saved);
+          changed('Contact saved.');
+        }}
+        onOpen={(owner) => {
+          put(owner);
+          show({ name: 'form', contact: owner });
+        }}
         onDelete={contact ? () => show({ name: 'delete', contact }) : undefined}
         onBack={list}
         onClose={list}
@@ -391,7 +412,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   }
 
   if (view.name === 'delete') {
-    const { contact } = view;
+    const contact = newest(view.contact);
     const back = () => show({ name: 'form', contact });
     return (
       <PasskeySheet title={t('Delete contact')} busy={busy} onBack={back} onClose={back}>
@@ -415,7 +436,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   }
 
   if (view.name === 'choose') {
-    const { contact } = view;
+    const contact = newest(view.contact);
     return (
       <PasskeySheet title={t('Choose an address')} onBack={list} onClose={list}>
         <div>
@@ -426,7 +447,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
                 <button
                   type="button"
                   className={ROW}
-                  disabled={!onChoose || !item.usable}
+                  disabled={!onChoose || !contactUsable(item)}
                   onClick={() => onChoose?.({ name: contact.name, address: item.address })}
                 >
                   <AddressText item={item} />
@@ -445,7 +466,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   }
 
   const wanted = search.trim().toLowerCase();
-  const found = (book?.contacts ?? []).filter(
+  const found = contacts.filter(
     (contact) =>
       contact.name.toLowerCase().includes(wanted) ||
       contact.addresses.some((item) => item.address.toLowerCase().includes(wanted)),
@@ -538,7 +559,7 @@ function AddressText({ item }: { item: ContactAddress }): JSX.Element {
     <span className="min-w-0 flex-1">
       {kind ? <span className="block text-base font-medium">{t(kind)}</span> : null}
       <span className="block break-all font-mono text-sm leading-[1.43]">{item.address}</span>
-      {item.usable ? null : <span className={SUB}>{t(contactReason(item.reason))}</span>}
+      {contactUsable(item) ? null : <span className={SUB}>{t(contactReason(item.reason))}</span>}
     </span>
   );
 }
@@ -555,7 +576,7 @@ function ContactText({ contact }: { contact: Contact }): JSX.Element {
       ) : only ? (
         <>
           <span className={`${SUB} font-mono`}>{shortMiddle(only.address)}</span>
-          {only.usable ? null : <span className={SUB}>{t(contactReason(only.reason))}</span>}
+          {contactUsable(only) ? null : <span className={SUB}>{t(contactReason(only.reason))}</span>}
         </>
       ) : null}
     </span>

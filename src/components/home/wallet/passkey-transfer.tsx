@@ -2873,8 +2873,11 @@ export function PasskeySendPanel({
     };
   }, []);
 
-  // The camera stage mounts the recipient field, which starts the camera.
+  // The camera stage mounts the recipient field, which starts the camera. The check of a contact's address that is still
+  // on its way no longer changes the page.
   function goToScan(): void {
+    destinationGenRef.current += 1;
+    setChecking(false);
     setHandover(undefined);
     sendGenerationRef.current += 1;
     const resolve = decideRef.current;

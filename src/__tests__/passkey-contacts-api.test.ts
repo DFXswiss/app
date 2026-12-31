@@ -14,11 +14,13 @@ import {
   contactOf,
   contactReason,
   contactRefusal,
+  contactUsable,
   createContact,
   deleteContact,
   entryRefusal,
   loadContacts,
   updateContact,
+  withContact,
   type Contact,
 } from '../components/home/wallet/passkey-contacts-api';
 import de from '../translations/languages/de.json';
@@ -224,6 +226,35 @@ describe('the address a refusal is about', () => {
       expect(answer).toEqual({ text: 'This address is entered twice or already saved.', index: 1 });
     }
   });
+});
+
+it.each([
+  [true, true],
+  [false, false],
+  ['false', false],
+  ['true', false],
+  [1, false],
+  [{}, false],
+  [null, false],
+  [undefined, false],
+])('an address with usable %p can be paid: %p', (usable, paid) => {
+  const [address] = contact('c1', 'Anna', 'a').addresses;
+  expect(contactUsable({ ...address, usable: usable as boolean })).toBe(paid);
+});
+
+it('puts a contact into the list in the order of wallet-api, once, and changes no other one', () => {
+  const list = book(contact('c2', 'anna', 'a'), contact('c4', 'Ben', 'b'), contact('c6', 'Élodie', 'e'));
+  const order = (saved: Contact) => withContact(list, saved).contacts.map(({ id }) => id);
+  expect(order(contact('c5', 'Clara', 'c'))).toEqual(['c2', 'c4', 'c5', 'c6']);
+  expect(order(contact('c5', 'Zoe', 'z'))).toEqual(['c2', 'c4', 'c6', 'c5']);
+  // The same name without regard to case: the id decides.
+  expect(order(contact('c1', 'ANNA', 'x'))).toEqual(['c1', 'c2', 'c4', 'c6']);
+  expect(order(contact('c3', 'ANNA', 'x'))).toEqual(['c2', 'c3', 'c4', 'c6']);
+  // A changed contact takes the place of the old one, or that of its new name.
+  const changed = contact('c4', 'Ben', 'new');
+  expect(withContact(list, changed)).toEqual({ ...list, contacts: [list.contacts[0], changed, list.contacts[2]] });
+  expect(order(contact('c4', 'Zoe', 'b'))).toEqual(['c2', 'c6', 'c4']);
+  expect(list.contacts).toHaveLength(3);
 });
 
 it('finds the contact of an address letter by letter and normalises nothing', () => {

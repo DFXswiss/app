@@ -67,6 +67,11 @@ export function contactReason(reason: string | undefined): string {
   return reason === 'otherNetwork' ? CONTACT_OTHER_NETWORK : CONTACT_UNSUPPORTED;
 }
 
+// Whether an address can be paid now: only wallet-api's `true` says so, any other value does not.
+export function contactUsable({ usable }: ContactAddress): boolean {
+  return usable === true;
+}
+
 export const CONTACT_GONE = 'This contact no longer exists.';
 
 // wallet-api's refusals, each with what the user can do. A code that is not here shows wallet-api's own sentence.
@@ -157,6 +162,20 @@ export function contactOf(contacts: Contact[], address: string): Contact | undef
   return contacts.find((contact) => contact.addresses.some((item) => item.address === address));
 }
 
+// wallet-api's order of the list: by name without regard to case, then by id.
+const NAME_ORDER = new Intl.Collator('en', { sensitivity: 'accent' });
+
+// The list with a contact wallet-api just answered in the place of the one it had, or as a new one, until the list is
+// read again.
+export function withContact(book: ContactBook, contact: Contact): ContactBook {
+  const others = book.contacts.filter(({ id }) => id !== contact.id);
+  const next = others.findIndex(
+    ({ id, name }) => (NAME_ORDER.compare(contact.name, name) || (contact.id < id ? -1 : 1)) < 0,
+  );
+  const position = next < 0 ? others.length : next;
+  return { ...book, contacts: [...others.slice(0, position), contact, ...others.slice(position)] };
+}
+
 const body = ({ name, addresses }: ContactEntry) => ({ name, addresses: addresses.map((address) => ({ address })) });
 
 function contactUrl(id: string): `wallet/contacts/${string}` {
@@ -177,7 +196,7 @@ function isEntry({ name, addresses }: Contact, entry: ContactEntry): boolean {
 // is saved already, the first request arrived only if the list shows exactly this contact, which is then the answer. An
 // older contact of this name with other addresses, an address wallet-api stored in another form and a list that cannot
 // be read prove nothing: the refusal stands.
-export async function createContact(token: string, entry: ContactEntry, retry: boolean): Promise<{ id: string }> {
+export async function createContact(token: string, entry: ContactEntry, retry: boolean): Promise<Contact> {
   try {
     return await walletContactRequest<Contact>(token, { url: 'wallet/contacts', method: 'POST', data: body(entry) });
   } catch (caught) {
@@ -189,7 +208,7 @@ export async function createContact(token: string, entry: ContactEntry, retry: b
   }
 }
 
-export function updateContact(token: string, id: string, entry: ContactEntry): Promise<{ id: string }> {
+export function updateContact(token: string, id: string, entry: ContactEntry): Promise<Contact> {
   return walletContactRequest<Contact>(token, { url: contactUrl(id), method: 'POST', data: body(entry) });
 }
 
