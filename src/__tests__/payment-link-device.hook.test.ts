@@ -42,7 +42,9 @@ describe('useIsHandheld', () => {
   it('stays true on a phone that asks for the desktop site, whose user agent is the one of a desktop', () => {
     jest
       .spyOn(window.navigator, 'userAgent', 'get')
-      .mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15');
+      .mockReturnValue(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15',
+      );
     devicePointer('coarse');
 
     expect(renderHook(() => useIsHandheld()).result.current).toBe(true);
