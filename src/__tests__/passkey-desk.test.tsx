@@ -10581,6 +10581,25 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(screen.queryByText('Received Bitcoin')).toBeNull();
   });
 
+  // Lightning is on here (wallet-api's spark family): its balance would be one network of the asset Bitcoin.
+  it.each([
+    ['on', () => mockGetAssets.mockResolvedValue(REGISTRY)],
+    ['off', () => mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' })],
+  ])('shows no Lightning balance on the home of a hosted test chain with the asset list %s', async (_case, answer) => {
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+    answer();
+    open(ring(), { bitcoinNetwork: 'regtest' });
+    await renderDesk();
+    await waitFor(() => expect(mockGetAssets).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(screen.getByTestId('passkey-mainnet-unavailable')).toBeInTheDocument();
+    expect(screen.getByTestId('spark-notice')).toBeInTheDocument();
+    expect(screen.queryByTestId('spark-balance')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Your assets' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Your wallet' })).toBeNull();
+    expect(screen.getByRole('main')).not.toHaveTextContent(/\d (BTC|sats)/);
+  });
+
   it('opens no bank purchase or sale on a hosted test chain and signs in to nothing for them', async () => {
     (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
     mockGetWalletSettings.mockResolvedValue(OFF);
