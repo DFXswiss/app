@@ -71,18 +71,58 @@ describe('the routes', () => {
     await expect(deleteContact(TOKEN, 'c1')).rejects.toBe(limited);
   });
 
-  it('takes a duplicate of the same contact as created only after an answer was lost', async () => {
+  describe('a duplicate when a contact is created', () => {
     const duplicate = refusal('ContactAddressDuplicate', {}, 409);
-    const entry = { name: ' Anna ', addresses: ['BC1Q'] };
-    mockRequest.mockRejectedValueOnce(duplicate);
-    await expect(createContact(TOKEN, entry, false)).rejects.toBe(duplicate);
-    expect(mockRequest).toHaveBeenCalledTimes(1);
+    const entry = { name: ' Anna ', addresses: ['bc1q', 'a@b.ch'] };
 
-    mockRequest.mockRejectedValueOnce(duplicate).mockResolvedValueOnce(book(contact('c1', 'Anna', 'bc1q')));
-    await expect(createContact(TOKEN, entry, true)).resolves.toEqual({ id: 'c1', name: 'Anna' });
-    // Another contact has the address: the duplicate stands.
-    mockRequest.mockRejectedValueOnce(duplicate).mockResolvedValueOnce(book(contact('c2', 'Ben', 'bc1q')));
-    await expect(createContact(TOKEN, entry, true)).rejects.toBe(duplicate);
+    it('is a refusal on the first attempt, without a look at the list', async () => {
+      mockRequest.mockRejectedValueOnce(duplicate);
+      await expect(createContact(TOKEN, entry, false)).rejects.toBe(duplicate);
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('is the created contact after a lost answer when the list shows exactly the entry', async () => {
+      const anna = contact('c1', 'Anna', 'a@b.ch', 'bc1q');
+      mockRequest.mockRejectedValueOnce(duplicate).mockResolvedValueOnce(book(contact('c2', 'Ben', 'x'), anna));
+      await expect(createContact(TOKEN, entry, true)).resolves.toBe(anna);
+    });
+
+    it('stays a refusal after a lost answer when an older contact of the name has only one of the addresses', async () => {
+      const list = book(contact('c1', 'Anna', 'bc1q'));
+      mockRequest.mockRejectedValueOnce(duplicate).mockResolvedValue(list);
+      await expect(createContact(TOKEN, entry, true)).rejects.toBe(duplicate);
+      // What the form shows then: the older contact, with the way to open it.
+      await expect(entryRefusal(TOKEN, duplicate, entry)).resolves.toEqual({
+        text: 'This address is already saved in another contact.',
+        index: 0,
+        owner: { id: 'c1', name: 'Anna' },
+      });
+    });
+
+    it.each([
+      ['another name', contact('c1', 'Ben', 'bc1q', 'a@b.ch')],
+      ['another address', contact('c1', 'Anna', 'bc1q', 'other')],
+      ['one address more', contact('c1', 'Anna', 'bc1q', 'a@b.ch', 'other')],
+      ['an address in another form', contact('c1', 'Anna', 'BC1Q', 'a@b.ch')],
+    ])('stays a refusal after a lost answer when the contact has %s', async (_difference, saved) => {
+      mockRequest.mockRejectedValueOnce(duplicate).mockResolvedValueOnce(book(saved));
+      await expect(createContact(TOKEN, entry, true)).rejects.toBe(duplicate);
+    });
+
+    it('stays a refusal when an address was entered twice, or the list cannot be read', async () => {
+      const twice = { name: 'Anna', addresses: ['bc1q', 'bc1q'] };
+      mockRequest.mockRejectedValueOnce(duplicate).mockResolvedValueOnce(book(contact('c1', 'Anna', 'bc1q', 'other')));
+      await expect(createContact(TOKEN, twice, true)).rejects.toBe(duplicate);
+      mockRequest.mockRejectedValueOnce(duplicate).mockRejectedValueOnce(new Error('offline'));
+      await expect(createContact(TOKEN, entry, true)).rejects.toBe(duplicate);
+    });
+
+    it('is not looked for when a repeated attempt is refused for another reason', async () => {
+      const full = refusal('ContactLimit', {}, 409);
+      mockRequest.mockRejectedValueOnce(full);
+      await expect(createContact(TOKEN, entry, true)).rejects.toBe(full);
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('knows an answer that was lost from a refusal', () => {

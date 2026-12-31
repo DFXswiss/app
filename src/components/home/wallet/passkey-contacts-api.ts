@@ -163,14 +163,28 @@ function contactUrl(id: string): `wallet/contacts/${string}` {
   return `wallet/contacts/${encodeURIComponent(id)}`;
 }
 
-// A new contact. `retry`: the same contact was sent before and its answer was lost. When wallet-api then says that a
-// contact of this name has the address, the first request arrived and that contact is the answer.
+// Whether a contact of wallet-api's list is exactly the entry: its name and all its addresses, letter by letter. The
+// addresses of a contact differ from each other, so with the same count none of the entry is missing.
+function isEntry({ name, addresses }: Contact, entry: ContactEntry): boolean {
+  return (
+    name === entry.name.trim() &&
+    addresses.length === entry.addresses.length &&
+    addresses.every((item) => entry.addresses.includes(item.address))
+  );
+}
+
+// A new contact. `retry`: a contact was sent before and its answer was lost. When wallet-api then says that an address
+// is saved already, the first request arrived only if the list shows exactly this contact, which is then the answer. An
+// older contact of this name with other addresses, an address wallet-api stored in another form and a list that cannot
+// be read prove nothing: the refusal stands.
 export async function createContact(token: string, entry: ContactEntry, retry: boolean): Promise<{ id: string }> {
   try {
     return await walletContactRequest<Contact>(token, { url: 'wallet/contacts', method: 'POST', data: body(entry) });
   } catch (caught) {
-    const owner = retry ? (await entryRefusal(token, caught, entry)).owner : undefined;
-    if (owner?.name === entry.name.trim()) return owner;
+    if (!retry || passkeyErrorCode(caught) !== 'ContactAddressDuplicate') throw caught;
+    const book = await loadContacts(token).catch(() => undefined);
+    const created = book?.contacts.find((contact) => isEntry(contact, entry));
+    if (created) return created;
     throw caught;
   }
 }
