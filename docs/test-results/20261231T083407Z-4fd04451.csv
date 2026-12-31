@@ -1,0 +1,19 @@
+4fd04451,2026-12-31T05:33:14Z,334.600,8,pass,,e2e/passkey confirmation
+4fd04451,2026-12-31T05:38:49Z,735.308,8,fail,,e2e/passkey contacts and invitation
+4fd04451,2026-12-31T05:51:05Z,327.962,8,fail,,e2e/passkey networks
+4fd04451,2026-12-31T07:46:51Z,1357.827,8,fail,,e2e/passkey wallet
+4fd04451,2026-12-31T05:56:34Z,87.570,8,pass,,e2e/passkey wallet functions
+4fd04451,2026-12-31T05:26:01Z,245.452,8,pass,,e2e/sign-in
+4fd04451,2026-12-31T07:27:32Z,1189.983,8,pass,,e2e/stack setup
+4fd04451,2026-12-31T05:30:08Z,185.235,8,pass,,e2e/wallet entry points
+4fd04451,2026-12-31T04:20:36Z,12.333,8,pass,,handbook image
+4fd04451,2026-12-31T03:44:57Z,60.556,8,pass,,jest/passkey desk
+4fd04451,2026-12-31T03:46:47Z,6.334,8,pass,,jest/passkey networks
+4fd04451,2026-12-31T03:47:31Z,14.364,8,pass,,jest/passkey send
+4fd04451,2026-12-31T03:48:25Z,9.635,8,pass,,jest/passkey settings
+4fd04451,2026-12-31T03:49:08Z,119.484,8,pass,,jest/passkey sign-in
+4fd04451,2026-12-31T03:51:37Z,7.843,8,pass,,jest/passkey wallet
+4fd04451,2026-12-31T03:52:24Z,4.949,8,pass,,jest/wallet client
+4fd04451,2026-12-31T03:56:02Z,286.516,8,fail,,visual/passkey settings
+4fd04451,2026-12-31T04:00:49Z,204.729,8,pass,,visual/passkey sign-in
+4fd04451,2026-12-31T04:04:14Z,483.338,8,fail,,visual/passkey wallet
