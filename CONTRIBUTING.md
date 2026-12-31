@@ -1773,10 +1773,12 @@ person started by hand.
   job. The test judges the commands of a step together with those of the package scripts and shell scripts it calls, up to
   five levels deep and from the directory it is in (`working-directory`, `cd`), with the hooks npm runs around a script
   and at an install (`prelint`, `postinstall`) unless `--ignore-scripts` leaves them out. A shell comment counts for
-  nothing, so an option in one switches nothing off. The test does not follow
+  nothing, so an option in one switches nothing off. The test reads commands as people usually write them and is no
+  shell: it catches an oversight, not somebody who hides a command. It does not follow
   a name or a directory held in a variable, nor a script called through a program it does not know as a wrapper (it knows
-  `timeout`, `env`, `sudo`, `xargs` and the others in `WRAPPER`), and it takes a comment inside quotes
-  (`bash -c '… # …'`) for text;
+  `timeout`, `env`, `sudo`, `xargs` and the others in `WRAPPER`), and it may misread nested quotes, a `#` in them and any
+  other unusual spelling. Such a constructed spelling is a known limit and no defect of the test; the review of the
+  workflow change covers it;
 - a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
   trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of
@@ -3764,8 +3766,10 @@ pull request:
   comparator at the gate's threshold), so a few pixels of noise between
   machines never rewrite the baseline of a screen you did not touch.
 - The checkout changes only after the whole run succeeded and every new file is on the disk. A link in place of a
-  baseline or of its directory and a rendered file that is no complete PNG end the run without a change, and so does a
-  spec that rendered nothing, so a spec whose tests were all skipped keeps its baselines. That protects a whole spec
+  baseline or of its directory, a rendered file that is no complete PNG and a new file whose name differs from another
+  one only in case end the run without a change. Complete means: 8-bit RGB or RGBA as the browser writes it, every
+  checksum right, and image data that unpacks to every row of the size it names. A
+  spec that rendered nothing ends the run as well, so a spec whose tests were all skipped keeps its baselines. That protects a whole spec
   only: within a spec that rendered at least one screenshot, the baseline
   of a skipped test is removed like one no test takes any more.
 - The script commits nothing. Commit the listed files, the removed ones included, with a signed commit in the checkout
