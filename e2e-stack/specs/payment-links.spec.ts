@@ -1397,14 +1397,15 @@ test.describe('Payment links / routes / invoice', () => {
       });
     });
 
-    await timeout.fill('120');
+    // not the default of the API (120 seconds), which the API does not store
+    await timeout.fill('240');
     const save = page.getByRole('button', { name: 'Save', exact: true });
     await expect(save).toBeEnabled({ timeout: 15000 });
     await save.click();
 
     // the form stays open with the typed value and the error, and nothing was stored
     await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(timeout).toHaveValue('120');
+    await expect(timeout).toHaveValue('240');
     expect(refused).toBe(1);
     expect(await storedConfig()).toBe(before);
 
@@ -1419,7 +1420,7 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('Default configuration', { exact: true })).toBeVisible();
     await expect
       .poll(async () => JSON.parse((await storedConfig()) ?? '{}').paymentTimeout, { timeout: 15000 })
-      .toBe(120);
+      .toBe(240);
   });
 
   // =========================================================================

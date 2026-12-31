@@ -2964,9 +2964,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   that a real phone or tablet reports a coarse pointer, or that a wallet scans the code or opens the payment.
 - **`e2e-stack/specs/payment-links.spec.ts`: the wallet and the phone of the QR code cases.**
   The stack seeds no wallet app, so SQL writes one (`wallet_app`), which the real API then lists; the case without a
-  listed wallet runs before that. The phone is Chromium's touch emulation. The payment link, its `displayQr` and its payment are written with SQL, the quote comes from the real
-  API. A green run does not prove that a real iPhone with "Request desktop site" reports a coarse pointer, that a wallet
-  scans the code or opens, or that a payment from a real wallet arrives.
+  listed wallet runs before that. The phone is Chromium's touch emulation. The payment link, its `displayQr` and its
+  payment are written with SQL, the quote comes from the real API. A green run does not prove that a real iPhone with
+  "Request desktop site" reports a coarse pointer, that a wallet scans the code or opens, or that a payment from a real
+  wallet arrives.
 - **The wallet-client unit test replaces the wallet package and the core HTTP client.**
   `src/__tests__/wallet-client.test.ts` replaces `WalletApiAuth`, `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`,
   `walletApiBitcoinNetwork`, `rpIdFor` and `RP_IDS` from `@dfx.swiss/wallet` and `DfxHttpClient` and `WalletApi` from `@dfx.swiss/core`. It
