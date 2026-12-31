@@ -400,6 +400,24 @@ describe('useNavigation', () => {
       expect(screen.getByTestId('search').textContent).toBe('?lang=en');
     });
 
+    // the router decodes the segments, so an encoded address leads to the same page
+    it.each([
+      ['/%63ompliance', true, '/%63ompliance'],
+      ['/%63ompliance', false, '/account'],
+      ['/support//%64ashboard/', false, '/account'],
+      ['/compliance%2Fuser', false, '/compliance%2Fuser'],
+    ])('the encoded path %s with the switch %s opens %s', (path, on, pathname) => {
+      FeatureFlags.internalPages = on;
+      for (const target of [path, { pathname: path }]) {
+        const { unmount } = renderAt('/hardware-key');
+        act(() => {
+          navigation.navigate(target);
+        });
+        expect(screen.getByTestId('pathname').textContent).toBe(pathname);
+        unmount();
+      }
+    });
+
     it.each([
       [true, '/realunit/quotes'],
       [false, '/account'],

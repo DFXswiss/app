@@ -52,6 +52,26 @@ describe('hardwareKeyTarget', () => {
       expect(hardwareKeyTarget({ hardwareKeyTarget: '/compliance/user/7?tab=kyc' })).toBeUndefined();
       expect(hardwareKeyTarget({ hardwareKeyTarget: '/buy?asset-out=BTC' })).toBe('/buy?asset-out=BTC');
     });
+
+    it.each(['/%63ompliance', '/%43ompliance/?tab=kyc#files', '/support//%64ashboard', '/buy/../compliance'])(
+      'has the staff page %s, which the router opens, as target only while the switch is on',
+      (target) => {
+        FeatureFlags.internalPages = true;
+        expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+        FeatureFlags.internalPages = false;
+        expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBeUndefined();
+      },
+    );
+
+    it.each(['/compliance%2Fuser', '/%2563ompliance', '/%zz', '/buy?next=/%63ompliance'])(
+      'keeps %s, which is no staff page to the router, in both positions',
+      (target) => {
+        for (const on of [true, false]) {
+          FeatureFlags.internalPages = on;
+          expect(hardwareKeyTarget({ hardwareKeyTarget: target })).toBe(target);
+        }
+      },
+    );
   });
 });
 
