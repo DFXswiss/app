@@ -187,8 +187,7 @@ import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
 import { evmNetworks } from './passkey-evm-assets';
-import { getEvmProgress, subscribeEvmPayment } from './passkey-evm-payment';
-import { forgetEvmRecords } from './passkey-evm-records';
+import { endEvmPayments, getEvmProgress, subscribeEvmPayment } from './passkey-evm-payment';
 import PasskeyEvmSend from './passkey-evm-send';
 import EvmSendEntry from './passkey-evm-entry';
 import PasskeyWalletPage from './passkey-wallet-page';
@@ -1119,6 +1118,11 @@ export default function PasskeyDesk({
     let config: Awaited<ReturnType<typeof api.getConfig>>;
     try {
       config = await api.getConfig();
+      // An answer without the families is no config: it counts as a failed read, and nothing of the answer before stays.
+      if (typeof config?.families !== 'object' || !config.families) {
+        if (newest() && isLive(session)) setWalletConfig(undefined);
+        throw new Error('The config of wallet-api names no families');
+      }
     } catch (caught) {
       // No config answer: the network and bank pages say so with Try again instead of loading without end.
       if (newest() && isLive(session)) {
@@ -1977,6 +1981,8 @@ export default function PasskeyDesk({
     if (importPaymentInFlight(getOpenPasskey())) return;
     void run(async (client, session, isCurrent) => {
       await withDeskRevocation(async () => {
+        // The token goes with the passkey: what became of an EVM payment is asked for first.
+        await endEvmPayments(session);
         try {
           await client.revoke(session, { confirmLast: revokeLast });
         } catch (caught) {
@@ -1990,8 +1996,8 @@ export default function PasskeyDesk({
         }
         // A revoked passkey's wallet does not stay unlocked on this device.
         await client.forgetOnDevice(session).catch(() => undefined);
-        // Nor do the device's records of its Lightning payments (security review A3) and of its EVM payments.
-        await Promise.all([forgetSparkPayments(), forgetEvmRecords()]);
+        // Nor do the device's records of its Lightning payments (security review A3).
+        await forgetSparkPayments();
         setWords(undefined);
         setSheet(undefined);
         if (sameSession(getOpenPasskey(), session)) {
@@ -2028,13 +2034,14 @@ export default function PasskeyDesk({
     dfxAccount.disconnect().catch(() => undefined);
   };
   // Sign out: locks the wallet, ends its wallet-api session and the DFX account session the passkey opened.
-  // The device's records of the Lightning payments (security review A3) and of the EVM payments go with it.
+  // The device's records of the Lightning payments go with it (security review A3). An EVM payment without a known
+  // outcome is asked for with the session that ends; while the outcome stays unknown, its record stays.
   const signOut = () => {
     closeSheet();
+    void endEvmPayments(getOpenPasskey());
     lockWallet('signed-out');
     dfxAccount.disconnect().catch(() => undefined);
     void forgetSparkPayments();
-    void forgetEvmRecords();
   };
   const startAnother = () => {
     // A confirmed send still holds this passkey. Wiping the ring now would drop it before submission. The same holds for
@@ -2044,11 +2051,11 @@ export default function PasskeyDesk({
     wordsKeys.current = undefined;
     setWords(undefined);
     setSheet(undefined);
+    // As at the sign-out: an EVM payment without a known outcome is asked for before the keys are wiped.
+    void endEvmPayments(getOpenPasskey());
     endSession();
-    // Another passkey on this device: the records of the Lightning payments (security review A3) and of the EVM
-    // payments of this wallet go.
+    // Another passkey on this device: the records of the Lightning payments go (security review A3).
     void forgetSparkPayments();
-    void forgetEvmRecords();
   };
   const readReceive = (family: DerivedReceiveFamily): string => {
     const session = getOpenPasskey();

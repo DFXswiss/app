@@ -19,6 +19,7 @@ import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT } from './passkey-payment';
 import {
   getDeskSend,
   getOpenPasskey,
+  holdSessionEnd,
   reserveEvmPayment,
   sameSession,
   settleEvmPayment,
@@ -32,7 +33,8 @@ import { createWalletClient, type WalletEvmSend } from './wallet-client';
 // session (the lock, the sign-out). EvmSend of @dfx.swiss/wallet prepares, checks, signs and submits; this module
 // decides nothing of a payment. It keeps what the package asks an app to keep:
 // - a confirmed payment until its outcome is known, also on the device (passkey-evm-records.ts), so that a reload or
-//   another tab finds it. It is submitted again as it is, and no new payment starts before its outcome is known;
+//   another tab, or the next sign-in after a sign-out, finds it. It is submitted again as it is, and no new payment
+//   starts before its outcome is known;
 // - `kept` of every payment sent here, so that a speed-up or a cancellation of it is checked against it;
 // - which payments were cancelled here, also on the device: the package does not notice a cancellation wallet-api leaves
 //   out of its answer, so the app does not offer to speed such a payment up.
@@ -315,9 +317,42 @@ export async function retryEvmPayment(): Promise<void> {
   }
 }
 
+/** How long the end of a session waits for wallet-api's answer about its payment. */
+export const EVM_END_WAIT_MS = 10_000;
+
+/**
+ * The session ends (Sign out, "Use another passkey", the passkey is blocked): asks wallet-api, while the token of
+ * `session` is still valid, what became of a payment of its account whose outcome is unknown. Call it before the keys
+ * are wiped and the wallet closes. Known, the outcome is settled as on the page; else the record stays on the device, and
+ * the next sign-in of the account finds the payment and starts no second one. Nothing is submitted here. The session
+ * ends on wallet-api only when the answer is there, at the latest after EVM_END_WAIT_MS.
+ */
+export async function endEvmPayments(session: OpenPasskey | undefined): Promise<void> {
+  // A payment that is being submitted settles its record itself, also after the wallet closed.
+  if (!session?.keys || !session.accountId || getDeskSend()?.kind === 'evm') return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, EVM_END_WAIT_MS);
+  });
+  const asked = Promise.race([askAtEnd(session, session.keys), late]).finally(() => clearTimeout(timer));
+  holdSessionEnd(session.token, asked);
+  await asked;
+}
+
+async function askAtEnd(session: OpenPasskey, keys: NonNullable<OpenPasskey['keys']>): Promise<void> {
+  try {
+    const send = createWalletClient().evmSend(session, keys);
+    const record = await readEvmRecord(session);
+    if (!record) return;
+    const next = await askOutcome(send, record);
+    if (next.status === 'done' || next.status === 'refused') await settle(session, record.cancels, next);
+  } catch {
+    // Without the device's storage nothing is certain: what it holds stays there.
+  }
+}
+
 async function submitAgain(send: WalletEvmSend, record: EvmPaymentRecord): Promise<EvmProgress> {
   const { review, signed } = record;
-  const { network, prepareId } = review;
   let failed: unknown;
   if (signed) {
     try {
@@ -328,6 +363,13 @@ async function submitAgain(send: WalletEvmSend, record: EvmPaymentRecord): Promi
       failed = error;
     }
   }
+  return askOutcome(send, record, failed);
+}
+
+// Asks wallet-api what became of the payment and submits nothing. `failed` is the submit that proved nothing before.
+async function askOutcome(send: WalletEvmSend, record: EvmPaymentRecord, failed?: unknown): Promise<EvmProgress> {
+  const { review, signed } = record;
+  const { network, prepareId } = review;
   try {
     const answer = await send.outcome({ network, prepareId, hash: signed?.hash });
     return ended(review, answer) ?? { ...record, status: 'unknown', error: failed };

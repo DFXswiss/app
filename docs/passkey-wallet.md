@@ -1641,7 +1641,8 @@ DFX Web Wallet nicht bezahlt.
 
 Die Wallet bietet das Senden auf Ethereum und den weiteren EVM-Netzen auf Mainnet an, solange wallet-api in
 `GET /v1/wallet/config` die Familie `evm` (`families.evm`) und mindestens eines ihrer Netze (`networks`) als
-eingeschaltet meldet. Fehlt die Angabe oder lässt sich die Konfiguration nicht laden, gilt sie als ausgeschaltet, auch
+eingeschaltet meldet. Fehlt die Angabe, lässt sich die Konfiguration nicht laden oder nennt die Antwort keine Familien
+(`families`), gilt sie als ausgeschaltet, auch
 wenn eine frühere Antwort sie eingeschaltet meldete: Die Seite sagt das und liest sie mit **Try again** neu. Die App
 hat dafür keinen eigenen Schalter. Mit `walletGlassDesign` steht die Zeile **Send on Ethereum & EVM** auf der
 Auswahlseite von **Send**, sonst der gleichnamige Knopf auf der Sendeseite.
@@ -1671,7 +1672,11 @@ Bleibt die Antwort auf das Senden aus, zeigt die Seite **The payment may have be
 **Try again** sendet dieselbe signierte Zahlung noch einmal und fragt sonst wallet-api, was aus ihr wurde. Bis dahin
 beginnt keine neue Zahlung auf den EVM-Netzen. Damit das auch nach einem Neuladen und in einem anderen Tab gilt, hält das
 Gerät die bestätigte Zahlung fest, bis ihr Ausgang bekannt ist (CONTRIBUTING.md, «The device never stores wallet data»,
-Punkt 4). Antwortet der Speicher des Browsers nicht, weiss die Wallet nicht, ob eine frühere Zahlung noch offen ist: Die
+Punkt 4). Bei **Sign out**, **Use another passkey** und beim Sperren des Passkeys fragt die Wallet wallet-api mit der
+endenden Sitzung noch einmal nach dem Ausgang. Bleibt er unbekannt, bleibt die Zahlung auf dem Gerät festgehalten: Nach
+der nächsten Anmeldung im selben Konto steht sie wieder an der Stelle des Formulars. Zahlungen anderer Konten in diesem
+Browser bleiben davon unberührt. Antwortet der Speicher des Browsers nicht oder ist der Eintrag beschädigt, weiss die
+Wallet nicht, ob eine frühere Zahlung noch offen ist: Die
 Seite sagt das anstelle des Formulars und bietet **Try again** an, und eine schon geprüfte Zahlung wird nicht signiert.
 Endete die Seite, bevor das Senden zu Ende war, fragt **Try again** nur nach dem Ausgang. Antwortet wallet-api, dass
 nichts angekommen ist, gibt die Wallet die vorbereitete Zahlung zuerst frei; erst danach steht das Formular wieder
@@ -1686,7 +1691,8 @@ und noch ankommen kann. Wer in einem E-Mail-Konto die Passwortabfrage schliesst,
 
 Eine Stornierung bewegt nichts: Die Prüfung und die Liste zeigen die Zahlung, die gestoppt wird. Solange die Stornierung
 nicht bestätigt ist, kann die ursprüngliche Zahlung noch ankommen, und das steht dort. Das Gerät merkt nicht, wenn
-wallet-api eine frühere Stornierung verschweigt. Deshalb hält es fest, welche Zahlungen hier storniert wurden, und bietet
+wallet-api eine frühere Stornierung verschweigt. Deshalb hält es 30 Tage lang fest, auch über eine Abmeldung hinweg,
+welche Zahlungen hier storniert wurden, und bietet
 für sie **Speed up** nicht mehr an, was immer wallet-api meldet. Unter **Cancellations** steht, welche der beiden
 Transaktionen bestätigt wurde: die Stornierung oder doch die Zahlung.
 

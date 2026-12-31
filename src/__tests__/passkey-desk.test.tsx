@@ -152,12 +152,13 @@ jest.mock('../components/home/wallet/passkey-asset-list', () => {
   return { ...actual, __esModule: true, default: AssetList };
 });
 const mockForgetSparkPayments = jest.fn(async () => undefined);
-const mockForgetEvmRecords = jest.fn(async () => undefined);
+const mockReadEvmRecord = jest.fn(async (): Promise<unknown> => undefined);
+const mockSettleEvmRecord = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock('../components/home/wallet/passkey-evm-records', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-evm-records'),
-  forgetEvmRecords: () => mockForgetEvmRecords(),
+  settleEvmRecord: async (...args: unknown[]) => mockSettleEvmRecord(...args),
   // The device's records of the EVM payments have their own tests (passkey-evm-payment.test.ts); here they are empty.
-  readEvmRecord: async () => undefined,
+  readEvmRecord: async () => mockReadEvmRecord(),
   readEvmCancelled: async () => [],
   keepEvmRecord: async () => undefined,
 }));
@@ -365,6 +366,7 @@ import {
   setOpenPasskey,
   settleDeskSend,
   settleSellPayment,
+  whenSessionMayEnd,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
 import { askSettings } from '../components/home/wallet/passkey-settings-return';
@@ -399,7 +401,7 @@ beforeEach(() => {
   FeatureFlags.walletAssetIcons = true;
   FeatureFlags.walletSettingsGroups = false;
   mockForgetSparkPayments.mockClear();
-  mockForgetEvmRecords.mockClear();
+  mockSettleEvmRecord.mockClear();
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   // Expert mode (switch walletExpertMode) is off: the block "PasskeyDesk in Expert mode" switches it on.
@@ -6894,7 +6896,6 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Settings');
     expect(mockForgetSparkPayments).not.toHaveBeenCalled();
-    expect(mockForgetEvmRecords).not.toHaveBeenCalled();
     await click('Use another passkey');
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
@@ -6902,7 +6903,47 @@ describe('PasskeyDesk', () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     // The device's records of the Lightning payments go with it (A3).
     expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
-    expect(mockForgetEvmRecords).toHaveBeenCalledTimes(1);
+  });
+
+  // What becomes of the record, and that the next sign-in finds the payment: passkey-evm-send.test.tsx.
+  it.each([
+    ['Sign out', ['Settings', 'Sign out']],
+    ['Use another passkey', ['Settings', 'Use another passkey']],
+    ['Block passkey', ['Settings', 'Danger zone', 'Block passkey', 'Block']],
+  ])('%s asks for an EVM payment without a known outcome while the token is still valid', async (name, steps) => {
+    const review = { network: 'Ethereum', prepareId: 'p-1', kind: 'payment', payment: {}, summary: {} };
+    mockReadEvmRecord.mockResolvedValueOnce({ review, cancels: [] });
+    let answer: (payment: unknown) => void = () => undefined;
+    const outcome = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+    mockClient.evmSend.mockReturnValueOnce({ outcome });
+    mockClient.revoke.mockClear().mockResolvedValue(undefined);
+    const keys = ring();
+    const session = open(keys, { accountId: 'account-1' });
+    await renderDesk();
+    for (const step of steps) {
+      if (step === 'Block') fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click(step);
+    }
+    expect(outcome).toHaveBeenCalledWith({ network: 'Ethereum', prepareId: 'p-1', hash: undefined });
+    // The wallet closes at once, its session on wallet-api ends after the answer; a blocked passkey takes the token
+    // with it, so the answer comes first.
+    const blocked = name === 'Block passkey';
+    expect(keys.wipe).toHaveBeenCalledTimes(blocked ? 0 : 1);
+    expect(mockClient.revoke).not.toHaveBeenCalled();
+    const end = jest.fn(async () => undefined);
+    const ending = whenSessionMayEnd(session.token, end);
+    await act(async () => undefined);
+    expect(end).not.toHaveBeenCalled();
+    await act(async () => {
+      answer({ prepareId: 'p-1', state: 'broadcast' });
+      await ending;
+    });
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(mockSettleEvmRecord).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'account-1' }), 'p-1', []);
+    if (blocked) await waitFor(() => expect(mockClient.revoke).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(getOpenPasskey()).toBeUndefined());
+    expect(keys.wipe).toHaveBeenCalledTimes(1);
+    setWalletLockReason(undefined);
   });
 
   // The end of the wallet-api session follows the closed session (passkey-guard.test.ts).
@@ -6916,7 +6957,6 @@ describe('PasskeyDesk', () => {
       'Locks the wallet. Your passkey opens it again.',
     );
     expect(mockForgetSparkPayments).not.toHaveBeenCalled();
-    expect(mockForgetEvmRecords).not.toHaveBeenCalled();
     await click('Sign out');
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
@@ -6924,7 +6964,6 @@ describe('PasskeyDesk', () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     // The device's records of the Lightning payments go with it (A3).
     expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
-    expect(mockForgetEvmRecords).toHaveBeenCalledTimes(1);
     setWalletLockReason(undefined);
   });
 
@@ -6971,7 +7010,6 @@ describe('PasskeyDesk', () => {
     // A revoked passkey's wallet does not stay unlocked on this device, nor its records of Lightning payments (A3).
     expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(session);
     expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
-    expect(mockForgetEvmRecords).toHaveBeenCalledTimes(1);
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(walletClosedInTab()).toBe(true);
@@ -11843,6 +11881,42 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
             within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }),
           );
         });
+        await waitFor(() => expect(screen.getByTestId('evm-page')).toBeInTheDocument());
+      });
+
+      // A successful answer that names no families is a failed read, not the answer before it.
+      it.each([
+        ['an empty object', {}],
+        ['null', null],
+        ['families that are no object', { families: null }],
+      ])('offers nothing after a config answer of %s, on or failed before, until one answers', async (_name, body) => {
+        evmConfig(true, 'Ethereum');
+        await openOn('/wallet/send/evm', false);
+        const { onChanged } = mockEvmPage.mock.calls.at(-1)?.[0] as { onChanged: () => void };
+        const tryAgain = () =>
+          act(async () => {
+            fireEvent.click(
+              within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }),
+            );
+          });
+        const expectNothing = async () => {
+          await waitFor(() => expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument());
+          expect(screen.queryByTestId('evm-page')).toBeNull();
+        };
+        mockGetConfig.mockResolvedValue(body);
+        await act(async () => onChanged());
+        await expectNothing();
+        mockGetConfig.mockRejectedValue(new Error('server error'));
+        await tryAgain();
+        await expectNothing();
+        mockGetConfig.mockResolvedValue(body);
+        await tryAgain();
+        await expectNothing();
+        await browse('/wallet/send');
+        expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
+        await browse('/wallet/send/evm');
+        evmConfig(true, 'Ethereum');
+        await tryAgain();
         await waitFor(() => expect(screen.getByTestId('evm-page')).toBeInTheDocument());
       });
 

@@ -76,6 +76,7 @@ import {
   sameSession,
   subscribeOpenPasskey,
   updateOpenPasskey,
+  whenSessionMayEnd,
   type OpenPasskey,
 } from './passkey-session';
 import {
@@ -311,7 +312,7 @@ export function reloadDevice(): {
 } {
   return {
     store: passwordDeviceStore(),
-    logout: (token: string) => createWalletApi().logout(token),
+    logout: (token: string) => whenSessionMayEnd(token, () => createWalletApi().logout(token)),
     activity: (token: string) =>
       walletHttp().request<unknown>({ url: 'wallet/session/activity', method: 'POST', token }),
     reloadSecret: (token: string) => createWalletApi().sessionReloadSecret(token),
@@ -1353,7 +1354,7 @@ export function createWalletClient() {
     lightningAddress: (session: OpenPasskey, keys: KeyRing): Promise<LightningAddressState> =>
       readLightningAddress(lightningAddressSource(), session.token, keys),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
-    logout: (session: OpenPasskey) => api.logout(session.token),
+    logout: (session: OpenPasskey) => whenSessionMayEnd(session.token, () => api.logout(session.token)),
     // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.
     walletSettings: (session: OpenPasskey) => walletDataRoutes().settings(session.token),
     saveWalletSettings: (session: OpenPasskey, currency: string) =>

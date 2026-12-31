@@ -34,6 +34,8 @@ import { EVM_RECORDS_UNAVAILABLE } from '../components/home/wallet/passkey-evm-e
 import {
   cancelledHere,
   clearEvmProgress,
+  EVM_END_WAIT_MS,
+  endEvmPayments,
   evmAccount,
   getEvmProgress,
   keptEvmPayment,
@@ -44,13 +46,15 @@ import {
   type EvmReplaced,
   type EvmResult,
 } from '../components/home/wallet/passkey-evm-payment';
-import { EVM_CANCELLED, EVM_PAYMENTS, forgetEvmRecords } from '../components/home/wallet/passkey-evm-records';
+import { EVM_CANCELLED, EVM_PAYMENTS } from '../components/home/wallet/passkey-evm-records';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT } from '../components/home/wallet/passkey-payment';
 import {
   getDeskSend,
+  holdSessionEnd,
   reserveSellPayment,
   setOpenPasskey,
   settleSellPayment,
+  whenSessionMayEnd,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
 import { DeviceStore } from '../__fixtures__/device-store';
@@ -510,18 +514,30 @@ describe('no second payment while the outcome of one is unknown', () => {
     expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
   });
 
-  it('forgets it at the sign-out, and a submit that ends after that brings nothing back', async () => {
+  it('keeps it through a sign-out during the submit, with the signed transaction of a submit that ends after that', async () => {
     let end: (error: unknown) => void = () => undefined;
     const paying = payEvm(
       run(() => new Promise((_resolve, reject) => (end = reject))),
       yes,
     );
     await later();
-    expect(await store.keys(EVM_PAYMENTS)).toEqual([`${session.accountId}/p-1`]);
+    // Its own end settles the record: nothing asks for it beside the submit.
+    await endEvmPayments(session);
     setOpenPasskey(undefined);
-    await forgetEvmRecords();
+    expect(mockSend.outcome).not.toHaveBeenCalled();
     end(failure('submit-unknown', { signed }));
     await paying;
+    session = { ...session, token: `${session.token}-next` };
+    await reload();
+    expect(getEvmProgress()).toMatchObject({ status: 'unknown', signed });
+  });
+
+  it('brings no record back whose outcome another tab learned during the submit', async () => {
+    const settledElsewhere = async () => {
+      await store.delete(EVM_PAYMENTS, `${session.accountId}/p-1`);
+      return unknownSubmit();
+    };
+    await payEvm(run(settledElsewhere), yes);
     expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
   });
 
@@ -585,7 +601,31 @@ describe('no second payment while the outcome of one is unknown', () => {
     mockSend.submit.mockResolvedValue(evmPayment());
     await retryEvmPayment();
     expect(getEvmProgress()?.status).toBe('done');
-    await expect(forgetEvmRecords()).resolves.toBeUndefined();
+  });
+
+  // A record that does not say what it should still says that a payment has no known outcome.
+  it.each([
+    ['no review', { cancels: [], signed }],
+    ['a review without the payment', { review: { network: 'Ethereum', prepareId: 'p-1' }, cancels: [] }],
+    ['no list of cancellations', { review: evmReview() }],
+    ['nothing at all', null],
+  ])('starts and signs nothing over a stored record with %s, and keeps it', async (_name, record) => {
+    const tab = otherTab();
+    let answer: (yes: boolean) => void = () => undefined;
+    const inReview = run(async () => evmPayment({ prepareId: 'p-2' }), evmReview({ prepareId: 'p-2' }));
+    const reviewed = tab.payEvm(inReview, () => new Promise((resolve) => (answer = resolve)));
+    await later();
+    const key = `${session.accountId}/p-1`;
+    await store.set(EVM_PAYMENTS, key, record);
+    await expect(restoreEvmPayments()).rejects.toMatchObject(unavailable);
+    const started = newPayment();
+    await expect(payEvm(started, yes)).rejects.toMatchObject(unavailable);
+    expect(started).not.toHaveBeenCalled();
+    answer(true);
+    await expect(reviewed).rejects.toMatchObject(unavailable);
+    await endEvmPayments(session);
+    expect(mockSend.outcome).not.toHaveBeenCalled();
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([key]);
   });
 
   it('starts nothing in a session that names no account: its records could be those of another wallet', async () => {
@@ -617,6 +657,125 @@ describe('no second payment while the outcome of one is unknown', () => {
     setOpenPasskey(undefined);
     await restoring;
     expect(getEvmProgress()).toBeUndefined();
+  });
+});
+
+// Sign out, "Use another passkey" and the blocked passkey (passkey-desk.tsx) ask with the token of the session that ends.
+describe('the end of a session with a payment whose outcome is unknown', () => {
+  const next = async () => {
+    session = { ...session, token: `${session.token}-next` };
+    await reload();
+  };
+
+  it.each([
+    ['is without an answer', () => mockSend.outcome.mockRejectedValue(new Error('network'))],
+    ['is not final', () => mockSend.outcome.mockResolvedValue(evmPayment({ state: 'prepared' }))],
+    [
+      'says not sent, but the payment cannot be released',
+      () => {
+        mockSend.outcome.mockRejectedValue(failure('PaymentNotSubmitted'));
+        mockSend.release.mockRejectedValue(new Error('network'));
+      },
+    ],
+  ])('keeps the payment for the next sign-in when the question %s', async (_name, answers) => {
+    await payEvm(run(unknownSubmit), yes);
+    answers();
+    await endEvmPayments(session);
+    await next();
+    expect(getEvmProgress()).toMatchObject({ status: 'unknown', signed });
+    const second = newPayment();
+    await expect(payEvm(second, yes)).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+    expect(second).not.toHaveBeenCalled();
+    // The end of a session only asks: it submits nothing.
+    expect(mockSend.submit).not.toHaveBeenCalled();
+  });
+
+  it('removes the record and lets the next payment start when nothing was sent', async () => {
+    await payEvm(run(unknownSubmit), yes);
+    mockSend.outcome.mockRejectedValue(failure('PaymentNotSubmitted'));
+    mockSend.release.mockResolvedValue(undefined);
+    await endEvmPayments(session);
+    expect(mockSend.outcome).toHaveBeenCalledWith({ network: 'Ethereum', prepareId: 'p-1', hash: HASH });
+    expect(mockSend.release).toHaveBeenCalledWith('Ethereum', 'p-1');
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
+    await next();
+    expect(getEvmProgress()).toBeUndefined();
+    const second = newPayment();
+    await payEvm(second, yes);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('touches no record of another account', async () => {
+    await payEvm(run(unknownSubmit), yes);
+    const first = session;
+    session = { ...session, token: 'other', accountId: 'other' };
+    await reload();
+    await payEvm(run(unknownSubmit), yes);
+    mockSend.outcome.mockResolvedValue(evmPayment());
+    await endEvmPayments(session);
+    expect(mockSend.outcome).toHaveBeenCalledTimes(1);
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([`${first.accountId}/p-1`]);
+    session = first;
+    await next();
+    expect(getEvmProgress()).toMatchObject({ status: 'unknown', signed });
+  });
+
+  it('asks nothing without a wallet, its keys or its account, and keeps the record', async () => {
+    await payEvm(run(unknownSubmit), yes);
+    mockEvmSend.mockClear();
+    await endEvmPayments(undefined);
+    await endEvmPayments({ ...session, keys: undefined });
+    await endEvmPayments({ ...session, accountId: undefined });
+    expect(mockEvmSend).not.toHaveBeenCalled();
+    expect(await store.keys(EVM_PAYMENTS)).toHaveLength(1);
+  });
+
+  it('holds the end of the session on wallet-api until the answer, and no longer than its limit', async () => {
+    const end = jest.fn(async () => 'ended');
+    await expect(whenSessionMayEnd(session.token, end)).resolves.toBe('ended');
+    await payEvm(run(unknownSubmit), yes);
+    let answer: (payment: WalletEvmPayment) => void = () => undefined;
+    mockSend.outcome.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    end.mockClear();
+    const settled = async () => {
+      for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+    };
+    jest.useFakeTimers();
+    try {
+      const asked = endEvmPayments(session);
+      const ended = whenSessionMayEnd(session.token, end);
+      await settled();
+      jest.advanceTimersByTime(EVM_END_WAIT_MS - 1);
+      await settled();
+      expect(mockSend.outcome).toHaveBeenCalledTimes(1);
+      expect(end).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      await asked;
+      await expect(ended).resolves.toBe('ended');
+    } finally {
+      jest.useRealTimers();
+    }
+    // The answer that comes too late still counts; the next end of the token waits for nothing.
+    expect(await store.keys(EVM_PAYMENTS)).toHaveLength(1);
+    answer(evmPayment());
+    await later();
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
+    void whenSessionMayEnd(session.token, end);
+    expect(end).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets an earlier question of the same session not end the hold of a later one', async () => {
+    let finish: () => void = () => undefined;
+    holdSessionEnd(session.token, Promise.resolve());
+    holdSessionEnd(session.token, new Promise((resolve) => (finish = resolve)));
+    await later();
+    const end = jest.fn(async () => undefined);
+    const ended = whenSessionMayEnd(session.token, end);
+    await later();
+    expect(end).not.toHaveBeenCalled();
+    finish();
+    await ended;
+    expect(end).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -656,7 +815,7 @@ describe('the cancellations this device knows', () => {
     expect(known()).toEqual([true, true, false]);
   });
 
-  it('are not kept when the submit ends only after the sign-out', async () => {
+  it('are kept when the submit ends only after the sign-out', async () => {
     let end: (payment: WalletEvmPayment) => void = () => undefined;
     const cancel = run(
       () => new Promise((resolve) => (end = resolve)),
@@ -664,11 +823,28 @@ describe('the cancellations this device knows', () => {
     );
     const paying = payEvm(cancel, yes, cancels);
     await later();
+    await endEvmPayments(session);
     setOpenPasskey(undefined);
-    await forgetEvmRecords();
     end(evmPayment({ prepareId: 'c-1', kind: 'cancel', replaces: 'p-1' }));
     await paying;
-    expect(await store.keys(EVM_CANCELLED)).toEqual([]);
+    await reload();
+    expect(known()).toEqual([true, true, false]);
+  });
+
+  it('survive the end of the session, also when only the question at that end shows that one was sent', async () => {
+    await payEvm(run(unknownSubmit, evmReview({ kind: 'cancel', prepareId: 'c-1' })), yes, cancels);
+    mockSend.outcome.mockResolvedValue(evmPayment({ prepareId: 'c-1', kind: 'cancel', replaces: 'p-1' }));
+    const asked = endEvmPayments(session);
+    setOpenPasskey(undefined);
+    await asked;
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
+    await reload();
+    expect(known()).toEqual([true, true, false]);
+    // And the next end, which has nothing to ask.
+    await endEvmPayments(session);
+    await reload();
+    expect(known()).toEqual([true, true, false]);
+    expect(mockSend.outcome).toHaveBeenCalledTimes(1);
   });
 
   it('stop a speed-up that a page still offers', async () => {

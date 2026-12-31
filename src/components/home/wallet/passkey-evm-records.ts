@@ -11,6 +11,8 @@ import type { OpenPasskey } from './passkey-session';
 // @dfx.swiss/wallet, "EVM send flow": the package keeps no record of a payment, that is the duty of the app):
 // - a confirmed payment until its outcome is known, so that nobody pays a second time by mistake;
 // - which payments were cancelled, so that the app does not offer to speed such a payment up.
+// No sign-out and no blocked passkey removes them: the next sign-in of the account must find both. Every function here
+// reads, writes and removes only the entries of the account of its session.
 // The place, the content, the reason and the end are named in CONTRIBUTING.md, "The device never stores wallet data",
 // item 4. No key, no seed and no password; the signed transaction can only pay what the user confirmed.
 
@@ -60,7 +62,7 @@ export async function keepEvmRecord(session: OpenPasskey, record: EvmPaymentReco
   await records().set(EVM_PAYMENTS, prefixOf(session) + prepareId, { ...record, review });
 }
 
-/** Adds the signed payment of a submit without an answer. A record the sign-out removed meanwhile does not come back. */
+/** Adds the signed payment of a submit without an answer. A record whose outcome another tab learned stays gone. */
 export async function signEvmRecord(session: OpenPasskey, prepareId: string, signed: EvmSigned): Promise<void> {
   const key = prefixOf(session) + prepareId;
   const record = await records().get<EvmPaymentRecord>(EVM_PAYMENTS, key);
@@ -73,23 +75,31 @@ export async function dropEvmRecord(session: OpenPasskey, prepareId: string): Pr
 
 /**
  * The outcome of a payment is known: its record goes. `cancelled` are the payments a cancellation that was sent stops;
- * they are remembered only while the record is there, so nothing comes back after a sign-out.
+ * they are remembered first, so that no failure in between loses them with the record.
  */
 export async function settleEvmRecord(
   session: OpenPasskey,
   prepareId: string,
   cancelled: readonly string[],
 ): Promise<void> {
-  const own = prefixOf(session);
-  if ((await records().get(EVM_PAYMENTS, own + prepareId)) === undefined) return;
-  for (const id of cancelled) await records().set(EVM_CANCELLED, own + id, Date.now());
+  for (const id of cancelled) await records().set(EVM_CANCELLED, prefixOf(session) + id, Date.now());
   await dropEvmRecord(session, prepareId);
 }
 
 /** A payment of this account whose outcome this device does not know, from an earlier page or from another tab. */
 export async function readEvmRecord(session: OpenPasskey): Promise<EvmPaymentRecord | undefined> {
   const [key] = await ownKeys(session, EVM_PAYMENTS);
-  return key === undefined ? undefined : records().get<EvmPaymentRecord>(EVM_PAYMENTS, key);
+  const record = key === undefined ? undefined : await records().get<EvmPaymentRecord>(EVM_PAYMENTS, key);
+  if (record !== undefined && !readable(record)) throw new Error('The record of an EVM payment is damaged');
+  return record;
+}
+
+// Whether a stored record names the payment and has what its state shows. One that does not still says that there is a
+// payment without a known outcome: it is never read as none.
+function readable(record: Partial<EvmPaymentRecord> | null): boolean {
+  const review: Partial<EvmShown> = record?.review ?? {};
+  const { network, prepareId, payment, summary } = review;
+  return Boolean(network && prepareId && payment && summary) && Array.isArray(record?.cancels);
 }
 
 /** The payments of this account that were cancelled on this device. */
@@ -101,13 +111,4 @@ export async function readEvmCancelled(session: OpenPasskey): Promise<string[]> 
     else await records().delete(EVM_CANCELLED, key);
   }
   return known;
-}
-
-/** Removes everything kept here, of every account: at the sign-out, at "Use another passkey" and for a blocked passkey. */
-export async function forgetEvmRecords(): Promise<void> {
-  try {
-    await Promise.all([EVM_PAYMENTS, EVM_CANCELLED].map((name) => records().clear(name)));
-  } catch {
-    // A browser that refuses the storage kept nothing here either.
-  }
 }

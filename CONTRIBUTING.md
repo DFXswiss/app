@@ -2385,15 +2385,20 @@ a function strictly requires, each place with its reason.** This is binding:
        Required, because after a reload or in another tab a new payment for the same purpose has a nonce of its own and
        would pay a second time: `@dfx.swiss/wallet` keeps no record and leaves this to the app, and wallet-api cannot
        hold it, since the open question is whether the signed transaction ever reached it. An entry goes when its outcome is
-       known. It has no time limit, because dropping it earlier would allow the second payment.
+       known, and at no other moment: not at the idle lock, at the sign-out, at "Use another passkey" or when the
+       passkey is blocked, and after no time, because the next sign-in to the account would then pay a second time. At
+       those three ends of a session the wallet asks wallet-api for the outcome with the session that ends
+       (`endEvmPayments`) and settles the entry with the answer; without one it stays, also where nobody signs in to
+       the account here again.
      - `evm-cancelled`, one entry per version of a payment that was cancelled on this device (the payment and its
        speed-ups): the id of the version and the time, nothing else. Required, because the device must not offer to speed up
        a payment the user stopped, also when wallet-api leaves the cancellation out of its answer. An entry goes after 30
-       days.
+       days, when the EVM page of its account reads it the next time; the end of a session does not remove it, because
+       the stopped payment can still be on its way at the next sign-in.
 
-     A session that names no wallet account keeps and finds no record, and no payment starts in it. A storage that cannot
-     be read or written is not an empty one: no payment is signed until it answers. Both kinds of entries go at the
-     sign-out, at "Use another passkey" and when the passkey is blocked (`forgetEvmRecords`), not at the idle lock.
+     A session that names no wallet account keeps and finds no record, and no payment starts in it. A session reads and
+     removes only the entries of its own account. A storage that cannot be read or written is not an empty one, and a
+     damaged entry is not a missing one: no payment is signed until the entries can be read.
 
    - The display cache of the wallet offline (item 5).
    - The browser history of the wallet: the wallet paths (for example `/wallet/receive`), the history state

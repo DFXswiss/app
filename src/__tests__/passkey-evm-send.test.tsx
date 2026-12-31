@@ -58,7 +58,7 @@ import {
   evmCancellations,
   evmOnTheWay,
 } from '../components/home/wallet/passkey-evm-outgoing';
-import { getEvmProgress } from '../components/home/wallet/passkey-evm-payment';
+import { endEvmPayments, getEvmProgress } from '../components/home/wallet/passkey-evm-payment';
 import { EVM_PAYMENTS } from '../components/home/wallet/passkey-evm-records';
 import PasskeyEvmSend, {
   EVM_ASK_HINT,
@@ -77,8 +77,9 @@ import PasskeyEvmSend, {
   EVM_SPEED_UP_RESUBMIT,
 } from '../components/home/wallet/passkey-evm-send';
 import { PRICES_NOT_CURRENT } from '../components/home/wallet/passkey-fiat-value';
+import { lockWallet } from '../components/home/wallet/passkey-guard';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
-import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { SendPageStepContext, type SendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { FeatureFlags } from '../config/feature-flags';
 import { DeviceStore } from '../__fixtures__/device-store';
@@ -109,7 +110,7 @@ const sessionOf = (change: Partial<OpenPasskey> = {}): OpenPasskey => ({
   token: `evm-page-${count}`,
   accountId: `account-${count}`,
   bitcoinNetwork: 'mainnet',
-  keys: {} as OpenPasskey['keys'],
+  keys: { wipe: () => undefined } as unknown as OpenPasskey['keys'],
   ...change,
 });
 
@@ -588,6 +589,62 @@ describe('a payment whose outcome is unknown', () => {
       expect(screen.getByTestId('passkey-evm-unknown')).not.toHaveTextContent('The payment may have been sent.');
     },
   );
+
+  // What passkey-desk.tsx does at each of the three ends (passkey-desk.test.tsx), then the next sign-in.
+  const END = {
+    'the sign-out': () => {
+      const asked = endEvmPayments(getOpenPasskey());
+      lockWallet('signed-out');
+      return asked;
+    },
+    'another passkey': () => {
+      const asked = endEvmPayments(getOpenPasskey());
+      setOpenPasskey(undefined);
+      return asked;
+    },
+    'the blocked passkey': () => endEvmPayments(getOpenPasskey()).then(() => setOpenPasskey(undefined)),
+  };
+  const ends = Object.entries(END);
+  async function signInAgain(page: { unmount: () => void }, end: () => Promise<void>, change = {}): Promise<void> {
+    page.unmount();
+    await act(async () => end());
+    await act(async () => setOpenPasskey(sessionOf({ token: 'next', ...change })));
+    await open();
+  }
+
+  it.each(ends)('still blocks the form after %s and the next sign-in', async (_name, end) => {
+    const page = await lost();
+    mockSend.outcome.mockRejectedValue(new Error('network'));
+    await signInAgain(page, end);
+    expectLed();
+    expect(screen.getByTestId('passkey-evm-hash')).toHaveTextContent(HASH);
+  });
+
+  it.each(ends)('opens the form after %s once wallet-api said that nothing was sent', async (_name, end) => {
+    const page = await lost();
+    mockSend.outcome.mockRejectedValue(failure('PaymentNotSubmitted'));
+    mockSend.release.mockResolvedValue(undefined);
+    await signInAgain(page, end);
+    expect(mockSend.release).toHaveBeenCalledWith('Ethereum', 'p-1');
+    expect(screen.queryByTestId('passkey-evm-unknown')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  it('stays with its account through the sign-out of another one in this browser', async () => {
+    const page = await lost();
+    mockSend.outcome.mockRejectedValue(new Error('network'));
+    await signInAgain(page, END['the sign-out'], { accountId: 'another-account' });
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    await signInAgain({ unmount: cleanup }, END['the sign-out'], { token: 'third' });
+    expectLed();
+  });
+
+  it('blocks the form when its record is damaged, and says that the records cannot be read', async () => {
+    await store.set(EVM_PAYMENTS, `account-${count}/p-1`, { cancels: [] });
+    await open();
+    expect(screen.getByTestId('passkey-evm-assets-failed')).toHaveTextContent(EVM_RECORDS_UNREADABLE);
+    expect(screen.queryByTestId('passkey-evm-send')).toBeNull();
+  });
 
   it('blocks the form while the storage cannot be read, after a reload too, and Try again leads to the payment', async () => {
     const page = await lost();

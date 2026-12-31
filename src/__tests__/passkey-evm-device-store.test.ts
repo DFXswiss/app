@@ -26,16 +26,11 @@ describe('the records of the EVM payments on the device', () => {
     expect(text).toContain('the signed transaction with its hash and its confirmation');
     expect(text).toMatch(/Required, because after a reload or in another tab/);
     expect(text).toMatch(/Required, because the device must not offer to speed up/);
-    expect(text).toContain('An entry goes when its outcome is known.');
-    expect(text).toContain(`An entry goes after ${EVM_CANCELLED_KEEP_MS / (24 * 60 * 60 * 1000)} days.`);
-    for (const end of [
-      'at the sign-out',
-      '"Use another passkey"',
-      'when the passkey is blocked',
-      '`forgetEvmRecords`',
-    ]) {
-      expect(text).toContain(end);
-    }
+    expect(text).toContain('An entry goes when its outcome is known, and at no other moment: not at the idle lock,');
+    expect(text).toContain('at the sign-out, at "Use another passkey" or when the passkey is blocked');
+    expect(text).toContain('`endEvmPayments`');
+    expect(text).toContain(`An entry goes after ${EVM_CANCELLED_KEEP_MS / (24 * 60 * 60 * 1000)} days,`);
+    expect(text).toContain('A session reads and removes only the entries of its own account.');
   });
 
   it('are not denied by the guide of the wallet', () => {
