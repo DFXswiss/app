@@ -1535,7 +1535,7 @@ test.describe('Payment links / routes / invoice', () => {
     // the rows of the payment details exist only while they are open
     async function openDetails(page: Page): Promise<void> {
       await page.getByText('Payment details', { exact: true }).click();
-      await expect(page.getByText('Recipient', { exact: true })).toBeVisible();
+      await expect(page.getByText('Payment Methods', { exact: true })).toBeVisible();
     }
 
     /** No large QR code: it is in its row of the payment details. */
