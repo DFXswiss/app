@@ -81,6 +81,7 @@ import {
   SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, PASSWORD_ENV, passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
+import { WALLET_NAME } from './fixtures/wallet-texts';
 import { setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -236,13 +237,15 @@ async function expectNoInvitationTaken(
 async function openNewEntry(page: Page, path: string): Promise<void> {
   await ensurePasskeyPage();
   await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
 }
 
 /** Create wallet of the welcome step of /wallet/new: the desk opens on /wallet. */
 async function createFromNewEntry(page: Page, name: string): Promise<void> {
-  await page.getByLabel('Wallet name').fill(name);
+  await page.getByLabel(WALLET_NAME).fill(name);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expectDesk(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
@@ -433,7 +436,7 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
 
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByRole('button', { name: 'Sign out and create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible({
       timeout: 30_000,
     });
     await expect

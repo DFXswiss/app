@@ -1,5 +1,6 @@
 import type { WalletPortfolioAsset } from '@dfx.swiss/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { JSX } from 'react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyAssetList, {
   knownAssetIcon,
@@ -501,7 +502,52 @@ describe('PasskeyAssetList', () => {
       fireEvent.click(within(panel).getByRole('button', { name: 'Copy address Bitcoin' }));
       expect(offered.onCopy).toHaveBeenCalledWith(address);
       fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
-      expect(screen.queryByTestId('passkey-asset-address')).toBeNull();
+      // The panel folds away with its content (GlassReveal), hidden from sight and from the keyboard.
+      expect(panel).not.toBeVisible();
+    });
+
+    it('offers the code of an address in a glass row only where the caller has a page for it', () => {
+      const onShowCode = jest.fn();
+      const glass = (offersCode: boolean) => (
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyAssetList
+            rows={[rows[0]]}
+            currency="EUR"
+            addresses={{ ...addresses('Bitcoin'), onShowCode: () => (offersCode ? onShowCode : undefined) }}
+          />
+        </GlassDesignContext.Provider>
+      );
+      const view = render(glass(true));
+      fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Show QR code Bitcoin' }));
+      expect(onShowCode).toHaveBeenCalledTimes(1);
+      view.rerender(glass(false));
+      expect(screen.getByRole('button', { name: 'Copy address Bitcoin' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Show QR code/ })).toBeNull();
+    });
+
+    it('says in a glass row why an address cannot be shown, without a button for it', () => {
+      const read = () => ({ label: 'Bitcoin', error: 'No address.' });
+      const failing = { offers: () => true, read, onCopy: jest.fn() };
+      renderGlass(<PasskeyAssetList rows={[rows[0]]} currency="EUR" addresses={failing} />);
+      fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
+      const panel = screen.getByTestId('passkey-asset-address');
+      expect(panel).toHaveTextContent('No address.');
+      expect(within(panel).queryByRole('button')).toBeNull();
+    });
+
+    it('reads no address before a glass row is opened', () => {
+      const offered = addresses('Bitcoin');
+      renderGlass(<PasskeyAssetList rows={[rows[0]]} currency="EUR" addresses={offered} />);
+      expect(offered.read).not.toHaveBeenCalled();
+      const toggle = within(list()).getByRole('button', { name: /^Bitcoin/ });
+      fireEvent.click(toggle);
+      expect(offered.read).toHaveBeenCalled();
+      // The fold carries the id the row names, and no other element does.
+      const id = toggle.getAttribute('aria-controls') as string;
+      const named = document.querySelectorAll(`[id="${id}"]`);
+      expect(named).toHaveLength(1);
+      expect(named[0]).toContainElement(screen.getByTestId('passkey-asset-details'));
     });
 
     it('folds the glass list from the third asset on', () => {
