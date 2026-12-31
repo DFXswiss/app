@@ -1,6 +1,7 @@
 import { useCallback, useId, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { GlassIcon } from './passkey-glass/page-parts';
+import { GlassReveal } from './passkey-glass/reveal';
 import { GLASS_EYE_ICON } from './passkey-wallet-icons';
 
 // The recovery words on their page (glass design). What they mean is confirmed point by point in five short lines, each
@@ -75,11 +76,11 @@ function WordsPoint({
         aria-controls={`${id}-more`}
         onClick={() => setOpen(!open)}
       >
-        <GlassIcon path="M6 9l6 6 6-6" className={open ? 'h-5 w-5 rotate-180' : 'h-5 w-5'} />
+        <GlassIcon path="M6 9l6 6 6-6" className="passkey-turn h-5 w-5" />
       </button>
-      <p id={`${id}-more`} hidden={!open} className="text-sm leading-[1.43] text-dfxGray-800">
-        {translate('screens/home', detail)}
-      </p>
+      <GlassReveal id={`${id}-more`} open={open}>
+        <p className="text-sm leading-[1.43] text-dfxGray-800">{translate('screens/home', detail)}</p>
+      </GlassReveal>
     </li>
   );
 }

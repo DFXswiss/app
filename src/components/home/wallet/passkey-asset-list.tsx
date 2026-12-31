@@ -13,6 +13,8 @@ import {
 } from './passkey-portfolio';
 import { GlassDesignContext } from './passkey-glass/context';
 import { GlassFold } from './passkey-glass/fold';
+import { CopyIconButton, GlassIcon } from './passkey-glass/page-parts';
+import { GlassReveal } from './passkey-glass/reveal';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { SYNCING } from './passkey-portfolio-chart';
 import { formatMoney, type WalletCurrency } from './passkey-price';
@@ -31,6 +33,8 @@ export interface AssetAddresses {
   // A note under the address of a key, for example that all Bitcoin addresses are used.
   note?: (key: string) => ReactNode;
   onCopy: (address: string) => void;
+  // Glass design: opens the Receive page with the QR code of the address of a key, where there is one.
+  onShowCode?: (key: string) => (() => void) | undefined;
 }
 
 interface PasskeyAssetListProps {
@@ -44,6 +48,7 @@ interface PasskeyAssetListProps {
   addresses?: AssetAddresses;
 }
 
+const QR_ICON = 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2h-2z';
 const ASSET_PREVIEW = 2;
 const FIAT_NAMES: Record<FiatHoldingCurrency, string> = { EUR: 'Euro', CHF: 'Swiss franc' };
 
@@ -86,12 +91,13 @@ function CopyIcon(): JSX.Element {
   );
 }
 
-// An address in the details of a row, read only while the row is expanded; the icon that stands in for its label.
+// An address in the details of a row, read only once the row is expanded; the icon that stands in for its label.
 interface AddressView {
   key: string;
   read: () => AssetAddress;
   note?: ReactNode;
   onCopy: (address: string) => void;
+  onShowCode?: () => void;
   labelIcon?: AssetIconVariant;
 }
 
@@ -107,6 +113,11 @@ interface RowView {
   // What the row expands to: the balance on each network of the asset, and the addresses of the wallet on them, one
   // per address key.
   details?: { networks: HoldingNetwork[]; addresses: AddressView[] };
+}
+
+// Reads the addresses of a row only once the row is opened (GlassReveal, `late`).
+function PanelContent({ content }: { content: () => JSX.Element }): JSX.Element {
+  return content();
 }
 
 const ROW_HEADER = 'grid min-h-[60px] w-full items-center gap-2 px-4 py-3 text-left';
@@ -188,7 +199,8 @@ export default function PasskeyAssetList({
     );
   }
 
-  function detailsPanel(id: string, title: string, details: NonNullable<RowView['details']>): JSX.Element {
+  // `id`: none in the glass design, whose GlassReveal around the panel carries it.
+  function detailsPanel(id: string | undefined, title: string, details: NonNullable<RowView['details']>): JSX.Element {
     return (
       <div id={id} data-testid="passkey-asset-details" className="border-t border-dfxGray-400">
         <ul className="px-4 py-2">{details.networks.map(networkLine)}</ul>
@@ -202,25 +214,57 @@ export default function PasskeyAssetList({
   // `several`: the asset has more than one address, so each one names its kind or network.
   function addressPanel(title: string, expand: AddressView, several: boolean): JSX.Element {
     const row = expand.read();
+    if (glass) {
+      // One address names no kind of address: On-Chain, Spark and Lightning belong to Receive.
+      const name = several ? row.label : title;
+      return (
+        <div data-testid="passkey-asset-address">
+          <div className="flex min-h-[60px] items-center gap-1 px-4 py-2">
+            <div className="min-w-0 flex-1">
+              <b className="text-sm font-semibold">{several ? row.label : t('Address')}</b>
+              {'address' in row ? (
+                <p
+                  className="break-words font-mono text-sm leading-[1.43] [font-feature-settings:'calt'_0]"
+                  aria-label={row.address}
+                >
+                  {addressGroups(row.address).join(' ')}
+                </p>
+              ) : (
+                <p className="text-sm leading-[1.43] text-dfxRedBlue-400">{row.error}</p>
+              )}
+            </div>
+            {'address' in row && (
+              <>
+                {expand.onShowCode && (
+                  <button
+                    type="button"
+                    className="passkey-icon-button"
+                    aria-label={`${t('Show QR code')} ${name}`}
+                    onClick={expand.onShowCode}
+                  >
+                    <GlassIcon path={QR_ICON} className="h-5 w-5" />
+                  </button>
+                )}
+                <CopyIconButton name={`${t('Copy address')} ${name}`} onCopy={() => expand.onCopy(row.address)} />
+              </>
+            )}
+          </div>
+          {expand.note}
+        </div>
+      );
+    }
     return (
       <div data-testid="passkey-asset-address" className="border-t border-dfxGray-400">
         <div className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2">
           <div className="min-w-0">
-            {/* The glass row names no kind of address: On-Chain, Spark and Lightning belong to Receive. */}
-            {glass ? (
-              <b className="text-sm font-semibold">{several ? row.label : t('Address')}</b>
-            ) : expand.labelIcon ? (
+            {expand.labelIcon ? (
               <AssetIcon icon={expand.labelIcon} label={row.label} />
             ) : (
               <b className="font-medium">{row.label}</b>
             )}
             {/* The Spark address is no on-chain address: it gets no chain. */}
-            {!glass && 'address' in row && expand.key !== 'spark' && <PasskeyOnchainIcon className="ml-1" />}
-            {'address' in row && glass ? (
-              <p className="break-words font-mono text-sm leading-[1.43] [font-feature-settings:'calt'_0]">
-                {addressGroups(row.address).join(' ')}
-              </p>
-            ) : 'address' in row ? (
+            {'address' in row && expand.key !== 'spark' && <PasskeyOnchainIcon className="ml-1" />}
+            {'address' in row ? (
               <p
                 className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]"
                 title={row.address}
@@ -235,7 +279,7 @@ export default function PasskeyAssetList({
             <button
               type="button"
               className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-              aria-label={`${t('Copy address')} ${glass && !several ? title : row.label}`}
+              aria-label={`${t('Copy address')} ${row.label}`}
               onClick={() => expand.onCopy(row.address)}
             >
               <CopyIcon />
@@ -249,9 +293,10 @@ export default function PasskeyAssetList({
 
   // The one row of the list, for every source.
   function rowOf(view: RowView, index: number): JSX.Element {
-    const open = view.details !== undefined && expanded.has(view.key);
+    const { details } = view;
+    const open = details !== undefined && expanded.has(view.key);
     const panelId = `passkey-asset-details-${index}`;
-    const columns = rowColumns(icons, view.details !== undefined);
+    const columns = rowColumns(icons, details !== undefined);
     const content = (
       <>
         {icons &&
@@ -278,7 +323,7 @@ export default function PasskeyAssetList({
         {...view.attrs}
         className="border-b border-dfxGray-400 last:border-b-0"
       >
-        {view.details ? (
+        {details ? (
           <button
             type="button"
             aria-expanded={open}
@@ -289,8 +334,10 @@ export default function PasskeyAssetList({
             {content}
             <svg
               viewBox="0 0 24 24"
-              className={`h-5 w-5 shrink-0 text-dfxBlue-400 motion-safe:transition-transform motion-safe:duration-[240ms] ${
-                open ? 'rotate-180' : ''
+              className={`h-5 w-5 shrink-0 text-dfxBlue-400 ${
+                glass
+                  ? 'passkey-turn'
+                  : `motion-safe:transition-transform motion-safe:duration-[240ms] ${open ? 'rotate-180' : ''}`
               }`}
               fill="none"
               stroke="currentColor"
@@ -305,7 +352,13 @@ export default function PasskeyAssetList({
         ) : (
           <div className={`${ROW_HEADER} ${columns}`}>{content}</div>
         )}
-        {open && view.details && detailsPanel(panelId, view.title, view.details)}
+        {glass && details ? (
+          <GlassReveal id={panelId} open={open} late>
+            <PanelContent content={() => detailsPanel(undefined, view.title, details)} />
+          </GlassReveal>
+        ) : (
+          open && details && detailsPanel(panelId, view.title, details)
+        )}
       </li>
     );
   }
@@ -319,6 +372,7 @@ export default function PasskeyAssetList({
       read: () => addresses.read(key),
       note: addresses.note?.(key),
       onCopy: addresses.onCopy,
+      onShowCode: addresses.onShowCode?.(key),
       // The label names the kind of address; only the Bitcoin icon depicts it (family bitcoin). Every other one, such as
       // the EVM address all EVM chains share, keeps its label.
       labelIcon: key === 'bitcoin' && icon === AssetIconVariant.BTC ? icon : undefined,

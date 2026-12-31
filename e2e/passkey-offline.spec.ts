@@ -40,7 +40,7 @@ async function openOffline(page: Page, lightning?: WalletConfigFixture): Promise
     await answerSparkChallenge(page);
   } else await openDesk(page, 'unlocked', true);
   await registerThroughGuidance(page);
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
   // The offline view shows what the desk showed last, and the total has an answer of its own: wait for it as well.
   if (!lightning) await expect(page.getByTestId('passkey-test-value')).toBeVisible();
   await page.context().setOffline(true);

@@ -1,7 +1,8 @@
-import type { JSX } from 'react';
+import { useContext, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
 import { historyItems } from './passkey-bitcoin';
+import { GlassDesignContext } from './passkey-glass/context';
 import { NETWORK_LABELS, networkIdOf, NO_NETWORK, type WalletNetwork } from './passkey-network-mode';
 import {
   MUTINYNET_READ_FAILED,
@@ -201,6 +202,21 @@ export function testnetHistory(...lists: PasskeyTx[][]): PasskeyTx[] {
   return [...all.filter((tx) => tx.pending), ...all.filter((tx) => !tx.pending)];
 }
 
+export const TESTNET_LABEL = 'Testnet · coins without value';
+
+// The one warning of Testnet on the home page: a short label below the card in the glass design, else the sentence that
+// Receive and Send show in both designs.
+function HomeNotice(): JSX.Element {
+  const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
+  if (!glass) return <PasskeyTestnetNotice className="mt-4 px-4" />;
+  return (
+    <p role="note" data-testid="passkey-testnet-notice" className="passkey-testnet-label">
+      {translate('screens/home', TESTNET_LABEL)}
+    </p>
+  );
+}
+
 function MutinynetSource({
   read,
   children,
@@ -243,7 +259,7 @@ export default function PasskeyTestnetAssets({
   if (networks.length === 0) {
     return (
       <section data-testid="passkey-testnet" className="contents">
-        <PasskeyTestnetNotice className="mt-4 px-4" />
+        <HomeNotice />
         <p role="status" data-testid="passkey-no-network" className="mt-6 px-4 text-center text-base text-dfxGray-800">
           {t(NO_NETWORK)}
         </p>
@@ -261,7 +277,7 @@ export default function PasskeyTestnetAssets({
         data-networks={items.map((item) => `${item.network}=${item.state}`).join(' ')}
         className="contents"
       >
-        <PasskeyTestnetNotice className="mt-4 px-4" />
+        <HomeNotice />
         <TestnetAssetList rows={rows} failed={failed} networks={items} onCopyAddress={onCopyAddress} />
         {items
           .filter((item) => item.detail !== undefined)

@@ -8,6 +8,7 @@ import { invitationLink, referralLink } from '../../util/referral-link';
 import { formatSwissDate } from '../../util/utils';
 import { COPY_FAILED, COPY_FEEDBACK_MS, writeClipboard } from './wallet/passkey-copy';
 import { GlassDesignContext } from './wallet/passkey-glass/context';
+import { GlassReveal } from './wallet/passkey-glass/reveal';
 import PasskeySheet, { SheetPageContext } from './wallet/passkey-sheet';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 
@@ -72,9 +73,13 @@ function InviteField({
   input: UseFormRegisterReturn;
   type?: 'text' | 'email';
 }): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   return (
     <div className="mt-4 grid gap-2 text-left">
-      <label htmlFor={id} className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+      <label
+        htmlFor={id}
+        className={`text-sm font-semibold leading-[1.43] ${glass ? 'text-dfxGray-800' : 'text-dfxBlue-800'}`}
+      >
         {label}
       </label>
       <input
@@ -103,11 +108,12 @@ type PageState =
   { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; referral?: Referral; canRecommend: boolean };
 
 function Disclosure({ open }: { open: boolean }): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className={`h-[18px] w-[18px] shrink-0 text-dfxBlue-400 ${open ? 'rotate-180' : ''}`}
+      className={`h-[18px] w-[18px] shrink-0 text-dfxBlue-400 ${glass ? 'passkey-turn' : open ? 'rotate-180' : ''}`}
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
@@ -180,8 +186,18 @@ function CopyControl({ value, label }: { value: string; label: string }): JSX.El
   );
 }
 
-// The open part of a row: a white box of label and value lines, the value right, semibold and shortened.
-function Details({ id, children }: { id: string; children: ReactNode }): JSX.Element {
+// The open part of a row: a white box of label and value lines, the value right, semibold and shortened. In the glass
+// design the lines unfold inside the card itself, like every other row of the wallet that opens.
+function Details({ id, open, children }: { id: string; open: boolean; children: ReactNode }): JSX.Element | null {
+  const glass = useContext(GlassDesignContext);
+  if (glass) {
+    return (
+      <GlassReveal id={id} open={open} late>
+        <dl className="px-4 pb-2">{children}</dl>
+      </GlassReveal>
+    );
+  }
+  if (!open) return null;
   return (
     <dl id={id} className="mx-3 mb-3 rounded-[12px] border border-dfxGray-400 bg-white px-3">
       {children}
@@ -341,21 +357,24 @@ export default function WalletReferral(): JSX.Element {
       <p className={glass ? 'passkey-lead' : 'text-base leading-[1.5] text-dfxGray-800'}>
         {r('Who would you like to invite?')}
       </p>
-      <InviteField
-        id={`${idBase}-name`}
-        label={t('Name')}
-        placeholder={translate('screens/kyc', 'John Doe')}
-        error={errors.recommendedAlias?.message && translateError(errors.recommendedAlias.message)}
-        input={register('recommendedAlias', rules.recommendedAlias)}
-      />
-      <InviteField
-        id={`${idBase}-mail`}
-        type="email"
-        label={t(glass ? 'Email (optional)' : 'Email')}
-        placeholder={translate('screens/kyc', 'example@mail.com')}
-        error={errors.recommendedMail?.message && translateError(errors.recommendedMail.message)}
-        input={register('recommendedMail', rules.recommendedMail)}
-      />
+      {/* The glass design groups the two fields in one white card. */}
+      <div className={glass ? 'passkey-step-card mt-3 px-4 pb-4' : undefined}>
+        <InviteField
+          id={`${idBase}-name`}
+          label={t('Name')}
+          placeholder={translate('screens/kyc', 'John Doe')}
+          error={errors.recommendedAlias?.message && translateError(errors.recommendedAlias.message)}
+          input={register('recommendedAlias', rules.recommendedAlias)}
+        />
+        <InviteField
+          id={`${idBase}-mail`}
+          type="email"
+          label={t(glass ? 'Email (optional)' : 'Email')}
+          placeholder={translate('screens/kyc', 'example@mail.com')}
+          error={errors.recommendedMail?.message && translateError(errors.recommendedMail.message)}
+          input={register('recommendedMail', rules.recommendedMail)}
+        />
+      </div>
       {createError && (
         <p
           role="alert"
@@ -388,20 +407,36 @@ export default function WalletReferral(): JSX.Element {
     );
   }
 
+  const heading = (first: boolean) => (glass ? 'passkey-step-label' : groupHeading(first));
+  const factLabel = `min-w-0 flex-1 ${glass ? 'text-sm font-semibold text-dfxGray-800' : 'text-base font-medium'}`;
+  const createInvitation = (
+    <button
+      ref={createButton}
+      type="button"
+      className={`${primary} ${glass ? '' : !code && list.pendingRequests.length === 0 ? 'mt-3' : 'mt-5'}`}
+      onClick={openInvite}
+      disabled={list.processingId !== undefined}
+    >
+      {r('Create Invitation')}
+    </button>
+  );
+
   return (
-    <div className={glass ? undefined : 'px-4'} data-testid="wallet-referral">
+    <div className={glass ? 'flex flex-1 flex-col' : 'px-4'} data-testid="wallet-referral">
       {referral && code && (
         <>
-          <h2 className={groupHeading(true)}>{t('Referral')}</h2>
+          <h2 className={heading(true)}>{t(glass ? 'Your referral link' : 'Referral')}</h2>
           <div className={card}>
             <div className={`${rowLine} pr-2`}>
-              <span className="min-w-0 flex-1 text-base font-medium">{t('Referral link')}</span>
-              <span className="shrink-0 font-semibold">{code}</span>
+              <span className={factLabel}>{t('Referral link')}</span>
+              <span className={`shrink-0 ${glass ? 'font-mono text-sm' : 'font-semibold'}`}>{code}</span>
               <CopyControl value={referralLink(code)} label={r('Copy referral link')} />
             </div>
             <div className={rowLine}>
-              <span className="min-w-0 flex-1 text-base font-medium">{t('Referral commission')}</span>
-              <span className="shrink-0 font-semibold">{(referral.commission * 100).toFixed(2)}%</span>
+              <span className={factLabel}>{t('Referral commission')}</span>
+              <span className={`shrink-0 font-semibold${glass ? ' text-sm' : ''}`}>
+                {(referral.commission * 100).toFixed(2)}%
+              </span>
             </div>
             <button
               type="button"
@@ -410,18 +445,18 @@ export default function WalletReferral(): JSX.Element {
               aria-controls={`${idBase}-stats`}
               onClick={() => toggle('stats')}
             >
-              <span className="min-w-0 flex-1 text-base font-medium">{t('Your referral stats')}</span>
+              <span className={`min-w-0 flex-1 text-base ${glass ? 'font-semibold' : 'font-medium'}`}>
+                {t('Your referral stats')}
+              </span>
               <Disclosure open={statsOpen} />
             </button>
-            {statsOpen && (
-              <Details id={`${idBase}-stats`}>
-                <Detail label={t('Volume')} value={`${Utils.formatAmount(referral.volume)} EUR`} />
-                <Detail label={t('Credit')} value={`${Utils.formatAmount(referral.credit)} EUR`} />
-                <Detail label={t('Paid credit')} value={`${Utils.formatAmount(referral.paidCredit)} EUR`} />
-                <Detail label={t('User count')} value={referral.userCount.toString()} />
-                <Detail label={t('Active user count')} value={referral.activeUserCount.toString()} />
-              </Details>
-            )}
+            <Details id={`${idBase}-stats`} open={statsOpen}>
+              <Detail label={t('Volume')} value={`${Utils.formatAmount(referral.volume)} EUR`} />
+              <Detail label={t('Credit')} value={`${Utils.formatAmount(referral.credit)} EUR`} />
+              <Detail label={t('Paid credit')} value={`${Utils.formatAmount(referral.paidCredit)} EUR`} />
+              <Detail label={t('User count')} value={referral.userCount.toString()} />
+              <Detail label={t('Active user count')} value={referral.activeUserCount.toString()} />
+            </Details>
           </div>
         </>
       )}
@@ -430,7 +465,7 @@ export default function WalletReferral(): JSX.Element {
         <>
           {list.pendingRequests.length > 0 && (
             <>
-              <h2 className={groupHeading(!code)}>{r('Pending Requests')}</h2>
+              <h2 className={heading(!code)}>{r('Pending Requests')}</h2>
               <div className="grid gap-3">
                 {list.pendingRequests.map((request) => (
                   <PendingRequest
@@ -448,20 +483,12 @@ export default function WalletReferral(): JSX.Element {
           )}
 
           {/* Above the invitations, so it stays in reach however many there are; the first thing on the page without a
-              ref code and requests, at the distance of a first group. */}
-          <button
-            ref={createButton}
-            type="button"
-            className={`${primary} ${!code && list.pendingRequests.length === 0 ? 'mt-3' : 'mt-5'}`}
-            onClick={openInvite}
-            disabled={list.processingId !== undefined}
-          >
-            {r('Create Invitation')}
-          </button>
+              ref code and requests, at the distance of a first group. The glass design holds it at the lower edge. */}
+          {!glass && createInvitation}
 
           {list.invitations.length > 0 && (
             <>
-              <h2 className={groupHeading(false)}>{r('Your Invitations')}</h2>
+              <h2 className={heading(false)}>{r('Your Invitations')}</h2>
               <div className={card}>
                 {list.invitations.map((invitation) => {
                   const id = `invitation-${invitation.id}`;
@@ -483,47 +510,46 @@ export default function WalletReferral(): JSX.Element {
                           {invitation.name ?? ''}
                         </span>
                         <span
-                          className={`inline-flex shrink-0 rounded-[6px] px-2 py-1 text-xs font-semibold leading-[1.33] ${
-                            STATUS_TONE[invitation.status]
-                          }`}
+                          className={`inline-flex shrink-0 ${
+                            glass ? 'rounded-full' : 'rounded-[6px]'
+                          } px-2 py-1 text-xs font-semibold leading-[1.33] ${STATUS_TONE[invitation.status]}`}
                         >
                           {r(invitation.status)}
                         </span>
                         <Disclosure open={shown} />
                       </button>
-                      {shown && (
-                        <Details id={`${idBase}-${id}`}>
-                          {invitation.mail && <Detail label={t('Email')} value={invitation.mail} />}
-                          {codeLink && (
-                            <>
-                              <Detail
-                                label={r('Code')}
-                                value={codeLink.code}
-                                keepFrom={0}
-                                copy={<CopyControl value={codeLink.code} label={r('Copy code')} />}
-                              />
-                              <Detail
-                                label={translate('screens/payment', 'Link')}
-                                value={codeLink.link}
-                                keepFrom={codeLink.link.lastIndexOf('=') + 1}
-                                copy={<CopyControl value={codeLink.link} label={t('Copy link')} />}
-                              />
-                            </>
-                          )}
-                          {invitation.expirationDate && (
+                      <Details id={`${idBase}-${id}`} open={shown}>
+                        {invitation.mail && <Detail label={t('Email')} value={invitation.mail} />}
+                        {codeLink && (
+                          <>
                             <Detail
-                              label={translate('screens/payment', 'Expiry date')}
-                              value={formatSwissDate(invitation.expirationDate)}
+                              label={r('Code')}
+                              value={codeLink.code}
+                              keepFrom={0}
+                              copy={<CopyControl value={codeLink.code} label={r('Copy code')} />}
                             />
-                          )}
-                        </Details>
-                      )}
+                            <Detail
+                              label={translate('screens/payment', 'Link')}
+                              value={codeLink.link}
+                              keepFrom={codeLink.link.lastIndexOf('=') + 1}
+                              copy={<CopyControl value={codeLink.link} label={t('Copy link')} />}
+                            />
+                          </>
+                        )}
+                        {invitation.expirationDate && (
+                          <Detail
+                            label={translate('screens/payment', 'Expiry date')}
+                            value={formatSwissDate(invitation.expirationDate)}
+                          />
+                        )}
+                      </Details>
                     </div>
                   );
                 })}
               </div>
             </>
           )}
+          {glass && <div className="passkey-step-actions passkey-step-foot grid">{createInvitation}</div>}
         </>
       )}
 
@@ -565,32 +591,35 @@ function PendingRequest({
   const { translate } = useSettingsContext();
   const glass = useContext(GlassDesignContext);
   const a = (key: string) => translate('general/actions', key);
+  const confirm = (
+    <button
+      key="confirm"
+      type="button"
+      className={`${requestButton} bg-dfxBlue-800 text-white`}
+      disabled={disabled}
+      aria-busy={(processing && confirming) || undefined}
+      onClick={() => onAct(true)}
+    >
+      {a('Confirm')}
+    </button>
+  );
+  const reject = (
+    <button
+      key="reject"
+      type="button"
+      className={glass ? 'passkey-step-button' : `${requestButton} border border-dfxGray-500 bg-white text-dfxBlue-800`}
+      disabled={disabled}
+      aria-busy={(processing && !confirming) || undefined}
+      onClick={() => onAct(false)}
+    >
+      {a('Reject')}
+    </button>
+  );
   return (
     <section aria-label={request.name} className="rounded-[16px] bg-dfxGray-300 p-4">
       <b className="block break-words text-base font-semibold">{request.name}</b>
       {request.mail && <span className="block break-all text-sm leading-[1.43] text-dfxBlue-400">{request.mail}</span>}
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          className={`${requestButton} bg-dfxBlue-800 text-white`}
-          disabled={disabled}
-          aria-busy={(processing && confirming) || undefined}
-          onClick={() => onAct(true)}
-        >
-          {a('Confirm')}
-        </button>
-        <button
-          type="button"
-          className={
-            glass ? 'passkey-step-button' : `${requestButton} border border-dfxGray-500 bg-white text-dfxBlue-800`
-          }
-          disabled={disabled}
-          aria-busy={(processing && !confirming) || undefined}
-          onClick={() => onAct(false)}
-        >
-          {a('Reject')}
-        </button>
-      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">{glass ? [reject, confirm] : [confirm, reject]}</div>
       {error && (
         <p role="alert" className="mt-2 break-words text-sm leading-[1.43] text-dfxRedBlue-400">
           {error}

@@ -18,8 +18,9 @@ its page directly.
 Receive opens with the first network of the wallet. The other available networks stay selectable. Send has one form for
 the amount and the address. Continue to review stays disabled until both can be used. A wallet that is known to be empty
 and unused shows a welcome view instead of the dock, the balance and the assets.
-History previews two entries, with the kind below the date or in its place when the date is missing, then the status and
-the amounts on the right. Show all expands the list and Show less folds it back. The plot comes first in the balance
+The history is one line, History, that unfolds the whole list in place. It is closed on arrival and still open on the way
+back from a transaction. An entry shows the kind below the date or in its place when the date is missing, then the status
+and the amounts on the right. The plot comes first in the balance
 chart, and a drawn plot has no second line with the total below it. Where the wallet offers Show wallet, the control sits at the bottom of the card.
 The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
 referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
@@ -28,8 +29,8 @@ Speed up and Cancel payment open their review as a full page over the transactio
 The settings stay a sheet; their entries open as pages: `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and
 `/wallet/block-passkey`, besides the pages of the recommendations, support, DFX Ultra and hardware wallets. Back returns
 to the settings. A page this wallet does not have leads to the wallet home. Add wallet starts with a choice (scan, paste,
-enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account is a page of its
-own.
+enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account unfolds in the row
+of the account, together with its check on the device.
 
 Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
 opaque surfaces and no optical effects; sizes, edges and shadows stay the same.
@@ -327,7 +328,8 @@ Mit `walletGlassDesign` begrüsst dich eine Wallet, die sicher leer und unbenutz
 ist, mit **Welcome**, **Your wallet is ready** und **Only you have access to your Bitcoin**. Darunter fragt sie **How
 would you like to start?**: **Buy Bitcoin** (**With CHF or EUR by bank**, nur wo der Bankkauf angeboten wird) öffnet den
 Kauf, **Transfer to your wallet** (**From another wallet or an exchange**) die Empfangsseite. Gesamtguthaben, Grafik,
-Vermögenswerte und die untere Leiste fehlen in dieser Ansicht.
+Vermögenswerte und die untere Leiste fehlen in dieser Ansicht. In jeder anderen Wallet steht **Welcome** über dem
+Gesamtguthaben, ohne Namen, denn die App kennt keinen.
 
 ![Wallet-Startseite mit Gesamtguthaben, Transaktionsverlauf und den Aktionen Receive, Scan und Send](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-chromium-linux.png)
 
@@ -345,9 +347,9 @@ seconds.**
 
 ![Aufgeklappte Wallet bei nicht verfügbaren Bitcoin-Kontodaten](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline-chromium-linux.png)
 
-Mit `walletGlassDesign` zeigt **History** zunächst zwei Einträge. Unter dem Datum steht die Art des Vorgangs, darunter
-gegebenenfalls sein Status. Rechts stehen Betrag und Gegenwert. **Show all** öffnet die längere Liste, **Show less**
-klappt sie wieder ein. Ohne diesen Schalter siehst du zunächst bis zu fünf Einträge mit Titel und bei Bedarf **Show more**.
+Mit `walletGlassDesign` ist der Verlauf hinter der einen Zeile **History** zugeklappt. Ein Tipp darauf klappt die ganze
+Liste auf, ein zweiter klappt sie wieder zu. Kommst du von einer Transaktion zurück, ist sie noch offen. Unter dem Datum
+steht die Art des Vorgangs, darunter gegebenenfalls sein Status. Rechts stehen Betrag und Gegenwert. Ohne diesen Schalter siehst du zunächst bis zu fünf Einträge mit Titel und bei Bedarf **Show more**.
 Bei Bankeinzahlungen (auch ohne Zuordnung), Bankauszahlungen, Empfehlungsprämien, Überträgen an dich selbst sowie
 Wechselgeld und Startguthaben auf Waystone siehst du mit `walletGlassDesign` den Titel als Art des Vorgangs.
 
@@ -397,9 +399,9 @@ Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen
 neben dem Titel und die Zeile **Network** auf der Transaktionsseite. Mit `walletGlassDesign` steht es nur auf der
 Transaktionsseite.
 
-![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
+![Startseite mit dem zugeklappten Verlauf hinter der Zeile History](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
 
-![Erweiterter Verlauf nach der Auswahl von Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
+![Aufgeklappter Verlauf mit eingehenden und ausgehenden Transaktionen](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
 
 Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen im Verlauf wie andere Zahlungen derselben Art.
 Darunter steht der Status von wallet-api: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie
@@ -848,6 +850,26 @@ der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ga
 Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
 ist nicht kopiert. Ohne `walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
 
+Mit `walletGlassDesign` klappt bei **On-Chain** unter der Karte die Zeile **Set an amount** auf. Dort gibst du einen
+Betrag in BTC oder, solange wallet-api einen Preis nennt, in deiner Anzeigewährung ein und, wenn du willst, eine **Note
+for the payer**. Nach **Apply** stehen Betrag, Wert und Notiz über dem QR-Code, die Zeile heisst **Change amount**, und
+**Remove** nimmt den Betrag wieder weg. Der Code, **Copy** und **Share** enthalten dann den Zahlungslink mit Betrag und
+Notiz (BIP 21), den das Gerät aus der gezeigten Adresse baut. Unter **Spark** und **Lightning** gibt es die Zeile nicht.
+Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach
+der Bestätigung **Payment received**, mit Betrag, Netz, Notiz und Status. Für Spark und Lightning zeigt die Seite das
+nicht. Kürzt wallet-api einen langen Verlauf, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue
+erscheint.
+
+![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
+
+![Empfangen mit Betrag, Wert und Notiz über dem QR-Code](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-asked-chromium-linux.png)
+
+![Eine eingehende Zahlung: Payment on its way](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-incoming-chromium-linux.png)
+
+![Die eingegangene Zahlung nach der Bestätigung: Payment received](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-incoming-confirmed-chromium-linux.png)
+
+Die QR-Codes sind schwarz auf weiss. In ihrer Mitte steht das Bitcoin-Symbol mit dem Zeichen des Netzes.
+
 ![Empfangen: die Adresse ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-copied-chromium-linux.png)
 
 ![Empfangen: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-no-clipboard-chromium-linux.png)
@@ -1141,8 +1163,8 @@ Anfrage an diese Route.
   die Familie `spark` von wallet-api und eine laufende Spark-Sitzung; sonst steht **This destination
   cannot be paid from this wallet.**, und die App versucht nichts.
 
-Können beide Familien bezahlt werden, nennt die Kameraseite kein Netz mehr: **Point the camera at a QR
-code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
+Mit `walletGlassDesign`, und ohne ihn, wenn beide Familien bezahlt werden können, nennt die Kameraseite kein Netz:
+**Point the camera at a QR code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
 auf das Bitcoin-Präfix, und bei leerer Zwischenablage steht **Nothing to paste**.
 
 Die Lightning-Zahlung zeigt zuerst **Payment** (Lightning invoice oder Spark address), **To**, bei einer Rechnung
@@ -2004,22 +2026,27 @@ Schritte zusätzlich bei 390×667 und 390×560.
 
 Öffne **Settings** über das Zahnrad auf der Wallet-Karte. Unter **Display** wählst du die Währung für das
 angezeigte Guthaben und die Sprache der App. Die jeweils hervorgehobene Schaltfläche zeigt die aktuelle Auswahl und
-wird von Screenreadern als gedrückt angesagt. Mit `walletGlassDesign` steht am Ende dieser Gruppe **Glass effect**.
+wird von Screenreadern als gedrückt angesagt. Mit `walletGlassDesign` ist **Display** eine Zeile, die du aufklappst, und
+am Ende steht **Glass effect**.
 Mit **Off** bleiben die Bedienelemente deckend, mit **On** erscheint der Glaseffekt, sofern das Gerät ihn unterstützt.
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-linux.png)
 
-Mit `walletGlassDesign` stehen die Einträge in diesen Gruppen:
+Mit `walletGlassDesign` steht oben die Karte **Your account** mit **Unlocked**. Hat die App schon eine eigene
+DFX-Sitzung dieser Wallet, zeigt sie auch das **KYC level** oder **Not verified yet**; sie meldet dafür niemanden an und
+fragt nichts zusätzlich ab. Darunter stehen die Einträge in diesen Gruppen:
 
-- **Display**: Währung, Sprache und **Glass effect**.
-- **Advanced**: **Expert mode** und, solange er an ist, **Network** (Schalter `walletExpertMode`).
+- **Display**: Währung, Sprache und **Glass effect**, in einer Zeile, die du aufklappst.
+- **Advanced**: die Zeile **Expert mode** (Schalter `walletExpertMode`). Darunter steht, was gilt: **Off**,
+  **On · Mainnet** oder **On · Testnet**. Aufgeklappt zeigt sie die Wahl **Additional features** und, solange sie auf
+  **On** steht, **Network**.
 - **Wallet and support**: **Manage wallets** (**Add addresses and keys**) und **Contact support**.
 - **Security and help**: die Zeilen **Security**, **Export** und **Help**, die du einzeln aufklappst. Unter jeder steht,
   was sie enthält.
 - **Danger zone**: eine eigene Karte mit **Block passkey**. Eine Wallet mit E-Mail und Passwort hat sie nicht.
 
-**Security**, **Export**, **Help** und **Danger zone** sind bei jedem Öffnen der Einstellungen zu. Ohne
-`walletGlassDesign` sind sie Gruppen mit eigener Überschrift; **Security** und **Help** sind dann nur mit dem Schalter
+**Display**, **Expert mode**, **Security**, **Export**, **Help** und **Danger zone** sind bei jedem Öffnen der
+Einstellungen zu. Ohne `walletGlassDesign` ist **Display** immer offen, und die übrigen sind Gruppen mit eigener Überschrift; **Security** und **Help** sind dann nur mit dem Schalter
 `walletSettingsGroups` (Werte je Umgebung in `src/config/features/`) zu, sonst offen. Mit dem
 Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) öffnet **Contact support** (**Write us a ticket**)
 die Support-Tickets der Wallet unter `/wallet/support`. Ohne `walletSupport` öffnet dort, nur mit
@@ -2115,9 +2142,9 @@ hinzu. Schlüssel und Wörter verlassen das Gerät nie unverschlüsselt.
 
 **Hardware wallets** unter **Security** (nur mit dem Schalter `hardwareWallets`) öffnet `/wallet/hardware`. Wähle unter
 **Choose your hardware wallet** Ledger, Trezor oder BitBox02 und folge den Schritten. Kann der Browser ein Gerät nicht
-verbinden, steht dort **Not available in this browser**. Bei einem Konto öffnet **Show address** mit `walletGlassDesign`
-die Seite **Hardware wallet address**; **Check the address on the device** zeigt die Adresse auf dem verbundenen Gerät
-zum Vergleich. **Back** führt zu den Einstellungen, wenn eine Wallet offen ist.
+verbinden, steht dort **Not available in this browser**. Die Zeile eines Kontos klappt seine Adresse auf, mit
+`walletGlassDesign` ganz in Vierergruppen; **Check the address on the device** zeigt sie auf dem verbundenen Gerät zum
+Vergleich, und das Ergebnis steht darunter. **Back** führt zu den Einstellungen, wenn eine Wallet offen ist.
 
 ![Wahl der Hardware-Wallet und Konten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-hardware-open-chromium-linux.png)
 
@@ -2173,8 +2200,8 @@ own. Do not use it. Please create a new one.**
 
 ### Empfehlungen
 
-Mit dem Schalter `walletReferral` (Werte je Umgebung in `src/config/features/`) steht direkt unter der Passkey-Kachel,
-vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Referral link and invitations**, für
+Mit dem Schalter `walletReferral` (Werte je Umgebung in `src/config/features/`) steht direkt unter der Passkey-Kachel
+(mit `walletGlassDesign` unter der Karte des Kontos), vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Referral link and invitations**, für
 Passkey-, Passwort- und E-Mail-Konten gleich. Sie öffnet die Wallet-Seite `/wallet/referral`, das Empfehlungssystem der
 Kontoseite `/account` in der Wallet: dieselben Felder, Wörter, Links und Anfragen an die DFX API. Die Seite meldet sich
 wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an (bei der DFX-Sitzung eines anderen Kontos fragt
@@ -2282,9 +2309,13 @@ die nichts hält, macht der Offline-Ansicht Platz.
 ## Expertenmodus: Mainnet und Testnet
 
 Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Advanced**
-den Schalter **Expert mode** (deutsch **Expertenmodus**), ohne `walletGlassDesign` unter **Display** als Wahl mit **Off**
-und **On**. Nur solange der Expertenmodus an ist,
-folgt darunter **Network** mit **Mainnet** und **Testnet**. Ohne Expertenmodus wählt das Konto Mainnet; wer ihn
+die Zeile **Expert mode** (deutsch **Expertenmodus**), die sich aufklappen lässt. Unter ihrem Titel steht, was gilt:
+**Off**, **On · Mainnet** oder **On · Testnet**; solange der Modus geladen wird oder nicht geladen werden konnte, steht
+das dort. Aufgeklappt zeigt sie zuerst **Additional features** mit **Off** und **On** (**For experienced users**).
+Nur solange der Expertenmodus an ist, folgen seine Funktionen, jede als eigener Block mit Name, Wahl und einer kurzen
+Zeile: **Network** mit **Mainnet** (**Real bitcoin**) und **Testnet** (**Test coins have no value**). Ausgeschaltet sind
+sie auch mit der Tastatur nicht erreichbar. Ohne `walletGlassDesign` steht **Expert mode** unter **Display** als Wahl
+mit **Off** und **On**, darunter **Network**. Ohne Expertenmodus wählt das Konto Mainnet; wer ihn
 ausschaltet, wählt wieder Mainnet, und die Netzwahl verschwindet. Gezeigt wird der gewählte Modus, ausser wallet-api
 bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
 
@@ -2353,8 +2384,9 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
-  **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
-  Kennzeichnung eigener Art.
+  **Testnet: test coins have no value and cannot be exchanged for money.** Mit `walletGlassDesign` steht auf der
+  Startseite statt des Satzes die kurze Marke **Testnet · coins without value** unter der Karte. Kein Netz hat einen
+  Hinweis oder eine Kennzeichnung eigener Art.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
   einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den

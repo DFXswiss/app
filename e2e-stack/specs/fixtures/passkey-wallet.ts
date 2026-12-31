@@ -7,6 +7,7 @@ import {
 } from '../passkey-virtual-authenticator';
 import { testSwitch } from './feature-switches';
 import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
+import { SET_HEADING, WALLET_NAME } from './wallet-texts';
 
 /**
  * The passkey wallet against the real wallet-api (compose.yml). These helpers drive the screens the way a
@@ -318,8 +319,8 @@ export async function registerWallet(page: Page, walletName?: string): Promise<v
   await showChoice(page);
   await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
-  if (walletName !== undefined) await page.getByLabel('Wallet name').fill(walletName);
+  await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
+  if (walletName !== undefined) await page.getByLabel(WALLET_NAME).fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expectDesk(page);
 }
@@ -337,9 +338,9 @@ export async function registerPasswordWallet(
 ): Promise<void> {
   await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await page.getByLabel('Wallet name').fill(walletName);
+  await page.getByLabel(WALLET_NAME).fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByLabel('Confirm password').fill(password);
   if (keepUnlocked) await page.getByRole('checkbox').check();
@@ -356,16 +357,16 @@ export async function loginWallet(page: Page): Promise<void> {
 
 /**
  * A group of the passkey wallet settings that opens in place: Security and Help while the switch walletSettingsGroups
- * is on, Export and the danger zone in both of its positions.
+ * is on, Export and the danger zone in both of its positions, and Display in the glass design (walletGlassDesign).
  */
-export type SettingsGroup = 'Security' | 'Export' | 'Help' | 'Danger zone';
+export type SettingsGroup = 'Display' | 'Security' | 'Export' | 'Help' | 'Danger zone';
 
 /** Every group of the settings, for a check that must see every entry (expectNoSettingsEntry). */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['Security', 'Export', 'Help', 'Danger zone'];
 
 /**
  * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
- * already, or that is an open group because the switch walletSettingsGroups is off, stays as it is.
+ * already, or that is an open group because of the position of its switch, stays as it is.
  */
 export async function openSettingsGroup(page: Page, group: SettingsGroup): Promise<void> {
   const sheet = page.getByRole('dialog', { name: 'Settings' });
@@ -401,12 +402,25 @@ export function countPasskeySignIns(page: Page): () => number {
 }
 
 /**
+ * Unfolds the history of the desk, as a visitor does before reading it: in the glass design it is one closed line at each
+ * arrival (it stays open only on the way back from a transaction). Without the glass design, on a desk without a history
+ * (an empty wallet) and with an open one it does nothing.
+ */
+export async function openHistory(page: Page): Promise<void> {
+  if (!glassOn(page)) return;
+  const line = page.getByRole('region', { name: 'History' }).getByRole('button', { name: 'History', exact: true });
+  if ((await line.count()) === 0 || (await line.getAttribute('aria-expanded')) === 'true') return;
+  await line.click();
+  await expect(line).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
  * The desk loads the wallet when it opens, when the visitor asks for it (Settings › Reload data) and through its
  * live updates: on every wallet-api event, on each `ready` of the stream, every 60 s while the stream is down, when
  * the window gets the focus and when the tab becomes visible again. A state that no event announces shows, while the
  * stream is up, only after such a load (Reload data, or a focus or a tab that becomes visible again). Reloads, as a
  * visitor would, until `shown` is visible, so a case does not depend on which of these brings it first; each round
- * waits for «Data reloaded.» and closes the sheet again.
+ * waits for «Data reloaded.», closes the sheet again and unfolds the history, where most of these states show.
  */
 export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 90_000): Promise<void> {
   const started = Date.now();
@@ -417,6 +431,7 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+    await openHistory(page);
     if (await shown.isVisible()) return;
     if (Date.now() - started > timeoutMs) {
       await expect(shown, `still not shown after reloading for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });
@@ -598,6 +613,40 @@ export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainn
   const pattern = network === 'mainnet' ? /^bc1q[02-9ac-hj-np-z]{38,58}$/ : /^bcrt1q[02-9ac-hj-np-z]{38,58}$/;
   await expect(address).toHaveAttribute('aria-label', pattern, { timeout: 30_000 });
   return (await address.getAttribute('aria-label')) ?? '';
+}
+
+/** Glass design: the open Receive page asks for `btc` with a note for the payer, until its card names the amount. */
+export async function askForAmount(page: Page, btc: string, note: string): Promise<void> {
+  const receive = walletPage(page, 'Receive');
+  await receive.getByRole('button', { name: 'Set an amount', exact: true }).click();
+  await receive.getByRole('textbox', { name: 'Amount', exact: true }).fill(btc);
+  await receive.getByRole('textbox', { name: /^Note for the payer/ }).fill(note);
+  await receive.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(receive.getByTestId('passkey-receive-asked')).toContainText(`${btc} BTC`, { timeout: 120_000 });
+}
+
+/**
+ * Glass design: Receive counts a payment as new against the first complete history it got. The welcome view of an empty
+ * wallet shows only once that history is there, so a case that opens Receive after it knows its payment counts.
+ */
+export async function expectEmptyWalletLoaded(page: Page): Promise<void> {
+  await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 120_000 });
+}
+
+/** Glass design: the payment the open Receive page shows in place of its code, by its title; the page loads nothing here. */
+export async function expectIncomingPayment(page: Page, title: string, timeout = 90_000): Promise<void> {
+  await expect(page.getByTestId('passkey-send-done').getByRole('status')).toHaveText(title, { timeout });
+}
+
+/**
+ * The same for a case that is not about the live updates: the focus of the window loads the account, as for a visitor
+ * who comes back from the wallet that paid. That the event stream alone brings it is a case of passkey-wallet.spec.ts.
+ */
+export async function expectIncomingAfterFocus(page: Page, title: string): Promise<void> {
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expectIncomingPayment(page, title, 5_000);
+  }).toPass({ timeout: 90_000 });
 }
 
 /** Back of a wallet page to the desk: in the glass design over the selection of Receive or Send it was opened from. */

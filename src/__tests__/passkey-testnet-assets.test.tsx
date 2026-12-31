@@ -18,8 +18,10 @@ jest.mock('../components/home/wallet/passkey-waystone', () => ({
 
 import type { WalletPortfolioAsset } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, JSX } from 'react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { resetModeState } from '../components/home/wallet/passkey-network-mode';
+import { TESTNET_NOTICE } from '../components/home/wallet/passkey-network-receive';
 import type { HoldingNetwork, HoldingRow } from '../components/home/wallet/passkey-portfolio';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTestnetAssets, {
@@ -130,10 +132,24 @@ describe('the asset list of Testnet', () => {
     expect(rows[0]).toHaveTextContent(/^Test Bitcoin0\.00777 BTC$/);
     expect(screen.queryByTestId('passkey-testnet-incomplete')).toBeNull();
     expect(screen.queryByTestId('passkey-testnet-network-notice')).toBeNull();
-    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(TESTNET_NOTICE);
     // Test coins have no value: no amount of money on the page.
     expect(screen.queryByText(/CHF|EUR|USD/)).toBeNull();
     expect(screen.queryByTestId('waystone')).toBeNull();
+  });
+
+  it.each([
+    ['with its networks', BOTH],
+    ['without a network', []],
+  ])('has the short label in place of the sentence in the glass design, %s', async (_case, networks) => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTestnetAssets networks={networks} open={LOCKED} walletApi={{}} online />
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    expect(screen.getByRole('note')).toHaveTextContent('Testnet · coins without value');
+    expect(screen.queryByText(TESTNET_NOTICE)).toBeNull();
   });
 
   it('shows the balance and the address on each network only in the details of the asset', async () => {

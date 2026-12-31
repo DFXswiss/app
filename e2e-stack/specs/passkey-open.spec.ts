@@ -113,6 +113,7 @@ import {
 import { testSwitch } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
 import { IF_APP_SHELL } from './fixtures/switch-positions';
+import { KEEP_UNLOCKED } from './fixtures/wallet-texts';
 import { setWalletApiReachable, walletDb } from './fixtures/wallet-api';
 import { refusePromptBeforeClick } from './passkey-virtual-authenticator';
 
@@ -649,13 +650,14 @@ async function openNewEmailWallet(page: Page): Promise<OpenedEmail> {
   const origin = await ensureLocalBuildPage(ENV);
   await page.goto(`${origin}/wallet?lang=en`);
   await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  // The button of the e-mail sheet: the choice behind it keeps its own of the same name (glass design).
+  await page.getByRole('button', { name: 'Create a new wallet' }).last().click();
   const address = newEmailAddress();
   await page.getByLabel('E-mail address').fill(address);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
   await page.getByLabel('Wallet name').fill('E2E open e-mail');
-  await page.getByLabel('Keep the wallet unlocked on this device for 7 days.').check();
+  await page.getByLabel(KEEP_UNLOCKED).check();
   const registered = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/email/register'));
   await page.getByRole('button', { name: 'Create wallet' }).click();
   const answer = await registered;
@@ -733,7 +735,7 @@ test.describe('Passkey on every opening, an e-mail account kept unlocked', () =>
     await expect(reopened.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeVisible();
     await reopened.getByLabel('E-mail address').fill(address);
     await reopened.getByLabel('Password', { exact: true }).fill(PASSWORD);
-    await reopened.getByRole('button', { name: 'Log in', exact: true }).click();
+    await reopened.getByRole('button', { name: 'Log in', exact: true }).last().click();
     await expectDesk(reopened);
     expect(reopenedSignIns()).toBe(1);
     await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(1);

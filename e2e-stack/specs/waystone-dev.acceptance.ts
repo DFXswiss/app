@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expandHistory } from './fixtures/expert-mode';
 import {
   chooseDeskAction,
   expectDesk,
@@ -123,9 +124,7 @@ function onDev(page: Page): void {
  */
 async function historyRows(page: Page, kind?: string, status?: string): Promise<Locator> {
   const history = page.getByRole('region', { name: 'History' });
-  // The history shows a preview until Show more or Show all lists all of them.
-  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
-  if (await more.isVisible()) await more.click();
+  await expandHistory(page);
   let selector = '[data-testid="passkey-history-link"][data-network="waystone"]';
   if (kind) selector += `[data-kind="${kind}"]`;
   if (status) selector += `[data-status="${status}"]`;
@@ -154,7 +153,11 @@ async function onHome(page: Page): Promise<void> {
 async function enterTestnet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
-  await sheet.getByRole('switch', { name: 'Expert mode' }).click();
+  await sheet.getByRole('button', { name: 'Expert mode' }).click();
+  await sheet
+    .getByRole('group', { name: 'Additional features' })
+    .getByRole('button', { name: 'On', exact: true })
+    .click({ timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });
   await network.getByRole('button', { name: 'Testnet', exact: true }).click({ timeout: 60_000 });
   await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toHaveAttribute('aria-pressed', 'true', {
