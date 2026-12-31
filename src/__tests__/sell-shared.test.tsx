@@ -20,6 +20,7 @@ let mockContextCurrencies: unknown[] | undefined;
 let mockActiveWallet: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
   TransactionError: {
     AMOUNT_TOO_LOW: 'AmountTooLow',
@@ -452,6 +453,77 @@ describe('useSellPayment', () => {
     expect(onBusy).toHaveBeenLastCalledWith(false);
     unmount();
     expect(onBusy).toHaveBeenLastCalledWith(false);
+  });
+
+  describe('of an EVM asset', () => {
+    const EVM_ORDER = { ...(ORDER as object), asset: { ...ETH, blockchain: 'Ethereum' } } as never;
+    const evmPay = jest.fn();
+    const evmResubmit = jest.fn();
+    const evmReceive = jest.fn();
+    const route = { receive: evmReceive, pay: evmPay, resubmit: evmResubmit };
+    const show = (evm?: typeof route) => {
+      const setErrorMessage = jest.fn();
+      const onRequote = jest.fn();
+      return {
+        ...renderHook(() => useSellPayment({ wallet: true, setErrorMessage, onRequote, evm })),
+        setErrorMessage,
+        onRequote,
+      };
+    };
+    beforeEach(() => {
+      evmPay.mockReset();
+      evmReceive.mockReset().mockResolvedValue(EVM_ORDER);
+    });
+
+    // The DFX API binds an order to the address that asks for it: never the wallet's Bitcoin address for an EVM order.
+    it('asks for the quote again with the EVM address of the wallet and pays the newest order that holds', async () => {
+      const newest = { ...(EVM_ORDER as object), id: 816 };
+      evmReceive.mockResolvedValue(newest);
+      evmPay.mockResolvedValue('0xhash');
+      const { result } = show(route);
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+      expect(evmReceive).toHaveBeenCalledTimes(1);
+      expect(evmReceive.mock.calls[0][0]).toMatchObject({ amount: 0.001, iban: 'CH01', exactPrice: true });
+      expect(mockReceiveFor).not.toHaveBeenCalled();
+      expect(evmPay).toHaveBeenCalledWith(newest);
+    });
+
+    it('sends nothing when that quote pays out less', async () => {
+      const newest = { ...(EVM_ORDER as object), estimatedAmount: 79.99 };
+      evmReceive.mockResolvedValue(newest);
+      const { result, onRequote } = show(route);
+      await act(async () =>
+        expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('requoted'),
+      );
+      expect(onRequote).toHaveBeenCalledWith(newest);
+      expect(evmPay).not.toHaveBeenCalled();
+    });
+
+    it('pays and submits again on the EVM side only, and Bitcoin as before', async () => {
+      evmPay.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
+      evmResubmit.mockResolvedValue('0xhash');
+      const { result } = show(route);
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+      expect(evmPay).toHaveBeenCalledWith(EVM_ORDER);
+      const kept = result.current.keptPayment as never;
+      await act(async () => expect(await result.current.resubmitKept(kept)).toBe('done'));
+      expect(evmResubmit).toHaveBeenCalledWith({ code: 'submit-unknown', retry: true });
+      expect(result.current.sellTxId).toBe('0xhash');
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(mockResubmit).not.toHaveBeenCalled();
+
+      await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+      expect(mockSend).toHaveBeenCalledWith(ORDER);
+      expect(evmPay).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing without the EVM side of the wallet', async () => {
+      const { result, setErrorMessage } = show();
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+      expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(result.current.isTxDone).toBe(false);
+    });
   });
 
   it('works without a Back to hold', async () => {

@@ -656,8 +656,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
   // Listed by @dfx.swiss/core 2.0.0-beta.48: a payment request paid on-chain through wallet-api, the swap through DFX,
-  // the multisig of several devices and the EVM payments. The app offers none of them yet, so only an app error can cause
-  // these: the general sentence shows, and the code goes to the diagnostic.
+  // the key proofs of a wallet of own keys (docs/own-key-wallets.md), the multisig of several devices and the EVM
+  // payments. The app offers none of them yet, so only an app error can cause these: the general sentence shows, and the
+  // code goes to the diagnostic. Their own texts come with the flows.
   AddressNotRegistered: null,
   AssetNotFound: null,
   AssetUnsupported: null,

@@ -23,6 +23,9 @@ export interface StaffSessionCapabilities {
   canSendAmlNote: boolean;
   canTransferMessageFileToKycFile: boolean;
   canAssignBankTx: boolean;
+  // Whether the API previews the assignment of a bank transaction (GET bankTx/:id/assignmentPreview) and binds the save
+  // to what was previewed; without it the admin assigns as before, without a preview
+  canPreviewBankTxAssignment: boolean;
   // The reply suggestions of a support issue: GET support/issue/:id/suggestion and its accept and reject
   canHandleReplySuggestions: boolean;
   // The support departments whose issues the session may list and handle
@@ -76,6 +79,7 @@ export function staffSessionCapabilities(user: object | undefined): StaffSession
     canSendAmlNote: capabilities?.canSendAmlNote === true,
     canTransferMessageFileToKycFile: capabilities?.canTransferMessageFileToKycFile === true,
     canAssignBankTx: capabilities?.canAssignBankTx === true,
+    canPreviewBankTxAssignment: capabilities?.canPreviewBankTxAssignment === true,
     canHandleReplySuggestions: capabilities?.canHandleReplySuggestions === true,
     supportDepartments: departments(capabilities?.supportDepartments),
     supportNoteDepartments: departments(capabilities?.supportNoteDepartments),

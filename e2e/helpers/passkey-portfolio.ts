@@ -10,9 +10,26 @@ import type { Page } from '@playwright/test';
 // `gaps` has a history with points without a value; `registryOff` answers the registry with 403
 // WalletFeatureDisabled (wallet-api's switch assetList off); `fiat` adds the EUR and CHF balances of a linked DFX
 // account (source `fiat`, assets `fiat:EUR` and `fiat:CHF`, balance in cents; DFXswiss/wallet-api#119); `lightning`
-// adds the account's Lightning wallet (source `spark`, asset `Spark:BTC`, balance in sats) to the registry and total.
+// has BTC on Bitcoin and in the account's Lightning wallet (source `spark`, asset `Spark:BTC`), one asset with two
+// networks, and `lightningSyncing` the same while the Lightning wallet still syncs. `noHoldings` is a wallet-api
+// before DFXswiss/wallet-api#417, whose answer names the balances per network only.
+//
+// `holdings` has one entry per asset, summed by wallet-api over the networks in `parts` (DFXswiss/wallet-api#417). The
+// coins of the test networks are an asset of their own ("Test Bitcoin"), apart from the real Bitcoin.
 export type PortfolioFixture =
-  'synced' | 'syncing' | 'stale' | 'empty' | 'none' | 'assets' | 'fail' | 'gaps' | 'registryOff' | 'fiat' | 'lightning';
+  | 'synced'
+  | 'syncing'
+  | 'stale'
+  | 'empty'
+  | 'none'
+  | 'assets'
+  | 'fail'
+  | 'gaps'
+  | 'registryOff'
+  | 'fiat'
+  | 'lightning'
+  | 'lightningSyncing'
+  | 'noHoldings';
 
 // The EUR and CHF balances of the `fiat` fixture in cents, and their values in each display currency.
 const FIAT_EUR_CENTS = '125050';
@@ -29,6 +46,7 @@ const DESK_FIAT: Record<string, number> = { chf: 120, eur: 105, usd: 135 };
 
 const BTC = {
   id: 'BitcoinRegtest:BTC',
+  asset: 'test:BTC',
   network: 'BitcoinRegtest',
   family: 'bitcoin',
   symbol: 'BTC',
@@ -48,6 +66,7 @@ const TESTNET4_BTC = { ...BTC, id: 'BitcoinTestnet4:BTC', network: 'BitcoinTestn
 const ETH = {
   ...BTC,
   id: 'Ethereum:ETH',
+  asset: 'ETH',
   network: 'Ethereum',
   family: 'evm',
   symbol: 'ETH',
@@ -66,13 +85,19 @@ export const PORTFOLIO_REGISTRY = {
   updatedAt: '2026-11-28T00:00:00.000Z',
 };
 
-// BTC on Spark: the asset of the account's Lightning wallet, listed by wallet-api while the spark family is on.
-const SPARK_BTC = { ...BTC, id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 4 };
+// BTC on Bitcoin and on Spark, the asset of the account's Lightning wallet, listed by wallet-api while the spark family
+// is on: one asset.
+const BITCOIN_BTC = { ...BTC, id: 'Bitcoin:BTC', asset: 'BTC', network: 'Bitcoin' };
+const SPARK_BTC = { ...BTC, id: 'Spark:BTC', asset: 'BTC', network: 'Spark', family: 'spark', sortOrder: 4 };
 
 const LIGHTNING_REGISTRY = {
   ...PORTFOLIO_REGISTRY,
-  networks: [...PORTFOLIO_REGISTRY.networks, { id: 'Spark', name: 'Spark', family: 'spark', testnet: false }],
-  assets: [...PORTFOLIO_REGISTRY.assets, SPARK_BTC],
+  networks: [
+    { id: 'Bitcoin', name: 'Bitcoin', family: 'bitcoin', testnet: false },
+    ...PORTFOLIO_REGISTRY.networks,
+    { id: 'Spark', name: 'Spark', family: 'spark', testnet: false },
+  ],
+  assets: [BITCOIN_BTC, ...PORTFOLIO_REGISTRY.assets, SPARK_BTC],
 };
 
 function currencyOf(url: URL): string {
@@ -81,90 +106,117 @@ function currencyOf(url: URL): string {
 }
 
 function header(currency: string, fixture: PortfolioFixture) {
-  const state = fixture === 'syncing' || fixture === 'stale' ? fixture : 'synced';
+  const syncing = fixture === 'syncing' || fixture === 'lightningSyncing';
+  const state = syncing ? 'syncing' : fixture === 'stale' ? 'stale' : 'synced';
   return {
     currency,
     state,
-    syncedAt: fixture === 'syncing' ? null : PORTFOLIO_SYNCED_AT,
+    syncedAt: syncing ? null : PORTFOLIO_SYNCED_AT,
     pricesSyncedAt: PORTFOLIO_SYNCED_AT,
     pricesStale: fixture === 'stale',
-    testValue: true,
+    // The coins of the test networks; the Bitcoin of the Lightning fixtures is real money.
+    testValue: fixture !== 'lightning' && fixture !== 'lightningSyncing',
   };
 }
 
-function holding(assetId: string, balance: string | null, value: number | null, state: string) {
+interface Part {
+  assetId: string;
+  source: string;
+  balance: string | null;
+  value: number | null;
+  state: string;
+  testValue: boolean;
+}
+
+function part(assetId: string, balance: string | null, value: number | null, state = 'synced'): Part {
   return { assetId, source: 'chain', balance, value, state, testValue: true };
+}
+
+// One asset; the balance and the value are wallet-api's sums over `parts`, written out in the fixture.
+function holding(
+  asset: { asset: string; symbol: string; name: string; decimals: number },
+  balance: string | null,
+  value: number | null,
+  parts: Part[],
+  state = parts[0].state,
+) {
+  const { asset: key, symbol, name, decimals } = asset;
+  return { asset: key, symbol, name, decimals, balance, value, state, testValue: parts[0].testValue, parts };
+}
+
+// The names and keys wallet-api gives the assets of the fixtures.
+const TEST_BITCOIN = { asset: 'test:BTC', symbol: 'BTC', name: 'Test Bitcoin', decimals: 8 };
+const BITCOIN = { asset: 'BTC', symbol: 'BTC', name: 'Bitcoin', decimals: 8 };
+const ETHER = { asset: 'ETH', symbol: 'ETH', name: 'Ether', decimals: 18 };
+const EURO = { asset: 'fiat:EUR', symbol: 'EUR', name: 'Euro', decimals: 2 };
+const FRANC = { asset: 'fiat:CHF', symbol: 'CHF', name: 'Swiss Franc', decimals: 2 };
+
+type Holding = ReturnType<typeof holding>;
+
+// The holdings and, as `assets`, their parts: every balance per network belongs to exactly one asset.
+function balances(...holdings: Holding[]) {
+  return { assets: holdings.flatMap(({ parts }) => parts), holdings };
+}
+
+function cents(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 export function portfolioAnswer(url: URL, fixture: PortfolioFixture): Record<string, unknown> {
   const currency = currencyOf(url);
   const fiat = DESK_FIAT[currency];
   const status = header(currency, fixture);
-  if (fixture === 'syncing') {
-    return { ...status, total: null, assets: [holding(BTC.id, null, null, 'syncing')] };
-  }
-  if (fixture === 'empty') return { ...status, total: 0, assets: [holding(BTC.id, '0', 0, 'synced')] };
   // An account without any wallet: total 0 and no assets.
-  if (fixture === 'none') return { ...status, total: 0, assets: [] };
+  if (fixture === 'none') return { ...status, total: 0, ...balances() };
+  if (fixture === 'syncing') {
+    return {
+      ...status,
+      total: null,
+      ...balances(holding(TEST_BITCOIN, null, null, [part(BTC.id, null, null, 'syncing')])),
+    };
+  }
+  if (fixture === 'empty')
+    return { ...status, total: 0, ...balances(holding(TEST_BITCOIN, '0', 0, [part(BTC.id, '0', 0)])) };
   if (fixture === 'assets') {
     return {
       ...status,
       total: fiat + 2 * fiat + 50,
-      assets: [
-        holding(BTC.id, '150000', fiat, 'synced'),
-        holding(TESTNET4_BTC.id, '50000', 50, 'synced'),
-        holding(ETH.id, '250000000000000000', 2 * fiat, 'synced'),
-        // A custom token: the registry does not list it, so the asset list leaves it out.
-        holding('Ethereum:CUSTOM', '1', 0, 'synced'),
-      ],
+      // BTC on two test networks is one asset.
+      ...balances(
+        holding(TEST_BITCOIN, '200000', fiat + 50, [part(BTC.id, '150000', fiat), part(TESTNET4_BTC.id, '50000', 50)]),
+        holding(ETHER, '250000000000000000', 2 * fiat, [part(ETH.id, '250000000000000000', 2 * fiat)]),
+      ),
     };
   }
   if (fixture === 'fiat') {
     const values = FIAT_VALUES[currency];
+    const cash = (asset: typeof EURO, balance: string, value: number) =>
+      holding(asset, balance, value, [{ ...part(asset.asset, balance, value), source: 'fiat', testValue: false }]);
     return {
       ...status,
-      total: Math.round((fiat + values.eur + values.chf) * 100) / 100,
-      assets: [
-        holding(BTC.id, '150000', fiat, 'synced'),
-        {
-          assetId: 'fiat:EUR',
-          source: 'fiat',
-          balance: FIAT_EUR_CENTS,
-          value: values.eur,
-          state: 'synced',
-          testValue: false,
-        },
-        {
-          assetId: 'fiat:CHF',
-          source: 'fiat',
-          balance: FIAT_CHF_CENTS,
-          value: values.chf,
-          state: 'synced',
-          testValue: false,
-        },
-      ],
+      total: cents(fiat + values.eur + values.chf),
+      ...balances(
+        holding(TEST_BITCOIN, '150000', fiat, [part(BTC.id, '150000', fiat)]),
+        cash(EURO, FIAT_EUR_CENTS, values.eur),
+        cash(FRANC, FIAT_CHF_CENTS, values.chf),
+      ),
     };
   }
-  if (fixture === 'lightning') {
+  if (fixture === 'lightning' || fixture === 'lightningSyncing') {
     // The Lightning wallet's 21 000 sats, worth 14 % of the 150 000 sats on the chain, in the same total.
-    const lightning = Math.round(fiat * 0.14 * 100) / 100;
-    return {
-      ...status,
-      total: Math.round((fiat + lightning) * 100) / 100,
-      assets: [
-        holding(BTC.id, '150000', fiat, 'synced'),
-        {
-          assetId: SPARK_BTC.id,
-          source: 'spark',
-          balance: '21000',
-          value: lightning,
-          state: 'synced',
-          testValue: false,
-        },
-      ],
-    };
+    const lightning = cents(fiat * 0.14);
+    const onBitcoin = { ...part(BITCOIN_BTC.id, '150000', fiat), testValue: false };
+    const onSpark = { ...part(SPARK_BTC.id, '21000', lightning), source: 'spark', testValue: false };
+    if (fixture === 'lightning') {
+      const total = cents(fiat + lightning);
+      return { ...status, total, ...balances(holding(BITCOIN, '171000', total, [onBitcoin, onSpark])) };
+    }
+    const unsynced = { ...onSpark, balance: null, value: null, state: 'syncing' };
+    return { ...status, total: null, ...balances(holding(BITCOIN, null, null, [onBitcoin, unsynced], 'syncing')) };
   }
-  return { ...status, total: fiat, assets: [holding(BTC.id, '150000', fiat, status.state)] };
+  const answer = balances(holding(TEST_BITCOIN, '150000', fiat, [part(BTC.id, '150000', fiat, status.state)]));
+  if (fixture === 'noHoldings') return { ...status, total: fiat, assets: answer.assets };
+  return { ...status, total: fiat, ...answer };
 }
 
 // Six points of the chosen period; the last one equals the total. A syncing account names no values. `gaps` leaves
@@ -189,7 +241,7 @@ export function portfolioHistoryAnswer(url: URL, fixture: PortfolioFixture): Rec
   const points = shape.map((factor, index) => ({
     time: 1764288000 - (shape.length - 1 - index) * 86400,
     value:
-      fixture === 'syncing' || factor === null
+      fixture === 'syncing' || fixture === 'lightningSyncing' || factor === null
         ? null
         : fixture === 'empty'
           ? 0
@@ -224,7 +276,7 @@ export function portfolioRoute(
           body: { statusCode: 403, code: 'WalletFeatureDisabled', message: 'This wallet feature is disabled' },
           status: 403,
         }
-      : { body: fixture === 'lightning' ? LIGHTNING_REGISTRY : PORTFOLIO_REGISTRY, status: 200 };
+      : { body: fixture.startsWith('lightning') ? LIGHTNING_REGISTRY : PORTFOLIO_REGISTRY, status: 200 };
   }
   if (path.endsWith('/wallet/portfolio/history')) {
     return fixture === 'fail'

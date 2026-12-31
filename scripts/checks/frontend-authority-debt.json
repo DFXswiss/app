@@ -5,12 +5,6 @@
     "The list only shrinks: never add a file, a rule, a text or a higher count. A pull request that removes a finding lowers its count in the same change."
   ],
   "debt": {
-    "src/components/home/wallet-referral.tsx": {
-      "kyc-level-threshold": {
-        "kyc.level ?? 0) >= RECOMMENDATION_KYC_LEVEL": 1,
-        "RECOMMENDATION_KYC_LEVEL": 1
-      }
-    },
     "src/components/home/wallet/passkey-host.ts": {
       "error-text-control-flow": {
         ".message === PASSKEY_SEED_MISMATCH": 1
@@ -35,8 +29,7 @@
     },
     "src/components/kyc-status.tsx": {
       "kyc-level-threshold": {
-        "kycLevel >= KycLevel.Completed": 1,
-        "kyc.level < KycLevel.Completed": 1
+        "kycLevel >= KycLevel.Completed": 1
       }
     },
     "src/config/labels.ts": {
