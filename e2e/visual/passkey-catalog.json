@@ -880,6 +880,12 @@
       "description": "Lightning row of the home: the comparison with the Spark network runs"
     },
     {
+      "id": "spark-incoming-assets",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-spark-live.spec.ts-passkey-home-spark-incoming",
+      "description": "Home with the asset list: a transfer arrived and is not in the row of Bitcoin yet"
+    },
+    {
       "id": "spark-incoming-welcome",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-spark-live.spec.ts-passkey-welcome-spark-incoming",

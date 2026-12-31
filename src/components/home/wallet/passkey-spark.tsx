@@ -360,10 +360,23 @@ export const SPARK_INCOMING = 'Incoming: {{amount}} sats, not part of the balanc
 // The transfers that arrived and wait to be credited, as wallet-api counts them (`wallet.incoming`): shown as soon as
 // wallet-api knows of them, because crediting needs signatures of the device and can take longer. Their amount is no
 // part of the balance and cannot be spent yet. Nothing is rendered while there are none. `className` places it on a page.
-export function PasskeySparkIncoming({ className = '' }: { className?: string }): JSX.Element | null {
+// `listed`: the balance of the Spark wallet the asset list beside it includes. That list follows wallet-api's portfolio,
+// which comes after the Spark wallet: until it includes the balance read here, a credited transfer stays shown.
+export function PasskeySparkIncoming({
+  className = '',
+  listed,
+}: {
+  className?: string;
+  listed?: string | null;
+}): JSX.Element | null {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
-  const incoming = spark?.status === 'open' ? spark.incoming : undefined;
+  const [held, setHeld] = useState<SparkIncoming>();
+  const { incoming: named, wallet } = spark?.status === 'open' ? spark : { incoming: undefined, wallet: undefined };
+  const sats = wallet?.balance.sats ?? null;
+  const current = typeof listed !== 'string' || sats === null || listed === String(sats);
+  const incoming = current || (named && named.amountSats > (held?.amountSats ?? 0)) ? named : held;
+  if (incoming !== held) setHeld(incoming);
   if (!incoming) return null;
   return (
     <p

@@ -68,7 +68,7 @@
  *   network, a real passkey provider, and mainnet: the simulator stands in for all of them.
  */
 
-import type { Browser, Locator, Page, Route } from '@playwright/test';
+import type { Browser, Locator, Page, Request, Response, Route } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
@@ -790,13 +790,14 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const byEvents = compares && appLive && apiLive;
 
     const before = await sparkBalance(page);
-    const restoreTimedReads = byEvents ? await dropTimedReads(page) : undefined;
+    const timedReads = byEvents ? await dropTimedReads(page) : undefined;
     await receiveFromFaucet(a, 1_900);
     // wallet-api has stored the payment by now; the row of Bitcoin follows its portfolio, which its job computes when the
     // Spark wallet changes and every 30 s. With the events nothing else is left that could show it on the page, so the
     // time is far below the age at which wallet-api ends a stream, whose successor would read everything again.
     await expectSparkBalance(page, before + 1_900, byEvents ? 90_000 : undefined);
-    await restoreTimedReads?.();
+    // A read that fails is repeated by a timer, which could show the payment as well: none failed.
+    if (timedReads) expect(await timedReads.restore(), 'the reads of the Spark wallet that failed').toEqual([]);
 
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Help');
@@ -830,35 +831,60 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
 /**
  * Takes the timed reads of the desk away from `page`: a timer of exactly their pauses (passkey-spark-live.ts,
- * SPARK_FALLBACK_READ_MS and SPARK_FALLBACK_RECEIVE_MS; passkey-live.ts, LIVE_FALLBACK_POLL_MS) is never set. Of those
- * set before, the reads of the Spark wallet have run out when this returns, and the poll of the other data ends with a
+ * SPARK_FALLBACK_READ_MS; passkey-live.ts, LIVE_FALLBACK_POLL_MS) is never set. No other timer of the open desk has
+ * these pauses. The timers of 5 s stay: the desk's repeat for an account that still syncs (ACCOUNT_RETRY_MS) reads no
+ * Spark wallet and no portfolio, and the read of an open invoice runs only while one is on the screen. Of the timers set
+ * before, the reads of the Spark wallet have run out when this returns, and the poll of the other data ends with a
  * short loss of the network, after which the page opens its stream anew. The app sets none of them while the events work;
- * with them broken it would, and could show a payment without one. Answers how to give the timers back.
+ * with them broken it would, and could show a payment without one.
+ *
+ * The repeats of a failed read (after 1, 2, 4 and 8 s) stay as well: `restore` gives the timers back and answers the
+ * reads of the Spark wallet that failed. They count from 9 s before this returns, so that the repeat of an earlier one
+ * has run by then.
  */
-async function dropTimedReads(page: Page): Promise<() => Promise<void>> {
-  const pauses = [15_000, 5_000];
+async function dropTimedReads(page: Page): Promise<{ restore: () => Promise<string[]> }> {
+  const read = 15_000;
+  const counted = 9_000;
   await page.evaluate(
-    ({ pauses, poll }) => {
+    ({ read, poll }) => {
       type SetTimer = (handler: TimerHandler, delay?: number, ...args: unknown[]) => number;
       const timers = window as unknown as Record<'setTimeout' | 'setInterval', SetTimer> & { e2eTimers?: SetTimer[] };
       const { setTimeout: once, setInterval: repeated } = timers;
       timers.e2eTimers = [once, repeated];
       timers.setTimeout = (handler, delay, ...args) =>
-        pauses.includes(delay ?? 0) ? 0 : once.call(window, handler, delay, ...args);
+        delay === read ? 0 : once.call(window, handler, delay, ...args);
       timers.setInterval = (handler, delay, ...args) =>
         delay === poll ? 0 : repeated.call(window, handler, delay, ...args);
       window.dispatchEvent(new Event('offline'));
       window.dispatchEvent(new Event('online'));
     },
-    { pauses, poll: 60_000 },
+    { read, poll: 60_000 },
   );
-  await page.waitForTimeout(Math.max(...pauses) + 1_000);
-  return () =>
-    page.evaluate(() => {
-      type Timers = { setTimeout: unknown; setInterval: unknown; e2eTimers?: unknown[] };
-      const timers = window as unknown as Timers;
-      if (timers.e2eTimers) [timers.setTimeout, timers.setInterval] = timers.e2eTimers;
-    });
+  await page.waitForTimeout(read + 1_000 - counted);
+  const failed: string[] = [];
+  const isRead = (request: Request): boolean =>
+    request.method() === 'GET' && /^\/v1\/wallet\/spark\/(state|payments|sends)$/.test(new URL(request.url()).pathname);
+  const onResponse = (response: Response): void => {
+    if (response.status() >= 400 && isRead(response.request())) failed.push(`${response.status()} ${response.url()}`);
+  };
+  const onLost = (request: Request): void => {
+    if (isRead(request)) failed.push(`${request.failure()?.errorText} ${request.url()}`);
+  };
+  page.on('response', onResponse);
+  page.on('requestfailed', onLost);
+  await page.waitForTimeout(counted);
+  return {
+    restore: async () => {
+      page.off('response', onResponse);
+      page.off('requestfailed', onLost);
+      await page.evaluate(() => {
+        type Timers = { setTimeout: unknown; setInterval: unknown; e2eTimers?: unknown[] };
+        const timers = window as unknown as Timers;
+        if (timers.e2eTimers) [timers.setTimeout, timers.setInterval] = timers.e2eTimers;
+      });
+      return failed;
+    },
+  };
 }
 
 /**

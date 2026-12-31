@@ -1,4 +1,5 @@
 import { expect, imagesLoaded, test, type Locator, type Page } from './visual/fixtures';
+import { portfolioAnswer, type PortfolioFixture } from './helpers/passkey-portfolio';
 import { chooseDeskAction, openSettingsAtRest, waitForGlassRest } from './helpers/passkey-spec';
 import {
   fulfillJson,
@@ -175,8 +176,11 @@ async function openHome(
     account,
     answer = 'done',
     merged,
+    portfolio = 'registryOff',
   }: {
     features?: Record<string, boolean>;
+    // By default wallet-api has its registry off: a home without the asset list, whose Lightning row the cases read.
+    portfolio?: PortfolioFixture;
     held?: Partial<Held>;
     account?: DeskAccountOptions;
     answer?: Comparison['answer'];
@@ -204,6 +208,7 @@ async function openHome(
     },
     sparkAccount: true,
     account,
+    portfolio,
   });
   // After the routes of the desk, so that it answers before them.
   await page.route('**/v1/wallet/spark/refresh', (route) => {
@@ -544,6 +549,53 @@ test.describe('Spark wallet with an older wallet-api', () => {
 test.describe('Incoming payments on the other views', () => {
   const INCOMING = { incoming: { count: 1, amountSats: 700 } };
 
+  test('shows them below the asset list until the row of Bitcoin includes them', async ({ page }) => {
+    const comparison = await openHome(page, { portfolio: 'lightning' });
+    // 150 000 sats on Bitcoin and 21 000 on Spark; the home has no Lightning row of its own.
+    await expect(page.getByTestId('passkey-asset-value')).toContainText('0.00171 BTC');
+    await expect(balance(page)).toHaveCount(0);
+    await expect.poll(async () => (await live(page)).streams).toBe(1);
+    await expect.poll(() => comparison.requests).toBe(1);
+    // As expectAtRest: the load that `ready` started has ended.
+    await page.waitForTimeout(1_000);
+    const incoming = page.getByTestId('passkey-spark-incoming');
+    await measure(page, 'received Spark transfer below the asset list, incoming', INCOMING, {
+      testId: 'passkey-spark-incoming',
+      text: '700 sats',
+    });
+    await imagesLoaded(page);
+    await waitForGlassRest(page);
+    await expect(page).toHaveScreenshot('passkey-home-spark-incoming.png', { fullPage: true });
+
+    // The credit is in the Spark wallet and not in the portfolio yet: the money stays on the screen.
+    await measure(
+      page,
+      'received Spark transfer below the asset list, credited, in the payments',
+      { incoming: null, balanceSats: 21700, payments: [payment({})] },
+      { testId: 'passkey-spark-payment', text: '700 sats' },
+    );
+    await expect(incoming).toContainText('700 sats');
+    await expect(page.getByTestId('passkey-asset-value')).toContainText('0.00171 BTC');
+
+    // wallet-api has computed the portfolio with it, and says so.
+    await page.route(
+      (url) => url.pathname.endsWith('/v1/wallet/portfolio'),
+      (route) => {
+        const answer = JSON.stringify(portfolioAnswer(new URL(route.request().url()), 'lightning'));
+        return fulfillJson(route, JSON.parse(answer.replace(/"21000"/g, '"21700"').replace(/"171000"/g, '"171700"')));
+      },
+    );
+    await measure(
+      page,
+      'received Spark transfer in the row of Bitcoin (kind portfolio)',
+      {},
+      { testId: 'passkey-asset-value', text: '0.001717 BTC' },
+      'event',
+      ['portfolio'],
+    );
+    await expect(incoming).toHaveCount(0);
+  });
+
   test('shows them on the welcome view of an empty wallet', async ({ page }) => {
     // With Lightning on, only the merged history tells that the wallet has no payment yet.
     await openHome(page, {
@@ -551,6 +603,7 @@ test.describe('Incoming payments on the other views', () => {
       held: { balanceSats: 0 },
       account: { empty: true },
       merged: [],
+      portfolio: 'empty',
     });
     await expect(page.getByTestId('passkey-welcome')).toBeVisible();
     await expect.poll(async () => (await live(page)).streams).toBe(1);

@@ -2113,7 +2113,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `page.route` answers `POST /v1/wallet/spark/refresh`. A green run proves that each event, a stream opened again and the
   end of a comparison reach the screen (the time of each is written to the output and judged by no case), that no timer
   reads the Spark wallet while the stream works, that repeated reloads share one comparison, that limit and failure are
-  said, and that an older wallet-api works as before; it does not prove when wallet-api learns of a payment or sends the
+  said, that beside the asset list an incoming payment stays shown until the row of Bitcoin includes it, and that an
+  older wallet-api works as before; it does not prove when wallet-api learns of a payment, computes its portfolio or sends the
   event, the time its reads take, nor the device's own Spark session.
 - **`e2e-stack/specs/spark-lightning.spec.ts`: Lightning and Spark against wallet-api's Spark simulator, and a
   third-party LNURL server that is a route of the browser.**
@@ -2151,8 +2152,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   action, and **Reload data** in the position of wallet-api's constant `sparkRefresh`: with it wallet-api takes the
   comparison as a new one, after the one before has ended, and the wallet says **Data reloaded.** once that has ended,
   without it the wallet says so after its reload and never asks for one (case 12, which skips in neither position; with
-  the constant and the live events the page never sets the desk's timers of 5, 15 and 60 seconds while the payment
-  arrives, so an event showed it, on a desk with the asset list the one of the portfolio); and the refusal
+  the constant and the live events the page never sets the desk's timed reads of 15 and 60 seconds while the payment
+  arrives, and no read of the Spark wallet failed, whose repeat a timer starts, so an event showed it, on a desk with the
+  asset list the one of the portfolio); and the refusal
   of an expired invoice and of an LNURL over plain http. It does not prove: how long the payment of case 12 took from
   wallet-api to the screen nor, against a wallet-api without the constant, that anything but a timed read showed it,
   real Spark leaves, leaf swaps and FROST

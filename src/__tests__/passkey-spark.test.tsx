@@ -617,6 +617,72 @@ describe('the comparison with the Spark network', () => {
     const { container } = render(<PasskeySparkIncoming />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  // Beside the asset list, which follows wallet-api's portfolio and not the Spark wallet.
+  describe('beside the asset list', () => {
+    const open = passkey();
+    const home = (listed?: string | null): JSX.Element => (
+      <PasskeySparkScope open={open} config={SPARK_ON}>
+        <PasskeySparkIncoming listed={listed} />
+      </PasskeySparkScope>
+    );
+    const line = () => screen.queryByTestId('passkey-spark-incoming');
+    const incoming = (amountSats: number) => ({ count: 1, amountSats });
+
+    // A home whose list includes 2100 sats, with 700 sats that arrived.
+    async function openHome() {
+      const session = device();
+      mockSparkSession.mockReturnValue(session);
+      const { rerender } = render(home('2100'));
+      await settle();
+      const show = async (sats: number, waiting: object | null, listed?: string | null): Promise<void> => {
+        await read(session, { wallet: { incoming: waiting } });
+        mockUseSparkWallet.mockReturnValue(walletState({ balance: { sats } }));
+        rerender(home(listed));
+        await settle();
+      };
+      await show(2100, incoming(700), '2100');
+      expect(line()).toHaveTextContent('Incoming: 700 sats');
+      return { show, list: (listed?: string | null) => rerender(home(listed)) };
+    }
+
+    it('keeps a credited transfer shown until the list includes it', async () => {
+      const { show, list } = await openHome();
+      await show(2800, null, '2100');
+      expect(line()).toHaveTextContent('Incoming: 700 sats');
+      list('2800');
+      expect(line()).not.toBeInTheDocument();
+    });
+
+    it('shows nothing more once the list includes the credit before the wallet is read', async () => {
+      const { show, list } = await openHome();
+      list('2800');
+      expect(line()).toHaveTextContent('Incoming: 700 sats');
+      await show(2800, null, '2800');
+      expect(line()).not.toBeInTheDocument();
+    });
+
+    it('ends with a transfer that went away without a credit', async () => {
+      const { show } = await openHome();
+      await show(2100, null, '2100');
+      expect(line()).not.toBeInTheDocument();
+    });
+
+    it('shows a further transfer at once while it waits for the list', async () => {
+      const { show } = await openHome();
+      await show(2100, incoming(900), '2000');
+      expect(line()).toHaveTextContent('Incoming: 900 sats');
+    });
+
+    it.each([
+      ['names no balance of the Spark wallet', undefined],
+      ['does not know it yet', null],
+    ])('waits for no list that %s', async (_name, listed) => {
+      const { show } = await openHome();
+      await show(2800, null, listed);
+      expect(line()).not.toBeInTheDocument();
+    });
+  });
 });
 
 describe('sparkStatusText', () => {

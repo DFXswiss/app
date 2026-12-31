@@ -962,9 +962,18 @@ einer Startseite ohne Liste der Vermögenswerte. Eine eingegangene Zahlung zeigt
 (nächster Abschnitt); eine Zahlung an die Spark-Adresse zeigt sich dort und in der Liste der Lightning-Zahlungen
 (unten). Die Zeile **Bitcoin** der Vermögenswerte folgt nicht den Spark-Daten, sondern dem Portfolio von wallet-api: Sie
 zeigt die gutgeschriebene Zahlung, sobald wallet-api sie dort eingerechnet hat und das als Ereignis meldet (Art
-`portfolio`). Mit DFXswiss/wallet-api#444 beginnt diese Rechnung sofort, wenn sich die Spark-Wallet ändert, mit einer
-älteren wallet-api spätestens nach 30 Sekunden. Läuft die Sitzung nicht, zeigt die Wahl **Lightning** nur die Zeile
-**Lightning (Spark)** mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
+`portfolio`). Mit DFXswiss/wallet-api#444 beginnt diese Rechnung sofort, wenn sich die Spark-Wallet ändert: Dort kam
+`portfolio` rund 100 Millisekunden nach `spark`; in der App ist das nicht gemessen. Eine ältere wallet-api rechnet alle
+30 Sekunden. Bis die Zeile die Gutschrift enthält, bleibt **Incoming: … sats, not part of the balance yet.** unter der
+Liste stehen, auch wenn die Spark-Wallet sie schon führt: Die App vergleicht dafür das Spark-Guthaben im Portfolio mit
+dem der Spark-Wallet, ohne Takt und ohne eigene Rechnung. Läuft die Sitzung nicht, zeigt die Wahl **Lightning** nur die
+Zeile **Lightning (Spark)** mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
+
+Bekannter Mangel: Neben der Liste der Vermögenswerte fehlt eine gutgeschriebene Zahlung bis zum Ereignis `portfolio` im
+Betrag, wenn wallet-api sie vorher nie als eingehend genannt hat oder die Startseite inzwischen neu geöffnet wurde. Eine
+ältere wallet-api nennt nie eine eingehende Zahlung; mit ihr fehlt der Betrag bis zu 30 Sekunden. Die App kennt dann
+keinen Betrag, den sie zeigen könnte, ohne selbst zu rechnen; die Zahlung steht nur im Verlauf, sobald wallet-api sie
+dort nennt.
 
 ### Live-Ereignisse und Abgleich mit dem Spark-Netzwerk
 
@@ -984,7 +993,8 @@ Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 Ohne den Stream hängt die Wallet daran, und was es findet, wird nicht als Mangel protokolliert.
 
-Eine eingetroffene Überweisung gehört erst zum Guthaben, wenn das Gerät ihre Gutschrift signiert hat. Bis dahin steht
+Eine eingetroffene Überweisung gehört erst zum Guthaben, wenn das Gerät ihre Gutschrift signiert hat. Bis dahin (neben
+der Liste der Vermögenswerte, bis deren Zeile **Bitcoin** sie enthält) steht
 **Incoming: … sats, not part of the balance yet.** mit dem Betrag, den wallet-api nennt (`wallet.incoming`): unter der
 Zeile **Lightning (Spark)**, unter der Liste der Vermögenswerte, auf der Willkommensansicht einer leeren Wallet und mit
 `walletGlassDesign` unter der Adresse auf **Receive**.
