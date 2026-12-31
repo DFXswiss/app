@@ -558,8 +558,9 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.queryByTestId('hardware-balance')).not.toBeInTheDocument();
   });
 
+  const totalOf = (total: number) => ({ balance: { ...BALANCE, total }, history: [], historyComplete: true });
   it.each<[string, (late: ReturnType<typeof deferred>) => void]>([
-    ['answers', (late) => late.resolve({ balance: { ...BALANCE, total: 900_000 }, history: [], historyComplete: true })],
+    ['answers', (late) => late.resolve(totalOf(900_000))],
     ['fails', (late) => late.reject(new Error('x'))],
   ])('keeps the balance of the later request when the earlier one %s after it', async (_name, answer) => {
     getWallets.mockResolvedValue({ items: [wallet()] });
@@ -571,9 +572,7 @@ describe('PasskeyHardwarePage', () => {
     getBitcoinAccount.mockReturnValueOnce(earlier.promise).mockReturnValueOnce(later.promise);
     await click('Reload data');
     await click('Reload data');
-    await act(async () =>
-      later.resolve({ balance: { ...BALANCE, total: 300_000 }, history: [], historyComplete: true }),
-    );
+    await act(async () => later.resolve(totalOf(300_000)));
     expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
     await act(async () => answer(earlier));
     expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
