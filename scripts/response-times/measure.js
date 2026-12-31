@@ -12,7 +12,7 @@
  * into the checkout.
  *
  * Due is what check.js calls red: no row, no measurement, unreadable, in the future or older than its limit; an
- * ignored row is not due, and a wrong `ignored_until` is for update.js to correct. The measuring
+ * ignored row is not due, and a wrong `ignored_until` or maximum is for whoever set it to correct. The measuring
  * test of a page is its entry in e2e-stack/specs/fixtures/page-visits.json (e2e-stack/specs/response-times.spec.ts).
  *
  * The app and its backends are built once per start, into a directory that is removed at the end. PAGE_STACK_BUILD names
@@ -31,7 +31,7 @@ const { spawn } = require('node:child_process');
 const { TIMES, readList } = require('../test-runs/entries');
 const { REASONS, judge } = require('./check');
 const { listEndpoints } = require('./routes');
-const { FILE, ROOT, main: update, parseCsv, parseRecords } = require('./update');
+const { FILE, LIMIT_PROBLEMS, ROOT, main: update, parseCsv, parseRecords } = require('./update');
 
 const VISITS = path.join(ROOT, 'e2e-stack', 'specs', 'fixtures', 'page-visits.json');
 const STACK = path.join(ROOT, 'e2e-stack', 'scripts', 'page-stack.sh');
@@ -152,7 +152,9 @@ async function main(
     return refuse(error); // an entry; a row of the file that cannot be read is due
   }
   const { due, ignored } = judge(text, endpoints);
-  const asked = names.length ? names : [...due.keys()].filter((page) => due.get(page) !== 'ignore');
+  const asked = names.length
+    ? names
+    : [...due.keys()].filter((page) => due.get(page) !== 'ignore' && !(due.get(page) in LIMIT_PROBLEMS));
   if (ignored.length) {
     log(
       [`${ignored.length} pages ignored:`, ...ignored.map(({ page, until }) => `- ${page} until ${until}`)].join('\n'),

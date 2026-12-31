@@ -40,7 +40,7 @@ async function openSupport(page: Page): Promise<Locator> {
   await sheet.getByRole('button', { name: /^Contact support/ }).click();
   await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
   const support = page.getByRole('region', { name: 'Support' });
-  await expect(support.getByRole('heading', { name: 'Your tickets' })).toBeVisible({ timeout: 60_000 });
+  await expect(support.getByRole('heading', { name: 'Your tickets' })).toBeVisible({ timeout: 30_000 });
   return support;
 }
 
@@ -76,7 +76,7 @@ test.describe('DFX Web Wallet: the DFX account', () => {
       await sheet.getByRole('button', { name: /^Recommendations/ }).click();
       await expect(page).toHaveURL(/\/wallet\/referral(\?|$)/);
       const referral = page.getByRole('region', { name: 'Recommendations' });
-      await expect(referral.getByRole('status', { name: 'Loading…' })).toHaveCount(0, { timeout: 60_000 });
+      await expect(referral.getByRole('status', { name: 'Loading…' })).toHaveCount(0, { timeout: 30_000 });
       const hint = 'Invitations and your referral link are available once your account is verified.';
       await expect(referral.getByText(hint)).toBeVisible({ timeout: 30_000 });
       await expect(referral.getByRole('button', { name: 'Create Invitation' })).toHaveCount(0);

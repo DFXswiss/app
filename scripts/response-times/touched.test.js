@@ -199,6 +199,18 @@ test('only a time newer than that of the base renews a row', (t) => {
   }
 });
 
+test('a row with a maximum below the header from before it, or with a control character in its reason, renews nothing', (t) => {
+  const old = 'endpoint,duration_ms,measured_at,ignored_until';
+  const row = '/buy,40.0,2026-01-02T00:00:00.000Z,';
+  const codeOf = (header, line) =>
+    run(t, { 'src/screens/buy.screen.tsx': '//', 'docs/response-times.csv': `${header}\n${line}\n` }).code;
+
+  assert.equal(codeOf(old, row), 0);
+  assert.equal(codeOf(TIMES.header, `${row},900,a reason`), 0);
+  assert.equal(codeOf(old, `${row},900,`), 1);
+  assert.equal(codeOf(TIMES.header, `${row},900,a\r`), 1);
+});
+
 test('a first measurement renews a row without one, a missing file renews nothing', (t) => {
   const list = FILES['docs/response-times.csv'];
   const measured = list.replace('/a,0,0', '/a,40.0,2026-01-02T00:00:00.000Z');

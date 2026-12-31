@@ -1,6 +1,6 @@
 // up.sh starts many services with `compose up --no-deps`, which skips their depends_on: a dependency that no earlier
 // step starts never runs. front-api-locstg came up that way without wallet-api-locstg and answered 503 to every wallet
-// route (run 50653127556 of full-stack-e2e.yml, Shard 23, passkey-transaction-confirmation.spec.ts 'feature off').
+// route (run 50653127556 of the former full-stack-e2e.yml, Shard 23, passkey-transaction-confirmation.spec.ts 'feature off').
 // These tests read up.sh in order and compose.yml's depends_on: every dependency of a --no-deps start that the same
 // call does not start must be started by an earlier `compose up` (named, or as a dependency of a start with
 // dependencies) and, when it has a healthcheck, waited healthy by an earlier wait_for_healthy.
