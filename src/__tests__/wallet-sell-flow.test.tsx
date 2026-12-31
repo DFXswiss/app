@@ -1145,6 +1145,10 @@ describe('WalletSellFlow for an EVM asset', () => {
       expect(primary()).toBeDisabled();
       view.unmount();
     }
+    // The other way round: the offer of Bitcoin while an EVM asset is chosen.
+    const bitcoin = show(evmQuote({ state: { kind: 'quote', sell: order({ asset: BTC }), final: true } }));
+    expect(primary()).toBeDisabled();
+    bitcoin.unmount();
     const view = show(evmQuote({ feeCoinMissing: true }));
     expect(screen.getByTestId('wallet-sell-fee-coin')).toHaveTextContent(
       'This sale needs ETH on Ethereum for the network fee, and this wallet does not hold enough of it.',

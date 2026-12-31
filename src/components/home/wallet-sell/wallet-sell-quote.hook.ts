@@ -290,9 +290,8 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false, evm?:
 
     // The quote and its exact price have SELL_QUOTE_TIMEOUT_MS together, as the wallet's bank purchase: without a
     // decided answer by then the page says DFX could not be reached and offers Try again, and a later answer of this
-    // request changes nothing any more.
+    // request changes nothing any more. A decided answer and the end of this request clear the timer.
     const deadline = setTimeout(() => {
-      if (!current) return;
       current = false;
       setState({ kind: 'error', message: SELL_QUOTE_TIMED_OUT, unreachable: true });
     }, SELL_QUOTE_TIMEOUT_MS);
