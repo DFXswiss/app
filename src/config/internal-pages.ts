@@ -24,12 +24,23 @@ const INTERNAL_PAGES: readonly string[] = [
 
 const INTERNAL_PAGE = new RegExp(`^(?:${INTERNAL_PAGES.join('|')})(?:/|$)`, 'i');
 
-// The pathname the router compares with its routes: duplicate slashes collapsed, dot segments resolved, each segment
-// decoded once with an encoded slash kept encoded, and a path with a malformed encoding compared as it is.
-// src/__tests__/feature-internal-pages.test.ts holds it to a real router.
-function matchedPathname(path: string): string {
+// The path the router makes of a target before it builds an address: each run of slashes and backslashes is one slash,
+// `.` is dropped and `..` takes the segment before it away, whatever that segment is. An encoded dot segment (`%2e`,
+// `.%2E`) is a segment like any other here: `/compliance/%2e/..` is `/compliance`.
+function routerPath(path: string): string {
   const [route] = path.split(/[?#]/);
-  const { pathname } = new URL(`http://app${`/${route}`.replace(/\/+/g, '/')}`);
+  const [, ...given] = `/${route}`.replace(/[\\/]{2,}/g, '/').split('/');
+  const segments = [''];
+  for (const segment of given) {
+    if (segment !== '..' && segment !== '.') segments.push(segment);
+    else if (segment === '..' && segments.length > 1) segments.pop();
+  }
+  return segments.join('/');
+}
+
+// The pathname the routes are compared with: each segment decoded once, an encoded slash kept encoded, and a path with
+// a malformed encoding compared as it is.
+function decodedPathname(pathname: string): string {
   try {
     return pathname
       .split('/')
@@ -41,9 +52,14 @@ function matchedPathname(path: string): string {
 }
 
 // Whether a path of the app (with or without a leading slash, a query or a fragment, encoded or not, in any case, the
-// way the router matches) is a staff page.
+// way the router matches) is a staff page. The router of the app then takes the path through the URL parser, which
+// resolves the encoded dot segments as well; the memory router of the widget does not. The two can lead to different
+// pages (`/compliance/%2e%2e` is `/` in the app and below `/compliance` in the widget), so a path that is a staff page
+// for one of them counts as one. src/__tests__/feature-internal-pages.test.ts holds this to both real routers.
 export function isInternalPage(path: string): boolean {
-  return INTERNAL_PAGE.test(matchedPathname(path));
+  const target = routerPath(path);
+  const { pathname } = new URL(`http://app${target.replace(/ $/, '%20')}`);
+  return [pathname, target].some((it) => INTERNAL_PAGE.test(decodedPathname(it)));
 }
 
 // A staff page this build does not offer: its address answers like an unknown path, so nothing may lead there. The

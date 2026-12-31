@@ -132,7 +132,7 @@ jest.mock('../components/url-login-gate', () => ({
 }));
 
 import { Blockchain } from '@dfx.swiss/react';
-import { createMemoryRouter } from 'react-router-dom';
+import { createBrowserRouter, createMemoryRouter } from 'react-router-dom';
 import type { DataRouter as Router, RouteObject } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { setInviteSwitches } from '../util/invite-switches';
@@ -435,6 +435,8 @@ describe('WalletContextProvider param sessions', () => {
   });
 
   describe('a link of the account that was signed in (SEC-083)', () => {
+    const originalLocation = window.location;
+
     // The boot step (url-login.ts) cleared the stored login of the same account and kept it in memory.
     function launchSameAccount(search: string): void {
       localStorage.setItem(SESSION_KEY, 'visitor-session');
@@ -448,6 +450,7 @@ describe('WalletContextProvider param sessions', () => {
     }
 
     afterEach(() => {
+      Object.defineProperty(window, 'location', { configurable: true, writable: true, value: originalLocation });
       takeReplacedSession();
       localStorage.clear();
     });
@@ -619,9 +622,23 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
     process.off('unhandledRejection', onUnhandled);
   });
 
+  const memoryRouter = (routes: RouteObject[], address: string): Router =>
+    createMemoryRouter(routes, { initialEntries: [address] }) as unknown as Router;
+
+  // the router of the app; it takes every address through the URL parser, the memory router does not
+  const browserRouter = (routes: RouteObject[], address: string): Router => {
+    window.history.replaceState(null, '', address);
+    return createBrowserRouter(routes) as unknown as Router;
+  };
+
   // A param session starts on the page of the link, with the session in its query.
-  async function startWithRedirect(redirect: string, page = '/buy', routes?: RouteObject[]): Promise<Router> {
-    const realRouter = createMemoryRouter(
+  async function startWithRedirect(
+    redirect: string,
+    page = '/buy',
+    routes?: RouteObject[],
+    createRouter = memoryRouter,
+  ): Promise<Router> {
+    const realRouter = createRouter(
       routes ?? [
         { path: '/', element: null },
         { path: '/account', element: null },
@@ -630,8 +647,9 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
         { path: '/sell', element: null },
         { path: '/compliance', element: null },
       ],
-      { initialEntries: [`${page}?session=x`] },
-    ) as unknown as Router;
+      `${page}?session=x`,
+    );
+    expect(realRouter.state.location.pathname).toBe(page);
     mockAppParams = { session: 'jwt.token', type: 'MetaMask', redirect };
     renderHook(() => useWalletContext(), {
       wrapper: ({ children }: PropsWithChildren) => (
@@ -753,6 +771,63 @@ describe('WalletContextProvider redirect parameter with the real router', () => 
       }
       expect(unhandled).toEqual([]);
       warn.mockRestore();
+    });
+
+    // Encoded dot segments: the router resolves the literal ones first, each taking the segment before it away, and
+    // only the router of the app resolves the encoded ones that are left. `inApp` and `inWidget` are where the two lead
+    // with the switch on; with it off the target gives way as soon as one of them is a staff page.
+    describe('with encoded dot segments', () => {
+      const originalUrl = window.location.href;
+
+      afterEach(() => {
+        window.history.replaceState(null, '', originalUrl);
+      });
+
+      async function open(redirect: string, page: string, createRouter: typeof memoryRouter): Promise<string> {
+        const router = await startWithRedirect(redirect, page, APP_ROUTES, createRouter);
+        const { pathname } = router.state.location;
+        router.dispose();
+        cleanup();
+        return pathname;
+      }
+
+      it.each([
+        ['/buy', '/compliance/%2e/..', '/compliance', '/compliance'],
+        ['/buy', '../compliance/%2E/..', '/compliance', '/compliance'],
+        ['/buy', '../compliance/user/%2e%2e/..', '/compliance/user', '/compliance/user'],
+        ['/', 'compliance/%2e./..', '/compliance', '/compliance'],
+        ['/support', '.%2e/../user/7', '/support/user/7', '/support/user/7'],
+        ['/support/tickets', '../%2e/../user/7', '/support/user/7', '/support/user/7'],
+        ['/buy', '%2e%2e/compliance', '/compliance', '/buy/%2e%2e/compliance'],
+        ['/buy/info', './%2E./.%2e/compliance', '/compliance', '/buy/info/%2E./.%2e/compliance'],
+        ['/buy', '/compliance/%2e%2e', '/', '/compliance/%2e%2e'],
+        ['/buy', '../compliance/.%2E/sell', '/sell', '/compliance/.%2E/sell'],
+      ])(
+        'from %s, the target %s opens %s (widget: %s) only while the switch is on',
+        async (page, redirect, inApp, inWidget) => {
+          FeatureFlags.internalPages = true;
+          expect(await open(redirect, page, browserRouter)).toBe(inApp);
+          expect(await open(redirect, page, memoryRouter)).toBe(inWidget);
+
+          FeatureFlags.internalPages = false;
+          expect(await open(redirect, page, browserRouter)).toBe('/account');
+          expect(await open(redirect, page, memoryRouter)).toBe('/account');
+          expect(unhandled).toEqual([]);
+        },
+      );
+
+      it.each([
+        ['/buy', '../sell/%2e/..', '/sell'],
+        ['/buy', '/compliance/%2e/../../sell', '/sell'],
+        ['/buy', '%2e%2e/../compliance', '/buy/compliance'],
+      ])('from %s, the target %s opens %s in both positions', async (page, redirect, pathname) => {
+        for (const on of [true, false]) {
+          FeatureFlags.internalPages = on;
+          expect(await open(redirect, page, browserRouter)).toBe(pathname);
+          expect(await open(redirect, page, memoryRouter)).toBe(pathname);
+        }
+        expect(unhandled).toEqual([]);
+      });
     });
   });
 
