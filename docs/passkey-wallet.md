@@ -1985,9 +1985,9 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   Kontos meldet sich nur an. Das Token der EVM-Adresse bleibt im Speicher der Seite und dient nur diesen Aufträgen,
   denn DFX bindet einen Auftrag an die Adresse, mit der er angefragt wird, und zahlt einen Kauf an sie aus. Beide
   Anmeldungen nennen der DFX API den Wallet-Typ `WebWallet`, sofern `walletTypes` von `GET /v1/auth/signMessage` ihn
-  aufführt; sonst melden sie sich ohne Wallet-Typ an (`src/util/wallet-type-capability.util.ts`). Als Wallet nennt die Bitcoin-Adresse die des Links, ohne
-  Einladungs- oder Wallet-Link `WebWallet`; die EVM-Adresse übernimmt die Wallet der Bitcoin-Adresse (`walletId` aus
-  dem Token der Sitzung).
+  aufführt; sonst melden sie sich ohne Wallet-Typ an (`src/util/wallet-type-capability.util.ts`). Als Wallet nennt die
+  Bitcoin-Adresse die des Links, ohne Einladungs- oder Wallet-Link `WebWallet`; die EVM-Adresse übernimmt die Wallet
+  der Bitcoin-Adresse (`walletId` aus dem Token der Sitzung).
 - **Die EVM-Adresse gehört schon zu einem anderen DFX-Konto:** Die DFX API lehnt mit 409 ab und führt nichts zusammen. Die
   Seite zeigt **The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose
   Bitcoin, or contact DFX support.** Bitcoin lässt sich weiter handeln. Die Wallet meldet sich nie von selbst am

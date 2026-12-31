@@ -128,6 +128,16 @@ describe('the EVM address in the DFX account of the wallet', () => {
     });
   });
 
+  it('sends no wallet id for a session token without the wallet', async () => {
+    mockToken = jwt({ account: 7, address: 'bc1qlogin', exp: EXP });
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    await expect(result.current.receiveBuy({} as never)).resolves.toEqual({ id: 1 });
+    // what goes over the wire
+    expect(JSON.parse(JSON.stringify(calls('auth').map((config) => config.data)))).toEqual([
+      { address: ADDRESS, signature: '0xsignature', walletType: 'WebWallet' },
+    ]);
+  });
+
   // Such an API refuses the wallet type with 400: the address signs in without it, and the order goes on.
   it.each([
     ['names other wallet types only', { walletTypes: ['MetaMask', 'DfxTaro'] }, undefined],
