@@ -1510,9 +1510,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   messages. It does not prove that the API still words its rejections that way, that it rejects
   exactly the characters the form rejects, or that a real bank is blocked; the message sentences
   and the character set (every code point up to U+024F) are pinned in unit tests instead. Nor does it
-  prove that the API names a country for a connection, or maps a real client IP to the expected country. It also does not prove that the KYC step, transaction,
-  refund and bootstrap endpoints return these payloads for a real account, or that client-error
-  reports reach the real endpoint.
+  prove that the API names a country for a connection, or maps a real client IP to the expected
+  country. It also does not prove that the KYC step, transaction, refund and bootstrap endpoints
+  return these payloads for a real account, or that client-error reports reach the real endpoint.
 - **The Open CryptoPay unit test replaces `url()` and the API config with fixed hosts.**
   `src/__tests__/open-crypto-pay.test.ts` mocks `Api` as `https://api.dfx.swiss` / `v1` and
   swaps `url` from `src/util/utils` for a copy whose `base` falls back to the placeholder
@@ -4112,10 +4112,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `kyc-prefill.hook.test.tsx` and the cases added to `kyc-screen-forms-identity.test.tsx`, `wallet-context.test.tsx`
   and `wallet.context.test.tsx` stub `@dfx.swiss/react` (session, auth session, user, KYC and settings hooks) and
   the app parameters; `kyc-screen-forms-identity.test.tsx` also sets the country lists of the settings late and the
-  connection country of the API in its session fixture. A green run proves which calls the code makes and what it stores for the given hook values. It
-  does not prove that the real SDK reports the account of an expired token, that the API accepts those calls, that
-  the API names the right country for a connection, or that a visitor sees the result; the full-stack cases above are the real
-  tests of these functions.
+  connection country of the API in its session fixture. A green run proves which calls the code makes and what it
+  stores for the given hook values. It does not prove that the real SDK reports the account of an expired token, that
+  the API accepts those calls, that the API names the right country for a connection, or that a visitor sees the
+  result; the full-stack cases above are the real tests of these functions.
 - **The special-code confirmation visual spec answers the API itself.**
   `e2e/special-code-confirmation.spec.ts` plants a synthetic unsigned JWT, fulfils the bootstrap GETs and
   `GET /v2/user` with fixtures, holds `PUT /v1/user/specialCodes` open for the adding shot and answers it with a
@@ -4124,9 +4124,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   test.
 - **The link pre-fill visual spec answers the API itself.** `e2e/link-prefill.spec.ts` opens the KYC contact and
   personal-data steps with a synthetic KYC code and the purchase completion with a synthetic unsigned JWT, fulfils
-  the bootstrap GETs, the KYC step GETs (with a `connectionCountry`) and `GET /v2/user` with fixtures, and photographs each form
-  pre-filled from the link. It submits nothing. A green run does not prove what a submit sends or that the API
-  accepts it; the full-stack mail and KYC cases above are the real tests.
+  the bootstrap GETs, the KYC step GETs (with a `connectionCountry`) and `GET /v2/user` with fixtures, and
+  photographs each form pre-filled from the link. It submits nothing. A green run does not prove what a submit sends
+  or that the API accepts it; the full-stack mail and KYC cases above are the real tests.
 - **The payment-link foreign-host full-stack cases abort the requests to that host.** The SEC-080 cases in
   `e2e-stack/specs/payment-links.spec.ts` open `/pl` and `/pl/pos` with a `lightning=` link to
   `https://attacker.example`, or put that address into `sessionStorage` before `/pl` loads, and abort every request
