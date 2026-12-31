@@ -46,6 +46,7 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { SUPPORT_MESSAGE_MAX_LENGTH, useSupportTicket } from '../hooks/support-ticket.hook';
 import { customerKycCapabilities, isMissing, MissingPrerequisite } from '../util/customer-kyc-capability.util';
+import { offeredIssueTypes } from '../util/support-helpers';
 import { blankedAddress, toBase64 } from '../util/utils';
 import { TransactionList } from './transaction.screen';
 
@@ -61,6 +62,7 @@ const IssueReasons: { [t in SupportIssueType]: SupportIssueReason[] } = {
   [SupportIssueType.PARTNERSHIP_REQUEST]: [SupportIssueReason.OTHER],
   [SupportIssueType.NOTIFICATION_OF_CHANGES]: [SupportIssueReason.CIVIL_STATUS_CHANGED, SupportIssueReason.OTHER],
   [SupportIssueType.BUG_REPORT]: [SupportIssueReason.OTHER],
+  [SupportIssueType.SECURITY_ISSUE]: [SupportIssueReason.OTHER],
   [SupportIssueType.VERIFICATION_CALL]: [
     SupportIssueReason.REJECT_CALL,
     SupportIssueReason.REPEAT_CALL,
@@ -178,7 +180,7 @@ export default function SupportIssueScreen(): JSX.Element {
   const normalizedReceiver = normalizeIban(selectedReceiver);
   const debouncedReceiver = useDebounce(normalizedReceiver, ReceiverIbanCheckDelay);
 
-  const issues = Object.values(SupportIssueType);
+  const issues = offeredIssueTypes();
   const reasons = IssueReasons[selectedType] ?? [];
   const isRequestOnly = selectedTxState === TransactionState.WAITING_FOR_PAYMENT;
 

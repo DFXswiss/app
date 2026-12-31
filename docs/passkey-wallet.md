@@ -1822,8 +1822,8 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   Gebühr entspricht und dass jede Adresse genau eine Startgutschrift hat, auch nach dem Neuladen.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
-Die App pinnt `@dfx.swiss/wallet` 2.0.0-beta.51 mit `WaystoneTripleWallet` und dessen Abhängigkeit
-`@dfx.swiss/waystone` 1.0.0-beta.0 (DFXswiss/packages#459, siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt
+Die App pinnt `@dfx.swiss/wallet` 2.0.0-beta.59 mit `WaystoneTripleWallet` für DEV, STG und PRD (DFXswiss/packages#470)
+und dessen Abhängigkeit `@dfx.swiss/waystone` 1.0.0-beta.1 (siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt
 die Klasse und ihre Typen über den benannten Import. Das Paket nennt die vier Stände der Entwürfe selbst
 (`WAYSTONE_SPECS`); `src/__tests__/waystone-hard-cut.test.ts` hält sie gegen die Tabelle oben.
 

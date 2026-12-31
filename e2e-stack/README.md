@@ -621,7 +621,7 @@ the test or logged, and both browser contexts are closed at the end.
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
 load and on every page it checks, and the shared mode right after each registration, before any payment.
 
-The app pins `@dfx.swiss/wallet` 2.0.0-beta.51 with `WaystoneTripleWallet` and `@dfx.swiss/waystone` 1.0.0-beta.0. Node, wallet-api and app deploy in any order:
+The app pins `@dfx.swiss/wallet` 2.0.0-beta.59 with `WaystoneTripleWallet` and `@dfx.swiss/waystone` 1.0.0-beta.1. Node, wallet-api and app deploy in any order:
 until wallet-api answers `rulesVersion: 3`, the app shows Waystone as not available. The acceptance needs all three on
 DEV; until then it is unexecuted. Only a green run counts as the acceptance; a skipped
 or absent run proves nothing.

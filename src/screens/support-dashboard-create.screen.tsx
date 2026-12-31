@@ -1,4 +1,4 @@
-import { SupportIssueReason, SupportIssueType } from '@dfx.swiss/react';
+import { SupportIssueReason } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
@@ -9,10 +9,10 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { ASSIGNABLE_DEPARTMENTS, UserSearchResult, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
 import { STAFF_NAME_MISSING, staffNameLoadError } from 'src/components/compliance/staff-identity';
-import { reasonLabel, typeLabel } from 'src/util/support-helpers';
+import { offeredIssueTypes, reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { toBase64 } from 'src/util/utils';
 
-const ISSUE_TYPES = Object.values(SupportIssueType);
+const ISSUE_TYPES = offeredIssueTypes();
 const ISSUE_REASONS = Object.values(SupportIssueReason);
 
 export default function SupportDashboardCreateScreen(): JSX.Element {

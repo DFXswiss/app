@@ -1,4 +1,4 @@
-import { SupportIssueInternalState, SupportIssueType } from '@dfx.swiss/react';
+import { SupportIssueInternalState } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
@@ -8,7 +8,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitSupport } from 'src/hooks/realunit-support.hook';
 import { SupportIssueListItem } from 'src/hooks/support-dashboard.hook';
-import { countOpenIssueGroups, groupOpenIssues, typeLabel } from 'src/util/support-helpers';
+import { countOpenIssueGroups, groupOpenIssues, offeredIssueTypes, typeLabel } from 'src/util/support-helpers';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
 type Tab = 'open' | PagedTab;
@@ -185,7 +185,7 @@ export default function RealunitSupportScreen(): JSX.Element {
             label="Type"
             value={typeFilter}
             onChange={setTypeFilter}
-            options={Object.values(SupportIssueType).map((t) => ({
+            options={offeredIssueTypes().map((t) => ({
               value: t,
               label: translate('screens/support', typeLabel(t)),
             }))}
