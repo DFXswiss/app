@@ -10,7 +10,7 @@ import { join } from 'path';
 // one poll (DFXswiss/packages#400), and it needs core ^2.0.0-beta.9, which core 2.0.0-beta.56 meets.
 // Core and react 2.0.0-beta.56 (core ^2.0.0-beta.56) are the release of DFXswiss/packages#471 (their `gitHead`
 // ea2236d8): `AuthWalletType.WEB_WALLET`, the wallet type the passkey wallet names at its DFX sign-in
-// (wallet.context.tsx). The releases between the pins before and these add calls and types of wallet-api (asset prices,
+// (wallet-type-capability.util.ts). The releases between the pins before and these add calls and types of wallet-api (asset prices,
 // OpenCryptoPay, the DFX swap, EVM networks), optional arguments of the DFX sign-in calls (DFXswiss/packages#468) and
 // error codes, whose texts passkey-error-text.ts holds.
 // Core 2.0.0-beta.19 and react 2.0.0-beta.22 (core ^2.0.0-beta.19) before them were the release of DFXswiss/packages#443 (their

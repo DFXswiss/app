@@ -19,6 +19,7 @@ import { AddToAccount } from '../util/login-address.util';
 import { storageGet } from '../util/safe-storage';
 import { storedSessionReplacedBy } from '../util/stored-session';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
+import { webWalletType } from '../util/wallet-type-capability.util';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
 
@@ -174,10 +175,12 @@ const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.MONERO]: undefined,
   [WalletType.MAIL]: undefined,
   [WalletType.ADDRESS]: undefined,
-  [WalletType.PASSKEY]: AuthWalletType.WEB_WALLET,
+  // only while the DFX API names it (webWalletType, login)
+  [WalletType.PASSKEY]: undefined,
 };
 
-// The wallet a new address of the passkey wallet belongs to on the DFX API, unless its link names another one.
+// The wallet a new address of the passkey wallet belongs to on the DFX API, unless its link names another one. It needs
+// no signal: an API without this wallet takes its default wallet, as for a sign-in that names none.
 const WEB_WALLET_NAME = 'WebWallet';
 
 /**
@@ -421,8 +424,20 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // so it signs that message and sends no challenge either.
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
       const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
+      const webWallet = wallet === WalletType.PASSKEY ? webWalletType(info) : undefined;
       await step(WalletLoginPhase.AUTH, () =>
-        createSession(address, signature, key, wallet, challenge, replacesSession, steps, withoutSession, addTo),
+        createSession(
+          address,
+          signature,
+          key,
+          wallet,
+          challenge,
+          replacesSession,
+          steps,
+          withoutSession,
+          addTo,
+          webWallet,
+        ),
       );
     } catch (e) {
       // An attempt that already ended (a cancel, a retry, a deadline) leaves the session as it is now: a logout here
@@ -471,8 +486,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     steps?: LoginSteps,
     withoutSession?: boolean,
     addTo?: AddToAccount,
+    webWallet?: AuthWalletType,
   ): Promise<string> {
-    let authWallet = wallet && WalletTypeMap[wallet];
+    let authWallet = webWallet ?? (wallet && WalletTypeMap[wallet]);
 
     if (wallet === WalletType.META_MASK) {
       const detectedWallet = getWalletType();

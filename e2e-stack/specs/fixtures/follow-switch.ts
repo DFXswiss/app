@@ -75,6 +75,20 @@ export async function followInviteSwitches(): Promise<{
 }
 
 /**
+ * The wallet type the sign-in of the passkey wallet sends: `WebWallet` while the DFX API names it in `walletTypes` of
+ * GET /v1/auth/signMessage, else none, read as the app reads it (src/util/wallet-type-capability.util.ts: an API
+ * without the field names none). Recorded as `api:webWalletType=on|off`.
+ */
+export async function followWebWalletType(address: string): Promise<'WebWallet' | undefined> {
+  const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
+  const response = await fetch(`${base}/v1/auth/signMessage?address=${encodeURIComponent(address)}`);
+  if (response.status !== 200) throw new Error(`GET /v1/auth/signMessage of the DFX API: HTTP ${response.status}`);
+  const { walletTypes } = (await response.json()) as { walletTypes?: unknown };
+  const named = Array.isArray(walletTypes) && walletTypes.includes('WebWallet');
+  return record('api:webWalletType', named) ? 'WebWallet' : undefined;
+}
+
+/**
  * Whether the DFX API lets the account of this session take a further login address: `capabilities.canAddLoginAddress` of
  * its GET /v2/user, read as the app reads it (src/util/login-address.util.ts: only a literal true counts, a DFX API
  * without the field is off). Recorded as `api:canAddLoginAddress=on|off`. `question` is what the wallet then asks before

@@ -90,7 +90,7 @@ import type { BrowserContext, Page, Request } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
-import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
+import { followAccountChoice, followSwitch, followWebWalletType } from './fixtures/follow-switch';
 import { allowHostedNames } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
@@ -2986,8 +2986,8 @@ test.describe('Passkey wallet through an invitation link', () => {
       inviteKey?: unknown;
     };
     expect(body.wallet).toBe(walletName);
-    // the invitation names the wallet, and the wallet type still says that the user came with the web wallet
-    expect(body.walletType).toBe('WebWallet');
+    // the invitation names the wallet; the wallet type says that the user came with the web wallet where the API takes it
+    expect(body.walletType).toBe(await followWebWalletType(body.address));
     expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
     // the sign-in has redeemed the invite: the device deletes the key and never kept the invite
     await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
@@ -3539,8 +3539,12 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await openBankPurchase(page);
     await expectBuyOpen(page, ownPages);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
-    // Without a link the sign-in names the web wallet, and the DFX API stores it with the new address.
-    expect(signIns[0]).toMatchObject({ address, wallet: 'WebWallet', walletType: 'WebWallet' });
+    // Without a link the sign-in names the web wallet, and its wallet type where the DFX API takes it. The API stores the
+    // wallet with the new address if it has it, else its default one.
+    const walletType = await followWebWalletType(address);
+    expect(signIns[0]).toMatchObject({ address, wallet: 'WebWallet' });
+    expect(signIns[0].walletType).toBe(walletType);
+    const [webWallet] = await queryRows<{ name: string }>(`SELECT name FROM wallet WHERE name = 'WebWallet'`);
     const signedIn = await waitForRow<{ userDataId: number; walletType: string | null; wallet: string | null }>(
       `SELECT u."userDataId" AS "userDataId", u."walletType" AS "walletType", w.name AS wallet
          FROM "user" u LEFT JOIN wallet w ON w.id = u."walletId" WHERE u.address = $1`,
@@ -3548,7 +3552,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       20_000,
     );
     trackRow('user_data', signedIn.userDataId);
-    expect(signedIn).toMatchObject({ walletType: 'WebWallet', wallet: 'WebWallet' });
+    expect(signedIn.walletType).toBe(walletType ?? null);
+    if (webWallet) expect(signedIn.wallet).toBe('WebWallet');
+    else expect(signedIn.wallet).not.toBe('WebWallet');
     if (!ownPages) return;
     const buy = walletPage(page, 'Buy');
     await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });

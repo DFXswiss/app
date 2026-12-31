@@ -763,7 +763,11 @@ describe('WalletContextProvider public API', () => {
       mockInviteKey = KEY;
     });
 
-    it('sends the key with the passkey sign-in through the app call and deletes it afterwards', async () => {
+    it.each([
+      ['WebWallet', ['WebWallet']],
+      [undefined, undefined],
+    ])('sends the key with the passkey sign-in through the app call (wallet type %s)', async (type, walletTypes) => {
+      mockGetSignInfo.mockResolvedValue({ message: 'sign this', walletTypes });
       mockAppParams = { invite: 'Partner' };
       const { result } = await ready();
 
@@ -784,7 +788,7 @@ describe('WalletContextProvider public API', () => {
         undefined,
         'Partner',
         undefined,
-        'WebWallet',
+        type,
         undefined,
         'EN',
         undefined,
@@ -1289,18 +1293,36 @@ describe('WalletContextProvider public API', () => {
         ['an invitation and a wallet', { invite: 'Partner', wallet: 'partner-wallet' }, 'Partner'],
       ])('with %s', async (_link, params, wallet) => {
         mockAppParams = params;
+        mockGetSignInfo.mockResolvedValue({ message: 'sign this', walletTypes: ['MetaMask', 'WebWallet'] });
         await expect(sent(login)).resolves.toEqual({ wallet, walletType: 'WebWallet' });
+        expect(mockGetSignInfo).toHaveBeenCalledTimes(1);
+
+        // An API that does not name the wallet type refuses it: the sign-in goes without it, whatever the reason.
+        for (const signInfo of [{ message: 'sign this', walletTypes: ['MetaMask'] }, { message: 'sign this' }]) {
+          mockAuthenticate.mockClear();
+          mockAuthenticateWithChallenge.mockClear();
+          mockGetSignInfo.mockResolvedValue(signInfo);
+          await expect(sent(login)).resolves.toEqual({ wallet, walletType: undefined });
+        }
       });
     });
 
-    it.each([
-      [WalletType.LEDGER_BTC, 'Ledger'],
-      [WalletType.DFX_TARO, 'DfxTaro'],
-      [WalletType.MAIL, undefined],
-      [WalletType.ADDRESS, undefined],
-    ])('of %s names no wallet without a link', async (type, walletType) => {
-      const login = (walletLogin: Login) => walletLogin(type, 'address', Blockchain.BITCOIN, sign());
-      await expect(sent(login)).resolves.toEqual({ wallet: undefined, walletType });
+    // The signal is for the web wallet alone: the other sign-ins neither wait for it nor take its type.
+    describe.each([
+      ['names the web wallet', { walletTypes: ['WebWallet'] }],
+      ['names no wallet types', {}],
+    ])('while the API %s', (_state, signal) => {
+      beforeEach(() => mockGetSignInfo.mockResolvedValue({ message: 'sign this', ...signal }));
+
+      it.each([
+        [WalletType.LEDGER_BTC, 'Ledger'],
+        [WalletType.DFX_TARO, 'DfxTaro'],
+        [WalletType.MAIL, undefined],
+        [WalletType.ADDRESS, undefined],
+      ])('a sign-in of %s names no wallet without a link', async (type, walletType) => {
+        const login = (walletLogin: Login) => walletLogin(type, 'address', Blockchain.BITCOIN, sign());
+        await expect(sent(login)).resolves.toEqual({ wallet: undefined, walletType });
+      });
     });
   });
 

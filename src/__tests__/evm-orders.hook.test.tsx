@@ -63,7 +63,7 @@ beforeEach(() => {
   signLogin.mockReturnValue('0xsignature');
   answers = {
     user: () => ({ accountId: 7, activeAddress: { wallet: 'DFX Wallet' } }),
-    [`auth/signMessage?address=${ADDRESS}`]: () => ({ message: 'login text' }),
+    [`auth/signMessage?address=${ADDRESS}`]: () => ({ message: 'login text', walletTypes: ['MetaMask', 'WebWallet'] }),
     auth: () => ({ accessToken: EVM_TOKEN }),
     'buy/paymentInfos': () => ({ id: 1 }),
     'buy/paymentInfos/1/confirm': () => undefined,
@@ -126,6 +126,22 @@ describe('the EVM address in the DFX account of the wallet', () => {
       walletId: id,
       walletType: 'WebWallet',
     });
+  });
+
+  // Such an API refuses the wallet type with 400: the address signs in without it, and the order goes on.
+  it.each([
+    ['names other wallet types only', { walletTypes: ['MetaMask', 'DfxTaro'] }, undefined],
+    ['names no wallet types', {}, undefined],
+    ['names no wallet types, but adds to a named account', {}, { canAddLoginAddress: true }],
+  ])('sends no wallet type to an API that %s', async (_name, signInfo, capabilities) => {
+    answers[`auth/signMessage?address=${ADDRESS}`] = () => ({ message: 'login text', ...signInfo });
+    answers.user = () => ({ accountId: 7, capabilities });
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    await expect(result.current.receiveBuy({} as never)).resolves.toEqual({ id: 1 });
+    // what goes over the wire
+    expect(JSON.parse(JSON.stringify(calls('auth').map((config) => config.data)))).toEqual([
+      { address: ADDRESS, signature: '0xsignature', walletId: 12, ...(capabilities && { accountId: 7 }) },
+    ]);
   });
 
   it('signs in once for two orders at the same time', async () => {

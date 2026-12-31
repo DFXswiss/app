@@ -15,10 +15,10 @@ import {
   User,
   UserUrl,
 } from '@dfx.swiss/react';
-import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { jwtDecode } from 'jwt-decode';
 import { useEffect, useMemo, useRef } from 'react';
 import { useSessionUser } from '../../../contexts/session-user.context';
+import { webWalletType } from '../../../util/wallet-type-capability.util';
 import type { WalletEvmPayments, WalletTradeEvm } from '../wallet/passkey-desk';
 import { saleRequest } from '../wallet/passkey-sale';
 import { checkEvmSale, evmChains, evmLinkFault, type EvmLoginFault } from './evm-trade';
@@ -124,7 +124,7 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     if (!addsByAccount.current && !lasts())
       throw Object.assign(new Error('The DFX session is about to end.'), { statusCode: 401 });
 
-    const { message } = await call<{ message: string }>({
+    const signInfo = await call<{ message: string }>({
       url: `${AuthUrl.signMessage}?address=${encodeURIComponent(address)}`,
       method: 'GET',
       token: false,
@@ -132,7 +132,7 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     if (!unchanged(session, side)) throw new EvmLoginError('failed');
     let signature: string;
     try {
-      signature = signLogin(message);
+      signature = signLogin(signInfo.message);
     } catch {
       // DFX sent another text than the login text of this address: nothing was signed.
       throw new EvmLoginError('failed');
@@ -161,12 +161,13 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
       method: 'POST',
       // The address gets the wallet (partner) of the wallet's own login address, so both have the same terms. It goes by
       // the id: `GET user` answers a wallet's display name, which the API does not find as a name, and an unknown name
-      // gets the default wallet. The type is that of the passkey wallet's own sign-in (wallet.context.tsx).
+      // gets the default wallet. The type is that of the passkey wallet's own sign-in, and like there
+      // it goes only to an API that names it (webWalletType).
       data: {
         address,
         signature,
         walletId: wallet,
-        walletType: AuthWalletType.WEB_WALLET,
+        walletType: webWalletType(signInfo),
         ...(named ? { accountId: account } : {}),
       },
       token: session,

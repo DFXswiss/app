@@ -14,6 +14,7 @@ import {
   followInviteSwitches,
   followSwitch,
   followWalletApiFeature,
+  followWebWalletType,
   switchEntryPointsOff,
 } from './fixtures/follow-switch';
 import { historyRowUrl, paymentPageUrl, type HistoryForm } from './fixtures/history-form';
@@ -163,6 +164,27 @@ test('the invitation switches are read from the DFX API, and an answer without t
   await expect(ask(200, '{"pendingInvite":true}')).rejects.toThrow('names no switch invitation');
   await expect(ask(200, '{"invitation":true,"pendingInvite":"on"}')).rejects.toThrow('names no switch pendingInvite');
   await expect(ask(200, '<!doctype html>')).rejects.toThrow(SyntaxError);
+});
+
+test('the wallet type of the passkey sign-in is read from the DFX API, and an answer without it is none', async () => {
+  const ask = (status: number, body: string) =>
+    withServer({ 'GET /v1/auth/signMessage?address=bc1qtest': [status, body] }, async (base) => {
+      process.env.E2E_API_URL = `${base}/`;
+      answer = await followWebWalletType('bc1qtest');
+    });
+  let answer: Awaited<ReturnType<typeof followWebWalletType>>;
+  await ask(200, '{"message":"m","walletTypes":["MetaMask","WebWallet"]}');
+  expect(answer).toBe('WebWallet');
+  for (const body of ['{"message":"m","walletTypes":["MetaMask"]}', '{"message":"m"}']) {
+    await ask(200, body);
+    expect(answer).toBeUndefined();
+  }
+  expect(recorded().map(({ description }) => description)).toEqual([
+    'api:webWalletType=on',
+    'api:webWalletType=off',
+    'api:webWalletType=off',
+  ]);
+  await expect(ask(503, '{}')).rejects.toThrow('GET /v1/auth/signMessage of the DFX API: HTTP 503');
 });
 
 test('the features of wallet-api are read from its config, and an answer without them is an error', async () => {
