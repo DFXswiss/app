@@ -1733,7 +1733,8 @@ required check.
 judgement at a time for all release pull requests in a job-level group with `cancel-in-progress: false` and no workflow-level
 group; see [Test and review protocol](#test-and-review-protocol)).
 
-**Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
+**Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) build and publish, and install
+packages without a dependency audit like every other workflow. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
 older deploy never goes live after a newer one).
 
@@ -1773,7 +1774,11 @@ person started by hand.
   `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
   `cancelled()`. A cleanup step that needs a status function would be allowed only as an exactly pinned exception, and
   there is none. PR CI has no summary job: `Build and test` is a job of its own with exactly the light gate;
-- an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`);
+- an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`), runs a heavy
+  test run, a browser, a service container or a job container, or builds the app or the widget without being a deploy
+  job. The test judges the commands of a step together with those of the package scripts and shell scripts it calls, up to
+  five levels deep and from the directory it is in (`working-directory`, `cd`); a name or a directory held in a variable
+  it does not follow;
 - a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
   trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of
@@ -1822,7 +1827,7 @@ person started by hand.
   of its own;
 - a workflow runs a heavy check, whatever starts it (a pull request, a push, a schedule, another workflow or a person):
   a job outside the light, control, canceller and deploy lists that is not of the long workflow, a job of that one that
-  runs a heavy test run or compares screenshots, a job that scans the code with CodeQL, a removed heavy workflow that
+  runs a heavy test run, builds the app or the widget or compares screenshots, a job that scans the code with CodeQL, a removed heavy workflow that
   comes back (`full-stack-e2e.yml`, `visual.yml`, `handbook-check.yaml`, `codeql.yml`, `pr-review-bot.yml` or one of
   their cancellers), or PR CI that can start without `base`;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by
@@ -1831,7 +1836,9 @@ person started by hand.
   a job of a canceller or any job with `if: false` carries a required check name;
 - the long workflow can start automatically; a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
-  ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a light job uses any action but exactly
+  ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a job of any workflow,
+  a deploy included, installs packages with npm without `--no-audit` (npm asks for a dependency audit otherwise, which
+  is a heavy test run); a light job uses any action but exactly
   `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
   `$GITHUB_PATH`, or start a container); another workflow outside the control list has `schedule` or
@@ -2539,10 +2546,11 @@ operators and Breez. The wallet reaches no other host but for the device's own r
 
 A fourth named exception, the device's own requests of scan to pay, was decided by the owner on 2026-12-17 (D1 and
 D2; the second exception of wallet-api's architecture rule and of rule 8 of its REVIEW.md; wallet-api
-`docs/spark-scan-to-pay.md`, section 3). D1: "after the user's yes the device fetches the invoice from the DFX API
-itself, host from its own fixed list, host and link id from the scanned text, signs only on exact match". D2:
-"Lightning addresses/LNURL-pay of any host: the device fetches pay request and invoice from the scanned host and pays
-exactly that invoice". For D1, after the user's yes and before it signs, the device asks the DFX API itself for the
+`docs/spark-scan-to-pay.md`, section 3). D1 is the direct check: once the user has confirmed, the device itself
+fetches the invoice from the DFX API, with the host from its own fixed list and the host and link id from the scanned
+text, and it signs only when the invoice matches exactly. D2 covers a Lightning address or an LNURL-pay of any host:
+the device itself fetches the pay request and the invoice from the scanned host and pays exactly that invoice. For D1,
+after the user's yes and before it signs, the device asks the DFX API itself for the
 invoice of the scanned payment link and signs only exactly the invoice of the package. `@dfx.swiss/wallet` chooses the URL (its own host list per environment, host and link id from
 the scanned text, never from a server answer) and checks the answer; the app only sends that one GET:
 `passkey-lnurl-direct.ts` is the only wallet file that may use `fetch` (by its bare name), without cookie, login,
@@ -2993,9 +3001,9 @@ requests once this page is merged.
 ## Password wallets are equal to PRF wallets
 
 **A password wallet is a full DFX Web Wallet.** This is binding, decided by the owner on 2026-12-11, and every review
-checks it: "Password-protected wallets must be absolutely equal to passkey wallets. With a passkey that has PRF, the PRF
-module signs (unlocks the key material); with a passkey without PRF, the password signs." The same rule is in the
-CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
+checks it: a password-protected wallet is equal in every respect to a passkey wallet. The two differ only in what
+signs: the PRF module, which unlocks the key material, where the passkey has PRF, and the password where it has none.
+The same rule is in the CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
 
 1. An account of the DFX Web Wallet keeps its seed in one of two ways (wallet-api `seedProtection`): `prf`, derived from
    the PRF output of the passkey, or `password`, a ciphertext opened with the personal password (switch
@@ -3514,7 +3522,8 @@ This is this repository's row of the
   itself: a person approves the held run, or closes the pull request and opens it again (event `reopened`). A commit that a
   person merges into `staging` afterwards starts the run of the new head by itself.
 - **Limits.** The two security scans end green even with findings: `security/code scanning` and `security/npm audit`
-  print them and fail only when the scan did not end or `npm audit` gave no usable report. So a green row of one says that
+  print them and fail only when the scan did not end or gave no list of results for a language, or `npm audit` gave no
+  usable report. So a green row of one says that
   the scan was made and is fresh, not what it found. The release review reads what the newest run of each found, in its
   output or by a run on the head (`node scripts/test-runs/start.js "security/code scanning" "security/npm audit"`), and names
   both in the release-review record comment. The scan uploads no alert to GitHub. Changes to workflow files need a person's review (see [The gate](#the-gate)).
