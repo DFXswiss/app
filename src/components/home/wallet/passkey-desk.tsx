@@ -488,12 +488,12 @@ export interface PasskeyDeskProps {
   // The support pages of /wallet/support (connect-wrapper.tsx). Without it those pages stay empty.
   support?: WalletSupportSlot;
   // Requests the code of the support pages (connect-wrapper.tsx). The desk calls it as soon as a support page is shown,
-  // beside the page's DFX sign-in, so the code is not requested only after the sign-in (docs/100-ms-rule.md).
+  // beside the page's DFX sign-in, so the code is not requested only after the sign-in (docs/response-time-rule.md).
   supportCode?: () => void;
   // The KYC flow of /wallet/kyc (connect-wrapper.tsx). Without it that page stays empty.
   kyc?: WalletKycSlot;
   // Requests the code of the KYC flow (connect-wrapper.tsx). The desk calls it as soon as the KYC page is shown, beside
-  // the page's DFX sign-in, so the code is not requested only after the sign-in (docs/100-ms-rule.md).
+  // the page's DFX sign-in, so the code is not requested only after the sign-in (docs/response-time-rule.md).
   kycCode?: () => void;
   // A history row opens the page of `id`: what the row shows of it (none where the page may show other figures).
   onOpenTransaction?: (id: string, known?: KnownTransaction) => void;

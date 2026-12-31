@@ -1,6 +1,6 @@
 ---
 name: visual-baselines
-description: Update the Playwright visual-regression baselines of this repository after a UI change. Use when a change alters the rendered UI, when a gate screenshot is new or missing, or when the visual regression run reports a difference. Baselines are made in CI, never on a local machine.
+description: Update the Playwright visual-regression baselines of this repository after a UI change. Use when a change alters the rendered UI, when a gate screenshot is new or missing, or when a visual test run reports a difference. Baselines are made in CI, never on a local machine.
 ---
 
 # Visual baselines
@@ -14,11 +14,10 @@ rendered only in CI, in one pinned image, and end in `-chromium-linux.png`. The 
 1. Commit and push the UI change and its spec. The branch must be in this repository; for a fork, run
    the same workflow in the fork.
 2. List the specs your change needs: the new or changed spec files of `e2e/` in the diff, and the specs
-   whose comparison failed in the last `visual.yml` run of the branch:
+   whose comparison failed in the last visual run of the branch (its output names them):
 
    ```
    git diff --name-only --diff-filter=AM origin/develop...HEAD -- 'e2e/*.spec.ts'
-   gh run view <run id> --repo DFXswiss/app --log-failed | grep -o 'e2e/[a-z0-9-]*\.spec\.ts' | sort -u
    ```
 
 3. Start the update by hand. No label, comment or push starts it. When the change touches only the
@@ -47,13 +46,13 @@ rendered only in CI, in one pinned image, and end in `-chromium-linux.png`. The 
    capture is removed, in a partial run as in a full one. Pull that commit before you continue.
 5. Look at every changed image in the pull-request diff. Only screens your change touches may differ. If
    another one changed, find the cause before you go on.
-6. Compare the new head. This run, not the update, decides:
+6. Compare the new head outside the CI. This run, not the update, decides, and enters its row:
 
    ```
-   gh workflow run visual.yml --repo DFXswiss/app --ref <branch>
+   node scripts/test-runs/start.js "visual/<name>"
    ```
 
-   When it fails, its `visual-diff-*` artifact holds the expected, actual and diff images.
+   `node scripts/test-runs/touched.js origin/develop` names the runs the branch needs. No workflow compares.
 
 ## Rules
 
@@ -62,7 +61,7 @@ rendered only in CI, in one pinned image, and end in `-chromium-linux.png`. The 
   `page.route` and sets no tolerance of its own.
 - Fix the clock (`page.clock`) when the page shows today's date or a time span up to now. Wait for the
   last part of the page to appear before the screenshot.
-- Specs in `e2e/visual/live-backend-specs.json` are not in the gate. No CI run compares their old
+- Specs in `e2e/visual/live-backend-specs.json` are not in the gate. No run compares their old
   `-chromium-darwin.png` baselines.
 - A new or changed state of the DFX Web Wallet also needs its entry in `e2e/visual/passkey-catalog.json`
   (see `CONTRIBUTING.md`, "DFX Web Wallet coverage").

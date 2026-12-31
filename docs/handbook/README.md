@@ -124,7 +124,7 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
    `visual-update.yml` (nur von Hand gestartet), nie der eigene Rechner; siehe
    „Visual regression tests (Playwright)“ in `CONTRIBUTING.md`. Manuelle Top-Level-Dateien
    unter `e2e/screenshots/` werden weiterhin von Hand committet.
-2. Der nächste Handbook-Build (lokal, oder `handbook-check.yaml` von Hand) nimmt die Datei
+2. Der nächste Handbook-Build (lokal, oder der Testlauf `handbook image`) nimmt die Datei
    automatisch auf — **keine** Mapping-Tabelle und **keinen** Count anpassen.
 3. In `scripts/handbook/metadata.json` einen deutschen Titel/Beschreibung für den
    Gruppenschlüssel ergänzen (Präfix vor `.spec.ts-` bzw. gemeinsamer Präfix bei
@@ -142,8 +142,8 @@ Basic-Auth-Zugangsdaten werden **ausschliesslich** in der Deployment-Umgebung al
 `HANDBOOK_USER` / `HANDBOOK_PASSWORD` gesetzt. Weder Klartext noch Hash gehören in
 dieses öffentliche Repository.
 
-`.github/workflows/handbook-check.yaml` macht einen Image-Build ohne Push und einen
-Container-Smoke (`/healthz`, Auth-Wand, Stichprobe aus `manifest.json`). Als schwere
-Suite startet er, wie die [A38-Methode](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks)
-sagt: `gh workflow run handbook-check.yaml --repo DFXswiss/app --ref <Branch>`. Die
+Der schwere Testlauf `handbook image` (`scripts/test-runs/runs.json`) macht einen Image-Build
+ohne Push und einen Container-Smoke (`/healthz`, Auth-Wand, Stichprobe aus `manifest.json`).
+Er läuft nie in der CI, sondern im nächtlichen Messlauf oder mit
+`node scripts/test-runs/start.js "handbook image"`, das auch seine Zeile einträgt. Die
 Unit-Tests der Deep-Links laufen in den leichten Checks (`pr.yml`, Lint-Job).
