@@ -646,6 +646,8 @@ test.describe('Passkey invitation states', () => {
 
     await release?.();
     await expect(page.getByRole('status')).toBeVisible();
+    // One line is a pill (48px high); a message of several lines is a card, not an oval.
+    await expect(page.getByRole('status')).toHaveCSS('border-radius', '26px');
     await expect(page.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeEnabled();
     await shot(page, 'passkey-home-invitation-failed.png');
   });
@@ -1691,6 +1693,8 @@ test.describe('Passkey fiat balances', () => {
     const notice = section.getByTestId('passkey-fiat-dfx');
     await expect(notice).toContainText('DFX could not be reached');
     await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
+    // The notice starts at the edge of the section title.
+    await expect(notice).toHaveCSS('padding-left', '0px');
     await expect(section.getByRole('button', { name: 'Deposit EUR', exact: true })).toBeEnabled();
     await expect(page).toHaveURL(deskUrl);
     await shot(page, 'passkey-fiat-dfx-error.png');
@@ -2270,6 +2274,7 @@ test.describe('Passkey business history', () => {
     // names the DFX account too, so the check looks for a link or grant button.)
     await expect(page.getByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText('That is all your transactions.', { exact: true })).toHaveCSS('padding-bottom', '16px');
     await shot(page, 'passkey-business-history-chain-only.png');
   });
 
@@ -2430,6 +2435,10 @@ test.describe('Passkey business history', () => {
     const status = page.getByText('Transaction ID copied', { exact: true });
     await expect(status).toBeVisible();
     await status.scrollIntoViewIfNeeded();
+    const chains = page.getByRole('region', { name: 'Chain transactions' });
+    await expect(chains.getByRole('listitem').last()).toHaveCSS('border-bottom-width', '0px');
+    const sign = await chains.locator('.passkey-copy-icon').first().boundingBox();
+    expect(sign && [sign.x, sign.width]).toEqual([336, 24]);
     await shot(page, 'passkey-business-detail-copied.png');
   });
 
@@ -2992,6 +3001,9 @@ test.describe('Passkey speed up', () => {
       'background-color',
       'rgb(255, 255, 255)',
     );
+    // The note is a card like the figures, its checkbox the one of the wallet.
+    await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toHaveCSS('padding', '12px 16px');
+    await expect(review(page).getByRole('checkbox')).toHaveCSS('width', '24px');
     await shot(page, 'passkey-tx-speed-up-high-fee.png');
   });
 
@@ -3161,6 +3173,7 @@ test.describe('Passkey speed up', () => {
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeVisible();
     await expect(review(page).getByText(PAYMENT_BODY, { exact: true })).toHaveCount(0);
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveCSS('padding', '12px 16px');
     await showReview(page, 'Fee rate', 'New total network fee', 'Stays in your wallet');
     await expectWholeInViewport(review(page).getByText(/^previously [\d.]+ sat\/vB$/));
     await expectWholeInViewport(review(page).getByTestId('passkey-speed-up-hint'));
@@ -4889,6 +4902,9 @@ test.describe('Passkey Spark states', () => {
     const more = history.getByTestId('passkey-spark-history-more');
     await more.scrollIntoViewIfNeeded();
     await expect(more).toHaveText('Show more');
+    // The card of the payments ends round, the button stands below it.
+    await expect(more).toHaveCSS('margin-top', '12px');
+    await expect(history.getByTestId('passkey-spark-payment').last()).toHaveCSS('border-bottom-left-radius', '26px');
     await shot(page, 'passkey-spark-history-more.png');
 
     await more.click();
@@ -5149,6 +5165,9 @@ test.describe('Passkey send destination states', () => {
     const refused = page.getByTestId('passkey-spark-destination-unavailable');
     await expect(refused.getByRole('status')).toHaveText('Lightning is not available for this wallet right now.');
     await expect(refused.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    // It has the column of the other steps of Send (376px on this window), without a second gutter.
+    const backBox = await refused.getByRole('button', { name: 'Back', exact: true }).boundingBox();
+    expect(backBox && [Math.round(backBox.x), Math.round(backBox.width)]).toEqual([376, 528]);
     // The refusal is the Lightning stage of the send page (passkey-transfer.tsx, passkey-send-lightning), so that frame is
     // there; inside it nothing of a Lightning payment opens: no amount entry, no confirmation, no merchant offer.
     const stage = page.getByTestId('passkey-send-lightning');
@@ -5251,6 +5270,7 @@ test.describe('Passkey send destination states', () => {
       'On-chain, not Lightning The Lightning invoice of this code has expired.',
     );
     await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    await expect(page.getByTestId('passkey-send-review-fallback')).toHaveCSS('border-radius', '26px');
     await shot(page, 'passkey-send-fallback-review.png');
   });
 });
@@ -6447,6 +6467,7 @@ test.describe('Passkey unfinished Lightning payment states', () => {
     await expect(page.getByTestId('passkey-send-scan-notice').getByTestId('passkey-spark-open-hint')).toContainText(
       'A Lightning payment is unfinished',
     );
+    await expect(page.getByTestId('passkey-send-scan-notice')).toHaveCSS('margin-bottom', '16px');
     await shot(page, 'passkey-lightning-open-hint.png');
   });
 
@@ -7131,6 +7152,7 @@ test.describe('Passkey KYC page states', () => {
 
     await kyc.getByRole('button', { name: 'Next' }).click();
     await expect(kyc.getByText('Is this email address correct?')).toBeVisible();
+    await expect(kyc.getByRole('button', { name: 'Change' })).toHaveCSS('background-image', /gradient/);
     await shot(page, 'passkey-kyc-contact-confirm.png');
 
     await kyc.getByRole('button', { name: 'Confirm' }).click();

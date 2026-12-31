@@ -202,6 +202,17 @@
         line-height: 26px;
         letter-spacing: normal;
       }
+
+      /* The title stands as far from the round Back button as on the pages. */
+      &[data-back] {
+        gap: 12px;
+      }
+    }
+
+    /* A neutral notice inside the white card stands out from it, like the red one. */
+    & [data-testid='passkey-login-notice'] {
+      border-radius: 16px;
+      background: var(--glass-ground);
     }
 
     & .dfx-wallet-auth-content button.w-full {
@@ -274,7 +285,7 @@
     text-align: center;
     top: calc(12px + env(safe-area-inset-top));
     bottom: auto;
-    border-radius: var(--glass-pill);
+    border-radius: var(--glass-group-radius);
     width: max-content;
     max-width: calc(100% - 2 * var(--glass-gutter));
   }
@@ -369,7 +380,7 @@
     animation: none;
   }
 
-  .dfx-wallet-glass div[data-testid='passkey-mode-loading'] {
+  .dfx-wallet-glass div:is([data-testid='passkey-mode-loading'], [data-testid='passkey-trade-pending']) {
     color: var(--glass-ink);
 
     & > :first-child:not(.sr-only) {
@@ -1438,6 +1449,12 @@
       border-end-start-radius: var(--glass-group-radius);
       border-end-end-radius: var(--glass-group-radius);
     }
+
+    /* The line that closes the list keeps its distance from the card's edge. */
+    & > p.pb-1:last-child,
+    & > .passkey-history-rows:not([data-long]) > p.pb-1:last-child {
+      padding-block-end: 16px;
+    }
   }
 
   .dfx-wallet-glass [data-testid='passkey-spark-history'] {
@@ -1473,6 +1490,24 @@
         background: var(--glass-ground);
       }
     }
+
+    /* The card of the payments ends above the button for older ones. */
+    & > [data-testid='passkey-spark-payment']:has(+ [data-testid='passkey-spark-history-more']) {
+      border-block-end: 0;
+      border-end-start-radius: var(--glass-group-radius);
+      border-end-end-radius: var(--glass-group-radius);
+    }
+
+    & > button[data-testid='passkey-spark-history-more'] {
+      margin-block-start: 12px;
+    }
+  }
+
+  /* The progress of a Lightning payment and the note of its on-chain fallback are cards like the others. */
+  .dfx-wallet-glass :is([data-testid='passkey-spark-progress'], [data-testid='passkey-send-review-fallback']) {
+    padding-inline: var(--glass-gutter);
+    border-color: transparent;
+    border-radius: var(--glass-group-radius);
   }
 
   .dfx-wallet-glass [data-glass='fold'] {
@@ -2010,7 +2045,9 @@
     }
   }
 
-  .dfx-wallet-glass :is(main.passkey-step-main, .dfx-wallet-auth, [role='dialog']) input[type='checkbox'] {
+  .dfx-wallet-glass
+    :is(main.passkey-step-main, main.passkey-review-main, .dfx-wallet-auth, [role='dialog'])
+    input[type='checkbox'] {
     appearance: none;
     flex-shrink: 0;
     inline-size: 24px;
@@ -2113,6 +2150,13 @@
       padding-block: 0;
       color: inherit;
       text-align: center;
+    }
+
+    /* A note on the review is a card like the figures; the gap of the page sets its distance. */
+    & .passkey-review > :is([data-testid='passkey-speed-up-hint'], [data-testid='passkey-speed-up-high-fee']) {
+      margin-block: 0;
+      padding: 12px var(--glass-gutter);
+      text-align: start;
     }
 
     & .passkey-review-actions {
@@ -2341,10 +2385,30 @@
     }
   }
 
+  /* A step without the sign-in card draws its way back itself (passkey-login-frame.tsx): Back stands where it stands on
+     every page, and the step has the same column. The frame pulls itself up by 20px, which the first line gives back. */
+  .dfx-wallet-glass [data-testid='passkey-flow'] > [data-testid='passkey-flow-back'] {
+    padding-block-start: calc(
+      20px + var(--glass-page-top) - var(--dfx-page-padding-top, 20px) + env(safe-area-inset-top, 0px)
+    );
+    padding-inline: 20px;
+  }
+
+  @media (min-width: 640px) {
+    .dfx-wallet-glass [data-testid='passkey-flow']:has(> [data-testid='passkey-flow-back']) > * {
+      padding-inline: var(--glass-gutter);
+    }
+  }
+
   @media (min-width: 640px) and (min-height: 501px) {
     #app-root.dfx-wallet-glass main.passkey-fit-main {
       padding-block-start: 0;
     }
+  }
+
+  /* A step of Send has the column of its page (528px between the gutters), not one of its own. */
+  .dfx-wallet-glass main [class~='max-w-[520px]'] {
+    max-inline-size: 528px;
   }
 
   /* The page of a transaction: its title stands beside the back button, as on every other page. */
@@ -2390,6 +2454,21 @@
       inline-size: var(--glass-circle);
       block-size: var(--glass-circle);
       padding: 0;
+    }
+
+    /* In a card of a linked transaction the copy sign has the size and the place it has in the facts above. */
+    & li button:has(> .passkey-copy-icon) {
+      margin-inline-end: -12px;
+    }
+
+    & li button > .passkey-copy-icon {
+      inline-size: 24px;
+      block-size: 24px;
+    }
+
+    /* No line below the last row of a card. */
+    & section > ul > li:last-child {
+      border-block-end: 0;
     }
   }
 
@@ -2439,6 +2518,11 @@
       color: var(--glass-ink);
       font-size: 16px;
       line-height: 1.5;
+    }
+
+    /* The state of a ticket in the bar ends at the page's edge, like the messages below it. */
+    & span.mr-3:has(> .passkey-support-badge) {
+      margin-inline-end: 0;
     }
 
     & .passkey-support-badge {
@@ -2569,6 +2653,13 @@
       inline-size: 100%;
     }
 
+    /* The second action beside the blue one is gray glass, as everywhere. */
+    & .justify-between > button.uppercase:first-child:not(:only-child, :disabled) {
+      border-color: transparent;
+      background: var(--glass-button-glaze), var(--glass-button-fill);
+      box-shadow: var(--glass-button-edge);
+    }
+
     & label.text-start {
       padding: 0;
       color: var(--glass-secondary) !important;
@@ -2662,6 +2753,18 @@
 
   .dfx-wallet-glass main.passkey-receive-main {
     font-family: var(--passkey-font);
+  }
+
+  .dfx-wallet-glass .passkey-receive-stage > .bg-dfxGray-300.mx-5 {
+    margin-inline: var(--glass-gutter);
+  }
+
+  /* The stage of Receive takes the page to the screen edges on a phone (useReceiveMain). While the page only loads, or
+     could not load, there is no stage and the page padding is the gutter of the bar. */
+  @media (max-width: 639px) {
+    .dfx-wallet-glass main.passkey-receive-main:not(:has(.passkey-receive-stage)) .passkey-page-head {
+      padding-inline: 0;
+    }
   }
 
   /* Receive: the code with its address in one line, then the buttons. The code gives its height to a small screen, and
@@ -2883,6 +2986,11 @@
     }
   }
 
+  /* Without the tools below them, the notices of the camera keep the distance of the tools from the lower edge. */
+  .dfx-wallet-glass .passkey-camera-surface > .passkey-send-notices:not(:empty, :has(+ .passkey-send-tiles)) {
+    margin-block-end: calc(var(--glass-gutter) + env(safe-area-inset-bottom));
+  }
+
   /* The measured surface starts below the bar. The camera column includes that bar and both safe areas. */
   #app-root.dfx-wallet-glass .dfx-wallet-content:has(main .passkey-camera-surface:not([role='dialog'] *)) {
     max-width: var(--glass-camera-width);
@@ -2988,8 +3096,16 @@
   }
 
   /* The page brings the gutter already. */
-  .dfx-wallet-glass [data-testid='waystone-send-inline'] {
+  .dfx-wallet-glass [data-testid='waystone-send-inline'],
+  .dfx-wallet-glass [data-testid='passkey-fiat-dfx'],
+  .dfx-wallet-glass main.passkey-page-main [data-testid='passkey-spark-destination-unavailable'],
+  .dfx-wallet-glass main.passkey-page-main [data-testid^='passkey-trade-'].px-4,
+  .dfx-wallet-glass main.passkey-page-main > section > div > [role='alert'].px-4 {
     padding-inline: 0;
+  }
+
+  .dfx-wallet-glass main.passkey-page-main [data-testid='passkey-send-networks'] .bg-dfxGray-300.mx-4 {
+    margin-inline: 0;
   }
 
   /* The surface positions the video. The finder still uses only the space above the notices and tools. */

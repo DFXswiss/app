@@ -506,6 +506,9 @@ test.describe('Passkey wallet support', () => {
       expect([box?.width, box?.height]).toEqual([44, 44]);
       await expect(send).toHaveCSS('border-radius', '999px');
       await expectPrimaryLook(send, false);
+      // The state of the ticket ends at the edge of the page, 16 px from the screen.
+      const state = await chat.locator('.passkey-support-badge').boundingBox();
+      expect(Math.round((state?.x ?? 0) + (state?.width ?? 0))).toBe(size.width - 16);
       await shot(page, name);
     });
   }
