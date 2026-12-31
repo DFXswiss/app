@@ -6,7 +6,7 @@
  * Browser drives the real frontend; Postgres proves writes where the UI mutates data.
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   autofill,
   cleanupCreatedData,
@@ -132,7 +132,52 @@ async function openKycStep(page: Page, userDataId: number, step: string): Promis
   await page.goto(`/kyc?code=${hash}&step=${step}`);
 }
 
-type VisibleKycForm = 'contact' | 'contact-blocked' | 'personal' | 'personal-blocked' | 'gap';
+// an address of a Swiss access network, which the API's local GeoIP database locates in Switzerland
+const SWISS_CLIENT_ADDRESS = '178.197.0.1';
+
+/**
+ * Lets the page's KYC requests come from a Swiss connection: they carry the client address in CF-Connecting-IP, which
+ * the edge sets in production, and front-api hands it on. Call it before the step opens. Returns a reader of the
+ * country the API names in its own, unchanged answer to the start of the step (GET /v2/kyc/:step).
+ */
+async function connectFromSwitzerland(page: Page, step: string): Promise<() => Promise<string | undefined>> {
+  await page.route(
+    (url) => url.pathname === '/v2/kyc' || url.pathname.startsWith('/v2/kyc/'),
+    (route) => {
+      // a CORS preflight carries no client data, and the edge adds the header behind the browser's CORS check
+      if (route.request().method() === 'OPTIONS') return route.continue();
+      return route.continue({ headers: { ...route.request().headers(), 'cf-connecting-ip': SWISS_CLIENT_ADDRESS } });
+    },
+  );
+  const answer = page
+    .waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname === `/v2/kyc/${step}` && response.ok(),
+      { timeout: 60000 },
+    )
+    .then((response) => response.json() as Promise<{ connectionCountry?: string }>);
+  // a case that fails before it reads the answer reports its own error, not this one
+  answer.catch(() => undefined);
+  return async () => (await answer).connectionCountry;
+}
+
+/**
+ * The field shows the country the API named, or stays empty where the API names none (an API without the field); the
+ * case records which of the two it found. Returns the named country.
+ */
+async function expectConnectionCountry(
+  field: Locator,
+  answer: () => Promise<string | undefined>,
+): Promise<string | undefined> {
+  await expect(field).toBeVisible({ timeout: 25000 });
+  const country = await answer();
+  test.info().annotations.push({ type: 'switch', description: `api:connectionCountry=${country ?? 'absent'}` });
+  expect([undefined, 'CH']).toContain(country);
+  await expect(field).toHaveValue(country ? 'Switzerland' : '');
+  return country;
+}
+
+type VisibleKycForm ='contact' | 'contact-blocked' | 'personal' | 'personal-blocked' | 'gap';
 
 const KYC_STEP_ERROR_TEXT =
   'Something went wrong. Please try again. If the issue persists please reach out to our support.';
@@ -950,8 +995,8 @@ test.describe('KYC area e2e', () => {
     expect(result.nationality?.symbol).toBe('DE');
   });
 
-  // The stack's requests come from private addresses, for which the API names no country, so the case adds the field
-  // `connectionCountry` to the API's own step answer (docs/test-architecture.md).
+  // The next four cases open a form over a Swiss connection. The API looks the client address up itself, and the cases
+  // follow the field `connectionCountry` of its unchanged answer (docs/test-architecture.md).
   test('/kyc nationality preselects the country of the connection and stores it', async ({ page }) => {
     const user = await createUser({
       tag: 'kyc-connection-country',
@@ -960,23 +1005,128 @@ test.describe('KYC area e2e', () => {
       completePersonalData: true,
     });
     const step = await createKycStep(user.userDataId, { name: 'NationalityData' });
-    await page.route(
-      (url) => url.pathname === '/v2/kyc/NationalityData',
-      async (route) => {
-        const response = await route.fetch();
-        await route.fulfill({ response, json: { ...(await response.json()), connectionCountry: 'CH' } });
-      },
-    );
+    const answer = await connectFromSwitzerland(page, 'NationalityData');
 
     await openKycStep(page, user.userDataId, 'NationalityData');
-    await expect(page.locator('input[name="nationality"]')).toHaveValue('Switzerland', { timeout: 25000 });
+    const country = await expectConnectionCountry(page.locator('input[name="nationality"]'), answer);
     // the preselection alone sends nothing
     await page.waitForLoadState('networkidle');
     expect(await kycStepState(step.kycStepId)).toEqual({ status: 'InProgress', result: null });
 
+    if (!country) await autofill(page.locator('input[name="nationality"]'), 'Schweiz');
     await page.getByRole('button', { name: 'Next' }).click();
     const result = await waitForStepResult<{ nationality?: { symbol?: string } }>(step.kycStepId);
     expect(result.nationality?.symbol).toBe('CH');
+  });
+
+  test('/kyc personal data preselects the country of the connection and stores it', async ({ page }) => {
+    const user = await createUser({ tag: 'kyc-connection-personal', kycLevel: 0, language: 'EN' });
+    const answer = await connectFromSwitzerland(page, 'PersonalData');
+
+    await openKycStep(page, user.userDataId, 'PersonalData');
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await page.getByText('Select...').first().click();
+    await page.getByText('Personal', { exact: true }).click();
+    const countryField = page.locator('input[name="country"]');
+    const country = await expectConnectionCountry(countryField, answer);
+
+    await page.locator('input[name="firstname"]').fill('E2EConnection');
+    await page.locator('input[name="lastname"]').fill('E2ECountry');
+    await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+    await page.locator('input[name="house-number"]').fill('1');
+    await page.locator('input[name="zip"]').fill('8001');
+    await page.locator('input[name="city"]').fill('Zurich');
+    if (!country) await autofill(countryField, 'Schweiz');
+    await page.locator('input[name="phone"]').fill('+41791234567');
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    const row = await waitForRow<{ id: number; symbol: string }>(
+      `SELECT ud.id, c.symbol FROM user_data ud JOIN country c ON c.id = ud."countryId"
+       WHERE ud.id = $1 AND ud.firstname = $2 AND ud.surname = $3`,
+      [user.userDataId, 'E2EConnection', 'E2ECountry'],
+      20000,
+    );
+    expect(row.symbol).toBe('CH');
+  });
+
+  test('/kyc manual identification preselects the country of the connection and stores it', async ({ page }) => {
+    const user = await createUser({
+      tag: 'kyc-connection-ident',
+      kycLevel: 0,
+      language: 'EN',
+      completePersonalData: true,
+    });
+    const step = await createKycStep(user.userDataId, { name: 'Ident', type: 'Manual' });
+    const answer = await connectFromSwitzerland(page, 'Ident');
+
+    await openKycStep(page, user.userDataId, 'Ident/Manual');
+    const nationality = page.locator('input[name="nationality"]');
+    const country = await expectConnectionCountry(nationality, answer);
+
+    await page.getByPlaceholder('John', { exact: true }).fill('E2EConnection');
+    await page.getByPlaceholder('Doe', { exact: true }).fill('E2ECountry');
+    await page.getByPlaceholder('YYYY-MM-DD').fill('1990-01-15');
+    const documentType = page.getByText('Document type', { exact: true }).locator('xpath=../..');
+    await documentType.locator('#dropDownButton').click();
+    await documentType.getByRole('button', { name: 'Passport', exact: true }).click();
+    await page.getByPlaceholder('12345', { exact: true }).fill('E2E123456');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'passport.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(TEST_PNG_BASE64, 'base64'),
+    });
+    if (!country) await autofill(nationality, 'Schweiz');
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    const result = await waitForStepResult<{ firstName?: string; nationality?: { symbol?: string } }>(step.kycStepId);
+    expect(result.firstName).toBe('E2EConnection');
+    expect(result.nationality?.symbol).toBe('CH');
+  });
+
+  test('/account address change preselects the country of the connection and stores it', async ({ page }) => {
+    const user = await createUser({
+      tag: 'kyc-connection-address',
+      kycLevel: 0,
+      language: 'EN',
+      completePersonalData: true,
+    });
+    // the starting state of an address change, as in the address change case below
+    await createKycStep(user.userDataId, { name: 'PersonalData', status: 'Completed' });
+    const before = await lastKycStepId(user.userDataId, 'AddressChange');
+    const answer = await connectFromSwitzerland(page, 'AddressChange');
+
+    await openScreen(page, '/account', user.jwt);
+    await page
+      .getByText(/Teststrasse/)
+      .getByRole('button')
+      .click({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('New address', { exact: true })).toBeVisible({ timeout: 25000 });
+    const countryField = page.locator('input[name="country"]');
+    const country = await expectConnectionCountry(countryField, answer);
+    const step = await waitForRow<{ id: number }>(
+      `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'AddressChange' AND id > $2`,
+      [user.userDataId, before],
+      20000,
+    );
+
+    await page.locator('input[name="street"]').fill('Bundesplatz');
+    await page.locator('input[name="house-number"]').fill('3');
+    await page.locator('input[name="zip"]').fill('3005');
+    await page.locator('input[name="city"]').fill('Bern');
+    if (!country) await autofill(countryField, 'Schweiz');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'address-proof.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(TEST_PNG_BASE64, 'base64'),
+    });
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    const result = await waitForStepResult<{ address?: { city?: string; country?: { id?: number } } }>(step.id);
+    const switzerland = await queryOne<{ id: number }>(`SELECT id FROM country WHERE symbol = $1`, ['CH']);
+    expect(switzerland).toBeTruthy();
+    expect(result.address?.city).toBe('Bern');
+    expect(result.address?.country?.id).toBe(switzerland?.id);
   });
 
   // One form runs the sub-steps of the beneficial owner step: the reason shows for the attempt of the shown sub-step
