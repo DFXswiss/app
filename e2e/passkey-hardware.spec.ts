@@ -402,6 +402,22 @@ test.describe('Hardware wallets', () => {
     await shot(page, 'passkey-hardware-receive-scanning.png');
   });
 
+  test('returns from Send to the account and says why once wallet-api no longer lets it send', async ({ page }) => {
+    let withdrawn = false;
+    await openAccount(page, { wallet: () => (withdrawn ? { spendableScriptTypes: [] } : {}) });
+    await expect(page.getByTestId('hardware-balance')).toBeVisible();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByTestId('passkey-send-form')).toBeVisible();
+
+    withdrawn = true;
+    // The visitor comes back to the window: the page loads the list again (passkey-live.ts).
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByRole('alert')).toHaveText('This account cannot send with your BitBox02 right now.');
+    await expect(page.getByTestId('hardware-balance')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-hardware-account-send-withdrawn.png');
+  });
+
   test('takes the amount of a payment of the device account', async ({ page }) => {
     await openSendAmount(page);
     await shotBoth(page, 'passkey-hardware-send-amount');

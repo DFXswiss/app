@@ -2692,6 +2692,12 @@
       "description": "A device account that could not be loaded"
     },
     {
+      "id": "hardware-account-send-withdrawn",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-account-send-withdrawn",
+      "description": "The overview in place of an open Send once wallet-api no longer lets the account send, with the reason"
+    },
+    {
       "id": "hardware-remove",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-hardware.spec.ts-passkey-hardware-remove",
