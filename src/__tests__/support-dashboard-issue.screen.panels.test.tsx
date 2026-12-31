@@ -418,6 +418,18 @@ describe('SupportDashboardIssueScreen panels', () => {
     expect(screen.queryByRole('option', { name: '-' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    { name: 'every origin the API names', customerOrigins: ['Orchid', 'Tulip', 'Acacia'], shown: 'Orchid, Tulip, Acacia' },
+    { name: 'no row for an empty list', customerOrigins: [], shown: undefined },
+    { name: 'no row without the field', customerOrigins: undefined, shown: undefined },
+  ])('shows the origin of the customer: $name', async ({ customerOrigins, shown }) => {
+    const account = { id: 8, status: 'Active', kycLevel: '50', annualVolume: 1000, kycHash: 'h', customerOrigins };
+    mockGetIssueData.mockResolvedValue(issue(1, { account }));
+    await renderLoaded();
+
+    expect(screen.queryByTestId('row-Origin')?.textContent).toBe(shown);
+  });
+
   it('opens the account in the compliance tool for compliance staff', async () => {
     mockGetIssueData.mockResolvedValue(issue(1, { department: 'Compliance' }));
     await renderLoaded();

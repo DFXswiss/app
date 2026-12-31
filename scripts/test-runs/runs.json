@@ -975,6 +975,7 @@
       "name": "visual/support",
       "topics": ["support"],
       "files": [
+        "support-customer-origins.spec.ts",
         "support-dashboard-issue.spec.ts",
         "support-debug.spec.ts",
         "support-issue-ticket-closed.spec.ts",

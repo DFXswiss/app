@@ -166,6 +166,7 @@ describe('RealunitSupportScreen', () => {
       lastMessageAuthor: 'Customer',
       needsReply: true,
       source: 'RealUnit',
+      customerOrigins: ['Orchid'],
     });
     const answered = issue({ id: 2, name: 'We answered', lastMessageAuthor: 'Rita', needsReply: false });
     mockGetIssueList.mockResolvedValue({ data: [waiting, answered], total: 2 });
@@ -180,6 +181,8 @@ describe('RealunitSupportScreen', () => {
     // The RealUnit support screen does not show the App column of the DFX list, whatever source a ticket has.
     expect(screen.queryByRole('columnheader', { name: 'App' })).not.toBeInTheDocument();
     expect(screen.getByText('Customer waiting').closest('tr')).not.toHaveTextContent('RealUnit');
+    // Nor does it show through whom the customer came to DFX, even if the API named it.
+    expect(screen.getByText('Customer waiting').closest('tr')).not.toHaveTextContent('Orchid');
 
     fireEvent.click(screen.getByText('Customer waiting'));
     expect(mockNavigate).toHaveBeenCalledWith('/realunit/support/issue/1');

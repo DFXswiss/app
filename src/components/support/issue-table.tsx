@@ -13,9 +13,9 @@ import {
 
 // Presentational support-issue table components, extracted verbatim from support-dashboard.screen.tsx so both the
 // DFX support dashboard and the RealUnit-scoped support screen can share them. All are pure/prop-driven; only
-// IssueRow reads `translate` from context. `onRowClick`, `showDepartment` and `showSource` are props, so each screen
-// controls routing target and column visibility itself (RealUnit passes showDepartment={false} + a /realunit/... route
-// and does not show the App column).
+// IssueRow and OriginChips read `translate` from context. `onRowClick`, `showDepartment`, `showSource` and
+// `showCustomerOrigins` are props, so each screen controls routing target and visibility itself (RealUnit passes
+// showDepartment={false} + a /realunit/... route and shows neither the App column nor the origins of a customer).
 
 export function TabButton({
   label,
@@ -76,6 +76,8 @@ export interface IssueGroups {
 // Type, Name, Clerk, State, Msgs and Last Msg; App and Dept are added when shown.
 const COLUMN_COUNT = 6;
 
+const MAX_ORIGIN_CHIPS = 2;
+
 // Height of the sticky table header (text-xs line + py-1.5); section headers stick right below it.
 const SECTION_HEADER_TOP = 'top-7';
 
@@ -102,16 +104,40 @@ function IssueTableHeader({
   );
 }
 
+// The wallets and referrers a customer came through: the first ones as chips, the rest as a count. The tooltip and the
+// accessible name list all of them.
+function OriginChips({ origins }: { origins: string[] }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const hidden = origins.length - MAX_ORIGIN_CHIPS;
+  const label = `${translate('screens/support', 'Origin')}: ${origins.join(', ')}`;
+
+  return (
+    <span className="mt-0.5 flex items-center gap-1 text-2xs" role="img" aria-label={label} title={label}>
+      {origins.slice(0, MAX_ORIGIN_CHIPS).map((origin) => (
+        <span
+          key={origin}
+          className="max-w-[110px] truncate rounded-sm border border-dfxGray-600 px-1 text-dfxGray-800 group-hover:border-white group-hover:text-white"
+        >
+          {origin}
+        </span>
+      ))}
+      {hidden > 0 && <span className="text-dfxGray-800 group-hover:text-white">+{hidden}</span>}
+    </span>
+  );
+}
+
 function IssueRow({
   issue,
   showDepartment,
   showSource,
+  showCustomerOrigins,
   showWaiting,
   onRowClick,
 }: {
   issue: SupportIssueListItem;
   showDepartment: boolean;
   showSource: boolean;
+  showCustomerOrigins: boolean;
   showWaiting: boolean;
   onRowClick: (issue: SupportIssueListItem) => void;
 }): JSX.Element {
@@ -144,6 +170,7 @@ function IssueRow({
       </td>
       <td className="px-2 py-1.5 text-xs text-dfxBlue-800 text-left group-hover:text-white max-w-[280px] truncate">
         {issue.name}
+        {showCustomerOrigins && !!issue.customerOrigins?.length && <OriginChips origins={issue.customerOrigins} />}
       </td>
       <td className="px-2 py-1.5 text-xs text-dfxBlue-800 text-left group-hover:text-white">
         {issue.unassigned ? (
@@ -215,11 +242,13 @@ export function GroupedIssueTable({
   groups,
   showDepartment,
   showSource = false,
+  showCustomerOrigins = false,
   onRowClick,
 }: {
   groups: IssueGroups;
   showDepartment: boolean;
   showSource?: boolean;
+  showCustomerOrigins?: boolean;
   onRowClick: (issue: SupportIssueListItem) => void;
 }): JSX.Element {
   // "Answered" starts folded so the tickets that need a reply own the screen; it unfolds on click
@@ -238,6 +267,7 @@ export function GroupedIssueTable({
         issue={issue}
         showDepartment={showDepartment}
         showSource={showSource}
+        showCustomerOrigins={showCustomerOrigins}
         showWaiting
         onRowClick={onRowClick}
       />
@@ -276,11 +306,13 @@ export function IssueTable({
   issues,
   showDepartment,
   showSource = false,
+  showCustomerOrigins = false,
   onRowClick,
 }: {
   issues: SupportIssueListItem[];
   showDepartment: boolean;
   showSource?: boolean;
+  showCustomerOrigins?: boolean;
   onRowClick: (issue: SupportIssueListItem) => void;
 }): JSX.Element {
   if (issues.length === 0) {
@@ -298,6 +330,7 @@ export function IssueTable({
               issue={issue}
               showDepartment={showDepartment}
               showSource={showSource}
+              showCustomerOrigins={showCustomerOrigins}
               showWaiting={false}
               onRowClick={onRowClick}
             />
