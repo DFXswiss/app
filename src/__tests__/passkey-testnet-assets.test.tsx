@@ -89,7 +89,7 @@ describe('PasskeyTestnetAssets', () => {
     expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
     expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(TESTNET_NOTICE);
     expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(
-      'Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.',
+      'The rules of Waystone are drafts and not active Bitcoin consensus.',
     );
     // No section, header or red label of a network of its own; nothing of Mainnet.
     expect(screen.queryByTestId('waystone')).toBeNull();

@@ -2412,11 +2412,10 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
-  **Testnet: test coins have no value and cannot be exchanged for money.**, und wo wallet-api Waystone anbietet, im
-  selben Hinweis **Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.** Mit
-  `walletGlassDesign` steht auf der Startseite statt dieser Sätze die kurze Marke **Testnet · coins without value** unter
-  der Karte; Receive und Send zeigen die Sätze in beiden Designs. Kein Netz hat einen Hinweis oder eine Kennzeichnung
-  eigener Art.
+  **Testnet: test coins have no value and cannot be exchanged for money.** Bietet wallet-api Waystone an, sagt derselbe
+  Hinweis auch **The rules of Waystone are drafts and not active Bitcoin consensus.** Mit `walletGlassDesign` steht auf der
+  Startseite statt des ganzen Hinweises die kurze Marke **Testnet · coins without value** unter der Karte. Kein Netz hat
+  einen Hinweis oder eine Kennzeichnung eigener Art.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
   einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den

@@ -774,7 +774,7 @@
     "Block {{height}}": "Block {{height}}",
     "Loading …": "Wird geladen …",
     "Testnet: test coins have no value and cannot be exchanged for money.": "Testnet: Testmünzen haben keinen Wert und können nicht in Geld umgetauscht werden.",
-    "Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.": "Waystone ist ein Testnetz. Seine Regeln sind Entwürfe und kein aktiver Bitcoin-Konsens.",
+    "The rules of Waystone are drafts and not active Bitcoin consensus.": "Die Regeln von Waystone sind Entwürfe und kein aktiver Bitcoin-Konsens.",
     "Speed up": "Beschleunigen",
     "Speeding up…": "Wird beschleunigt…",
     "Faster transaction": "Schnellere Transaktion",

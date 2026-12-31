@@ -116,17 +116,18 @@ export function PasskeyNetworkChoice({
 }
 
 // The one generic warning of Testnet: shown once on each screen of the wallet while Testnet is the mode (the home page,
-// the Receive and Send pages), never per network and never as a banner of a network of its own.
+// the Receive and Send pages), never per network and never as a banner of a network of its own. Where wallet-api offers
+// Waystone, the same warning also says that its rules are drafts, which no Bitcoin network follows.
 export const TESTNET_NOTICE = 'Testnet: test coins have no value and cannot be exchanged for money.';
-// Its second sentence while Testnet offers Waystone (`waystone`), in the same notice.
-export const WAYSTONE_NOTICE = 'Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.';
+export const WAYSTONE_DRAFTS_NOTICE = 'The rules of Waystone are drafts and not active Bitcoin consensus.';
 
 export function PasskeyTestnetNotice({
+  networks,
   className,
-  waystone = false,
 }: {
+  // The test networks wallet-api offers (networksOf).
+  networks: readonly WalletNetwork[];
   className: string;
-  waystone?: boolean;
 }): JSX.Element {
   const t = useT();
   return (
@@ -135,7 +136,8 @@ export function PasskeyTestnetNotice({
       data-testid="passkey-testnet-notice"
       className={`shrink-0 text-center text-sm leading-[1.43] text-dfxGray-800 ${className}`}
     >
-      {waystone ? `${t(TESTNET_NOTICE)} ${t(WAYSTONE_NOTICE)}` : t(TESTNET_NOTICE)}
+      {t(TESTNET_NOTICE)}
+      {networks.includes('waystone') && ` ${t(WAYSTONE_DRAFTS_NOTICE)}`}
     </p>
   );
 }
@@ -601,7 +603,7 @@ export function PasskeyNetworkReceive({
       data-mode={mode}
       data-network={chosen}
     >
-      {mode === 'testnet' && <PasskeyTestnetNotice className="px-5 pb-2" waystone={networks.includes('waystone')} />}
+      {mode === 'testnet' && <PasskeyTestnetNotice networks={networks} className="px-5 pb-2" />}
       <PasskeyNetworkChoice
         mode={mode}
         networks={networks}
@@ -726,9 +728,7 @@ export function PasskeyNetworkSend({
   }
   return (
     <div data-testid="passkey-send-networks" data-mode={mode} data-network={chosen} className="contents">
-      {mode === 'testnet' && !formShown && (
-        <PasskeyTestnetNotice className="px-5 pb-2" waystone={networks.includes('waystone')} />
-      )}
+      {mode === 'testnet' && !formShown && <PasskeyTestnetNotice networks={networks} className="px-5 pb-2" />}
       {/* Waystone's field takes only a Waystone address, so Testnet still names its network. */}
       {chosen === 'waystone' && <NetworkIdentity network={chosen} label={label(chosen)} top={barHidden} />}
       {body}

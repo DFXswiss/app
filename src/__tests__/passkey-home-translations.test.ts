@@ -875,27 +875,27 @@ it('keeps the existing generic error translated', () => {
 // from the translation files, so a new language fails here until it says all three.
 describe('the statements about the Waystone test network', () => {
   const NO_VALUE = 'Testnet: test coins have no value and cannot be exchanged for money.';
-  const TEST_NETWORK = 'Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.';
+  const DRAFTS = 'The rules of Waystone are drafts and not active Bitcoin consensus.';
   const STATEMENTS: Record<string, { testNetwork: RegExp; noValue: RegExp; notConsensus: RegExp }> = {
     en: {
-      testNetwork: /Waystone is a test network/,
+      testNetwork: /^Testnet:/,
       noValue: /test coins have no value/,
-      notConsensus: /drafts, not active Bitcoin consensus/,
+      notConsensus: /rules of Waystone are drafts and not active Bitcoin consensus/,
     },
     de: {
-      testNetwork: /Waystone ist ein Testnetz/,
+      testNetwork: /^Testnet:/,
       noValue: /Testmünzen haben keinen Wert/,
-      notConsensus: /Entwürfe und kein aktiver Bitcoin-Konsens/,
+      notConsensus: /Regeln von Waystone sind Entwürfe und kein aktiver Bitcoin-Konsens/,
     },
     fr: {
-      testNetwork: /Waystone est un réseau de test/,
+      testNetwork: /^Testnet\s:/,
       noValue: /pièces de test n’ont aucune valeur/,
-      notConsensus: /projets et ne font pas partie du consensus actif de Bitcoin/,
+      notConsensus: /règles de Waystone sont des projets et ne font pas partie du consensus actif de Bitcoin/,
     },
     it: {
-      testNetwork: /Waystone è una rete di test/,
+      testNetwork: /^Testnet:/,
       noValue: /monete di test non hanno valore/,
-      notConsensus: /bozze e non fanno parte del consenso attivo di Bitcoin/,
+      notConsensus: /regole di Waystone sono bozze e non fanno parte del consenso attivo di Bitcoin/,
     },
   };
   const directory = join(__dirname, '../translations/languages');
@@ -909,11 +909,11 @@ describe('the statements about the Waystone test network', () => {
   it.each(['en', ...languages])('are all there in %s', (language) => {
     const home: Record<string, string> =
       language === 'en'
-        ? { [NO_VALUE]: NO_VALUE, [TEST_NETWORK]: TEST_NETWORK }
+        ? { [NO_VALUE]: NO_VALUE, [DRAFTS]: DRAFTS }
         : JSON.parse(readFileSync(join(directory, `${language}.json`), 'utf8'))['screens/home'];
-    expect(home[TEST_NETWORK]).toMatch(STATEMENTS[language].testNetwork);
-    expect(home[TEST_NETWORK]).toMatch(STATEMENTS[language].notConsensus);
+    expect(home[NO_VALUE]).toMatch(STATEMENTS[language].testNetwork);
     expect(home[NO_VALUE]).toMatch(STATEMENTS[language].noValue);
+    expect(home[DRAFTS]).toMatch(STATEMENTS[language].notConsensus);
   });
 });
 
