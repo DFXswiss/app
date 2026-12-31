@@ -180,7 +180,7 @@ const TITLES = {
   browser: 'Confirm in your browser',
   cancelled: 'The confirmation was cancelled',
   cannotConfirm: 'This device cannot confirm the approval yet',
-  choose: 'Approve your YubiKey for the dashboard',
+  choose: 'Compare the codes',
   done: 'Your YubiKey is approved',
   error: 'This step could not be completed',
   none: 'No registration waits for you',

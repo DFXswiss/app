@@ -3356,6 +3356,7 @@
     "Only a staff account approves a YubiKey here. Your account holds no staff role.": "Solo un account del personale può approvare una YubiKey qui. Il tuo account non ha alcun ruolo del personale.",
     "No registration waits for you": "Nessuna registrazione ti attende",
     "Register your YubiKey on the dashboard first. Then come back to this page and press \"Check again\".": "Registra prima la tua YubiKey sulla dashboard. Poi torna a questa pagina e premi «Controlla di nuovo».",
+    "Compare the codes": "Confronta i codici",
     "Compare the code here with the code the dashboard shows you. Both must be exactly the same.": "Confronta il codice qui con quello che ti mostra la dashboard. I due codici devono essere esattamente uguali.",
     "Approve only a registration that you made yourself just now, and only when both codes are the same. If the codes differ, or you registered nothing, approve nothing and tell a DFX administrator.": "Approva solo una registrazione che hai appena fatto tu, e solo se i due codici sono uguali. Se i codici sono diversi, o se non hai registrato nulla, non approvare nulla e avvisa un amministratore DFX.",
     "Approve this YubiKey": "Approva questa YubiKey",

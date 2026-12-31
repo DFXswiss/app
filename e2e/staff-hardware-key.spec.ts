@@ -1050,7 +1050,7 @@ test.describe('Page for a further YubiKey', () => {
 test.describe('Approval of a YubiKey registered on the dashboard', () => {
   test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
 
-  const CHOOSE = 'Deinen YubiKey für das Dashboard freigeben';
+  const CHOOSE = 'Vergleiche die Codes';
   const APPROVE = 'Diesen YubiKey freigeben';
   const FIRST_KEY = { id: 31, comparisonCode: 'K7QM-2XRP', created: '2026-12-06T09:20:00.000Z' };
   const SECOND_KEY = { id: 32, comparisonCode: 'B4TN-9WLC', created: '2026-12-05T14:45:00.000Z' };

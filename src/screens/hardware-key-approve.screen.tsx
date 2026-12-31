@@ -162,7 +162,7 @@ function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
 
     case 'choose':
       return {
-        title: t('Approve your YubiKey for the dashboard'),
+        title: t('Compare the codes'),
         text: t('Compare the code here with the code the dashboard shows you. Both must be exactly the same.'),
         details: t(
           'Approve only a registration that you made yourself just now, and only when both codes are the same. If the codes differ, or you registered nothing, approve nothing and tell a DFX administrator.',
