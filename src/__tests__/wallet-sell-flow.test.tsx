@@ -571,6 +571,20 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
   });
 
+  it('drops the error of an earlier payment with the amount DFX rounded to', () => {
+    const pay = payment();
+    show(quote({ amount: '0.12345678', state: { kind: 'rounded', amount: '0.12345' } }), pay);
+    const { setErrorMessage } = mockPayment.mock.calls[mockPayment.mock.calls.length - 1][0];
+    act(() => setErrorMessage('The payment from your wallet failed. Please try again.'));
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment from your wallet failed.');
+    expect(pay.setWalletError).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use 0.12345 BTC' }));
+    expect(screen.queryByTestId('wallet-sell-send-error')).not.toBeInTheDocument();
+    expect(pay.setWalletError).toHaveBeenCalledTimes(1);
+    expect(pay.setWalletError).toHaveBeenCalledWith(undefined);
+  });
+
   it('leads back into the wallet when the DFX login expired', () => {
     const { onDone } = show(quote({ state: { kind: 'expired' } }));
     expect(screen.getByTestId('wallet-sell-expired')).toHaveTextContent('Your login has expired.');
@@ -1166,9 +1180,15 @@ describe('WalletSellFlow for an EVM asset', () => {
     expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent('already belongs to another DFX account');
     expect(primary()).toBeDisabled();
     view.unmount();
+    const denied = show(evmQuote({ state: { kind: 'evmLogin', fault: 'denied' } }));
+    expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent('cannot be added to your DFX account');
+    expect(primary()).toBeDisabled();
+    denied.unmount();
     for (const [fault, text] of [
       ['failed', 'could not be added to your DFX account'],
       ['refused', 'DFX did not accept the EVM address of this wallet for this order.'],
+      ['busy', 'Your DFX account is being updated'],
+      ['signature', 'DFX did not accept the signature'],
     ]) {
       const value = evmQuote({ state: { kind: 'evmLogin', fault } });
       const again = show(value);
@@ -1177,6 +1197,26 @@ describe('WalletSellFlow for an EVM asset', () => {
       expect(value.retry).toHaveBeenCalledTimes(1);
       again.unmount();
     }
+  });
+
+  it.each([
+    ['session', 'Your DFX login ended before the EVM address of this wallet was added.'],
+    ['merged', 'Your DFX account was merged with another one.'],
+  ])('leads back into the wallet, which signs in again, after %s', (fault, text) => {
+    const value = evmQuote({ state: { kind: 'evmLogin', fault } });
+    const { onDone } = show(value);
+    expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent(text);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to wallet' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(value.retry).not.toHaveBeenCalled();
+  });
+
+  it('opens no review for an offer of the rounded number of an amount typed longer', () => {
+    const sell = order({ amount: 1000000000 });
+    show(evmQuote({ amount: '999999999.99999999', state: { kind: 'quote', sell, final: true } }));
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
   });
 
   it('names the network in the review and pays against the asset and amount reviewed', async () => {

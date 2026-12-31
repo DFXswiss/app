@@ -342,9 +342,14 @@ describe('WalletBuyFlow', () => {
     const { update } = show(quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', fault: 'taken' } }));
     expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent('already belongs to another DFX account');
     expect(primary()).toBeDisabled();
+    update(quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', fault: 'denied' } }));
+    expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent('cannot be added to your DFX account');
+    expect(primary()).toBeDisabled();
     for (const [fault, text] of [
       ['failed', 'could not be added to your DFX account'],
       ['refused', 'DFX did not accept the EVM address of this wallet for this order.'],
+      ['busy', 'Your DFX account is being updated'],
+      ['signature', 'DFX did not accept the signature'],
     ]) {
       const failed = quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', fault } });
       update(failed);
@@ -352,6 +357,18 @@ describe('WalletBuyFlow', () => {
       fireEvent.click(primary());
       expect(failed.retry).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it.each([
+    ['session', 'Your DFX login ended before the EVM address of this wallet was added.'],
+    ['merged', 'Your DFX account was merged with another one.'],
+  ])('leads back into the wallet, which signs in again, after %s', (fault, text) => {
+    const value = quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', fault } });
+    const { onDone } = show(value);
+    expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent(text);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to wallet' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(value.retry).not.toHaveBeenCalled();
   });
 
   it('says of a confirmation without a sign-in of the EVM address that it was not carried out', async () => {

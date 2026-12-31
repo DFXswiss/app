@@ -283,7 +283,7 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
     expect(result.current.state).toMatchObject({ kind: 'error', message: SELL_OFFER_INVALID });
   });
 
-  it.each(['taken', 'failed', 'refused'] as const)(
+  it.each(['taken', 'denied', 'session', 'merged', 'busy', 'signature', 'failed', 'refused'] as const)(
     'says when the EVM address could not be used (%s)',
     async (fault) => {
       receiveSell.mockRejectedValue(new EvmLoginError(fault));
@@ -313,6 +313,77 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
     expect(result.current.feeCheck).toBe('pending');
     await act(async () => again.resolve({ amount: '500', feeCoinMissing: true }));
     expect(result.current).toMatchObject({ feeCheck: 'known', feeCoinMissing: true, balance: 500 });
+  });
+
+  // The coin for the fee may be gone since the last answer, so that answer opens no review for another amount.
+  it('asks for the network fee again for a new amount, once the typing settled, and keeps the balance shown', async () => {
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    expect(spendable).toHaveBeenCalledTimes(1);
+    expect(result.current.feeCheck).toBe('known');
+
+    const again = deferred<{ amount: string; feeCoinMissing: boolean }>();
+    spendable.mockReturnValue(again.promise);
+    act(() => result.current.setAmount('20'));
+    expect(result.current).toMatchObject({ feeCheck: 'pending', balance: 500.25, balanceLoading: false });
+    expect(spendable).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(spendable).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ feeCheck: 'pending', feeCoinMissing: false, balance: 500.25 });
+    await act(async () => again.resolve({ amount: '500', feeCoinMissing: true }));
+    expect(result.current).toMatchObject({ feeCheck: 'known', feeCoinMissing: true, balance: 500 });
+
+    // Without an amount nothing is asked, and the last answer stands.
+    act(() => result.current.setAmount(''));
+    await settle();
+    expect(result.current.feeCheck).toBe('known');
+    expect(spendable).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends the wait for the network fee also when the amount goes back to the one before', async () => {
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    // Asked again in the middle of the typing, for an amount that does not stay.
+    act(() => result.current.setAmount('301'));
+    act(() => result.current.retryFeeCheck());
+    act(() => result.current.setAmount('300'));
+    await settle();
+    expect(result.current.feeCheck).toBe('known');
+    expect(spendable).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks for the network fee again on the return to an asset, never with the answer of the visit before', async () => {
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    expect(result.current.feeCheck).toBe('known');
+
+    // Bitcoin's own balance has not answered when the customer returns.
+    mockGetBalances.mockReturnValue(new Promise(() => undefined));
+    act(() => result.current.setAsset('Bitcoin/BTC'));
+    expect(result.current.feeCheck).toBe('known');
+    const again = deferred<{ amount: string; feeCoinMissing: boolean }>();
+    spendable.mockReturnValue(again.promise);
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    expect(result.current).toMatchObject({ feeCheck: 'pending', balanceLoading: true });
+    await act(async () => again.resolve({ amount: '1', feeCoinMissing: true }));
+    expect(result.current).toMatchObject({ feeCheck: 'known', feeCoinMissing: true });
+    expect(spendable).toHaveBeenCalledTimes(2);
+  });
+
+  it('quotes no amount a number would change', async () => {
+    spendable.mockResolvedValue(undefined);
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    act(() => result.current.setAmount('999999999.999999'));
+    expect(result.current.amount).toBe('999999999.999999');
+    act(() => result.current.setAmount('999999999.99999999'));
+    expect(result.current.amount).toBe('999999999.999999');
+    await settle();
+    expect(receiveSell).toHaveBeenCalledWith(expect.objectContaining({ amount: 999999999.999999 }));
+    expect(receiveSell).not.toHaveBeenCalledWith(expect.objectContaining({ amount: 1000000000 }));
   });
 });
 
