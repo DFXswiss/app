@@ -173,7 +173,7 @@ async function expectConnectionCountry(
 ): Promise<string | undefined> {
   await expect(field).toBeVisible({ timeout: 25000 });
   const country = await answer();
-  test.info().annotations.push({ type: 'switch', description: `api:connectionCountry=${country ?? 'absent'}` });
+  test.info().annotations.push({ type: 'switch', description: `api:connectionCountry=${country ? 'on' : 'off'}` });
   expect([undefined, 'CH']).toContain(country);
   await expect(field).toHaveValue(country ? 'Switzerland' : '');
   return country;

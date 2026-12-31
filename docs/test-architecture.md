@@ -1011,8 +1011,9 @@ beneficial owner …`, `/kyc manual identification …`) inserts, through `creat
   private. The API trusts the header from the stack's private addresses (`TRUSTED_PROXY_IPS` in
   `e2e-stack/compose.yml`), looks the country up itself, and its answer reaches the page unchanged. Each case follows
   the answer: the field shows the country the API names, or stays empty where the API names none, and the annotation
-  `api:connectionCountry` records which of the two the run found. The cases without the header cover the empty field
-  for a connection without a known country. A green run does **not** prove that the edge names the right client address,
+  `api:connectionCountry=on|off` records which of the two the run found; only a run with `on` proves the
+  preselection. The cases without the header cover the empty field for a connection without a known country. A green
+  run does **not** prove that the edge names the right client address,
   that production trusts only its front-api, or that the database locates every address correctly.
 - **The beneficial owner cases SQL-seed a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` and the two onboarding cases of
   `e2e-stack/specs/kyc-tax-residence.spec.ts` (`seedStrictTfa` in `e2e-stack/specs/fixtures/strict-tfa.ts`) insert a
