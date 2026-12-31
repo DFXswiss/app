@@ -2114,7 +2114,7 @@ describe('SellScreen', () => {
   });
 
   it('shows the already-verified link at KYC level 0 without a bank account', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockHasBankAccount = false;
     render(<SellScreen />);
     await flushQuote();
@@ -2124,7 +2124,7 @@ describe('SellScreen', () => {
   });
 
   it('navigates to /link with the redirect set when the already-verified link is clicked', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockHasBankAccount = false;
     render(<SellScreen />);
     await flushQuote();
@@ -2135,7 +2135,7 @@ describe('SellScreen', () => {
   });
 
   it('shows the already-verified link once in standalone layout', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockHasBankAccount = false;
     render(
       <WalletDesignProvider enabled>
@@ -2147,8 +2147,11 @@ describe('SellScreen', () => {
     expect(screen.getAllByText('I am already verified with DFX')).toHaveLength(1);
   });
 
-  it('does not show the already-verified link above KYC level 0', async () => {
-    mockUser = { kyc: { level: 10 } };
+  it.each([
+    ['above KYC level 0', { kyc: { level: 10 }, capabilities: { canLinkVerifiedAccount: false } }],
+    ['at KYC level 0 when the API names no canLinkVerifiedAccount', { kyc: { level: 0 } }],
+  ])('does not show the already-verified link %s', async (_, user) => {
+    mockUser = user;
     mockHasBankAccount = false;
     render(<SellScreen />);
     await flushQuote();
@@ -2157,7 +2160,7 @@ describe('SellScreen', () => {
   });
 
   it('does not show the already-verified link once a quote is shown', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
@@ -2165,7 +2168,7 @@ describe('SellScreen', () => {
   });
 
   it('does not show the already-verified link once a quote error is shown', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<SellScreen />);
     await flushQuote();
@@ -2174,7 +2177,7 @@ describe('SellScreen', () => {
   });
 
   it('does not show the already-verified link once a quote request error is shown', async () => {
-    mockUser = { kyc: { level: 0 } };
+    mockUser = { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockRejectedValue({ statusCode: 500, message: 'boom' });
     render(<SellScreen />);
     await flushQuote();
