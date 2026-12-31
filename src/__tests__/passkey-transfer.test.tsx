@@ -3221,7 +3221,12 @@ describe('PasskeySendPanel after a failed submit', () => {
     const failure = submitError('submit-unknown');
     const resubmit: Resubmit = jest.fn(async () => ({ txid: 'c'.repeat(64) }));
     const onBack = jest.fn();
-    const failed = { status: 'failed', input: INPUT, review: REVIEW, error: 'The payment may have been sent.' } as const;
+    const failed = {
+      status: 'failed',
+      input: INPUT,
+      review: REVIEW,
+      error: 'The payment may have been sent.',
+    } as const;
     const panel = (progress: SendProgress) => (
       <PasskeyWalletPage title="Send" onBack={onBack}>
         <PasskeySendPanel
