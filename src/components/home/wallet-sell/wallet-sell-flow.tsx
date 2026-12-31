@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { useBlockchain } from '../../../hooks/blockchain.hook';
 import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
 import {
   SELL_FORM_LOAD_FAILED,
@@ -31,9 +32,12 @@ import { getOpenPasskey } from '../wallet/passkey-session';
 import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
-import type { WalletTradeFrame } from '../wallet/passkey-desk';
+import type { WalletEvmPayments, WalletTradeEvm, WalletTradeFrame } from '../wallet/passkey-desk';
+import { useEvmTrade } from '../wallet-trade-kit/evm-orders.hook';
+import { assetChoices, chooseAsset, EVM_LOGIN_TEXTS, isEvmAsset } from '../wallet-trade-kit/evm-trade';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
+import { NetworkRow } from '../wallet-trade-kit/network-row';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
 import { TradeSignInFrame as SignInFrame } from '../wallet-trade-kit/sign-in-frame';
 import { CheckIcon } from '../wallet-trade-kit/trade-icons';
@@ -101,18 +105,26 @@ export interface WalletSellFlowProps {
   onDone: () => void;
   // A payment runs or waits to be submitted again: the wallet page holds its Back.
   onBusy: (busy: boolean) => void;
+  // The wallet's EVM side: its networks add their assets once the wallet can pay them. None: Bitcoin alone.
+  evm?: WalletTradeEvm;
 }
 
 // The passkey wallet's own sale to a bank account on /wallet/sell (switch walletSellFlow): the amount (step 1), the
 // review (step 2) and the confirmation. The quote, the lists and the payment are the app's sell form's
 // (sell-shared.hook.ts); this screen shows them in the wallet's design and never scrolls (FitScreen). It has no way
 // into the main app (owner decision of 2026-12-17): the KYC path and missing data show a notice without a button.
-export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSellFlowProps): JSX.Element {
+export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: WalletSellFlowProps): JSX.Element {
   const [payError, setPayError] = useState<string>();
-  const payment = useSellPayment({ wallet: true, onBusy, setErrorMessage: setPayError });
+  const trade = useEvmTrade(evm);
+  const payment = useSellPayment({
+    wallet: true,
+    onBusy,
+    setErrorMessage: setPayError,
+    evm: { pay: payEvm, resubmit: trade.resubmit },
+  });
   // While a payment is kept or went through, the page shows no offer: none is asked for behind that view.
   const settled = payment.keptPayment !== undefined || (payment.isTxDone && payment.confirmedPaymentInfo !== undefined);
-  const quote = useWalletSellQuote(blockchain, settled);
+  const quote = useWalletSellQuote(blockchain, settled, trade);
   const [step, setStep] = useState<Step>('form');
   // What Continue took to the review: the offer with the payout account and the currency it was made for. The review
   // shows and the payment uses exactly these, whatever the lists answer later.
@@ -120,7 +132,13 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
     order: Sell;
     account: WalletSellQuote['account'];
     currency: WalletSellQuote['currency'];
+    asset: WalletSellQuote['asset'];
+    amount: number | undefined;
   }>();
+  // The payment of an EVM order: checked once more against the asset and the amount of the review, then sent.
+  function payEvm(order: Sell): Promise<string> {
+    return trade.pay(order, reviewed?.asset, reviewed?.amount ?? 0);
+  }
   // The quote a payment was started for. A payment runs once per quote: a second click, also before the first one
   // rendered busy, starts nothing, and a quote that went through or whose payment is kept is never paid again. The
   // guard ends where nothing was sent: a payment that failed, a kept payment wallet-api then refused for good
@@ -179,6 +197,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
         payment={payment}
         account={reviewed?.account ?? quote.account}
         hasMail={quote.hasMail}
+        evmStatus={trade.payments?.status}
         onDone={onDone}
       />
     );
@@ -214,7 +233,14 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
       onDone={onDone}
       onContinue={(order) => {
         started.current = undefined;
-        setReviewed({ order, account: quote.account, currency: quote.currency });
+        setReviewed({
+          order,
+          account: quote.account,
+          currency: quote.currency,
+          asset: quote.asset,
+          // The amount the person entered, never the order's own: the order is checked against it before it is paid.
+          amount: quotableAmount(quote.amount),
+        });
         setPayError(undefined);
         payment.setWalletError(undefined);
         setStep('review');
@@ -324,6 +350,7 @@ function SellForm({
   const amountField = useRef<HTMLInputElement>(null);
   // Glass design: the main button was pressed without an amount; from then on an empty field says what is missing.
   const [checked, setChecked] = useState(false);
+  const { toString, toMainToken } = useBlockchain();
   const { state, asset, currency, account } = quote;
   // The flow shows the form only with its asset and its lists.
   const assetName = (asset as NonNullable<typeof asset>).name;
@@ -345,6 +372,11 @@ function SellForm({
     currency !== undefined &&
     state.sell.currency.name === currency.name &&
     !quote.overBalance &&
+    // Whether the wallet can pay the network fee is known, and it can: a sale never fails for that after the review.
+    quote.feeCheck === 'known' &&
+    !quote.feeCoinMissing &&
+    // The asset was changed and its own offer is still to come.
+    (state.sell.asset.id === asset?.id || !(isEvmAsset(state.sell.asset) || isEvmAsset(asset))) &&
     account !== undefined &&
     (state.sell.beneficiary?.iban === undefined || sameIban(state.sell.beneficiary.iban, account.iban));
   const noAccount = (quote.accounts as BankAccount[]).length === 0;
@@ -407,6 +439,51 @@ function SellForm({
       </TradeNotice>
     );
     primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
+  } else if (state.kind === 'evmLogin') {
+    side = (
+      <TradeNotice tone="danger" testId="wallet-sell-evm-login">
+        <span>{b(EVM_LOGIN_TEXTS[state.fault])}</span>
+      </TradeNotice>
+    );
+    // An address of another account stays that account's: asking again changes nothing, another asset does.
+    if (state.fault !== 'taken') primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
+  } else if (quote.feeCoinMissing) {
+    const { blockchain } = asset as NonNullable<typeof asset>;
+    side = (
+      <TradeNotice tone="danger" testId="wallet-sell-fee-coin">
+        <span>
+          {s(
+            'This sale needs {{coin}} on {{network}} for the network fee, and this wallet does not hold enough of it.',
+            {
+              coin: toMainToken(blockchain),
+              network: toString(blockchain),
+            },
+          )}
+        </span>
+      </TradeNotice>
+    );
+  } else if (quote.feeCheck === 'unknown') {
+    side = (
+      <TradeNotice tone="danger" testId="wallet-sell-fee-unknown">
+        <span>{s('This wallet could not check the network fee for this sale. Please try again.')}</span>
+      </TradeNotice>
+    );
+    primary = { label: translate('screens/home', 'Try again'), onClick: quote.retryFeeCheck };
+  } else if (state.kind === 'rounded') {
+    const { amount } = state;
+    const values = { amount, asset: assetName };
+    side = (
+      <TradeNotice testId="wallet-sell-rounded">
+        <span>{s('DFX can quote {{amount}} {{asset}} for this sale.', values)}</span>
+      </TradeNotice>
+    );
+    primary = {
+      label: s('Use {{amount}} {{asset}}', values),
+      onClick: () => {
+        onAmount();
+        quote.setAmount(amount);
+      },
+    };
   } else {
     // Nothing says an offer is loading while none is asked for (idle): above the balance the line under the amount
     // names the reason and the area asks for another amount, without an account it asks to choose one, and without an
@@ -490,8 +567,17 @@ function SellForm({
             }
           : undefined;
 
-  // The asset's name for a screen reader: its description where it has one.
-  const assetLabel = (asset as NonNullable<typeof asset>).description || assetName;
+  // One choice per asset; its name for a screen reader is its description where it has one.
+  const assetOptions = assetChoices(quote.assets, asset).map((item) => ({
+    value: item.uniqueName,
+    symbol: item.name,
+    name: item.description || item.name,
+    detail: item.description && item.description !== item.name ? item.description : undefined,
+  }));
+  const chooseSold = (next: string) => {
+    onAmount();
+    quote.setAsset(next);
+  };
   const changeLabel = (option: { name: string }) => b('{{name}}, change', { name: option.name });
   const segmentCurrencies = quote.currencies.length <= SEGMENT_CURRENCIES;
 
@@ -525,8 +611,9 @@ function SellForm({
                   }}
                 />
                 <TradeUnit
-                  options={[{ value: assetName, symbol: assetName, name: assetLabel }]}
-                  value={assetName}
+                  options={assetOptions}
+                  value={(asset as NonNullable<typeof asset>).uniqueName}
+                  onChange={(next) => chooseSold(chooseAsset(quote.assets, next, asset))}
                   menuLabel={b('Choose an asset')}
                   changeLabel={changeLabel}
                 />
@@ -544,6 +631,7 @@ function SellForm({
                   <Placeholder width="16ch" />
                 </p>
               ) : null}
+              <NetworkRow assets={quote.assets} asset={asset} onChange={chooseSold} />
             </AmountCard>
             <CardArrow />
             <AmountCard label={b('You get about')} labelId="wallet-sell-receive" testId="wallet-sell-receive">
@@ -839,6 +927,7 @@ function SellReview({
   onSell: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const { toString } = useBlockchain();
   const glass = useContext(GlassDesignContext) !== null;
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
   const asset = order.asset.description || order.asset.name;
@@ -881,7 +970,9 @@ function SellReview({
               'send',
               s('You send to DFX'),
               `${cryptoAmount(order.amount)} ${order.asset.name}`,
-              s('from this wallet'),
+              isEvmAsset(order.asset)
+                ? s('from this wallet, on {{network}}', { network: toString(order.asset.blockchain) })
+                : s('from this wallet'),
             )}
             {row(
               'payout',
@@ -1021,26 +1112,36 @@ function SellDone({
   payment,
   account,
   hasMail,
+  evmStatus,
   onDone,
 }: {
   payment: SellPayment;
   account?: BankAccount;
   // The account of this session has an e-mail address (WalletSellQuote): only then the page promises a mail.
   hasMail: boolean;
+  // The state of an EVM payment at wallet-api, for the sale of an EVM asset.
+  evmStatus?: WalletEvmPayments['status'];
   onDone: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const { toString } = useBlockchain();
   const glass = useContext(GlassDesignContext) !== null;
   const order = payment.confirmedPaymentInfo as Sell;
+  const evm = isEvmAsset(order.asset);
   const [status, setStatus] = useState<keyof typeof SALE_OUTGOING_TITLES>();
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
 
   useEffect(() => {
     if (!payment.sellTxId) return;
     let current = true;
-    void loadPasskeyPaymentStatus(payment.sellTxId).then((answer) => {
-      if (current) setStatus(answer);
-    });
+    const load = evm ? evmStatus : loadPasskeyPaymentStatus;
+    // Without an answer the page keeps its general title.
+    load?.(payment.sellTxId).then(
+      (answer) => {
+        if (current) setStatus(answer);
+      },
+      () => undefined,
+    );
     return () => {
       current = false;
     };
@@ -1048,10 +1149,22 @@ function SellDone({
 
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
-  // Glass design: a sale just sent says where its Bitcoin are.
+  // Glass design: a sale just sent says where its coins are.
   const justSent = glass && status === 'broadcast';
   // wallet-api's states of a payment that did not go to DFX: refused by the network, not sent, or cancelled.
   const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
+  // The wallet's texts of a sale name Bitcoin where they name a coin or a network: another asset has its own there.
+  const network = evm ? toString(order.asset.blockchain) : '';
+  const title = justSent
+    ? evm
+      ? s('{{asset}} sent to DFX', { asset: order.asset.name })
+      : s('Bitcoin sent to DFX')
+    : evm && status === undefined
+      ? s('Sale of {{asset}}', { asset: order.asset.name })
+      : evm && status === 'rejected'
+        ? s('Sale refused by the {{network}} network', { network })
+        : translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE);
+  const waiting = evm ? s('Waiting for the {{network}} network', { network }) : s('Waiting for the Bitcoin network');
 
   return (
     <FitScreen
@@ -1064,9 +1177,7 @@ function SellDone({
             </div>
           )}
           <h2 className="wtk-done-title" data-testid="wallet-sell-done-title">
-            {justSent
-              ? s('Bitcoin sent to DFX')
-              : translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE)}
+            {title}
           </h2>
           {/* A payment wallet-api names as not gone out pays out nothing: only its state, no check and no promise. */}
           {notSent ? null : (
@@ -1076,7 +1187,7 @@ function SellDone({
               </div>
               <span className="wtk-status">
                 <i className="wtk-status-dot" aria-hidden="true" />
-                {s(justSent ? 'Waiting for the Bitcoin network' : 'Payout in preparation')}
+                {justSent ? waiting : s('Payout in preparation')}
               </span>
               <p className="wtk-done-text wsf-done-text">
                 {s(

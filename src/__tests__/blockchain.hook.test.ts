@@ -13,7 +13,7 @@ describe('useBlockchain', () => {
     [Blockchain.BINANCE_SMART_CHAIN, 'BNB Chain', 'BNB Chain · BEP-20 token', Protocol.BEP_20, 'BNB'],
     [Blockchain.ARBITRUM, 'Arbitrum', 'Arbitrum One · ERC-20 token', Protocol.ERC_20, 'ETH'],
     [Blockchain.OPTIMISM, 'Optimism', 'Optimism · ERC-20 token', Protocol.ERC_20, 'ETH'],
-    [Blockchain.POLYGON, 'Polygon', 'Polygon · ERC-20 token', Protocol.ERC_20, 'MATIC'],
+    [Blockchain.POLYGON, 'Polygon', 'Polygon · ERC-20 token', Protocol.ERC_20, 'POL'],
     [Blockchain.BASE, 'Base', 'Base · ERC-20 token', Protocol.ERC_20, 'ETH'],
     [Blockchain.GNOSIS, 'Gnosis', 'Gnosis · ERC-20 token', Protocol.ERC_20, 'xDAI'],
     [Blockchain.HAQQ, 'Haqq', 'Haqq · ERC-20 token', Protocol.ERC_20, 'ISLM'],

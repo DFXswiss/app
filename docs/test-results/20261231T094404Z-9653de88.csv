@@ -1,0 +1,18 @@
+9653de88,2026-12-31T09:04:39Z,166.249,8,pass,,e2e/app shell
+9653de88,2026-12-31T09:07:26Z,256.133,8,pass,,e2e/sign-in
+9653de88,2026-12-31T09:11:44Z,132.119,8,pass,,e2e/sign-in with a wallet
+9653de88,2026-12-31T08:44:37Z,1238.655,8,pass,,e2e/stack setup
+9653de88,2026-12-31T09:13:57Z,543.499,8,pass,,e2e/wallet connections
+9653de88,2026-12-31T09:23:01Z,212.151,8,pass,,e2e/wallet entry points
+9653de88,2026-12-31T09:26:35Z,183.363,8,pass,,e2e/wallet support
+9653de88,2026-12-31T08:15:03Z,19.508,8,pass,,handbook image
+9653de88,2026-12-31T08:16:05Z,3.757,8,pass,,jest/app shell
+9653de88,2026-12-31T08:16:52Z,6.723,8,pass,,jest/passkey business
+9653de88,2026-12-31T08:17:44Z,55.232,8,pass,,jest/passkey desk
+9653de88,2026-12-31T08:19:24Z,119.665,8,pass,,jest/passkey sign-in
+9653de88,2026-12-31T08:22:10Z,10.002,8,pass,,jest/passkey wallet
+9653de88,2026-12-31T08:23:06Z,3.784,8,pass,,jest/sign-in
+9653de88,2026-12-31T08:23:52Z,26.162,8,pass,,jest/wallet connections
+9653de88,2026-12-31T08:24:20Z,220.018,8,pass,,visual/passkey sign-in
+9653de88,2026-12-31T08:28:00Z,473.965,8,pass,,visual/passkey wallet states
+9653de88,2026-12-31T08:35:55Z,158.744,8,pass,,visual/sign-in
