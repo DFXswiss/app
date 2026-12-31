@@ -909,7 +909,9 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
   `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect),
   `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call),
-  `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it); so no
+  `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it), `master-data.ts`
+  (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
+  fail on a 503 and an empty list); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -948,7 +950,12 @@ To add a test to an environment:
    [the company sign-in](../docs/test-environments.md#the-company-sign-in-on-dev) on dev), each as an entry whose reason
    says so. A test of the DFX Web Wallet asks for the fixture `runWallet` (the run's one wallet, below); another test
    that needs a passkey asks for the fixture `virtualPasskey`.
-3. Set the environment to `true` in its line of `test-environments.json`.
+3. Set the environment to `true` in its line of `test-environments.json`. For prd, also check what the test does with
+   the switches of `src/config/features/prd.json`, and add its row to
+   [docs/test-environments.md](../docs/test-environments.md#tests-on-prd).
+
+prd runs the shared files that only read and need no session; which ones, why the others stay off and what makes a test
+count as live coverage of an endpoint: [docs/test-environments.md](../docs/test-environments.md#what-counts-as-live-coverage-of-an-endpoint).
 
 `price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
 public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring

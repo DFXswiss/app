@@ -33,6 +33,12 @@
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
+      "path": "/v1/support/issue/Q0000000000000000",
+      "why": "the ticket about an order that does not exist (shared/master-data.spec.ts), read by the ticket form of a quote link: 404, nothing is stored; the exact address of that one unknown order, no other ticket"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
       "path": "/v1/fiat",
       "why": "the public list of currencies"
     },
@@ -403,6 +409,12 @@
     {
       "method": "GET",
       "host": "api.dfx.swiss",
+      "path": "/v1/support/issue/Q0000000000000000",
+      "why": "the ticket about an order that does not exist (shared/master-data.spec.ts), read by the ticket form of a quote link: 404, nothing is stored; the exact address of that one unknown order, no other ticket"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
       "path": "/v1/fiat",
       "why": "the public list of currencies"
     },
@@ -435,6 +447,18 @@
       "host": "api.dfx.swiss",
       "path": "/v1/paymentLink/standard",
       "why": "the public list of payment standards the payment link pages read on mount"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/paymentLink/walletApp",
+      "why": "the public list of wallet apps the payment link page reads on mount; a cached read of the wallet apps, no write"
+    },
+    {
+      "method": "GET",
+      "host": "api.dfx.swiss",
+      "path": "/v1/balance/pdf/blockchains",
+      "why": "the blockchains of the balance PDF the account page reads on mount, also without a session; a constant list, no database, no write (only this path, not /v1/balance/pdf)"
     },
     {
       "method": "GET",

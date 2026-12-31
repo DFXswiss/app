@@ -341,6 +341,9 @@ export const ALLOWED_LOCAL_MODULES = [
   // The desk of the run's new wallet in the glass design: reads and clicks on the page a spec hands it, and one public GET
   // of wallet-api with the spec's own request fixture, so the guard checks both.
   'specs/fixtures/run-wallet-desk.ts',
+  // The checks of the master data tests: opens pages of the app, reads the answers to the app's own requests, and fills
+  // one field of a form it never submits. No request of its own, no route.
+  'specs/fixtures/master-data.ts',
 ];
 
 /**

@@ -4,8 +4,8 @@ The full-stack tests under `e2e-stack/` can run in four places. This document sa
 what is planned. The technical reference is `e2e-stack/README.md`, section "Where a test runs: ci, dev, stg, prd".
 
 **Exists:** `e2e-stack/test-environments.json`, the list of allowed requests `e2e-stack/allowed-requests.json`, the
-run mode `e2e-stack/playwright.environments.config.ts` with its request guard and log, the three first tests and the
-shared tests of the DFX Web Wallet below.
+run mode `e2e-stack/playwright.environments.config.ts` with its request guard and log, the three first tests, the
+shared tests of the DFX Web Wallet below, and the reading tests of [prd](#tests-on-prd).
 Which spec file runs where is only in `e2e-stack/test-environments.json`.
 
 ## Purpose
@@ -44,7 +44,114 @@ Only when every answer is yes:
 4. It is fast and stable.
 
 One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The exceptions are the passkey
-wallet with the functions of the DFX Web Wallet, the key pair login and the company sign-in on dev, below.
+wallet with the functions of the DFX Web Wallet, the key pair login and the company sign-in on dev, below. What holds
+on prd on top: [Tests on prd](#tests-on-prd).
+
+## What counts as live coverage of an endpoint
+
+An endpoint may move from the DFX API to front-api only when a live test checks its use around the clock on dev and
+prd. A live test counts as coverage of an endpoint when it checks all of this:
+
+1. **A real flow of the app.** The test opens a page as a person does, and the request it checks is the one the app
+   itself sends there. A request the test sends itself, a mock or a rerouted request does not count.
+2. **The status** of that answer.
+3. **The content:** a filled list or object with the fields the app uses, and at least one entry that must be there. An
+   HTTP 503 or an empty list of this endpoint alone turns the test red.
+4. **What the app does with it:** the page shows the answer, or behaves by it.
+5. **After the endpoint moved, the header** `x-front-api`: `hit` from front-api's cache, `db` from its database. An
+   answer without it came from the DFX API.
+
+An opened page or a redirect alone is no coverage: the app starts and leads to the login also while one of these
+answers is missing.
+
+The checks of such a test are functions of a module in `e2e-stack/specs/fixtures/`, and a ci-only spec proves on the
+same functions that a 503 and an empty list fail them: `master-data-proof.spec.ts` for
+`shared/master-data.spec.ts` (`fixtures/master-data.ts`). Only the ci-only spec may change an answer.
+
+### Endpoints and their live tests
+
+| Endpoint                                            | Answered by                              | Live test                                                                                                      | dev     | prd     |
+| --------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------- | ------- |
+| `GET /v1/language`                                  | front-api                                | `shared/master-data.spec.ts`: a link with `lang=de` opens the login in German                                  | yes     | yes     |
+| `GET /v1/country`                                   | front-api                                | `shared/master-data.spec.ts`: a ticket about an order takes a Swiss IBAN and refuses one of an unknown country | yes     | yes     |
+| `GET /v1/fiat`                                      | front-api                                | `shared/master-data.spec.ts`: Buy loads the currencies (points 1, 2, 3 and 5; point 4 is a gap)                | in part | in part |
+| `GET /v1/asset?includePrivate=true`                 | the DFX API, forwarded: no header        | `shared/master-data.spec.ts`: Sell loads the assets (points 1, 2 and 3; point 4 is a gap)                      | in part | in part |
+| `GET /version`                                      | front-api (`x-front-api: local`)         | `shared/front-api-version.spec.ts`: the page of front-api itself, no page of the app                           | yes     | yes     |
+| `GET /v1/asset` without `includePrivate=true`       | front-api                                | none: no page sends it without a session                                                                       | no      | no      |
+| `GET /v1/setting/infoBanner`                        | the DFX API, forwarded: no header        | none                                                                                                           | no      | no      |
+| `GET /v1/statistic`, `GET /v1/coin`, `GET /v1/bank` | front-api (`/v1/coin`: 503 `not served`) | none: the app does not call them                                                                               | no      | no      |
+
+In the test stack front-api answers languages and countries from its database (`db`) and the currencies from its cache
+(`hit`); on dev, stg and prd it answered all three from its cache on 2026-12-31. The test takes both values everywhere
+and refuses an answer without the header.
+
+### Remaining gaps
+
+- **Currencies and assets on the page.** Without a session no page shows them: Buy, Sell, Swap and the settings lead to
+  the login, and a payment link needs a pending payment. Showing them needs a signed-in customer
+  ([Tests on prd](#tests-on-prd)).
+- **`GET /v1/asset` as front-api answers it.** The app always asks for the full list with `includePrivate=true`
+  (`src/App.tsx`), which front-api forwards. Only the retry of the wallet's purchase form asks without the private
+  assets (`wallet-buy-quote.hook.ts`), after a failure of the first list.
+- **`GET /v1/setting/infoBanner`.** The app loads it at every start, but an empty answer is a valid one: no banner. So
+  no test can demand content while none is set. Of the paths below `/v1/setting`, the app calls only this one.
+- **`GET /v1/statistic` and `GET /v1/coin`.** Neither the app nor a DFX package it uses calls them
+  (`@dfx.swiss/react`, `@dfx.swiss/core`, `@dfx.swiss/react-components`, `@dfx.swiss/wallet`).
+- **`GET /v1/bank`.** `@dfx.swiss/react` has a function for it (`useBank().getBanks`), which the app never calls. The
+  app uses only `PUT /v1/bank/receiveIban` of the same hook, the check of a receiver IBAN in the ticket form.
+
+## Tests on prd
+
+- A shared test that only reads may be `true` for prd, after the four criteria above, a check of each of its requests
+  against the prd list, and of its behaviour with the switches of `src/config/features/prd.json`.
+- prd has one dedicated DFX test customer. Live tests may sign it in and read its own data. No test uses it yet, and the
+  prd list takes reads only until one does.
+- Nothing else is stored or triggered on prd: no buy, sell, swap or payment, no KYC submission, no mail, no support
+  ticket and no other stored change.
+- The prd list names each read by its exact path; only the app's own static files and its pictures have a `/*`.
+- A run starts every 5 minutes and stays below 200 s, as on dev. Nothing in this repository ends a longer run: each test
+  has its limit of 60 s, the run as a whole has none.
+
+Every shared file was checked on its own. These run on prd; a file that follows a switch checks the position of prd,
+and none is skipped there:
+
+| Shared file            | With the switches of prd                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `account-signed-out`   | follows no switch                                                                                              |
+| `app-start`            | `rootLoginRedirect` on: `/` must lead to the login card                                                        |
+| `bank-transfer`        | `rootLoginRedirect` on: the staff pages must lead to the login                                                 |
+| `buy-payment-result`   | `rootLoginRedirect` on: a result without a payment must lead to the login                                      |
+| `buy-signed-out`       | follows no switch                                                                                              |
+| `email-links`          | follows no switch                                                                                              |
+| `front-api-version`    | follows no switch                                                                                              |
+| `invoices`             | `rootLoginRedirect` on: Back must lead to the login                                                            |
+| `key-pair-login`       | `agentWalletLogin` off: the tile and the form must be absent, so the test holds that the login stays off there |
+| `login`                | `rootLoginRedirect` on: the logo must lead to the login card                                                   |
+| `master-data`          | follows no switch                                                                                              |
+| `payment-link-pages`   | `rootLoginRedirect` on: a link without its details must lead to the login                                      |
+| `point-of-sale`        | follows no switch                                                                                              |
+| `sell-signed-out`      | follows no switch                                                                                              |
+| `sell-wallet-partners` | `walletEntryPoints` on: the Bitcoin-only partner must show the DFX Wallet and the hardware wallets             |
+| `start-page`           | follows no switch                                                                                              |
+| `stickers`             | `rootLoginRedirect` on: Back must lead to the login                                                            |
+| `swap-signed-out`      | follows no switch                                                                                              |
+
+These stay `false` for prd:
+
+| Shared file                | Why                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `key-pair-new-customer`    | opens a new DFX account in every run                                                                                      |
+| `wallet-partner-dashboard` | the company sign-in is a `POST` and stores an `ip_log` row; the challenge it needs is kept in the API's memory            |
+| `wallet-signed-out`        | `/wallet` opens the passkey prompt by itself, whose `POST /v1/wallet/authenticate/begin` stores a challenge at wallet-api |
+| `wallet-account`           | registers a wallet and signs it in at DFX, which creates an account                                                       |
+| `wallet-desk`              | registers a wallet                                                                                                        |
+| `wallet-receive`           | registers a wallet                                                                                                        |
+| `wallet-security`          | registers a wallet                                                                                                        |
+| `wallet-send`              | registers a wallet and sends `POST /v1/wallet/destination`                                                                |
+| `wallet-settings`          | registers a wallet and stores its settings and a diagnostic                                                               |
+| `wallet-unlock`            | registers a wallet, ends its session and stores a new one                                                                 |
+| `wallet-z-sell`            | registers a wallet and signs it in at DFX, which creates an account                                                       |
+| `wallet-z-total`           | registers a wallet                                                                                                        |
 
 ## The passkey wallet on dev
 
