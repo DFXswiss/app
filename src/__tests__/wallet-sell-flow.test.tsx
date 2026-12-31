@@ -850,7 +850,8 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('sell-kept-order')).toHaveTextContent('0.001 BTC → (CHF)');
   });
 
-  it('brings the review back when the network refuses a payment after its submit, and pays the same quote again', async () => {
+  // wallet-api can lose the answer of the attempt the network took and store only the refusal of the next one.
+  it('never brings the review back when the network refuses a payment after its submit, and names its confirmation', async () => {
     const pay = payment({ pay: jest.fn().mockResolvedValue('done') });
     mockQuote.mockReturnValue(quote());
     mockPayment.mockReturnValue(pay);
@@ -858,17 +859,25 @@ describe('WalletSellFlow', () => {
     const { rerender } = render(flow());
     fireEvent.click(primary());
     await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
-    mockPayment.mockReturnValue({ ...pay, isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid' });
-    rerender(flow());
-    expect(screen.getByTestId('wallet-sell-done')).toBeInTheDocument();
-
-    // what the payment hook holds after the refusal: nothing done, the reason
-    mockPayment.mockReturnValue({ ...pay, walletError: 'The Bitcoin network refused this payment.' });
-    rerender(flow());
-    expect(screen.queryByTestId('wallet-sell-done')).not.toBeInTheDocument();
-    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The Bitcoin network refused this payment.');
-    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
-    expect(pay.pay).toHaveBeenCalledTimes(2);
+    for (const [status, title] of [
+      ['queued', 'Sale is being sent to DFX'],
+      ['rejected', 'Sale sent, outcome open'],
+      ['confirmed', 'Sale confirmed, DFX is processing it'],
+    ]) {
+      const sentPayment = sentRow({ status, broadcastAt: null });
+      mockPayment.mockReturnValue({
+        ...pay,
+        isTxDone: true,
+        confirmedPaymentInfo: sale(),
+        sellTxId: 'txid',
+        sentPayment,
+      });
+      rerender(flow());
+      expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent(title);
+      expect(screen.queryByTestId('wallet-sell-confirm')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Nothing left your wallet/)).not.toBeInTheDocument();
+    }
+    expect(pay.pay).toHaveBeenCalledTimes(1);
   });
 
   it("confirms with the payment's real state at wallet-api and the e-mail note of an account with a mail", () => {
@@ -903,6 +912,8 @@ describe('WalletSellFlow', () => {
     ['cancelled after a refusal', { status: 'rejected', cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
     ['being cancelled', { cancellation: { state: 'pending' } }, 'Sale is being cancelled…'],
     ['refused after the network had taken it', { status: 'rejected' }, 'Sale sent, outcome open'],
+    ['refused without a known answer', { status: 'rejected', broadcastAt: null }, 'Sale sent, outcome open'],
+    ['not sent within 24 hours', { status: 'failed', broadcastAt: null }, 'Sale sent, outcome open'],
   ])('promises no payout for a sale %s', (_name, row, title) => {
     show(
       quote(),
@@ -1009,6 +1020,8 @@ describe('WalletSellFlow in the glass design', () => {
     ['cancelled', { status: 'replaced', cancellation: { state: 'cancelled' } }, 'Sale cancelled'],
     ['being cancelled', { cancellation: { state: 'pending' } }, 'Sale is being cancelled…'],
     ['refused after the network had taken it', { status: 'rejected' }, 'Sale sent, outcome open'],
+    ['refused without a known answer', { status: 'rejected', broadcastAt: null }, 'Sale sent, outcome open'],
+    ['not sent within 24 hours', { status: 'failed', broadcastAt: null }, 'Sale sent, outcome open'],
   ])('promises no payout for a sale %s', (_name, row, title) => {
     show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sentPayment: sentRow(row) }));
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent(title);

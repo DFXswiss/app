@@ -41,7 +41,7 @@ export async function passkeyResubmit(failure: unknown): Promise<{ txid: string;
   try {
     // After a refused confirmation that followed a lost answer, wallet-api is asked for the outcome first
     // (retryKeptPayment): the lost attempt may have been queued.
-    // A final refusal is checked against the payment's row (checkedSubmit): the network may have taken it before.
+    // A refusal by the network is checked against the payment's row (checkedSubmit): it can still be confirmed.
     return await checkedSubmit(
       retryKeptPayment(createWalletClient().bitcoinSend(session, session.keys), failure as BitcoinSubmitFailure),
       loadPasskeyPayment,

@@ -2571,10 +2571,14 @@ describe('SellScreen', () => {
       expect(mockCloseServices).not.toHaveBeenCalled();
     });
 
-    it('names the open outcome of a payment the network had taken and refused later, without a new sale', async () => {
+    it.each([
+      ['rejected', '2026-12-30T10:00:00.000Z'],
+      ['rejected', null],
+      ['failed', null],
+    ])('names the open outcome of a %s payment (broadcast at %s), without a new sale', async (status, broadcastAt) => {
       mockCanSendTransaction.mockReturnValue(true);
       mockSendTransaction.mockResolvedValue('wallet-txid');
-      mockSentRow = { txid: 'wallet-txid', status: 'rejected', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      mockSentRow = { txid: 'wallet-txid', status, broadcastAt };
       try {
         renderWallet();
         await flushQuote();

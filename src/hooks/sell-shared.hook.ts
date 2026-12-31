@@ -274,9 +274,8 @@ export interface SellPayment {
   isTxDone: boolean;
   confirmedPaymentInfo?: Sell;
   sellTxId?: string;
-  // wallet-api's row of the passkey payment that went through, once it is known. A refusal of a payment that never
-  // reached the network ends the sale instead: isTxDone is false again and walletError (or the general failure) names
-  // the reason. One the network had taken before stays done with an open outcome (sentNotFinal).
+  // wallet-api's row of the passkey payment that went through, once it is known. The network can refuse the payment
+  // after its submit: the sale then stays done with an open outcome (sentNotFinal), and the form does not come back.
   sentPayment: ReturnType<typeof useSubmittedPayment>;
   // Pays the quote: keeps the payout currency on the bank account, then the wallet pays (or the integrator's wallet
   // gets the order handed off, or the customer transfers by hand on the app's /sell).
@@ -388,17 +387,7 @@ export function useSellPayment({
     }
   }
 
-  // The network can refuse a passkey payment after its submit: nothing was sent, so the sale is not done and the form
-  // comes back as after a refusal of the submit itself.
-  const sentPayment = useSubmittedPayment(
-    isTxDone && activeWallet === WalletType.PASSKEY ? sellTxId : undefined,
-    (error) => {
-      setTxDone(false);
-      setConfirmedPaymentInfo(undefined);
-      setSellTxId(undefined);
-      showFinalFailure(error);
-    },
-  );
+  const sentPayment = useSubmittedPayment(isTxDone && activeWallet === WalletType.PASSKEY ? sellTxId : undefined);
 
   async function pay(
     paymentInfo: Sell,

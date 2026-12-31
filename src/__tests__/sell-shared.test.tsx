@@ -17,7 +17,8 @@ let mockContextAccounts: unknown[] | undefined;
 let mockContextAccountsError: unknown;
 let mockContextCurrencies: unknown[] | undefined;
 let mockActiveWallet: string | undefined;
-let mockFollowed: { txid?: string; onRefused: (error: Error) => void };
+let mockFollowed: { txid?: string };
+let mockRowStatus = 'broadcast';
 
 jest.mock('@dfx.swiss/react', () => ({
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
@@ -61,9 +62,9 @@ jest.mock('../contexts/wallet.context', () => ({
   useWalletContext: () => ({ activeWallet: mockActiveWallet }),
 }));
 jest.mock('../components/home/wallet/passkey-payment-status', () => ({
-  useSubmittedPayment: (txid: string | undefined, onRefused: (error: Error) => void) => {
-    mockFollowed = { txid, onRefused };
-    return txid && { txid, status: 'broadcast' };
+  useSubmittedPayment: (txid: string | undefined) => {
+    mockFollowed = { txid };
+    return txid && { txid, status: mockRowStatus };
   },
 }));
 jest.mock('../hooks/tx-helper.hook', () => ({
@@ -132,6 +133,7 @@ beforeEach(() => {
   mockContextAccountsError = undefined;
   mockContextCurrencies = [CHF, USD];
   mockActiveWallet = 'Passkey';
+  mockRowStatus = 'broadcast';
   mockCanSend.mockReturnValue(true);
   mockUpdateAccount.mockResolvedValue(ACCOUNT);
   mockSend.mockResolvedValue('txid');
@@ -509,25 +511,19 @@ describe('useSellPayment', () => {
     expect(result.current.walletError).toBeUndefined();
   });
 
-  it('ends a done sale the network refused after its submit, with the reason, and follows only a passkey payment', async () => {
-    const refusal = Object.assign(new Error('x'), { text: 'refused later' });
-    const { result } = pay();
+  it('keeps a sale done when the network refuses its payment after the submit, and follows only a passkey payment', async () => {
+    const { result, rerender } = pay();
     expect(mockFollowed.txid).toBeUndefined();
     await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
     expect(mockFollowed.txid).toBe('txid');
     expect(result.current.sentPayment).toEqual({ txid: 'txid', status: 'broadcast' });
-    act(() => mockFollowed.onRefused(refusal));
-    expect(result.current.isTxDone).toBe(false);
-    expect(result.current.confirmedPaymentInfo).toBeUndefined();
-    expect(result.current.sellTxId).toBeUndefined();
-    expect(result.current.walletError).toBe('screens/home:refused later');
-    expect(mockFollowed.txid).toBeUndefined();
-
-    const app = pay(false);
-    await act(async () => expect(await app.result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
-    act(() => mockFollowed.onRefused(refusal));
-    expect(app.result.current.isTxDone).toBe(false);
-    expect(app.setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${SELL_FAILED_MANUAL}`);
+    mockRowStatus = 'rejected';
+    rerender();
+    expect(result.current.sentPayment).toEqual({ txid: 'txid', status: 'rejected' });
+    expect(result.current.isTxDone).toBe(true);
+    expect(result.current.confirmedPaymentInfo).toBe(ORDER);
+    expect(result.current.sellTxId).toBe('txid');
+    expect(result.current.walletError).toBeUndefined();
 
     mockActiveWallet = 'MetaMask';
     const other = pay(false);

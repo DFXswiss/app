@@ -587,8 +587,8 @@ describe('passkey payment', () => {
     });
   });
 
-  // wallet-api answers a repeated submit of a refused payment with the same refusal, whether or not the network had taken
-  // the payment before: the payment's row in the account answer decides, for each way an account keeps its seed.
+  // wallet-api answers a submit and its repeats with the refusal of the last attempt. An attempt before it may have
+  // reached the network, so the payment counts as sent, for each way an account keeps its seed.
   describe.each<[string, OpenPasskey]>([
     ['a PRF session', session],
     ['a password session', { ...session, password: { lock: jest.fn() } as never }],
@@ -616,14 +616,11 @@ describe('passkey payment', () => {
       mockSend.mockRejectedValue(refusal);
     });
 
-    it.each(attempts)('keeps the refusal of %s when the payment never reached the network', async (_name, attempt) => {
-      answerRow(null);
-      await expect(attempt()).rejects.toBe(refusal);
-    });
-
-    it.each(attempts)('answers %s as sent when the network had taken the payment', async (_name, attempt) => {
-      answerRow('2026-12-30T10:00:00.000Z');
-      await expect(attempt()).resolves.toEqual({ txid, alreadySubmitted: true });
+    it.each(attempts)('answers %s as sent, whatever the row says of the network', async (_name, attempt) => {
+      for (const broadcastAt of [null, '2026-12-30T10:00:00.000Z']) {
+        answerRow(broadcastAt);
+        await expect(attempt()).resolves.toEqual({ txid, alreadySubmitted: true });
+      }
     });
 
     it.each(attempts)('leaves the outcome of %s open when no row names the payment', async (_name, attempt) => {

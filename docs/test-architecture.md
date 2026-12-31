@@ -2239,8 +2239,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   screen for an account answer without `receiveIndex` or while the account is still syncing (`complete: false`).
   The double-spend case spends the wallet's coins from the node with the wallet's own key (`tprv` from its recovery
   words, in a descriptor wallet of the node) between **Check the payment** and **Confirm and send**, and mines the
-  spend; it proves the refusal after signing (`BroadcastRejected`, no **Try again**), the row **Refused by the Bitcoin
-  network** and the transaction page of a payment that is only in wallet-api's outbox, not another reason of the node.
+  spend; it proves that a refusal after signing (`BroadcastRejected`) shows as **Payment sent, outcome open** without
+  **Try again** or a new payment, the row **Refused by the Bitcoin network** and the transaction page of a payment that
+  is only in wallet-api's outbox, not another reason of the node.
   A green run does not prove the row **Being sent** or a prepare refused with `PaymentUnresolved` while a payment is
   queued: the sync service's broadcaster runs every 5 seconds and the harness has no switch for its node access, so
   a check would race the job. It does not prove **Could not be sent** (`failed`), which wallet-api reaches only after

@@ -1877,15 +1877,15 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // wallet-api takes the signed payment; the node refuses it (its coin is spent). wallet-api says so in its answer to
     // the submit (BroadcastRejected, final) or, when it answered before the node did, in the payment's row, which the
-    // page follows: it then ends its "Payment sent". Either way the sentence shows and no Try again is offered.
+    // page follows. Neither proves that no attempt before it reached the network, so either way the page names the
+    // outcome as open and offers no new payment and no Try again.
     await review.getByRole('button', { name: 'Confirm and send' }).click();
-    const failed = page.getByTestId('passkey-send-confirmed-error');
-    await expect(failed).toContainText(
-      'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
-      { timeout: 90_000 },
-    );
-    await expect(failed).not.toContainText('BroadcastRejected');
-    await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    const done = page.getByTestId('passkey-send-done');
+    await expect(done.getByText('Payment sent, outcome open', { exact: true })).toBeVisible({ timeout: 90_000 });
+    await expect(done.getByRole('alert')).toContainText('please do not pay again');
+    await expect(page.getByText(/Nothing left your wallet|BroadcastRejected/)).toHaveCount(0);
+    await expect(page.getByTestId('passkey-send-confirmed-error')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     const [rejected] = await waitFor(
       'the payment to be rejected',
       () => outgoingTransactions(account!.wallet_account_id),
@@ -1894,11 +1894,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // In the history the payment's row says it was refused; it never reached the chain, so its page comes from
     // wallet-api's outbox, with wallet-api's status and the time it was made.
-    // Back in the header of each send step (the region is named after the step's title) leads to the desk.
-    for (let step = 0; step < 4 && !(await page.getByRole('button', { name: 'Settings' }).isVisible()); step++) {
-      await page.getByRole('button', { name: 'Back', exact: true }).first().click();
-      await page.waitForTimeout(300);
-    }
+    await done.getByRole('button', { name: 'Done' }).click();
     await expectDesk(page);
     const refusedRow = page
       .getByRole('region', { name: 'History' })
@@ -4480,7 +4476,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(await mempoolTxids()).toContain(sent[0].txid);
   });
 
-  it("the wallet's own sale ends a kept payment the Bitcoin network refuses for good: the amount step comes back with the reason", async ({
+  it("the wallet's own sale leaves a kept payment the Bitcoin network refuses with an open outcome and offers no new sale", async ({
     page,
   }) => {
     test.setTimeout(480_000);
@@ -4526,20 +4522,17 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(kept).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
 
-    // Try again submits the kept payment; the node refuses it, final. wallet-api says so in its answer (BroadcastRejected)
-    // or, when it answered before the node did, in the payment's row, which the confirmation follows. Nothing was sent,
-    // so the kept payment ends and the amount step comes back with wallet-api's sentence, never its code.
+    // Try again submits the kept payment; the node refuses it. wallet-api says so in its answer (BroadcastRejected) or,
+    // when it answered before the node did, in the payment's row, which the confirmation follows. Neither proves that no
+    // attempt before it reached the network: the sale stays with its open outcome, and neither the amount step nor Try
+    // again comes back.
     await page.getByTestId('wallet-sell-resubmit').click();
-    const form = page.getByTestId('wallet-sell-form');
-    await expect(form).toBeVisible({ timeout: 90_000 });
-    const refused = page.getByTestId('wallet-sell-send-error');
-    await expect(refused).toHaveText(
-      'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
-    );
-    await expect(refused).not.toContainText('BroadcastRejected');
+    await expect(page.getByTestId('wallet-sell-done-title')).toHaveText('Sale sent, outcome open', { timeout: 90_000 });
+    await expect(page.getByTestId('wallet-sell-done')).toContainText('please do not pay again');
+    await expect(page.getByText(/Nothing left your wallet|BroadcastRejected|Payout in preparation/)).toHaveCount(0);
     await expect(kept).toHaveCount(0);
     await expect(page.getByTestId('wallet-sell-resubmit')).toHaveCount(0);
-    await expect(page.getByTestId('wallet-sell-done')).toHaveCount(0);
+    await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
 
     // wallet-api holds the one payment as refused, and it never reached the node.
     const rows = await waitFor(
@@ -4550,10 +4543,6 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].destination).toBe(deposit);
     expect(await mempoolTxids()).not.toContain(rows[0].txid);
-
-    // A new amount takes the sentence away: the sale starts over from the amount.
-    await form.getByRole('textbox', { name: 'You sell' }).fill('0.0005');
-    await expect(refused).toHaveCount(0);
   });
 });
 

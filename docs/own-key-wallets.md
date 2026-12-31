@@ -92,8 +92,11 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 - A 2xx of `submit`, of the Bitcoin and of the Ultra routes, says that wallet-api took the payment, not that the network
   did: the sync service broadcasts it, and a refusal can come later. The payment's row in `outgoing` of the account answer
   names it (`rejected`, `failed`), so a page that shows a payment as sent follows that row
-  (`src/components/home/wallet/passkey-payment-status.ts`). Only a refused row with `broadcastAt` null never reached the
-  network; one with a `broadcastAt` can still be confirmed, and no page offers a new payment for it.
+  (`src/components/home/wallet/passkey-payment-status.ts`). No field of a refused row proves that the payment never
+  reached the network: `broadcastAt` is set only by an answer the sync service received, and `attempts` does not count
+  an attempt whose outcome it could not store. A refused payment can still be confirmed, and no page offers a new
+  payment for it (`sentNotFinal` of `src/components/home/wallet/passkey-submit.ts`). The same holds for
+  `BroadcastRejected` and `BroadcastFailed` of `submit`, which repeat the state of that row.
 - wallet-api's `docs/100-ms-rule.md` (read on 2026-12-30 at `875a3a6`) lists two routes these flows use as known
   violations of its response time rule:
   - `POST account` of the Bitcoin routes writes on every request, so its COMMIT waits for the disk (137.1 ms once in 70

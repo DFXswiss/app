@@ -92,7 +92,9 @@ interface ImportRouteState {
   // `expired`: the prepared payment's `expiresAt` has passed, so the device refuses to sign it after the review
   // (`prepare-expired` of @dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405).
   prepare: 'ok' | 'insufficient' | 'expired';
-  submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused';
+  // `refused`: wallet-api never took the payment (its prepare expired). `network-refused`: it took the payment and the
+  // Bitcoin network refused the last attempt (with a rejected `sentRow` in the account answer).
+  submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused' | 'network-refused';
   // The row of the prepared payment in the import's account answer, once wallet-api has taken it.
   sentRow?: Record<string, unknown>;
   // The begin of the passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation, on in the desk's
@@ -262,11 +264,8 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
       });
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account') && posted.importId) {
-      // A payment the network refused stays in the account answer as rejected: never broadcast, or as `sentRow` says.
-      const outgoing =
-        state.submit === 'refused' || state.sentRow
-          ? [{ ...deskOutgoing(preparedTxid, 'rejected'), ...state.sentRow }]
-          : [];
+      // A payment the network refused stays in the account answer as rejected.
+      const outgoing = state.sentRow ? [{ ...deskOutgoing(preparedTxid, 'rejected'), ...state.sentRow }] : [];
       return fulfillJson(route, { ...importAccount(posted.scriptType, state.account), outgoing });
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare')) {
@@ -302,9 +301,17 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
         return fulfillJson(route, unresolved, 409);
       }
       if (state.submit === 'refused') {
+        const expired = {
+          ...refusal(410, 'PrepareExpired'),
+          userMessage: 'This payment has expired. Nothing was sent. Please start it again.',
+          retryable: false,
+        };
+        return fulfillJson(route, expired, 410);
+      }
+      if (state.submit === 'network-refused') {
         const final = {
           ...refusal(422, 'BroadcastRejected'),
-          userMessage: 'The network refused this payment.',
+          userMessage: 'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
           retryable: false,
         };
         return fulfillJson(route, final, 422);
@@ -552,13 +559,14 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shot(page, 'passkey-imports-sent.png');
   });
 
-  // The network had taken the payment and refused it when wallet-api sent it again: it can still be confirmed, so the
-  // sheet offers no new payment and says when the history lists it (an import's history holds no state of a payment).
+  // The network refused the last attempt to send the payment. An attempt before it may have reached the network without
+  // an answer (`broadcastAt` null is no proof), so it can still be confirmed: the sheet offers no new payment and says
+  // when the history lists it (an import's history holds no state of a payment).
   test('shows a sent payment whose outcome is open', async ({ page }) => {
     const state = await openImports(page);
     await openSavings(page);
     await reviewPayment(page);
-    state.sentRow = { status: 'rejected', broadcastAt: NOW };
+    state.sentRow = { status: 'rejected', broadcastAt: null };
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByTestId('passkey-import-not-final')).toContainText('Payment sent, outcome open');
     await expect(page.getByRole('button', { name: 'Review payment' })).toHaveCount(0);
@@ -596,7 +604,9 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shotOfRefusal(page, 'passkey-imports-prepare-expired.png');
   });
 
-  test('keeps a payment whose outcome is unknown, or that was refused, for submitting it again', async ({ page }) => {
+  test('keeps a payment whose outcome is unknown for submitting it again, and leaves it open when refused', async ({
+    page,
+  }) => {
     const state = await openImports(page);
     await openSavings(page);
     await reviewPayment(page);
@@ -609,9 +619,24 @@ test.describe('imported wallets (M-03 part B)', () => {
     await expect(page.getByText('Another payment of this wallet is still being sent.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
     await shot(page, 'passkey-imports-kept-unknown-reason.png');
-    state.submit = 'refused';
+    // The repeated submit meets the network's refusal. The attempt whose answer was lost may have reached the network.
+    state.submit = 'network-refused';
+    state.sentRow = { status: 'rejected', broadcastAt: null };
     await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('passkey-import-not-final')).toContainText('please do not pay again');
+    await expect(page.getByText(/Nothing left your wallet/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review payment' })).toHaveCount(0);
+  });
+
+  test('shows a payment wallet-api refused without taking it', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    await reviewPayment(page);
+    state.submit = 'refused';
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('The payment was refused.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     await shot(page, 'passkey-imports-kept-refused.png');
   });
 

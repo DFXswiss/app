@@ -694,12 +694,8 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
     }
   }
 
-  // The network can refuse a payment after its submit: nothing was sent, so the sale comes back with the reason, as after
-  // a refusal of the submit itself. One the network had taken before stays paid with its open outcome (sentNotFinal).
-  const sentPayment = useSubmittedPayment(activeWallet === WalletType.PASSKEY ? paid : undefined, (error) => {
-    setPaid(undefined);
-    setPaymentError(error);
-  });
+  // The network can refuse a payment after its submit: the sale then stays paid with its open outcome (sentNotFinal).
+  const sentPayment = useSubmittedPayment(activeWallet === WalletType.PASSKEY ? paid : undefined);
 
   // The wallet's sell page keeps a payment that may have been sent: no new payment here until it is finished there, and
   // this page, which keeps or drops only its own payment (setKept), never reaches a pay() that would drop or replace it.

@@ -414,10 +414,11 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await shot(page, 'wallet-sell-done-320.png');
   });
 
-  // The network had taken the payment and refused it when wallet-api sent it again: it can still be confirmed, so no
-  // page promises a payout or offers a new sale. The wallet's own sale, the app's sell form in the wallet page (the
-  // confirmation /sell and /sell/info show as well) and a sale into the fiat balance.
-  const OPEN = { status: 'rejected', broadcastAt: '2026-12-17T09:00:01.000Z' };
+  // The network refused the last attempt to send the payment. An attempt before it may have reached the network without
+  // an answer (`broadcastAt` null is no proof), so it can still be confirmed and no page promises a payout or offers a
+  // new sale. The wallet's own sale, the app's sell form in the wallet page (the confirmation /sell and /sell/info show
+  // as well) and a sale into the fiat balance.
+  const OPEN = { status: 'rejected', broadcastAt: null };
 
   test('the confirmation of a sale whose outcome is open', async ({ page }) => {
     await openForm(page, 'ok', { sentRow: OPEN });

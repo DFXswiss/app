@@ -12,12 +12,8 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
 // The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
 let mockRow: Record<string, unknown> | undefined;
-let mockRefuse: (error: Error) => void;
 jest.mock('../components/home/wallet/passkey-payment-status', () => ({
-  useSubmittedPayment: (txid: string | undefined, onRefused: (error: Error) => void) => {
-    mockRefuse = onRefused;
-    return txid && mockRow;
-  },
+  useSubmittedPayment: (txid: string | undefined) => txid && mockRow,
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
@@ -37,7 +33,6 @@ import type { SendFiat } from '../components/home/wallet/passkey-fiat-value';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { CLIPBOARD_EMPTY, CLIPBOARD_REFUSED, PasskeySendForm } from '../components/home/wallet/passkey-send-glass';
 import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
-import { refusedAfterSubmit } from '../components/home/wallet/passkey-submit';
 import {
   AMOUNT_FROM_CODE,
   PasskeySendPanel,
@@ -642,9 +637,12 @@ describe('review and result', () => {
     expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
   });
 
-  it('shows a payment the network had taken and refused later with an open outcome, and offers no new one', async () => {
+  it.each([
+    ['the network had taken', '2026-12-30T10:00:00.000Z'],
+    ['without a known answer of the network', null],
+  ])('shows a payment %s and refused later with an open outcome, and offers no new one', async (_name, broadcastAt) => {
     const { again } = await toReview({ send: pays(REVIEW, { alreadySubmitted: true }) });
-    mockRow = { txid: TXID, status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    mockRow = { txid: TXID, status: broadcastAt ? 'broadcast' : 'queued', broadcastAt };
     await press('Confirm and send');
     const done = screen.getByTestId('passkey-send-done');
     expect(within(done).getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
@@ -654,7 +652,7 @@ describe('review and result', () => {
     await again({});
     expect(within(done).getByRole('heading', { name: 'Payment sent, outcome open' })).toBeInTheDocument();
     expect(within(done).getByRole('alert')).toHaveTextContent(/It can still be confirmed, so please do not pay again/);
-    expect(within(done).getByText('Last attempt refused')).toBeInTheDocument();
+    expect(within(done).getByText('Outcome open')).toBeInTheDocument();
     expect(within(done).queryByText('Refused by the Bitcoin network')).not.toBeInTheDocument();
     expect(done.querySelector('.wtk-done-check')).toBeNull();
     expect(done).not.toHaveTextContent(/already submitted|Waiting for confirmation|Nothing left your wallet/);
@@ -662,17 +660,6 @@ describe('review and result', () => {
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label') ?? button.textContent);
     expect(names).toEqual(['Copy address', 'Copy transaction ID', 'Done']);
-  });
-
-  it('ends the result as a refusal when the payment never reached the network', async () => {
-    await toReview();
-    await press('Confirm and send');
-    expect(screen.getByTestId('passkey-send-done')).toBeInTheDocument();
-    act(() => mockRefuse(refusedAfterSubmit('rejected')));
-    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
-    expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent(
-      'Nothing left your wallet. Please start a new payment.',
-    );
   });
 
   it('marks the value of the fee while its price is not current', async () => {

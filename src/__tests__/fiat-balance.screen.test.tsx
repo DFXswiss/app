@@ -60,11 +60,11 @@ jest.mock('../contexts/wallet.context', () => ({
 }));
 
 // The payment the page follows after its submit (passkey-payment-status.ts, with its own test).
-let mockFollowed: { txid?: string; onRefused: (error: Error) => void };
+let mockFollowed: { txid?: string };
 let mockRow: Record<string, unknown> | undefined;
 jest.mock('../components/home/wallet/passkey-payment-status', () => ({
-  useSubmittedPayment: (txid: string | undefined, onRefused: (error: Error) => void) => {
-    mockFollowed = { txid, onRefused };
+  useSubmittedPayment: (txid: string | undefined) => {
+    mockFollowed = { txid };
     return txid && mockRow;
   },
 }));
@@ -112,7 +112,6 @@ import {
   setOpenPasskey,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
-import { refusedAfterSubmit } from '../components/home/wallet/passkey-submit';
 import FiatBalanceScreen, {
   fiatErrorCode,
   fiatNotAvailable,
@@ -744,27 +743,19 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
     }
 
-    it('brings the sale back with the reason when the network refuses the payment after its submit', async () => {
+    it('follows the payment of a sale after its submit', async () => {
       await payFromWallet();
       expect(mockFollowed.txid).toBe('txid');
-
-      act(() => mockFollowed.onRefused(refusedAfterSubmit('rejected')));
-      expect(screen.queryByText(/Your payment was sent/)).not.toBeInTheDocument();
-      expect(screen.getByTestId('error-hint')).toHaveTextContent(
-        '[home] The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
-      );
-      expect(screen.getByTestId('fiat-sell-details')).toBeInTheDocument();
-      expect(mockFollowed.txid).toBeUndefined();
-
-      await press('Pay from wallet');
-      expect(mockSendTransaction).toHaveBeenCalledTimes(2);
-      expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
     });
 
-    it('brings no sale back when the network had taken the payment before it refused it: the outcome is open', async () => {
+    it.each([
+      ['rejected', '2026-12-30T10:00:00.000Z'],
+      ['rejected', null],
+      ['failed', null],
+    ])('brings no sale back for a %s payment (broadcast at %s): the outcome is open', async (status, broadcastAt) => {
       mockSell.mockResolvedValue(SELL);
       mockSendTransaction.mockResolvedValue('txid');
-      mockRow = { txid: 'txid', status: 'rejected', broadcastAt: '2026-12-30T10:00:00.000Z' };
+      mockRow = { txid: 'txid', status, broadcastAt };
       try {
         renderAt('?action=sell&currency=CHF');
         fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });

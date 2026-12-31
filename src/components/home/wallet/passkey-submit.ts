@@ -129,66 +129,37 @@ function notSentFailure<P, S>(
   });
 }
 
-// The final refusals of a payment wallet-api had taken at submit: its states of the payment's row, with the code and
-// the sentence wallet-api answers for them (the sentences are in the translations).
-const AFTER_SUBMIT_REFUSALS = {
-  rejected: {
-    code: 'BroadcastRejected',
-    userMessage: 'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
-  },
-  failed: {
-    code: 'BroadcastFailed',
-    userMessage:
-      'This payment could not be sent within 24 hours. Nothing left your wallet. Please start a new payment.',
-  },
-};
-
-export type RefusedPaymentStatus = keyof typeof AFTER_SUBMIT_REFUSALS;
-
-// wallet-api's state of a payment that ended without being sent.
-export function isRefusedStatus(status: string | undefined): status is RefusedPaymentStatus {
-  return status !== undefined && Object.hasOwn(AFTER_SUBMIT_REFUSALS, status);
-}
-
-// The refusal of a payment whose submit succeeded and that wallet-api names as refused later (passkey-payment-status.ts),
-// in the form BitcoinSend reports a refusal of the submit itself, so every page ends both the same way.
-export function refusedAfterSubmit(status: RefusedPaymentStatus): Error & {
-  code: 'submit-refused';
-  refusal: { code: string; userMessage: string; retryable: false };
-} {
-  const { code, userMessage } = AFTER_SUBMIT_REFUSALS[status];
-  return Object.assign(new Error(userMessage), {
-    code: 'submit-refused' as const,
-    refusal: { code, userMessage, retryable: false as const },
-  });
-}
-
-// A payment the network had taken once (`broadcastAt` of its row, which wallet-api keeps) and refused when wallet-api
-// sent it again: other nodes may still hold the transaction, so it can still be confirmed. It is neither done nor
-// unsent, and no page offers a new payment for it: a new one may spend other coins, and both would be confirmed.
+// A payment wallet-api took at submit and names as `rejected` or `failed`: the network did not accept the last attempt
+// to send it. That never proves that no node has the transaction, so it can still be confirmed. A node can take it and
+// its answer be lost (wallet-api then sends it again, and that attempt can be refused), or it dropped out of the
+// mempool after it was taken. The row does not tell these cases from a first and only attempt: `broadcastAt` is set only
+// by an answer wallet-api received, and `attempts` does not count one whose outcome wallet-api could not store. So the
+// payment is neither done nor unsent, and no page offers a new payment for it: a new one may spend other coins, and both
+// would be confirmed.
 export const PAYMENT_NOT_FINAL = 'Payment sent, outcome open';
 export const PAYMENT_NOT_FINAL_HINT =
-  'The Bitcoin network accepted this payment and refused it when it was sent again. It can still be confirmed, so please do not pay again. The history of your wallet shows its state.';
+  'The Bitcoin network did not accept the last attempt, but may have received this payment before. It can still be confirmed, so please do not pay again. The history of your wallet shows its state.';
 // The same for an imported wallet: its history lists the transactions wallet-api found for it, read when it opens, and
 // never the state of a payment.
 export const IMPORT_NOT_FINAL_HINT =
-  'The Bitcoin network accepted this payment and refused it when it was sent again. It can still be confirmed, so please do not pay again. If it is confirmed, the history of this wallet lists it when you open the wallet again.';
-// Its status on the page after the send, below PAYMENT_NOT_FINAL_HINT: only the last attempt was refused. Its line holds
-// one row, also at 320 px and in every language.
-export const PAYMENT_NOT_FINAL_STATUS = 'Last attempt refused';
+  'The Bitcoin network did not accept the last attempt, but may have received this payment before. It can still be confirmed, so please do not pay again. If it is confirmed, the history of this wallet lists it when you open the wallet again.';
+// Its status on the page after the send, below PAYMENT_NOT_FINAL_HINT. Its line holds one row, also at 320 px and in
+// every language.
+export const PAYMENT_NOT_FINAL_STATUS = 'Outcome open';
 
-// Whether wallet-api names the payment as ended although it may still be confirmed. Only `broadcastAt: null` says that the
-// payment never reached the network.
+// Whether wallet-api names the payment as ended although it may still be confirmed.
 export function sentNotFinal(payment: WalletBitcoinOutgoing | undefined): boolean {
-  return payment !== undefined && isRefusedStatus(payment.status) && payment.broadcastAt !== null;
+  return payment?.status === 'rejected' || payment?.status === 'failed';
 }
 
-const REFUSED_CODES = new Set(Object.values(AFTER_SUBMIT_REFUSALS).map(({ code }) => code));
+// wallet-api's refusals of a submit that it answers from the state of a payment it had taken: `rejected`, `failed`, and
+// `replaced` by a faster version that is in a block.
+const TAKEN_PAYMENT_CODES = new Set(['BroadcastRejected', 'BroadcastFailed', 'PaymentSpedUp']);
 
-// The outcome of a submit, checked against the payment's row. wallet-api answers a repeated submit with the same refusal
-// ("Nothing left your wallet") whether or not the network had taken the payment before, so the row decides: never
-// broadcast, the refusal holds; broadcast, the payment was sent and the page follows it (passkey-payment-status.ts);
-// without a row nothing is known, and the signed payment stays kept (`submit-unknown`). `load` never rejects.
+// The outcome of a submit, with wallet-api's refusals of a payment it had taken (TAKEN_PAYMENT_CODES) read as what they
+// are: "Nothing left your wallet" of the first two is not proven (above), and a sped-up payment reached its destination.
+// The payment was sent, and the page follows its row (passkey-payment-status.ts). Without a row nothing is known, and
+// the signed payment stays kept (`submit-unknown`). `load` never rejects.
 export async function checkedSubmit(
   attempt: Promise<{ txid: string; alreadySubmitted?: boolean }>,
   load: (txid: string) => Promise<WalletBitcoinOutgoing | undefined>,
@@ -196,10 +167,11 @@ export async function checkedSubmit(
   try {
     return await attempt;
   } catch (error) {
-    if (submitFailureCode(error) !== 'submit-refused' || !REFUSED_CODES.has(refusalCode(error) ?? '')) throw error;
+    if (submitFailureCode(error) !== 'submit-refused' || !TAKEN_PAYMENT_CODES.has(refusalCode(error) ?? '')) {
+      throw error;
+    }
     const { prepared, signed, confirmation } = error as BitcoinSubmitFailure;
     const payment = await load(prepared.prepare.txid);
-    if (payment?.broadcastAt === null) throw error;
     if (payment) return { txid: payment.txid, alreadySubmitted: true };
     throw Object.assign(new Error(PAYMENT_MAY_HAVE_BEEN_SENT), {
       code: 'submit-unknown' as const,

@@ -204,14 +204,17 @@ describe('passkey submit failure', () => {
     });
   });
 
-  it('reads a refused payment as open once the network had taken it, and no other payment', () => {
+  // A null broadcastAt says only that no accepted answer was stored: an attempt before the refusal may have lost its
+  // answer after the network took the payment.
+  it('reads every refused payment as open, whatever its row says of the network, and no other payment', () => {
     const row = (status: string, broadcastAt: string | null) => ({ txid: 't', status, broadcastAt }) as never;
-    const sentAt = '2026-12-30T10:00:00.000Z';
-    expect(sentNotFinal(row('rejected', sentAt))).toBe(true);
-    expect(sentNotFinal(row('failed', sentAt))).toBe(true);
-    expect(sentNotFinal(row('rejected', null))).toBe(false);
-    expect(sentNotFinal(row('failed', null))).toBe(false);
-    expect(sentNotFinal(row('broadcast', sentAt))).toBe(false);
+    for (const broadcastAt of ['2026-12-30T10:00:00.000Z', null]) {
+      expect(sentNotFinal(row('rejected', broadcastAt))).toBe(true);
+      expect(sentNotFinal(row('failed', broadcastAt))).toBe(true);
+      for (const status of ['queued', 'broadcast', 'confirmed', 'replaced']) {
+        expect(sentNotFinal(row(status, broadcastAt))).toBe(false);
+      }
+    }
     expect(sentNotFinal(undefined)).toBe(false);
   });
 
@@ -241,20 +244,18 @@ describe('passkey submit failure', () => {
       expect(load).not.toHaveBeenCalled();
     });
 
-    it.each(['BroadcastRejected', 'BroadcastFailed'])(
-      'keeps %s only for a payment that never reached the network',
+    it.each(['BroadcastRejected', 'BroadcastFailed', 'PaymentSpedUp'])(
+      'answers %s as sent for a payment with a row, whatever the row says of the network, also when it is repeated',
       async (code) => {
         const error = refused(code);
-        const load = jest.fn(async () => ({ txid: 't', status: 'rejected', broadcastAt: null }) as never);
-        await expect(checkedSubmit(Promise.reject(error), load)).rejects.toBe(error);
-        expect(load).toHaveBeenCalledWith('t');
-
-        // The network had taken it: it was sent, and the page follows its row.
-        const sent = async () => ({ txid: 't', status: 'rejected', broadcastAt: '2026-12-30T10:00:00.000Z' }) as never;
-        await expect(checkedSubmit(Promise.reject(error), sent)).resolves.toEqual({
-          txid: 't',
-          alreadySubmitted: true,
-        });
+        for (const broadcastAt of [null, null, '2026-12-30T10:00:00.000Z']) {
+          const load = jest.fn(async () => ({ txid: 't', status: 'rejected', broadcastAt }) as never);
+          await expect(checkedSubmit(Promise.reject(error), load)).resolves.toEqual({
+            txid: 't',
+            alreadySubmitted: true,
+          });
+          expect(load).toHaveBeenCalledWith('t');
+        }
       },
     );
 

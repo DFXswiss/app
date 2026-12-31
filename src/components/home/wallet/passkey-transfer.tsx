@@ -2887,14 +2887,9 @@ export function PasskeySendPanel({
   const actions =
     'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none';
 
-  // The network can refuse a payment after its submit: the page then ends it as a refusal of the submit itself. One the
-  // network had taken before stays here with its open outcome, and no new payment is offered (sentNotFinal).
-  const followed = useSubmittedPayment(stage === 'done' ? result?.txid : undefined, (error) => {
-    setSendError(paymentErrorText(error));
-    setSubmitFailure(error);
-    setResult(undefined);
-    setStage('send-failed');
-  });
+  // The network can refuse a payment after its submit: the page then shows its open outcome, and no new payment is
+  // offered (sentNotFinal).
+  const followed = useSubmittedPayment(stage === 'done' ? result?.txid : undefined);
 
   const done = readySendDone(stage, result, review);
   if (done) {

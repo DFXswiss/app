@@ -1550,16 +1550,17 @@ lang zum Haken, und eine Zeile unter der Gruppe sagt **Transaction ID copied**, 
 der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** führt zur Wallet-Startseite zurück.
 
 wallet-api nimmt eine Zahlung an, bevor das Bitcoin-Netz sie annimmt. Solange **Payment sent** offen ist, liest die Seite
-deshalb den Stand der Zahlung bei wallet-api. Lehnt das Netz sie ab, endet die Ansicht: Die Seite zeigt den Grund wie bei
-einer Ablehnung gleich beim Senden, ohne **Try again**. Genauso verhalten sich der Verkauf, der Verkauf auf das
+deshalb den Stand der Zahlung bei wallet-api: anfangs alle paar Sekunden, danach einmal pro Minute, bis die Zahlung
+bestätigt ist, höchstens eine Stunde nach der letzten Änderung. Genauso verhalten sich der Verkauf, der Verkauf auf das
 Guthaben und die Zahlung aus einer importierten Wallet.
 
-Hat das Netz die Zahlung schon einmal angenommen (`broadcastAt` ist gesetzt) und lehnt es sie erst beim erneuten Senden
-ab, kann sie noch bestätigt werden. Dann sagt keine dieser Seiten, dass nichts die Wallet verlassen hat, und keine
-bietet eine neue Zahlung an: Sie zeigen **Payment sent, outcome open** (beim Verkauf **Sale sent, outcome open**) und
-verweisen auf den Verlauf. Unter **Status** steht nach dem Senden **Last attempt refused**. Der Verlauf einer
-importierten Wallet zeigt keinen Stand einer Zahlung; dort sagt die Seite, dass die Zahlung im Verlauf steht, wenn sie
-bestätigt ist und du die Wallet erneut öffnest.
+Lehnt das Netz die Zahlung ab, gleich beim Senden oder später, kann sie trotzdem noch bestätigt werden: Ein früherer
+Versuch kann das Netz erreicht haben, auch wenn wallet-api darauf keine Antwort bekam (`broadcastAt` ist dann leer).
+wallet-api nennt bisher kein Merkmal, das dies ausschliesst. Deshalb sagt keine dieser Seiten, dass nichts die Wallet
+verlassen hat, und keine bietet eine neue Zahlung an: Sie zeigen **Payment sent, outcome open** (beim Verkauf **Sale
+sent, outcome open**) und verweisen auf den Verlauf. Unter **Status** steht nach dem Senden **Outcome open**. Der Verlauf
+einer importierten Wallet zeigt keinen Stand einer Zahlung; dort sagt die Seite, dass die Zahlung im Verlauf steht, wenn
+sie bestätigt ist und du die Wallet erneut öffnest.
 
 ![Zahlung gesendet, Ausgang offen](../screenshots/baseline/passkey-payment-open.spec.ts-passkey-phone-send-not-final-chromium-linux.png)
 

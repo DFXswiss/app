@@ -40,19 +40,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   }),
 }));
 // The payment the sheet follows after its submit (passkey-payment-status.ts, with its own test).
-let mockFollowed: {
-  txid?: string;
-  onRefused: (error: Error) => void;
-  load: (txid: string) => Promise<unknown>;
-};
+let mockFollowed: { txid?: string; load: (txid: string) => Promise<unknown> };
 let mockRow: Record<string, unknown> | undefined;
 jest.mock('../components/home/wallet/passkey-payment-status', () => ({
-  useSubmittedPayment: (
-    txid: string | undefined,
-    onRefused: (error: Error) => void,
-    load: (txid: string) => Promise<unknown>,
-  ) => {
-    mockFollowed = { txid, onRefused, load };
+  useSubmittedPayment: (txid: string | undefined, load: (txid: string) => Promise<unknown>) => {
+    mockFollowed = { txid, load };
     return txid && mockRow;
   },
 }));
@@ -105,7 +97,6 @@ import {
   wipeImports,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
-import { refusedAfterSubmit } from '../components/home/wallet/passkey-submit';
 
 const ABANDON = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
@@ -604,7 +595,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(mockHold).toEqual({ held: 0, taken: 1 });
   });
 
-  it('ends a sent payment of an import the network refuses after its submit, with the reason and no Try again', async () => {
+  it('follows a sent payment of an import by the account answer of that import', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);
       return { txid: 'c'.repeat(64) };
@@ -625,19 +616,9 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(imports.account).toHaveBeenLastCalledWith('one');
     (imports.account as jest.Mock).mockRejectedValueOnce(new Error('offline'));
     await expect(mockFollowed.load(row.txid)).resolves.toBeUndefined();
-
-    act(() => mockFollowed.onRefused(refusedAfterSubmit('rejected')));
-    expect(screen.queryByText(/^Sent\. Transaction/)).toBeNull();
-    expect(screen.getByRole('alert').textContent).toBe(
-      'The payment was refused.The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
-    );
-    expect(screen.queryByText('Try again')).toBeNull();
-    expect(mockFollowed.txid).toBeUndefined();
-    fireEvent.click(screen.getByText('Cancel'));
-    expect(screen.getByText('Review payment')).toBeTruthy();
   });
 
-  it('decides a refusal of Try again by the row of the payment: refused only when it never reached the network', async () => {
+  it('shows a refusal of Try again as an open outcome, whatever the row says of the network, and offers no new payment', async () => {
     const txid = 'c'.repeat(64);
     const payable = { ...PREPARED, prepare: { ...PREPARED.prepare, txid } };
     const refused = Object.assign(submitFailure('submit-refused'), {
@@ -664,19 +645,15 @@ describe('imported wallets sheet (M-03 part B)', () => {
         });
         expect(screen.queryByText('Try again')).toBeNull();
         expect(screen.queryByText(/^Sent\. Transaction/)).toBeNull();
-        if (broadcastAt === null) {
-          expect(screen.getByRole('alert').textContent).toBe('The payment was refused.Nothing left your wallet.');
-        } else {
-          const open = screen.getByTestId('passkey-import-not-final');
-          expect(open.textContent).toContain('Payment sent, outcome open');
-          expect(open.textContent).toContain('please do not pay again');
-          // The history of an import holds no state of a payment, so the sheet promises none.
-          expect(open.textContent).toContain('the history of this wallet lists it when you open the wallet again');
-          expect(open.textContent).not.toContain('shows its state');
-          expect(open.textContent).toContain(txid);
-          expect(screen.queryByText(/Nothing left your wallet/)).toBeNull();
-          expect(screen.queryByText('Review payment')).toBeNull();
-        }
+        const open = screen.getByTestId('passkey-import-not-final');
+        expect(open.textContent).toContain('Payment sent, outcome open');
+        expect(open.textContent).toContain('please do not pay again');
+        // The history of an import holds no state of a payment, so the sheet promises none.
+        expect(open.textContent).toContain('the history of this wallet lists it when you open the wallet again');
+        expect(open.textContent).not.toContain('shows its state');
+        expect(open.textContent).toContain(txid);
+        expect(screen.queryByText(/Nothing left your wallet/)).toBeNull();
+        expect(screen.queryByText('Review payment')).toBeNull();
         view.unmount();
       }
     } finally {
