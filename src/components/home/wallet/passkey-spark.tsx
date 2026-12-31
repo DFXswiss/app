@@ -283,15 +283,16 @@ function SparkLink({
   // wallet's own timer (15 s) stays the fallback, and what is shown stays until the answer is in. Only while the session
   // runs, as that timer: a session that runs again reads by itself, so an event it missed is not kept for later. After
   // the effect that shows the wallet, so an answer that came with the event is not taken for the answer of this load.
+  // refresh() drops the page "Show more" is loading, so an event during that load is read once the page is in.
   const live = useLiveVersion();
   const liveSeen = useRef(live);
   useEffect(() => {
-    if (liveSeen.current === live) return;
+    if (liveSeen.current === live || wallet.payments.loadingMore) return;
     liveSeen.current = live;
     if (wallet.session.status !== 'running') return;
     liveLoads.start();
     void wallet.refresh();
-  }, [live]);
+  }, [live, wallet.payments]);
 
   return null;
 }

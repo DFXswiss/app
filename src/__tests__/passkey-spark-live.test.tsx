@@ -80,9 +80,9 @@ function sparkSession(status: Status) {
         wallet: { balanceSats: sats, balanceFiat: null, status: 'ready', errorCode: null, syncedAt: null },
       }));
     },
-    payments: () => {
+    payments: ({ offset, limit }: { offset: number; limit: number }) => {
       reads.payments += 1;
-      return answer(() => ({ payments: payments.map((id) => ({ id })) }));
+      return answer(() => ({ payments: payments.slice(offset, offset + limit).map((id) => ({ id })) }));
     },
     sends: () => {
       reads.sends += 1;
@@ -101,9 +101,9 @@ function sparkSession(status: Status) {
     session: session as unknown as SparkWalletSession,
     reads,
     sendRuns,
-    arrive: () => {
+    arrive: (ids = ['payment-2', 'payment-1']) => {
       sats = 3100;
-      payments = ['payment-2', 'payment-1'];
+      payments = ids;
     },
     fail: (on: boolean) => {
       failing = on;
@@ -226,6 +226,26 @@ describe('the Lightning card and the live version', () => {
     const spark = await mount();
     await timerTick();
     expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
+  });
+
+  it('keeps the page "Show more" is loading and reads for the live event once that page is in', async () => {
+    const spark = await mount();
+    const ids = Array.from({ length: 25 }, (_, index) => `payment-${25 - index}`);
+    spark.arrive(ids);
+    await liveEvent();
+    // The package shows its first page of 20.
+    expect(paymentIds()).toEqual(ids.slice(0, 20));
+
+    spark.hold();
+    act(() => void wallet().loadMorePayments());
+    await liveEvent();
+    expect(wallet().payments.loadingMore).toBe(true);
+    expect(spark.reads).toEqual({ state: 2, payments: 3, sends: 2 });
+
+    act(() => spark.release());
+    await settle();
+    expect(paymentIds()).toEqual(ids);
+    expect(spark.reads).toEqual({ state: 3, payments: 4, sends: 3 });
   });
 
   it('shows no failure of a live load and keeps what it shows; a failure of the timer shows and stays until a load succeeds', async () => {
