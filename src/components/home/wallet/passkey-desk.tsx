@@ -3218,9 +3218,7 @@ export default function PasskeyDesk({
           ) : (
             <>
               {!welcome && <PasskeySparkNotice />}
-              <PasskeySparkIncoming
-                listed={shownPortfolio?.data?.assets.find(({ source }) => source === 'spark')?.balance}
-              />
+              <PasskeySparkIncoming />
             </>
           )}
           <PasskeySparkOpenHint

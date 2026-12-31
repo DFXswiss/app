@@ -360,34 +360,17 @@ export const SPARK_INCOMING = 'Incoming: {{amount}} sats, not part of the balanc
 // The transfers that arrived and wait to be credited, as wallet-api counts them (`wallet.incoming`): shown as soon as
 // wallet-api knows of them, because crediting needs signatures of the device and can take longer. Their amount is no
 // part of the balance and cannot be spent yet. Nothing is rendered while there are none. `className` places it on a page.
-// `listed`: the balance of the Spark wallet the asset list beside it includes. That list follows wallet-api's portfolio,
-// which comes after the Spark wallet: what the wallet holds beyond it was credited and is not in the list yet, so it
-// counts as well. A session that does not run reads no balance: then nothing is added, and a list above the last balance
-// read already includes what was incoming.
-export function PasskeySparkIncoming({
-  className = '',
-  listed,
-}: {
-  className?: string;
-  listed?: string | null;
-}): JSX.Element | null {
+export function PasskeySparkIncoming({ className = '' }: { className?: string }): JSX.Element | null {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
-  if (spark?.status !== 'open') return null;
-  const { session, balance } = spark.wallet;
-  const unlisted = typeof listed === 'string' && balance.sats !== null ? balance.sats - Number(listed) : 0;
-  const named = spark.incoming?.amountSats ?? 0;
-  let amount: number;
-  if (session.status === 'running') amount = named + Math.max(unlisted, 0);
-  else amount = unlisted < 0 ? 0 : named;
-  if (amount === 0) return null;
+  if (spark?.status !== 'open' || !spark.incoming) return null;
   return (
     <p
       role="status"
       className={`mt-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800 ${className}`}
       data-testid="passkey-spark-incoming"
     >
-      {translate('screens/home', SPARK_INCOMING, { amount: String(amount) })}
+      {translate('screens/home', SPARK_INCOMING, { amount: String(spark.incoming.amountSats) })}
     </p>
   );
 }

@@ -172,9 +172,7 @@ jest.mock('../components/home/wallet/passkey-spark', () => ({
   PasskeySparkBalance: (props: { currency: string }) => (
     <div data-testid="spark-balance" data-currency={props.currency} />
   ),
-  PasskeySparkIncoming: (props: { listed?: string | null }) => (
-    <div data-testid="spark-incoming" data-listed={props.listed} />
-  ),
+  PasskeySparkIncoming: () => <div data-testid="spark-incoming" />,
   PasskeySparkNotice: () => <div data-testid="spark-notice" />,
   // The module's own decisions: the spark family with the network Spark or Lightning, and a destination's network.
   sparkOn: jest.requireActual('../components/home/wallet/passkey-spark').sparkOn,
@@ -9357,8 +9355,6 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(row).toHaveTextContent('0.00171 BTC');
     expect(row).toHaveTextContent('CHF 136.80');
     expect(row).not.toHaveTextContent('Spark');
-    // What the row includes of the Spark wallet: an incoming payment stays shown until its credit is in there.
-    expect(screen.getByTestId('spark-incoming')).toHaveAttribute('data-listed', '21000');
     await click(/^Bitcoin/, row);
     const [onBitcoin, onSpark] = within(row).getAllByTestId('passkey-asset-network');
     expect(onBitcoin).toHaveTextContent(/^Bitcoin0\.0015 BTC/);
