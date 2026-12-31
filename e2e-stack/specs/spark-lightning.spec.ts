@@ -16,7 +16,7 @@
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
  * Two wallets, A and R, two devices with two accounts; case 3 adds a third for its wrong key. In the glass design, which
- * makes an invoice only for an amount asked beside the Lightning address (12), R and the wallet that pays the others show the look without glass (fixtures/spark.ts); every
+ * has no invoice form, R and the wallet that pays the others show the look without glass (fixtures/spark.ts); every
  * wallet under test shows the glass design. The cases, each from the
  * screen a visitor sees, with the visitor's action, checked on the screen and then in what arrived (the receiver's screen, the third-party server,
  * wallet-api's rows):
@@ -225,7 +225,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
     let secondSats = 1_700;
     if (glassOn()) {
-      // The glass design shows no invoice form of its own on either network (an asked amount is case 12): the two payments arrive at the wallet's Spark address.
+      // The glass design has no invoice form on either network: the two payments arrive at the wallet's Spark address.
       await openSparkAddress(page);
       const networks = page.getByRole('group', { name: 'Network' });
       for (const network of ['Spark', 'Lightning']) {
@@ -806,8 +806,11 @@ async function holdAnswer(
   };
 }
 
-/** Receive -> Lightning of the wallet on `page`, until its own Lightning address shows: the card with it. */
-async function openOwnLightningAddress(page: Page): Promise<Locator> {
+/**
+ * Receive -> Lightning of the wallet on `page`: its own Lightning address shows, its QR code decodes to the DEV build's
+ * `/pl?lightning=` link with the LNURL of the address's well-known URL, and Copy hands over the plain address.
+ */
+async function expectOwnLightningAddressQr(page: Page): Promise<void> {
   // wallet-api answers the address once its registration ended; the Receive page reads it each time it opens. The
   // harness builds have Expert mode's switch on (test.json) and these pages keep it, so Receive -> Lightning is the
   // network page, whose deposit view shows the address card, or the note that it is being set up or not available.
@@ -848,15 +851,7 @@ async function openOwnLightningAddress(page: Page): Promise<Locator> {
   test.info().annotations.push({ type: 'lightning-address', description: state });
   // The harness registers under the DEV build's own domain (compose.yml, wallet-sync-dev), so the address shows.
   expect(state, 'the Lightning address of this wallet is registered and accepted by the DEV build').toBe('registered');
-  return card;
-}
 
-/**
- * Receive -> Lightning of the wallet on `page`: its own Lightning address shows, its QR code decodes to the DEV build's
- * `/pl?lightning=` link with the LNURL of the address's well-known URL, and Copy hands over the plain address.
- */
-async function expectOwnLightningAddressQr(page: Page): Promise<void> {
-  const card = await openOwnLightningAddress(page);
   const address = (await card.getByTestId('passkey-receive-address').getAttribute('aria-label')) ?? '';
   const [name, domain] = address.split('@');
   expect(name).toMatch(/^[0-9a-f]{16}$/);
