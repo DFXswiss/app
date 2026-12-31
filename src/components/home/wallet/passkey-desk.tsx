@@ -2320,14 +2320,14 @@ export default function PasskeyDesk({
     const ownGutter = glass && (current === 'referral' || current === 'kyc');
     const inset = ownGutter ? '' : !glass && isSupportPage(current) ? 'px-5' : 'px-4';
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
-    if (ownDfx && open && isTradePage(current) && FeatureFlags.walletTradePages) {
+    if (ownDfx && open && canUseKeys(open) && isTradePage(current) && FeatureFlags.walletTradePages) {
       return trade ? (
         trade(current, {
           blockchain: bitcoinBlockchain(open.bitcoinNetwork),
           onDone: () => navigate(WALLET_PATHS.home),
           onBusy: setTradeBusy,
           onHolding: setTradeHolding,
-          evm: canUseKeys(open) ? tradeEvm(open) : undefined,
+          evm: tradeEvm(open),
         })
       ) : (
         <></>
