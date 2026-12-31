@@ -418,6 +418,21 @@ function wordsIn(text: string, words: readonly string[]): string[] {
   return words.filter((word) => new RegExp(`\\b${word.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(text));
 }
 
+/**
+ * `text` as the report of a failed check may name it: one that holds a shown word, also URL-encoded, is left out, with the
+ * number of the words in it (fixtures/no-recording.ts).
+ */
+function reportable(text: string, words: readonly string[]): string {
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    // A text that does not decode is scanned as it is.
+  }
+  const held = wordsIn(`${text}\n${decoded}`, words).length;
+  return held > 0 ? `[left out, ${held} of the shown words in it]` : text;
+}
+
 /** The requests of `requests` grouped by kindOf. */
 function byKind(requests: readonly Request[]): Map<string, Request[]> {
   const groups = new Map<string, Request[]>();
@@ -496,6 +511,7 @@ async function requestsOutsideTheWallet(
     return headers;
   };
   const found: string[] = [];
+  const told = (text: string): string => reportable(text, words);
   for (const request of judged) {
     const problems: string[] = [];
     const url = new URL(request.url());
@@ -505,18 +521,18 @@ async function requestsOutsideTheWallet(
     const postData = request.postData();
 
     const origin = shape?.origin ?? PAGE_WALLET_API_ORIGIN;
-    if (url.origin !== origin) problems.push(`origin ${url.origin} is not ${origin}`);
+    if (url.origin !== origin) problems.push(`origin ${told(url.origin)} is not ${origin}`);
     if (url.username !== '' || url.password !== '' || url.hash !== '') {
       problems.push('credentials or a fragment in the URL');
     }
-    if (!shape) problems.push(`no quiet request is ${method} ${url.pathname}`);
+    if (!shape) problems.push(`no quiet request is ${method} ${told(url.pathname)}`);
     if (shape) {
       const query = shape.query ?? {};
       const seen: string[] = [];
       for (const [key, value] of queryEntries(url)) {
-        if (!Object.keys(query).includes(key)) problems.push(`query key ${key} is not allowed`);
+        if (!Object.keys(query).includes(key)) problems.push(`query key ${told(key)} is not allowed`);
         else if (seen.includes(key)) problems.push(`query key ${key} twice`);
-        else if (!query[key](value)) problems.push(`query ${key}=${value} is not allowed`);
+        else if (!query[key](value)) problems.push(`query ${key}=${told(value)} is not allowed`);
         seen.push(key);
       }
       for (const key of Object.keys(query)) {
@@ -532,7 +548,7 @@ async function requestsOutsideTheWallet(
         const entries = Object.entries(value);
         const keys = shape.body;
         for (const [key, item] of entries) {
-          if (!Object.keys(keys).includes(key)) problems.push(`body key ${key} is not allowed`);
+          if (!Object.keys(keys).includes(key)) problems.push(`body key ${told(key)} is not allowed`);
           else if (!keys[key](item)) problems.push(`body ${key} is not allowed`);
         }
         for (const key of Object.keys(keys)) {
@@ -552,7 +568,7 @@ async function requestsOutsideTheWallet(
     const headers = await readHeaders(request);
     const allowed = [...BROWSER_HEADERS, ...Object.keys(shape?.headers ?? {})];
     for (const name of Object.keys(headers)) {
-      if (!allowed.includes(name)) problems.push(`header ${name} is not allowed`);
+      if (!allowed.includes(name)) problems.push(`header ${told(name)} is not allowed`);
     }
     for (const [name, rule] of Object.entries(shape?.headers ?? {})) {
       if (!rule(headers[name])) problems.push(`header ${name} has a value that is not allowed`);
@@ -563,7 +579,7 @@ async function requestsOutsideTheWallet(
     const earlier = earlyKinds.get(kind) ?? [];
     const earlierHeaders: Record<string, string>[] = [];
     for (const previous of earlier) earlierHeaders.push(await readHeaders(previous));
-    if (earlier.length === 0) problems.push(`no request of the kind ${kind} before the reveal to compare it with`);
+    if (earlier.length === 0) problems.push('no request of this kind before the reveal to compare it with');
     if (earlier.length > 0) {
       const parts = exactParts(request);
       const earlierParts = earlier.map(exactParts);
@@ -586,7 +602,7 @@ async function requestsOutsideTheWallet(
           .filter((name) => !earlierHeaders.some((item) => item[name] === headers[name]));
         problems.push(
           differing.length > 0
-            ? `header ${differing.join(', ')} differs from every earlier request of this kind`
+            ? `header ${differing.map(told).join(', ')} differs from every earlier request of this kind`
             : 'its header set equals no earlier request of this kind',
         );
       }
@@ -615,12 +631,12 @@ async function requestsOutsideTheWallet(
         .filter(([name, value]) => !earlierHeaders.some((item) => item[name] === value))
         .map(([, value]) => value),
     ];
-    // Their number only: the report keeps what a check says.
+    // Their number only: the report keeps what a check says. A part of the request that holds one is left out (told).
     const goingOut = wordsIn(scanned.join('\n'), words).length;
     if (goingOut > 0) problems.push(`${goingOut} of the shown words go out`);
 
-    const query = goingOut > 0 ? '' : url.search;
-    if (problems.length > 0) found.push(`${kindOf(request)}${query}: ${problems.join('; ')}`);
+    const query = goingOut > 0 ? '' : told(url.search);
+    if (problems.length > 0) found.push(`${told(kind)}${query}: ${problems.join('; ')}`);
   }
   return found;
 }
@@ -635,7 +651,8 @@ type Cookie = Awaited<ReturnType<BrowserContext['cookies']>>[number];
  */
 function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], words: readonly string[]): string[] {
   const key = (cookie: Cookie): string => JSON.stringify([cookie.name, cookie.value, cookie.domain, cookie.path]);
-  const where = (cookie: Cookie): string => `cookie ${cookie.name} on ${cookie.domain}${cookie.path}`;
+  const where = (cookie: Cookie): string =>
+    `cookie ${reportable(cookie.name, words)} on ${reportable(`${cookie.domain}${cookie.path}`, words)}`;
   const keysBefore = before.map(key);
   const keysAfter = after.map(key);
   const changes: string[] = [];
@@ -2528,7 +2545,10 @@ test.describe('Passkey wallet with wallet-api', () => {
       await requestsOutsideTheWallet(beforeReveal, judged, words),
       'requests from the reveal until Done closed the sheet that the open wallet does not send anyway',
     ).toEqual([]);
-    expect(socketsJudged, 'WebSockets opened from the reveal until Done closed the sheet').toEqual([]);
+    expect(
+      socketsJudged.map((address) => reportable(address, words)),
+      'WebSockets opened from the reveal until Done closed the sheet',
+    ).toEqual([]);
     expect(
       cookieChanges(cookiesBefore, cookiesAfter, words),
       'cookies changed since before the reveal, or with a shown word in them',

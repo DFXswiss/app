@@ -561,6 +561,8 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await reopenUntilShown(sheet, name, history.getByRole('listitem').filter({ hasText: '-0.000' }));
     await sheet.getByRole('button', { name: 'Remove wallet' }).click();
     await sheet.getByRole('button', { name: 'Remove wallet' }).click();
+    // The wallet's own page has no button with its name: only the list, shown once wallet-api has answered, tells.
+    await expect(sheet.getByRole('button', { name: 'Add existing wallet' })).toBeVisible({ timeout: 30_000 });
     await expect(sheet.getByRole('button', { name, exact: true })).toHaveCount(0, { timeout: 30_000 });
     expect(await importsOfAccount(account)).toEqual([]);
   });
