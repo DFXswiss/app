@@ -1022,7 +1022,8 @@ build with the switch off has it.
 - `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
   Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
   Where a bank trade is offered, Receive and Send open a page with a choice first (`/wallet/receive/choice` with Receive
-  and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code and the disabled Send to a contact); Send on that page
+  and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code, Send on Ethereum & EVM while wallet-api's config reports
+  the family `evm` and one of its networks as on, and the disabled Send to a contact); Send on that page
   opens the form at `/wallet/send/address`. The settings open
   `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey` as pages instead of sheets. A wallet
   known to be empty and unused shows a welcome view on `/wallet`.

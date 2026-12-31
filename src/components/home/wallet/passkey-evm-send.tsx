@@ -1,0 +1,655 @@
+import type {
+  WalletAssetRegistry,
+  WalletEvmAccount,
+  WalletEvmFeeChoice,
+  WalletEvmNetworkId,
+  WalletEvmPayment,
+} from '@dfx.swiss/core';
+import type { EvmPaymentReview } from '@dfx.swiss/wallet';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { browserLanguages, typedSeparator } from './passkey-bitcoin';
+import { CANCEL_REVIEW_TITLE } from './passkey-cancel-payment';
+import {
+  evmAssetOf,
+  evmAssets,
+  nativeAmount,
+  parseAssetAmount,
+  reviewAmount,
+  type EvmAsset,
+} from './passkey-evm-assets';
+import { evmErrorText, type EvmText } from './passkey-evm-error-text';
+import EvmOutgoing from './passkey-evm-outgoing';
+import {
+  clearEvmProgress,
+  evmAccount,
+  getEvmProgress,
+  keptEvmPayment,
+  payEvm,
+  retryEvmPayment,
+  subscribeEvmPayment,
+  type EvmProgress,
+} from './passkey-evm-payment';
+import { PASSKEY_ERROR_AMOUNT, PASSKEY_ERROR_DESTINATION } from './passkey-error-text';
+import { formatFiatValue, PRICES_NOT_CURRENT } from './passkey-fiat-value';
+import { useLiveVersion } from './passkey-live';
+import { formatAssetBalance } from './passkey-portfolio';
+import { fiatKey, type WalletCurrency } from './passkey-price';
+import { SPEED_UP_TITLE_OUTGOING } from './passkey-speed-up';
+import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_RESUBMIT_HINT } from './passkey-submit';
+import {
+  CHOICE_OFF,
+  CHOICE_ON,
+  DangerNotice,
+  GroupedAddress,
+  SEND_PRIMARY,
+  SendLines,
+  SendTxid,
+  type FeeChoice,
+} from './passkey-transfer';
+import { useSendPageStep } from './passkey-wallet-page';
+
+export const EVM_NO_ASSETS = 'No asset can be sent on these networks right now.';
+export const EVM_ASSETS_FAILED = 'The assets could not be loaded. Please try again.';
+export const EVM_MAXIMUM_HINT = 'The highest amount that can be sent. You see it before you confirm.';
+export const EVM_TEST_VALUE = 'Test values: these coins are worth nothing.';
+export const EVM_FEE_AT_MOST = 'Network fee (at most)';
+export const EVM_L1_FEE =
+  'This includes an estimated {{fee}} that the network charges for its base layer. That part can still change.';
+export const EVM_SPEED_UP_BODY =
+  'The wallet sends this payment again with a higher network fee. Recipient and amount stay the same. Only one of the two transactions can be carried out.';
+export const EVM_CANCEL_BODY =
+  'The wallet replaces this payment with one that moves nothing. Until that is confirmed, the original payment can still arrive.';
+export const EVM_CANCEL_SENT = 'The cancellation was sent.';
+export const EVM_NOT_CARRIED_OUT = 'The network did not carry out this payment.';
+
+const FEES: { choice: WalletEvmFeeChoice & FeeChoice; label: string }[] = [
+  { choice: 'slow', label: 'Slow' },
+  { choice: 'normal', label: 'Normal' },
+  { choice: 'fast', label: 'Fast' },
+];
+
+const FIELD =
+  'w-full rounded-[12px] border border-dfxGray-500 bg-white px-3 text-base text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
+const LABEL = 'text-sm font-semibold text-dfxBlue-800';
+
+type Review = Readonly<EvmPaymentReview>;
+type Loaded<T> = { value: T; error?: never } | { value?: never; error: unknown };
+type Accounts = Partial<Record<WalletEvmNetworkId, Loaded<WalletEvmAccount>>>;
+type FieldError = { field: 'recipient' | 'amount'; text: string };
+// The payment being prepared or reviewed. `open` ends with the way back and with the page: a review that arrives later
+// is declined, and the package releases what it prepared.
+interface Run {
+  open: boolean;
+  answer?: (confirmed: boolean) => void;
+}
+
+/**
+ * Sending on the EVM networks: the asset, the network, the recipient, the amount and the fee choice on one page, then
+ * the review of the transaction this device checked, the confirmation and the result, and the payments that are still on
+ * their way with Speed up and Cancel. wallet-api names the assets, balances, fees and the maximum; the wallet package
+ * checks and signs. The page computes and decides nothing of a payment.
+ */
+export default function PasskeyEvmSend({
+  networks,
+  loadRegistry,
+  currency,
+  onChanged,
+  onDone,
+}: {
+  /** The EVM networks wallet-api offers now (evmNetworks). */
+  networks: readonly WalletEvmNetworkId[];
+  loadRegistry: () => Promise<WalletAssetRegistry>;
+  currency: WalletCurrency;
+  /** A payment was sent, or may have been: the wallet reads its balances again. */
+  onChanged: () => void;
+  onDone: () => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
+  const progress = useSyncExternalStore(subscribeEvmPayment, getEvmProgress, getEvmProgress);
+  const step = useSendPageStep();
+  const live = useLiveVersion();
+  const [attempt, setAttempt] = useState(0);
+  const [registry, setRegistry] = useState<Loaded<WalletAssetRegistry>>();
+  const [accounts, setAccounts] = useState<Accounts>({});
+  const [chosen, setChosen] = useState<{ key?: string; network?: WalletEvmNetworkId }>({});
+  const [recipient, setRecipient] = useState('');
+  const [amount, setAmount] = useState('');
+  const [max, setMax] = useState(false);
+  const [fee, setFee] = useState<WalletEvmFeeChoice>('normal');
+  const [fieldError, setFieldError] = useState<FieldError>();
+  const [failure, setFailure] = useState<EvmText>();
+  const [preparing, setPreparing] = useState(false);
+  const [review, setReview] = useState<Review>();
+  const run = useRef<Run>({ open: false });
+  const id = useId();
+  const networkList = networks.join(',');
+
+  const assets = useMemo(
+    () => (registry?.value ? evmAssets(registry.value, networks) : []),
+    // `networks` is new on every render of the desk; its content decides.
+    [registry, networkList],
+  );
+  const loadRef = useRef(loadRegistry);
+  loadRef.current = loadRegistry;
+
+  useEffect(() => {
+    let alive = true;
+    loadRef
+      .current()
+      .then((value) => alive && setRegistry({ value }))
+      .catch((error: unknown) => alive && setRegistry({ error }));
+    return () => {
+      alive = false;
+    };
+  }, [attempt]);
+
+  // The balances and the payments on their way, of every offered network: read when the page opens, on wallet-api's live
+  // event and after a payment.
+  useEffect(() => {
+    let alive = true;
+    for (const network of networks) {
+      const set = (loaded: Loaded<WalletEvmAccount>) =>
+        alive && setAccounts((current) => ({ ...current, [network]: loaded }));
+      Promise.resolve()
+        .then(() => evmAccount(network))
+        .then((value) => set({ value }))
+        .catch((error: unknown) => set({ error }));
+    }
+    return () => {
+      alive = false;
+    };
+  }, [networkList, live, attempt, progress?.status]);
+
+  function leaveRun(): void {
+    run.current.open = false;
+    run.current.answer?.(false);
+    setPreparing(false);
+    setReview(undefined);
+  }
+
+  // Leaving the page declines what is not confirmed yet. A confirmed payment goes on, and its result shows on return.
+  useEffect(
+    () => () => {
+      run.current.open = false;
+      run.current.answer?.(false);
+    },
+    [],
+  );
+
+  const submitting = progress?.status === 'submitting';
+  const setBack = step?.setBack;
+  const canLeaveRun = (preparing || review !== undefined) && !submitting;
+  // The one way back, top left: from a payment that is being prepared or reviewed to the form.
+  useEffect(() => {
+    setBack?.(canLeaveRun ? leaveRun : undefined);
+    return () => setBack?.(undefined);
+  }, [setBack, canLeaveRun]);
+
+  async function pay(start: Parameters<typeof payEvm>[0]): Promise<void> {
+    const own: Run = { open: true };
+    run.current = own;
+    setFailure(undefined);
+    setFieldError(undefined);
+    setPreparing(true);
+    try {
+      await payEvm(
+        start,
+        (shown) =>
+          new Promise<boolean>((resolve) => {
+            if (!own.open) {
+              resolve(false);
+              return;
+            }
+            own.answer = resolve;
+            setPreparing(false);
+            setReview(shown);
+          }),
+      );
+      onChanged();
+    } catch (error) {
+      // The user went back: that is no failure.
+      if (own.open) setFailure(evmErrorText(error, assets));
+    } finally {
+      if (run.current === own) {
+        own.open = false;
+        setPreparing(false);
+        setReview(undefined);
+      }
+    }
+  }
+
+  function confirmReview(): void {
+    run.current.answer?.(true);
+  }
+
+  // The confirmed payment, or the one to confirm: its outcome, once there is one, takes the place of the review.
+  const shown = progress?.status === 'submitting' ? progress.review : progress === undefined ? review : undefined;
+  if (shown !== undefined) {
+    return (
+      <EvmReview review={shown} assets={assets} currency={currency} submitting={submitting} onConfirm={confirmReview} />
+    );
+  }
+  if (progress?.status === 'done' || progress?.status === 'unknown') {
+    return (
+      <EvmOutcome
+        progress={progress}
+        assets={assets}
+        onRetry={() => {
+          retryEvmPayment()
+            .then(onChanged)
+            .catch((error: unknown) => setFailure(evmErrorText(error, assets)));
+        }}
+        failure={failure}
+        onDone={() => {
+          clearEvmProgress();
+          onDone();
+        }}
+      />
+    );
+  }
+
+  if (preparing) {
+    return (
+      <p role="status" className="px-4 pt-6 text-base text-dfxGray-800" data-testid="passkey-evm-preparing">
+        {t('Preparing the payment…')}
+      </p>
+    );
+  }
+  if (registry?.value === undefined) {
+    return registry === undefined ? (
+      <p role="status" className="px-4 pt-6 text-base text-dfxGray-800">
+        {t('Loading assets')}
+      </p>
+    ) : (
+      <div className="grid gap-4 px-4 pt-4" data-testid="passkey-evm-assets-failed">
+        <p role="alert" className="text-base text-dfxGray-800">
+          {t(EVM_ASSETS_FAILED)}
+        </p>
+        <button type="button" className={SEND_PRIMARY} onClick={() => setAttempt((value) => value + 1)}>
+          {t('Try again')}
+        </button>
+      </div>
+    );
+  }
+
+  const sendable = assets.filter((asset) => asset.send);
+  const selected =
+    sendable.find(
+      (asset) => asset.key === chosen.key && (chosen.network === undefined || asset.network === chosen.network),
+    ) ?? sendable[0];
+  const outgoing = networks.flatMap((network) => accounts[network]?.value?.outgoing ?? []);
+  const shownFailure = failure ?? (progress?.status === 'refused' ? evmErrorText(progress.error, assets) : undefined);
+  const list = (
+    <EvmOutgoing
+      payments={outgoing}
+      assets={assets}
+      onSpeedUp={(payment) => replace(payment, 'speedUp')}
+      onCancel={(payment) => replace(payment, 'cancel')}
+    />
+  );
+
+  function replace(payment: WalletEvmPayment, kind: 'speedUp' | 'cancel'): void {
+    const { network, prepareId } = payment;
+    const target = { network, prepareId, kept: keptEvmPayment(prepareId) };
+    void pay((send, confirm) =>
+      kind === 'speedUp' ? send.speedUp({ ...target, fee: 'fast' }, confirm) : send.cancelPayment(target, confirm),
+    );
+  }
+
+  if (selected === undefined) {
+    return (
+      <div className="grid gap-6 px-4 pt-4">
+        <p role="status" className="text-base text-dfxGray-800" data-testid="passkey-evm-no-assets">
+          {t(EVM_NO_ASSETS)}
+        </p>
+        {list}
+      </div>
+    );
+  }
+
+  const kinds = sendable.filter((asset, index) => sendable.findIndex((item) => item.key === asset.key) === index);
+  const forms = sendable.filter((asset) => asset.key === selected.key);
+  const account = accounts[selected.network];
+  const balance = account?.value?.balances.find((item) => item.assetId === selected.id)?.amount;
+  const errorOf = (field: FieldError['field']) => (fieldError?.field === field ? fieldError.text : undefined);
+
+  function submit(asset: EvmAsset): void {
+    const to = recipient.trim();
+    if (to === '') {
+      setFieldError({ field: 'recipient', text: PASSKEY_ERROR_DESTINATION });
+      return;
+    }
+    const units = max ? 'max' : parseAssetAmount(amount, asset.decimals, typedSeparator(browserLanguages()));
+    if (units === undefined) {
+      setFieldError({ field: 'amount', text: amount.trim() === '' ? 'Enter an amount' : PASSKEY_ERROR_AMOUNT });
+      return;
+    }
+    const { network, asset: contract } = asset;
+    void pay((send, confirm) => send.send({ network, asset: contract, recipient: to, amount: units, fee }, confirm));
+  }
+
+  return (
+    <section className="mx-auto grid w-full max-w-[520px] gap-5 px-4 pb-6 pt-4" data-testid="passkey-evm-send">
+      {shownFailure && <DangerNotice testId="passkey-evm-failure" title={t(shownFailure.text, shownFailure.values)} />}
+      <div className="grid gap-1">
+        <label htmlFor={`${id}-asset`} className={LABEL}>
+          {t('Asset')}
+        </label>
+        <select
+          id={`${id}-asset`}
+          className={`${FIELD} h-[52px]`}
+          value={selected.key}
+          onChange={(event) => {
+            const key = event.target.value;
+            // The network stays where the asset exists on it.
+            const stays = sendable.some((asset) => asset.key === key && asset.network === selected.network);
+            setChosen({ key, network: stays ? selected.network : undefined });
+          }}
+        >
+          {kinds.map((asset) => (
+            <option key={asset.key} value={asset.key}>
+              {asset.name === asset.symbol ? asset.symbol : `${asset.symbol} · ${asset.name}`}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="grid gap-1">
+        <label htmlFor={`${id}-network`} className={LABEL}>
+          {t('Network')}
+        </label>
+        <select
+          id={`${id}-network`}
+          className={`${FIELD} h-[52px]`}
+          value={selected.network}
+          onChange={(event) => setChosen({ key: selected.key, network: event.target.value as WalletEvmNetworkId })}
+        >
+          {forms.map((asset) => (
+            <option key={asset.network} value={asset.network}>
+              {asset.networkName}
+            </option>
+          ))}
+        </select>
+        {account?.error !== undefined && (
+          <p role="status" className="text-sm text-dfxGray-800" data-testid="passkey-evm-account-failed">
+            {t(evmErrorText(account.error, assets).text)}
+          </p>
+        )}
+      </div>
+      <div className="grid gap-1">
+        <label htmlFor={`${id}-recipient`} className={LABEL}>
+          {t('Recipient')}
+        </label>
+        <textarea
+          id={`${id}-recipient`}
+          className={`${FIELD} min-h-[72px] break-all py-3 font-mono text-sm`}
+          value={recipient}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          data-1p-ignore="true"
+          data-lpignore="true"
+          data-form-type="other"
+          aria-invalid={errorOf('recipient') ? true : undefined}
+          aria-describedby={errorOf('recipient') ? `${id}-recipient-error` : undefined}
+          onChange={(event) => {
+            setRecipient(event.target.value);
+            setFieldError(undefined);
+          }}
+        />
+        <FieldErrorText id={`${id}-recipient-error`} text={errorOf('recipient')} t={t} />
+      </div>
+      <div className="grid gap-1">
+        <label htmlFor={`${id}-amount`} className={LABEL}>
+          {t('Amount ({{currency}})', { currency: selected.symbol })}
+        </label>
+        <div className="flex gap-2">
+          <input
+            id={`${id}-amount`}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            className={`${FIELD} h-[52px] min-w-0 flex-1 tabular-nums`}
+            value={max ? '' : amount}
+            placeholder={max ? t('Maximum') : '0'}
+            disabled={max}
+            aria-invalid={errorOf('amount') ? true : undefined}
+            aria-describedby={`${id}-amount-hint${errorOf('amount') ? ` ${id}-amount-error` : ''}`}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              setFieldError(undefined);
+            }}
+          />
+          <button
+            type="button"
+            aria-pressed={max}
+            className={max ? CHOICE_ON : CHOICE_OFF}
+            onClick={() => {
+              setMax(!max);
+              setFieldError(undefined);
+            }}
+          >
+            {t('Maximum')}
+          </button>
+        </div>
+        <p id={`${id}-amount-hint`} className="text-sm text-dfxGray-800" data-testid="passkey-evm-available">
+          {max
+            ? t(EVM_MAXIMUM_HINT)
+            : balance !== undefined
+              ? t('Available {{amount}}', { amount: formatAssetBalance(balance, selected) })
+              : null}
+        </p>
+        <FieldErrorText id={`${id}-amount-error`} text={errorOf('amount')} t={t} />
+      </div>
+      <div className="grid gap-2" role="group" aria-labelledby={`${id}-fee`}>
+        <span id={`${id}-fee`} className={LABEL}>
+          {t('Network fee')}
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {FEES.map(({ choice, label }) => (
+            <button
+              key={choice}
+              type="button"
+              aria-pressed={fee === choice}
+              className={fee === choice ? CHOICE_ON : CHOICE_OFF}
+              onClick={() => setFee(choice)}
+            >
+              {t(label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <button type="button" className={SEND_PRIMARY} onClick={() => submit(selected)}>
+        {t('Continue')}
+      </button>
+      {list}
+    </section>
+  );
+}
+
+type Translate = (key: string, values?: Record<string, string>) => string;
+
+function FieldErrorText({ id, text, t }: { id: string; text?: string; t: Translate }): JSX.Element | null {
+  return text === undefined ? null : (
+    <p id={id} role="alert" className="text-sm text-[#ae445f]">
+      {t(text)}
+    </p>
+  );
+}
+
+// The heading of a step takes the focus, so a screen reader announces the step.
+function StepHeading({ children }: { children: string }): JSX.Element {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <h2 ref={ref} tabIndex={-1} className="text-[20px] font-bold text-dfxBlue-800 focus:outline-none">
+      {children}
+    </h2>
+  );
+}
+
+const REVIEW_TEXTS: Record<Review['kind'], { title: string; body?: string; confirm: string }> = {
+  payment: { title: 'Check the payment', confirm: 'Confirm and send' },
+  speedUp: { title: SPEED_UP_TITLE_OUTGOING, body: EVM_SPEED_UP_BODY, confirm: 'Speed up' },
+  cancel: { title: CANCEL_REVIEW_TITLE, body: EVM_CANCEL_BODY, confirm: 'Cancel payment' },
+};
+
+// The amount of the payment a review or a result is about: what the checked transaction moves, and for a cancellation,
+// whose transaction moves nothing, the payment it stops (undefined for an asset the registry no longer lists).
+function paymentAmount(review: Review, assets: readonly EvmAsset[]): string | undefined {
+  if (review.kind !== 'cancel') return reviewAmount(review);
+  const asset = evmAssetOf(assets, review.network, review.payment.asset);
+  return asset && formatAssetBalance(review.payment.amount, asset);
+}
+
+function networkName(review: Review, assets: readonly EvmAsset[]): string {
+  return assets.find((asset) => asset.network === review.network)?.networkName ?? review.network;
+}
+
+// Every figure is the package's review of the transaction it will sign; the values in the display currency are
+// wallet-api's.
+function EvmReview({
+  review,
+  assets,
+  currency,
+  submitting,
+  onConfirm,
+}: {
+  review: Review;
+  assets: readonly EvmAsset[];
+  currency: WalletCurrency;
+  submitting: boolean;
+  onConfirm: () => void;
+}): JSX.Element {
+  const { translate, locale } = useSettingsContext();
+  const t: Translate = (key, values) => translate('screens/home', key, values);
+  const [confirmed, setConfirmed] = useState(false);
+  const { title, body, confirm } = REVIEW_TEXTS[review.kind];
+  const fiat = FeatureFlags.walletFiatValues ? review.fiat : undefined;
+  const values = fiat?.[fiatKey(currency)];
+  const amount = paymentAmount(review, assets);
+  const withFiat = (text: string, value: string | null | undefined) => (
+    <>
+      <span className="break-all">{text}</span>
+      {value != null && (
+        <span className="block text-sm font-normal text-dfxGray-800">{formatFiatValue(value, currency, locale)}</span>
+      )}
+    </>
+  );
+  return (
+    <section
+      className="mx-auto grid w-full max-w-[520px] gap-4 px-4 pb-6 pt-4"
+      data-testid="passkey-evm-review"
+      aria-busy={submitting || confirmed}
+    >
+      <StepHeading>{t(title)}</StepHeading>
+      {body && <p className="text-base text-dfxGray-800">{t(body)}</p>}
+      <SendLines
+        lines={[
+          ...(amount === undefined
+            ? []
+            : [{ label: t('Amount'), value: withFiat(amount, values?.amount), testId: 'passkey-evm-amount' }]),
+          {
+            label: t('Recipient'),
+            value: <GroupedAddress address={review.payment.recipient} />,
+            testId: 'passkey-evm-recipient',
+          },
+          { label: t('Network'), value: networkName(review, assets), testId: 'passkey-evm-network' },
+          {
+            label: t(EVM_FEE_AT_MOST),
+            value: withFiat(nativeAmount(review.feeCeiling, review), values?.fee),
+            testId: 'passkey-evm-fee',
+          },
+        ]}
+      />
+      {review.l1DataFee > BigInt(0) && (
+        <p className="text-sm text-dfxGray-800" data-testid="passkey-evm-l1-fee">
+          {t(EVM_L1_FEE, { fee: nativeAmount(review.l1DataFee, review) })}
+        </p>
+      )}
+      {values && fiat?.testValue && <p className="text-sm text-dfxGray-800">{t(EVM_TEST_VALUE)}</p>}
+      {values && fiat?.stale && <p className="text-sm text-dfxGray-800">{t(PRICES_NOT_CURRENT)}</p>}
+      <button
+        type="button"
+        className={SEND_PRIMARY}
+        disabled={submitting || confirmed}
+        onClick={() => {
+          setConfirmed(true);
+          onConfirm();
+        }}
+      >
+        {t(submitting || confirmed ? 'Sending…' : confirm)}
+      </button>
+    </section>
+  );
+}
+
+function doneTitle(review: Review, payment: WalletEvmPayment): string {
+  if (payment.state === 'reverted') return EVM_NOT_CARRIED_OUT;
+  return review.kind === 'cancel' ? EVM_CANCEL_SENT : 'Payment sent';
+}
+
+function EvmOutcome({
+  progress,
+  assets,
+  failure,
+  onRetry,
+  onDone,
+}: {
+  progress: Extract<EvmProgress, { status: 'done' | 'unknown' }>;
+  assets: readonly EvmAsset[];
+  failure?: EvmText;
+  onRetry: () => void;
+  onDone: () => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t: Translate = (key, values) => translate('screens/home', key, values);
+  const [copied, setCopied] = useState(false);
+  const { review } = progress;
+  const hash = progress.status === 'done' ? progress.payment.hash : progress.signed.hash;
+  const amount = paymentAmount(review, assets);
+  const copy = (text: string) => {
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text))
+      .then(() => setCopied(true))
+      .catch(() => setCopied(false));
+  };
+  return (
+    <section className="mx-auto grid w-full max-w-[520px] gap-4 px-4 pb-6 pt-4" data-testid="passkey-evm-outcome">
+      {progress.status === 'done' ? (
+        <StepHeading>{t(doneTitle(review, progress.payment))}</StepHeading>
+      ) : (
+        <DangerNotice
+          testId="passkey-evm-unknown"
+          title={t(PAYMENT_MAY_HAVE_BEEN_SENT)}
+          hint={t(PAYMENT_RESUBMIT_HINT)}
+          extra={failure && t(failure.text, failure.values)}
+        />
+      )}
+      <SendLines
+        lines={[
+          ...(amount === undefined ? [] : [{ label: t('Amount'), value: amount }]),
+          { label: t('Recipient'), value: <GroupedAddress address={review.payment.recipient} /> },
+          { label: t('Network'), value: networkName(review, assets) },
+          ...(hash
+            ? [
+                {
+                  label: t('Transaction'),
+                  value: <SendTxid txid={hash} copied={copied} onCopy={() => copy(hash)} testId="passkey-evm-hash" />,
+                },
+              ]
+            : []),
+        ]}
+      />
+      <p role="status" className="sr-only">
+        {copied ? t('Copied') : ''}
+      </p>
+      <button type="button" className={SEND_PRIMARY} onClick={progress.status === 'done' ? onDone : onRetry}>
+        {t(progress.status === 'done' ? 'Done' : 'Try again')}
+      </button>
+    </section>
+  );
+}

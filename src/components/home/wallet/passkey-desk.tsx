@@ -176,6 +176,10 @@ import {
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
+import { evmNetworks } from './passkey-evm-assets';
+import { getEvmProgress, subscribeEvmPayment } from './passkey-evm-payment';
+import PasskeyEvmSend from './passkey-evm-send';
+import EvmSendEntry from './passkey-evm-entry';
 import PasskeyWalletPage from './passkey-wallet-page';
 import {
   openedFromParent,
@@ -190,6 +194,7 @@ import {
   type WalletSubpage,
   type WalletSwitchOn,
   walletTitle,
+  WALLET_TITLES,
   isSettingsPage,
   opensFromSettings,
   type SettingsPage,
@@ -608,6 +613,7 @@ export default function PasskeyDesk({
   const page = walletPage(location.pathname);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const deskSend = useSyncExternalStore(subscribeDeskSend, getDeskSend, getDeskSend);
+  const evmProgress = useSyncExternalStore(subscribeEvmPayment, getEvmProgress, getEvmProgress);
   const walletApi = useWalletApi(open?.token);
   const dfxAccount = usePasskeyDfxAccount(invitation);
   // The merged history's client (none while walletBusinessHistory is off), for the history grant at the DFX login.
@@ -1754,7 +1760,9 @@ export default function PasskeyDesk({
   const keptSell = open !== undefined && keptSellPayment(open) !== undefined;
   // In the glass design the way to it is the selection behind Send.
   const sendOutcomeShown =
-    (sendPage && sendProgress !== undefined) || ((sendPage || page === 'send-choice') && keptSell && online);
+    (sendPage && sendProgress !== undefined) ||
+    (page === 'send-evm' && evmProgress !== undefined) ||
+    ((sendPage || page === 'send-choice') && keptSell && online);
   const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell) || (page === 'buy' && tradeHolding);
   const offlineDisplay =
     open &&
@@ -2443,6 +2451,33 @@ export default function PasskeyDesk({
       <DangerNotice title={t('DFX could not be reached')} hint={t('Your wallet is fine. Try again in a moment.')} />
     </div>
   );
+  // Sending on the EVM networks: offered only on Mainnet and only while wallet-api's config reports the family `evm` and
+  // at least one of its networks as on. A payment of this session keeps its page until its outcome is known.
+  const evmOffered = mainnetShown ? evmNetworks(walletConfig) : [];
+  const openEvmSend = (): void => {
+    const session = getOpenPasskey();
+    if (!getDeskSend()?.operation && session && canUseKeys(session)) openPage('send-evm', true);
+  };
+  const evmSendPage = (): JSX.Element => {
+    if (evmOffered.length === 0 && evmProgress === undefined) {
+      return mode === undefined || walletConfig === undefined ? (
+        waitingView
+      ) : (
+        <p role="status" data-testid="passkey-evm-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
+          {t('Sending is not available for this wallet yet.')}
+        </p>
+      );
+    }
+    return (
+      <PasskeyEvmSend
+        networks={evmOffered}
+        loadRegistry={() => walletApiRef.current.getAssets()}
+        currency={currentSymbol}
+        onChanged={reloadOpenWallet}
+        onDone={() => navigate(WALLET_PATHS.home)}
+      />
+    );
+  };
   // The selection behind Receive or Send, a page of its own in the glass design.
   function choicePage(current: 'receive-choice' | 'send-choice'): JSX.Element {
     if (mode === undefined || networkPolicy === undefined) return waitingView;
@@ -2467,6 +2502,16 @@ export default function PasskeyDesk({
               subtitle: 'Enter amount and address',
               onChoose: free ? () => onAction('Send', true) : undefined,
             },
+            ...(evmOffered.length > 0
+              ? [
+                  {
+                    icon: GLASS_SEND_ICON,
+                    label: WALLET_TITLES['send-evm'],
+                    subtitle: 'Coins and tokens of these networks',
+                    onChoose: free ? openEvmSend : undefined,
+                  },
+                ]
+              : []),
             ...bank('Sell', GLASS_BANK_ICON, 'To your bank account', bankSell),
             {
               icon: GLASS_SCAN_ICON,
@@ -2613,6 +2658,7 @@ export default function PasskeyDesk({
       );
     }
     if (current === 'ultra') return <PasskeyUltra />;
+    if (current === 'send-evm') return evmSendPage();
     if (current === 'receive-choice' || current === 'send-choice') return choicePage(current);
     // The referral, support and KYC pages hold DFX account data, not the wallet's chain: they show in every mode.
     if (current === 'referral' || current === 'kyc') return dfxPage(current);
@@ -2867,7 +2913,8 @@ export default function PasskeyDesk({
     // (fees, preparation), before the payment holds the wallet.
     const sendBusy = isTradePage(current)
       ? submissionPending || tradeBusy
-      : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
+      : ((current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting') ||
+        (current === 'send-evm' && evmProgress?.status === 'submitting');
     // The wallet's own bank purchase fills the screen and never scrolls: whether a page is that one is the predicate of
     // the trade slot (fitsTrade, see WalletTradeFitSlot), the same the frame of its sign-in states follows.
     const tradeFit = fitsTrade?.(current) === true;
@@ -2904,6 +2951,8 @@ export default function PasskeyDesk({
           onBack={() => leavePage(current)}
           onBusy={supportStage ? setTradeBusy : undefined}
         >
+          {/* The glass design has its row on the selection behind Send. */}
+          {current === 'send' && !glass && evmOffered.length > 0 && <EvmSendEntry onOpen={openEvmSend} />}
           {content}
         </PasskeyWalletPage>
         {configFailureFramed ? null : toastView}

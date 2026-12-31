@@ -632,6 +632,10 @@
     "as": "wallet",
     "text": "To your bank account"
   },
+  "/wallet/send/evm": {
+    "as": "wallet",
+    "text": "Sending is not available for this wallet yet."
+  },
   "/wallet/tx/{txid}": {
     "as": "wallet",
     "text": "Chain transactions"

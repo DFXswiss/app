@@ -31,6 +31,7 @@ describe('passkey wallet routes', () => {
       buy: '/wallet/buy',
       send: '/wallet/send',
       'send-address': '/wallet/send/address',
+      'send-evm': '/wallet/send/evm',
       sell: '/wallet/sell',
       ultra: '/wallet/ultra',
       wallets: '/wallet/wallets',
@@ -55,6 +56,7 @@ describe('passkey wallet routes', () => {
       buy: 'receive',
       send: 'home',
       'send-address': 'send',
+      'send-evm': 'send',
       sell: 'send',
       ultra: 'home',
       // The settings pages of the glass design: the desk opens the settings again on the way back.
@@ -207,6 +209,10 @@ describe('passkey wallet routes', () => {
     expect(openedFromParent({ walletParent: '/wallet' }, 'send-address', '', undefined, true)).toBe(true);
     expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-address', '', undefined, true)).toBe(true);
     expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-address')).toBe(false);
+    // sending on the EVM networks opens from the Send page, in the glass design from its selection
+    expect(openedFromParent({ walletParent: '/wallet/send' }, 'send-evm')).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-evm', '', undefined, true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-evm')).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'receive-address', '', undefined, true)).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send')).toBe(true);
     expect(openedFromParent({}, 'send')).toBe(false);

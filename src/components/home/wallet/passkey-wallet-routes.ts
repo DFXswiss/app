@@ -12,6 +12,7 @@ export type WalletPage =
   | 'send'
   | 'send-address'
   | 'send-choice'
+  | 'send-evm'
   | 'sell'
   | 'ultra'
   | 'wallets'
@@ -39,6 +40,9 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   buy: `${WALLET_ROOT}/buy`,
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
+  // Sending on the EVM networks. No switch of the app: the page follows the family `evm` of wallet-api's config and says
+  // that sending is not available while it is off.
+  'send-evm': `${WALLET_ROOT}/send/evm`,
   sell: `${WALLET_ROOT}/sell`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
@@ -74,6 +78,7 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   send: 'home',
   'send-address': 'send',
   'send-choice': 'home',
+  'send-evm': 'send',
   sell: 'send',
   ultra: 'home',
   wallets: 'home',
@@ -96,6 +101,7 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
   'send-choice': 'Send',
+  'send-evm': 'Send on Ethereum & EVM',
   sell: 'Sell',
   ultra: 'DFX Ultra',
   wallets: 'Wallets',
@@ -182,6 +188,7 @@ const GLASS_CHOICE: Partial<Record<WalletSubpage, 'receive-choice' | 'send-choic
   buy: 'receive-choice',
   send: 'send-choice',
   'send-address': 'send-choice',
+  'send-evm': 'send-choice',
   sell: 'send-choice',
 };
 
