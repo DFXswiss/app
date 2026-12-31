@@ -36,6 +36,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     waystoneConfirmationRejected: (session: unknown) => mockConfirmationRejected(session),
   }),
 }));
+const mockOpenStream = jest.fn();
+jest.mock('../util/wallet-event-stream', () => ({
+  ...jest.requireActual('../util/wallet-event-stream'),
+  openWalletEventStream: (...args: unknown[]) => mockOpenStream(...args),
+}));
 jest.mock('../components/payment/qr-code', () => ({
   QrBasic: ({ data }: { data: string }) => <div data-testid="qr">{data}</div>,
 }));
@@ -110,6 +115,8 @@ import {
   waystoneNetwork,
 } from '../components/home/wallet/passkey-waystone';
 import { waystoneEnvironmentAllowed, waystoneIncoming } from '../util/waystone-wallet';
+import { LIVE_DEBOUNCE_MS, startLiveUpdates } from '../components/home/wallet/passkey-live';
+import { WalletStreamRefused, type WalletStreamEvent } from '../util/wallet-event-stream';
 import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
 import PasskeyWalletPage, { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -2058,6 +2065,118 @@ describe('reads and answers in flight', () => {
     await act(async () => finishRead(ok(account({ mode: 'isolated' }))));
     // The old read changed nothing: the new wallet is still loading, not hidden.
     expect(screen.getByTestId('waystone-loading')).toBeInTheDocument();
+  });
+});
+
+// wallet-api sends `changed` with the kind `chain` when an address, payment, grant or output of the account or the state
+// of the node changes (DFXswiss/wallet-api#450), over the session's one event stream (passkey-live.ts).
+describe('the events of wallet-api', () => {
+  let stop: (() => void) | undefined;
+  let refuseStream: (error: unknown) => void;
+  let onEvent: (event: WalletStreamEvent) => void;
+  const reads = () => wallet.account.mock.calls.length;
+
+  async function advance(ms: number): Promise<void> {
+    await act(async () => jest.advanceTimersByTime(ms));
+    await flush();
+  }
+
+  async function changed(): Promise<void> {
+    act(() => onEvent({ event: 'changed', data: '{"kinds":["chain"]}' }));
+    await advance(LIVE_DEBOUNCE_MS);
+  }
+
+  // The section is ready and the session's stream is open.
+  async function readyWithStream(): Promise<number> {
+    jest.useFakeTimers();
+    mockOpenStream.mockReset();
+    mockOpenStream.mockImplementation((_token: string, handlers: { onEvent: typeof onEvent; onOpen: () => void }) => {
+      onEvent = handlers.onEvent;
+      handlers.onOpen();
+      return new Promise<void>((_resolve, reject) => {
+        refuseStream = reject;
+      });
+    });
+    await renderSection();
+    act(() => {
+      stop = startLiveUpdates('token-1', true);
+    });
+    return reads();
+  }
+
+  afterEach(() => {
+    act(() => stop?.());
+    stop = undefined;
+  });
+
+  it('reads the account at once on an event and shows the new state', async () => {
+    const start = await readyWithStream();
+    wallet.account.mockResolvedValue(
+      ok(account({ utxos: [{ txid: TX_A, vout: 0, amountSats: 42_000, height: 106, confirmations: 1 }] })),
+    );
+    await changed();
+    expect(reads()).toBe(start + 1);
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('42000 sats');
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads nothing by a timer while the stream runs', async () => {
+    const start = await readyWithStream();
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start);
+  });
+
+  it('follows events that come during a read with exactly one more read', async () => {
+    const start = await readyWithStream();
+    let finish!: (value: WaystoneResult<WaystoneAccount>) => void;
+    wallet.account.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await changed();
+    await changed();
+    await changed();
+    expect(reads()).toBe(start + 1);
+    await act(async () => finish(ok(account())));
+    await flush();
+    expect(reads()).toBe(start + 2);
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 2);
+  });
+
+  it("repeats a refused read by the timer, and an event does not go around wallet-api's wait", async () => {
+    const start = await readyWithStream();
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', 60));
+    await changed();
+    expect(reads()).toBe(start + 1);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await changed();
+    expect(reads()).toBe(start + 1);
+    await advance(60_000);
+    expect(reads()).toBe(start + 2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Answered again: the timer has ended.
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 2);
+  });
+
+  it('reads by the timer once wallet-api refuses the session its stream', async () => {
+    const start = await readyWithStream();
+    await act(async () => refuseStream(new WalletStreamRefused(403, 'WalletFeatureDisabled')));
+    await flush();
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+  });
+
+  it('reads nothing on an event once Waystone stopped', async () => {
+    const start = await readyWithStream();
+    wallet.account.mockResolvedValueOnce(refused('waystone-generation-unavailable'));
+    await changed();
+    expect(reads()).toBe(start + 1);
+    expect(screen.queryByTestId('waystone')).not.toBeInTheDocument();
+    await changed();
+    expect(reads()).toBe(start + 1);
   });
 });
 

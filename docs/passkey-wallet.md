@@ -1721,11 +1721,13 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
   Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das
   Schreibbudget von wallet-api für Zahlungen nicht aufbrauchen; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
-  registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto alle paar
-  Sekunden.
-  Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
-  [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
-  Eingänge und neue Zustände müssen als Ereignis in unter einer Sekunde ankommen.
+  registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto
+  bei jedem Ereignis von wallet-api neu (`GET /v1/wallet/events`, Art `chain`, DFXswiss/wallet-api#450): Adresse, Zahlung,
+  Startgutschrift, Coins, Eingänge und Zustand des Knotens kommen so ohne Zeitplan an
+  ([harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
+  Kommt ein Ereignis während eines Lesens, folgt danach genau ein weiteres. Nach Zeitplan (15 s) liest sie nur, wenn die
+  Sitzung keinen Ereignis-Strom hat (`liveUpdates` aus oder abgelehnt) oder um ein abgelehntes Lesen zu wiederholen; ist der
+  Strom unterbrochen, lädt die Wallet wie überall alle 60 s.
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
 - **Guthaben und Verlauf:** Das Guthaben der Zeile ist die Summe der Coins (bestätigt, darunter der noch nicht
   bestätigte Teil). Der gemeinsame Verlauf zeigt die Startgutschrift mit ihrem Zustand, die empfangenen Beträge
@@ -1760,7 +1762,8 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
 - **Knoten nicht bereit:** Meldet wallet-api den Knoten der Kette nicht als `ok` (`node.status` der Kontoantwort), ist
   Waystone nicht erreichbar. Die Wallet prüft das vor der Bestätigung und noch einmal danach an der neuesten
   Kontoantwort (`requireNode` in `src/util/waystone-wallet.ts`); in beiden Fällen wird nichts signiert und nichts
-  gesendet.
+  gesendet. Ein gescheitertes Lesen des Kontos (503 `WaystoneNodeUnavailable`, kein Netz) zählt gleich, und auf ein noch
+  laufendes Lesen wartet die Prüfung.
 - **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
   auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“). Sie liest jede
   Startgutschrift und jede Zahlung zusätzlich aus der API des öffentlichen Explorers und prüft dort, dass jeder Input in
