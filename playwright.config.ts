@@ -19,9 +19,9 @@ function gatePublicUrl(): { REACT_APP_PUBLIC_URL?: string } {
 
 // Visual regression suite (see CONTRIBUTING.md, "Visual regression tests (Playwright)").
 //
-// Project `chromium` is the CI gate: every spec that renders against mocked network answers. Its
-// baselines (`*-chromium-linux.png`) are generated and compared only in the pinned Playwright image
-// of .github/workflows/visual.yml and visual-update.yml; a run anywhere else (macOS, another image)
+// Project `chromium` is the gate: every spec that renders against mocked network answers. Its
+// baselines (`*-chromium-linux.png`) are made (scripts/visual/render.mjs) and compared (scripts/test-runs/runs.json)
+// only in the pinned Playwright image of scripts/visual/image.json, outside the CI; a run anywhere else (macOS, another image)
 // has no baselines to compare with. Everything that makes a screenshot depend on the machine is fixed
 // here: browser build (the image), viewport and device scale, locale, time zone, colour scheme,
 // animations (disabled in every screenshot), caret, and the network (every request outside localhost

@@ -6,9 +6,9 @@
 // - a state's baseline is not committed (`<baseline>-chromium-linux.png`),
 // - a committed baseline of a catalogued spec belongs to no state.
 // Specs build many names at run time (desk and phone variants), so the check does not look for the name in
-// the spec source: the update workflow (.github/workflows/visual-update.yml) removes every baseline no test
-// renders any more, so a shot a spec drops makes its state "not committed" on the next update. The CI gate
-// (.github/workflows/visual.yml) then proves that every catalogued baseline still matches.
+// the spec source: scripts/visual/render.mjs removes every baseline no test
+// renders any more, so a shot a spec drops makes its state "not committed" on the next update. The
+// visual runs outside the CI (scripts/test-runs/runs.json) then prove that every catalogued baseline still matches.
 //
 // Usage (lint job of the PR workflow): node scripts/checks/passkey-visual-catalog.mjs
 import fs from 'node:fs';

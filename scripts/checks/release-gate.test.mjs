@@ -21,7 +21,7 @@ const PR = 1863;
 const HEAD = 'c'.repeat(40);
 const OLD = 'd'.repeat(40);
 const CONTEXT = 'release gate';
-// The item contexts `release gate / <name>`: the two reviews, the two lists and the security analyses.
+// The item contexts `release gate / <name>`: the two reviews and the two lists.
 export const KIND_NAMES = {
   'release-review': 'release review',
   'cloudflare-security-review': 'Cloudflare security review',
@@ -31,11 +31,7 @@ export const LIST_NAMES = { 'test-runs': 'test runs', 'response-times': 'respons
 const TEST_RUNS = 'test-runs';
 const RESPONSE_TIMES = 'response-times';
 const itemContext = (key) => `${CONTEXT} / ${LIST_NAMES[key] ?? KIND_NAMES[key]}`;
-const ANALYSES_CONTEXT = `${CONTEXT} / security analyses`;
-export const ITEM_CONTEXTS = [
-  ...[TEST_RUNS, ...Object.keys(KIND_NAMES), RESPONSE_TIMES].map(itemContext),
-  ANALYSES_CONTEXT,
-];
+export const ITEM_CONTEXTS = [TEST_RUNS, ...Object.keys(KIND_NAMES), RESPONSE_TIMES].map(itemContext);
 // The status the gate set before `release gate`; no rule may require it any more, so only a judged head that carries it
 // as success gets it once as error with this text.
 export const OLD_CONTEXT = 'Release gate (main)';
@@ -115,7 +111,7 @@ const contentsOf = (text) => ({
 });
 
 // The scripts and the lock file as the default branch has them (this checkout). At the head, two test runs that passed
-// one and two hours ago, and a router of two pages with their rows of the same times, one of them over 100 ms.
+// one and two hours ago, and a router of two pages with their rows of the same times, one of them over its maximum.
 const DEFAULT_BRANCH_FILES = [
   'scripts/test-runs/check.js',
   'scripts/test-runs/list.js',
@@ -143,31 +139,12 @@ const ranAt = (hours) => `${hoursAgo(hours).slice(0, 19)}Z`;
 const RAN_ROWS = [`e2e/buy,${ranAt(1)},61.500,4,pass`, `jest/buy,${ranAt(2)},12.000,4,pass`];
 const RAN_TEXT = 'All 2 test runs passed within 72 h, 0 ignored';
 const TABLE_TARGET = `repos/${REPO}/contents/docs/response-times.csv?ref=${HEAD}`;
-const table = (...rows) => `${['endpoint,duration_ms,measured_at,ignored_until', ...rows].join('\n')}\n`;
-const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},140.2,${hoursAgo(2)}`];
-const MEASURED_TEXT = 'All 2 pages measured within 72 h, 1 over 100 ms, 0 ignored';
-
-// The daily runs of the two security analyses on develop, newest first as GitHub lists them.
-const CODEQL = 'codeql.yml';
-const REVIEW_BOT = 'pr-review-bot.yml';
-const analysisTarget = (file) =>
-  `repos/${REPO}/actions/workflows/${file}/runs?branch=develop&event=schedule&per_page=100`;
-const analysisRun = (hours, conclusion = 'success', repository = REPO, event = 'schedule') => ({
-  event,
-  status: 'completed',
-  head_branch: 'develop',
-  created_at: ranAt(hours),
-  conclusion,
-  head_repository: { full_name: repository },
-});
-// A newest run without an end: its first start, or the re-run of one that was red before.
-const unfinished = (hours, state, attempt = 1) => ({
-  ...analysisRun(hours, null),
-  status: state,
-  run_attempt: attempt,
-});
-const byHand = (hours, conclusion) => analysisRun(hours, conclusion, REPO, 'workflow_dispatch');
-const ANALYSES_TEXT = 'the daily runs of CodeQL and the review bot succeeded within 72 h';
+// A row of a measurement alone gets no ignored time, and one without a maximum the default.
+const whole = (row) => row + ({ 3: ',,500,', 4: ',500,' }[row.split(',').length] ?? '');
+const table = (...rows) =>
+  `${['endpoint,duration_ms,measured_at,ignored_until,max_ms,max_reason', ...rows.map(whole)].join('\n')}\n`;
+const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},640.2,${hoursAgo(2)}`];
+const MEASURED_TEXT = 'All 2 pages measured within 72 h, 1 over their maximum, 0 ignored';
 
 // A module of the entries that gives the text of every file of a folder, and the script of the other list.
 const READ_FOLDER = `const fs = require('node:fs');
@@ -206,11 +183,6 @@ export function passingWorld() {
     // The files of the folders beside the two lists at the head by their names; a folder that is not named is not there.
     entries: {},
     router: ROUTER,
-    // The answers with the runs of the two security analyses.
-    analyses: {
-      [CODEQL]: { workflow_runs: [analysisRun(1), analysisRun(25)] },
-      [REVIEW_BOT]: { workflow_runs: [analysisRun(2)] },
-    },
     defaultBranch: {},
     fail: [],
   };
@@ -250,7 +222,6 @@ function prepareRun(world, env) {
   ]) {
     if (text !== null) put(`repos/${REPO}/contents/${file}?ref=${head}`, contentsOf(text));
   }
-  for (const [file, answer] of Object.entries(world.analyses)) put(analysisTarget(file), answer);
   // The statuses the commit has already: the combined status, the newest of each context first.
   put(`repos/${REPO}/commits/${head}/status?per_page=100`, { state: 'pending', statuses: world.statuses ?? [] });
   // Comment ids grow with their position, as on GitHub: a later comment is a newer one.
@@ -352,7 +323,7 @@ const passRecords = [comment('alice', record('release-review')), comment('bob', 
 const EDITED_TEXT = 'edited record - post a new record comment';
 const MALFORMED_TEXT = 'malformed record - post a new record comment';
 const REVIEW_TEXT = 'record in a review comment - post a new record comment';
-const SUCCESS_TEXT = 'The test runs, both reviews, the response times and the security analyses passed';
+const SUCCESS_TEXT = 'The test runs, both reviews and the response times passed';
 const ERROR_TEXT = 'The release gate could not judge this head; see the run';
 const status = (state, description, context = CONTEXT, target_url = RUN_URL) => ({
   context,
@@ -367,7 +338,6 @@ const passingStatuses = () => [
   status('success', RAN_TEXT, itemContext(TEST_RUNS)),
   ...Object.keys(KIND_NAMES).map((kind) => status('success', RECORDED_TEXT, itemContext(kind))),
   status('success', MEASURED_TEXT, itemContext(RESPONSE_TIMES)),
-  status('success', ANALYSES_TEXT, ANALYSES_CONTEXT),
   status('success', SUCCESS_TEXT),
 ];
 
@@ -405,10 +375,9 @@ export const CASES = [
       w.tests = null;
       w.table = null;
       w.comments = [comment('alice', record('release-review')), comment('bob', 'x', edited)];
-      w.analyses[CODEQL].workflow_runs = [];
     }),
     final: 'failure',
-    description: 'failed: test runs, release review, Cloudflare security review, response times, security analyses',
+    description: 'failed: test runs, release review, Cloudflare security review, response times',
   },
   // The test runs: scripts/test-runs/check.test.js holds the rules; here what the gate makes of them.
   ...[
@@ -447,7 +416,11 @@ export const CASES = [
     final: 'success',
     items: [
       status('success', '1 of 2 test runs passed within 72 h, 1 ignored', itemContext(TEST_RUNS)),
-      status('success', '1 of 2 pages measured within 72 h, 0 over 100 ms, 1 ignored', itemContext(RESPONSE_TIMES)),
+      status(
+        'success',
+        '1 of 2 pages measured within 72 h, 0 over their maximum, 1 ignored',
+        itemContext(RESPONSE_TIMES),
+      ),
     ],
   },
   ...['scripts/test-runs/runs.json', 'docs/test-results.csv'].map((file) => ({
@@ -517,26 +490,36 @@ export const CASES = [
   // The response times: scripts/response-times/check.test.js holds the rules; here what the gate makes of them.
   ...[
     ['no file', null, 'No file docs/response-times.csv: 2 pages not measured'],
-    ['a page without a row', table(MEASURED_ROWS[0]), '2 pages: 1 without a row; 0 over 100 ms, 0 ignored'],
+    ['a page without a row', table(MEASURED_ROWS[0]), '2 pages: 1 without a row; 0 over their maximum, 0 ignored'],
     [
       'a page without a measurement',
       table(MEASURED_ROWS[0], '/tx/{id},0,0'),
-      '2 pages: 1 not measured; 0 over 100 ms, 0 ignored',
+      '2 pages: 1 not measured; 0 over their maximum, 0 ignored',
     ],
     [
       'a measurement older than 72 hours',
-      table(MEASURED_ROWS[0], `/tx/{id},140.2,${hoursAgo(75)}`),
-      '2 pages: 1 older than 72 h; 1 over 100 ms, 0 ignored',
+      table(MEASURED_ROWS[0], `/tx/{id},640.2,${hoursAgo(75)}`),
+      '2 pages: 1 older than 72 h; 1 over their maximum, 0 ignored',
     ],
     [
       'a measurement in the future',
       table(MEASURED_ROWS[0], `/tx/{id},20.0,${hoursAgo(-24)}`),
-      '2 pages: 1 in the future; 0 over 100 ms, 0 ignored',
+      '2 pages: 1 in the future; 0 over their maximum, 0 ignored',
     ],
     [
       'an unreadable row',
       table(MEASURED_ROWS[0], '/tx/{id},fast,yesterday'),
-      '2 pages: 1 unreadable; 0 over 100 ms, 0 ignored',
+      '2 pages: 1 unreadable; 0 over their maximum, 0 ignored',
+    ],
+    [
+      'a page without a maximum',
+      table(MEASURED_ROWS[0], `${MEASURED_ROWS[1]},,,`),
+      '2 pages: 1 without a maximum; 1 over their maximum, 0 ignored',
+    ],
+    [
+      'a maximum above the default without a reason',
+      table(MEASURED_ROWS[0], `${MEASURED_ROWS[1]},,900,`),
+      '2 pages: 1 above the default without a reason; 0 over their maximum, 0 ignored',
     ],
   ].map(([what, text, description]) => ({
     name: `the response times with ${what} fail`,
@@ -549,7 +532,9 @@ export const CASES = [
     name: 'a page the router of the head adds fails until it is measured',
     world: change((w) => (w.router = ROUTER.replace('];', "  { path: '/new', element: <New /> },\n];"))),
     final: 'failure',
-    items: [status('failure', '3 pages: 1 without a row; 1 over 100 ms, 0 ignored', itemContext(RESPONSE_TIMES))],
+    items: [
+      status('failure', '3 pages: 1 without a row; 1 over their maximum, 0 ignored', itemContext(RESPONSE_TIMES)),
+    ],
   },
   {
     name: 'an error reading the response times sets the status error and fails, never no file',
@@ -571,108 +556,6 @@ export const CASES = [
     final: 'error',
     exit: 1,
     notPosted: [itemContext(RESPONSE_TIMES)],
-  },
-  // The security analyses: the newest daily run of each on develop.
-  ...[
-    ['no run of CodeQL', { [CODEQL]: [] }, 'CodeQL: no daily run'],
-    ['no run of the review bot', { [REVIEW_BOT]: [] }, 'review bot: no daily run'],
-    // A run by hand may be of a state whose success says nothing about the npm audit; the answer is checked, not only
-    // asked for.
-    ['only a successful run by hand on develop', { [REVIEW_BOT]: [byHand(1)] }, 'review bot: no daily run'],
-    [
-      'a successful run by hand after a failed daily one',
-      { [REVIEW_BOT]: [byHand(1), analysisRun(2, 'failure'), analysisRun(26)] },
-      'review bot: newest daily run not successful',
-    ],
-    [
-      'a successful run by hand after a stale daily one',
-      { [CODEQL]: [byHand(1), analysisRun(73)] },
-      'CodeQL: older than 72 h',
-    ],
-    ['a run of another branch', { [CODEQL]: [{ ...analysisRun(1), head_branch: 'trunk' }] }, 'CodeQL: no daily run'],
-    [
-      'one running and one failed',
-      { [CODEQL]: [unfinished(1, 'in_progress')], [REVIEW_BOT]: [analysisRun(1, 'failure')] },
-      'CodeQL: newest daily run not completed; review bot: newest daily run not successful',
-    ],
-    [
-      'one failed and one running',
-      { [CODEQL]: [analysisRun(1, 'failure')], [REVIEW_BOT]: [unfinished(1, 'queued')] },
-      'CodeQL: newest daily run not successful; review bot: newest daily run not completed',
-    ],
-    [
-      'a re-run that failed again',
-      { [CODEQL]: [{ ...analysisRun(1, 'failure'), run_attempt: 2 }, analysisRun(25)] },
-      'CodeQL: newest daily run not successful',
-    ],
-    [
-      'a green re-run of a stale run',
-      { [CODEQL]: [{ ...analysisRun(73), run_attempt: 2, run_started_at: ranAt(1) }] },
-      'CodeQL: older than 72 h',
-    ],
-    ['a stale run', { [CODEQL]: [analysisRun(73)] }, 'CodeQL: older than 72 h'],
-    ['a failed run', { [REVIEW_BOT]: [analysisRun(1, 'failure')] }, 'review bot: newest daily run not successful'],
-    ['a cancelled run', { [CODEQL]: [analysisRun(1, 'cancelled')] }, 'CodeQL: newest daily run not successful'],
-    [
-      'a failed run after a successful one',
-      { [CODEQL]: [analysisRun(1, 'failure'), analysisRun(25)] },
-      'CodeQL: newest daily run not successful',
-    ],
-    [
-      'only a run of a fork whose branch is named develop',
-      { [CODEQL]: [analysisRun(1, 'success', 'someone/app')] },
-      'CodeQL: no daily run',
-    ],
-    [
-      'both unproven',
-      { [CODEQL]: [analysisRun(1, 'failure')], [REVIEW_BOT]: [analysisRun(100)] },
-      'CodeQL: newest daily run not successful; review bot: older than 72 h',
-    ],
-  ].map(([what, runs, description]) => ({
-    name: `the security analyses with ${what} fail`,
-    world: change((w) => {
-      for (const [file, list] of Object.entries(runs)) w.analyses[file].workflow_runs = list;
-    }),
-    final: 'failure',
-    description: 'failed: security analyses',
-    items: [status('failure', description, ANALYSES_CONTEXT)],
-  })),
-  // While the newest run has no end no older green one counts in its place.
-  ...[
-    ['a re-run of a red run in progress', unfinished(2, 'in_progress', 2)],
-    ['a first start in the queue', unfinished(1, 'queued')],
-  ].map(([what, run]) => ({
-    name: `the security analyses with ${what} after a green run wait`,
-    world: change((w) => (w.analyses[CODEQL].workflow_runs = [run, analysisRun(26)])),
-    final: 'pending',
-    description: 'waiting for: security analyses',
-    items: [status('pending', 'CodeQL: newest daily run not completed', ANALYSES_CONTEXT)],
-  })),
-  ...[
-    ['a green re-run of a red run', [{ ...analysisRun(2), run_attempt: 2 }, analysisRun(26)]],
-    ['a run of 71 hours ago', [analysisRun(71)]],
-    ['a successful run after a failed one', [analysisRun(1), analysisRun(25, 'failure')]],
-    ['a failed run by hand after a successful daily one', [byHand(1, 'failure'), analysisRun(2)]],
-    ['a failed run of a fork after a successful one', [analysisRun(1, 'failure', 'someone/app'), analysisRun(2)]],
-  ].map(([what, list]) => ({
-    name: `the security analyses with ${what} pass`,
-    world: change((w) => (w.analyses[CODEQL].workflow_runs = list)),
-    final: 'success',
-    items: [status('success', ANALYSES_TEXT, ANALYSES_CONTEXT)],
-  })),
-  {
-    name: 'an error reading the runs of an analysis sets the status error and fails, never no run',
-    world: change((w) => w.fail.push(analysisTarget(REVIEW_BOT))),
-    final: 'error',
-    exit: 1,
-    notPosted: [ANALYSES_CONTEXT],
-  },
-  {
-    name: 'an answer without a list of runs sets the status error and fails, never no run',
-    world: change((w) => (w.analyses[CODEQL] = {})),
-    final: 'error',
-    exit: 5, // of jq
-    notPosted: [ANALYSES_CONTEXT],
   },
   {
     name: 'a head that moved since the event fails the run without a status',
@@ -1452,10 +1335,10 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
   assert.doesNotMatch(script, /\/cancel\b|\/force-cancel\b|\brerun\b|\bsleep\b|date \+%s/);
   assert.doesNotMatch(script, /recorders\.(json|txt|ya?ml)|GITHUB_WORKSPACE|\.github\//);
   const workflow = parse(GATE_YML);
-  // It reads and writes commit statuses only: runs (actions) are read for the security analyses and never changed.
+  // It reads and writes commit statuses only, and reads no run of a workflow: a heavy result counts by its row alone.
+  assert.doesNotMatch(script, /repos\/\$\{REPO\}\/actions\//);
   assert.deepEqual(workflow.permissions, {});
   assert.deepEqual(workflow.jobs.evaluate.permissions, {
-    actions: 'read',
     contents: 'read',
     issues: 'read',
     'pull-requests': 'read',
@@ -1463,72 +1346,6 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
   });
   assert.equal(workflow.jobs.evaluate.steps[0].env.RECORDERS, '${{ vars.A38_RELEASE_RECORDERS }}');
   assert.equal(workflow.jobs.evaluate.steps.length, 1);
-});
-
-// The release gates of other repositories read the run name and the summary job name of the full-stack run, also through
-// the log line of "Resolve heads". Without the input specs both read exactly `Full-stack E2E (branch …`; a partial run
-// (input specs) reads `Full-stack E2E (partial: …` and `Full-stack E2E (partial run, not run; …`, so no gate that reads
-// `Full-stack E2E (branch ` takes it for a full run, and its summary job is skipped.
-const readWorkflowFile = (file) => fs.readFileSync(new URL(`.github/workflows/${file}`, root), 'utf8');
-test('release gate: the run name and the summary job of the full-stack run stay as other gates read them', () => {
-  const stackText = readWorkflowFile('full-stack-e2e.yml');
-  const stack = parse(stackText);
-  // Nothing for the switch set test, so its runs keep the names those gates count; a run of the set prd is named apart.
-  const SWITCH_SET = "${{ inputs.switch_set == 'prd' && ' switch set prd' || '' }}";
-  assert.equal(
-    stack['run-name'],
-    "Full-stack E2E (${{ inputs.specs != '' && format('partial: {0}; ', inputs.specs) || '' }}branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})" +
-      SWITCH_SET,
-  );
-  assert.equal(
-    stack.jobs.result.name,
-    "Full-stack E2E (${{ inputs.specs != '' && 'partial run, not run; ' || '' }}branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})" +
-      SWITCH_SET,
-  );
-  assert.equal(stack.on.workflow_dispatch.inputs.switch_set.default, 'test');
-  assert.equal(stack.jobs.result.if, "always() && inputs.specs == ''");
-  assert.equal(stack.jobs.shard.if, "inputs.specs == ''");
-  assert.ok(
-    stackText.includes(
-      'echo "Branch ${BRANCH}: app ${app}, API ${api}, wallet-api ${wallet_api}, front-api ${front_api}"',
-    ),
-    'the log line of Resolve heads stays as it is',
-  );
-});
-
-// "Resolve heads" of full-stack-e2e.yml refuses an override of exactly '-', which the run name could not tell from an
-// empty one, before it reads the key or resolves anything.
-test('release gate: the full-stack run refuses an override of exactly "-"', () => {
-  const step = parse(readWorkflowFile('full-stack-e2e.yml')).jobs.heads.steps.find(
-    (s) => s.name === 'Resolve the four commits',
-  );
-  const runHeads = (overrides) =>
-    spawnSync('bash', ['-c', step.run], {
-      encoding: 'utf8',
-      env: {
-        PATH: process.env.PATH,
-        BRANCH: 'staging',
-        APP: '',
-        WALLET_API: '',
-        FRONT_API: '',
-        BACKEND: '',
-        KEY: '',
-        GH_TOKEN: '',
-        ...overrides,
-      },
-    });
-  const REFUSED = "An override of exactly '-' is not allowed";
-  for (const name of ['APP', 'WALLET_API', 'FRONT_API', 'BACKEND']) {
-    const got = runHeads({ [name]: '-' });
-    assert.equal(got.status, 1, name);
-    assert.match(got.stdout, new RegExp(REFUSED), name);
-  }
-  // Without '-' the step goes on to the next check (here the missing key), so the refusal is the override's.
-  for (const value of ['', '--', 'staging', 'a-b']) {
-    const got = runHeads({ APP: value });
-    assert.doesNotMatch(got.stdout, new RegExp(REFUSED), value);
-    assert.match(got.stdout, /E2E_API_CHECKOUT_KEY is not available/, value);
-  }
 });
 
 // Each mutation removes or widens one condition of the job evaluate; at least one case must fail on it.
@@ -1695,23 +1512,6 @@ export const MUTATIONS = [
   ['the token is not given to the package manager', 'env -u GH_TOKEN npm', 'npm'],
   ['the token is not given to the script', 'env -u GH_TOKEN node', 'node'],
   ['no install scripts', ' --ignore-scripts', ''],
-  // The security analyses.
-  ['the analysis CodeQL', "for analysis in 'codeql.yml CodeQL' ", 'for analysis in '],
-  ['the analysis of the review bot', " 'pr-review-bot.yml review bot'; do", '; do'],
-  ['the branch of the analyses', 'runs?branch=develop&event', 'runs?event'],
-  ['only daily runs of the analyses asked for', '&event=schedule&per_page', '&per_page'],
-  ['only daily runs of the analyses counted', '.event == "schedule" and .head_branch', '.head_branch'],
-  ['the branch of an analysis', ' and .head_branch == "develop"', ''],
-  ['an analysis without an end', 'elif .status != "completed" then', 'elif false then'],
-  ['an analysis without an end waits', 'analyses=pending', 'analyses=success'],
-  ['a failed analysis beside a running one', 'elif [ "$analyses" = success ]; then', 'else'],
-  ['a list of the runs', 'else error("no list of runs") end', 'else [] end'],
-  ['the repository of an analysis', ' and .head_repository.full_name == $repo))', '))'],
-  ['the newest run of an analysis', '| max_by(.created_at)\n', '| min_by(.created_at)\n'],
-  ['an analysis without a run', 'if . == null then "no daily run"', 'if . == null then "passed"'],
-  ['the end of an analysis', 'elif .conclusion != "success" then', 'elif false then'],
-  ['the age of an analysis', 'elif now - (.created_at | fromdateiso8601) > 72 * 3600 then', 'elif false then'],
-  ['an unproven analysis fails its item', 'analyses=failure\n', 'analyses=success\n'],
   ['the status context', "context='release gate'", "context='Release gate'"],
   ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
 ];
@@ -1818,24 +1618,6 @@ export const CAUGHT_BY = {
   'the token is not given to the package manager': 'everything recorded on the head passes',
   'the token is not given to the script': 'everything recorded on the head passes',
   'no install scripts': 'everything recorded on the head passes',
-  // The security analyses.
-  'the analysis CodeQL': 'the security analyses with no run of CodeQL fail',
-  'the analysis of the review bot': 'the security analyses with no run of the review bot fail',
-  'the branch of the analyses': 'everything recorded on the head passes',
-  'only daily runs of the analyses asked for': 'everything recorded on the head passes',
-  'only daily runs of the analyses counted': 'the security analyses with only a successful run by hand on develop fail',
-  'the branch of an analysis': 'the security analyses with a run of another branch fail',
-  'an analysis without an end': 'the security analyses with a re-run of a red run in progress after a green run wait',
-  'an analysis without an end waits':
-    'the security analyses with a re-run of a red run in progress after a green run wait',
-  'a failed analysis beside a running one': 'the security analyses with one failed and one running fail',
-  'a list of the runs': 'an answer without a list of runs sets the status error and fails, never no run',
-  'the repository of an analysis': 'the security analyses with only a run of a fork whose branch is named develop fail',
-  'the newest run of an analysis': 'the security analyses with a failed run after a successful one fail',
-  'an analysis without a run': 'the security analyses with no run of CodeQL fail',
-  'the end of an analysis': 'the security analyses with a failed run fail',
-  'the age of an analysis': 'the security analyses with a stale run fail',
-  'an unproven analysis fails its item': 'the security analyses with a stale run fail',
   'the status context': 'everything recorded on the head passes',
   'the stop on errors': 'an error while reading the comments sets the status error and fails',
 };

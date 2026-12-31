@@ -170,7 +170,7 @@ test('the scripts the release gate fetches one by one are all it needs', (t) => 
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.copyFileSync(path.join(ROOT, file), path.join(root, file));
   }
-  // The compiler: the last job of full-stack-e2e.yml installs the packages of e2e-stack/ alone.
+  // The compiler: a run may have installed the packages of e2e-stack/ alone.
   const modules = ['node_modules', 'e2e-stack/node_modules'].map((folder) => path.join(ROOT, folder));
   const env = { ...process.env, NODE_PATH: modules.join(path.delimiter) };
   for (const folder of ['test-runs', 'response-times']) {

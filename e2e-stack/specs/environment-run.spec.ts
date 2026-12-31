@@ -11,7 +11,7 @@
  *   the stand-in nor the address on no list gets them, and the run fails naming them;
  * - the allowed requests pass and are logged one line each with the times the guard measured (connection, waiting
  *   for the first byte, download, total), also every hop of an allowed redirect, which the guard follows itself, a
- *   request above 100 ms marked slow, the query token removed; console errors and warnings are logged;
+ *   request above SLOW_MS marked slow, the query token removed; console errors and warnings are logged;
  * - a blocked error report of the app names what it reports, redacted, without the account or the stack;
  * - the failed test keeps its screenshot, and no trace is recorded.
  * And in a child run of specs/environment-checks/internals.check.ts: Playwright's internals (`_innerFetch`,

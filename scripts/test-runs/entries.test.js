@@ -35,7 +35,7 @@ const KINDS = [
     form: TESTS,
     run: (minutes, isBad, until = '') => [`${iso(minutes).slice(0, 19)}Z`, '1.0', '4', isBad ? 'fail' : 'pass', until],
   },
-  { form: TIMES, run: (minutes, isBad, until = '') => [isBad ? '150.0' : '7.0', iso(minutes), until] },
+  { form: TIMES, run: (minutes, isBad, until = '') => [isBad ? '650.0' : '7.0', iso(minutes), until] },
 ];
 
 // A repository with a list of the rows a, b and c on `develop`.
@@ -162,7 +162,10 @@ for (const kind of KINDS) {
         assert.ok(seen.length >= 2);
         for (const rows of seen.splice(0)) {
           for (const name of ['a', 'b', 'c']) {
-            assert.ok([before, after].some((held) => String(held.get(name)) === String(rows.get(name))), name);
+            assert.ok(
+              [before, after].some((held) => String(held.get(name)) === String(rows.get(name))),
+              name,
+            );
           }
         }
       }
@@ -404,7 +407,7 @@ test('of two runs of one time the worse one stays, and one of a clock that is ah
   const [good, bad] = [entry(2, TESTS, { a: ran(1) }, '00000001'), entry(2, TESTS, { a: ran(1, true) }, '00000002')];
   assert.equal(mergedText(TESTS, text, new Map([good, bad])), `${text}a,${ran(1, true)}\n`);
   const slow = [90, 8].map((ms, index) => entry(2, TIMES, { a: [`${ms}.0`, iso(1), ''] }, `0000000${index}`));
-  assert.equal(mergedText(TIMES, `${TIMES.header}\n`, new Map(slow)), `${TIMES.header}\na,90.0,${iso(1)},\n`);
+  assert.equal(mergedText(TIMES, `${TIMES.header}\n`, new Map(slow)), `${TIMES.header}\na,90.0,${iso(1)},,500,\n`);
   assert.equal(
     mergedText(TESTS, `${text}a,${ran(0)}\n`, new Map([entry(1, TESTS, { a: ran(60) })])),
     `${text}a,${ran(0)}\n`,
