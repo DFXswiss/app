@@ -14,7 +14,14 @@ import {
   type JSX,
 } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
+import {
+  ADDRESS_COPIED,
+  COPY_REFUSED_TILE,
+  PAYMENT_REQUEST_COPIED,
+  TXID_COPIED,
+  useCopyFeedback,
+  type CopyFeedback,
+} from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { Lnurl } from '../../../util/lnurl';
@@ -51,7 +58,9 @@ import { PasskeyContactName, PasskeySaveContact } from './passkey-contact-save';
 import type { ChosenContact } from './passkey-contact-choice';
 import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
+import type { QrSign } from './passkey-qr-mark';
 import PasskeyReceiveCode from './passkey-receive-code';
+import type { ReceiveRequest } from './passkey-receive-request';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
 import {
   LightningAddressNote,
@@ -1038,10 +1047,18 @@ export function ReceiveDeposit({
   notice,
   buy,
   lead,
+  sign,
+  request,
+  amount,
 }: {
   shown: string | undefined;
   whole: boolean;
   notice?: ReactNode;
+  // Glass design only: the sign of the network in the code, the asked amount, whose payment link Copy and Share then
+  // hand over, and the row that asks for one.
+  sign?: QrSign;
+  request?: ReceiveRequest;
+  amount?: ReactNode;
   buy?: { onClick: () => void; disabled: boolean };
   lead?: ReactNode;
 }): JSX.Element {
@@ -1051,7 +1068,7 @@ export function ReceiveDeposit({
   resetCopiedRef.current = resetCopied;
   useLayoutEffect(() => {
     resetCopiedRef.current();
-  }, [shown]);
+  }, [shown, request?.payload]);
   const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
   const glass = useContext(GlassDesignContext);
   // The whole sentence for screen readers, without taking room from the fitted page (the button shows it).
@@ -1072,13 +1089,16 @@ export function ReceiveDeposit({
           <PasskeyReceiveCode
             address={shown}
             whole={whole}
+            sign={sign}
+            request={request}
             copied={copied}
-            onCopy={() => void copy(shown, ADDRESS_COPIED)}
+            onCopy={() => void (request ? copy(request.payload, PAYMENT_REQUEST_COPIED) : copy(shown, ADDRESS_COPIED))}
             notice={notice}
           />
         ) : (
           notice
         )}
+        {amount}
         {status}
       </div>
     );
@@ -1628,6 +1648,7 @@ export function PasskeyRecipientCapture({
   onManual?: () => void;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const t = (key: string) => translate('screens/home', key);
   const [manualOpen, setManualOpen] = useState(false);
   const [entry, setEntry] = useState('');
@@ -1961,7 +1982,10 @@ export function PasskeyRecipientCapture({
             ) : null}
           </div>
         ) : (
-          <p className={CAMERA_HINT}>{t(texts.hint)}</p>
+          // Every scan page of the glass design's Send says the same, whatever the wallet can pay.
+          <p className={CAMERA_HINT}>
+            {t(glass && texts === SEND_RECIPIENT_TEXTS ? SEND_RECIPIENT_TEXTS_ANY.hint : texts.hint)}
+          </p>
         )}
         {!cameraOff ? (
           <div className={CAMERA_FINDER_LAYER}>

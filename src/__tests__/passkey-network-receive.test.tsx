@@ -165,7 +165,14 @@ async function renderReceive(
   const onBuy = jest.fn();
   const view = render(
     <main>
-      <PasskeyNetworkReceive mode={mode} networks={OFFERED[mode]} sources={sources(patch)} onBuy={onBuy} {...props} />
+      <PasskeyNetworkReceive
+        mode={mode}
+        networks={OFFERED[mode]}
+        sources={sources(patch)}
+        onBuy={onBuy}
+        onDone={jest.fn()}
+        {...props}
+      />
     </main>,
   );
   await act(async () => undefined);
@@ -412,6 +419,7 @@ describe('PasskeyNetworkReceive', () => {
           networks={OFFERED.testnet}
           sources={sources()}
           onBuy={jest.fn()}
+          onDone={jest.fn()}
           linked="waystone"
         />
       </main>,
@@ -425,6 +433,7 @@ describe('PasskeyNetworkReceive', () => {
           networks={OFFERED.testnet}
           sources={sources()}
           onBuy={jest.fn()}
+          onDone={jest.fn()}
           linked="waystone"
         />
       </main>,
@@ -454,6 +463,7 @@ describe('PasskeyNetworkReceive', () => {
           networks={OFFERED.mainnet}
           sources={sources({ bitcoin: { read, receiveIndex: 3, reading: false } })}
           onBuy={jest.fn()}
+          onDone={jest.fn()}
           linked="bitcoin"
         />
       </main>,
@@ -475,6 +485,7 @@ describe('PasskeyNetworkReceive', () => {
           networks={OFFERED.mainnet}
           sources={sources({ bitcoin })}
           onBuy={jest.fn()}
+          onDone={jest.fn()}
           linked="bitcoin"
         />
       </main>

@@ -3812,6 +3812,55 @@ describe('ConnectPasskey after a reload', () => {
     }
   });
 
+  // The prompt of this opening was dismissed already: the step is left for the choice, and no second prompt opens.
+  it('opens no second prompt from the password step where the prompt of this opening was dismissed', async () => {
+    const onOpen = FeatureFlags.walletPasskeyOnOpen;
+    mockPathname = '/login/passkey';
+    mockKey = 'prompted-before-the-password-step';
+    FeatureFlags.walletReload = true;
+    FeatureFlags.passwordWallet = true;
+    FeatureFlags.walletPasskeyOnOpen = false;
+    mockRestore.mockResolvedValue(undefined);
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    mockLogin.mockRejectedValue(Object.assign(new Error('NotAllowedError'), { name: 'NotAllowedError' }));
+    const renderLogin = async () => {
+      const view = render(
+        <ConnectPasskey
+          rootRef={createRef<HTMLDivElement>()}
+          scrollRef={createRef<HTMLDivElement>()}
+          wallet={'Passkey' as never}
+          isConnect={false}
+          loginReturn={() => '/partner/onboarding-fee'}
+          onLogin={mockOnLogin}
+          onCancel={mockOnCancel}
+          onSwitch={mockOnSwitch}
+        />,
+      );
+      await act(async () => undefined);
+      return view;
+    };
+    try {
+      const first = await renderLogin();
+      expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      first.unmount();
+
+      mockRestore.mockResolvedValue(locked());
+      await renderLogin();
+      expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+      await click('Use another passkey');
+      await act(async () => undefined);
+      expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+    } finally {
+      FeatureFlags.walletPasskeyOnOpen = onOpen;
+      mockKey = undefined;
+      mockLogin.mockReset();
+    }
+  });
+
   // Review 1 of #2454 at 4a20f1b: only the unlock step of a session a reload reopened comes back after the header's
   // arrow. The unlock step of a fresh sign-in and the set step after a registration end their session when the arrow
   // removes them, so they offer no other login (a token of their own: the kept sessions of this module stay).

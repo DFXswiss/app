@@ -54,7 +54,7 @@ export function useBlockchain(): BlockchainInterface {
       [Blockchain.BINANCE_SMART_CHAIN]: 'BNB',
       [Blockchain.ARBITRUM]: 'ETH',
       [Blockchain.OPTIMISM]: 'ETH',
-      [Blockchain.POLYGON]: 'MATIC',
+      [Blockchain.POLYGON]: 'POL',
       [Blockchain.BASE]: 'ETH',
       [Blockchain.GNOSIS]: 'xDAI',
       [Blockchain.HAQQ]: 'ISLM',

@@ -181,7 +181,8 @@ export default function PasskeyWalletCard({
         </>
       ) : (
         <>
-          <p className="mt-8 text-sm leading-[1.43] text-white/80">{t('Total balance')}</p>
+          {glass && <p className="mt-5 text-[20px] font-semibold leading-[1.3]">{t('Welcome')}</p>}
+          <p className={`${glass ? 'mt-3' : 'mt-8'} text-sm leading-[1.43] text-white/80`}>{t('Total balance')}</p>
           <button
             className={`mt-1 block min-h-[44px] max-w-full text-left ${focus}`}
             onClick={() => onExpandedChange(!expanded)}

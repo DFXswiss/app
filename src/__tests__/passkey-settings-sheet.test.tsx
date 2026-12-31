@@ -102,6 +102,7 @@ describe('PasskeySettingsSheet', () => {
     cleanup();
     const toggle = jest.fn();
     renderSheet({}, { checked: true, effect: true, available: true, toggle, settle: jest.fn() });
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     const control = screen.getByRole('group', { name: 'Glass effect' });
     const on = within(control).getByRole('button', { name: 'On' });
     expect(on).toHaveAttribute('aria-pressed', 'true');
@@ -114,6 +115,7 @@ describe('PasskeySettingsSheet', () => {
   it('labels the glass effect An in German and disables it when the browser requires opaque controls', () => {
     mockLanguageIndex = 0;
     renderSheet({}, { checked: false, effect: false, available: false, toggle: jest.fn(), settle: jest.fn() });
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     const control = screen.getByRole('group', { name: 'Glass effect' });
     expect(within(control).getByRole('button', { name: 'An' })).toBeDisabled();
     expect(within(control).getByRole('button', { name: 'Aus', pressed: true })).toBeDisabled();
@@ -797,13 +799,39 @@ describe('PasskeySettingsSheet in the glass design', () => {
     return expert;
   }
 
-  const expertSwitch = () => screen.getByRole('switch', { name: 'Expert mode' });
+  const expertRow = () => screen.getByRole('button', { name: 'Expert mode' });
+  const features = () => screen.getByRole('group', { name: 'Additional features' });
   const headings = () => screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
 
-  it('groups the entries under Display, Advanced, Wallet and support, Security and help', () => {
+  it('folds Display like the other groups and names what is in it', () => {
+    renderSheet({}, glass);
+    const display = screen.getByRole('button', { name: 'Display' });
+    expect(display).toHaveAttribute('aria-expanded', 'false');
+    expect(display).toHaveAccessibleDescription('Currency, Language, Glass effect');
+    expect(screen.queryByRole('group', { name: 'Currency' })).toBeNull();
+    fireEvent.click(display);
+    for (const name of ['Currency', 'Language', 'Glass effect']) {
+      expect(screen.getByRole('group', { name })).toBeVisible();
+    }
+  });
+
+  it.each([
+    [undefined, undefined],
+    [0, 'Not verified yet'],
+    [30, 'KYC level 30'],
+  ])('shows the account on top with the KYC level %s as the app holds it', (kycLevel, line) => {
+    renderSheet({ kycLevel }, glass);
+    const account = screen.getByTestId('passkey-settings-account');
+    expect(account).toHaveTextContent('Your account');
+    expect(account).toHaveTextContent('Passkey on this device: Unlocked');
+    if (line) expect(screen.getByTestId('passkey-settings-kyc')).toHaveTextContent(line);
+    else expect(screen.queryByTestId('passkey-settings-kyc')).toBeNull();
+  });
+
+  it('groups the entries under Advanced, Wallet and support, Security and help', () => {
     const expert = { state: mode(false), onExpertMode: jest.fn(), onNetworkMode: jest.fn(), onRetry: jest.fn() };
     const props = renderSheet({ expert, onWallets: jest.fn(), onSupport: jest.fn(), onReferral: jest.fn() }, glass);
-    expect(headings()).toEqual(['Display', 'Advanced', 'Wallet and support', 'Security and help']);
+    expect(headings()).toEqual(['Advanced', 'Wallet and support', 'Security and help']);
     // The settings alone come up from below (wallet-glass.css).
     expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveClass('passkey-settings-sheet');
     const wallets = screen.getByRole('button', { name: /Manage wallets/ });
@@ -818,12 +846,12 @@ describe('PasskeySettingsSheet in the glass design', () => {
 
   it('leaves out the groups without an entry, and shows the FAQ where there are no support pages', () => {
     renderSheet({}, glass);
-    expect(headings()).toEqual(['Display', 'Wallet and support', 'Security and help']);
+    expect(headings()).toEqual(['Wallet and support', 'Security and help']);
     expect(screen.getByRole('link', { name: /Support for your questions/ })).toBeVisible();
     cleanup();
     FeatureFlags.walletSettingsGroups = false;
     renderSheet({}, glass);
-    expect(headings()).toEqual(['Display', 'Security and help']);
+    expect(headings()).toEqual(['Security and help']);
     expect(screen.getByRole('button', { name: 'Security' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('button', { name: 'Help' })).toHaveAttribute('aria-expanded', 'false');
   });
@@ -865,46 +893,105 @@ describe('PasskeySettingsSheet in the glass design', () => {
     expect(screen.queryByRole('button', { name: 'Danger zone' })).not.toBeInTheDocument();
   });
 
-  it('switches Expert mode with a switch of its own and offers the network while it is on', () => {
-    let expert = renderExpert(mode(false));
-    expect(expertSwitch()).not.toBeChecked();
-    expect(expertSwitch()).toHaveAccessibleDescription('Switch between Mainnet and Testnet');
-    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
-    fireEvent.click(expertSwitch());
-    expect(expert.onExpertMode).toHaveBeenCalledWith(true);
-    cleanup();
-
-    expert = renderExpert(mode(true));
-    expect(expertSwitch()).toBeChecked();
-    expect(screen.getByText('You are on the normal network')).toBeVisible();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Network' })).getByRole('button', { name: 'Testnet' }));
-    expect(expert.onNetworkMode).toHaveBeenCalledWith('testnet');
-    fireEvent.click(expertSwitch());
-    expect(expert.onExpertMode).toHaveBeenCalledWith(false);
-    cleanup();
-
-    renderExpert(mode(true, 'testnet'));
-    expect(screen.getByText('Testnet: these coins have no value')).toBeVisible();
+  it('unfolds Expert mode in place, closed at first, and has no switch of its own', () => {
+    renderExpert(mode(true));
+    expect(expertRow()).toHaveAttribute('aria-expanded', 'false');
+    expect(expertRow()).toHaveAttribute('aria-controls', 'passkey-settings-expert');
+    expect(screen.queryByRole('group', { name: 'Additional features' })).toBeNull();
+    fireEvent.click(expertRow());
+    expect(expertRow()).toHaveAttribute('aria-expanded', 'true');
+    expect(features()).toBeVisible();
+    expect(features()).toHaveAccessibleDescription('For experienced users');
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(expertRow());
+    expect(screen.queryByRole('group', { name: 'Additional features' })).toBeNull();
   });
 
-  it('holds the switch and says why while the mode is not known, cannot be stored or was not saved', () => {
+  it.each([
+    ['Off', mode(false)],
+    ['On · Mainnet', mode(true)],
+    ['On · Testnet', mode(true, 'testnet')],
+    // The choice counts once it is saved: until then the line keeps what applies.
+    ['On · Testnet', mode(true, 'testnet', { saving: 'expertMode' })],
+    ['Off', { token: 't', status: 'unavailable' }],
+    ['Loading your network setting …', { token: 't', status: 'loading' }],
+    ['Loading your network setting …', undefined],
+    ['Your network setting could not be loaded.', { token: 't', status: 'failed' }],
+  ] as [string, ModeState | undefined][])('says "%s" below the closed row', (line, state) => {
+    renderExpert(state);
+    expect(expertRow()).toHaveTextContent(`Expert mode${line}`);
+    expect(expertRow()).toHaveAccessibleDescription(line);
+  });
+
+  it('uses the word An of the glass effect in German', () => {
+    mockLanguageIndex = 0;
+    renderExpert(mode(true, 'testnet'));
+    expect(expertRow()).toHaveTextContent('Expert modeAn · Testnet');
+    fireEvent.click(expertRow());
+    expect(within(features()).getByRole('button', { name: 'An', pressed: true })).toBeVisible();
+  });
+
+  it('hides the functions while it is off, also from the tab order', () => {
+    const expert = renderExpert(mode(false));
+    fireEvent.click(expertRow());
+    expect(within(features()).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    // `hidden` takes the content out of sight, of the tab order and of screen readers.
+    expect(document.getElementById('passkey-settings-expert-functions')).toHaveAttribute('hidden');
+    fireEvent.click(within(features()).getByRole('button', { name: 'Off' }));
+    expect(expert.onExpertMode).not.toHaveBeenCalled();
+    fireEvent.click(within(features()).getByRole('button', { name: 'On' }));
+    expect(expert.onExpertMode).toHaveBeenCalledWith(true);
+    expect(expert.onNetworkMode).not.toHaveBeenCalled();
+  });
+
+  it('shows the network as a block of its own while it is on, with what the choice means', () => {
+    let expert = renderExpert(mode(true));
+    fireEvent.click(expertRow());
+    expect(screen.getByText('Real bitcoin')).toBeVisible();
+    const network = screen.getByRole('group', { name: 'Network' });
+    fireEvent.click(within(network).getByRole('button', { name: 'Mainnet', pressed: true }));
+    expect(expert.onNetworkMode).not.toHaveBeenCalled();
+    fireEvent.click(within(network).getByRole('button', { name: 'Testnet' }));
+    expect(expert.onNetworkMode).toHaveBeenCalledWith('testnet');
+    cleanup();
+
+    expert = renderExpert(mode(true, 'testnet'));
+    fireEvent.click(expertRow());
+    expect(screen.getByText('Test coins have no value')).toBeVisible();
+    fireEvent.click(within(features()).getByRole('button', { name: 'Off' }));
+    expect(expert.onExpertMode).toHaveBeenCalledWith(false);
+  });
+
+  it('holds the choices and says why while the mode is not known, cannot be stored or was not saved', () => {
+    const held = () => {
+      fireEvent.click(expertRow());
+      for (const button of within(features()).getAllByRole('button')) expect(button).toBeDisabled();
+    };
     renderExpert({ token: 't', status: 'unavailable' });
-    expect(expertSwitch()).toBeDisabled();
-    expect(expertSwitch()).toHaveAccessibleDescription(
-      'Switch between Mainnet and Testnet Expert mode cannot be saved for this wallet yet, so it stays off.',
+    held();
+    expect(features()).toHaveAccessibleDescription(
+      'For experienced users Expert mode cannot be saved for this wallet yet, so it stays off.',
     );
     cleanup();
     renderExpert(undefined);
-    expect(expertSwitch()).toBeDisabled();
+    held();
     expect(screen.getByRole('status')).toHaveTextContent('Loading your network setting …');
     cleanup();
     const expert = renderExpert({ token: 't', status: 'failed' });
-    expect(expertSwitch()).toBeDisabled();
+    held();
+    expect(screen.getByRole('alert')).toHaveTextContent('Your network setting could not be loaded.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(expert.onRetry).toHaveBeenCalledTimes(1);
     cleanup();
+    renderExpert(mode(true, 'mainnet', { saving: 'networkMode' }));
+    held();
+    for (const button of within(screen.getByRole('group', { name: 'Network' })).getAllByRole('button')) {
+      expect(button).toBeDisabled();
+    }
+    cleanup();
     renderExpert(mode(true, 'mainnet', { error: 'Your choice could not be saved. Please try again.' }), true);
-    expect(expertSwitch()).toBeDisabled();
+    held();
     expect(screen.getByRole('alert')).toHaveTextContent('Your choice could not be saved. Please try again.');
   });
 });
