@@ -7,7 +7,7 @@ import type { OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
 import { coded, errorCode, secondSignerText } from './passkey-hardware-multisig-api';
-import { type MultisigDevice, useMultisigRun } from './passkey-hardware-multisig-device';
+import { type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
   DeviceButton,
@@ -55,6 +55,8 @@ export default function PasskeyHardwareMultisigProof({
   const challenge = useRef<WalletUltraDescriptorChallenge | undefined>(undefined);
   const [first, setFirst] = useState<WalletUltraDescriptorProof>();
   const { busy, alert, run } = useMultisigRun(network, first && secondSignerText);
+  // A fresh account view can end this proof too: the wallet is confirmed, or gone from the account.
+  useViewDevice(device);
   const holdsWalletKey = walletKey !== undefined && wallet.position(walletKey) >= 0;
   const withWallet = holdsWalletKey && first?.fingerprint !== walletKey.fingerprint;
 

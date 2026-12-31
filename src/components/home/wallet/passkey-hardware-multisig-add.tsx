@@ -155,19 +155,9 @@ export default function PasskeyHardwareMultisigAdd({
         unsupported={unsupported}
         auto
         onStored={onStored}
-        onBound={(id) => {
-          void device.close();
-          onDone(id);
-        }}
+        onBound={onDone}
       />
-      <button
-        type="button"
-        className={`${HARDWARE_SECONDARY} mt-3`}
-        onClick={() => {
-          void device.close();
-          onDone(stored.current);
-        }}
-      >
+      <button type="button" className={`${HARDWARE_SECONDARY} mt-3`} onClick={() => onDone(stored.current)}>
         {t(PROOF_LATER)}
       </button>
     </div>

@@ -1,5 +1,5 @@
 import type { BitBox02MultisigSigner as PackageSigner } from '@dfx.swiss/wallet/hardware/bitbox02';
-import { deviceError, type OpenDeviceOptions } from './device-transport';
+import { deviceError, DeviceTransportError, type OpenDeviceOptions } from './device-transport';
 import { NOT_A_PUBLIC_ACCOUNT } from './hardware-signer';
 
 // The connection to a BitBox02 as one key of a 2-of-3 multisig wallet of own keys (/wallet/ultra). As for every device
@@ -34,11 +34,25 @@ export function multisigAccountKey(key: MultisigDeviceKey | undefined): Multisig
   return key;
 }
 
+export interface OpenMultisigOptions extends OpenDeviceOptions {
+  /** Gives the connect up: its signer is closed at once, asks the browser for no device and never reaches the page. */
+  signal?: AbortSignal;
+}
+
 /** Opens a BitBox02 as one key of a 2-of-3 multisig wallet and reads that key; the signer stays connected. */
-export async function openMultisigTransport(options: OpenDeviceOptions): Promise<MultisigDeviceSigner> {
+export async function openMultisigTransport(options: OpenMultisigOptions): Promise<MultisigDeviceSigner> {
+  const { signal } = options;
   let signer: MultisigDeviceSigner | undefined;
+  const stop = () => {
+    if (signer) void closeMultisigTransport(signer);
+  };
+  const goOn = () => {
+    if (signal?.aborted) throw new DeviceTransportError('cancelled', 'The connect of the bitbox02 was given up');
+  };
+  signal?.addEventListener('abort', stop);
   try {
     const { BitBox02MultisigSigner } = await import('@dfx.swiss/wallet/hardware/bitbox02');
+    goOn();
     signer = new BitBox02MultisigSigner({
       bitcoinNetwork: options.bitcoinNetwork,
       gate: options.env ? { env: options.env } : undefined,
@@ -46,10 +60,13 @@ export async function openMultisigTransport(options: OpenDeviceOptions): Promise
       onClose: options.onClose,
     });
     await signer.connect();
+    goOn();
     return signer;
   } catch (error) {
     if (signer) await closeMultisigTransport(signer);
     throw deviceError(error);
+  } finally {
+    signal?.removeEventListener('abort', stop);
   }
 }
 

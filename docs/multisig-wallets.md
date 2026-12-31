@@ -19,10 +19,21 @@ registers nothing. Its own-key wallets follow wallet-api:
 | the account view without `ownKeys`, its 404 `DescriptorNotRegistered`, or any other failure of a first load | the two setups with a key of DFX only, without an error and without a request to a further route |
 | the account view with `ownKeys: true`                                                                       | also the setups under "Your own keys only" (MS-1) and the list of the key sets of the account    |
 
-An account view without `ownKeys` and a 404 are answers: the page does not ask again until it is opened anew. Any other
-failure of a first load says nothing about what wallet-api has; the page asks again with the next live update.
+An account view without `ownKeys`, a 404 and the refusal `WalletFeatureDisabled` are answers: the page does not ask again
+until it is opened anew. Any other failure of a first load says nothing about what wallet-api has; the page asks again
+with the next live update, and a later one keeps the data shown, marked as older.
 
-The own-key views follow the live updates of the open session and have the control "Reload data". Without internet they
+Every newer answer counts for the views that are open as well:
+
+- An answer that offers the own-key wallets no more, or a config without `ultra`, returns the page to its introduction.
+- A key set the account no longer lists returns it there too, where the remaining ones are listed.
+- A key set that is no longer bound leaves its send form for its overview, which offers the proof (MS-19). A payment
+  prepared in between is refused before any key signs.
+- The upper bound of the send form is the `spendable` of the newest answer.
+- A payment that is being sent, or whose outcome is still to be seen, keeps its view (MS-15).
+
+The own-key views follow the live updates of the open session and have the control "Reload data". No view loads anything
+by a timer of its own: the end of a first scan reaches Receive as an event of wallet-api (RCV-4). Without internet they
 show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
 the desk takes the place of the page.
 
@@ -97,6 +108,10 @@ the desk takes the place of the page.
   the device answers later is dropped and the signatures of the tab are gone. Before the first signature the payment is
   released, after it, or while the second confirmation is open, it stays at wallet-api and is offered with "Discard".
   The page says how the payment ended: on the login form after a lock, above its overview after a lost connection.
+  A BitBox02 belongs to the view that connected it: leaving the view, a lock, a sign-out, another session and a lost
+  connection end a connect that still runs. No device chooser opens after that, and a BitBox02 that answers late is
+  disconnected at once and asked nothing. Each session has a page of its own; a request started in one is not sent in
+  the next.
 - **MS-19 A key set that is not bound** shows its balance, its history and its receive address, offers no send and no
   amount that can be sent, and offers the proof of MS-6.
 

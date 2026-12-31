@@ -16,9 +16,10 @@ import {
   resetRequestGivenUp,
   useMultisigDevice,
   useMultisigRun,
+  useViewDevice,
 } from '../components/home/wallet/passkey-hardware-multisig-device';
 
-type Options = { onPairingCode: (code: string) => void; onClose: () => void };
+type Options = { onPairingCode: (code: string) => void; onClose: () => void; signal: AbortSignal };
 
 function setup(scope: string | undefined = 'a') {
   return renderHook(({ current }: { current: string | undefined }) => useMultisigDevice(current), {
@@ -225,6 +226,21 @@ describe('the BitBox02 of the own-key views', () => {
     expect(view.result.current.connecting).toEqual({});
   });
 
+  it('keeps the pairing code of a device that has answered, with no hint at an earlier request', async () => {
+    mockOpen.mockResolvedValueOnce(bitbox(0));
+    const view = setup();
+    await connect(view);
+    act(() => void view.result.current.ask(() => new Promise(() => undefined)).catch(() => undefined));
+    await act(async () => view.result.current.close());
+    jest.useFakeTimers();
+    await connecting(view);
+    act(() => options(1).onPairingCode('ABCD'));
+    act(() => {
+      jest.advanceTimersByTime(EARLIER_REQUEST_AFTER_MS);
+    });
+    expect(view.result.current.connecting).toEqual({ pairingCode: 'ABCD' });
+  });
+
   it('names the key of the wallet the device holds, and closes a device that holds none', async () => {
     const [member, stranger] = [bitbox(0), bitbox(3)];
     mockOpen.mockResolvedValueOnce(member).mockResolvedValueOnce(stranger);
@@ -241,6 +257,33 @@ describe('the BitBox02 of the own-key views', () => {
       });
     });
     expect(mockClose).toHaveBeenLastCalledWith(stranger);
+    expect(view.result.current.connected).toBe(false);
+  });
+
+  it('ends a connect on its way at the transport with the close, the next connect and the end of the page', async () => {
+    const signal = (call: number) => options(call).signal;
+    const view = setup();
+    await connecting(view);
+    expect(signal(0).aborted).toBe(false);
+    await act(async () => view.result.current.close());
+    expect(signal(0).aborted).toBe(true);
+    await connecting(view);
+    await connecting(view);
+    expect([signal(1).aborted, signal(2).aborted]).toEqual([true, false]);
+    view.unmount();
+    expect(signal(2).aborted).toBe(true);
+  });
+
+  it('is closed with the view that uses it, whatever the page shows next', async () => {
+    const device = bitbox(0);
+    mockOpen.mockResolvedValue(device);
+    const view = setup();
+    const user = renderHook(() => useViewDevice(view.result.current));
+    await connect(view);
+    user.rerender();
+    expect(mockClose).not.toHaveBeenCalled();
+    act(() => user.unmount());
+    expect(mockClose.mock.calls).toEqual([[device]]);
     expect(view.result.current.connected).toBe(false);
   });
 

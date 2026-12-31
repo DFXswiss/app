@@ -1416,8 +1416,9 @@ How the API signals availability today:
   `/wallet/ultra` asks for while wallet-api's feature `ultra` is on (`docs/multisig-wallets.md`): `true` means that this
   wallet-api has the routes of the 2-of-3 wallets of own keys. Without it, and when that request fails, the page offers
   its two setups with a key of DFX as before, without an error and without a request to a route of these wallets. An
-  answer without it and a 404 (an older wallet-api answers one for an account without such a wallet) end the asking:
-  the page asks again only when it is opened anew. After any other failure it asks again with the next live update.
+  answer without it, a 404 (an older wallet-api answers one for an account without such a wallet) and the refusal
+  `WalletFeatureDisabled` end the asking, also after an answer with it, and the page offers these wallets no more; it
+  asks again only when it is opened anew. After any other failure it asks again with the next live update.
 - wallet-api: `features` of `GET /v1/wallet/config`, read only with `isWalletFeatureEnabled`
   (`src/components/home/wallet/passkey-wallet-feature-switch.ts`, passed on by `passkey-wallet-features.ts`). Only a
   switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet

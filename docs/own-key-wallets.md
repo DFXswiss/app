@@ -361,8 +361,10 @@ The app and the packages build on these rules; the part of wallet-api for a key 
   a line says "The previous address was used. This is your new address." A `receive` with a lower index, after a payment
   that was replaced or dropped, replaces them the same way without that line. Without live updates the address changes
   when the view is opened and on "Reload data", the control both pages have (APP-1, APP-2). While `receiveMissing` is
-  `scanning` the view loads the wallet again every five seconds by itself, also without live updates: an `xpub` wallet
-  that was used before advances by one window of addresses with each read.
+  `scanning` the view of a key set (B, C) loads nothing by a timer of its own: the end of the scan reaches it as an event
+  of wallet-api, which the live version follows. The view of `/wallet/hardware` (A) still loads the wallet again every
+  five seconds by itself meanwhile, also without live updates: an `xpub` wallet that was used before advances by one
+  window of addresses with each read.
   Under the [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
   both timed loads are defects to be repaired. The load every 60 seconds does not yet meet point 6 of that rule: it runs
   in place of the stream while the stream is down, so the user depends on it, and no event it finds is logged. The load

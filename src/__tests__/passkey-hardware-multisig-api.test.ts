@@ -33,7 +33,6 @@ describe('what the own-key views share', () => {
     const other = { address: WITH_WALLET.address(0, 0).address, index: 0 };
     expect(namedReceive(listed(THREE_DEVICES, { receive: other }), 'mainnet')).toEqual({
       line: PASSKEY_ERROR_WALLET_NOT_LOADED,
-      scanning: false,
     });
   });
 

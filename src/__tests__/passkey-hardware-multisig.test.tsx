@@ -70,7 +70,6 @@ import {
   RECEIVE_SCANNING,
   RECEIVE_SYNC_ERROR,
   REMOVE_PENDING,
-  SCANNING_RELOAD_MS,
 } from '../components/home/wallet/passkey-hardware-multisig-api';
 import {
   CHECK_ON_BITBOX,
@@ -351,23 +350,18 @@ describe('a wallet of own keys', () => {
       expect(mockClose).toHaveBeenCalled();
     });
 
-    it('is missing until wallet-api has read the wallet, and is asked for again meanwhile', async () => {
+    // CONTRIBUTING.md, "every event reaches the user in under one second": no timer asks for it.
+    it('is missing until wallet-api has read the wallet, shows with its answer, and is asked for by no timer', async () => {
       jest.useFakeTimers();
-      const scanning = () => listed(THREE_DEVICES, { receive: null, receiveMissing: 'scanning' });
-      const { keys, show } = open(ownKeys([scanning()]));
+      const { keys, show } = open(ownKeys([listed(THREE_DEVICES, { receive: null, receiveMissing: 'scanning' })]));
       await click('Receive');
       expect(screen.getByText(RECEIVE_SCANNING)).toBeInTheDocument();
       await act(async () => {
-        jest.advanceTimersByTime(SCANNING_RELOAD_MS);
+        jest.advanceTimersByTime(60 * 60 * 1000);
       });
-      expect(keys.load).toHaveBeenCalledTimes(1);
-      const next = ownKeys([scanning()]);
-      (next.load as jest.Mock).mockRejectedValue(coded('x'));
-      show({ keys: next });
-      await act(async () => {
-        jest.advanceTimersByTime(SCANNING_RELOAD_MS);
-      });
-      expect(next.load).toHaveBeenCalledTimes(1);
+      expect(keys.load).not.toHaveBeenCalled();
+      show({ keys: ownKeys([listed(THREE_DEVICES)]) });
+      expect(document.body).toHaveTextContent(ADDRESS);
       const failed = listed(THREE_DEVICES, { receive: null, receiveMissing: 'sync-error' as never });
       show({ keys: ownKeys([failed]) });
       expect(screen.getByText(RECEIVE_SYNC_ERROR)).toBeInTheDocument();
@@ -491,8 +485,108 @@ describe('the views of own keys', () => {
     act(() => (mockSend.onHeld as (held: boolean) => void)(false));
     expect(onHeld).toHaveBeenLastCalledWith(false);
     expect(screen.queryByTestId('send-view')).not.toBeInTheDocument();
+    expect(onLeave).not.toHaveBeenCalled();
     show({ online: true });
-    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  describe('follow a fresh answer of wallet-api', () => {
+    const none = () => ownKeys([]);
+    const unbound = () => ownKeys([listed(THREE_DEVICES, { bound: false })]);
+
+    it('close the form of a wallet that is no longer confirmed, and offer the proof in its place', async () => {
+      const { show } = open();
+      await click('Send');
+      show({ keys: unbound() });
+      expect(screen.queryByTestId('send-view')).not.toBeInTheDocument();
+      expect(screen.getByTestId('multisig-proof')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+      // Confirmed again it shows its overview, no form nobody asked for.
+      show({ keys: ownKeys([listed(THREE_DEVICES)]) });
+      expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    });
+
+    it('keep the form while it holds a payment', async () => {
+      const { show } = open();
+      await click('Send');
+      act(() => (mockSend.onHeld as (held: boolean) => void)(true));
+      show({ keys: unbound() });
+      expect(screen.getByTestId('send-view')).toBeInTheDocument();
+      act(() => (mockSend.onHeld as (held: boolean) => void)(false));
+      expect(screen.getByTestId('multisig-proof')).toBeInTheDocument();
+    });
+
+    it('go back to the list when the wallet is no longer in the account, and close the device', async () => {
+      const { show } = open();
+      await click('Receive');
+      const device = bitbox(0);
+      device.showAddress.mockReturnValueOnce(new Promise(() => undefined));
+      mockOpen.mockResolvedValueOnce(device);
+      await click(CHECK_ON_BITBOX);
+      show({ keys: none() });
+      expect(mockClose).toHaveBeenCalledWith(device);
+      expect(onLeave).toHaveBeenCalledTimes(1);
+    });
+
+    it('leave the removal when the answer without the wallet comes before the removal has ended here', async () => {
+      const { show } = open();
+      await click('Remove from this account');
+      mockClient.ultraRemove.mockReturnValueOnce(new Promise(() => undefined));
+      await click('Remove');
+      show({ keys: none() });
+      expect(onLeave).toHaveBeenCalledTimes(1);
+    });
+
+    // Each step of a proof that is still to come when the wallet was confirmed on another device, or its page left.
+    type Page = ReturnType<typeof open>;
+    it.each<[string, (page: Page) => void]>([
+      ['another device confirmed the wallet', ({ show }) => show({ keys: ownKeys([listed(THREE_DEVICES)]) })],
+      ['the wallet left the account', ({ show }) => show({ keys: none() })],
+      ['the page was left', ({ view }) => view.unmount()],
+      ['the internet was lost', ({ show }) => show({ online: false })],
+    ])('ask a BitBox02 that connects late for nothing once %s', async (_name, leave) => {
+      const page = open(unbound());
+      let connected!: (signer: unknown) => void;
+      mockOpen.mockReturnValueOnce(new Promise((resolve) => (connected = resolve)));
+      await click(PROOF_WITH_BITBOX);
+      const signal = mockOpen.mock.calls[0][0].signal as AbortSignal;
+      expect(signal.aborted).toBe(false);
+      act(() => leave(page));
+      expect(signal.aborted).toBe(true);
+      const late = bitbox(0);
+      await act(async () => connected(late));
+      expect(mockClose).toHaveBeenCalledWith(late);
+      expect(late.register).not.toHaveBeenCalled();
+      expect(late.signKeyProof).not.toHaveBeenCalled();
+      expect(mockClient.ultraChallenge).not.toHaveBeenCalled();
+    });
+
+    it('bind nothing with a proof the BitBox02 gives after its view was left', async () => {
+      const page = open(unbound());
+      const device = bitbox(0);
+      let sign!: (proof: unknown) => void;
+      device.signKeyProof.mockReturnValueOnce(new Promise((resolve) => (sign = resolve as never)));
+      mockOpen.mockResolvedValueOnce(device);
+      await click(PROOF_WITH_BITBOX);
+      expect(device.signKeyProof).toHaveBeenCalledTimes(1);
+      act(() => page.view.unmount());
+      expect(mockClose).toHaveBeenCalledWith(device);
+      await act(async () => sign({ fingerprint: 'x', signature: 'late' }));
+      expect(mockClient.ultraRegister).not.toHaveBeenCalled();
+    });
+
+    it('ask the BitBox02 for no proof when the request for its message is answered after the view was left', async () => {
+      const page = open(unbound());
+      let answer!: (challenge: unknown) => void;
+      mockClient.ultraChallenge.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const device = bitbox(0);
+      mockOpen.mockResolvedValueOnce(device);
+      await click(PROOF_WITH_BITBOX);
+      act(() => page.view.unmount());
+      await act(async () => answer({ challengeId: 'c1', message: 'x' }));
+      expect(device.signKeyProof).not.toHaveBeenCalled();
+      expect(mockClient.ultraRegister).not.toHaveBeenCalled();
+    });
   });
 
   it('say how the payment ended that the lost internet stopped, and offer it with Discard back online', async () => {

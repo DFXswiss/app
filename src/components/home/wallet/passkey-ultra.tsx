@@ -117,6 +117,10 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
     (setup) => setup !== 'two-devices-and-wallet' || session.keys !== undefined,
   );
   const [step, setStep] = useState<UltraStep>({ name: 'intro' });
+  const [held, setHeld] = useState(false);
+  // wallet-api offers the own-key wallets no longer: their views close, except the one of a payment that is being sent or
+  // whose outcome shows.
+  if (step.name === 'own' && !keys.offered && !held) setStep({ name: 'intro' });
   const heading = useRef<HTMLHeadingElement>(null);
   const opened = useRef(false);
 
@@ -134,6 +138,11 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
     const previous = previousStep(step);
     pageStep?.setBack(previous && (() => setStep(previous)));
   }, [pageStep, step]);
+
+  function hold(next: boolean): void {
+    setHeld(next);
+    onHeld(next);
+  }
 
   if (step.name === 'intro') {
     return (
@@ -291,7 +300,7 @@ export default function PasskeyUltra({ session, onHeld }: PasskeyUltraProps): JS
         keys={keys}
         online={online}
         start={step.start}
-        onHeld={onHeld}
+        onHeld={hold}
         onLeave={() => setStep({ name: 'intro' })}
       />
     );

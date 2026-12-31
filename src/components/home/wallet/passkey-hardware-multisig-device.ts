@@ -63,12 +63,16 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
     let lost = false;
     // Every close, and every new connect, takes the turn from the connect and the request before it.
     let turn = 0;
+    // The connect on its way: its turn ends it at the transport too, so no device chooser opens for a view that was left.
+    let opening: AbortController | undefined;
     // The connect and the request somebody waits for. A device can leave both without an answer for good, so the wait ends
     // with the turn and not with the device: an action of the visitor is never busy for one that was given up.
     const waiting = new Set<(error: GivenUpError) => void>();
 
     function nextTurn(): number {
       turn += 1;
+      opening?.abort();
+      opening = undefined;
       waiting.forEach((giveUp) => giveUp(new GivenUpError()));
       waiting.clear();
       return turn;
@@ -102,6 +106,7 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
     async function open(network: PasskeyBitcoinNetwork): Promise<MultisigDeviceSigner> {
       const own = nextTurn();
       const left = () => turn !== own;
+      const { signal } = (opening = new AbortController());
       setConnecting({});
       const hint = setTimeout(() => {
         if (requestGivenUp && !left()) setConnecting({ earlierRequest: true });
@@ -112,6 +117,8 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
           bitcoinNetwork: network,
           env: walletEnvForHost(window.location.hostname),
           onPairingCode: (pairingCode) => {
+            // The device has answered: no earlier request holds it, and its code stays until it is confirmed.
+            clearTimeout(hint);
             if (!left()) setConnecting({ pairingCode });
           },
           // Unplugged: the request on it has failed by itself, the next step of the same action fails with it (`ask`), and
@@ -121,6 +128,7 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
             lost = true;
             drop();
           },
+          signal,
         });
       } catch (error) {
         throw left() ? new GivenUpError() : error;
@@ -173,6 +181,14 @@ export function useMultisigDevice(scope: string | undefined): MultisigDevice {
   useEffect(() => () => void actions.close(), [scope]);
 
   return { ...actions, connecting, connected, asked };
+}
+
+/**
+ * Ties the device to a view that uses it: when the view goes, by the visitor, a lock, another session or a fresh answer
+ * of wallet-api that takes it away, its device is closed and a connect on its way ends.
+ */
+export function useViewDevice({ close }: MultisigDevice): void {
+  useEffect(() => () => void close(), []);
 }
 
 export interface MultisigRun {

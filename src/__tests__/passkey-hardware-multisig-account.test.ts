@@ -107,6 +107,34 @@ describe('the own-key wallets of the account', () => {
     expect(view.result.current.failed).toBe(false);
   });
 
+  it.each([
+    ['without the signal', () => mockAccount.mockResolvedValueOnce({ wallets: [SET] })],
+    ['404', () => mockAccount.mockRejectedValueOnce(coded('NotFound', { statusCode: 404 }))],
+    ['that its feature is off', () => mockAccount.mockRejectedValueOnce(coded('WalletFeatureDisabled'))],
+  ])('takes back what it offered when wallet-api answers %s later, and asks no more', async (_name, prepare) => {
+    const view = await open();
+    expect(view.result.current.offered).toBe(true);
+    prepare();
+    mockLive = 1;
+    view.rerender({ current: session(), on: true });
+    await act(async () => undefined);
+    expect(view.result.current.offered).toBe(false);
+    mockLive = 2;
+    view.rerender({ current: session(), on: true });
+    await act(async () => undefined);
+    expect(mockAccount).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a lock', undefined],
+    ['another sign-in', session('two')],
+  ])('sends nothing for its session after %s', async (_name, next) => {
+    const { result } = await open();
+    setOpenPasskey(next);
+    await expect(result.current.load()).rejects.toMatchObject({ code: 'sign-check-refused' });
+    expect(mockAccount).toHaveBeenCalledTimes(1);
+  });
+
   it('hands a failure to the one who asked', async () => {
     const { result } = await open();
     const failure = coded('x');

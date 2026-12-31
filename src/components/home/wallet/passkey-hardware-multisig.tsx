@@ -61,6 +61,12 @@ export default function PasskeyHardwareMultisig({
   if (listed || !held) shown.current = listed;
   const wallet = shown.current;
   const keySet = useMemo(() => wallet && readKeySet(wallet.descriptor, network), [wallet?.descriptor, network]);
+  // A wallet the account listed and lists no longer, against one of a setup that no answer lists yet.
+  const known = useRef<string | undefined>(undefined);
+  if (listed) known.current = listed.id;
+  const gone = !wallet && opened !== undefined && known.current === opened;
+  // A wallet that is no longer confirmed for this account cannot send: its overview offers the proof in place of the form.
+  if (view === 'send' && !held && wallet && !wallet.bound) setView('overview');
 
   function show(next: KeySetView): void {
     void device.close();
@@ -93,6 +99,11 @@ export default function PasskeyHardwareMultisig({
   );
   const step = useMemo(() => pageStep && { ...pageStep, setBack }, [pageStep, setBack]);
   useEffect(() => setBack(undefined), [setBack, view, opened]);
+  // The page of DFX Ultra lists what the account still has. Offline this view stays: it says how a payment ended.
+  const leaves = gone && online;
+  useEffect(() => {
+    if (leaves) onLeave();
+  }, [leaves]);
 
   const onStored = () => void keys.load().catch(() => undefined);
   const onDone = (id: string | undefined) => {

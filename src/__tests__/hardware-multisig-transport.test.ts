@@ -60,6 +60,41 @@ describe('a BitBox02 as one key of a 2-of-3 wallet', () => {
     expect(mockSigner.disconnect).not.toHaveBeenCalled();
   });
 
+  describe('whose connect is given up', () => {
+    it('opens no device chooser when that was while the module loaded', async () => {
+      const abort = new AbortController();
+      const opening = failure(openMultisigTransport({ bitcoinNetwork: 'mainnet', signal: abort.signal }));
+      abort.abort();
+      expect((await opening).code).toBe('cancelled');
+      expect(mockMultisig).not.toHaveBeenCalled();
+    });
+
+    it('is closed at once, not only when it answers', async () => {
+      const abort = new AbortController();
+      let answer!: (key: unknown) => void;
+      const asked = new Promise<void>((resolve) => {
+        mockSigner.connect.mockImplementationOnce(() => {
+          resolve();
+          return new Promise((connected) => (answer = connected));
+        });
+      });
+      const opening = failure(openMultisigTransport({ bitcoinNetwork: 'mainnet', signal: abort.signal }));
+      await asked;
+      expect(mockSigner.disconnect).not.toHaveBeenCalled();
+      abort.abort();
+      expect(mockSigner.disconnect).toHaveBeenCalledTimes(1);
+      answer({});
+      expect((await opening).code).toBe('cancelled');
+    });
+
+    it('stays connected when the signal comes after its connect: whoever holds it closes it', async () => {
+      const abort = new AbortController();
+      await expect(openMultisigTransport({ bitcoinNetwork: 'mainnet', signal: abort.signal })).resolves.toBe(mockSigner);
+      abort.abort();
+      expect(mockSigner.disconnect).not.toHaveBeenCalled();
+    });
+  });
+
   it('is closed without an error, also when it was unplugged', async () => {
     await closeMultisigTransport(mockSigner);
     expect(mockSigner.disconnect).toHaveBeenCalledTimes(1);

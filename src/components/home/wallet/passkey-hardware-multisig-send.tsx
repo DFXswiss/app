@@ -27,7 +27,7 @@ import { SendPageStepContext, useSendPageStep } from './passkey-wallet-page';
 import { createWalletClient } from './wallet-client';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
 import { coded, errorCode, type KeySet, secondSignerText } from './passkey-hardware-multisig-api';
-import { type MultisigDevice, useMultisigRun } from './passkey-hardware-multisig-device';
+import { type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
   DeviceButton,
@@ -130,6 +130,7 @@ export default function PasskeyHardwareMultisigSend({
   // The choice as it stands when the payment is confirmed: the review offers it.
   const walletSigns = useRef(withWallet);
   walletSigns.current = withWallet;
+  useViewDevice(device);
   const running = useRef<KeySetSend | undefined>(undefined);
   // The payment this view runs: the next one, or leaving the view, takes its turn away.
   const turn = useRef(0);
@@ -200,6 +201,7 @@ export default function PasskeyHardwareMultisigSend({
     const fresh = (await load()).wallets.find(({ id }) => id === wallet.id);
     stay();
     if (!fresh) throw coded('DescriptorNotRegistered');
+    if (!fresh.bound) throw coded('ProofRequired');
     await releaseMine(fresh);
     stay();
 

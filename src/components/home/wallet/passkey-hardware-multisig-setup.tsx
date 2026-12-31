@@ -7,7 +7,7 @@ import type { OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 import { multisigAccountKey, type MultisigDeviceKey } from '../../../hardware/multisig-transport';
 import { coded, errorCode } from './passkey-hardware-multisig-api';
-import { type MultisigDevice, useMultisigRun } from './passkey-hardware-multisig-device';
+import { type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
   CHECK_WALLET_KEY,
@@ -56,6 +56,7 @@ export default function PasskeyHardwareMultisigSetup({
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
   const network = session.bitcoinNetwork;
   const { busy, alert, run } = useMultisigRun(network);
+  useViewDevice(device);
   const devices = walletKey ? 2 : 3;
   const [keys, setKeys] = useState<MultisigDeviceKey[]>([]);
   const [wallet, setWallet] = useState<MultisigWallet>();
@@ -207,19 +208,9 @@ export default function PasskeyHardwareMultisigSetup({
             setBound(true);
             onStored();
           }}
-          onBound={() => {
-            void device.close();
-            setStep('sheet');
-          }}
+          onBound={() => setStep('sheet')}
         />
-        <button
-          type="button"
-          className={`${HARDWARE_SECONDARY} mt-3`}
-          onClick={() => {
-            void device.close();
-            setStep('sheet');
-          }}
-        >
+        <button type="button" className={`${HARDWARE_SECONDARY} mt-3`} onClick={() => setStep('sheet')}>
           {t(PROOF_LATER)}
         </button>
       </div>

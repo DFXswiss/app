@@ -26,9 +26,6 @@ export const RECEIVE_ADDRESS_CAP =
 export const RECEIVE_SYNC_ERROR = 'No receive address is available for this wallet right now.';
 export const REMOVE_PENDING = 'A payment of this wallet is not final yet. Please try again later.';
 
-// `scanning`: wallet-api adds the addresses of a key set that was used before window by window, one with each read.
-export const SCANNING_RELOAD_MS = 5_000;
-
 /** `code` of a refusal of wallet-api or an error of the wallet package. */
 export function errorCode(error: unknown): string | undefined {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
@@ -41,7 +38,7 @@ export function coded(code: string): Error {
 }
 
 /** What the Receive view shows of a key set: its address, or the line that says why there is none. */
-export type NamedReceive = { address: string; index: number } | { line: string; scanning: boolean };
+export type NamedReceive = { address: string; index: number } | { line: string };
 
 const MISSING_LINES: Partial<Record<WalletReceiveMissing, string>> = {
   scanning: RECEIVE_SCANNING,
@@ -57,11 +54,9 @@ export function namedReceive(wallet: KeySet, network: PasskeyBitcoinNetwork): Na
   try {
     answer = walletReceiveAddress(wallet, network);
   } catch {
-    return { line: PASSKEY_ERROR_WALLET_NOT_LOADED, scanning: false };
+    return { line: PASSKEY_ERROR_WALLET_NOT_LOADED };
   }
-  if (answer.missing !== undefined) {
-    return { line: MISSING_LINES[answer.missing] ?? RECEIVE_SYNC_ERROR, scanning: answer.missing === 'scanning' };
-  }
+  if (answer.missing !== undefined) return { line: MISSING_LINES[answer.missing] ?? RECEIVE_SYNC_ERROR };
   return { address: answer.address, index: answer.index };
 }
 

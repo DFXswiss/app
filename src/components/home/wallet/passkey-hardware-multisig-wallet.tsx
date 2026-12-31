@@ -1,6 +1,6 @@
 import type { WalletUltraPreparedPayment } from '@dfx.swiss/core';
 import type { MultisigWallet } from '@dfx.swiss/wallet';
-import { useEffect, useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc } from './passkey-bitcoin';
 import { formatTime } from './passkey-business';
@@ -19,9 +19,8 @@ import {
   multisigErrorText,
   namedReceive,
   REMOVE_PENDING,
-  SCANNING_RELOAD_MS,
 } from './passkey-hardware-multisig-api';
-import { GivenUpError, type MultisigDevice, useMultisigRun } from './passkey-hardware-multisig-device';
+import { GivenUpError, type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
   accountHistory,
   AlertLine,
@@ -173,13 +172,7 @@ function Receive({ session, wallet, keySet, device, unsupported, keys }: KeySetP
   const network = session.bitcoinNetwork;
   const [checking, setChecking] = useState(false);
   const receive = namedReceive(wallet, network);
-  const scanning = 'line' in receive && receive.scanning;
-
-  useEffect(() => {
-    if (!scanning) return;
-    const timer = setTimeout(() => void keys.load().catch(() => undefined), SCANNING_RELOAD_MS);
-    return () => clearTimeout(timer);
-  }, [scanning, wallet, keys.failed]);
+  useViewDevice(device);
 
   // Any BitBox02 of the wallet shows the address; one that does not hold the wallet yet registers it first.
   async function check(address: string, index: number): Promise<AddressCheck> {

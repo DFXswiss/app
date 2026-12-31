@@ -259,6 +259,36 @@ describe('PasskeyUltra', () => {
       expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
     });
 
+    // A fresh answer of wallet-api takes the open views with it, also one of code that is loaded already.
+    it('close when wallet-api offers them no longer, but not over a payment that is being sent', async () => {
+      await open(SESSION, accountView([listed(THREE_DEVICES)]));
+      const answer = (next: unknown) => {
+        mockAccount.mockResolvedValueOnce(next);
+        return act(async () => void (await (mockOwn?.keys as { load(): Promise<unknown> }).load()));
+      };
+      const wallet = () => fireEvent.click(screen.getByRole('button', { name: /^Multisig wallet/ }));
+      wallet();
+      act(() => (mockOwn?.onHeld as (held: boolean) => void)(true));
+      expect(onHeld).toHaveBeenLastCalledWith(true);
+      await answer({ wallets: [] });
+      expect(screen.getByTestId('own-keys')).toBeInTheDocument();
+      act(() => (mockOwn?.onHeld as (held: boolean) => void)(false));
+      expect(onHeld).toHaveBeenLastCalledWith(false);
+      expect(screen.queryByTestId('own-keys')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'A separate high-security wallet' })).toHaveFocus();
+      expect(screen.queryByText('Your multisig wallets')).not.toBeInTheDocument();
+      click('Choose your setup');
+      expect(screen.queryByText(OWN)).not.toBeInTheDocument();
+
+      await answer(accountView([]));
+      expect(screen.getByText(OWN)).toBeInTheDocument();
+      fireEvent.click(own()[0]);
+      click('Continue');
+      expect(screen.getByTestId('own-keys')).toBeInTheDocument();
+      await answer({ wallets: [] });
+      expect(screen.queryByTestId('own-keys')).not.toBeInTheDocument();
+    });
+
     it('stay as they were, marked as older, when they cannot be loaded again', async () => {
       await open(SESSION, accountView([listed(THREE_DEVICES)]));
       mockAccount.mockRejectedValue(coded('x'));

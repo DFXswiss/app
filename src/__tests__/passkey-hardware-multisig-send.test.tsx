@@ -416,6 +416,14 @@ describe('a payment signed by two BitBox02', () => {
     expect(((await done()) as Failure).code).toBe('DescriptorNotRegistered');
     expect(sends).toHaveLength(0);
   });
+
+  it('is not prepared for a wallet that is no longer confirmed for the account', async () => {
+    const { wallet } = await open(THREE_DEVICES);
+    load.mockResolvedValueOnce(accountView([{ ...wallet, bound: false }]));
+    const { done } = await pay();
+    expect(((await done()) as Failure).code).toBe('ProofRequired');
+    expect(sends).toHaveLength(0);
+  });
 });
 
 describe('a payment signed with the open wallet and one BitBox02', () => {
