@@ -1977,6 +1977,51 @@ describe('PasskeyOfflineDesk', () => {
     expect(history.getByText('Bank payout')).toBeInTheDocument();
   });
 
+  // A version 2 copy does not say whether Lightning was on, so its Bitcoin row, and a total that may be that account's
+  // own, could be the balance of one network.
+  it.each<[string, Partial<WalletDisplay>]>([
+    ['the Bitcoin row, its value and the total of the account', { total: 90, bitcoin: { sats: '150000', fiat: 90 } }],
+    ['the Bitcoin row without a value', { bitcoin: { sats: '150000' } }],
+  ])('shows no amount of a version 2 copy with %s, and keeps its history', (_case, patch) => {
+    const old: WalletDisplay = { ...legacy, ...patch };
+    expect(isWalletDisplay(old)).toBe(true);
+    const history = renderHistory(old, false);
+    expect(screen.getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+    expect(screen.getByRole('button', { name: /Total balance/ })).not.toHaveTextContent('90');
+    fireEvent.click(screen.getByRole('button', { name: 'Show wallet' }));
+    expect(screen.queryByText(/\d BTC/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/90/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+    expect(history.getByText('Bank payout')).toBeInTheDocument();
+  });
+
+  it('shows no total of a version 2 copy that names nothing it belongs to', () => {
+    renderHistory({ ...legacy, total: 90, testValue: true }, false);
+    expect(screen.getByRole('button', { name: /Total balance/ })).not.toHaveTextContent('90');
+    expect(screen.queryByTestId('passkey-assets-error')).not.toBeInTheDocument();
+  });
+
+  it('keeps the total and the balances by asset of a version 2 copy with holdings', () => {
+    const holding = {
+      asset: 'BTC',
+      symbol: 'BTC',
+      name: 'Bitcoin',
+      decimals: 8,
+      balance: '171000',
+      value: 24,
+      state: 'synced' as const,
+    };
+    renderHistory({ ...legacy, total: 24, holdings: [holding] }, false);
+    expect(screen.getByRole('button', { name: /Total balance/ })).toHaveTextContent('24');
+    expect(screen.getByTestId('passkey-asset-row')).toHaveTextContent('0.00171 BTC');
+  });
+
+  it('keeps the total of a version 2 copy whose holdings were missing', () => {
+    renderHistory({ ...legacy, total: 24, holdingsMissing: true }, false);
+    expect(screen.getByRole('button', { name: /Total balance/ })).toHaveTextContent('24');
+    expect(screen.getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+  });
+
   it('disables Try again while a load runs', () => {
     const onRetry = jest.fn();
     render(

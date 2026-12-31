@@ -37,6 +37,7 @@ import {
   displayHistoryRows,
   formatSyncedTime,
   showWalletDisplay,
+  shownDisplay,
   unreachableError,
   useOnline,
   useWalletDisplay,
@@ -3544,12 +3545,14 @@ export interface PasskeyOfflineDeskProps {
 // time of that sync, the total, the asset rows and the history as wallet-api answered them then. Nothing here changes
 // or sends anything: Receive, Send and Settings only point to the notice, which offers Try again and Sign out.
 export function PasskeyOfflineDesk({
-  display,
+  display: copy,
   busy,
   onHome,
   onRetry,
   onSignOut,
 }: PasskeyOfflineDeskProps): JSX.Element {
+  // Without the amounts of an earlier app's copy that may be those of one network.
+  const display = shownDisplay(copy);
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const [expanded, setExpanded] = useState(false);

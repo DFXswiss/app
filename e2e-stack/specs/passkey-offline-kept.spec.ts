@@ -322,7 +322,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
       ? { title, amount: expect.stringContaining(amount), pending: false }
       : { netAmount: sats, confirmed: true };
     const rows = expect.arrayContaining([expect.objectContaining(payment)]);
-    const expected = { v: 2, history: { list: merged ? 'merged' : 'bitcoin', rows } };
+    const expected = { v: 3, history: { list: merged ? 'merged' : 'bitcoin', rows } };
     const readCopy = async () => JSON.parse((await keptDisplayCopy(page))?.text ?? 'null');
     await expect.poll(readCopy, { timeout: 30_000 }).toMatchObject(expected);
     if (merged) await removeOwnTitleFlags(page);
