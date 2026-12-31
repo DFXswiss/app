@@ -162,6 +162,8 @@ test.describe('Payment page on a desktop', () => {
     await page.getByText('Payment details', { exact: true }).click();
     await expect(page.getByText('Pay with a Bolt 11 Invoice', { exact: true })).toBeVisible();
     await expect(page.getByText('QR Code', { exact: true })).toHaveCount(0);
+    // the expiry date shows once the invoice of the standard has loaded
+    await expect(page.getByText(/^12\/1\/2026/)).toBeVisible();
     await shoot(page, 'payment-link-qr-device-other-standard.png');
   });
 });
