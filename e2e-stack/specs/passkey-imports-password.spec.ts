@@ -237,13 +237,9 @@ test.describe('Imported wallets of a password account', () => {
     const [stored] = await importsOfAccount(walletAccountId);
     expect(stored).toMatchObject({ purpose: 'imported-seed', format_version: 1, alg: 'A256GCM' });
     const bytes = stored.ciphertext.toString('latin1');
-    for (const plain of [
-      ...words.split(' ').filter((word) => word.length >= 4),
-      name,
-      regtestReceiveAddress(words, 0),
-    ]) {
-      expect(bytes.includes(plain), `the ciphertext holds "${plain}" as plaintext`).toBe(false);
-    }
+    const secrets = [...words.split(' ').filter((word) => word.length >= 4), name, regtestReceiveAddress(words, 0)];
+    const readable = secrets.filter((plain) => bytes.includes(plain)).length;
+    expect(readable, 'words, name and address the ciphertext holds as plaintext').toBe(0);
     expect(await slotsOfImport(stored.id)).toEqual([{ kind: 'passphrase', credential_id: null }]);
     await waitForImportSynced(stored.id);
     await closeSheet(sheet);

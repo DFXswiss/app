@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync } from 'fs';
 import * as path from 'path';
 import { test, expect } from '@playwright/test';
-import { namesSecret, recordsSecret } from './fixtures/no-recording';
+import { namesSecret, recordsSecret, tellsSecret } from './fixtures/no-recording';
 
 test.describe('no recording of recovery words and keys', () => {
   test('every spec file that uses them keeps no trace, screenshot or video', () => {
@@ -41,6 +41,25 @@ test.describe('no recording of recovery words and keys', () => {
     expect(namesSecret("await fillSecret(sheet.getByLabel('Recovery words'), words);")).toBe(false);
     expect(namesSecret("await sheet.getByLabel('Recovery words').click();")).toBe(false);
     expect(namesSecret("await sheet.getByLabel('Password').fill(password);")).toBe(false);
+  });
+
+  test('no spec file and no helper writes such a secret into a message or a log', () => {
+    const telling = [__dirname, path.join(__dirname, 'fixtures')].flatMap((directory) =>
+      readdirSync(directory)
+        .filter((file) => file.endsWith('.ts') && !file.endsWith('.unit.spec.ts') && file !== 'no-recording.ts')
+        .filter((file) => tellsSecret(readFileSync(path.join(directory, file), 'utf8'))),
+    );
+    expect(telling, 'say how many words were found, never which, and log no text of a whole page').toEqual([]);
+  });
+
+  test('a message is found by the name of its value, a log by the page it reads', () => {
+    expect(tellsSecret('expect(found, `the ciphertext holds "${word}" as plaintext`).toBe(false);')).toBe(true);
+    expect(tellsSecret('expect(found, `the ciphertext holds "${plain}" as plaintext`).toBe(false);')).toBe(true);
+    expect(tellsSecret('console.log(`the key ${key.wif}`);')).toBe(true);
+    expect(tellsSecret('expect(found, `${words.length} words`).toBe(0);')).toBe(false);
+    const log = "const text = await page\n  .locator('body')\n  .innerText();";
+    expect(tellsSecret(log)).toBe(false);
+    expect(tellsSecret(`const words = await recoveryWords(page);\n${log}`)).toBe(true);
   });
 
   test('the harness writes no page snapshot of a failure', () => {

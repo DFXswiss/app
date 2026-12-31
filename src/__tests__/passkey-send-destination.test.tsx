@@ -794,6 +794,17 @@ describe('send page with the destination check and the amount in BTC (switch wal
       ),
     );
   });
+
+  it('no longer says that the amount comes from the code once it is changed by hand', async () => {
+    const checkDestination: Check = jest.fn().mockResolvedValue(bitcoin({ amountSats: 10000 }));
+    await renderPanel({ checkDestination });
+    typeDestination(`bitcoin:${ADDR}?amount=0.0001`);
+    const amount = await screen.findByLabelText('Amount (BTC)');
+    expect(screen.getByTestId('passkey-send-amount-from-code')).toBeInTheDocument();
+
+    fireEvent.change(amount, { target: { value: '0.0002' } });
+    expect(screen.queryByTestId('passkey-send-amount-from-code')).not.toBeInTheDocument();
+  });
 });
 
 // The Back of the page header while the Lightning view shows: the view takes it over (passkey-send-back.ts), so a

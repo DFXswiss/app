@@ -615,9 +615,12 @@ async function requestsOutsideTheWallet(
         .filter(([name, value]) => !earlierHeaders.some((item) => item[name] === value))
         .map(([, value]) => value),
     ];
-    for (const word of wordsIn(scanned.join('\n'), words)) problems.push(`the shown word "${word}" goes out`);
+    // Their number only: the report keeps what a check says.
+    const goingOut = wordsIn(scanned.join('\n'), words).length;
+    if (goingOut > 0) problems.push(`${goingOut} of the shown words go out`);
 
-    if (problems.length > 0) found.push(`${kindOf(request)}${url.search}: ${problems.join('; ')}`);
+    const query = goingOut > 0 ? '' : url.search;
+    if (problems.length > 0) found.push(`${kindOf(request)}${query}: ${problems.join('; ')}`);
   }
   return found;
 }
@@ -643,9 +646,8 @@ function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], word
     if (!keysAfter.includes(key(cookie))) changes.push(`${where(cookie)} is gone or changed since before the reveal`);
   }
   for (const cookie of [...before, ...after]) {
-    for (const word of wordsIn(`${cookie.name}\n${cookie.value}`, words)) {
-      changes.push(`the shown word "${word}" is in ${where(cookie)}`);
-    }
+    const shown = wordsIn(`${cookie.name}\n${cookie.value}`, words).length;
+    if (shown > 0) changes.push(`${shown} of the shown words are in ${where(cookie)}`);
   }
   return changes.filter((item, index) => changes.indexOf(item) === index);
 }
@@ -2519,7 +2521,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The recording ends once Done has closed the sheet. The app opens no WebSocket at all
     // (passkey-wallet-api-only.test.ts forbids one in the wallet), so every socket opened and every frame sent is listed,
-    // a frame with the shown words it carries. The cookies are the same as before the reveal and carry no shown word.
+    // a frame with its length and the number of shown words it carries, never its text. The cookies are the same as before the reveal and carry no shown word.
     phase = 'after';
     const cookiesAfter = await context.cookies();
     expect(
@@ -2532,7 +2534,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       'cookies changed since before the reveal, or with a shown word in them',
     ).toEqual([]);
     expect(
-      framesJudged.map((frame) => `${frame} (shown words in it: ${wordsIn(frame, words).join(', ') || 'none'})`),
+      framesJudged.map((frame) => `${frame.length} characters, ${wordsIn(frame, words).length} shown words in them`),
       'WebSocket frames sent from the reveal until Done closed the sheet',
     ).toEqual([]);
   });

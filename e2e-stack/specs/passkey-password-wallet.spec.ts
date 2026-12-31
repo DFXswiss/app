@@ -181,12 +181,13 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
   test.afterEach(async ({ context }, testInfo) => {
     if (testInfo.status === testInfo.expectedStatus) return;
+    // The headings alone: the text of a page here can hold the recovery words.
     for (const [index, open] of context.pages().entries()) {
-      const text = await open
-        .locator('body')
-        .innerText()
-        .catch(() => '(closed)');
-      console.log(`--- page ${index} ${open.url()}\n${text.slice(0, 1500)}`);
+      const headings = await open
+        .getByRole('heading')
+        .allInnerTexts()
+        .catch(() => ['(closed)']);
+      console.log(`--- page ${index} ${open.url()}\n${headings.join('\n')}`);
     }
   });
 
@@ -254,9 +255,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect(words).toBeDefined();
     expect(regtestReceiveAddress(words!, 0)).toBe(address);
     const bytes = seed.seeds[0].ciphertext.toString('latin1');
-    for (const word of words!.split(' ').filter((item) => item.length >= 4)) {
-      expect(bytes.includes(word), `the ciphertext holds "${word}" as plaintext`).toBe(false);
-    }
+    const readable = words!.split(' ').filter((word) => word.length >= 4 && bytes.includes(word)).length;
+    expect(readable, 'words the ciphertext holds as plaintext').toBe(0);
     await page.getByRole('button', { name: 'Done' }).click();
     await page.keyboard.press('Escape');
 

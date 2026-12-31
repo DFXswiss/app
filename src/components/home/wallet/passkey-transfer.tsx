@@ -3612,6 +3612,7 @@ export function PasskeySendPanel({
                 disabled={stage === 'preparing'}
                 placeholder="0"
                 onChange={(event) => {
+                  setAmountFromCode(false);
                   setSendMax(false);
                   setKeptSats(undefined);
                   setAmount(event.target.value);

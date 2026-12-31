@@ -5,8 +5,9 @@ import { expect, type Locator } from '@playwright/test';
  * video, which would hold the secret in the report. Say `test.use(NO_RECORDING)` at the top level of the file (the
  * options belong to the worker). The page snapshot of a failure is off for the whole harness (playwright.config.ts).
  * The report also names every step with the locator and the text of `fill`, also of a test that passed: type a secret with
- * fillSecret and click a recovery word with clickAt. no-recording.unit.spec.ts finds a spec file that uses such a secret
- * without NO_RECORDING, or that gives one to `fill`.
+ * fillSecret and click a recovery word with clickAt. The message of an `expect` is the title of a step too: say how many
+ * words were found, never which. no-recording.unit.spec.ts finds a spec file that uses such a secret without
+ * NO_RECORDING, that gives one to `fill`, that writes one into a text or that logs the text of a whole page.
  */
 export const NO_RECORDING = { trace: 'off', screenshot: 'off', video: 'off' } as const;
 
@@ -17,6 +18,12 @@ const SECRET_HELPERS =
 /** A `fill` whose text is named like a secret, for example `fill(input.words)` or `fill(key.wif)`. */
 const SECRET_FILL = /\.fill\([^;\n]*\b(?:words|mnemonic|wif|[tv]prv|secret|passphrase|privateKey(?:Hex)?)\);/;
 
+/** A secret, or a word of one, inside a template text, for example the message of an `expect`: `holds "${word}"`. */
+const SECRET_IN_TEXT = /\$\{(?:\w+\.)*(?:words?!?|plain|mnemonic|wif|privateKey(?:Hex)?)\}/;
+
+/** The text of a whole page, for example for the log of a failure. */
+const PAGE_TEXT = /\.locator\(\s*'body'\s*\)\s*\.(?:innerText|textContent)\(/;
+
 /** Whether the source of a spec file uses recovery words or a private key without NO_RECORDING at its top level. */
 export function recordsSecret(source: string): boolean {
   return SECRET_HELPERS.test(source) && !/^test\.use\(NO_RECORDING\);$/m.test(source);
@@ -25,6 +32,11 @@ export function recordsSecret(source: string): boolean {
 /** Whether the source of a spec file or a helper gives a secret to `fill`, which writes it into the title of the step. */
 export function namesSecret(source: string): boolean {
   return SECRET_FILL.test(source);
+}
+
+/** Whether the source of a spec file writes a secret into a text, or reads the text of a whole page that can hold one. */
+export function tellsSecret(source: string): boolean {
+  return SECRET_IN_TEXT.test(source) || (SECRET_HELPERS.test(source) && PAGE_TEXT.test(source));
 }
 
 /**
