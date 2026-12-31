@@ -1,0 +1,18 @@
+b83e5f1d,2026-12-31T02:12:40Z,865.024,18,pass,,e2e/lightning
+b83e5f1d,2026-12-30T18:58:28Z,283.952,18,pass,,e2e/passkey confirmation
+b83e5f1d,2026-12-30T19:03:13Z,1483.786,18,fail,2027-01-24T00:00:00Z,e2e/passkey wallet
+b83e5f1d,2026-12-30T19:27:58Z,66.526,18,pass,,e2e/passkey wallet functions
+b83e5f1d,2026-12-30T18:45:20Z,122.063,18,pass,,e2e/sign-in with a wallet
+b83e5f1d,2026-12-31T02:03:21Z,592.148,18,pass,,e2e/stack setup
+b83e5f1d,2026-12-31T02:27:06Z,513.704,18,pass,,e2e/wallet connections
+b83e5f1d,2026-12-30T18:55:53Z,154.401,18,pass,,e2e/wallet entry points
+b83e5f1d,2026-12-31T00:49:00Z,8.116,18,pass,,jest/passkey lightning
+b83e5f1d,2026-12-31T00:49:31Z,8.059,18,pass,,jest/passkey send
+b83e5f1d,2026-12-30T18:23:40Z,8.226,18,pass,,jest/passkey settings
+b83e5f1d,2026-12-30T18:24:11Z,8.443,18,pass,,jest/passkey wallet
+b83e5f1d,2026-12-30T18:24:42Z,15.270,18,pass,,jest/tooling
+b83e5f1d,2026-12-31T00:50:01Z,5.392,18,pass,,jest/wallet client
+b83e5f1d,2026-12-30T18:25:48Z,27.863,18,pass,,jest/wallet connections
+b83e5f1d,2026-12-30T19:29:58Z,424.301,18,pass,,visual/passkey settings
+b83e5f1d,2026-12-30T19:37:04Z,378.667,18,fail,2027-01-06T00:00:00Z,visual/passkey wallet
+b83e5f1d,2026-12-30T19:43:23Z,100.923,18,pass,,visual/sign-in
