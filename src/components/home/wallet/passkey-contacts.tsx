@@ -83,6 +83,8 @@ interface ContactFormProps {
   returnFocus?: HTMLElement | null;
   // The contact as wallet-api stored it.
   onSaved: (contact: Contact) => void;
+  // The answer of a save was lost: wallet-api may have stored it.
+  onLost?: () => void;
   // The contact that has an address already, loaded to be changed.
   onOpen: (contact: Contact) => void;
   onDelete?: () => void;
@@ -100,6 +102,7 @@ export function PasskeyContactForm({
   limits,
   returnFocus,
   onSaved,
+  onLost,
   onOpen,
   onDelete,
   onBack,
@@ -163,7 +166,10 @@ export function PasskeyContactForm({
           ? await updateContact(token, contact.id, entry)
           : await createContact(token, entry, retry.current);
       } catch (caught) {
-        retry.current = retry.current || contactAnswerLost(caught);
+        if (contactAnswerLost(caught)) {
+          retry.current = true;
+          onLost?.();
+        }
         return entryRefusal(token, caught, entry, contact);
       }
       if (mounted.current) onSaved(saved);
@@ -317,6 +323,8 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   const [busy, setBusy] = useState(false);
   // Only the newest answer counts, and none after the page was left.
   const turn = useRef(0);
+  // The answer of a change was lost, so wallet-api may have another list than the one known here.
+  const lost = useRef(false);
 
   async function load(): Promise<void> {
     const mine = ++turn.current;
@@ -351,11 +359,25 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
     setBook((shown) => shown && withContact(shown, contact));
   }
 
+  // Reads the list again. After a lost answer the known one is not shown meanwhile, nor when the reading fails: the page
+  // says that it loads, or why it could not, as when it opens.
+  function reread(): Promise<void> {
+    if (lost.current) setBook(undefined);
+    lost.current = false;
+    return load();
+  }
+
+  // Back to the list without a change.
+  function list(): void {
+    show({ name: 'list' });
+    if (lost.current) void reread();
+  }
+
   // Back to the list after a change, which the list shows already: it is read again, as wallet-api answers it now, and
   // stays as it is when that fails. The result comes after the list, so the live region is there before its text.
   function changed(text: string): void {
     show({ name: 'list' });
-    void load().then(() => setMessage(text));
+    void reread().then(() => setMessage(text));
   }
 
   async function remove(contact: Contact): Promise<void> {
@@ -368,6 +390,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
       setBook((shown) => shown && { ...shown, contacts: shown.contacts.filter((item) => item.id !== contact.id) });
       changed('Contact deleted.');
     } catch (caught) {
+      lost.current = lost.current || contactAnswerLost(caught);
       if (mine === turn.current) setError(contactRefusal(caught).text);
     }
     setBusy(false);
@@ -381,7 +404,6 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
     else show({ name: 'choose', contact });
   }
 
-  const list = () => show({ name: 'list' });
   const alert = error ? (
     <p role="alert" className={ALERT}>
       {t(error)}
@@ -400,6 +422,9 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
           put(saved);
           changed('Contact saved.');
         }}
+        onLost={() => {
+          lost.current = true;
+        }}
         onOpen={(owner) => {
           put(owner);
           show({ name: 'form', contact: owner });
@@ -413,7 +438,8 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
 
   if (view.name === 'delete') {
     const contact = newest(view.contact);
-    const back = () => show({ name: 'form', contact });
+    // After a lost answer the form would start from a contact that may be old.
+    const back = () => (lost.current ? list() : show({ name: 'form', contact }));
     return (
       <PasskeySheet title={t('Delete contact')} busy={busy} onBack={back} onClose={back}>
         <div>

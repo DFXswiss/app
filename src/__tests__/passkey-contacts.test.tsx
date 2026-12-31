@@ -410,6 +410,165 @@ describe.each([
     expect(screen.getByText('Delete Ben?')).toBeVisible();
   });
 
+  it.each(['answers the old list', 'fails'])('drops a reading that %s only after a second change', async (end) => {
+    const { onChoose } = await open();
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    const newest = () => {
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(button('Edit Anna Two')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /^Edit Anna( One)?$/ })).toBeNull();
+    };
+    read = () => first.promise;
+    await press('Edit Anna');
+    type('Name', 'Anna One');
+    type('Address', 'bc1qone');
+    await press('Save');
+    read = () => second.promise;
+    await press('Edit Anna One');
+    type('Name', 'Anna Two');
+    type('Address', 'bc1qtwo');
+    await press('Save');
+    newest();
+    const before = { ...ANNA, name: 'Anna One', addresses: [address('bc1qone')] };
+    await act(async () =>
+      end === 'fails'
+        ? first.reject(refusal('ContactsRateLimited', { statusCode: 429 }))
+        : first.resolve({ contacts: [before], limits }),
+    );
+    newest();
+    await press(/^Anna Two/);
+    expect(onChoose.mock.calls).toEqual([[{ name: 'Anna Two', address: 'bc1qtwo' }]]);
+    // The reading after the second change counts.
+    const now = { ...ANNA, name: 'Anna Two', addresses: [address('bc1qtwo')] };
+    await act(async () => second.resolve({ contacts: [now, BEN], limits }));
+    newest();
+    expect(screen.queryByRole('button', { name: 'Edit Dora' })).toBeNull();
+  });
+
+  describe('after a change whose answer was lost', () => {
+    const lost = () => Object.assign(new Error('Network error: x'), { statusCode: 0 });
+    const readings = () => mockRequest.mock.calls.filter(([, request]) => request.method === 'GET').length;
+    const nothingOffered = () => {
+      expect(heading()).toHaveTextContent('Contacts');
+      expect(screen.queryByRole('list')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Add contact' })).toBeNull();
+    };
+
+    // What the user did, and the list as wallet-api has it after that.
+    const NEW_ANNA: Contact = { ...ANNA, addresses: [address('bc1qnew')] };
+    const EMIL: Contact = { id: 'c5', name: 'Emil', addresses: [address('bc1qemil')] };
+    const cases: [string, () => Promise<void>, Contact[], RegExp, string][] = [
+      [
+        'change',
+        async () => {
+          await press('Edit Anna');
+          type('Address', 'bc1qnew');
+        },
+        [NEW_ANNA, BEN],
+        /^Anna/,
+        'bc1qnew',
+      ],
+      [
+        'create',
+        async () => {
+          await press('Add contact');
+          type('Name', 'Emil');
+          type('Address', 'bc1qemil');
+        },
+        [ANNA, BEN, EMIL],
+        /^Emil/,
+        'bc1qemil',
+      ],
+    ];
+
+    it.each(cases)('reads the list again on Back from a %s', async (_change, fill, stored, name, paid) => {
+      const { onChoose } = await open();
+      await fill();
+      change.mockRejectedValueOnce(lost());
+      await press('Save');
+      expect(screen.getByRole('alert')).toBeVisible();
+      const answer = deferred<unknown>();
+      read = () => answer.promise;
+      await press('Back');
+      nothingOffered();
+      expect(screen.getByText('Loading…')).toHaveAttribute('role', 'status');
+      await act(async () => answer.resolve({ contacts: stored, limits }));
+      await press(name);
+      expect(onChoose.mock.calls).toEqual([[expect.objectContaining({ address: paid })]]);
+      expect(readings()).toBe(2);
+    });
+
+    it.each(cases)('says when that reading fails after a %s', async (_change, fill, stored, name, paid) => {
+      const { onChoose } = await open();
+      await fill();
+      change.mockRejectedValueOnce(lost());
+      await press('Save');
+      read = () => Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }));
+      await press('Back');
+      nothingOffered();
+      expect(screen.getByRole('alert')).toHaveTextContent('Too many changes in a short time.');
+      read = () => Promise.resolve({ contacts: stored, limits });
+      await press('Try again');
+      await press(name);
+      expect(onChoose.mock.calls).toEqual([[expect.objectContaining({ address: paid })]]);
+    });
+
+    it('shows the list only as read again when another save follows', async () => {
+      await open();
+      await press('Add contact');
+      type('Name', 'Emil');
+      type('Address', 'bc1qemil');
+      change.mockRejectedValueOnce(lost());
+      await press('Save');
+      type('Name', 'Fritz');
+      type('Address', 'bc1qfritz');
+      const answer = deferred<unknown>();
+      read = () => answer.promise;
+      await press('Save');
+      nothingOffered();
+      const fritz = { id: 'c6', name: 'Fritz', addresses: [address('bc1qfritz')] };
+      await act(async () => answer.resolve({ contacts: [EMIL, fritz], limits }));
+      expect(screen.getByText('Contact saved.')).toBeVisible();
+      expect(button('Edit Emil')).toBeVisible();
+      expect(button('Edit Fritz')).toBeVisible();
+    });
+
+    it.each(['Save', 'Delete'])('leads from the delete step to the list, not to an old form (%s)', async (step) => {
+      await open();
+      await press('Edit Anna');
+      if (step === 'Save') {
+        change.mockRejectedValueOnce(lost());
+        await press('Save');
+      }
+      await press('Delete contact');
+      if (step === 'Delete') {
+        change.mockRejectedValueOnce(lost());
+        await press('Delete');
+        expect(screen.getByRole('alert')).toBeVisible();
+        // A refusal after it does not make the list known again.
+        change.mockRejectedValueOnce(refusal('ContactsRateLimited', { statusCode: 429 }));
+        await press('Delete');
+      }
+      contacts = [BEN];
+      await press('Cancel');
+      expect(heading()).toHaveTextContent('Contacts');
+      expect(button('Edit Ben')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Edit Anna' })).toBeNull();
+    });
+
+    it('reads nothing again on Back after a refusal', async () => {
+      await open();
+      await press('Edit Anna');
+      change.mockRejectedValueOnce(refusal('ContactNameInvalid'));
+      await press('Save');
+      await press('Back');
+      expect(button('Edit Anna')).toBeVisible();
+      expect(readings()).toBe(1);
+    });
+  });
+
   it.each(['false', 'true', 1, {}, null, undefined])(
     'takes an address as payable only when wallet-api says true, not %p',
     async (usable) => {
@@ -578,6 +737,21 @@ describe.each([
       expect(screen.queryByRole('button', { name: 'Save as contact' })).toBeNull();
       expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
       expect(screen.getByRole('status')).toHaveFocus();
+    });
+
+    it('takes the duplicate of a repeated save as saved when the answer of the first was lost', async () => {
+      contacts = [];
+      offer(BTC);
+      await settle();
+      await press('Save as contact');
+      type('Name', 'Anna');
+      change.mockRejectedValueOnce(Object.assign(new Error('Network error: x'), { statusCode: 0 }));
+      await press('Save');
+      expect(screen.getByRole('alert')).toBeVisible();
+      contacts = [ANNA];
+      change.mockRejectedValueOnce(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+      await press('Save');
+      expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
     });
 
     it('opens the contact that has the address meanwhile', async () => {
