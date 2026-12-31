@@ -1641,10 +1641,11 @@ vorbereitete Zahlung wird aufgegeben, und es steht derselbe Satz wie nach einer 
 
 Bei einem Verkauf gilt zusätzlich das Angebot von DFX. Beim Klick auf den Verkauf fragt die Wallet DFX nach dem
 aktuellen Angebot, mit genau der Angabe, mit der du den Verkauf eingegeben hast: dem Betrag, den du verkaufst, oder dem,
-den du erhalten willst. Verkauft es nicht mehr und zahlt es mindestens so viel aus wie das bestätigte, wird bezahlt;
-bei unverändertem Preis ist das immer so. Ist es schlechter, wird nichts gesendet, und das neue Angebot steht zur
-Bestätigung da: **The offer for this sale changed. Nothing was sent. Check it and confirm again.** Kann die Zahlung eines Verkaufs nicht mehr gesendet werden, steht **The payment for this
-sale had to be stopped. Nothing was sent. Check the sale and confirm it again.**
+den du erhalten willst. Verkauft es genau den bestätigten Betrag und zahlt es mindestens so viel aus wie das
+bestätigte, wird bezahlt; bei unverändertem Preis ist das immer so. Zahlt es weniger aus oder verkauft es einen anderen
+Betrag, auch einen kleineren, wird nichts gesendet, und das neue Angebot steht zur Bestätigung da: **The offer for this
+sale changed. Nothing was sent. Check it and confirm again.** Kann die Zahlung eines Verkaufs nicht mehr gesendet
+werden, steht **The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.**
 
 Der Satz von `@dfx.swiss/wallet` selbst erscheint nie: Desk, **/wallet/sell**, **/sell-info**, die importierte Wallet
 und die Aufträge der EUR- und CHF-Guthaben zeigen den übersetzten Satz der App (die Aufträge der Guthaben für eine in der

@@ -384,6 +384,22 @@ describe('SellInfoScreen', () => {
       expect(screen.getByText(completionText)).toBeInTheDocument();
     });
 
+    it('signs no smaller amount than the confirmed one for the same payout before a new confirmation', async () => {
+      mockSendTransaction.mockResolvedValue('txid-3');
+      await renderRunningQuote();
+      const { amount } = quote(1);
+      const less = { amount: amount / 2 };
+      mockReceiveFor.mockResolvedValueOnce(quote(2, less)).mockResolvedValueOnce(quote(3, less));
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);
+      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
+
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-3', ...less }));
+    });
+
     it('shows why the sale cannot be paid when the new quote names an error', async () => {
       await renderRunningQuote();
       mockReceiveFor.mockResolvedValueOnce(quote(2, { isValid: false, error: 'AmountTooLow' }));

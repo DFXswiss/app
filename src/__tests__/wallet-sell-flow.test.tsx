@@ -672,7 +672,7 @@ describe('WalletSellFlow', () => {
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(1);
-    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF);
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 });
     await act(async () => finish('failed'));
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(2);
@@ -690,7 +690,7 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent('CH00 0000 0000 0000 0000 1Main account');
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(1);
-    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF);
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 });
   });
 
   it('opens no review for an offer in another currency than the chosen one', () => {
@@ -855,7 +855,23 @@ describe('WalletSellFlow', () => {
     );
     await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
     expect(pay).toHaveBeenCalledTimes(2);
-    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF);
+    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, { amount: 0.001 });
+  });
+
+  it('asks by the entered amount at each confirmation, never by the rounded one of the new offer', async () => {
+    const entered = 0.00123456;
+    mockQuote.mockReturnValue(
+      quote({ amount: String(entered), state: { kind: 'quote', sell: sale({ amount: entered }), final: true } }),
+    );
+    const newest = sale({ id: 816, amount: 0.0012345 });
+    const pay = requote(newest);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenLastCalledWith(sale({ amount: entered }), ACCOUNT, CHF, { amount: entered });
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(pay).toHaveBeenCalledTimes(2);
+    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, { amount: entered });
   });
 
   it('leads back to the form, which asks again, when the new offer may not be sold', async () => {

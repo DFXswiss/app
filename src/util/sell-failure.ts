@@ -39,16 +39,17 @@ export type SaleAsked = { amount: number } | { targetAmount: number };
 // Whether a sale the customer confirmed may be paid by the DFX API's newest answer for the same sale. A quote ends on
 // the DFX API, never by this device's clock, and no route answers whether an older quote is still open: the API is asked
 // for the quote again at the confirmation. It settles a payment by the newest quote of that amount, so the payment goes
-// ahead only when the new quote goes to the same address, sells no more and pays out no less than the confirmed one.
-// Any worse quote needs a new confirmation, without a tolerance. The API must be asked by the same side with the same
-// number as for the confirmed quote (SaleAsked): it rounds the amount to sell down to five significant digits, so the
-// quote of a payout asked again by its amount pays out less at the same price, and the customer would be asked again
-// although nothing changed.
+// ahead only when the new quote sells the same amount to the same address and pays out no less than the confirmed one.
+// The confirmed amount is exactly the signed one: another amount, also a smaller one, needs a new confirmation, and so
+// does a lower payout, without a tolerance. A higher payout for the same amount needs none. The API must be asked by the
+// same side with the same number as for the confirmed quote (SaleAsked): it rounds the amount to sell down to five
+// significant digits, so the quote of a payout asked again by its amount pays out less at the same price, and the
+// customer would be asked again although nothing changed.
 export function saleQuoteHolds(newest: SaleQuote, confirmed: SaleQuote): boolean {
   return (
     newest.isValid &&
     newest.depositAddress === confirmed.depositAddress &&
-    newest.amount <= confirmed.amount &&
+    newest.amount === confirmed.amount &&
     newest.estimatedAmount >= confirmed.estimatedAmount
   );
 }

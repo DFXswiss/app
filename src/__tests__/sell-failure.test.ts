@@ -11,7 +11,8 @@ describe('saleQuoteHolds', () => {
     ['another deposit address', { depositAddress: 'bcrt1qother' }, false],
     ['no deposit address', { depositAddress: undefined }, false],
     ['a larger amount to sell', { amount: 0.0011 }, false],
-    ['a smaller amount to sell for the same payout', { amount: 0.0009 }, true],
+    ['a smaller amount to sell for the same payout', { amount: 0.0009 }, false],
+    ['a smaller amount to sell for a higher payout', { amount: 0.0009, estimatedAmount: 80.01 }, false],
     ['a smaller amount to sell for a lower payout', { amount: 0.0009, estimatedAmount: 79.99 }, false],
   ])('answers %s', (_case, change, holds) => {
     expect(saleQuoteHolds({ ...CONFIRMED, ...change }, CONFIRMED)).toBe(holds);

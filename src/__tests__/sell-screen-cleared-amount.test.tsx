@@ -2631,13 +2631,17 @@ describe('SellScreen', () => {
         expect(mockSendTransaction).toHaveBeenCalledTimes(1);
       });
 
-      it('asks once for each lower price and pays as soon as the price stays', async () => {
+      // A lower price sells more for the entered payout, a higher one less: neither amount is the confirmed one.
+      it.each([
+        ['lower', [63000, 62500], 0.016],
+        ['higher', [64000, 65000], 0.015384],
+      ])('asks once for each %s price and pays as soon as the price stays', async (_case, prices, amount) => {
         mockUseAppParams.mockReturnValue(
           baseAppParams({ assetIn: 'BTC', amountOut: '1000', hideTargetSelection: false }),
         );
         renderWallet();
         await flushQuote();
-        for (const price of [63000, 62500]) {
+        for (const price of prices) {
           mockReceiveFor.mockImplementation(pricedAt(price));
           await confirm();
           expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
@@ -2645,9 +2649,7 @@ describe('SellScreen', () => {
         }
         await confirm();
         expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-        expect(mockSendTransaction).toHaveBeenCalledWith(
-          expect.objectContaining({ amount: 0.016, estimatedAmount: 1000 }),
-        );
+        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount, estimatedAmount: 1000 }));
       });
     });
 

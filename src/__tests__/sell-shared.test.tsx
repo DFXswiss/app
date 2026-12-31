@@ -376,7 +376,8 @@ describe('useSellPayment', () => {
     ['pays out less', { estimatedAmount: 79.99 }],
     ['is not valid', { isValid: false }],
     ['names another address', { depositAddress: 'bcrt1qother' }],
-    ['sends another amount', { amount: 0.002 }],
+    ['sells more', { amount: 0.002 }],
+    ['sells less for the same payout', { amount: 0.0009 }],
   ])('signs nothing and hands over the new quote when it %s', async (_case, change) => {
     const newest = { ...QUOTE, id: 816, ...change };
     mockReceiveFor.mockResolvedValue(newest);

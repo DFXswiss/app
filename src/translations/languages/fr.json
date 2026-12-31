@@ -1000,7 +1000,7 @@
     "This payment has expired. Nothing was sent. Please start it again.": "Ce paiement a expiré. Rien n’a été envoyé. Veuillez le recommencer.",
     "This payment can no longer be sent. Nothing was sent. Please start it again.": "Ce paiement ne peut plus être envoyé. Rien n’a été envoyé. Veuillez le recommencer.",
     "This payment had to be prepared again. Nothing was sent. Check it and confirm again.": "Ce paiement a dû être préparé à nouveau. Rien n’a été envoyé. Vérifiez-le et confirmez à nouveau.",
-    "A newer payment was prepared in this wallet, for example on another device.": "Un paiement plus récent a été préparé dans ce portefeuille, par exemple sur un autre appareil.",
+    "A newer payment was prepared in this wallet, for example on another device.": "Un paiement plus récent a été préparé dans ce wallet, par exemple sur un autre appareil.",
     "Another payment already used the Bitcoin chosen for it.": "Un autre paiement a déjà utilisé les bitcoins prévus à cet effet.",
     "The Bitcoin network no longer accepts the previous network fee.": "Le réseau Bitcoin n’accepte plus les frais de réseau précédents.",
     "The network fee changed from {{from}} to {{to}}.": "Les frais de réseau sont passés de {{from}} à {{to}}.",

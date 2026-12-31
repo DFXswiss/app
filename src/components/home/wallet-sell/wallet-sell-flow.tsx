@@ -20,7 +20,7 @@ import {
   type KeptSellPayment,
   type SellPayment,
 } from '../../../hooks/sell-shared.hook';
-import { SALE_QUOTE_CHANGED } from '../../../util/sell-failure';
+import { SALE_QUOTE_CHANGED, type SaleAsked } from '../../../util/sell-failure';
 import { Modal } from '../../modal';
 import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
@@ -122,6 +122,8 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
     order: Sell;
     account: WalletSellQuote['account'];
     currency: WalletSellQuote['currency'];
+    // The amount as entered: the DFX API may answer it rounded, and the confirmation asks for the quote with it again.
+    asked?: SaleAsked;
   }>();
   // The quote a payment was started for. A payment runs once per quote: a second click, also before the first one
   // rendered busy, starts nothing, and a quote that went through or whose payment is kept is never paid again. The
@@ -170,10 +172,10 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
     }
   }
 
-  async function sell({ order, account, currency }: NonNullable<typeof reviewed>): Promise<void> {
+  async function sell({ order, account, currency, asked }: NonNullable<typeof reviewed>): Promise<void> {
     if (started.current !== undefined) return;
     started.current = order.id;
-    const result = await payment.pay(order, account, currency);
+    const result = await payment.pay(order, account, currency, asked);
     // A payment that sent nothing may be tried again for the same quote; one that went through or is kept may not.
     if (result === 'failed' || result === 'requoted') started.current = undefined;
   }
@@ -228,7 +230,9 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
       onDone={onDone}
       onContinue={(order) => {
         started.current = undefined;
-        setReviewed({ order, account: quote.account, currency: quote.currency });
+        const amount = quotableAmount(quote.amount);
+        const asked = amount === undefined ? undefined : { amount };
+        setReviewed({ order, account: quote.account, currency: quote.currency, asked });
         setPayError(undefined);
         payment.setWalletError(undefined);
         setStep('review');
