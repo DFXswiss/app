@@ -1,18 +1,17 @@
 ---
 name: visual-baselines
-description: Update the Playwright visual-regression baselines of this repository after a UI change. Use when a change alters the rendered UI, when a gate screenshot is new or missing, or when a visual test run reports a difference. Baselines are made in CI, never on a local machine.
+description: Update the Playwright visual-regression baselines of this repository after a UI change. Use when a change alters the rendered UI, when a gate screenshot is new or missing, or when a visual test run reports a difference. Baselines are made outside the CI with scripts/visual/render.mjs, only in the pinned image.
 ---
 
 # Visual baselines
 
 The gate compares the app with the committed baselines in `e2e/screenshots/baseline/`. Baselines are
-rendered only in CI, in one pinned image, and end in `-chromium-linux.png`. The rules are in
+rendered only in one pinned image, outside the CI, and end in `-chromium-linux.png`. The rules are in
 `CONTRIBUTING.md`, section "Visual regression tests (Playwright)"; this is the short procedure.
 
 ## Update the baselines of your branch
 
-1. Commit and push the UI change and its spec. The branch must be in this repository; for a fork, run
-   the same workflow in the fork.
+1. Finish the UI change and its spec in your checkout.
 2. List the specs your change needs: the new or changed spec files of `e2e/` in the diff, and the specs
    whose comparison failed in the last visual run of the branch (its output names them):
 
@@ -20,43 +19,42 @@ rendered only in CI, in one pinned image, and end in `-chromium-linux.png`. The 
    git diff --name-only --diff-filter=AM origin/develop...HEAD -- 'e2e/*.spec.ts'
    ```
 
-3. Start the update by hand. No label, comment or push starts it. When the change touches only the
-   screens of these specs (at most 15), render only them; their baselines change, every other one stays:
+3. Render them in the checkout you commit from. It needs Docker on an arm64 machine with 8 cores and
+   16 GiB of memory. When the change touches only the screens of these specs, name them; their
+   baselines change, every other one stays:
 
    ```
-   gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch> -f specs='a.spec.ts b.spec.ts'
+   node scripts/visual/render.mjs a.spec.ts b.spec.ts
    ```
 
-   Otherwise, or for more specs, render everything:
+   Otherwise render everything, in parts when it takes longer than the machine lives:
 
    ```
-   gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>
+   node scripts/visual/render.mjs
+   node scripts/visual/render.mjs --part 1/3
    ```
 
-   When a shard or part fails for a reason outside your change, continue the run with
-   `gh run rerun <run id> --repo DFXswiss/app --failed` (only the failed shards render again, the green
-   ones keep their screenshots). The green shards' screenshots are kept for seven days; after that, or
-   after a push of the branch, which cancels the run, start a new one. A full run that fails in every
-   shard (for example a broken install) runs all remaining shards; cancel it with
-   `gh run cancel <run id> --repo DFXswiss/app`.
+   After an error nothing has changed, unless it says that it stopped while replacing files: then
+   `git status` shows the changed ones. Start the same call again.
 
-4. The workflow commits the changed and new baselines to the branch and removes the ones no test takes
-   any more (in a partial run only those of the named specs). A named spec that rendered nothing keeps
-   its baselines, but within a spec that rendered, the baseline of a test that was skipped or failed to
-   capture is removed, in a partial run as in a full one. Pull that commit before you continue.
-5. Look at every changed image in the pull-request diff. Only screens your change touches may differ. If
-   another one changed, find the cause before you go on.
-6. Compare the new head outside the CI. This run, not the update, decides, and enters its row:
+4. The script lists every file it added, changed or removed. A spec that rendered nothing ends the run
+   without a change, but within a spec that rendered, the baseline of a skipped test is removed. Look at
+   every listed image. Only screens your change touches may differ. If another one changed, find the
+   cause before you go on.
+5. Commit the listed files, the removed ones included, with a signed commit.
+6. Compare the new head outside the CI. This run, not the script, decides, and enters its row:
 
    ```
    node scripts/test-runs/start.js "visual/<name>"
    ```
 
-   `node scripts/test-runs/touched.js origin/develop` names the runs the branch needs. No workflow compares.
+   `node scripts/test-runs/touched.js origin/develop` names the runs the branch needs. No workflow renders
+   or compares.
 
 ## Rules
 
-- Never commit a screenshot from your own machine, and never run `--update-snapshots` for a gate spec.
+- Never commit a screenshot taken outside the pinned image, and never run `--update-snapshots` for a gate
+  spec yourself.
 - A gate spec imports `test` and `expect` from `e2e/visual/fixtures.ts`, answers its API calls with
   `page.route` and sets no tolerance of its own.
 - Fix the clock (`page.clock`) when the page shows today's date or a time span up to now. Wait for the

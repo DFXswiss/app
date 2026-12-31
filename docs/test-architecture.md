@@ -539,7 +539,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   that could not be read); for the page while the wallet signs in it holds `GET /v1/auth/signMessage` open, and for the
   failed sign-in (`passkey-support-dfx-error`) it answers it 503; for the code of the support pages that did not load
   it aborts the script chunks the page requests. That state (**The support could not be loaded.** with **Try again**)
-  has no baseline: a declared visual variant without one, decided by the owner, because develop's visual update fails
+  has no baseline: a declared visual variant without one, decided by the owner, because rendering the spec on develop fails
   on its own country-hint tests, so no render of it can be committed; the spec still drives it and checks its text and
   Try again. Declared visual variants without a baseline as well, which the spec does not shoot: the spinner of the slot
   while the code of the support pages loads (decided by the owner); `/wallet/support/new` while it reads the account;
@@ -1782,7 +1782,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `e2e-stack/specs/passkey-wallet.spec.ts` exercise the dock against the harness services with one connection failure
   planted in the browser (see "wallet-api in the harness" below).
 - **`e2e/passkey-wallet.spec.ts`: send and receive baselines.**
-  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture). The form inside `/wallet/sell` is the app's sell screen with its own baselines; the form inside `/wallet/buy` is the wallet's own bank purchase while the switch `walletBuyFlow` is on (its baselines and fixtures: "The wallet buy flow visuals answer the DFX API themselves" below) and the app's buy screen while it is off.
+  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from `scripts/visual/render.mjs` like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture). The form inside `/wallet/sell` is the app's sell screen with its own baselines; the form inside `/wallet/buy` is the wallet's own bank purchase while the switch `walletBuyFlow` is on (its baselines and fixtures: "The wallet buy flow visuals answer the DFX API themselves" below) and the app's buy screen while it is off.
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**
   The states spec uses its own copy of the wallet-api fixtures: a Bitcoin-only config that, unlike the config of
   `e2e/helpers/passkey-spec.ts` above (which names no feature), switches wallet-api's `transactionPasskeyConfirmation`
