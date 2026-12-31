@@ -433,6 +433,27 @@ describe('the Lightning card and the live version', () => {
     expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
   });
 
+  it('reads for a live event only once the last of two overlapping declines has ended', async () => {
+    const spark = await mount();
+    const refusals: (() => void)[] = [];
+    spark.session.declineSend = () =>
+      new Promise((_resolve, reject) => refusals.push(() => reject({ code: 'ServiceUnavailable' })));
+    act(() => void wallet().declineOpenSend('send-1'));
+    act(() => void wallet().declineOpenSend('send-2'));
+    await liveEvent();
+    expect(refusals).toHaveLength(2);
+    expect(spark.reads.state).toBe(1);
+
+    // Each decline ends with a read of its own; the event waits for the second one.
+    act(() => refusals[0]());
+    await settle();
+    expect(spark.reads.state).toBe(2);
+
+    act(() => refusals[1]());
+    await settle();
+    expect(spark.reads.state).toBe(4);
+  });
+
   it('keeps no failure of a later load over a live event after a decline that went through', async () => {
     const spark = await mount();
     spark.session.declineSend = (() => Promise.resolve({})) as unknown as SparkWalletSession['declineSend'];

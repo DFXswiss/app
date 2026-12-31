@@ -53,7 +53,8 @@
  *    prepared send and of the signature reach the page only after the visitor waited;
  * 12. a payment to the Spark address of an open wallet shows on its desk, balance and payment, with a live event
  *    (switch `walletLiveUpdates`, wallet-api features `liveUpdates`, `portfolioHistory` and `destinationCheck`): the
- *    loads that repeat every 15 seconds or more are held back on that page, so the Lightning timer cannot bring it.
+ *    loads that repeat every 15 seconds or more are held back on that page, so the Lightning timer cannot bring it. The
+ *    load of the merged history does not get through there, so the payment shows in the list of the Spark session.
  *    While one of them is off, nothing is held back and the payment shows; the case does not tell which load brought it;
  * 13. the same for a password session, an e-mail account; while `passwordWallet` or `emailPasswordLogin` is off, the case
  *    ends with the proof that the build offers no such account;
@@ -842,18 +843,51 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
   }
 
   /**
+   * From now on the load of the merged history does not get through on `page`. While that history shows, it lists the
+   * Lightning payments itself; without it the desk shows the list of the Spark session.
+   */
+  async function abortMergedHistory(page: Page): Promise<void> {
+    await page.route(
+      (url) => url.pathname === '/v1/wallet/history',
+      (route) => route.abort(),
+    );
+  }
+
+  /**
+   * Prepares `page`, before it opens the wallet, so that its loads that repeat every 15 seconds or more (the Lightning
+   * timer, the safety poll of the live updates) do nothing once the returned function was called.
+   */
+  async function holdableTimers(page: Page): Promise<() => Promise<void>> {
+    await page.addInitScript(() => {
+      const scope = window as Window & { holdTimers?: boolean };
+      const start = window.setInterval.bind(window) as (handler: () => void, delay?: number) => number;
+      window.setInterval = ((handler: (...args: unknown[]) => void, delay = 0, ...args: unknown[]) =>
+        start(() => {
+          if (delay < 15_000 || !scope.holdTimers) handler(...args);
+        }, delay)) as typeof window.setInterval;
+    });
+    return () =>
+      page.evaluate(() => {
+        (window as Window & { holdTimers?: boolean }).holdTimers = true;
+      });
+  }
+
+  /**
    * A click on "Show more" while the desk reads its Lightning payments is kept: the button says "Loading…" at once, and
-   * the next page shows once the read ended. `openAccount` as in showsReceivedPayment.
+   * the next page is asked for and shows once the read ended. `openAccount` as in showsReceivedPayment.
    */
   async function keepsShowMoreClick(openAccount: (page: Page) => Promise<boolean>): Promise<void> {
     // The look without glass, which has the form of the faucet's invoices.
     const { context, page } = await sparkPage(browser, true);
     extra.push(context);
-    // While the merged history shows, it lists the Lightning payments itself: here its load does not get through.
-    await page.route(
-      (url) => url.pathname === '/v1/wallet/history',
-      (route) => route.abort(),
-    );
+    await abortMergedHistory(page);
+    const holdTimers = await holdableTimers(page);
+    // The reads of the next page, counted when they start.
+    let nextPages = 0;
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === '/v1/wallet/spark/payments' && url.searchParams.get('offset') === '20') nextPages += 1;
+    });
     if (!(await openAccount(page))) return;
     await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
     // One payment more than the first page of 20. The faucet pays every open invoice at the wallet's next sync.
@@ -871,13 +905,18 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
     // The next read of the list, by the timer or a live event: its answer reaches the page once the visitor clicked.
     const read = await holdAnswer(page, 'GET', /^\/v1\/wallet\/spark\/payments$/);
-    await expect.poll(read.reached, { timeout: 60_000 }).toBe(true);
+    await expect.poll(read.reached, { timeout: 60_000, intervals: [100] }).toBe(true);
+    // No tick of the timer overtakes the read that is held back.
+    await holdTimers();
     await more.click();
     await expect(more).toHaveText('Loading…');
     await expect(more).toBeDisabled();
     await expect(payments).toHaveCount(20);
+    // The click waits for the read: a page asked for now would mean that the list was not being read any more.
+    expect(nextPages).toBe(0);
     await read.release();
     await expect(payments).toHaveCount(21, { timeout: 30_000 });
+    expect(nextPages).toBe(1);
     // A refresh that reads exactly these 21 payments offers "Show more" again, so only the loading must have ended.
     await expect(more.filter({ hasText: 'Loading…' })).toHaveCount(0);
   }
@@ -886,10 +925,11 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
    * A payment to the wallet `openAccount` opens on a page of its own shows on its desk, balance and payment. wallet-api
    * sends no event for its Spark tables: the portfolio, which holds the Lightning balance, sends it. While
    * `walletLiveUpdates` and wallet-api's `liveUpdates`, `portfolioHistory` and `destinationCheck` are on, only a live
-   * event can bring the payment. While one of them is off, nothing is held back and the payment shows, after Reload data
-   * where the desk needs it; the case does not tell which load brought it. Without the first or the second the page never
-   * asks for the event stream, and without the second wallet-api refuses it. Without the destination check no wallet pays
-   * from a scan, so the simulator's faucet pays an invoice of the wallet.
+   * event can bring the payment. The case checks it in the list of the Spark session, which only a read of that session
+   * fills, never the portfolio or the merged history. While one of them is off, nothing is held back and the payment
+   * shows, after Reload data where the desk needs it; the case does not tell which load brought it. Without the first or
+   * the second the page never asks for the event stream, and without the second wallet-api refuses it. Without the
+   * destination check no wallet pays from a scan, so the simulator's faucet pays an invoice of the wallet.
    * `openAccount` answers false where it proved that the build offers no such account: the case ends there.
    */
   async function showsReceivedPayment(openAccount: (page: Page) => Promise<boolean>): Promise<void> {
@@ -900,8 +940,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const scans = followWalletApiFeature(features, 'destinationCheck');
     const live = appLive && apiLive && portfolio && scans;
 
-    // The loads of this page that repeat every 15 seconds or more (the Lightning timer, the safety poll of the live
-    // updates) do nothing once `holdTimers` is set. The form of the faucet's invoice is in the look without glass only.
+    // The form of the faucet's invoice is in the look without glass only.
     const { context, page, requests } = await sparkPage(browser, !scans);
     extra.push(context);
     // The requests, not only their answers: an event stream that failed or is still open counts too.
@@ -909,25 +948,20 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     page.on('request', (request) => {
       if (new URL(request.url()).pathname === '/v1/wallet/events') streamRequests.push(request.url());
     });
-    await page.addInitScript(() => {
-      const scope = window as Window & { holdTimers?: boolean };
-      const start = window.setInterval.bind(window) as (handler: () => void, delay?: number) => number;
-      window.setInterval = ((handler: (...args: unknown[]) => void, delay = 0, ...args: unknown[]) =>
-        start(() => {
-          if (delay < 15_000 || !scope.holdTimers) handler(...args);
-        }, delay)) as typeof window.setInterval;
-    });
+    const holdTimers = await holdableTimers(page);
     if (!(await openAccount(page))) return;
     await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
+    const sparkList = page.getByTestId('passkey-spark-history');
     if (scans) {
       if ((await sparkBalance(a.page)) < 10_000) await receiveFromFaucet(a, 10_000);
       const address = await openSparkAddress(page);
       await leaveReceive(page);
       await expectSparkBalance(page, 0);
       if (live) {
-        await page.evaluate(() => {
-          (window as Window & { holdTimers?: boolean }).holdTimers = true;
-        });
+        // The list of the Spark session, still empty; the reload takes a merged history that shows already away.
+        await abortMergedHistory(page);
+        await reloadUntilShown(page, sparkList.getByTestId('passkey-spark-history-empty'));
+        await holdTimers();
       }
       const since = requests.length;
       expect((await payScanned(a, address, 1_500)).end.outcome).toBe('published');
@@ -936,12 +970,14 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       // Bitcoin on its amount, until the data is reloaded.
       if (!live) await reloadUntilShown(page, balanceOf(page, 1_500), 180_000);
       await expectSparkBalance(page, 1_500);
-      // The Lightning payments are read with it.
-      await expect
-        .poll(() => statuses(requests, since, /^\/v1\/wallet\/spark\/payments$/), { timeout: 30_000 })
-        .toContain(200);
-      // A Spark session that starts again reads by itself, so the open one must have read them.
-      if (live) expect(statuses(requests, since, /^\/v1\/wallet\/spark\/session$/)).toEqual([]);
+      if (live) {
+        // With the timers held, only the refresh of a live event reads this list again.
+        await expect(sparkList.getByTestId('passkey-spark-payment')).toHaveCount(1, { timeout: 60_000 });
+        await expect(sparkList.getByTestId('passkey-spark-payment')).toContainText('1500 sats');
+        // A Spark session that starts again reads by itself, so the open one must have read it.
+        expect(statuses(requests, since, /^\/v1\/wallet\/spark\/session$/)).toEqual([]);
+        return;
+      }
     } else {
       const { receive } = await createSparkInvoice(page, '1500', 'sats', FAUCET);
       await expectReceivePaid(receive);
@@ -949,15 +985,15 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       await reloadUntilShown(page, balanceOf(page, 1_500), 180_000);
     }
 
-    // The desk lists the payment; the merged history loads by itself only with a live event.
+    // Without a live event the desk lists the payment too, in the merged history after Reload data.
     const merged = await followMergedHistory();
     const payment = merged
       ? historyRegion(page)
           .getByRole('button')
           .filter({ hasText: 'Received' })
           .filter({ hasText: `+${btc(1_500)} BTC` })
-      : page.getByTestId('passkey-spark-history').getByTestId('passkey-spark-payment');
-    if (merged && !live) await reloadUntilShown(page, payment, 180_000);
+      : sparkList.getByTestId('passkey-spark-payment');
+    if (merged) await reloadUntilShown(page, payment, 180_000);
     await expect(payment).toHaveCount(1, { timeout: 180_000 });
     if (!(appLive && apiLive)) expect(streamRequests).toEqual([]);
     if (!apiLive) {

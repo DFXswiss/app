@@ -300,17 +300,17 @@ function SparkLink({
   // The package ignores loadMorePayments() while it reads the list. "Show more" is kept until that read ended (the
   // effect of the live events below) and shows as loading meanwhile, so a live event costs the visitor no click.
   const [moreAsked, setMoreAsked] = useState(false);
-  // A decline reads the list again and then names its own failure: live events wait until it ended.
-  const [declining, setDeclining] = useState(false);
+  // A decline reads the list again and then names its own failure: live events wait until none is under way.
+  const [declines, setDeclines] = useState(0);
   const withActions = (shown: SparkWalletInterface): SparkWalletInterface => ({
     ...shown,
     ...(moreAsked ? { payments: { ...shown.payments, loadingMore: true } } : {}),
     loadMorePayments: async () => setMoreAsked(true),
     declineOpenSend: (sendId) => {
-      setDeclining(true);
+      setDeclines((count) => count + 1);
       return wallet.declineOpenSend(sendId).finally(() => {
         liveLoads.declined();
-        setDeclining(false);
+        setDeclines((count) => count - 1);
       });
     },
   });
@@ -347,11 +347,11 @@ function SparkLink({
       void wallet.loadMorePayments();
       return;
     }
-    if (declining) return;
+    if (declines > 0) return;
     liveSeen.current = live;
     liveLoads.start();
     void wallet.refresh();
-  }, [live, wallet.payments, moreAsked, running, declining]);
+  }, [live, wallet.payments, moreAsked, running, declines]);
 
   return null;
 }

@@ -2157,9 +2157,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
   Cases 12 and 13 replace `window.setInterval` on the page of the receiving wallet. While `walletLiveUpdates` and
   wallet-api's `liveUpdates`, `portfolioHistory` and `destinationCheck` are all on, loads repeating every 15 seconds or
-  more do nothing there while the payment arrives; the live events come from the real wallet-api. A green run then proves
-  that a received payment reaches the balance of the desk (the row of the asset Bitcoin, which follows the portfolio, or
-  the Lightning card where the desk has no asset list) and the listed payments through a live event. While one of them is
+  more do nothing there while the payment arrives, and `GET /v1/wallet/history` is aborted, as a merged history the
+  browser cannot reach; the live events come from the real wallet-api. A green run then proves that a received payment
+  reaches the balance of the desk (the row of the asset Bitcoin, which follows the portfolio, or the Lightning card where
+  the desk has no asset list) and the list of the Lightning payments, which only the Spark session fills, through a live
+  event; it does not prove that the merged history shows the payment. While one of them is
   off, nothing is held back and a green run proves that the payment shows, not which load brought it: the case reloads
   the data (Settings › Help › Reload data). It proves too that the page asks for no event stream while `walletLiveUpdates` or `liveUpdates`
   is off, and that wallet-api refuses it (403 `WalletFeatureDisabled`) while `liveUpdates` is off. No position proves the
@@ -2169,7 +2171,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   Cases 14 and 15 open such a wallet without glass in every position, for the form of the faucet's invoices, and abort
   its `GET /v1/wallet/history`, as a merged history the browser cannot reach: only then does the desk list the Lightning
   payments by themselves. The next real answer of `GET /v1/wallet/spark/payments` is held back until the visitor clicked
-  **Show more**. A green run proves that this click is kept and brings the 21st payment from the real wallet-api; it does
+  **Show more**, and from that read on the loads repeating every 15 seconds or more do nothing. A green run proves that
+  this click is kept, asks for the next page only after that read and brings the 21st payment from the real wallet-api; it does
   not prove which load was under way (the timer's or a live one), nor the list in the glass design.
   Cases 13 and 15 end after the sign-in screen while `passwordWallet` or `emailPasswordLogin` is off: they then prove
   only that the build offers no e-mail account.

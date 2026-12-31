@@ -539,7 +539,8 @@ the default project, so every run of the suite runs it; alone:
 the reason while one it needs is off (`destinationCheck` for every payment started from a scan, the LNURL lookup for a
 Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of the lookup, and cases 12 to
 15 skip for the spark family only. Cases 12 and 13 (the live payment) follow `walletLiveUpdates`, `liveUpdates`,
-`portfolioHistory`, `destinationCheck` and the merged history. Cases 14 and 15 ("Show more") open the look without glass
+`portfolioHistory`, `destinationCheck` and, while one of these is off, the merged history; while all are on, they abort
+its load. Cases 14 and 15 ("Show more") open the look without glass
 in every position and abort the load of the merged history. Cases 13 and 15 follow `passwordWallet` and
 `emailPasswordLogin`. What the spec leaves out is in the reality declaration of `docs/test-architecture.md`.
 
