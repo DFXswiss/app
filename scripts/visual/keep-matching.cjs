@@ -1,13 +1,13 @@
 'use strict';
 
-// Keeps the committed baselines the gate still accepts (render job of .github/workflows/visual-update.yml,
-// through keep-matching.spec.ts). The render shards render every screenshot anew; a page renders a few
-// pixels differently on another runner machine (dithering, edges), within the gate's threshold. Without
-// this step every update run would rewrite such baselines of screens the change does not touch.
+// Keeps the committed baselines the gate still accepts (scripts/visual/render.mjs,
+// through keep-matching.spec.ts). The script renders every screenshot of its specs anew; a page renders a few
+// pixels differently on another machine (dithering, edges), within the gate's threshold. Without
+// this step every run would rewrite such baselines of screens the change does not touch.
 //
 // For each rendered `*-chromium-linux.png` with a committed version, `matches(renderedBytes, snapshotName)`
 // decides, with the committed file copied to `<snapshotDir>/<snapshotName>` (Playwright's toMatchSnapshot
-// at the gate's threshold in the spec). A match puts the committed bytes back, so the commit job sees no
+// at the gate's threshold in the spec). A match puts the committed bytes back, so render.mjs sees no
 // change; a real difference keeps the new file; a file without a committed version is new and stays.
 
 const fs = require('node:fs');
