@@ -242,7 +242,7 @@ describe('TaxResidenceResult', () => {
       />,
     );
 
-    expect(within(rowValue('Steuerliche Wohnsitze')).getAllByRole('row')[1]).toHaveTextContent('CHkeine TIN');
+    expect(within(rowValue('Steuerliche Wohnsitze')).getAllByRole('row')[1]).toHaveTextContent('Schweiz (CH)keine TIN');
     expect(rowValue('Bestätigt')).toHaveTextContent(/^Nein$/);
     expect(screen.queryByText('Geburtsdatum')).not.toBeInTheDocument();
   });
