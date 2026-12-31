@@ -513,15 +513,88 @@ describe.each([
     await press('Edit contact');
     expect(screen.getByLabelText('Address 1')).toHaveValue('bc1qnow');
 
-    // A contact that is gone from the list keeps its open step; wallet-api answers what is done with it.
+    // Without a contact the form to add one stays, whatever the list answers.
     const second = deferred<unknown>();
     read = () => second.promise;
     await press('Save');
-    await press('Edit Ben');
+    await press('Add contact');
+    type('Name', 'Emil');
     await act(async () => second.resolve({ contacts: [], limits }));
-    expect(screen.getByLabelText('Address 1')).toHaveValue('bc1qnow');
-    await press('Delete contact');
-    expect(screen.getByText('Delete Ben?')).toBeVisible();
+    expect(heading()).toHaveTextContent('Add contact');
+    expect(screen.getByLabelText('Name')).toHaveValue('Emil');
+  });
+
+  // Ben is deleted on another device while a step of Ben is open here and an earlier reading of the list is under way.
+  describe.each(['Edit contact', 'Delete contact'])('when the contact of the open step "%s" is gone', (step) => {
+    const GONE = 'This contact no longer exists.';
+    const noBen = () => expect(screen.queryByRole('button', { name: /Ben/ })).toBeNull();
+    async function openBen() {
+      const { onChoose } = await open();
+      const reading = deferred<unknown>();
+      read = () => reading.promise;
+      await press('Edit Anna');
+      await press('Save');
+      await press('Edit Ben');
+      if (step === 'Delete contact') await press('Delete contact');
+      expect(heading()).toHaveTextContent(step);
+      return { onChoose, reading };
+    }
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['is not answered yet', () => new Promise(() => undefined)],
+      ['fails', () => Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }))],
+    ])('ends the step, says why and offers the contact no more while the next reading %s', async (_state, next) => {
+      const { onChoose, reading } = await openBen();
+      await act(async () => reading.resolve({ contacts: [ANNA], limits }));
+      expect(heading()).toHaveTextContent('Contacts');
+      expect(screen.getByRole('alert')).toHaveTextContent(GONE);
+      // That reading followed the save of Anna, whose result would read as one of Ben.
+      expect(screen.queryByText('Contact saved.')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^(Save|Delete)/ })).toBeNull();
+      noBen();
+
+      // A save without a change reads the list again and brings nothing back.
+      read = next;
+      await press('Edit Anna');
+      await press('Save');
+      expect(screen.queryByText(GONE)).toBeNull();
+      expect(button('Edit Anna')).toBeVisible();
+      noBen();
+      expect(change).not.toHaveBeenCalled();
+      expect(onChoose).not.toHaveBeenCalled();
+    });
+
+    it('keeps the step when that reading fails, and ends without the contact after the next one', async () => {
+      const { reading } = await openBen();
+      await act(async () => reading.reject(refusal('ContactsRateLimited', { statusCode: 429 })));
+      expect(heading()).toHaveTextContent(step);
+      if (step === 'Delete contact') await press('Cancel');
+      read = () => Promise.resolve({ contacts: [ANNA], limits });
+      await press('Save');
+      expect(heading()).toHaveTextContent('Contacts');
+      expect(button('Edit Anna')).toBeVisible();
+      noBen();
+      expect(change).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps the contact opened from a duplicate when an older reading does not know it yet', async () => {
+    await open();
+    const older = deferred<unknown>();
+    read = () => older.promise;
+    await press('Edit Anna');
+    await press('Save');
+    await press('Add contact');
+    type('Name', 'Someone');
+    type('Address', 'bc1qemil');
+    change.mockRejectedValueOnce(refusal('ContactAddressDuplicate', { statusCode: 409 }));
+    const emil = { id: 'c5', name: 'Emil', addresses: [address('bc1qemil')] };
+    read = () => Promise.resolve({ contacts: [ANNA, emil], limits });
+    await press('Save');
+    await press('Open Emil');
+    await act(async () => older.resolve({ contacts: [ANNA], limits }));
+    expect(heading()).toHaveTextContent('Edit contact');
+    expect(screen.getByLabelText('Name')).toHaveValue('Emil');
   });
 
   it.each(['answers the old list', 'fails'])('drops a reading that %s only after a second change', async (end) => {
@@ -570,6 +643,7 @@ describe.each([
     expect(heading()).toHaveTextContent('Choose an address');
     await act(async () => reading.resolve({ contacts: [ANNA], limits }));
     expect(heading()).toHaveTextContent('Contacts');
+    expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
     expect(screen.queryByRole('button', { name: /ben@dfx\.swiss/ })).toBeNull();
     expect(button('Edit Anna')).toBeVisible();
     expect(onChoose).not.toHaveBeenCalled();

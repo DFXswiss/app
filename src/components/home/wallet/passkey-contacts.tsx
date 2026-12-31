@@ -86,8 +86,8 @@ interface ContactFormProps {
   address?: string;
   limits?: ContactBook['limits'];
   returnFocus?: HTMLElement | null;
-  // The contact as wallet-api stored it.
-  onSaved: (contact: Contact) => void;
+  // The contact as wallet-api stored it; `sent` is false when nothing was changed, so it is only what the page knew.
+  onSaved: (contact: Contact, sent: boolean) => void;
   // A save failed in a way that leaves the list known before in doubt (contactListStale).
   onStale: () => void;
   // The contact that has an address already, loaded to be changed.
@@ -200,7 +200,7 @@ export function PasskeyContactForm({
     attempt(async () => {
       // Nothing was changed, so nothing is sent: wallet-api refuses a change without a field.
       if (contact && !changed.name && !changed.addresses) {
-        onSaved(contact);
+        onSaved(contact, false);
         return undefined;
       }
       let saved: Contact;
@@ -219,7 +219,7 @@ export function PasskeyContactForm({
         if (contactListStale(caught)) onStale();
         return entryRefusal(token, caught, entry, contact);
       }
-      if (mounted.current) onSaved(saved);
+      if (mounted.current) onSaved(saved, true);
       return undefined;
     });
 
@@ -363,8 +363,9 @@ export function PasskeyContactForm({
   );
 }
 
+// `contact` is the newest state the page knows. `gone`: the step before ended because its contact no longer exists.
 type View =
-  | { name: 'list' }
+  | { name: 'list'; gone?: boolean }
   | { name: 'choose'; contact: Contact }
   | { name: 'form'; contact?: Contact }
   | { name: 'delete'; contact: Contact };
@@ -398,10 +399,13 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
       const answer = await loadContacts(token);
       if (mine === turn.current) {
         setBook(answer);
-        // The addresses of a contact that is gone are not offered any longer.
-        setView((step) =>
-          step.name === 'choose' && !answer.contacts.some(({ id }) => id === step.contact.id) ? { name: 'list' } : step,
-        );
+        // An open step goes on with the contact as it is now, and ends when the contact is gone.
+        setView((step) => {
+          if (!('contact' in step) || !step.contact) return step;
+          const { id } = step.contact;
+          const contact = answer.contacts.find((item) => item.id === id);
+          return contact ? { ...step, contact } : { name: 'list', gone: true };
+        });
       }
     } catch (caught) {
       if (mine === turn.current) setError(contactRefusal(caught).text);
@@ -423,8 +427,6 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   }
 
   const contacts = book?.contacts ?? [];
-  // The newest known state of the contact a step was opened with.
-  const newest = (contact: Contact) => contacts.find(({ id }) => id === contact.id) ?? contact;
 
   // A contact wallet-api just answered takes its place in the list at once.
   function put(contact: Contact): void {
@@ -486,21 +488,24 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   ) : null;
 
   if (view.name === 'form') {
-    const contact = view.contact && newest(view.contact);
+    const { contact } = view;
     return (
       <PasskeyContactForm
         key={contact?.id ?? 'new'}
         token={token}
         contact={contact}
         limits={book?.limits}
-        onSaved={(saved) => {
-          put(saved);
+        onSaved={(saved, sent) => {
+          // What wallet-api did not answer never goes into the list: the contact may be gone by now.
+          if (sent) put(saved);
           changed('Contact saved.');
         }}
         onStale={() => {
           stale.current = true;
         }}
         onOpen={(owner) => {
+          // The form just read this contact: a reading requested before may not know it yet and counts no longer.
+          turn.current += 1;
           put(owner);
           show({ name: 'form', contact: owner });
         }}
@@ -512,7 +517,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   }
 
   if (view.name === 'delete') {
-    const contact = newest(view.contact);
+    const { contact } = view;
     // While the known list is in doubt the form would start from a contact that may be old.
     const back = () => (stale.current ? list() : show({ name: 'form', contact }));
     return (
@@ -537,7 +542,7 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
   }
 
   if (view.name === 'choose') {
-    const contact = newest(view.contact);
+    const { contact } = view;
     return (
       <PasskeySheet title={t('Choose an address')} onBack={list} onClose={list}>
         <div>
@@ -573,16 +578,23 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
       contact.addresses.some((item) => item.address.toLowerCase().includes(wanted)),
   );
   const empty = book?.contacts.length === 0;
+  // The result of an earlier change says nothing about the contact that is gone.
+  const result = view.gone ? undefined : message;
   return (
     <PasskeySheet title={t('Contacts')} onClose={list}>
       <div data-testid="passkey-contacts">
-        <p role="status" className={message ? 'mb-3 text-sm font-semibold text-dfxGreen-300' : 'sr-only'}>
-          {message
-            ? t(message)
+        <p role="status" className={result ? 'mb-3 text-sm font-semibold text-dfxGreen-300' : 'sr-only'}>
+          {result
+            ? t(result)
             : wanted !== '' && found.length > 0
               ? t('Contacts found: {{count}}', { count: String(found.length) })
               : ''}
         </p>
+        {view.gone ? (
+          <p role="alert" className={ALERT}>
+            {t(CONTACT_GONE)}
+          </p>
+        ) : null}
         {alert}
         {error ? (
           <button type="button" className={SECONDARY} onClick={() => void load()}>
