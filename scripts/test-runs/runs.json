@@ -306,6 +306,7 @@
     },
     { "name": "jest/passkey business", "tests": ["passkey-business", "passkey-dfx", "passkey-sale"] },
     { "name": "jest/passkey desk", "tests": ["passkey-desk"] },
+    { "name": "jest/passkey evm", "topics": ["passkey evm"], "tests": ["passkey-evm", "wallet-client-evm"] },
     {
       "name": "jest/passkey fees",
       "topics": ["passkey cancel", "passkey speed-up"],
