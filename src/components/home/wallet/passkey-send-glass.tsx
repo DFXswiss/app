@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode, type Ref, type RefObject } from 'react';
+import { useEffect, useRef, useState, type JSX, type ReactNode, type Ref } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { CheckIcon, ClockIcon } from '../wallet-trade-kit/trade-icons';
