@@ -87,7 +87,7 @@ function waystoneNetwork(waystone: WaystoneNetwork, t: Translate): TestNetwork {
   return {
     network,
     state: 'ready',
-    holdsCoins: waystone.confirmedSats + waystone.unconfirmedSats > 0,
+    holdsCoins: waystone.confirmedSats > 0 || waystone.unconfirmedSats > 0,
     address: waystone.address,
   };
 }

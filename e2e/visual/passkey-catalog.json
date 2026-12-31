@@ -5341,7 +5341,7 @@
       "id": "expert-desk-testnet-home-waystone",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone",
-      "description": "/wallet on Testnet on the DEV host: the one row Test Bitcoin over both test networks, Mutinynet's notice, no Waystone section"
+      "description": "/wallet on Testnet on the DEV host, once wallet-api counts Waystone in its holdings (after wallet-api#450): the one row Test Bitcoin over both test networks, Mutinynet's notice, no Waystone section"
     },
     {
       "id": "expert-desk-testnet-home-incomplete",
@@ -5365,7 +5365,7 @@
       "id": "expert-phone-testnet-home-waystone",
       "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone",
-      "description": "/wallet on Testnet on the DEV host: the one row Test Bitcoin over both test networks, Mutinynet's notice, no Waystone section (phone)"
+      "description": "/wallet on Testnet on the DEV host, once wallet-api counts Waystone in its holdings (after wallet-api#450): the one row Test Bitcoin over both test networks, Mutinynet's notice, no Waystone section (phone)"
     },
     {
       "id": "expert-phone-testnet-home-incomplete",
@@ -5425,7 +5425,7 @@
       "id": "expert-desk-testnet-waystone-expanded",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-waystone-expanded",
-      "description": "/wallet on Testnet on the DEV host: the details of Test Bitcoin with its balance per network and the wallet's Waystone address with Copy"
+      "description": "/wallet on Testnet on the DEV host, once wallet-api counts Waystone in its holdings (after wallet-api#450): the details of Test Bitcoin with its balance per network and the wallet's Waystone address with Copy"
     },
     {
       "id": "expert-desk-send-waystone-done",
@@ -5437,7 +5437,7 @@
       "id": "expert-phone-testnet-waystone-expanded",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-waystone-expanded",
-      "description": "/wallet on Testnet on the DEV host: the details of Test Bitcoin with its balance per network and the wallet's Waystone address with Copy (phone)"
+      "description": "/wallet on Testnet on the DEV host, once wallet-api counts Waystone in its holdings (after wallet-api#450): the details of Test Bitcoin with its balance per network and the wallet's Waystone address with Copy (phone)"
     },
     {
       "id": "expert-phone-send-waystone-done",
