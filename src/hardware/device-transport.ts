@@ -14,7 +14,8 @@ import type { DeviceTransport, HardwareDevice } from './platform-support';
 // the device, and makes its own backend calls for the device flow. Wallet data still comes only from wallet-api, and the signer hands Connect every
 // previous transaction of a payment (`refTxs`), so Connect needs no blockchain backend to sign.
 
-export type DeviceErrorCode = 'cancelled' | 'busy' | 'pairing-rejected' | 'unavailable' | 'mismatch' | 'failed';
+export type DeviceErrorCode =
+  'cancelled' | 'busy' | 'pairing-rejected' | 'firmware' | 'unavailable' | 'mismatch' | 'failed';
 
 export class DeviceTransportError extends Error {
   constructor(
@@ -40,6 +41,7 @@ export const DEVICE_ERROR_TEXT: Record<DeviceErrorCode, string> = {
   cancelled: 'No device was selected. Connect your device and try again.',
   busy: 'Another app is using the device. Close Ledger Live, BitBoxApp or Trezor Suite and try again.',
   'pairing-rejected': 'The pairing was not confirmed on the device. Try again and confirm the code.',
+  firmware: 'Update the firmware of your BitBox02 in the BitBoxApp.',
   unavailable: 'The device connection could not be started. Reload the page and try again.',
   mismatch: 'The device shows another address. Do not use this address.',
   failed: 'The device did not answer. Unlock it, open the Bitcoin app and try again.',
@@ -62,10 +64,10 @@ function localNetworkRefused(error: unknown): boolean {
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof Error) return `${error.name} ${error.message}`;
   if (typeof error === 'object' && error !== null) {
-    const { code, message } = error as { code?: unknown; message?: unknown };
-    return `${String(code ?? '')} ${String(message ?? '')}`;
+    // An Error of an SDK names itself (`name`) or carries a `code` (@bitboxswiss/bitbox-api), a plain object the code.
+    const { name, code, message } = error as { name?: unknown; code?: unknown; message?: unknown };
+    return [name, code, message].filter((part) => part !== undefined).join(' ');
   }
   return String(error);
 }
@@ -82,8 +84,13 @@ export function deviceError(error: unknown): DeviceTransportError {
     return new DeviceTransportError('mismatch', text);
   }
   if (code === 'hardware-sdk-unavailable') return new DeviceTransportError('unavailable', text);
+  if (code === 'hardware-firmware-outdated') return new DeviceTransportError('firmware', text);
   if (/pairing-rejected/i.test(text)) return new DeviceTransportError('pairing-rejected', text);
-  if (code === 'hardware-cancelled' || /cancel|user-abort|NotFoundError|No device selected/i.test(text)) {
+  if (
+    code === 'hardware-cancelled' ||
+    code === 'hardware-not-selected' ||
+    /cancel|user-abort|NotFoundError|No device selected/i.test(text)
+  ) {
     return new DeviceTransportError('cancelled', text);
   }
   if (/could-not-open|already open|InvalidStateError|TransportRaceCondition|in use/i.test(text)) {

@@ -1464,6 +1464,7 @@
     "No device was selected. Connect your device and try again.": "Es wurde kein Gerät ausgewählt. Verbinde Dein Gerät und versuche es erneut.",
     "Another app is using the device. Close Ledger Live, BitBoxApp or Trezor Suite and try again.": "Eine andere App verwendet das Gerät. Schliesse Ledger Live, BitBoxApp oder Trezor Suite und versuche es erneut.",
     "The pairing was not confirmed on the device. Try again and confirm the code.": "Die Kopplung wurde auf dem Gerät nicht bestätigt. Versuche es erneut und bestätige den Code.",
+    "Update the firmware of your BitBox02 in the BitBoxApp.": "Aktualisiere die Firmware Deiner BitBox02 in der BitBoxApp.",
     "The device connection could not be started. Reload the page and try again.": "Die Verbindung zum Gerät konnte nicht gestartet werden. Lade die Seite neu und versuche es erneut.",
     "The device did not answer. Unlock it, open the Bitcoin app and try again.": "Das Gerät hat nicht geantwortet. Entsperre es, öffne die Bitcoin-App und versuche es erneut.",
     "The account could not be added. Try again.": "Das Konto konnte nicht hinzugefügt werden. Versuche es erneut.",

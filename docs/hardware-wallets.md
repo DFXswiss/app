@@ -44,12 +44,13 @@ The device transport module is not wallet code. The wallet client rule allows th
 exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the module loads only the hardware signers of
 `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`, `trezor`, `bitbox02`) and
 its own files and uses no network global. The signers load their device SDK themselves (`@ledgerhq/hw-transport-*` with
-`ledger-bitcoin`, `@trezor/connect-web`, `bitbox-api`), each only when its device is chosen. npm marks `bitbox-api` as
-deprecated in favour of `@bitboxswiss/bitbox-api`; the signer uses `bitbox-api`.
+`ledger-bitcoin`, `@trezor/connect-web`, `@bitboxswiss/bitbox-api`), each only when its device is chosen. The BitBox02
+sign-in of the main app still uses `bitbox-api`, which npm marks as deprecated in favour of `@bitboxswiss/bitbox-api`.
 
-`close` of `bitbox-api` 0.13.0 throws while a request waits at the device, and `disconnect` of `BitBox02Signer` drops
-that error. By its code the signer then leaves the device open, and the page cannot connect it again. The signers of
-`docs/own-key-wallets.md`, PKG-3, are therefore planned on `@bitboxswiss/bitbox-api` (proof 11 of its section 8.2).
+`BitBox02Signer` of `@dfx.swiss/wallet` 2.0.0-beta.28 refuses a BitBox02 with a firmware below 9.29.0; the page then asks
+to update it in the BitBoxApp. `disconnect` closes the device also while a request waits there, so the page can connect it
+again. The page disconnects a device it has connected; a connect that still runs when the page is left inside the app
+keeps the device until its waiting request is answered, and the page closes it then. A page load frees it at once.
 
 ## Device and platform
 
@@ -93,7 +94,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 ## Dependencies
 
 - DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`; the app pins
-  `2.0.0-beta.14`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
+  `2.0.0-beta.28`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
   signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
@@ -121,7 +122,9 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   harness whose wallet-api has `walletManagement` on, and its case for paying from it until then and until wallet-api
   prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); a Ledger also needs a device emulator
   in the harness. Its BitBox02 case connects a firmware simulator of the maker and checks the account key the page sends
-  (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators").
+  (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators"); another connects one
+  with a firmware below 9.29.0 and checks that the page asks for the update and sends no account key; a third leaves by
+  a page load while a request waits at the device, connects the same device again and checks the account key sent then.
 
 ## Required API work
 
