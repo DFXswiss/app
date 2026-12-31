@@ -27,6 +27,7 @@ jest.mock('src/hooks/layout-config.hook', () => ({
   useLayoutOptions: ({ title }: { title?: string }) => mockTitles.push(title),
 }));
 
+import { PaymentLinksUrl } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -272,7 +273,9 @@ describe('the way to the payment', () => {
     fireEvent.click(payButton());
 
     expect(router.state.location.pathname).toBe('/pl');
-    expect(mockGetPaymentRecipient).toHaveBeenCalledWith(encodeURIComponent(recipient));
+    // the URL the SDK makes of it asks for exactly this recipient
+    const lookup = PaymentLinksUrl.recipient(mockGetPaymentRecipient.mock.calls[0][0]);
+    expect([...new URL(lookup, 'https://api.example.com').searchParams]).toEqual([['id', recipient]]);
     const { expiryDate } = mockGetInvoicePayment.mock.calls[0][0];
     expect(mockGetInvoicePayment.mock.calls[0][0]).toEqual({ ...route, amount: '12.5', message: 'INV-1', expiryDate });
     expect([...new URLSearchParams(router.state.location.search)].sort()).toEqual(
