@@ -444,12 +444,13 @@
   /* Text and icons are black; dark blue is left for the wallet card, the camera and the logo. */
   .dfx-wallet-glass
     :is(.dfx-wallet-content, [role='dialog'])
-    .text-dfxBlue-800:not(:disabled, header *, .passkey-camera-surface *, [role='alert'] *) {
+    .text-dfxBlue-800:not(:disabled, header *, .passkey-camera-surface *) {
     color: var(--glass-ink);
   }
 
   .dfx-wallet-glass :is([role='dialog'], .dfx-modal-dialog-surface).text-dfxBlue-800,
   .dfx-wallet-glass .dfx-modal-header .text-dfxBlue-800,
+  .dfx-wallet-glass .passkey-danger-notice .text-dfxBlue-800,
   .dfx-wallet-glass [data-testid='wallet-support-messages'] p.text-dfxBlue-400 {
     color: var(--glass-ink);
   }

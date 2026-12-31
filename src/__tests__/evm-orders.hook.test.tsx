@@ -1,7 +1,11 @@
 import { renderHook } from '@testing-library/react';
+import { StrictMode } from 'react';
 
 const mockCall = jest.fn();
 let mockToken: string | undefined;
+let mockSessionUser: unknown;
+
+jest.mock('../contexts/session-user.context', () => ({ useSessionUser: () => ({ user: mockSessionUser }) }));
 
 jest.mock('@dfx.swiss/react', () => ({
   AssetType: { COIN: 'Coin', TOKEN: 'Token' },
@@ -45,17 +49,27 @@ const calls = (url: string): Config[] =>
   mockCall.mock.calls.map(([config]) => config as Config).filter((config) => config.url === url);
 
 const signLogin = jest.fn();
+const sessionEnded = jest.fn();
 const evm = (overrides: Record<string, unknown> = {}) =>
-  ({ address: ADDRESS, loginAddress: 'bc1qlogin', networks: ['Ethereum'], signLogin, ...overrides }) as never;
+  ({
+    address: ADDRESS,
+    loginAddress: 'bc1qlogin',
+    networks: ['Ethereum'],
+    signLogin,
+    sessionEnded,
+    ...overrides,
+  }) as never;
 
-const refuse = (statusCode: number) => () => {
-  throw Object.assign(new Error('refused'), { statusCode });
+const refuse = (statusCode: number, code?: string) => () => {
+  throw Object.assign(new Error('refused'), { statusCode, code });
 };
 
 beforeEach(() => {
   mockToken = SESSION;
+  mockSessionUser = undefined;
   signLogin.mockReset();
   signLogin.mockReturnValue('0xsignature');
+  sessionEnded.mockReset();
   answers = {
     user: () => ({ accountId: 7, activeAddress: { wallet: 'DFX Wallet' } }),
     [`auth/signMessage?address=${ADDRESS}`]: () => ({ message: 'login text' }),
@@ -246,6 +260,8 @@ describe('the EVM address in the DFX account of the wallet', () => {
     ['of another address', () => ({ accessToken: jwt({ account: 7, address: DEPOSIT }) })],
     ['that is missing', () => undefined],
     ['refused with 400', refuse(400)],
+    // The EVM address's own refusal: the wallet's own login is still good and does not read as expired.
+    ['refused with 401', refuse(401)],
   ])('orders nothing with a token %s', async (_name, answer) => {
     answers.auth = answer;
     const { result } = renderHook(() => useEvmTrade(evm()));
@@ -361,6 +377,198 @@ describe('the EVM address in the DFX account of the wallet', () => {
 
     const { result: none } = renderHook(() => useEvmTrade(undefined));
     await expect(none.current.receiveBuy({} as never)).rejects.toBeInstanceOf(EvmLoginError);
+  });
+});
+
+describe('the EVM address with a DFX API that adds it to a named account', () => {
+  const user = (canAddLoginAddress: unknown, overrides: Record<string, unknown> = {}) => ({
+    accountId: 7,
+    activeAddress: { wallet: 'DFX Wallet' },
+    addresses: [{ address: 'bc1qlogin' }],
+    capabilities: { canAddLoginAddress },
+    ...overrides,
+  });
+  const buy = () => renderHook(() => useEvmTrade(evm())).result.current.receiveBuy({} as never);
+
+  beforeEach(() => {
+    answers.user = () => user(true);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('names the account of the session, and orders with the token of the address', async () => {
+    await expect(buy()).resolves.toEqual({ id: 1 });
+    expect(calls('auth')).toEqual([
+      {
+        url: 'auth',
+        method: 'POST',
+        data: { address: ADDRESS, signature: '0xsignature', wallet: 'DFX Wallet', accountId: 7 },
+        token: SESSION,
+        skipAuthHandling: true,
+      },
+    ]);
+    expect(calls('buy/paymentInfos')[0].token).toBe(EVM_TOKEN);
+  });
+
+  it.each([
+    ['no capabilities', undefined],
+    ['capabilities without this one', {}],
+    ['a text', { canAddLoginAddress: 'true' }],
+    ['a number', { canAddLoginAddress: 1 }],
+    ['null', { canAddLoginAddress: null }],
+  ])('names no account where the API reports %s', async (_name, capabilities) => {
+    answers.user = () => user(true, { capabilities });
+    await expect(buy()).resolves.toEqual({ id: 1 });
+    expect(calls('auth')[0].data).toEqual({ address: ADDRESS, signature: '0xsignature', wallet: 'DFX Wallet' });
+  });
+
+  it('adds nothing where the API says that this session may not, and says so', async () => {
+    for (const addresses of [[{ address: 'bc1qlogin' }], undefined]) {
+      answers.user = () => user(false, { addresses });
+      await expect(buy()).rejects.toMatchObject({ fault: 'denied' });
+    }
+    expect(calls('auth')).toHaveLength(0);
+    expect(calls('buy/paymentInfos')).toHaveLength(0);
+  });
+
+  it('signs in with an address the account already has, also where the session may add none', async () => {
+    answers.user = () => user(false, { addresses: [{ address: 'bc1qlogin' }, { address: ADDRESS.toLowerCase() }] });
+    await expect(buy()).resolves.toEqual({ id: 1 });
+    expect(calls('auth')[0].data).not.toHaveProperty('accountId');
+    expect(calls('auth')[0].token).toBe(SESSION);
+  });
+
+  // A session that ends between its proof and the request is the first of these: no account and no order come of it.
+  it.each([
+    [401, 'SESSION_ACCOUNT_MISMATCH', 'session'],
+    [401, 'ACCOUNT_MERGED', 'merged'],
+    [403, 'ACCOUNT_CANNOT_ADD_ADDRESS', 'denied'],
+    [409, 'ADDRESS_LINKED_TO_OTHER_ACCOUNT', 'taken'],
+    [409, 'ACCOUNT_UPDATE_IN_PROGRESS', 'busy'],
+    [400, 'INVALID_SIGNATURE', 'signature'],
+    [401, 'INVALID_CREDENTIALS', 'signature'],
+    [403, 'IP_COUNTRY_NOT_ALLOWED', 'country'],
+    [403, 'LOGIN_DENIED', 'blocked'],
+    [403, 'TFA_REQUIRED', 'failed'],
+    [401, undefined, 'failed'],
+    [409, undefined, 'failed'],
+    [429, undefined, 'failed'],
+  ])('orders nothing and asks once, with the session, after %s %s', async (statusCode, code, fault) => {
+    answers.auth = refuse(statusCode, code);
+    await expect(buy()).rejects.toMatchObject({ name: 'EvmLoginError', fault });
+    expect(calls('auth').map((config) => config.token)).toEqual([SESSION]);
+    expect(calls('buy/paymentInfos')).toHaveLength(0);
+    // Only the two that say so of the wallet's own session end it, and exactly that one.
+    expect(sessionEnded.mock.calls).toEqual(fault === 'session' || fault === 'merged' ? [[SESSION]] : []);
+  });
+
+  it('passes on that DFX could not be reached', async () => {
+    answers.auth = refuse(503);
+    await expect(buy()).rejects.toMatchObject({ statusCode: 503 });
+  });
+
+  it('can be asked again after a refusal', async () => {
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    answers.auth = refuse(409, 'ACCOUNT_UPDATE_IN_PROGRESS');
+    await expect(result.current.receiveBuy({} as never)).rejects.toMatchObject({ fault: 'busy' });
+    answers.auth = () => ({ accessToken: EVM_TOKEN });
+    await expect(result.current.receiveBuy({} as never)).resolves.toEqual({ id: 1 });
+  });
+
+  describe('and the bounds of the wallet’s own guard', () => {
+    let now: number;
+    beforeEach(() => {
+      now = EXP * 1000 - 10 * SESSION_MARGIN_MS;
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+    });
+
+    it('leaves the decision on a slow proof and on a session about to end to the API', async () => {
+      answers.user = () => {
+        now += SESSION_PROOF_MS + 1;
+        return user(true);
+      };
+      await expect(buy()).resolves.toEqual({ id: 1 });
+
+      mockSessionUser = user(true);
+      now = EXP * 1000 - 5;
+      await expect(buy()).resolves.toEqual({ id: 1 });
+      expect(calls('auth').map((config) => (config.data as { accountId?: number }).accountId)).toEqual([7, 7]);
+    });
+
+    it('holds the bounds where the fresh answer no longer reports the capability', async () => {
+      mockSessionUser = user(true);
+      now = EXP * 1000 - SESSION_MARGIN_MS;
+      answers.user = () => user(undefined);
+      await expect(buy()).rejects.toMatchObject({ fault: 'failed' });
+      expect(calls('auth')).toHaveLength(0);
+    });
+
+    it('still names no other account than the one of the session', async () => {
+      answers.user = () => user(true, { accountId: 8 });
+      await expect(buy()).rejects.toMatchObject({ fault: 'failed' });
+      expect(calls('auth')).toHaveLength(0);
+    });
+  });
+});
+
+describe('leaving the page', () => {
+  const SIGN = `auth/signMessage?address=${ADDRESS}`;
+
+  // Holds the answer of one request until the page is gone.
+  async function leaveDuring(url: string, method: 'receiveBuy' | 'confirmBuy' = 'receiveBuy'): Promise<unknown> {
+    const answer = answers[url];
+    let release: (() => void) | undefined;
+    answers[url] = (config) => new Promise<void>((resolve) => (release = () => resolve())).then(() => answer(config));
+    const { result, unmount } = renderHook(() => useEvmTrade(evm()));
+    const outcome = result.current[method](1 as never).catch((error: unknown) => error);
+    for (let i = 0; i < 50 && release === undefined; i++) await Promise.resolve();
+    expect(release).toBeDefined();
+    unmount();
+    release?.();
+    answers[url] = answer;
+    return outcome;
+  }
+
+  it('signs nothing once the login text comes late', async () => {
+    await expect(leaveDuring(SIGN)).resolves.toMatchObject({ fault: 'failed' });
+    expect(signLogin).not.toHaveBeenCalled();
+    expect(calls('user')).toHaveLength(0);
+    expect(calls('auth')).toHaveLength(0);
+  });
+
+  it.each([
+    ['without', undefined],
+    ['with', { canAddLoginAddress: true }],
+  ])('adds nothing once the proof of the session comes late, %s the capability', async (_name, capabilities) => {
+    answers.user = () => ({ accountId: 7, capabilities });
+    await expect(leaveDuring('user')).resolves.toMatchObject({ fault: 'failed' });
+    expect(calls('auth')).toHaveLength(0);
+  });
+
+  it('orders and confirms nothing once the token comes late', async () => {
+    await expect(leaveDuring('auth')).resolves.toMatchObject({ fault: 'failed' });
+    expect(calls('buy/paymentInfos')).toHaveLength(0);
+    await expect(leaveDuring('auth', 'confirmBuy')).resolves.toMatchObject({ fault: 'failed' });
+    expect(calls('buy/paymentInfos/1/confirm')).toHaveLength(0);
+  });
+
+  // The report would keep or sign in again the page the customer opened since then.
+  it.each([
+    ['SESSION_ACCOUNT_MISMATCH', 'session'],
+    ['ACCOUNT_MERGED', 'merged'],
+  ])('does not report the session as ended once %s comes late', async (code, fault) => {
+    answers.user = () => ({ accountId: 7, capabilities: { canAddLoginAddress: true } });
+    answers.auth = refuse(401, code);
+    await expect(leaveDuring('auth')).resolves.toMatchObject({ fault });
+    expect(calls('auth')).toHaveLength(1);
+    expect(sessionEnded).not.toHaveBeenCalled();
+  });
+
+  it('is not what the second mount of a development build reads as', async () => {
+    const { result } = renderHook(() => useEvmTrade(evm()), { wrapper: StrictMode });
+    await expect(result.current.receiveBuy({} as never)).resolves.toEqual({ id: 1 });
   });
 });
 

@@ -3,7 +3,7 @@ const mockGetKycInfo = jest.fn();
 const mockContinueKyc = jest.fn();
 const mockSetManualIdentData = jest.fn();
 const mockToBase64 = jest.fn();
-let mockCountryCode = 'CH';
+let connectionCountry = 'CH';
 
 const mockCountryCh = { id: 1, symbol: 'CH', name: 'Switzerland' };
 const mockCountryDe = { id: 2, symbol: 'DE', name: 'Germany' };
@@ -238,7 +238,6 @@ jest.mock('../components/error-hint', () => {
   };
 });
 jest.mock('../components/kyc-status', () => ({ KycStatusTable: () => null }));
-jest.mock('../hooks/geo-location.hook', () => ({ useGeoLocation: () => ({ countryCode: mockCountryCode }) }));
 jest.mock('../hooks/guard.hook', () => ({ useUserGuard: () => undefined }));
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
@@ -300,6 +299,7 @@ function kycSession(options: RenderStepOptions = {}) {
     kycClients: [],
     kycSteps: [],
     currentStep,
+    connectionCountry,
   };
 }
 
@@ -386,7 +386,7 @@ async function fillManualIdent() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockCountryCode = 'CH';
+  connectionCountry = 'CH';
   mockSettings.language = { symbol: 'EN' };
   mockSettings.nationalityCountries = [mockCountryCh, mockCountryDe];
   mockSetManualIdentData.mockResolvedValue(undefined);
@@ -414,12 +414,7 @@ describe('KycScreen manual identification', () => {
     expect(screen.getByTestId('file')).toHaveAttribute('data-empty-valid', 'true');
   });
 
-  it('keeps a dirty nationality selection when the detected country changes', async () => {
-    const view = await renderStep();
-    await waitFor(() => expect(screen.getByTestId('nationality-value')).toHaveTextContent('CH'), { timeout: 10000 });
-
-    await typeField('firstName', 'Dirty');
-    mockCountryCode = 'DE';
+  async function lateCountryList(view: Awaited<ReturnType<typeof renderStep>>) {
     mockSettings.nationalityCountries = [mockCountryCh, mockCountryDe];
     view.rerender(
       <MemoryRouter initialEntries={['/kyc?code=TESTCODE&step=Ident/Manual']}>
@@ -431,11 +426,31 @@ describe('KycScreen manual identification', () => {
     await act(async () => {
       await Promise.resolve();
     });
+  }
+
+  it('preselects the nationality of a late country list although another field has input', async () => {
+    mockSettings.nationalityCountries = undefined;
+    const view = await renderStep();
+    await typeField('firstName', 'Dirty');
+    expect(screen.getByTestId('nationality-value')).toBeEmptyDOMElement();
+
+    await lateCountryList(view);
 
     expect(screen.getByTestId('nationality-value')).toHaveTextContent('CH');
+    expect(screen.getByTestId('firstName')).toHaveValue('Dirty');
   });
 
-  it('leaves nationality empty when countries are absent or the detected country is unknown', async () => {
+  it('keeps the nationality the customer chose when the country list arrives late', async () => {
+    mockSettings.nationalityCountries = [mockCountryDe];
+    const view = await renderStep();
+    await choose('nationality', 0);
+
+    await lateCountryList(view);
+
+    expect(screen.getByTestId('nationality-value')).toHaveTextContent('DE');
+  });
+
+  it('leaves nationality empty when countries are absent or the country of the connection is not offered', async () => {
     mockSettings.nationalityCountries = undefined;
     const absentView = await renderStep();
     expect(screen.getByTestId('nationality-value')).toBeEmptyDOMElement();
@@ -443,7 +458,7 @@ describe('KycScreen manual identification', () => {
 
     jest.clearAllMocks();
     mockSettings.nationalityCountries = [mockCountryCh, mockCountryDe];
-    mockCountryCode = 'XX';
+    connectionCountry = 'XX';
     await renderStep();
     expect(screen.getByTestId('nationality-value')).toBeEmptyDOMElement();
   });
