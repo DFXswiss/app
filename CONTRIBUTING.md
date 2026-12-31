@@ -1764,9 +1764,11 @@ person started by hand.
   test run, a browser, a service container or a job container, or builds the app or the widget without being a deploy
   job. The test judges the commands of a step together with those of the package scripts and shell scripts it calls, up to
   five levels deep and from the directory it is in (`working-directory`, `cd`), with the hooks npm runs around a script
-  and at an install (`prelint`, `postinstall`) unless `--ignore-scripts` leaves them out. It does not follow
+  and at an install (`prelint`, `postinstall`) unless `--ignore-scripts` leaves them out. A shell comment counts for
+  nothing, so an option in one switches nothing off. The test does not follow
   a name or a directory held in a variable, nor a script called through a program it does not know as a wrapper (it knows
-  `timeout`, `env`, `sudo`, `xargs` and the others in `WRAPPER`);
+  `timeout`, `env`, `sudo`, `xargs` and the others in `WRAPPER`), and it takes a comment inside quotes
+  (`bash -c '… # …'`) for text;
 - a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
   trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of
@@ -3707,7 +3709,7 @@ otherwise become the baseline.
 - **Live backend** (project `local`, not in the gate): the specs listed in
   `e2e/visual/live-backend-specs.json`, each with its reason. They sign in
   against a running DFX API or read its database, so they cannot be
-  deterministic in CI. The one exception is `spar-place-map.spec.ts`: it
+  deterministic in the gate. The one exception is `spar-place-map.spec.ts`: it
   answers the API itself, but its map renders a live third-party map style with
   WebGL, a declared deviation named in the list. A test that needs no live
   backend belongs in a gate spec of its own, not in one of these files. Their
@@ -3744,8 +3746,9 @@ pull request:
   keeps the committed file byte for byte (`scripts/visual/keep-matching.cjs` with Playwright's
   comparator at the gate's threshold), so a few pixels of noise between
   machines never rewrite the baseline of a screen you did not touch.
-- The checkout changes only after the whole run succeeded. A spec that rendered nothing ends the run without a change,
-  so a spec whose tests were all skipped keeps its baselines. That protects a whole spec
+- The checkout changes only after the whole run succeeded and every new file is on the disk. A link in place of a
+  baseline or of its directory and a rendered file that is no complete PNG end the run without a change, and so does a
+  spec that rendered nothing, so a spec whose tests were all skipped keeps its baselines. That protects a whole spec
   only: within a spec that rendered at least one screenshot, the baseline
   of a skipped test is removed like one no test takes any more.
 - The script commits nothing. Commit the listed files, the removed ones included, with a signed commit in the checkout
@@ -3771,7 +3774,7 @@ reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 or when a baseline of a catalogued spec (`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
 `passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`, `passkey-imports.spec.ts`) belongs to no state. A screenshot
 a spec no longer
-takes disappears with the next update run, and its state then fails as not
+takes disappears when `scripts/visual/render.mjs` next renders that spec, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
 entry.
@@ -4243,7 +4246,7 @@ changes has to be represented there:
 
 If the screen you touched has no baseline yet, create one. That is the case this
 rule exists for: a screen you changed is affected, whether or not it had a
-baseline before. The update workflow (see
+baseline before. `node scripts/visual/render.mjs` (see
 [Updating baselines](#updating-baselines)) writes missing baselines as well as
 changed ones, so the same run covers both, and the review of the updated images
 still applies. If the screen has no spec
@@ -4279,7 +4282,8 @@ The specs listed in its `KNOWN_ORPHANS` had no committed baseline when the check
 was introduced. A spec that leaves the list never returns to it. Adding a new
 spec to the list is a declared deviation that needs the reviewer's written
 grant; a test pins the list, so the addition shows in the diff. Baselines of a
-gate spec come from the update workflow, never from your machine. Whether every
+gate spec come from `scripts/visual/render.mjs`, which renders them in the pinned
+image outside the CI, never from a screenshot taken outside that image. Whether every
 changed screen and every visual variant has a baseline is still checked in
 review: the check sees files, not screens.
 

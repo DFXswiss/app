@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { crc32 } from 'node:zlib';
 import {
   BASELINE_DIR,
   IMAGE_FILE,
@@ -10,6 +11,7 @@ import {
   checkRendered,
   dockerArgs,
   fileArgument,
+  isCompletePng,
   main,
   parseArgs,
   planChanges,
@@ -22,6 +24,33 @@ const SHOT = "import { expect, test } from './visual/fixtures';\nawait expect(pa
 const GATE = ['a.spec.ts', 'b.spec.ts', 'x-a.spec.ts'];
 const png = (spec, shot = '1') => `${spec}-${shot}-chromium-linux.png`;
 const filesOf = (files) => new Map(Object.entries(files).map(([name, text]) => [name, Buffer.from(text)]));
+
+const SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
+function chunk(type, data = '') {
+  const body = Buffer.concat([Buffer.from(type), Buffer.from(data)]);
+  const bytes = Buffer.alloc(body.length + 8);
+  bytes.writeUInt32BE(body.length - 4, 0);
+  body.copy(bytes, 4);
+  bytes.writeUInt32BE(crc32(body), body.length + 4);
+  return bytes;
+}
+// The bytes of a complete PNG with `text` in place of its pixels (from byte 32 on), and that text again; other bytes are
+// read as text.
+const image = (text) => Buffer.concat([SIGNATURE, chunk('IHDR', 'size'), chunk('IDAT', text), chunk('IEND')]);
+const textOf = (bytes) => (isCompletePng(bytes) ? bytes.subarray(32, -16) : bytes).toString();
+// Files with the right names that are no complete PNG.
+const BROKEN = {
+  empty: Buffer.alloc(0),
+  text: Buffer.from('no image at all'),
+  'the signature alone': SIGNATURE,
+  'cut in a chunk': image('new').subarray(0, 37),
+  'without its end': image('new').subarray(0, -12),
+  'cut in its end': image('new').subarray(0, -1),
+  'with bytes after its end': Buffer.concat([image('new'), Buffer.from('x')]),
+  'with a wrong checksum': image('new').fill('X', 32, 33),
+  'without a header': Buffer.concat([SIGNATURE, chunk('IDAT', 'new'), chunk('IEND')]),
+  'without pixels': Buffer.concat([SIGNATURE, chunk('IHDR', 'size'), chunk('IEND')]),
+};
 
 test('parseArgs reads names and a part, and refuses anything else', () => {
   assert.deepEqual(parseArgs([]), { names: [], part: null });
@@ -86,14 +115,19 @@ test('the container renders into an empty directory and sees the committed basel
 });
 
 test('checkRendered refuses files of another spec or kind and a spec without a file', () => {
-  checkRendered(filesOf({ [png('a.spec.ts')]: '1' }), ['a.spec.ts']);
+  checkRendered(filesOf({ [png('a.spec.ts')]: image('1') }), ['a.spec.ts']);
   for (const name of [png('b.spec.ts'), 'a.spec.ts-1-chromium-darwin.png', 'notes.txt']) {
-    assert.throws(() => checkRendered(filesOf({ [name]: '1' }), ['a.spec.ts']), /of no named spec/, name);
+    assert.throws(() => checkRendered(filesOf({ [name]: image('1') }), ['a.spec.ts']), /of no named spec/, name);
   }
   assert.throws(
-    () => checkRendered(filesOf({ [png('a.spec.ts')]: '1' }), ['a.spec.ts', 'b.spec.ts']),
+    () => checkRendered(filesOf({ [png('a.spec.ts')]: image('1') }), ['a.spec.ts', 'b.spec.ts']),
     /nothing rendered for b\.spec\.ts/,
   );
+});
+
+test('isCompletePng takes only a whole PNG', () => {
+  assert.ok(isCompletePng(image('new')));
+  for (const [what, bytes] of Object.entries(BROKEN)) assert.ok(!isCompletePng(bytes), what);
 });
 
 test('planChanges adds, changes and removes only what belongs to the run', () => {
@@ -132,13 +166,14 @@ function checkout(t) {
   for (const name of [...GATE, 'live.spec.ts']) write(`e2e/${name}`, SHOT);
   write('e2e/visual/live-backend-specs.json', '[{ "file": "live.spec.ts", "reason": "r" }]');
   write(IMAGE_FILE, '{ "image": "play@sha256:1" }');
-  for (const name of [png('a.spec.ts'), png('b.spec.ts'), png('gone.spec.ts')]) write(`${BASELINE_DIR}/${name}`, 'old');
+  for (const spec of ['a.spec.ts', 'b.spec.ts', 'gone.spec.ts']) write(`${BASELINE_DIR}/${png(spec)}`, image('old'));
   write(`${BASELINE_DIR}/notes.txt`, 'kept');
   return root;
 }
 
-// Docker as main() calls it: its architecture, then a run that writes `files` into the directory for the rendered ones.
-function docker(files, { arch = 'arm64\n', status = 0 } = {}) {
+// Docker as main() calls it: its architecture, then a run that writes `files` (a text stands for its image) into the
+// directory for the rendered ones and calls `during` with it.
+function docker(files, { arch = 'arm64\n', status = 0, during = () => {} } = {}) {
   const dirs = [];
   const spawn = (command, args) => {
     assert.equal(command, 'docker');
@@ -146,7 +181,10 @@ function docker(files, { arch = 'arm64\n', status = 0 } = {}) {
     const dir = args.find((arg) => arg.endsWith(`:/work/${BASELINE_DIR}`)).split(':')[0];
     assert.deepEqual(fs.readdirSync(dir), []);
     dirs.push(dir);
-    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), typeof content === 'string' ? image(content) : content);
+    }
+    during(dir);
     return { status };
   };
   return { spawn, dirs };
@@ -161,7 +199,7 @@ function start(args, root, spawn) {
 
 const baselines = (root) => {
   const dir = path.join(root, BASELINE_DIR);
-  return Object.fromEntries(fs.readdirSync(dir).map((name) => [name, fs.readFileSync(path.join(dir, name), 'utf8')]));
+  return Object.fromEntries(fs.readdirSync(dir).map((name) => [name, textOf(fs.readFileSync(path.join(dir, name)))]));
 };
 
 test('a run of one spec changes only its baselines and lists them', (t) => {
@@ -211,6 +249,115 @@ test('an error changes no baseline and leaves no temporary directory', (t) => {
     assert.deepEqual(baselines(root), before);
     for (const dir of dirs) assert.ok(!fs.existsSync(dir));
   }
+});
+
+test('a rendered file that is no complete PNG changes and removes nothing', (t) => {
+  const root = checkout(t);
+  fs.writeFileSync(path.join(root, BASELINE_DIR, png('a.spec.ts', 'untaken')), image('old'));
+  const before = baselines(root);
+  for (const [what, bytes] of Object.entries(BROKEN)) {
+    const { code, err } = start(['a.spec.ts'], root, docker({ [png('a.spec.ts')]: bytes }).spawn);
+    assert.equal(code, 1, what);
+    assert.match(err.join('\n'), /no complete PNG: a\.spec\.ts-1-chromium-linux\.png$/, what);
+    assert.deepEqual(baselines(root), before, what);
+  }
+});
+
+test('a link in place of a baseline is refused before the run, after it and among the rendered files', (t) => {
+  const root = checkout(t);
+  const before = baselines(root);
+  const dir = path.join(root, BASELINE_DIR);
+  const [own, other] = [png('a.spec.ts'), png('b.spec.ts')].map((name) => path.join(dir, name));
+  const refused = (spawn) => {
+    const { code, err } = start(['a.spec.ts'], root, spawn);
+    assert.equal(code, 1);
+    assert.match(err.join('\n'), /links or directories in place of files: a\.spec\.ts-1-chromium-linux\.png$/);
+    assert.equal(textOf(fs.readFileSync(other)), 'old');
+  };
+  const link = (target) => {
+    fs.rmSync(own);
+    fs.symlinkSync(target, own);
+  };
+  refused(docker({ [png('a.spec.ts')]: 'new' }, { during: () => link(other) }).spawn);
+  assert.equal(fs.readlinkSync(own), other);
+  refused(assert.fail);
+  link(path.join(root, 'nowhere.png'));
+  refused(assert.fail);
+  assert.ok(!fs.existsSync(path.join(root, 'nowhere.png')));
+
+  fs.rmSync(own);
+  fs.writeFileSync(own, image('old'));
+  refused(docker({}, { during: (rendered) => fs.symlinkSync(other, path.join(rendered, png('a.spec.ts'))) }).spawn);
+  assert.deepEqual(baselines(root), before);
+});
+
+test('a link in place of a directory above the baselines is refused', (t) => {
+  for (const directory of [BASELINE_DIR, path.dirname(BASELINE_DIR)]) {
+    const root = checkout(t);
+    const before = baselines(root);
+    const elsewhere = path.join(root, 'elsewhere');
+    fs.renameSync(path.join(root, directory), elsewhere);
+    fs.symlinkSync(elsewhere, path.join(root, directory));
+    const { code, err } = start(['a.spec.ts'], root, assert.fail);
+    assert.equal(code, 1);
+    assert.equal(err.join('\n'), `render: a link or a file in place of the directory ${path.join(root, directory)}`);
+    assert.deepEqual(baselines(root), before);
+  }
+});
+
+test('a new baseline does not write into a file that has another name as well', (t) => {
+  const root = checkout(t);
+  const dir = path.join(root, BASELINE_DIR);
+  fs.rmSync(path.join(dir, png('a.spec.ts')));
+  fs.linkSync(path.join(dir, png('b.spec.ts')), path.join(dir, png('a.spec.ts')));
+  assert.equal(start(['a.spec.ts'], root, docker({ [png('a.spec.ts')]: 'new' }).spawn).code, 0);
+  assert.equal(baselines(root)[png('a.spec.ts')], 'new');
+  assert.equal(baselines(root)[png('b.spec.ts')], 'old');
+});
+
+test('a full disk leaves every baseline as it was and no temporary file', (t) => {
+  const root = checkout(t);
+  fs.writeFileSync(path.join(root, BASELINE_DIR, png('a.spec.ts', 'untaken')), image('old'));
+  const before = baselines(root);
+  const { spawn } = docker(
+    { [png('a.spec.ts')]: 'new', [png('a.spec.ts', '2')]: 'more' },
+    {
+      // The first file still fits, of the second only a part.
+      during: () => {
+        const write = fs.writeFileSync;
+        let writes = 0;
+        t.mock.method(fs, 'writeFileSync', (file, bytes, options) => {
+          writes += 1;
+          write(file, writes === 1 ? bytes : bytes.subarray(0, 10), options);
+          if (writes > 1) throw new Error('ENOSPC: no space left on device, write');
+        });
+      },
+    },
+  );
+  const { code, err } = start(['a.spec.ts'], root, spawn);
+  assert.equal(fs.writeFileSync.mock.callCount(), 2);
+  assert.deepEqual([code, err], [1, ['render: ENOSPC: no space left on device, write']]);
+  assert.deepEqual(baselines(root), before);
+});
+
+test('an error while the files take their places names git status, and each baseline is whole', (t) => {
+  const root = checkout(t);
+  const { spawn } = docker({ [png('a.spec.ts')]: 'new', [png('a.spec.ts', '2')]: 'more' });
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to.endsWith(png('a.spec.ts'))) throw new Error('EIO: i/o error, rename');
+    rename(from, to);
+  });
+  const { code, err } = start(['a.spec.ts'], root, spawn);
+  assert.equal(code, 1);
+  assert.match(err.join('\n'), /stopped while replacing files, see git status .*: EIO: i\/o error, rename$/);
+  assert.deepEqual(baselines(root), {
+    [png('a.spec.ts')]: 'old',
+    [png('a.spec.ts', '2')]: 'more',
+    [png('b.spec.ts')]: 'old',
+    [png('gone.spec.ts')]: 'old',
+    'notes.txt': 'kept',
+  });
 });
 
 test('a wrong call prints the usage', () => {

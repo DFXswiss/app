@@ -14,8 +14,11 @@
 // - a new or different file is written;
 // - a committed linux file of a rendered spec that no test took is removed, and so is the macOS file of such a spec;
 // - without names, also the linux files of specs that left the gate are removed, in every part.
-// A spec that rendered nothing ends the run without a change. Within a spec that rendered, the file of a skipped test
-// is removed like one no test takes any more, so look at every changed and removed file before you commit.
+// A spec that rendered nothing and a rendered file that is no complete PNG end the run without a change, and so does a
+// link in place of a baseline or of a directory above it: a write through it would change another file. New bytes are
+// first written beside the baselines; only when all of them are on the disk do they take their places. Within a spec
+// that rendered, the file of a skipped test is removed like one no test takes any more, so look at every changed and
+// removed file before you commit.
 //
 // Exit code: 0 done (the changed files are listed), 1 an error, 2 a wrong call.
 import { spawnSync } from 'node:child_process';
@@ -23,6 +26,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { crc32 } from 'node:zlib';
 import gate from './gate.cjs';
 
 export const BASELINE_DIR = 'e2e/screenshots/baseline';
@@ -32,6 +36,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const LINUX = /^[A-Za-z0-9._-]+-chromium-linux\.png$/;
 const DARWIN = /^[A-Za-z0-9._-]+-chromium-darwin\.png$/;
 const PART = /^([1-9]\d?)\/([1-9]\d?)$/;
+const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 const IN_CONTAINER = [
   'npm ci --ignore-scripts --no-audit --no-fund',
   'npx playwright test --project=chromium --update-snapshots=all "$@"',
@@ -92,10 +97,26 @@ export function dockerArgs({ root, image, renderedDir, specs }) {
   ];
 }
 
-/** Refuses a rendered file of another spec or of another kind, and a spec without a rendered file. */
+/** Whether the bytes are a whole PNG: its signature, then chunks with the right checksums from IHDR to IEND. */
+export function isCompletePng(bytes) {
+  if (!bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return false;
+  const types = [];
+  let at = 8;
+  while (at + 12 <= bytes.length && types.at(-1) !== 'IEND') {
+    const end = at + 8 + bytes.readUInt32BE(at);
+    if (end + 4 > bytes.length || crc32(bytes.subarray(at + 4, end)) !== bytes.readUInt32BE(end)) return false;
+    types.push(bytes.toString('latin1', at + 4, at + 8));
+    at = end + 4;
+  }
+  return at === bytes.length && types[0] === 'IHDR' && types.includes('IDAT') && types.at(-1) === 'IEND';
+}
+
+/** Refuses a rendered file of another spec or kind or that is no complete PNG, and a spec without a rendered file. */
 export function checkRendered(rendered, specs) {
   const foreign = [...rendered.keys()].filter((name) => !LINUX.test(name) || !specs.includes(specOf(name)));
   if (foreign.length > 0) throw new Error(`rendered files of no named spec: ${foreign.join(', ')}`);
+  const broken = [...rendered.keys()].filter((name) => !isCompletePng(rendered.get(name)));
+  if (broken.length > 0) throw new Error(`rendered files that are no complete PNG: ${broken.join(', ')}`);
   const withFiles = new Set([...rendered.keys()].map(specOf));
   const silent = specs.filter((spec) => !withFiles.has(spec));
   if (silent.length > 0) throw new Error(`nothing rendered for ${silent.join(', ')}`);
@@ -117,18 +138,50 @@ export function planChanges({ rendered, committed, specs, gateSpecs = null }) {
   };
 }
 
-const readFiles = (dir, isWanted = () => true) =>
-  new Map(
-    fs
-      .readdirSync(dir)
-      .filter(isWanted)
-      .map((name) => [name, fs.readFileSync(path.join(dir, name))]),
-  );
+// The wanted files of a directory (name → bytes). It follows no link: anything but a regular file is refused.
+function readFiles(dir, isWanted = () => true) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true }).filter(({ name }) => isWanted(name));
+  const refused = entries.filter((entry) => !entry.isFile()).map(({ name }) => name);
+  if (refused.length > 0) throw new Error(`links or directories in place of files: ${refused.join(', ')}`);
+  return new Map(entries.map(({ name }) => [name, fs.readFileSync(path.join(dir, name))]));
+}
+
+// The committed baselines of the checkout, whose directories must be its own and no links to others.
+function readBaselines(root) {
+  let dir = root;
+  for (const part of BASELINE_DIR.split('/')) {
+    dir = path.join(dir, part);
+    if (!fs.lstatSync(dir).isDirectory()) throw new Error(`a link or a file in place of the directory ${dir}`);
+  }
+  return readFiles(dir, (name) => LINUX.test(name) || DARWIN.test(name));
+}
+
+// Every new file is written beside its place first, so an error there (a full disk) leaves every baseline as it was.
+// A rename replaces a file whole and never writes into the old one.
+function applyChanges(dir, { added, changed, removed }, rendered) {
+  const files = [...added, ...changed].map((name) => ({
+    target: path.join(dir, name),
+    temporary: path.join(dir, `.${name}.${process.pid}.tmp`),
+    bytes: rendered.get(name),
+  }));
+  try {
+    for (const { temporary, bytes } of files) fs.writeFileSync(temporary, bytes, { flag: 'wx', flush: true });
+    try {
+      for (const { temporary, target } of files) fs.renameSync(temporary, target);
+      for (const name of removed) fs.rmSync(path.join(dir, name));
+    } catch (failure) {
+      throw new Error(`stopped while replacing files, see git status for the changed ones: ${failure.message}`);
+    }
+  } finally {
+    for (const { temporary } of files) fs.rmSync(temporary, { force: true });
+  }
+}
 
 function render({ args, root, spawn, log }) {
   const e2e = path.join(root, 'e2e');
   const gateSpecs = gate.gateSpecs(e2e, gate.liveBackendSpecs(path.join(e2e, 'visual/live-backend-specs.json')));
   const specs = selectSpecs(args, gateSpecs);
+  readBaselines(root); // A link is refused before the long run, and once more after it.
   const { image } = JSON.parse(fs.readFileSync(path.join(root, IMAGE_FILE), 'utf8'));
   const { stdout } = spawn('docker', ['version', '--format', '{{.Server.Arch}}'], { encoding: 'utf8' });
   if (String(stdout).trim() !== 'arm64') throw new Error('the baselines need a running Docker on an arm64 machine');
@@ -141,12 +194,10 @@ function render({ args, root, spawn, log }) {
     const rendered = readFiles(renderedDir);
     checkRendered(rendered, specs);
 
-    const baselineDir = path.join(root, BASELINE_DIR);
-    const committed = readFiles(baselineDir, (name) => LINUX.test(name) || DARWIN.test(name));
+    const committed = readBaselines(root);
     const whole = args.names.length === 0 ? gateSpecs : null;
     const { added, changed, removed } = planChanges({ rendered, committed, specs, gateSpecs: whole });
-    for (const name of [...added, ...changed]) fs.writeFileSync(path.join(baselineDir, name), rendered.get(name));
-    for (const name of removed) fs.rmSync(path.join(baselineDir, name));
+    applyChanges(path.join(root, BASELINE_DIR), { added, changed, removed }, rendered);
     for (const [word, names] of Object.entries({ added, changed, removed })) {
       for (const name of names) log(`${word}: ${BASELINE_DIR}/${name}`);
     }

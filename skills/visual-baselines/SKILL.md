@@ -34,7 +34,8 @@ rendered only in one pinned image, outside the CI, and end in `-chromium-linux.p
    node scripts/visual/render.mjs --part 1/3
    ```
 
-   After an error nothing has changed; start the same call again.
+   After an error nothing has changed, unless it says that it stopped while replacing files: then
+   `git status` shows the changed ones. Start the same call again.
 
 4. The script lists every file it added, changed or removed. A spec that rendered nothing ends the run
    without a change, but within a spec that rendered, the baseline of a skipped test is removed. Look at

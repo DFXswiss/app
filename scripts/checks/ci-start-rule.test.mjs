@@ -1130,18 +1130,24 @@ function calledFiles(command, dir) {
 // How a shell script names its own directory.
 const OWN_DIRECTORY = /\$\(dirname (?:-- )?"?\$(?:0|\{?BASH_SOURCE(?:\[0\])?\}?)"?\)/g;
 
+// The text of a script without its comments, each up to the end of its line. As in the shell, a `#` begins one only at the
+// start of a word: not inside quotes, not after a backslash and not in the middle of a word (`a#b`, `$#`), so quoted and
+// escaped text is matched first and kept, and so is a line continuation.
+const COMMENT = /\\\r?\n|\\[^]|'[^']*'|"(?:\\[^]|[^"\\])*"|(^|[\s;&|()])((?:\\\r?\n)*)#[^\n]*/g;
+const withoutComments = (script) =>
+  script.replace(COMMENT, (text, before, joined) => (before === undefined ? text : before + joined));
+
 // Every command a `run` runs in a directory, up to five levels deep: its own, those of the package scripts and shell
 // scripts it calls, and each called file as its path from the root, so `cd e2e-stack/scripts && bash run.sh` is seen as
 // `e2e-stack/scripts/run.sh`. A `run` is split into commands at `&&`, `||`, `;`, `|` and new lines (a line continuation
-// joins its lines first); comment lines are left out. A `cd` counts until its subshell ends. `scripts` replaces the
+// joins its lines first); comments are left out. A `cd` counts until its subshell ends. `scripts` replaces the
 // package scripts. A name or directory held in a variable is not followed.
 export function commandsOf(run, { dir = '/', scripts, depth = 0 } = {}) {
   const found = [];
   const outer = [];
   let at = dir;
   let open = 0;
-  const lines = run
-    .replace(/^[ \t]*#.*$/gm, '')
+  const lines = withoutComments(run)
     .replace(/\\\r?\n/g, ' ')
     .replace(/\$\{?GITHUB_WORKSPACE\b\}?|\$\{\{\s*github\.workspace\s*\}\}/g, '/.')
     .split(/&&|\|\||;|\||\n/);
@@ -1207,8 +1213,9 @@ const HEAVY_COMMAND = new RegExp(
     String.raw`\b(?:start|measure)\.js\b`,
     String.raw`\b(?:test-runs\/start|response-times\/measure)(?![\w.-])`,
     String.raw`\brelease-gate\.test\.mjs\b`,
-    // Only as the script Node runs, not as a value of an option (`--test-coverage-include='scripts/visual/render.mjs'`).
-    String.raw`\bnode\s+(?:-\S+(?:\s+[^\s-]\S*)??\s+)*(?:[^\s=]*\/)?render\.mjs\b`,
+    // Only as the script Node runs, also in quotes: not as a value of an option
+    // (`--test-coverage-include='scripts/visual/render.mjs'`), and not after `--check`, which only parses it.
+    String.raw`\bnode\s+(?:(?!--check\s)-\S+(?:\s+[^\s-]\S*)??\s+)*["']?(?:[^\s=]*\/)?render\.mjs\b`,
     String.raw`\bcodeql\s+(?:database|github)\b`,
   ].join('|'),
   'i',
@@ -2908,6 +2915,9 @@ export const MUTATIONS = [
     'cd scripts/checks && bash codeql-scan.sh',
     'node scripts/visual/render.mjs a.spec.ts',
     'cd scripts/visual && node render.mjs --part 1/3',
+    "cd scripts/visual && node 'render.mjs'",
+    'node --no-warnings "scripts/visual/render.mjs" a.spec.ts',
+    'node --check scripts/visual/render.mjs && node scripts/visual/render.mjs',
     'npx playwright test --project=chromium --update-snapshots=all',
     'cd e2e-stack/scripts && bash run.sh',
     'cd e2e-stack && ./scripts/run.sh',
@@ -2952,6 +2962,13 @@ export const MUTATIONS = [
     'pr.yml',
     '        run: npm ci --no-audit --no-fund\n',
     '        run: npm ci --no-audit --no-fund --audit\n',
+    ['a'],
+  ],
+  [
+    'H43 PR CI names --no-audit only in a comment',
+    'pr.yml',
+    '        run: npm ci --no-audit --no-fund\n',
+    '        run: |\n          npm ci # --no-audit --no-fund\n',
     ['a'],
   ],
   [
@@ -4002,6 +4019,10 @@ test('(a) a job of any workflow that installs packages with a dependency audit f
     'npm ci -- --no-audit',
     'npm clean-install-test',
     'npm ci \\\n  --no-fund',
+    'npm ci # --no-audit',
+    'npm ci \\\n  # --no-audit',
+    'npm ci;# --no-audit',
+    "echo it\\'s\nnpm ci # isn't --no-audit",
   ]) {
     assert.match(
       light(lightGood.replace('      - run: npm test', () => `      - run: ${JSON.stringify(run)}`)).join('\n'),
@@ -4017,6 +4038,13 @@ test('(a) a job of any workflow that installs packages with a dependency audit f
     'npm ci --audit --no-audit',
     "bash -c 'npm ci --no-audit'",
     'npm ci --ignore-scripts \\\n  --no-audit',
+    'npm ci --no-audit # not --audit',
+    'npm ci --tag "a # b" --no-audit',
+    "npm ci --tag 'a # b' --no-audit",
+    'npm ci --tag "a \\" # b" --no-audit',
+    'npm ci --tag a#b --no-audit',
+    'npm ci --tag \\# --no-audit',
+    'npm ci --tag a\\\n#b --no-audit',
     'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7',
     'npm run lint',
     'npm test',
@@ -4113,6 +4141,7 @@ test('commandsOf follows the aliases of npm and its lifecycle hooks unless --ign
     ['npm run lint --ignore-scripts=false', 'prelint'],
     ['npm run lint --ignore-scripts --no-ignore-scripts', 'prelint'],
     ['npm run lint -- --ignore-scripts', 'prelint'],
+    ['npm run lint # --ignore-scripts', 'prelint'],
     // The named script itself runs all the same.
     ['npm run lint --ignore-scripts', 'lint'],
     ['npm --ignore-scripts t', 'test'],
@@ -4122,6 +4151,7 @@ test('commandsOf follows the aliases of npm and its lifecycle hooks unless --ign
   for (const [run, script] of [
     ['npm run lint --ignore-scripts', 'prelint'],
     ['npm --ignore-scripts run lint', 'postlint'],
+    ['npm run lint --ignore-scripts # not --no-ignore-scripts', 'prelint'],
     ['npm ci --ignore-scripts --no-audit', 'postinstall'],
     ['npm run lint', 'pretest'],
     ['npm run lint', 'postinstall'],
@@ -4144,7 +4174,7 @@ test('a hook added to package.json that starts a heavy run is found in the step 
 });
 
 test('the patterns of the start rule come to an end on many options', () => {
-  for (const run of ['bash -o', 'npm -x run', 'timeout -k 5', 'node -x y']) {
+  for (const run of ['bash -o', 'npm -x run', 'timeout -k 5', 'node -x y', `echo \\ "'`, 'echo ( \\\n']) {
     const [program, ...options] = run.split(' ');
     const command = `${program} ${`${options.join(' ')} `.repeat(1000)}!`;
     assert.ok(
@@ -4167,6 +4197,8 @@ test('(b) and (i) the light commands of this repository and those that only read
     'bash scripts/release-ancestry.test.sh',
     'node --test scripts/checks/codeql-scan-report.test.mjs',
     'node scripts/test-runs/check.js',
+    'node --check scripts/visual/render.mjs',
+    'node --no-warnings --check "scripts/visual/render.mjs"',
     'bash -n scripts/deploy-prd-by-hand.sh',
     'shellcheck scripts/deploy-prd-by-hand.sh',
     'cd e2e-stack && npm ci --no-audit --no-fund',

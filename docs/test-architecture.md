@@ -539,7 +539,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   that could not be read); for the page while the wallet signs in it holds `GET /v1/auth/signMessage` open, and for the
   failed sign-in (`passkey-support-dfx-error`) it answers it 503; for the code of the support pages that did not load
   it aborts the script chunks the page requests. That state (**The support could not be loaded.** with **Try again**)
-  has no baseline: a declared visual variant without one, decided by the owner, because develop's visual update fails
+  has no baseline: a declared visual variant without one, decided by the owner, because rendering the spec on develop fails
   on its own country-hint tests, so no render of it can be committed; the spec still drives it and checks its text and
   Try again. Declared visual variants without a baseline as well, which the spec does not shoot: the spinner of the slot
   while the code of the support pages loads (decided by the owner); `/wallet/support/new` while it reads the account;
