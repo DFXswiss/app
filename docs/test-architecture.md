@@ -2517,8 +2517,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   wallet-api without a time limit takes it, one that still has it answers 410 `PrepareExpired`, and the page prepares it
   again and sends it only after a new confirmation. For the ended cancellation of two devices it follows
   `transactionPasskeyConfirmation`: on, the begin of the passkey confirmation answers 410 `PrepareExpired` and nothing is
-  submitted; off, wallet-api refuses the submit with 410 `PrepareExpired`; either way the page prepares the cancellation
-  again, wallet-api refuses that one, as the payment is being cancelled already, and the ended one stays unsubmitted.
+  submitted; off, the wallet package's question before the signature (`POST prepare/:prepareId/check`) gets that answer and
+  nothing is submitted, or, where wallet-api does not answer it so (no such route, or busy), the one submit is refused
+  with 410 `PrepareExpired`; in every case the page prepares the cancellation again, wallet-api refuses that one, as the payment is being cancelled already, and the ended one stays unsubmitted.
   The ended one of two devices can be the same transaction as the one the
   other device sent (same inputs, output and fee), so there the outbox holds that one replacement only. It asserts nothing
   of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a

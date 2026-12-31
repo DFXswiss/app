@@ -9,8 +9,10 @@
  * (src/components/home/wallet/passkey-transaction-gate.ts), whose only switch is wallet-api's feature
  * `transactionPasskeyConfirmation`: while it is on a ceremony of the virtual authenticator confirms the cancellation,
  * and one a newer cancellation ended is refused at the begin of that ceremony (410 PrepareExpired) and nothing is signed;
- * while it is off the device signs and wallet-api refuses the submit (410 PrepareExpired). Either way nothing is sent and
- * the page prepares the cancellation again (confirmEndedCancellation).
+ * while it is off the wallet package asks wallet-api before the device signs (POST prepare/:prepareId/check), which
+ * refuses the ended one the same way. Only where that question gets no such answer (a wallet-api without the route, or
+ * one that is busy) the device signs, and wallet-api refuses the submit (410 PrepareExpired). In every case nothing is
+ * sent and the page prepares the cancellation again (confirmEndedCancellation).
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest) on
  * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml,
@@ -163,10 +165,12 @@ function cancellationsOf(accountId: string, txid: string) {
 /**
  * Cancel payment on a review whose cancellation a newer one of another device ended, after that one was sent
  * (`sentTxid`). wallet-api answers 410 PrepareExpired: with its feature transactionPasskeyConfirmation on at the begin of
- * the passkey confirmation (bitcoin-send.service.ts, confirmationTarget: it is not live), so nothing is signed or
- * submitted, else at the submit. The page then prepares the cancellation again by itself, which wallet-api refuses, as
- * the payment is being cancelled already: the review shows that refusal without Try again. The ended cancellation stays
- * unsubmitted. wallet-api builds a cancellation of the same payment at the same fee as the same transaction, so the ended
+ * the passkey confirmation (bitcoin-send.service.ts, confirmationTarget: it is not live), else at the wallet package's
+ * question before the signature (POST prepare/:prepareId/check): either way nothing is signed or submitted. A question
+ * without that answer (404 of a wallet-api that has no such route, 503 of a busy one) stops nothing: then the one submit
+ * is refused. The page then prepares the cancellation again by itself, which wallet-api refuses, as the payment is being
+ * cancelled already: the review shows that refusal without Try again. The ended cancellation stays unsubmitted.
+ * wallet-api builds a cancellation of the same payment at the same fee as the same transaction, so the ended
  * one may have the txid of the sent one: then the proof is that the outbox holds that one replacement only; otherwise the
  * node never saw the ended cancellation.
  */
@@ -187,10 +191,9 @@ async function confirmEndedCancellation(
     const refusal = page.waitForResponse(
       (response) => {
         const url = new URL(response.url());
-        return (
-          response.request().method() === 'POST' &&
-          (gateOn ? url.pathname.endsWith(`/prepare/${ended.id}/confirm/begin`) : isSubmit(url))
-        );
+        if (response.request().method() !== 'POST') return false;
+        if (url.pathname.endsWith(`/prepare/${ended.id}/check`)) return response.status() === 410;
+        return gateOn ? url.pathname.endsWith(`/prepare/${ended.id}/confirm/begin`) : isSubmit(url);
       },
       { timeout: 60_000 },
     );
@@ -202,7 +205,9 @@ async function confirmEndedCancellation(
       code: 'PrepareExpired',
     });
     await expect(review.getByRole('alert')).toBeVisible({ timeout: 60_000 });
-    expect(submits, 'submits of a signed cancellation').toBe(gateOn ? 0 : 1);
+    // A refusal before the signature leaves nothing to submit.
+    const atSubmit = isSubmit(new URL(answer.url()));
+    expect(submits, 'submits of a signed cancellation').toBe(atSubmit ? 1 : 0);
   } finally {
     page.off('request', count);
   }
@@ -396,7 +401,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       { timeout: 60_000 },
     );
     await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-    // Signed but never queued: the outbox holds only the payment, and the node never saw the replacement.
+    // Never queued, whether or not it was signed: the outbox holds only the payment, and the node never saw the replacement.
     expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
     const [prepared] = await cancellationsOf(accountId, txid);
     expect(prepared.submitted).toBe(false);
@@ -506,7 +511,8 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       );
 
       // The first device confirms its own, ended one: nothing is sent. With transactionPasskeyConfirmation on, the
-      // passkey gate stops it before signing (410 PrepareExpired at the begin); off, wallet-api refuses the submit.
+      // passkey gate stops it before signing (410 PrepareExpired at the begin); off, the check before the signature does,
+      // or the submit where that check gives no such answer.
       await confirmEndedCancellation(page, review, accountId, prepared[0], prepared[1].txid);
       await review.getByRole('button', { name: 'Close' }).click();
       await expect(review).toHaveCount(0);
