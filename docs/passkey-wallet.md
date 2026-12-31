@@ -1620,8 +1620,9 @@ Stand sofort. Ein Lesen nach Zeitplan gibt es nicht. Bricht der Strom ab, öffne
 nach, was sie verpasst hat, ebenso wenn das Gerät wieder online ist oder der Tab wieder sichtbar wird. Schlägt das Lesen
 einer gemeldeten Änderung fehl, wiederholt die Seite es, bis es gelingt. Ist die Zahlung bestätigt oder ersetzt, steht
 unter **Status** ihr Stand wie im Verlauf, zum Beispiel **Confirmed**. Genauso folgen der
-Verkauf (auch ausserhalb der Wallet unter `/sell` und `/sell/info`), der Verkauf auf das Guthaben und die Zahlung aus
-einer importierten Wallet. Bietet wallet-api den Ereignisstrom nicht an, lesen die Seiten nur beim Öffnen und bei einer
+Verkauf von Bitcoin (auch ausserhalb der Wallet unter `/sell` und `/sell/info`), der Verkauf auf das Guthaben und die
+Zahlung aus einer importierten Wallet. Dem Verkauf eines Werts aus einem EVM-Netz folgt die Bestätigung nicht: Sie fragt
+seinen Stand nur einmal ab, wenn sie sich öffnet. Bietet wallet-api den Ereignisstrom nicht an, lesen die Seiten nur beim Öffnen und bei einer
 Rückkehr zum Fenster.
 
 Lehnt das Netz die Zahlung ab, gleich beim Senden oder später, kann sie trotzdem noch bestätigt werden: Ein früherer

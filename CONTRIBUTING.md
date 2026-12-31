@@ -644,13 +644,17 @@ build with the switch off has it.
   sell form as before. Both positions run the same logic (`src/hooks/sell-shared.hook.ts`: the lists, the quote with
   its exact price, what an answer means, the balance and the payment from the wallet), and neither has a route of its
   own: both ask the DFX API's sell quote (`PUT /v1/sell/paymentInfos` and its exact price) and the account's bank
-  accounts, and pay through wallet-api. Both follow a sent payment's state at wallet-api
+  accounts, and pay through wallet-api. Both follow the state of a sent Bitcoin payment at wallet-api
   (`useSubmittedPayment` of `src/components/home/wallet/passkey-payment-status.ts`: the account answer, read again on
-  every live event of `walletLiveUpdates`, never on a timer). A payment it
+  every live event of `walletLiveUpdates`, never on a timer). A Bitcoin payment it
   names as refused or not sent can still be confirmed, since no field proves that it never reached the network
   (`sentNotFinal` of `src/components/home/wallet/passkey-submit.ts`): the confirmation stays, says that the outcome is
   open and offers no new sale. Only the position on shows the other states; a cancelled payment shows it alone,
-  without the payout, and a sped-up one is a confirmed sale. `window.__dfxWalletSellFlowOff` switches it off at runtime,
+  without the payout, and a sped-up one is a confirmed sale. The payment of an EVM sale, which only the
+  position on offers, is not followed, since the Bitcoin account does not know it: the confirmation asks wallet-api for
+  its state once, when it opens, so a later change of that state does not reach it, which remains a defect under point 8
+  of the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+  `window.__dfxWalletSellFlowOff` switches it off at runtime,
   never on (above). `src/__tests__/wallet-trade.test.tsx` and `src/__tests__/wallet-trade-sell-switch.test.ts` test
   both positions; `e2e/wallet-sell-bank-account-dialog.spec.ts`, `e2e/wallet-trade-unavailable.spec.ts` and the
   full-stack cases named "switch walletSellFlow off" run the position off with that override.
@@ -926,9 +930,14 @@ build with the switch off has it.
   [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
   shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
   so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
-  it. A failed load of a change an event announced is repeated after 1 s, 2 s, 4 s ... up to 30 s until it succeeds, on
-  the desk, the transaction page and the pages that follow a payment; an answer that repeating cannot change (4xx other
-  than 408 and 429) ends the repetition. While the browser is offline none of this runs, so the offline view sends nothing: the stream
+  it. A failed load of the account answer after an event is repeated after 1 s, 2 s, 4 s ... up to 30 s until it
+  succeeds, on the desk, the transaction page of a Bitcoin payment and the pages that follow a payment; an answer that
+  repeating cannot change (4xx other than 408 and 429) ends the repetition. Only this load is repeated: once it succeeds,
+  nothing repeats a failed read of the merged history (`passkey-business-history.tsx`) or of the portfolio
+  (`passkey-desk.tsx`), nor that of the page of an entry of the merged history (`passkey-business-detail.tsx`); they keep
+  what they showed until the next event, the focus or a reload. A refused payment shows on the desk all the same, since it
+  comes from the account answer. That these reads are not repeated remains a defect under point 8 of the
+  [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
