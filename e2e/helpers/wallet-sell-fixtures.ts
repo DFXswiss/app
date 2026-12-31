@@ -99,10 +99,15 @@ function dfxUser(address: string, kycLevel: number): Record<string, unknown> {
   };
 }
 
-// A sell quote of `amount` BTC paid out in `currency`, its deposit the fixture wallet's payment destination.
-export function sellQuote(amount: number, currency: 'CHF' | 'EUR', overrides: Record<string, unknown> = {}) {
+// A sell quote of `amount` BTC paid out in `currency`, its deposit the fixture wallet's payment destination. Rate, fees
+// and payout all follow `price`, so a quote at another price is consistent in itself.
+export function sellQuote(
+  amount: number,
+  currency: 'CHF' | 'EUR',
+  overrides: Record<string, unknown> = {},
+  price = currency === 'CHF' ? 86420.5 : 92150,
+) {
   const fiat = currency === 'CHF' ? CHF : EUR;
-  const price = currency === 'CHF' ? 86420.5 : 92150;
   const gross = amount * price;
   const dfx = Number((gross * 0.0099).toFixed(2));
   const total = Number((dfx + 0.61).toFixed(2));

@@ -1208,8 +1208,10 @@ cover API data with and without the feature.
   `OpenCryptoPayNotRecoverable`, `AccountSyncPending` or `TooManyAddresses` (an address of the payment is not synced: the
   page shows wallet-api's sentence, and Try again of a signed payment submits exactly that one again), nor for 503
   `ChainSyncStale` (the chain data is not current: the same signed payment is offered again). 409 `PaymentSpedUp` and
-  `PaymentCancelled` of a submit are final: the payment was made by a faster version, or cancelled. After `PaymentSpedUp`
-  or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale offers neither a second payment of that order, also
+  `PaymentCancelled` of a submit are final: the payment was made by a faster version, or cancelled. `PaymentUnresolved`
+  with `reason` `alreadySent` (DFXswiss/wallet-api#430: the prepare built exactly a transaction that was sent before) is
+  final too: every page shows its own sentence (`passkeyAlreadySent`), and none waits for it or prepares again by itself.
+  After it, `PaymentSpedUp` or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale offers neither a second payment of that order, also
   not after Back and Continue (`useSellPayment` remembers the order), nor its deposit address. The gate hands these
   refusals of `confirm/begin`, and `SpendLockBusy`, on as they are
   (`NOT_THE_PASSKEY`): none of them is a failure of the passkey. A submit answered with `queued` or `broadcast` and
@@ -1225,9 +1227,11 @@ cover API data with and without the feature.
   the end of the quote of a payment request (410 `OpenCryptoPayExpired`) as `prepare-expired`, with wallet-api's refusal
   as its `cause`: the code of the refusal decides, and such a payment is never prepared again, only started anew. A sale
   asks the DFX API for its quote again at the confirmation, by the side the customer entered (`SaleAsked` of
-  `sell-failure.ts`), and pays only when it sells exactly the confirmed amount of the same asset on the same network to
-  the same address and pays out no less, in the same currency to the same account (`saleQuoteHolds`, `salePaysTo`); any
-  other quote, also one that sells less, is shown for a new confirmation.
+  `sell-failure.ts`), and pays only when it equals what the page shows at that click: asset, network, amount, deposit
+  address, payout, its currency and the account it goes to. `/sell`, `/wallet/sell`, `/sell/info` and the fiat balance
+  all take the shown values from `shownSale` and compare with `compareSale`; a new sale page does too. A new amount or
+  payout, also a better one, is shown for a new confirmation. A quote that differs in anything else is never adopted:
+  nothing is sent and the page goes back to the entry.
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate

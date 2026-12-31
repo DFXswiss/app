@@ -1675,7 +1675,9 @@ der Gebühr oder wegen schon ausgegebener Bitcoin ablehnt. Gesendet wird sie ers
 sofort wieder so, steht **This payment can no longer be sent. Nothing was sent. Please start it again.** Ist unklar, ob eine Zahlung gesendet wurde,
 wird nie eine neue vorbereitet. Wird gerade noch eine andere Zahlung deines Kontos gesendet, wird diese nicht signiert und
 aufgegeben, und es steht **Another payment from your account is still being sent. Please wait until it is sent or has
-failed.**
+failed.** Wurde genau dieselbe Zahlung schon gesendet, sagt wallet-api das mit einem eigenen Satz (er beginnt mit
+**Exactly this payment was already sent, so it is not sent again.**), und keine Seite bereitet sie von selbst neu vor;
+ein Verkauf bietet dann weder eine zweite Zahlung noch die Einzahlungsadresse an.
 
 Vor der Signatur fragt die Wallet wallet-api, ob die Zahlung noch gesendet werden kann (`@dfx.swiss/wallet`
 2.0.0-beta.48, DFXswiss/packages#451). Sie fragt dich ein zweites Mal nach der Bestätigung, wenn wallet-api die erste
@@ -1684,10 +1686,11 @@ vorbereitete Zahlung wird aufgegeben, und es steht derselbe Satz wie nach einer 
 
 Bei einem Verkauf gilt zusätzlich das Angebot von DFX. Beim Klick auf den Verkauf fragt die Wallet DFX nach dem
 aktuellen Angebot, mit genau der Angabe, mit der du den Verkauf eingegeben hast: dem Betrag, den du verkaufst, oder dem,
-den du erhalten willst. Verkauft es genau den bestätigten Betrag und zahlt es mindestens so viel aus wie das
-bestätigte, wird bezahlt; bei unverändertem Preis ist das immer so. Zahlt es weniger aus oder verkauft es einen anderen
-Betrag, auch einen kleineren, wird nichts gesendet, und das neue Angebot steht zur Bestätigung da: **The offer for this
-sale changed. Nothing was sent. Check it and confirm again.** Kann die Zahlung eines Verkaufs nicht mehr gesendet
+den du erhalten willst. Bezahlt wird nur, wenn es in allem dem entspricht, was die Seite dir beim Klick zeigt: Asset,
+Netz, Betrag, Einzahlungsadresse, Auszahlung mit Währung und Empfängerkonto. Ändert sich der Betrag oder die Auszahlung,
+auch zu deinen Gunsten, wird nichts gesendet, und das neue Angebot steht zur Bestätigung da: **The offer for this
+sale changed. Nothing was sent. Check it and confirm again.** Weicht es in etwas anderem ab, übernimmt die Seite es
+nicht: es wird nichts gesendet, und du beginnst wieder bei der Eingabe. Kann die Zahlung eines Verkaufs nicht mehr gesendet
 werden, steht **The payment for this sale had to be stopped. Nothing was sent. Check the sale and confirm it again.**
 
 Der Satz von `@dfx.swiss/wallet` selbst erscheint nie: Desk, **/wallet/sell**, **/sell-info**, die importierte Wallet

@@ -441,9 +441,9 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await openReview(page);
     const summary = page.getByTestId('wallet-sell-summary');
     await expect(summary).toContainText('42.17');
-    // Registered last, so it answers before the offer of the sale's own routes.
+    // Registered last, so it answers before the offer of the sale's own routes: the price fell to CHF 85,940.
     await page.route(/\/v1\/sell\/paymentInfos/, (route) =>
-      fulfillJson(route, sellQuote(Number(SELL_PAYABLE), 'CHF', { id: 816, estimatedAmount: 41.93 })),
+      fulfillJson(route, sellQuote(Number(SELL_PAYABLE), 'CHF', { id: 816 }, 85940)),
     );
     await page.getByTestId('wallet-sell-confirm').click();
     await expect(page.getByTestId('wallet-sell-send-error')).toHaveText(
