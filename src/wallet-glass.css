@@ -126,6 +126,13 @@
     text-wrap: pretty;
   }
 
+  /* Every page, sheet and notice has the wallet's own font. The shell asks for a font named Inter, which the app does
+     not bring, so a page that names no font would show the one of the system. */
+  body.dfx-wallet-glass,
+  #app-root.dfx-wallet-shell.dfx-wallet-glass {
+    font-family: var(--passkey-font);
+  }
+
   .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) .font-mono {
     font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
@@ -2158,7 +2165,7 @@
       min-block-size: 100dvh;
     }
 
-    .dfx-wallet-glass main:is(.passkey-choice-main, .passkey-receive-main, .passkey-step-main) {
+    .dfx-wallet-glass main:is(.passkey-page-main, .passkey-receive-main, .passkey-step-main) {
       box-sizing: border-box;
       padding-block-start: calc(env(safe-area-inset-top, 0px) + var(--glass-card-top));
     }
@@ -2327,7 +2334,7 @@
       --glass-page-top: 24px;
     }
 
-    .dfx-wallet-glass main:is(.passkey-choice-main, .passkey-step-main, .passkey-tx-main) {
+    .dfx-wallet-glass main:is(.passkey-page-main, .passkey-step-main, .passkey-tx-main) {
       box-sizing: border-box;
       padding-inline: var(--glass-gutter);
     }
@@ -2886,7 +2893,7 @@
     & main {
       /* The camera observer sets the desktop inset and dimensions inline. */
       margin-top: 0 !important;
-      padding-block: 0;
+      padding: 0;
       position: relative;
       height: 100dvh;
       min-block-size: 0;
@@ -2977,6 +2984,11 @@
     color: var(--glass-camera-ink, white);
     font-weight: 600;
     text-align: center;
+  }
+
+  /* The page brings the gutter already. */
+  .dfx-wallet-glass [data-testid='waystone-send-inline'] {
+    padding-inline: 0;
   }
 
   /* The surface positions the video. The finder still uses only the space above the notices and tools. */

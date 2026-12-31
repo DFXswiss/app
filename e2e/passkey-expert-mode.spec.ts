@@ -535,6 +535,12 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await send.getByRole('button', { name: 'Continue', exact: true }).click();
       await expect(send.getByTestId('waystone-review-fee')).toHaveText('1670 sats');
       await expect(send.getByTestId('waystone-review-change')).toHaveText('6330 sats');
+      // The steps after the camera stand where every page of the wallet stands: Back, the gutter and the font.
+      const back = await page.locator('[data-glass="back"]').boundingBox();
+      expect(back && [Math.round(back.x), Math.round(back.y)]).toEqual(size === 'phone' ? [16, 12] : [376, 24]);
+      const confirm = await send.getByTestId('waystone-confirm').boundingBox();
+      expect(confirm && Math.round(confirm.x)).toBe(size === 'phone' ? 16 : 380);
+      await expect(page.getByTestId('passkey-deposit-network')).toHaveCSS('font-family', /^"DFX Passkey Inter"/);
       await shot(page, `passkey-expert-${size}-send-waystone-review.png`);
       // The result in the structure of every network's Send.
       await send.getByTestId('waystone-confirm').click();

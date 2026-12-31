@@ -3023,7 +3023,7 @@ export default function PasskeyDesk({
               ? 'passkey-support-main'
               : tradeFit || sendFit
                 ? 'passkey-fit-main'
-                : 'mx-auto w-full max-w-[560px] pb-10'
+                : 'passkey-page-main mx-auto w-full max-w-[560px] pb-10'
         }${pageFont}`}
       >
         <PasskeyWalletPage

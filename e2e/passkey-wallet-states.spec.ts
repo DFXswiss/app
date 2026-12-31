@@ -5378,6 +5378,10 @@ test.describe('Passkey Lightning payment states', () => {
   test('shows amount, fee and total of the prepared payment', async ({ page }) => {
     const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats' } });
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeVisible();
+    // The page stands where every page of the wallet stands, in the wallet's own font.
+    const back = await page.locator('[data-glass="back"]').boundingBox();
+    expect(back && [Math.round(back.x), Math.round(back.y)]).toEqual([16, 12]);
+    await expect(view).toHaveCSS('font-family', /^"DFX Passkey Inter"/);
     await shot(page, 'passkey-lightning-confirm.png');
     await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
     await expect(page.getByTestId('passkey-spark-send-sending')).toHaveText('Sending…');

@@ -4052,6 +4052,8 @@ describe('PasskeyDesk', () => {
       try {
         await browse('/wallet/ultra');
         expect(page('DFX Ultra').closest('main')).not.toHaveClass('passkey-page-top');
+        // The frame wallet-glass.css gives its distance from the edges.
+        expect(page('DFX Ultra').closest('main')).toHaveClass('passkey-page-main');
       } finally {
         FeatureFlags.ultra = ultra;
       }
