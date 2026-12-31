@@ -1818,7 +1818,8 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
 Die App pinnt `@dfx.swiss/wallet` 2.0.0-beta.51 mit `WaystoneTripleWallet` und dessen Abhängigkeit
 `@dfx.swiss/waystone` 1.0.0-beta.0 (DFXswiss/packages#459, siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt
 die Klasse und ihre Typen über den benannten Import. Das Paket nennt die Stände der Entwürfe, denen es folgt, selbst
-(`WAYSTONE_SPECS`); `src/__tests__/waystone-hard-cut.test.ts` prüft sie.
+(`WAYSTONE_SPECS`). `src/__tests__/waystone-standard.test.ts` hält sie und die Werte, die die App selbst führt, gegen die
+Kopie von `sources.json` in `src/__fixtures__/waystone-standard` (Commit und SHA-256 in `pin.json`).
 
 **Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
 nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-expert-mode.spec.ts` öffnet die Seite für

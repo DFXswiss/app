@@ -29,8 +29,9 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 //
 // Which rules: the standard waystone.info alone defines (https://waystone.info/standard/, harness/sources.json of
 // waystoneinfo/waystone.info), rules generation 3. This file only follows it: WAYSTONE_RULES_VERSION and the address
-// prefix in WAYSTONE_DESTINATION are copies of its values. Its rules are drafts, not active on any Bitcoin network, and
-// the test coins have no value. wallet-api of that generation says so with `rulesVersion: 3` in its answers. An answer
+// prefix in WAYSTONE_DESTINATION are copies of its values, held to the commit pinned in src/__fixtures__/waystone-standard
+// (waystone-standard.test.ts). Its rules are drafts, not active on any Bitcoin network, and the test coins have no value.
+// wallet-api of that generation says so with `rulesVersion: 3` in its answers. An answer
 // without it, of a wallet-api that is not there yet, means that Waystone is not available: nothing is registered,
 // prepared or signed, and no error shows (`ofGeneration`, `waystone-generation-unavailable`). While wallet-api names its node as anything but `ok`, nothing is
 // signed either (`nodeWatch`).

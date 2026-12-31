@@ -1,4 +1,3 @@
-import { WAYSTONE_RULES_VERSION as PACKAGE_RULES_VERSION, WAYSTONE_SPECS } from '@dfx.swiss/wallet';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 
@@ -57,19 +56,8 @@ describe('the hard cut of Waystone in the app', () => {
     expect(adapter).not.toMatch(/\bkeyType\s*:/);
   });
 
-  it('the adapter speaks the rules generation 3, and only it', () => {
+  it('the adapter speaks exactly one rules generation (its value: waystone-standard.test.ts)', () => {
     const adapter = readFileSync(join(SRC, 'util', 'waystone-wallet.ts'), 'utf8');
-    expect(adapter.match(/WAYSTONE_RULES_VERSION = \d+/g)).toEqual(['WAYSTONE_RULES_VERSION = 3']);
-    // The installed package follows the same generation.
-    expect(PACKAGE_RULES_VERSION).toBe(3);
-  });
-
-  it.each([
-    ['Wayscript', '411ae09456b249a0410ce0a06d2600cd4137f228'],
-    ['Waystone', 'e656aaba7c9838165a531de302e754f3c4307cac'],
-    ['Schnorr signatures for secp521r1', '32ad551193791e36c4aad572d3f42951129798d9'],
-    ['SHRINCS', '19e39029f73ff8a1b096ec67798d8d9675955406'],
-  ])('the installed package follows the draft %s at its pinned commit', (_draft, commit) => {
-    expect(JSON.stringify(WAYSTONE_SPECS)).toContain(commit);
+    expect(adapter.match(/WAYSTONE_RULES_VERSION = \d+;/g)).toHaveLength(1);
   });
 });
