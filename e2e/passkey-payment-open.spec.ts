@@ -14,9 +14,10 @@ import { deskAccountAnswer, deskOutgoing, openDesk, registerThroughGuidance } fr
 
 // A sent payment whose outcome is open. The Bitcoin network refused wallet-api's last attempt to send it: its row in the
 // account answer is rejected. An attempt before it may have reached the network, also when wallet-api got no answer and
-// `broadcastAt` is null, so the payment can still be confirmed. The page after the send, the history and the transaction page
-// say so in the same words, and the first offers no new payment. Desktop and phone; wallet-api's answers are fixtures and prove no real payment. The same state of an imported wallet is in
-// passkey-imports.spec.ts, that of a sale in wallet-sell-flow.spec.ts.
+// `broadcastAt` is null, so the payment can still be confirmed. The page after the send, the history and the
+// transaction page say so in the same words, and the first offers no new payment. Desktop and phone; wallet-api's
+// answers are fixtures and prove no real payment. The same state of an imported wallet is in passkey-imports.spec.ts,
+// that of a sale in wallet-sell-flow.spec.ts.
 test.describe.configure({ mode: 'parallel' });
 
 installPasskeySpecHooks();
@@ -92,7 +93,7 @@ test('shows the payments wallet-api still sends, or whose outcome is open, as ro
   await history.getByRole('button', { name: /Payment sent, outcome open/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Payment sent, outcome open' })).toBeVisible();
   await expect(page.getByTestId('passkey-tx-open')).toContainText('please do not pay again');
-  await expect(page.locator('main dl')).toContainText('Outcome open');
+  await expect(page.locator('main dl').first()).toContainText('Outcome open');
   await waitForGlassRest(page);
   await expect(page).toHaveScreenshot('passkey-tx-open.png', { fullPage: true });
 });
