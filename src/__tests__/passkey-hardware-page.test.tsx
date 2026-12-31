@@ -56,11 +56,7 @@ jest.mock('../hardware/device-transport', () => ({
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import PasskeyHardwarePage, {
-  DEVICE_WAITING,
-  REMOVE_PENDING,
-  SCANNING_RELOAD_MS,
-} from '../components/home/wallet/passkey-hardware-page';
+import PasskeyHardwarePage, { DEVICE_WAITING, REMOVE_PENDING } from '../components/home/wallet/passkey-hardware-page';
 import {
   HARDWARE_NOT_AVAILABLE,
   HARDWARE_OFFLINE,
@@ -560,6 +556,28 @@ describe('PasskeyHardwarePage', () => {
     await click('Reload data');
     expect(screen.getByText(RECEIVE_ADDRESS_CAP)).toBeInTheDocument();
     expect(screen.queryByTestId('hardware-balance')).not.toBeInTheDocument();
+  });
+
+  it.each<[string, (late: ReturnType<typeof deferred>) => void]>([
+    ['answers', (late) => late.resolve({ balance: { ...BALANCE, total: 900_000 }, history: [], historyComplete: true })],
+    ['fails', (late) => late.reject(new Error('x'))],
+  ])('keeps the balance of the later request when the earlier one %s after it', async (_name, answer) => {
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await openAccount();
+    const earlier = deferred<unknown>();
+    const later = deferred<unknown>();
+    getBitcoinAccount.mockReturnValueOnce(earlier.promise).mockReturnValueOnce(later.promise);
+    await click('Reload data');
+    await click('Reload data');
+    await act(async () =>
+      later.resolve({ balance: { ...BALANCE, total: 300_000 }, history: [], historyComplete: true }),
+    );
+    expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
+    await act(async () => answer(earlier));
+    expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows no balance of a session that was left meanwhile, or of another account', async () => {
@@ -1288,6 +1306,33 @@ describe('PasskeyHardwarePage', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it.each(withdrawals)('drops that sentence once Send is offered again after %s', async (_name, text, withdraw) => {
+      const view = render(page());
+      await openAccount();
+      await click('Send');
+      withdraw();
+      await newer(view);
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      getWallets.mockResolvedValue({ items: [bound()] });
+      mockDeviceAccounts = true;
+      await newer(view);
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps the sentence of another failure when the account can send again', async () => {
+      getWallets.mockResolvedValue({ items: [bound({ spendableScriptTypes: [] })] });
+      deleteWallet.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'WalletPaymentPending' }));
+      const view = render(page());
+      await openAccount();
+      await click('Remove wallet');
+      await click('Remove');
+      expect(screen.getByRole('alert')).toHaveTextContent(REMOVE_PENDING);
+      getWallets.mockResolvedValue({ items: [bound()] });
+      await newer(view);
+      expect(screen.getByRole('alert')).toHaveTextContent(REMOVE_PENDING);
+    });
+
     // A payment that is held is being sent or shows its outcome: the view stays, and hears that nothing more may start.
     it.each(withdrawals)('keeps a held payment on the screen once %s, until it lets go', async (_n, text, withdraw) => {
       const view = render(page());
@@ -1472,29 +1517,46 @@ describe('PasskeyHardwarePage', () => {
       expect(getBitcoinAccount).toHaveBeenCalledTimes(balances);
     });
 
-    it('asks again while wallet-api still scans the account, until it names an address', async () => {
+    // No timer stands in for an event (the hard rule on events, CONTRIBUTING.md): the view says that the account is still
+    // scanned, and reads again when wallet-api reports a change or the visitor asks.
+    const page = () => <PasskeyHardwarePage platform={CHROME} policy={undefined} />;
+    it.each<[string, (view: ReturnType<typeof render>) => Promise<void>]>([
+      [
+        'an event of wallet-api',
+        async (view) => {
+          mockLive += 1;
+          await act(async () => view.rerender(page()));
+        },
+      ],
+      ['"Reload data"', () => click('Reload data')],
+    ])('asks for the address of an account that is scanned with %s only, never by itself', async (_name, ask) => {
       getWallets.mockResolvedValue({ items: [wallet({ receive: null, receiveMissing: 'scanning' })] });
       setOpenPasskey(session());
-      render(<PasskeyHardwarePage platform={CHROME} />);
+      const view = render(page());
       await openAccount();
       jest.useFakeTimers();
       await click('Receive');
       const reads = getWallets.mock.calls.length;
       expect(screen.getByText(RECEIVE_SCANNING)).toBeInTheDocument();
-      await act(async () => {
-        jest.advanceTimersByTime(SCANNING_RELOAD_MS);
-      });
+      expect(screen.getByRole('button', { name: 'Reload data' })).toBeEnabled();
+      const waits = () =>
+        act(async () => {
+          jest.advanceTimersByTime(10 * 60_000);
+        });
+      await waits();
+      expect(getWallets).toHaveBeenCalledTimes(reads);
+
+      // The answer still names no address: that read starts no other one.
+      await ask(view);
+      await waits();
       expect(getWallets).toHaveBeenCalledTimes(reads + 1);
+      expect(screen.getByText(RECEIVE_SCANNING)).toBeInTheDocument();
+
       getWallets.mockResolvedValue({ items: [at(0, ADDRESS)] });
-      await act(async () => {
-        jest.advanceTimersByTime(SCANNING_RELOAD_MS);
-      });
+      await ask(view);
       expect(getWallets).toHaveBeenCalledTimes(reads + 2);
-      expect(screen.getByTestId('passkey-receive-address')).toBeInTheDocument();
-      await act(async () => {
-        jest.advanceTimersByTime(SCANNING_RELOAD_MS * 3);
-      });
-      expect(getWallets).toHaveBeenCalledTimes(reads + 2);
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', ADDRESS);
+      expect(screen.queryByText(RECEIVE_SCANNING)).not.toBeInTheDocument();
     });
   });
 

@@ -55,6 +55,9 @@ export function sendsFromDevice(wallet: HardwareWalletEntry | undefined): boolea
   return wallet?.device?.bound === true && wallet.spendableScriptTypes.includes('wpkh');
 }
 
+/** The sentences of {@link withdrawnSendText}. */
+export const WITHDRAWN_SEND_TEXTS: readonly string[] = [SEND_NOT_AVAILABLE, PASSKEY_ERROR_PROOF_REQUIRED];
+
 /** Why an account that could send does so no more, by what the newest list says of it. */
 export function withdrawnSendText(wallet: HardwareWalletEntry): string {
   return wallet.device?.bound === true ? SEND_NOT_AVAILABLE : PASSKEY_ERROR_PROOF_REQUIRED;
@@ -66,8 +69,7 @@ export function descriptorFingerprint(descriptor: string | null): string | undef
 }
 
 /** What the Receive view shows of a wallet: its address, or the line that says why there is none. */
-export type HardwareReceive =
-  { address: string; index: number; checkable: boolean } | { line: string; scanning: boolean };
+export type HardwareReceive = { address: string; index: number; checkable: boolean } | { line: string };
 
 const MISSING_LINES: Partial<Record<WalletReceiveMissing, string>> = {
   scanning: RECEIVE_SCANNING,
@@ -82,16 +84,14 @@ const MISSING_LINES: Partial<Record<WalletReceiveMissing, string>> = {
 export function hardwareReceive(wallet: HardwareWalletEntry, network: PasskeyBitcoinNetwork): HardwareReceive {
   if (wallet.receive === undefined) {
     const first = wallet.addresses.find((entry) => entry.chain === 0 && entry.index === 0);
-    return first ? { address: first.address, index: 0, checkable: true } : { line: RECEIVE_SCANNING, scanning: true };
+    return first ? { address: first.address, index: 0, checkable: true } : { line: RECEIVE_SCANNING };
   }
   let answer: ReturnType<typeof walletReceiveAddress>;
   try {
     answer = walletReceiveAddress(wallet, network);
   } catch {
-    return { line: PASSKEY_ERROR_WALLET_NOT_LOADED, scanning: false };
+    return { line: PASSKEY_ERROR_WALLET_NOT_LOADED };
   }
-  if (answer.missing !== undefined) {
-    return { line: MISSING_LINES[answer.missing] ?? RECEIVE_SYNC_ERROR, scanning: answer.missing === 'scanning' };
-  }
+  if (answer.missing !== undefined) return { line: MISSING_LINES[answer.missing] ?? RECEIVE_SYNC_ERROR };
   return { address: answer.address, index: answer.index, checkable: hardwareCanShowAddress(wallet, network) };
 }

@@ -409,7 +409,7 @@ export class DeviceDesk {
     await expect(page.getByRole('button', { name: 'Confirm with your BitBox02' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
     await this.openReceive();
-    await this.expectAddress(receive ? await node.nextAddress() : node.address(0, 0));
+    await this.expectScannedAddress(receive ? await node.nextAddress() : node.address(0, 0));
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(this.requests.filter((request) => request.includes('/device'))).toEqual([]);
   }
@@ -466,9 +466,20 @@ export class DeviceDesk {
     await expect(this.page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', address, { timeout });
   }
 
-  /** The first scan of the account has ended: the open Receive view shows the address the node expects. */
+  /**
+   * The first scan of the account has ended: the open Receive view shows `address`. The view reads nothing by itself while
+   * wallet-api scans, so the visitor presses «Reload data» until then, also where the run has no live updates.
+   */
+  async expectScannedAddress(address: string): Promise<void> {
+    await expect(async () => {
+      await this.reload();
+      await this.expectAddress(address, 5_000);
+    }).toPass({ timeout: 240_000 });
+  }
+
+  /** The same with the address the node expects. */
   async expectScannedHere(node: NodeAccount): Promise<void> {
-    await this.expectAddress(await node.nextAddress(), 240_000);
+    await this.expectScannedAddress(await node.nextAddress());
   }
 
   /** The same from the open account, and back to it. */

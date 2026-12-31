@@ -36,7 +36,7 @@ beforeEach(() => onCheck.mockReset());
 
 describe('the Receive view of a hardware wallet account', () => {
   it('says why there is no address, and offers nothing', () => {
-    render(view({ line: 'none yet', scanning: true }));
+    render(view({ line: 'none yet' }));
     expect(screen.getByRole('status')).toHaveTextContent('none yet');
     expect(screen.queryByTestId('address')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();

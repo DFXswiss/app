@@ -123,16 +123,16 @@ describe('the receive address of a wallet', () => {
       receive,
       addresses: [address(FIRST, 0, true), address(SECOND, 1, false)],
     });
-    expect(hardwareReceive(wallet, 'mainnet')).toEqual({ line: PASSKEY_ERROR_WALLET_NOT_LOADED, scanning: false });
+    expect(hardwareReceive(wallet, 'mainnet')).toEqual({ line: PASSKEY_ERROR_WALLET_NOT_LOADED });
   });
 
   it.each([
-    ['scanning', RECEIVE_SCANNING, true],
-    ['address-cap', RECEIVE_ADDRESS_CAP, false],
-    ['sync-error', RECEIVE_SYNC_ERROR, false],
-  ] as const)('says why there is none (%s)', (receiveMissing, line, scanning) => {
+    ['scanning', RECEIVE_SCANNING],
+    ['address-cap', RECEIVE_ADDRESS_CAP],
+    ['sync-error', RECEIVE_SYNC_ERROR],
+  ] as const)('says why there is none (%s)', (receiveMissing, line) => {
     const wallet = entry({ descriptor: DESCRIPTOR, receive: null, receiveMissing });
-    expect(hardwareReceive(wallet, 'mainnet')).toEqual({ line, scanning });
+    expect(hardwareReceive(wallet, 'mainnet')).toEqual({ line });
   });
 
   // A wallet-api that does not name a receive address yet: the first one of the account, as before.
@@ -143,9 +143,6 @@ describe('the receive address of a wallet', () => {
       index: 0,
       checkable: true,
     });
-    expect(hardwareReceive(entry({ addresses: [change] }), 'mainnet')).toEqual({
-      line: RECEIVE_SCANNING,
-      scanning: true,
-    });
+    expect(hardwareReceive(entry({ addresses: [change] }), 'mainnet')).toEqual({ line: RECEIVE_SCANNING });
   });
 });

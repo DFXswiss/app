@@ -11,7 +11,7 @@ import type { HardwareWalletEntry } from '../components/home/wallet/passkey-hard
 import { resubmitFromDevice, sendFromDevice } from '../components/home/wallet/passkey-hardware-payment';
 import type { SendInput, SendReview } from '../components/home/wallet/passkey-transfer';
 import type { DeviceSend } from '../components/home/wallet/wallet-client';
-import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
+import { DEVICE_ERROR_TEXT, DeviceTransportError } from '../hardware/device-transport';
 
 const WALLET = { id: 'w1' } as HardwareWalletEntry;
 const INPUT: SendInput = { destination: 'bcrt1qto', amount: '15000', feeRate: 'normal' };
@@ -119,6 +119,14 @@ describe('a payment of a device account', () => {
     sender.send.mockRejectedValueOnce(coded('hardware-device-error'));
     const error = await failure(sendFromDevice(device(), WALLET, INPUT, confirm, again, false));
     expect(error.message).toBe(DEVICE_ERROR_TEXT.failed);
+  });
+
+  // The page asks a device that was unplugged meanwhile nothing: its own error names no code of the package.
+  it.each(['failed', 'busy'] as const)('says so when the connection of the device is gone (%s)', async (code) => {
+    sender.send.mockRejectedValueOnce(new DeviceTransportError(code, 'The bitbox02 was closed'));
+    const error = await failure(sendFromDevice(device(), WALLET, INPUT, confirm, again, false));
+    expect(error.message).toBe(DEVICE_ERROR_TEXT[code]);
+    expect(error.code).toBeUndefined();
   });
 
   // The device took longer than the confirmation lives, or wallet-api refused it: the signed payment is kept and its

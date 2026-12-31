@@ -1,4 +1,4 @@
-import { DEVICE_ERROR_TEXT, deviceError } from '../../../hardware/device-transport';
+import { DEVICE_ERROR_TEXT, DeviceTransportError, deviceError } from '../../../hardware/device-transport';
 import { errorCode, type HardwareWalletEntry } from './passkey-hardware-api';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { sendAmount } from './passkey-payment';
@@ -34,9 +34,12 @@ function whileOpen<T>(send: DeviceSend, answer: Promise<T>): Promise<T> {
   });
 }
 
-// An error of the device reads as the device errors of the page do; every other error keeps its code.
+// An error of the device, or of its connection that is gone, reads as the device errors of the page do; every other
+// error keeps its code.
 function paymentError(error: unknown): unknown {
-  return errorCode(error)?.startsWith('hardware-') ? new Error(DEVICE_ERROR_TEXT[deviceError(error).code]) : error;
+  return error instanceof DeviceTransportError || errorCode(error)?.startsWith('hardware-')
+    ? new Error(DEVICE_ERROR_TEXT[deviceError(error).code])
+    : error;
 }
 
 /**

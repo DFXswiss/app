@@ -23,8 +23,8 @@ wallet-api call is loaded. While it is on, wallet-api decides the rest:
 A missing field is no error, and the page sends no request to a route of the function it belongs to. Every function
 follows the newest answer: what a later list or config no longer says is offered no more, also in a view that is open.
 The page follows the live updates of the open session, reads the list on opening Receive and has the control "Reload
-data". Without internet it shows "Your own-key wallets are
-not available offline." and no balance, history or address; only a payment whose submit has started keeps its view (HW-4).
+data"; no timer of its own asks wallet-api again (RCV-4). Without internet it shows "Your own-key wallets are not
+available offline." and no balance, history or address; only a payment whose submit has started keeps its view (HW-4).
 
 ## A BitBox02 as a device account
 
@@ -44,7 +44,9 @@ The IDs are those `docs/own-key-wallets.md` refers to.
   side. An account whose view answers 409 `TooManyAddresses` shows no balance and the sentence of the address cap. There
   is no Cancel and no Speed up on a payment of these accounts.
 - **HW-3 Receive.** RCV-1 to RCV-7: `@dfx.swiss/wallet` derives the address again and the page shows it only when it is
-  the one wallet-api names. "Check on BitBox02" shows it on the device, and the page compares the device's answer with
+  the one wallet-api names. While the first scan of an account runs, the view says "This account has no address yet. Try
+  again in a moment." and reads again on every event of wallet-api, on focus, when it is opened and on "Reload data",
+  never by itself (RCV-4 names what wallet-api still lacks there). "Check on BitBox02" shows it on the device, and the page compares the device's answer with
   the address it asked for. The answer for an address that was replaced meanwhile is dropped.
 - **HW-4 Send.** The form, the destination check, the fee choice and "Check the payment" are those of the DFX Web
   Wallet's own send. wallet-api prepares the payment from the coins of that account and chooses its change address. The
@@ -62,7 +64,8 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     holds it.
   - When the newest list or config no longer lets the account send (the table above), the overview takes the place of the
     send view and says why: the sentence of `ProofRequired` for a key that is not confirmed, else "This account cannot
-    send with your BitBox02 right now." The read before a payment counts like every other. A payment that is confirmed
+    send with your BitBox02 right now." That sentence goes when Send is offered again. The read before a payment counts
+    like every other. A payment that is confirmed
     and not submitted yet ends, also while the BitBox02 shows it, with "This account can no longer send with your
     BitBox02. Nothing was sent."; one whose submit has started keeps the view as above, and leads to the overview.
   - Back while the BitBox02 signs ends the send as well and disconnects the device. The next payment, or leaving the
@@ -71,7 +74,9 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     second confirmation that is declined or fails releases nothing: the page shows its sentence with "Confirm again" and
     "Cancel", and Cancel releases the payment. A payment that has expired by then ends with the sentence for that,
     because no confirmation can send it any more. A lock or a lost connection in that state drops the signed payment and
-    leaves the prepared one to the next prepare of the account.
+    leaves the prepared one to the next prepare of the account. So does a list or config that no longer lets the account
+    send, also while the page is online: the page releases nothing then, and the coins of the payment stay reserved until
+    the next prepare of the account or the end of the payment's lifetime.
   - A reload loses the send; the next prepare of the account releases an earlier payment that was not submitted.
 - **HW-5 The device of the account.** A connected BitBox02 whose account key is not the account's reads "This BitBox02
   does not belong to this account."; it signs nothing and shows no address. Checking an address, or sending, without a

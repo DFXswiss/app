@@ -16,6 +16,10 @@ const mockPrepared = {
   },
 };
 let mockDeviceWaits = false;
+// The send asks its signer, as the package does; the other cases need no device behind it.
+let mockDeviceSigns = false;
+const mockSignPsbt = jest.fn();
+let mockUnplug: () => void = () => undefined;
 let mockOffered = 'on';
 let mockDeviceAccounts = true;
 let mockLive = 0;
@@ -38,7 +42,7 @@ jest.mock('../components/home/wallet/passkey-live', () => ({
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   ...jest.requireActual('@dfx.swiss/wallet'),
-  BitcoinSend: function BitcoinSend() {
+  BitcoinSend: function BitcoinSend({ signer }: { signer: { signPsbt: (psbt: string) => Promise<unknown> } }) {
     let refuse!: (error: unknown) => void;
     const ended = new Promise((_, reject) => (refuse = reject));
     ended.catch(() => undefined);
@@ -50,6 +54,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
       send: async (_params: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
         if (!(await confirm(mockPrepared))) throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
         if (mockDeviceWaits) await ended;
+        if (mockDeviceSigns) await signer.signPsbt('psbt');
         return mockSubmit();
       },
     };
@@ -57,12 +62,16 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 jest.mock('../hardware/device-transport', () => ({
   ...jest.requireActual('../hardware/device-transport'),
-  openDeviceTransport: async () => ({
-    account: () => ({
-      originKey: () =>
-        "[f23a9c01/84'/0'/0']xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V",
-    }),
-  }),
+  openDeviceTransport: async (_device: string, _transport: string, { onClose }: { onClose: () => void }) => {
+    mockUnplug = onClose;
+    return {
+      account: () => ({
+        originKey: () =>
+          "[f23a9c01/84'/0'/0']xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V",
+      }),
+      signPsbt: (...args: unknown[]) => mockSignPsbt(...args),
+    };
+  },
   closeDeviceTransport: async () => undefined,
 }));
 
@@ -80,6 +89,7 @@ import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { PAYMENT_MAY_HAVE_BEEN_SENT } from '../components/home/wallet/passkey-submit';
 import { FeatureFlags } from '../config/feature-flags';
+import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
 
 const TO = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 const TXID = 'a'.repeat(64);
@@ -201,6 +211,7 @@ async function confirmAmount(): Promise<void> {
 beforeEach(async () => {
   jest.resetAllMocks();
   mockDeviceWaits = false;
+  mockDeviceSigns = false;
   mockOffered = 'on';
   mockDeviceAccounts = true;
   FeatureFlags.walletDataCentral = false;
@@ -638,6 +649,24 @@ inBothDesigns('a payment whose submit runs when its view is lost', () => {
     expect(form()).toBeNull();
     await openAccount();
     expect(await screen.findByText('Sent Bitcoin')).toBeInTheDocument();
+  });
+});
+
+// The review stays without its BitBox02; the confirmed payment then asks nothing of it and says why.
+inBothDesigns('a payment whose BitBox02 is unplugged during the review', () => {
+  it('says that the device did not answer, and signs and submits nothing', async () => {
+    mockDeviceSigns = true;
+    page();
+    await openAccount();
+    await press('Send');
+    await enterAddress();
+    await review();
+    act(() => mockUnplug());
+    await press('Confirm and send');
+    expect(screen.getByText(DEVICE_ERROR_TEXT.failed)).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong/)).not.toBeInTheDocument();
+    expect(mockSignPsbt).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
   });
 });
 

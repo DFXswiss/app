@@ -133,7 +133,7 @@ test.describe('A BitBox02 as a device account', () => {
 
       expect(await node.nextIndex()).toBe(0);
       await desk.openReceive();
-      await desk.expectAddress(node.address(0, 0));
+      await desk.expectScannedAddress(node.address(0, 0));
       await desk.checkOnDevice(node.address(0, 0), display);
       await desk.back();
 
@@ -156,7 +156,8 @@ test.describe('A BitBox02 as a device account', () => {
       if (!added) return;
       const { wallet, display } = added;
 
-      // The scan takes one window of addresses with each read: until it has ended the view says so, without an error.
+      // wallet-api adds one window of addresses with each read, and no timer of the view reads: until the scan has ended
+      // the view says so, without an error, and «Reload data» goes on with it.
       await desk.openReceive();
       await expect(page.getByTestId('hardware-receive-missing')).toHaveText(SCANNING);
       await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
@@ -333,7 +334,7 @@ test.describe('A BitBox02 as a device account', () => {
         await expect(page.getByRole('button', { name: 'Confirm with your BitBox02' })).toHaveCount(0);
         await desk.openReceive();
         const node = await NodeAccount.watch(wallet.descriptor);
-        await desk.expectAddress(node.address(0, 0));
+        await desk.expectScannedAddress(node.address(0, 0));
         // `receive` of the wallet list: only with it the page follows a payment and knows what a device can show.
         if (!(await desk.listsReceive())) return;
         await expect(page.getByText(NOT_CHECKABLE)).toBeVisible();

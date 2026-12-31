@@ -27,6 +27,7 @@ import PasskeyHardwareAccount, { type AccountView } from './passkey-hardware-acc
 import {
   HARDWARE_NOT_AVAILABLE,
   HARDWARE_OFFLINE,
+  WITHDRAWN_SEND_TEXTS,
   descriptorFingerprint,
   deviceAccountQuery,
   errorCode,
@@ -111,8 +112,6 @@ function DeviceLogo({ device }: { device: HardwareDevice }): JSX.Element {
   return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/bitbox.svg" alt="" />;
 }
 
-// `scanning`: wallet-api adds the addresses of an account that was used before window by window, one with each read.
-export const SCANNING_RELOAD_MS = 5_000;
 export const DEVICE_WAITING = 'Follow the steps on your BitBox02.';
 export const REMOVE_PENDING = 'A payment of this wallet is not final yet. Please try again later.';
 
@@ -252,7 +251,6 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   const devices = useHardwareDevices(loads || paying ? 'shown' : undefined);
   const blockchain = open && bitcoinBlockchain(open.bitcoinNetwork);
   const receive = open && wallet && hardwareReceive(wallet, open.bitcoinNetwork);
-  const scanning = opened?.view === 'receive' && receive !== undefined && 'line' in receive && receive.scanning;
   const stillOpen = (session: OpenPasskey): boolean => sameSession(getOpenPasskey(), session);
   // Taken when an action with a device starts: whether the page still shows what it was started in. An unmount, a lock,
   // another session, a lost connection and a page wallet-api offers no more end it; the devices are closed then, and a
@@ -263,8 +261,8 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   };
 
   // The device accounts wallet-api answers for the open blockchain (it filters by kind and blockchain): on opening the
-  // page, on every change wallet-api reports (passkey-live.ts), on "Reload data", on opening Receive and while an account
-  // is scanned.
+  // page, on every change wallet-api reports (passkey-live.ts), on "Reload data" and on opening Receive. No timer of this
+  // page asks again, also not while an account is scanned.
   useEffect(() => {
     if (!loads || !open) return;
     const newest = newestList();
@@ -299,12 +297,6 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     );
   }, [loads, live, reloads, openedId]);
 
-  useEffect(() => {
-    if (!scanning || !loads) return;
-    const timer = setTimeout(() => setReloads((count) => count + 1), SCANNING_RELOAD_MS);
-    return () => clearTimeout(timer);
-  }, [scanning, loads, list]);
-
   // Glass design: the code of the send pages comes with an account that can send, so Send opens without waiting for it.
   const sends = deviceAccounts && bitbox.supported && sendsFromDevice(wallet);
   useEffect(() => {
@@ -319,6 +311,10 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     setOpened({ id: wallet.id, view: 'overview' });
     setAlert(withdrawnSendText(wallet));
   }, [withdrawn]);
+  // That sentence goes once the account can send again: Send is offered beside it.
+  useEffect(() => {
+    if (sends) setAlert((now) => (now !== undefined && WITHDRAWN_SEND_TEXTS.includes(now) ? undefined : now));
+  }, [sends]);
 
   // The account whose request a BitBox02 shows is gone from the list: nothing waits for the answer any more.
   useEffect(() => {
