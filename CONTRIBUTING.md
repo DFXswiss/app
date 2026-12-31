@@ -1182,15 +1182,14 @@ cover API data with and without the feature.
   then, and the page prepares the same payment again, once, and shows it with what changed for a new confirmation; it
   never sends the new one without that, and never prepares again while the outcome of a submit is unknown
   (`submit-unknown`) or for 409 `PaymentUnresolved`, `PrepareAlreadySubmitted`, `OpenCryptoPayUnresolved` or
-  `OpenCryptoPayNotRecoverable`. wallet-api's `reason`
-  (`superseded`, `inputsSpent`, `feeTooLow`) adds a sentence on the cause (`endedNote`); without one, or for a reason
-  the app does not know, the page says only that the payment was prepared again. The first submit of a payment also reads 422 `BroadcastRejected` with
-  `feeTooLow` or `inputsSpent` that way (`sendEnded`); Try again of a kept payment never does, because the network may already have had
-  that payment. The package asks (DFXswiss/packages#451) for a second confirmation when wallet-api refuses the
-  first one, and keeps the signed payment when that one is declined (`confirmation-failed`); it also keeps a payment
-  that 409 `PaymentUnresolved` stopped before the signature. `gatedSend` gives both up on wallet-api (`giveUpUnsent`),
-  and never the other payment that `PaymentUnresolved` names; the page shows the reason, as after a declined first
-  confirmation. The package also
+  `OpenCryptoPayNotRecoverable`. wallet-api's `reason` (`superseded`, `inputsSpent`, `feeTooLow`) adds a sentence on the
+  cause (`endedNote`); without one, or for a reason the app does not know, the page says only that the payment was
+  prepared again. The first submit of a payment also reads 422 `BroadcastRejected` with `feeTooLow` or `inputsSpent` that
+  way (`sendEnded`); Try again of a kept payment never does, because the network may already have had that payment. The
+  package (DFXswiss/packages#451) asks for a second confirmation when wallet-api refuses the first one, and keeps the
+  signed payment when that one is declined (`confirmation-failed`); it also keeps a payment that 409 `PaymentUnresolved`
+  stopped before the signature. `gatedSend` gives both up on wallet-api (`giveUpUnsent`), and never the other payment
+  that `PaymentUnresolved` names; the page shows the reason, as after a declined first confirmation. The package also
   reports the end of the quote of a payment request (410 `OpenCryptoPayExpired`) as `prepare-expired`, with
   wallet-api's refusal as its `cause`: the code of the refusal decides, and such a payment is never prepared again, only
   started anew. A sale asks the DFX API for its quote again at the confirmation, by the side the customer entered
