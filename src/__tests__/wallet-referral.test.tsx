@@ -61,8 +61,10 @@ const REFERRAL = {
   activeUserCount: 4,
 };
 
+// The GET /v2/user answer of an account at this KYC level: the API sends canRecommend from level 50
+// (customer-kyc-access.ts of DFXswiss/backend).
 function user(level: number) {
-  return { kyc: { level } };
+  return { kyc: { level }, capabilities: { canRecommend: level >= 50 } };
 }
 
 function recommendation(patch: Partial<Recommendation> & { id: number }): Recommendation {
@@ -435,6 +437,34 @@ describe('WalletReferral', () => {
     expect(screen.getByRole('heading', { name: 'Referral' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'R:Create Invitation' })).not.toBeInTheDocument();
     expect(mockGetRecommendations).not.toHaveBeenCalled();
+  });
+
+  // The API decides whether the account may recommend: the page reads canRecommend, not the KYC level.
+  it('shows no recommendations to a level-50 account of an API that sends no canRecommend', async () => {
+    mockGetUser.mockResolvedValue({ kyc: { level: 50 } });
+    mockGetRef.mockResolvedValue({ ...REFERRAL, code: undefined });
+    await renderPage();
+    expect(screen.getByTestId('wallet-referral-not-verified')).toHaveTextContent(`R:${NOT_VERIFIED}`);
+    expect(screen.queryByRole('button', { name: 'R:Create Invitation' })).not.toBeInTheDocument();
+    expect(mockGetRecommendations).not.toHaveBeenCalled();
+  });
+
+  it('shows no recommendations to a level-50 account the API refuses them', async () => {
+    mockGetUser.mockResolvedValue({ kyc: { level: 50 }, capabilities: { canRecommend: false } });
+    mockGetRef.mockResolvedValue(REFERRAL);
+    await renderPage();
+    expect(screen.getByRole('heading', { name: 'Referral' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'R:Create Invitation' })).not.toBeInTheDocument();
+    expect(mockGetRecommendations).not.toHaveBeenCalled();
+  });
+
+  it('offers the recommendations wherever the API sends canRecommend, whatever the KYC level', async () => {
+    mockGetUser.mockResolvedValue({ kyc: { level: 30 }, capabilities: { canRecommend: true } });
+    mockGetRef.mockResolvedValue({ ...REFERRAL, code: undefined });
+    mockGetRecommendations.mockResolvedValue([]);
+    await renderPage();
+    expect(screen.getByRole('button', { name: 'R:Create Invitation' })).toBeInTheDocument();
+    expect(mockGetRecommendations).toHaveBeenCalled();
   });
 
   it('starts with the first group of recommendations when there is no ref code', async () => {
