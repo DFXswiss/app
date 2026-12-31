@@ -954,8 +954,9 @@ build with the switch off has it.
   payment (`passkey-spark-send.tsx`) calls `wallet.confirmSend()`, whose first statement opens the passkey prompt
   (`navigator.credentials.get`) with the challenge wallet-api bound to the destination, the amount, the fee and the
   request of that payment, with nothing awaited before it; wallet-api refuses the signature of a send without that
-  confirmation. While it is off, nothing is asked and no confirmation route is called. A PRF session and a password
-  session confirm with the passkey of the session alike. An e-mail account has no passkey: its Spark session gets the
+  confirmation. While it is off, nothing is asked and `POST /v1/wallet/spark/send/:id/confirm/begin` is not called;
+  after the click the package still sends `POST /v1/wallet/spark/send/:id/confirm`, with an empty body. A PRF session
+  and a password session confirm with the passkey of the session alike. An e-mail account has no passkey: its Spark session gets the
   package's `emailSparkSendConfirmer`, so the confirming click asks the wallet password (the prompt of
   `passkey-confirm-password.tsx`, checked on the device, asked again after a wrong one) and its key signs the challenge
   bound to the send, as for a Bitcoin payment. The send page then names the wallet password, never the passkey, on the
@@ -2542,10 +2543,11 @@ merchant name, fiat amount or host of wallet-api's offer.
 A payment whose amount the scanned code fixes is prepared by itself once per scan, and only with a package that has
 `cancelSend`. Leaving the view of a scan in any way (Back, the page header, Home, another page) calls `cancelSend()`
 and then `declineSend()`, whatever the page shows and whoever started the payment: the package decides by its own
-state, so what waits for the user's yes ends unsigned, and after the yes nothing ends. An older unsigned payment of the
-same invoice that the session goes on with ends the same way; left before its offer, it may end up closed or stay open,
-and no code tracks which. The view of the unfinished payments has no scan: a payment left there while it is prepared
-stays, and Back at its offer declines it.
+state, so what waits for the user's yes ends unsigned, and a confirmation that still stands is never ended. When the
+confirmation ran out and the wallet asks again, leaving declines that new offer. An older unsigned payment of the same
+invoice that the session goes on with ends the same way; left before its offer, it may end up closed or stay open, and
+no code tracks which. The view of the unfinished payments has no scan: a payment left there while it is prepared stays,
+and Back at its offer declines it.
 
 **Release note: the package versions.** This code needs the `@dfx.swiss/core`, `@dfx.swiss/react` and
 `@dfx.swiss/wallet` of DFXswiss/packages#380. `package.json` pins exactly the versions published from the develop

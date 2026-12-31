@@ -1105,7 +1105,7 @@ Results on `bitbox-api` 0.13.0:
   there, because the two cases of proof 11 were red; every case ended within its limit.
 
 Step 1 of section 7 proves each of these in the harness, with `@bitboxswiss/bitbox-api` on a page of the harness where
-the product has no code for it yet. Proof 1 is the BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the
+the product has no code for it yet. Proof 1 is the first BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the
 others are the cases of `e2e-stack/specs/bitbox02-simulator.spec.ts` that carry their numbers, and proof 5 is a green
 run of both on the arm64 machine that makes the row of `e2e/wallet connections` (`CONTRIBUTING.md`, "Heavy tests and
 response times"): the test VM of `scripts/test-runs/start.js`. Where one fails, the work stops there and the finding

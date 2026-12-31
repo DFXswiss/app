@@ -35,7 +35,10 @@
  * pairs, reads the account key and sends it to wallet-api as for the Trezor. This is proof 1 of
  * docs/own-key-wallets.md, section 8.2; the others are in bitbox02-simulator.spec.ts. With a simulator whose firmware is
  * below the lowest one the wallet package supports (bitbox02-old) the page asks for the update and sends wallet-api no
- * account key.
+ * account key. In the last case the relay holds a request of the connect back, as a device that waits for its user, and
+ * the visitor leaves by loading the wallet's address: the device is free, and the page opened again connects it and
+ * sends its account key. The case leaves by a page load because the page closes a device only once its connect has
+ * ended: left inside the app, it keeps the device until the waiting request is answered.
  *
  * Pending (test.fixme below) - see docs/hardware-wallets.md:
  * - a registered device account (its receive address and the address check on the device) needs `walletManagement`
@@ -57,6 +60,7 @@ import {
   expectNoSettingsEntry,
   glassOn,
   installPrfAuthenticator,
+  loginWallet,
   openSettingsGroup,
   openWallet,
   registerWallet,
@@ -354,6 +358,74 @@ test.describe('Hardware wallets with wallet-api', () => {
     await expect(bitbox.getByRole('button', { name: connectWithUsb('BitBox02') })).toBeEnabled();
     await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toHaveCount(0);
     expect(sent.filter((request) => request.startsWith('POST '))).toEqual([]);
+  });
+
+  test('a BitBox02 left while a request waits at the device connects again, and its account key goes to wallet-api', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const relay = await installBitBox02Hid(page);
+    relay.plugIn(simulator('a'));
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E BitBox02 left waiting');
+    if (!(await hardwareWalletsOn(page))) return;
+
+    await openHardwareWallets(page);
+    const { sent, requests } = recordWalletRequests(page);
+
+    // The device answers the first request of the connect; the next one waits there.
+    const left = await chooseDevice(page, 'BitBox02');
+    const passedBefore = relay.passed;
+    relay.hold(1);
+    await left.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
+    await relay.requestHeld();
+    expect(relay.passed).toBeGreaterThan(passedBefore);
+    expect(relay.connected).toBe(true);
+    await expect(left.getByRole('button', { name: connectWithUsb('BitBox02') })).toBeDisabled();
+
+    // The visitor leaves by loading the wallet's address, which gives the request up: the device is free again, and
+    // wallet-api got no account key.
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+    await expect.poll(() => relay.connected, { timeout: 30_000 }).toBe(false);
+    expect(requests.filter(isXpubPost)).toEqual([]);
+    // The relay dropped the held request with the connection; from here on it passes what the page sends.
+    relay.release();
+
+    // The wallet asks for the passkey again unless the switches of the run keep it open.
+    const login = page.getByRole('button', { name: 'Log in' });
+    await login
+      .or(page.getByRole('button', { name: 'Settings' }))
+      .first()
+      .waitFor({ timeout: 60_000 });
+    if (await login.first().isVisible()) await loginWallet(page);
+    await expectDesk(page);
+
+    // The same device connects on the page opened again; wallet-api's answer follows walletManagement, as above.
+    const management = await openHardwareWallets(page);
+    const bitbox = await chooseDevice(page, 'BitBox02');
+    const answered = page.waitForResponse((response) => isXpubPost(response.request()), { timeout: 60_000 });
+    await bitbox.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
+    const response = await answered;
+    if (management) {
+      expect(response.ok()).toBe(true);
+      await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toBeVisible({
+        timeout: 30_000,
+      });
+    } else {
+      expect(response.status()).toBe(403);
+      expect(((await response.json()) as { code?: string }).code).toBe('WalletFeatureDisabled');
+    }
+
+    // Exactly one registration over both visits: the public account key of the simulator's published test seed.
+    expect(requests.filter(isXpubPost).map((post) => post.postDataJSON())).toEqual([
+      {
+        blockchain: 'BitcoinRegtest',
+        extendedKey: `[${mnemonicFingerprint(PUBLISHED_TEST_MNEMONIC)}/84'/1'/0']${regtestAccountTpub(PUBLISHED_TEST_MNEMONIC)}`,
+        scriptType: 'wpkh',
+      },
+    ]);
+    expect(sent.filter((request) => request !== 'GET /v1/wallet/wallets')).toEqual(['POST /v1/wallet/wallets/xpub']);
   });
 
   test.fixme('a device account is registered with wallet-api as an xpub wallet and its receive address checked on the device', async () => {

@@ -1140,9 +1140,11 @@ stehen während des Vorbereitens, vor der Bestätigung und bis die Zahlung gesen
 
 Verlässt du nach einem Scan die Seite vor deiner Bestätigung (**Back**, die Kopfzeile oder eine andere Seite der Wallet),
 endet die unbestätigte Zahlung, auf der die Wallet gerade steht (`cancelSend` und `declineSend` von `@dfx.swiss/react`),
-gleich wer sie begonnen hat: dieser Scan, **Try again**, **Show the new offer** oder eine ältere offene Zahlung
-derselben Rechnung. Es wird nichts signiert, das Paket schliesst sie bei wallet-api, sobald sie vorbereitet ist, und
-dieselbe Rechnung lässt sich wieder scannen. Eine Zahlung nach deiner Bestätigung beendet das Verlassen nie.
+gleich wer sie begonnen hat: dieser Scan, **Try again**, **Show the new offer**, der Neustart für die Bestätigung mit
+dem Passkey oder eine ältere offene Zahlung derselben Rechnung. Es wird nichts signiert, das Paket schliesst sie bei
+wallet-api, sobald sie vorbereitet ist, und dieselbe Rechnung lässt sich wieder scannen. Eine Bestätigung, die noch
+gilt, beendet das Verlassen nie. Ist sie abgelaufen und fragt die Wallet neu, lehnt das Verlassen dieses neue Angebot
+ab.
 
 Eine Zahlung, die du ohne Scan aus **Unfinished Lightning payments** fortsetzt, bleibt bestehen, wenn du die Seite während
 des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab. Eine Zahlung von vor dem Scan, die du mit **Show the
@@ -1150,7 +1152,8 @@ payment that is on its way** öffnest, zeigt nur die eigenen Angaben, nie Betrag
 gescannten Codes.
 
 Scannst du dieselbe Rechnung wieder, während deine abgebrochene Zahlung noch geschlossen wird, wartet das Wallet-Paket
-darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine.
+darauf und bereitet dann eine neue vor. Verlässt du die Seite vorher, entsteht keine. Auch ein anderer Code, den du
+während des Schliessens scannst, wird erst vorbereitet, wenn dieses Schliessen beendet ist.
 
 Hat die gescannte Rechnung schon eine andere offene, unsignierte Zahlung (etwa von vor einem Neuladen, aus einer früheren
 Sitzung der Wallet oder weil das Schliessen einer abgebrochenen Zahlung scheiterte), legt wallet-api keine

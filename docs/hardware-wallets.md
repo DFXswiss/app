@@ -49,7 +49,8 @@ sign-in of the main app still uses `bitbox-api`, which npm marks as deprecated i
 
 `BitBox02Signer` of `@dfx.swiss/wallet` 2.0.0-beta.28 refuses a BitBox02 with a firmware below 9.29.0; the page then asks
 to update it in the BitBoxApp. `disconnect` closes the device also while a request waits there, so the page can connect it
-again.
+again. The page disconnects a device it has connected; a connect that still runs when the page is left inside the app
+keeps the device until its waiting request is answered, and the page closes it then. A page load frees it at once.
 
 ## Device and platform
 
@@ -122,7 +123,8 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); a Ledger also needs a device emulator
   in the harness. Its BitBox02 case connects a firmware simulator of the maker and checks the account key the page sends
   (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators"); another connects one
-  with a firmware below 9.29.0 and checks that the page asks for the update and sends no account key.
+  with a firmware below 9.29.0 and checks that the page asks for the update and sends no account key; a third leaves by
+  a page load while a request waits at the device, connects the same device again and checks the account key sent then.
 
 ## Required API work
 

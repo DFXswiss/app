@@ -65,7 +65,8 @@
  * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
  *    once the pinned package can cancel;
  * 13. case 11 for a password session: an e-mail account leaves while the payment is prepared, scans the same invoice
- *    again and pays, with its wallet password where `transactionPasskeyConfirmation` is on; skipped as 11. While
+ *    again and pays, with its wallet password where `transactionPasskeyConfirmation` is on, else by the click alone
+ *    (no `confirm/begin`, one `confirm` with an empty body, as in case 15); skipped as 11. While
  *    `passwordWallet` of the app or `emailPasswordLogin` of wallet-api is off it proves instead that the sign-in offers no
  *    e-mail account;
  * 14. BIP-21 codes without a Bitcoin address are prepared by themselves as well: an invoice with its own amount (paid,
@@ -215,17 +216,31 @@ async function holdRequests(
 /** wallet-api's route of the LNURL lookup. */
 const LNURL_LOOKUPS = '/v1/wallet/lnurl/lookups';
 
+/** A request as the page sent it; `body` is its text, null without one. */
+type SentRequest = { host: string; method: string; path: string; body: string | null };
+
 /** Records what `page` sends to the DEV build's API host and the merchant from now on until `stop`, answered or not. */
-function recordSent(page: Page): { sent: { host: string; method: string; path: string }[]; stop: () => void } {
-  const sent: { host: string; method: string; path: string }[] = [];
+function recordSent(page: Page): { sent: SentRequest[]; stop: () => void } {
+  const sent: SentRequest[] = [];
   const record = (request: Request): void => {
     const url = new URL(request.url());
     if ([HOSTED[SPARK_ENV].apiHost, MERCHANT_HOST].includes(url.hostname)) {
-      sent.push({ host: url.hostname, method: request.method(), path: url.pathname });
+      sent.push({ host: url.hostname, method: request.method(), path: url.pathname, body: request.postData() });
     }
   };
   page.on('request', record);
   return { sent, stop: () => page.off('request', record) };
+}
+
+/**
+ * While wallet-api's `transactionPasskeyConfirmation` is off, the click alone confirms: no confirmation is begun, and
+ * wallet-api gets the yes once, with an empty body.
+ */
+function expectConfirmedByClick(sent: SentRequest[]): void {
+  expect(sent.filter(({ path }) => CONFIRM_BEGIN.test(path))).toEqual([]);
+  expect(sent.filter(({ path }) => CONFIRM.test(path)).map(({ method, body }) => [method, body])).toEqual([
+    ['POST', '{}'],
+  ]);
 }
 
 /** Standard base64 of a base64url text (the virtual authenticator takes credential ids in standard base64). */
@@ -1259,9 +1274,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     if (asks) await confirmWithPassword(page, password);
     expect((await (asks ? sparkSendEnd(page) : confirmOffer(page))).outcome).toBe('published');
     stop();
-    if (!asks) expect(sent.filter(({ path }) => CONFIRM_BEGIN.test(path) || CONFIRM.test(path))).toEqual([]);
+    if (!asks) expectConfirmedByClick(sent);
     await expect(page.getByRole('dialog', { name: 'Confirm the payment' })).toHaveCount(0);
-    expect(statuses(requests, since, CONFIRM).filter((status) => status < 300)).toHaveLength(asks ? 1 : 0);
+    expect(statuses(requests, since, CONFIRM).filter((status) => status < 300)).toHaveLength(1);
     await expectReceivePaid(receive);
     await leaveReceive(r.page);
     const sends = await sparkSends(accountId);
@@ -1370,7 +1385,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(await assertions()).toBe(before);
     expect((await confirmOffer(page)).outcome).toBe('published');
     stop();
-    if (!asks) expect(sent.filter(({ path }) => CONFIRM_BEGIN.test(path) || CONFIRM.test(path))).toEqual([]);
+    if (!asks) expectConfirmedByClick(sent);
     expect((await assertions()) - before).toBe(asks ? 1 : 0);
     await expectReceivePaid(receive);
     await leaveReceive(r.page);

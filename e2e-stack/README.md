@@ -668,7 +668,7 @@ the running stack has no route to the download.
   wallet page uses the library, overrides it with its own `bitcoinjs-lib` (`overrides` of the app's `package.json`).
 
 `specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
-`@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`, whose second BitBox02 case connects `bitbox02-old`. All have passed but proof 6, a refusal on
+`@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`, whose second BitBox02 case connects `bitbox02-old` and whose third leaves the page while a request waits at `bitbox02-a` and connects it again. All proofs have passed but proof 6, a refusal on
 the device, which the published simulator cannot make (`test.fixme`). The last case of the file shows the limit of
 `bitbox-api` 0.13.0, on which proof 11 failed. Section 8.2 has the results.
 

@@ -206,13 +206,14 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
   preparation) from the rule of [REVIEW.md](../REVIEW.md) that a page that waits for one request before it starts the
   next is a defect (Daniel-DFX, 2026-12-29,
   [comment on DFXswiss/app#2609](https://github.com/DFXswiss/app/pull/2609#issuecomment-8194330117)); it covers no other
-  wait and leaves the bound of 100 ms as it is. Receiver and amount show with the first answer; only the fee and the
-  total wait for the preparation. Reason: the view needs a signed-in passkey wallet, a scanned code and wallet-api's
-  Spark service, which the stack of `scripts/response-times/measure.js` does not have; at a volume like production's only
-  the full-stack harness delivers the figure, a heavy run the owner holds. Run that delivers the figure: a run of
-  `full-stack-e2e.yml` on `develop` at a volume like production's that records these times, once the owner releases the
-  heavy runs; case 11 of `e2e-stack/specs/spark-lightning.spec.ts` opens the preparing screen and sends the call. Entered
-  by DFXswiss/app#2609.
+  wait and leaves the bound of 100 ms as it is. Receiver and amount show with the first answer; the fee, the total and
+  **Offer valid until** wait for the preparation, and for an amount entered in fiat its sats and **Price of 1 BTC** as
+  well. Reason: the view needs a signed-in passkey wallet, a scanned code and wallet-api's Spark service, which the stack
+  of `scripts/response-times/measure.js` does not have; at a volume like production's only the full-stack harness
+  delivers the figure, a heavy run the owner holds. Run that delivers the figure: a run of `full-stack-e2e.yml` on
+  `develop` at a volume like production's that records these times, once the owner releases the heavy runs; case 11 of
+  `e2e-stack/specs/spark-lightning.spec.ts` opens the preparing screen and sends the call. Entered by
+  DFXswiss/app#2609.
 - **The call that closes such a payment unsigned, `POST /v1/wallet/spark/send/:id/refusal`.** The wallet package also sends it when the view of the payment is left before the confirmation. No view waits
   for it. Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's Spark
   service. Run that delivers the figure: the same run of `full-stack-e2e.yml` on `develop` at a volume like production's,
