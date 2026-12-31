@@ -972,7 +972,7 @@ Ereignis `portfolio`, das sie bringt: **Incoming: … sats, not part of the bala
 **Bitcoin** enthält sie noch nicht; die Zahlung steht nur im Verlauf, sobald wallet-api sie dort nennt. Mit
 DFXswiss/wallet-api#444 sind das die rund 100 Millisekunden bis zum Ereignis und die 250 Millisekunden, die die App
 Ereignisse vor dem Neuladen des Portfolios sammelt (vom Ereignis bis zur Zeile im Browsertest mit nachgestellter
-wallet-api 329,3 Millisekunden), mit einer älteren wallet-api bis zu 30 Sekunden. Die App rechnet den Betrag nicht selbst
+wallet-api 331,2 Millisekunden, Testlauf `tr-0fc346265a5f`), mit einer älteren wallet-api bis zu 30 Sekunden. Die App rechnet den Betrag nicht selbst
 aus; schliessen kann die Lücke nur wallet-api.
 
 ### Live-Ereignisse und Abgleich mit dem Spark-Netzwerk
@@ -987,7 +987,8 @@ steht, liest kein Takt mit. Nur ohne Stream oder mit einer älteren wallet-api, 
 die Wallet alle 15 Sekunden und eine offene Rechnung alle 5 Sekunden. Eine ältere wallet-api erkennt sie an der
 Konfiguration, an der fehlenden Route des Abgleichs (404) und an einem Stand ohne `refresh`, also auch, wenn wallet-api
 bei offener Wallet auf eine ältere Version zurückgeht. Schlägt ein Lesen fehl, wiederholt sie es nach 1, 2, 4 bis 15
-Sekunden, ohne es zu melden; was sie zuletzt las, bleibt stehen.
+Sekunden, ohne es zu melden; was sie zuletzt las, bleibt stehen. Ein Lesen ohne Antwort gilt nach 15 Sekunden als
+fehlgeschlagen, und seine spätere Antwort zählt nicht mehr: So hält es weder das nächste Ereignis noch den Zeitplan auf.
 
 Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
@@ -1001,18 +1002,19 @@ Zeile **Lightning (Spark)**, unter der Liste der Vermögenswerte, auf der Willko
 ![Lightning-Zeile mit einer eingetroffenen, noch nicht gutgeschriebenen Überweisung](../screenshots/baseline/passkey-spark-live.spec.ts-passkey-spark-incoming-chromium-linux.png)
 
 Der Abgleich mit dem Spark-Netzwerk (`POST /v1/wallet/spark/refresh`) startet von selbst, sobald die Spark-Sitzung
-läuft, also beim Öffnen, beim Entsperren und bei der Rückkehr in den Vordergrund, und jederzeit auf Wunsch über
-**Reload data**, den Knopf **Reload wallet** oder den Zug nach unten. wallet-api führt ihn ausserhalb der Anfrage aus und
+läuft, also beim Öffnen und beim Entsperren, dazu bei der Rückkehr in den Vordergrund oder ins Netz, auch wenn die
+Sitzung dabei weiterlief, und jederzeit auf Wunsch über **Reload data**, den Knopf **Reload wallet** oder den Zug nach unten. wallet-api führt ihn ausserhalb der Anfrage aus und
 meldet sein Ende als Ereignis. Solange er läuft, steht **Comparing with the Spark network…** in der Lightning-Zeile, wo es
 sie gibt, bei **Reload data** auch in den Einstellungen; dort folgt **Data reloaded.** Weitere Klicks und andere Geräte des Kontos
 teilen den laufenden Abgleich. Von selbst startet er für ein Konto höchstens alle 10 Sekunden je offene Seite, und gar
 nicht, solange der Stream steht und ein Abgleich läuft oder vor weniger als 10 Sekunden endete: wallet-api erlaubt einem
 Konto zehn Starts pro Minute über alle Geräte, und die bleiben so für **Reload data** frei. Ein gewünschter Abgleich
-startet immer. Ohne Stream fragt die Wallet einmal pro Sekunde nur den Stand des Abgleichs ab und liest Guthaben,
+startet immer. Bleibt die Antwort auf die Anfrage 95 Sekunden aus, gilt sie als gescheitert; der nächste Abgleich fragt
+neu. Ohne Stream fragt die Wallet einmal pro Sekunde nur den Stand des Abgleichs ab und liest Guthaben,
 Zahlungen und Sendungen nach seinem Ende einmal neu.
 
 Scheitert ein gewünschter Abgleich, sagt die Wallet das: **The comparison with the Spark network failed. Please try
-again in a moment.**, nach zu langer Dauer **The comparison with the Spark network took too long. Please try again in a
+again in a moment.** (auch, wenn sie sein Ende nicht erfuhr, weil wallet-api schon einen neueren nennt), nach zu langer Dauer **The comparison with the Spark network took too long. Please try again in a
 moment.** und beim Limit des Kontos **The wallet was compared with the Spark network too often. Try again in …
 seconds.** Ein Abgleich, der von selbst startete, meldet keinen Fehler. Ohne `sparkRefresh` in
 `features` der Konfiguration von wallet-api oder wenn die Route fehlt (404), lädt **Reload data** nur die gespeicherten

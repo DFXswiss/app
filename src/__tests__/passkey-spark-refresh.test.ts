@@ -13,6 +13,7 @@ import {
   sparkRefreshOffered,
   sparkRefreshText,
   type SparkRefresh,
+  type SparkRefreshSource,
 } from '../components/home/wallet/passkey-spark-refresh';
 
 function refresh(patch: Partial<SparkRefresh> = {}): SparkRefresh {
@@ -69,12 +70,14 @@ describe('what wallet-api names', () => {
 describe('SparkComparison', () => {
   let request: jest.Mock;
   let onRunning: jest.Mock;
+  let onEnded: jest.Mock;
   let onUnsupported: jest.Mock;
   let comparison: SparkComparison;
   let live: boolean;
 
   const open = (account = 'account-1') =>
-    new SparkComparison({ account, live: () => live, request, onRunning, onUnsupported });
+    new SparkComparison({ account, live: () => live, request, onRunning, onEnded, onUnsupported });
+  const seen = (named: SparkRefresh, by: SparkRefreshSource = 'wallet') => comparison.seen(named, by);
   // The session stops running and runs again, as after a return to the foreground.
   function comeBack(): void {
     comparison.follow('paused');
@@ -89,6 +92,7 @@ describe('SparkComparison', () => {
     jest.useFakeTimers();
     request = jest.fn().mockResolvedValue({ refresh: refresh(), joined: false });
     onRunning = jest.fn();
+    onEnded = jest.fn();
     onUnsupported = jest.fn();
     live = true;
     forgetSparkStarts();
@@ -108,9 +112,10 @@ describe('SparkComparison', () => {
     await flush();
     expect(request).toHaveBeenCalledTimes(1);
     expect(onRunning.mock.calls).toEqual([[true]]);
-    expect(comparison.seen(refresh())).toBe(false);
-    expect(comparison.seen(refresh({ status: 'done' }))).toBe(true);
-    expect(comparison.seen(refresh({ status: 'done' }))).toBe(false);
+    seen(refresh());
+    expect(onRunning.mock.calls).toEqual([[true]]);
+    seen(refresh({ status: 'done' }));
+    seen(refresh({ status: 'done' }));
     expect(onRunning.mock.calls).toEqual([[true], [false]]);
 
     jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS);
@@ -122,7 +127,7 @@ describe('SparkComparison', () => {
     live = false;
     comparison.follow('running');
     await flush();
-    comparison.seen(refresh({ status: 'done' }));
+    seen(refresh({ status: 'done' }));
     for (let back = 0; back < 10; back++) comeBack();
     jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS - 1);
     comeBack();
@@ -150,7 +155,7 @@ describe('SparkComparison', () => {
     comeBack();
     expect(request).toHaveBeenCalledTimes(1);
     // Its end, 10 s after its start.
-    comparison.seen(refresh({ status: 'done' }));
+    seen(refresh({ status: 'done' }));
     comeBack();
     expect(request).toHaveBeenCalledTimes(1);
     // Without the events this device may have missed what came since.
@@ -162,7 +167,7 @@ describe('SparkComparison', () => {
   it('always sends the comparison the user asks for', async () => {
     comparison.follow('running');
     await flush();
-    comparison.seen(refresh({ status: 'done' }));
+    seen(refresh({ status: 'done' }));
     void comparison.ask();
     expect(request).toHaveBeenCalledTimes(2);
     await flush();
@@ -181,20 +186,20 @@ describe('SparkComparison', () => {
     await flush();
     const answers = [comparison.ask(), comparison.ask(), comparison.ask()];
     expect(request).toHaveBeenCalledTimes(1);
-    comparison.seen(refresh({ status: 'done' }));
+    seen(refresh({ status: 'done' }));
     await expect(Promise.all(answers)).resolves.toEqual([{ kind: 'done' }, { kind: 'done' }, { kind: 'done' }]);
 
     // The next one is a new comparison; the state still names the last one meanwhile, which answers nobody.
     request.mockResolvedValue({ refresh: refresh({ id: 'r2', requestedAt: LATER }), joined: false });
     const settled = jest.fn();
     void comparison.ask()?.then(settled);
-    comparison.seen(refresh({ status: 'done' }));
+    seen(refresh({ status: 'done' }));
     await flush();
-    comparison.seen(refresh({ status: 'done' }));
+    seen(refresh({ status: 'done' }));
     await flush();
     expect(request).toHaveBeenCalledTimes(2);
     expect(settled).not.toHaveBeenCalled();
-    comparison.seen(refresh({ id: 'r2', requestedAt: LATER, status: 'failed', errorCode: 'no-session' }));
+    seen(refresh({ id: 'r2', requestedAt: LATER, status: 'failed', errorCode: 'no-session' }));
     await flush();
     expect(settled).toHaveBeenCalledWith({ kind: 'failed', code: 'no-session' });
   });
@@ -202,7 +207,7 @@ describe('SparkComparison', () => {
   it('joins a comparison another device started, which the state names', async () => {
     request.mockReturnValue(new Promise(() => undefined));
     comparison.follow('running');
-    comparison.seen(refresh({ id: 'other', requestedAt: LATER }));
+    seen(refresh({ id: 'other', requestedAt: LATER }));
     expect(onRunning.mock.calls).toEqual([[true]]);
   });
 
@@ -211,7 +216,7 @@ describe('SparkComparison', () => {
     request.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     comparison.follow('running');
     const asked = comparison.ask();
-    comparison.seen(refresh({ status: 'done' }));
+    seen(refresh({ status: 'done' }));
     answer({ refresh: refresh(), joined: false });
     await expect(asked).resolves.toEqual({ kind: 'done' });
   });
@@ -222,33 +227,175 @@ describe('SparkComparison', () => {
     let asked: Promise<unknown> | undefined;
 
     beforeEach(() => {
-      request.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      request.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
       comparison.follow('running');
       asked = comparison.ask();
     });
 
     it("answers with the end of the request's own comparison, not with the success of a later one", async () => {
-      comparison.seen(failed);
-      comparison.seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }));
+      seen(failed);
+      seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }));
       answer({ refresh: refresh(), joined: false });
       await expect(asked).resolves.toEqual({ kind: 'failed', code: 'no-session' });
       expect(onRunning).toHaveBeenLastCalledWith(false);
     });
 
     it('answers with it also while a later one runs, which goes on showing', async () => {
-      comparison.seen(failed);
-      comparison.seen(refresh({ id: 'r2', requestedAt: LATER }));
+      seen(failed);
+      seen(refresh({ id: 'r2', requestedAt: LATER }));
       answer({ refresh: refresh(), joined: false });
       await expect(asked).resolves.toEqual({ kind: 'failed', code: 'no-session' });
       expect(onRunning.mock.calls).toEqual([[true]]);
-      comparison.seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }));
+      seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }));
       expect(onRunning.mock.calls).toEqual([[true], [false]]);
     });
 
-    it('takes a later one that is done where the end of its own never arrived', async () => {
-      comparison.seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }));
+    it('never tells the success of a later one where the end of its own never arrived', async () => {
+      seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }));
       answer({ refresh: refresh(), joined: false });
-      await expect(asked).resolves.toEqual({ kind: 'done' });
+      await expect(asked).resolves.toEqual({ kind: 'failed', code: null });
+    });
+
+    it('keeps who shares a running one apart from the refusal of the request', async () => {
+      seen(refresh());
+      const shared = comparison.ask();
+      answer(undefined);
+      await expect(asked).resolves.toEqual({ kind: 'failed', code: null });
+      seen(refresh({ status: 'done' }));
+      await expect(shared).resolves.toEqual({ kind: 'done' });
+    });
+
+    it('gives the request up at the deadline: the next reload asks again, and its late answer counts no more', async () => {
+      jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS);
+      await expect(asked).resolves.toEqual({ kind: 'failed', code: 'timeout' });
+      const late = answer;
+      const again = comparison.ask();
+      expect(request).toHaveBeenCalledTimes(2);
+      const settled = jest.fn();
+      void again?.then(settled);
+      late({ refresh: refresh({ status: 'done' }), joined: false });
+      await flush();
+      expect(settled).not.toHaveBeenCalled();
+      answer({ refresh: refresh({ id: 'r2', requestedAt: LATER }), joined: false });
+      await flush();
+      seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }));
+      await expect(again).resolves.toEqual({ kind: 'done' });
+    });
+  });
+
+  it('gives a request nobody waits for up at the deadline too, and ignores its late refusal', async () => {
+    let refuse: (error: unknown) => void = () => undefined;
+    request.mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
+    comparison.follow('running');
+    jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS);
+    expect(onRunning).not.toHaveBeenCalled();
+    const asked = comparison.ask();
+    expect(request).toHaveBeenCalledTimes(2);
+    refuse(refusal(404));
+    await flush();
+    expect(onUnsupported).not.toHaveBeenCalled();
+    seen(refresh({ status: 'done' }));
+    await expect(asked).resolves.toEqual({ kind: 'done' });
+  });
+
+  it.each([
+    ['done', { status: 'done' }],
+    ['running', {}],
+  ] as const)('says that the end is not known once the state names a newer one that is %s', async (_name, patch) => {
+    comparison.follow('running');
+    await flush();
+    const asked = comparison.ask();
+    // The events were lost while the comparison failed; the next state names the one after it.
+    seen(refresh({ id: 'r2', requestedAt: LATER, ...patch }));
+    await expect(asked).resolves.toEqual({ kind: 'failed', code: null });
+  });
+
+  it('shares the one that runs with who asked before the session started', async () => {
+    comparison.follow('starting');
+    const asked = comparison.ask();
+    seen(refresh());
+    seen(refresh({ status: 'done' }));
+    await expect(asked).resolves.toEqual({ kind: 'done' });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('starts one when the page is back although the session ran all the while, at most every 10 s', async () => {
+    comparison.follow('running');
+    await flush();
+    seen(refresh({ status: 'done' }));
+    comparison.back();
+    expect(request).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS);
+    comparison.back();
+    expect(request).toHaveBeenCalledTimes(2);
+    // While the session does not run, its start is the moment.
+    comparison.follow('paused');
+    jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS);
+    comparison.back();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  describe('the read of the wallet after a comparison', () => {
+    let answer: (value: unknown) => void;
+    let refuse: (error: unknown) => void;
+    beforeEach(() => {
+      request.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            answer = resolve;
+            refuse = reject;
+          }),
+      );
+      comparison.follow('running');
+    });
+
+    it('is asked for where the state alone told the end, and not where a read of the wallet did', async () => {
+      answer({ refresh: refresh(), joined: false });
+      await flush();
+      seen(refresh({ status: 'done' }), 'state');
+      expect(onEnded).toHaveBeenCalledTimes(1);
+
+      void comparison.ask();
+      answer({ refresh: refresh({ id: 'r2', requestedAt: LATER }), joined: false });
+      await flush();
+      seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }), 'wallet');
+      expect(onRunning).toHaveBeenLastCalledWith(false);
+      expect(onEnded).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['the late answer of the request', () => answer({ refresh: refresh(), joined: false })],
+      ['a request that is lost', () => refuse(refusal(0))],
+      ['the deadline', () => void jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS)],
+    ])('is asked for at once where the state tells the end first, and not again with %s', async (_name, end) => {
+      seen(refresh({ status: 'done' }), 'state');
+      expect(onEnded).toHaveBeenCalledTimes(1);
+      const asked = comparison.ask();
+      end();
+      await asked;
+      expect(onRunning).toHaveBeenLastCalledWith(false);
+      expect(onEnded).toHaveBeenCalledTimes(1);
+    });
+
+    it('is asked for where the answer of the request itself names the end, and where the deadline makes it', async () => {
+      answer({ refresh: refresh({ status: 'done' }), joined: true });
+      await flush();
+      expect(onEnded).toHaveBeenCalledTimes(1);
+      void comparison.ask();
+      answer({ refresh: refresh({ id: 'r2', requestedAt: LATER }), joined: false });
+      await flush();
+      jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS);
+      expect(onEnded).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers a request that names a comparison whose end is known already', async () => {
+      seen(refresh({ status: 'done' }));
+      answer({ refresh: refresh(), joined: false });
+      await flush();
+      const again = comparison.ask();
+      answer({ refresh: refresh(), joined: true });
+      await expect(again).resolves.toEqual({ kind: 'done' });
+      expect(onEnded).not.toHaveBeenCalled();
     });
   });
 
@@ -260,7 +407,7 @@ describe('SparkComparison', () => {
     comparison.follow('running');
     await flush();
     expect(request).toHaveBeenCalledTimes(1);
-    comparison.seen(refresh({ status: 'done' }));
+    seen(refresh({ status: 'done' }));
     await expect(asked).resolves.toEqual({ kind: 'done' });
   });
 
@@ -325,7 +472,7 @@ describe('SparkComparison', () => {
     await expect(asked).resolves.toEqual({ kind: 'failed', code: 'timeout' });
     expect(onRunning).toHaveBeenLastCalledWith(false);
     // The state that still calls it running does not bring it back.
-    comparison.seen(refresh());
+    seen(refresh());
     expect(onRunning).toHaveBeenLastCalledWith(false);
   });
 
@@ -333,12 +480,12 @@ describe('SparkComparison', () => {
     comparison.follow('running');
     await flush();
     const settled = jest.fn();
+    jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS - 1);
+    seen(refresh({ id: 'r2', requestedAt: LATER }));
     void comparison.ask()?.then(settled);
     jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS - 1);
-    comparison.seen(refresh({ id: 'r2', requestedAt: LATER }));
-    jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS - 1);
     // The same one named again gets no further time.
-    comparison.seen(refresh({ id: 'r2', requestedAt: LATER }));
+    seen(refresh({ id: 'r2', requestedAt: LATER }));
     await flush();
     expect(settled).not.toHaveBeenCalled();
     expect(onRunning.mock.calls).toEqual([[true]]);
@@ -366,7 +513,9 @@ describe('SparkComparison', () => {
     await expect(asked).resolves.toEqual({ kind: 'none' });
     expect(onRunning).toHaveBeenLastCalledWith(false);
     jest.advanceTimersByTime(SPARK_AUTOMATIC_FLOOR_MS);
-    expect(comparison.seen(refresh())).toBe(false);
+    seen(refresh());
+    expect(onRunning).toHaveBeenLastCalledWith(false);
+    expect(onEnded).not.toHaveBeenCalled();
     comeBack();
     expect(comparison.ask()).toBeUndefined();
     expect(request).toHaveBeenCalledTimes(1);

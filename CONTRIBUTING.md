@@ -910,11 +910,11 @@ build with the switch off has it.
   wallet-api answers `features.sparkRefresh: true`, no timer reads the Spark wallet, and without either it is read every
   15 seconds as before. The same holds, whatever the config said before, once the route of the comparison is missing
   (404) or the state names no `refresh` (wallet-api was rolled back). A failed background read of the Spark wallet is
-  repeated and not said; only a first read that failed and a failed action of the visitor are. A stream that worked for more than 30 seconds is opened again at once when it ends. The
+  repeated and not said, and one without an answer counts as failed after 15 seconds; only a first read that failed and a failed action of the visitor are. A stream that worked for more than 30 seconds is opened again at once when it ends. The
   comparison with the Spark network (`POST /v1/wallet/spark/refresh`, `passkey-spark-refresh.ts`) does not depend on this
   switch: it is there whenever the spark family is on and wallet-api offers it. One the visitor asks for
   shares the comparison that runs or is already being asked for, and is sent otherwise, however recent the last one is;
-  one that starts by itself is sent at most every 10 seconds per account and page, and not while one runs or has just
+  one that starts by itself (when the Spark session starts to run, and when the tab becomes visible or online) is sent at most every 10 seconds per account and page, and not while one runs or has just
   ended and the stream is open, so it does not use up the limit of the account. A background load keeps what the
   screens show until its answer is in and shows no failure: one that cannot reach wallet-api does not start the offline
   view of `walletOfflineView` either, so a sheet open on the desk stays (a load the visitor starts, such as Reload data,
@@ -922,7 +922,8 @@ build with the switch off has it.
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
-  loads, `src/__tests__/passkey-spark-live.test.tsx` and `src/__tests__/passkey-spark-refresh.test.ts` the Spark part, and
+  loads, `src/__tests__/passkey-spark-live.test.tsx`, `src/__tests__/passkey-spark-package.test.tsx` and
+  `src/__tests__/passkey-spark-refresh.test.ts` the Spark part, and
   `e2e/passkey-spark-live.spec.ts` records its time from the event to the screen.
   `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet

@@ -24,9 +24,10 @@ export interface SparkIncoming {
 }
 
 /**
- * How a comparison the user asked for ended: `done`; `failed` with wallet-api's code; `limit`, refused because the
- * account asked too often, with the seconds until the next one; `none`, nothing to say (this wallet-api compares nothing
- * on demand, or the wallet closed meanwhile).
+ * How a comparison the user asked for ended: `done`; `failed` with wallet-api's code, or null where none is known, also
+ * where its end never reached this device (it is never told as `done`); `limit`, refused because the account asked too
+ * often, with the seconds until the next one; `none`, nothing to say (this wallet-api compares nothing on demand, or the
+ * wallet closed meanwhile).
  */
 export type SparkRefreshOutcome =
   { kind: 'done' } | { kind: 'failed'; code: string | null } | { kind: 'limit'; seconds: number } | { kind: 'none' };
@@ -100,21 +101,41 @@ export interface SparkComparisonOptions {
   request: () => Promise<unknown>;
   /** The comparison under way changed: `running` is what the wallet shows. */
   onRunning: (running: boolean) => void;
+  /** A comparison ended, and no read of the wallet told it: what it brought is still to be read. */
+  onEnded: () => void;
   /** The route is missing (404): an older wallet-api, which sends no events of the Spark wallet either. */
   onUnsupported: () => void;
 }
 
+/** Who named a comparison: a read of the whole wallet, a read of the state alone, or the answer of the request. */
+export type SparkRefreshSource = 'wallet' | 'state' | 'request';
+
+// Somebody who waits for the end of a comparison: of the one with this id, once it is known.
+interface Waiter {
+  id?: string;
+  resolve: (outcome: SparkRefreshOutcome) => void;
+}
+
+// Who waits for the answer of the request itself.
+const unnamed = ({ id }: Waiter): boolean => id === undefined;
+
 /** Asks for comparisons of one Spark session and follows them. */
 export class SparkComparison {
   private newest?: SparkRefresh;
-  private waiting: ((outcome: SparkRefreshOutcome) => void)[] = [];
+  private waiting: Waiter[] = [];
   private asking = false;
+  // The number of the newest request: the answer of one that was given up counts no more.
+  private requests = 0;
   // The ends the state named while a request was on its way, by comparison: its answer may still call one running.
   private ends = new Map<string, SparkRefresh>();
   private unsupported = false;
   private disposed = false;
   private session: SparkWalletSessionStatus = 'idle';
   private running = false;
+  // A comparison runs, is waited for or is being asked for: the deadline counts.
+  private open = false;
+  // The comparison whose end the wallet was read for last.
+  private read?: string;
   private endedAt?: number;
   private deadline?: ReturnType<typeof setTimeout>;
   // The comparison the deadline counts for.
@@ -139,6 +160,15 @@ export class SparkComparison {
     if ((session === 'stopped' || session === 'retrying') && !this.asking && !this.compares()) {
       this.settle({ kind: 'failed', code: null });
     }
+    this.changed();
+  }
+
+  /**
+   * The page shows or is online again. The device session may have run all the while, since it learns of a hidden page
+   * only when its long poll of wallet-api ends (25 s), so this is a moment of its own; `follow` has the other.
+   */
+  back(): void {
+    if (this.session === 'running' && this.due()) this.start();
   }
 
   /**
@@ -147,8 +177,9 @@ export class SparkComparison {
    */
   ask(): Promise<SparkRefreshOutcome> | undefined {
     if (this.unsupported || this.disposed) return undefined;
-    const answer = new Promise<SparkRefreshOutcome>((resolve) => this.waiting.push(resolve));
-    if (this.compares()) {
+    const id = this.compares() ? this.newest?.id : undefined;
+    const answer = new Promise<SparkRefreshOutcome>((resolve) => this.waiting.push({ id, resolve }));
+    if (id !== undefined) {
       // Shared: its end answers this caller too.
     } else if (this.session === 'running') this.start();
     else if (this.session === 'stopped' || this.session === 'retrying') this.settle({ kind: 'failed', code: null });
@@ -156,26 +187,18 @@ export class SparkComparison {
     return answer;
   }
 
-  /**
-   * The newest comparison an answer of wallet-api named (its state, or the answer of the request). Answers whether the
-   * wallet stopped showing a running comparison with it.
-   */
-  seen(refresh: SparkRefresh | undefined, requested = false): boolean {
-    if (this.disposed || !refresh) return false;
-    const shown = this.running;
+  /** The newest comparison an answer of wallet-api named, and which answer that was. */
+  seen(refresh: SparkRefresh | undefined, by: SparkRefreshSource): void {
+    if (this.disposed || !refresh) return;
+    const requested = by === 'request';
     if (this.asking && refresh.status !== 'running') this.ends.set(refresh.id, refresh);
     const followed = requested || this.compares();
     const named = (requested && this.ends.get(refresh.id)) || refresh;
     this.newest = newerSparkRefresh(this.newest, named);
-    // Only the end of a comparison this device followed is an answer, never one the state still names from before; and
-    // while a request is on its way, its own comparison is: its end counts, also when a newer one is known by then.
-    const end = requested && named.status !== 'running' ? named : this.newest;
-    if (end.status !== 'running' && followed && !this.asking) {
-      this.endedAt = Date.now();
-      this.settle(end.status === 'done' ? { kind: 'done' } : { kind: 'failed', code: end.errorCode });
-    }
+    if (this.newest.status !== 'running' && followed && !this.asking) this.endedAt = Date.now();
+    this.answer(named, this.newest, requested);
     this.changed();
-    return shown && !this.running;
+    this.readEnd(by === 'wallet');
   }
 
   /** The wallet closed: nobody waits any longer. */
@@ -203,18 +226,23 @@ export class SparkComparison {
     if (this.disposed || this.unsupported || (this.asking && !again)) return;
     this.asking = true;
     this.ends.clear();
+    const request = ++this.requests;
     this.options.request().then(
       (answer) => {
+        if (request !== this.requests) return;
         this.asking = false;
         const refresh = readSparkRefresh((answer as { refresh?: unknown } | null)?.refresh);
-        if (refresh) this.seen(refresh, true);
+        if (refresh) this.seen(refresh, 'request');
         else this.refused(undefined, again);
       },
       (error: unknown) => {
+        if (request !== this.requests) return;
         this.asking = false;
         this.refused(error, again);
       },
     );
+    // The time of the request counts from here, also when nobody waits for it.
+    this.changed();
   }
 
   private refused(error: unknown, again: boolean): void {
@@ -229,37 +257,72 @@ export class SparkComparison {
       this.asking = true;
       this.retry = setTimeout(() => this.start(true), SPARK_REFRESH_RETRY_MS);
     } else if (statusCode === 429) {
-      this.settle({ kind: 'limit', seconds: typeof retryAfter === 'number' && retryAfter > 0 ? retryAfter : 60 });
+      this.settle(
+        { kind: 'limit', seconds: typeof retryAfter === 'number' && retryAfter > 0 ? retryAfter : 60 },
+        unnamed,
+      );
     } else {
-      this.settle({ kind: 'failed', code: null });
+      this.settle({ kind: 'failed', code: null }, unnamed);
     }
     this.changed();
   }
 
-  private settle(outcome: SparkRefreshOutcome): void {
-    const waiting = this.waiting;
-    this.waiting = [];
-    waiting.forEach((resolve) => resolve(outcome));
+  // Answers who waits for the comparison `named`, and who waits for one that will not be named again: wallet-api's state
+  // names the newest only, so behind a newer one its end is not known. The end of another comparison is never told.
+  private answer(named: SparkRefresh, newest: SparkRefresh, requested: boolean): void {
+    // Who waits without a comparison waits for the one of the request, or without a request for the one that runs.
+    let shared: string | undefined;
+    if (requested) shared = named.id;
+    else if (!this.asking && newest.status === 'running') shared = newest.id;
+    this.waiting.forEach((waiter) => (waiter.id ??= shared));
+    const known = newest.id === named.id ? newest : named;
+    if (known.status !== 'running') {
+      const outcome: SparkRefreshOutcome =
+        known.status === 'done' ? { kind: 'done' } : { kind: 'failed', code: known.errorCode };
+      this.settle(outcome, ({ id }) => id === known.id);
+    }
+    this.settle({ kind: 'failed', code: null }, ({ id }) => id !== undefined && id !== newest.id);
+  }
+
+  private settle(outcome: SparkRefreshOutcome, whom: (waiter: Waiter) => boolean = () => true): void {
+    const settled = this.waiting.filter(whom);
+    this.waiting = this.waiting.filter((waiter) => !settled.includes(waiter));
+    settled.forEach(({ resolve }) => resolve(outcome));
+  }
+
+  // Every comparison that ended is followed by one read of the wallet, whichever answer told its end first.
+  private readEnd(byWallet = false): void {
+    if (!this.newest || this.newest.status === 'running' || this.newest.id === this.read) return;
+    this.read = this.newest.id;
+    if (!byWallet) this.options.onEnded();
   }
 
   private changed(): void {
     const running = !this.disposed && (this.compares() || this.waiting.length > 0);
-    const shown = this.running;
+    const open = running || (!this.disposed && this.asking);
     // Another comparison than the one the deadline counts for has the whole time again. It counts from the moment this
     // device learns of it, not from `requestedAt`: a device clock that is wrong would end it at once.
     const id = this.newest?.status === 'running' ? this.newest.id : this.timed;
-    if (running === shown && (!running || id === this.timed)) return;
+    if (open !== this.open || (open && id !== this.timed)) {
+      this.timed = id;
+      clearTimeout(this.deadline);
+      if (open) this.deadline = setTimeout(() => this.expired(), SPARK_REFRESH_DEADLINE_MS);
+    }
+    this.open = open;
+    if (running === this.running) return;
     this.running = running;
-    this.timed = id;
-    clearTimeout(this.deadline);
-    if (running) this.deadline = setTimeout(() => this.expired(), SPARK_REFRESH_DEADLINE_MS);
-    if (running !== shown) this.options.onRunning(running);
+    this.options.onRunning(running);
   }
 
+  // The time is over: for the comparison, and for a request without an answer, whose late answer counts no more.
   private expired(): void {
+    this.asking = false;
+    this.requests += 1;
+    clearTimeout(this.retry);
     if (this.newest?.status === 'running') this.newest = { ...this.newest, status: 'failed', errorCode: 'timeout' };
     this.settle({ kind: 'failed', code: 'timeout' });
     this.changed();
+    this.readEnd();
   }
 }
 

@@ -263,10 +263,15 @@ export function walletDataRoutes() {
   };
 }
 
-// Asks wallet-api to compare the Spark wallet of the session with the Spark network (POST wallet/spark/refresh, no body):
-// it answers 202 at once and compares outside the request; an older wallet-api answers 404. The pinned @dfx.swiss/core
-// has no WalletApi method for it, so it goes through the same DfxHttpClient on the same versioned URL, with the session
-// token and below `wallet/`, like walletDataRoutes.
+// The comparison of the Spark wallet with the Spark network (DFXswiss/wallet-api#444), for which @dfx.swiss/core has no
+// WalletApi method yet; DFXswiss/packages has to add `sparkRefresh`, and the fields `refresh` and `wallet.incoming` to
+// WalletSparkState and to useSparkWallet. Until a release with them is pinned it goes through the same DfxHttpClient on
+// the same versioned URL that WalletApi uses, with the wallet session token and only below `wallet/` (a declared
+// deviation of the wallet client rule in the pull request), and passkey-spark-refresh.ts reads the two fields from the
+// state; then it moves to that WalletApi method and this goes away.
+//   POST wallet/spark/refresh (no body) -> 202 { refresh: { id, status, requestedAt, finishedAt, errorCode }, joined }
+//        at once, the comparison runs outside the request   404 from an older wallet-api, 409 while wallet-api does not
+//        know the device's Spark session, 429 SparkRefreshRateLimited with retryAfter
 export function requestSparkRefresh(token: string): Promise<unknown> {
   return walletHttp().request<unknown>({ url: 'wallet/spark/refresh', method: 'POST', token });
 }

@@ -28,6 +28,7 @@ import {
   SPARK_COMPARE_READ_MS,
   SPARK_FALLBACK_READ_MS,
   SPARK_FALLBACK_RECEIVE_MS,
+  SPARK_READ_DEADLINE_MS,
   SPARK_RETRY_READ_MS,
   useQuietSparkWallet,
   useSparkLink,
@@ -147,7 +148,7 @@ describe('linkSparkSession', () => {
     const [id, options] = followReceive.mock.calls[0];
     expect(id).toBe('i1');
     // One read of the session's own follow.
-    expect(options).toEqual({ intervalMs: 0, stopped: expect.any(Function), onUpdate });
+    expect(options).toEqual({ intervalMs: 0, stopped: expect.any(Function), onUpdate: expect.any(Function) });
     expect(options.stopped()).toBe(true);
     await advance(10 * 60_000);
     expect(followReceive).toHaveBeenCalledTimes(1);
@@ -299,6 +300,42 @@ describe('linkSparkSession', () => {
     await advance(SPARK_FALLBACK_RECEIVE_MS);
     await expect(ended).resolves.toBe(refused);
     expect(mockEvents.size).toBe(0);
+  });
+
+  it('gives up a read without an answer after 15 s, and hands its late answer to nobody', async () => {
+    const late: ((answer: unknown) => void)[] = [];
+    const never = () => new Promise((resolve) => late.push(resolve));
+    const link = linked({ state: never, payments: never, sends: never });
+    const ended = jest.fn();
+    const reads = [link.session.state(), link.session.payments(), link.session.sends()];
+    const lost = Promise.all(reads.map((read) => (read as Promise<unknown>).catch((error: unknown) => error)));
+    void lost.then(ended);
+    await advance(SPARK_READ_DEADLINE_MS - 1);
+    expect(ended).not.toHaveBeenCalled();
+    await advance(1);
+    expect(await lost).toEqual(reads.map(() => expect.objectContaining({ statusCode: 0 })));
+    late.forEach((answer) => answer({ wallet: {}, refresh: DONE }));
+    await flush();
+    expect(link.extras()).toEqual({});
+  });
+
+  it('gives up the read of an invoice too, asks again, and hands on nothing it says later', async () => {
+    const followReceive = jest.fn().mockImplementationOnce(async (_id, { onUpdate }) => {
+      onUpdate(RECEIVE);
+      return open;
+    });
+    followReceive.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue(paid);
+    const onUpdate = jest.fn();
+    const end = linked({ followReceive }).session.followReceive('i1', { onUpdate });
+    await flush();
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    event();
+    await flush();
+    await advance(SPARK_READ_DEADLINE_MS);
+    followReceive.mock.calls[1][1].onUpdate(RECEIVE);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    await advance(SPARK_FALLBACK_RECEIVE_MS);
+    await expect(end).resolves.toBe(paid);
   });
 });
 
@@ -680,6 +717,28 @@ describe('useSparkLive', () => {
     expect(state).toHaveBeenCalledTimes(5);
     await report(view);
     await advance(SPARK_FALLBACK_READ_MS - 1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the wallet once at the end of a comparison that the state tells before the request answers', async () => {
+    setStream(false);
+    let answer: (value: unknown) => void = () => undefined;
+    request.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const view = show(true);
+    await act(flush);
+    let asked: Promise<unknown> | undefined;
+    act(() => {
+      asked = view.result.current.compare?.();
+    });
+    state.mockResolvedValue({ wallet: {}, refresh: DONE });
+    await advance(SPARK_COMPARE_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer({ refresh: RUNNING, joined: false });
+      await flush();
+    });
+    await expect(asked).resolves.toEqual({ kind: 'done' });
+    expect(view.result.current.comparing).toBe(false);
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
