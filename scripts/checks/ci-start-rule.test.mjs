@@ -1133,19 +1133,24 @@ const OWN_DIRECTORY = /\$\(dirname (?:-- )?"?\$(?:0|\{?BASH_SOURCE(?:\[0\])?\}?)
 // The text of a script without its comments, each up to the end of its line. As in the shell, a `#` begins one only at the
 // start of a word: not inside quotes, not after a backslash and not in the middle of a word (`a#b`, `$#`), so quoted and
 // escaped text is matched first and kept, and so is a line continuation. Quotes within a substitution (`"$(echo "a # b")"`)
-// and `${name/ #/}` are not told from a comment: where one opens on the line before the `#` and may close after it, the
-// text is kept, so that no command is lost.
+// and `${name/ #/}` are not told from a comment: where one is still open on the line at the `#` and may close after it,
+// the text is kept, so that no command is lost.
 const COMMENT = /\\\r?\n|\\[^]|'[^']*'|"(?:\\[^]|[^"\\])*"|(^|[\s;&|()])((?:\\\r?\n)*)#[^\n]*/g;
 const SUBSTITUTIONS = [
   ['$(', ')'],
   ['${', '}'],
   ['`', '`'],
 ];
+// A text without its closed parentheses, braces and backticks, from the inside out: what is left is still open.
+function openPart(text) {
+  const rest = text.replace(/\$?\([^()]*\)|\$?\{[^{}]*\}|`[^`]*`/g, '');
+  return rest === text ? text : openPart(rest);
+}
 const withoutComments = (script) =>
   script.replace(COMMENT, (text, before, joined, offset) => {
     if (before === undefined) return text;
     const start = offset + before.length;
-    const line = script.slice(script.lastIndexOf('\n', start - 1) + 1, start);
+    const line = openPart(script.slice(script.lastIndexOf('\n', start - 1) + 1, start));
     const isUnsure = SUBSTITUTIONS.some(([open, close]) => line.includes(open) && text.includes(close, before.length));
     return isUnsure ? text : before + joined;
   });
@@ -4046,6 +4051,8 @@ test('(a) a job of any workflow that installs packages with a dependency audit f
     'echo ${name/ #/} && npm ci',
     'echo "`echo "a # b"`" && npm ci',
     'npm ci --prefix "$(pwd)" # --no-audit',
+    'npm ci --prefix "$(pwd)" # --no-audit (optional)',
+    'echo "$(echo $(date) "a # b")" && npm ci',
   ]) {
     assert.match(
       light(lightGood.replace('      - run: npm test', () => `      - run: ${JSON.stringify(run)}`)).join('\n'),
@@ -4095,6 +4102,7 @@ test('a heavy command or a build is found behind a new package script, an option
     'npm --prefix e2e-stack run lint',
     'node --test scripts/test-runs/start.test.js',
     'node scripts/test-runs/touched.js origin/develop',
+    'echo $(date) # see (npm audit)',
   ]) {
     assert.ok(!matches(HEAVY_COMMAND, run) && !matches(BUILD_COMMAND, run), run);
   }
