@@ -446,6 +446,75 @@ describe.each([
     expect(screen.queryByRole('button', { name: 'Edit Dora' })).toBeNull();
   });
 
+  it('offers the addresses of an open contact no more once the list shows that it is gone', async () => {
+    const { onChoose } = await open();
+    const reading = deferred<unknown>();
+    read = () => reading.promise;
+    await press('Edit Anna');
+    await press('Save');
+    await press(/^Ben/);
+    expect(heading()).toHaveTextContent('Choose an address');
+    await act(async () => reading.resolve({ contacts: [ANNA], limits }));
+    expect(heading()).toHaveTextContent('Contacts');
+    expect(screen.queryByRole('button', { name: /ben@dfx\.swiss/ })).toBeNull();
+    expect(button('Edit Anna')).toBeVisible();
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  // Each result the page announces, with the reading after it answered only after a newer change.
+  describe.each(['answers', 'fails'])('when the reading after a change %s only after a newer change', (end) => {
+    const save = async (name: string) => {
+      await press(`Edit ${name}`);
+      await press('Save');
+    };
+    const remove = async (name: string) => {
+      await press(`Edit ${name}`);
+      await press('Delete contact');
+      await press('Delete');
+    };
+    it.each([
+      ['Contact saved.', save, 'Contact deleted.', remove],
+      ['Contact deleted.', remove, 'Contact saved.', save],
+    ])('announces no more: %s', async (older, first, newer, second) => {
+      await open();
+      const readings = [deferred<unknown>(), deferred<unknown>()];
+      const pending = [...readings];
+      read = () => (pending.shift() as (typeof readings)[number]).promise;
+      const settle = (reading: (typeof readings)[number]) =>
+        act(async () =>
+          end === 'fails'
+            ? reading.reject(refusal('ContactsRateLimited', { statusCode: 429 }))
+            : reading.resolve({ contacts: [CLOSED], limits }),
+        );
+      await first('Anna');
+      await second('Ben');
+      await settle(readings[0]);
+      expect(screen.queryByText(older)).toBeNull();
+      expect(screen.queryByText(newer)).toBeNull();
+      await settle(readings[1]);
+      expect(screen.queryByText(older)).toBeNull();
+      expect(screen.getByText(newer)).toHaveAttribute('role', 'status');
+    });
+
+    it('announces no saved contact while a newer delete is under way', async () => {
+      await open();
+      const reading = deferred<unknown>();
+      read = () => reading.promise;
+      await save('Anna');
+      const deleting = deferred<unknown>();
+      change.mockReturnValueOnce(deleting.promise);
+      await remove('Ben');
+      await act(async () =>
+        end === 'fails' ? reading.reject(new Error('late')) : reading.resolve({ contacts, limits }),
+      );
+      read = () => Promise.resolve({ contacts: [ANNA], limits });
+      await act(async () => deleting.resolve(undefined));
+      expect(screen.queryByText('Contact saved.')).toBeNull();
+      expect(screen.getByText('Contact deleted.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Edit Ben' })).toBeNull();
+    });
+  });
+
   describe('after a change whose answer was lost', () => {
     const lost = () => Object.assign(new Error('Network error: x'), { statusCode: 0 });
     const readings = () => mockRequest.mock.calls.filter(([, request]) => request.method === 'GET').length;
@@ -558,7 +627,50 @@ describe.each([
       expect(screen.queryByRole('button', { name: 'Edit Anna' })).toBeNull();
     });
 
-    it('reads nothing again on Back after a refusal', async () => {
+    // Refusals that speak of the list: wallet-api has another one than the page.
+    it.each<[string, string, number]>([
+      ['Save', 'ContactNotFound', 404],
+      ['Save', 'ContactAddressDuplicate', 409],
+      ['Save', 'InternalServerError', 500],
+      ['Delete', 'InternalServerError', 500],
+    ])('offers nothing after %s answers %s until the list is read again', async (step, code, statusCode) => {
+      await open();
+      await press('Edit Anna');
+      if (step === 'Delete') await press('Delete contact');
+      change.mockRejectedValueOnce(refusal(code, { statusCode }));
+      await press(step);
+      expect(screen.getByRole('alert')).toBeVisible();
+      const answer = deferred<unknown>();
+      read = () => answer.promise;
+      await press('Back');
+      nothingOffered();
+      await act(async () => answer.reject(refusal('ContactsRateLimited', { statusCode: 429 })));
+      nothingOffered();
+      read = () => Promise.resolve({ contacts: [BEN], limits });
+      await press('Try again');
+      expect(button('Edit Ben')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Edit Anna' })).toBeNull();
+    });
+
+    it.each(['is not answered yet', 'fails'])(
+      'lists a contact that was gone before its delete no more while the reading %s',
+      async (state) => {
+        await open();
+        await press('Edit Anna');
+        await press('Delete contact');
+        change.mockRejectedValueOnce(refusal('ContactNotFound', { statusCode: 404 }));
+        read = () =>
+          state === 'fails'
+            ? Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }))
+            : new Promise(() => undefined);
+        await press('Delete');
+        expect(heading()).toHaveTextContent('Contacts');
+        expect(button('Edit Ben')).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Edit Anna' })).toBeNull();
+      },
+    );
+
+    it('reads nothing again on Back after a refusal of the entry', async () => {
       await open();
       await press('Edit Anna');
       change.mockRejectedValueOnce(refusal('ContactNameInvalid'));
@@ -732,7 +844,7 @@ describe.each([
       // While it is saved the sheet stays.
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.getByRole('dialog')).toBeVisible();
-      await act(async () => answer.resolve({ id: 'c9' }));
+      await act(async () => answer.resolve({ id: 'c9', name: 'Emil', addresses: [address('bc1qnew')] }));
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Save as contact' })).toBeNull();
       expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
@@ -752,6 +864,79 @@ describe.each([
       change.mockRejectedValueOnce(refusal('ContactAddressDuplicate', { statusCode: 409 }));
       await press('Save');
       expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
+    });
+
+    const readings = () => mockRequest.mock.calls.filter(([, request]) => request.method === 'GET').length;
+
+    it('names the paid address as saved only when the stored contact has it', async () => {
+      offer();
+      await settle();
+      button('Save as contact').focus();
+      await press('Save as contact');
+      type('Name', 'Emil');
+      type('Address', 'bc1qother');
+      await press('Save');
+      // Only the other address is saved: the paid one is offered as before.
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByText('Contact saved.')).toBeNull();
+      expect(button('Save as contact')).toHaveFocus();
+      expect(readings()).toBe(1);
+
+      await press('Save as contact');
+      expect(within(screen.getByRole('dialog')).getByLabelText('Address')).toHaveValue('bc1qnew');
+      type('Name', 'Emil');
+      type('Address', 'bc1qother');
+      await press('Add another address');
+      type('Address 2', 'bc1qnew');
+      await press('Save');
+      expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
+      expect(screen.queryByRole('button', { name: 'Save as contact' })).toBeNull();
+    });
+
+    it.each<[string, Error, string]>([
+      ['a lost answer', Object.assign(new Error('Network error: x'), { statusCode: 0 }), 'Close'],
+      ['a duplicate', refusal('ContactAddressDuplicate', { statusCode: 409 }), 'Close'],
+      ['a lost answer and another address', Object.assign(new Error('x'), { statusCode: 0 }), 'Save'],
+    ])('reads the list again after %s, which may show the address by now', async (_reason, error, way) => {
+      for (const state of ['saved', 'new', 'unknown']) {
+        contacts = [BEN];
+        read = () => Promise.resolve({ contacts, limits });
+        const view = offer(BTC);
+        await settle();
+        button('Save as contact').focus();
+        await press('Save as contact');
+        type('Name', 'Anna');
+        change.mockRejectedValueOnce(error);
+        await press('Save');
+        if (state === 'saved') contacts = [ANNA, BEN];
+        if (state === 'unknown') read = () => Promise.reject(new Error('offline'));
+        if (way === 'Save') type('Address', 'bc1qother');
+        const known = readings();
+        await press(way);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.queryByText('Contact saved.')).toBeNull();
+        expect(readings()).toBe(known + 1);
+        const again = screen.queryByRole('button', { name: 'Save as contact' });
+        if (state === 'new') expect(again).toHaveFocus();
+        else expect(again).toBeNull();
+        view.unmount();
+      }
+    });
+
+    it('starts without a list for another address', async () => {
+      const view = offer();
+      await settle();
+      expect(button('Save as contact')).toBeVisible();
+      read = () => new Promise(() => undefined);
+      view.rerender(
+        design(
+          glass,
+          <PasskeyContactSaving token={TOKEN}>
+            <PasskeySaveContact address={BTC} />
+          </PasskeyContactSaving>,
+        ),
+      );
+      expect(screen.queryByRole('button', { name: 'Save as contact' })).toBeNull();
     });
 
     it('opens the contact that has the address meanwhile', async () => {

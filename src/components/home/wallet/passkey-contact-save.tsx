@@ -22,6 +22,8 @@ interface ContactSaving {
   token: string;
   // The address that was saved from this page.
   saved?: string;
+  // Counts the sheets that left the list in doubt: with each the offer reads it again.
+  round: number;
   open: (address: string, limits: ContactBook['limits']) => void;
 }
 
@@ -32,9 +34,20 @@ const ContactSavingContext = createContext<ContactSaving | undefined>(undefined)
 export function PasskeyContactSaving({ token, children }: { token?: string; children: ReactNode }): JSX.Element {
   const [asked, setAsked] = useState<{ address: string; limits: ContactBook['limits']; contact?: Contact }>();
   const [saved, setSaved] = useState<string>();
+  const [round, setRound] = useState(0);
+  const stale = useRef(false);
   if (token === undefined) return <>{children}</>;
+
+  function end(): void {
+    setAsked(undefined);
+    if (stale.current) setRound((count) => count + 1);
+    stale.current = false;
+  }
+
   return (
-    <ContactSavingContext.Provider value={{ token, saved, open: (address, limits) => setAsked({ address, limits }) }}>
+    <ContactSavingContext.Provider
+      value={{ token, saved, round, open: (address, limits) => setAsked({ address, limits }) }}
+    >
       {children}
       {asked ? (
         <PasskeyContactForm
@@ -43,12 +56,16 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
           contact={asked.contact}
           address={asked.address}
           limits={asked.limits}
-          onSaved={() => {
-            setSaved(asked.address);
-            setAsked(undefined);
+          onSaved={(contact) => {
+            // The user may have saved another address than the paid one, which stays offered then.
+            if (contactOf([contact], asked.address)) setSaved(asked.address);
+            end();
+          }}
+          onStale={() => {
+            stale.current = true;
           }}
           onOpen={(contact) => setAsked({ ...asked, contact })}
-          onClose={() => setAsked(undefined)}
+          onClose={end}
         />
       ) : null}
     </ContactSavingContext.Provider>
@@ -59,10 +76,11 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
 // answers; without that answer nothing is offered.
 export function PasskeySaveContact({ address }: { address: string }): JSX.Element | null {
   const saving = useContext(ContactSavingContext);
-  return saving ? <SaveOffer {...saving} address={address} /> : null;
+  // Another address or session starts without a list.
+  return saving ? <SaveOffer key={`${saving.token} ${address}`} {...saving} address={address} /> : null;
 }
 
-function SaveOffer({ token, saved, open, address }: ContactSaving & { address: string }): JSX.Element | null {
+function SaveOffer({ token, saved, round, open, address }: ContactSaving & { address: string }): JSX.Element | null {
   const { translate } = useSettingsContext();
   const [book, setBook] = useState<ContactBook>();
   const status = useRef<HTMLParagraphElement>(null);
@@ -70,17 +88,15 @@ function SaveOffer({ token, saved, open, address }: ContactSaving & { address: s
 
   useEffect(() => {
     let current = true;
-    setBook(undefined);
-    loadContacts(token).then(
-      (answer) => {
-        if (current) setBook(answer);
-      },
-      () => undefined,
-    );
+    const show = (answer?: ContactBook) => {
+      if (current) setBook(answer);
+    };
+    // Read again, the offer stays until the answer, so the button keeps the focus the sheet gave back.
+    loadContacts(token).then(show, () => show());
     return () => {
       current = false;
     };
-  }, [token, address]);
+  }, [token, address, round]);
   // The button that opened the sheet is gone: the result takes the focus.
   useEffect(() => {
     if (done) status.current?.focus();

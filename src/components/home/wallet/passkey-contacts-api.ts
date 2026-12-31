@@ -221,7 +221,27 @@ export async function deleteContact(token: string, id: string): Promise<void> {
   }
 }
 
-// Whether a request got no answer, so it may have arrived.
+// Whether a request got no answer, or one of a failing server, so the change may have been made.
 export function contactAnswerLost(error: unknown): boolean {
-  return (error as { statusCode?: unknown } | null)?.statusCode === 0;
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === 'number' && (status === 0 || status >= 500);
+}
+
+// The refusals that are about the entry or the number of requests alone.
+const LIST_STANDS = [
+  'ContactNameInvalid',
+  'ContactAddressesInvalid',
+  'ContactAddressLimit',
+  'ContactAddressUnrecognized',
+  'ContactAddressNotReusable',
+  'ContactAddressUnsupported',
+  'ContactsRateLimited',
+  'PlaintextSecretRefused',
+];
+
+// Whether wallet-api may have another list than the one read before, after a change that failed: after a lost answer, and
+// after a refusal that speaks of the list (a contact that is gone, an address another contact has, a full book). A code
+// that is not known counts as one of them.
+export function contactListStale(error: unknown): boolean {
+  return contactAnswerLost(error) || !LIST_STANDS.includes(passkeyErrorCode(error) ?? '');
 }

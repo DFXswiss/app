@@ -11,6 +11,7 @@ import {
   CONTACT_UNSUPPORTED,
   contactAnswerLost,
   contactKind,
+  contactListStale,
   contactOf,
   contactReason,
   contactRefusal,
@@ -129,8 +130,32 @@ describe('the routes', () => {
 
   it('knows an answer that was lost from a refusal', () => {
     expect(contactAnswerLost(new ApiException(0, 'Network error: x'))).toBe(true);
+    // A failing server or gateway does not say what became of the change.
+    expect(contactAnswerLost(new ApiException(502, 'Bad Gateway'))).toBe(true);
+    expect(contactAnswerLost(refusal('InternalServerError', {}, 500))).toBe(true);
     expect(contactAnswerLost(refusal('BadRequest'))).toBe(false);
+    expect(contactAnswerLost(new Error('no status'))).toBe(false);
     expect(contactAnswerLost(null)).toBe(false);
+  });
+
+  it.each<[string, unknown, boolean]>([
+    ['a lost answer', new ApiException(0, 'Network error: x'), true],
+    ['a failing gateway', new ApiException(502, 'Bad Gateway'), true],
+    ['a contact that is gone', refusal('ContactNotFound', {}, 404), true],
+    ['an address that is saved already', refusal('ContactAddressDuplicate', {}, 409), true],
+    ['a full book', refusal('ContactLimit', {}, 409), true],
+    ['a code that is not known', refusal('ContactNew'), true],
+    ['an error without a code', undefined, true],
+    ['the name', refusal('ContactNameInvalid'), false],
+    ['no address', refusal('ContactAddressesInvalid'), false],
+    ['too many addresses', refusal('ContactAddressLimit'), false],
+    ['a text that is no address', refusal('ContactAddressUnrecognized'), false],
+    ['an address for one payment', refusal('ContactAddressNotReusable'), false],
+    ['a kind of address', refusal('ContactAddressUnsupported'), false],
+    ['too many changes', refusal('ContactsRateLimited', {}, 429), false],
+    ['a secret', refusal('PlaintextSecretRefused'), false],
+  ])('knows whether the list read before is in doubt after %s', (_reason, error, stale) => {
+    expect(contactListStale(error)).toBe(stale);
   });
 });
 
