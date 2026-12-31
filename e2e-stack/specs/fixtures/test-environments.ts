@@ -734,12 +734,13 @@ const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
  */
 export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
 /**
- * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for three tests of
+ * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for four tests of
  * the live check: the passkey wallet, which registers a fresh wallet and signs in at DFX on every run
  * (specs/shared/wallet-z-sell.spec.ts), the key pair login, which opens a new customer on every run
- * (specs/shared/key-pair-new-customer.spec.ts), and the company sign-in of the WalletPartner dashboard with the live
- * check's company wallet, which stores one ip_log row per sign-in (specs/shared/wallet-partner-dashboard.spec.ts).
- * The sign-in of dev's test customer (specs/shared/test-customer.spec.ts) uses the same entry as the company sign-in.
+ * (specs/shared/key-pair-new-customer.spec.ts), the company sign-in of the WalletPartner dashboard with the live
+ * check's company wallet, which stores one ip_log row per sign-in (specs/shared/wallet-partner-dashboard.spec.ts), and
+ * the signed-in test of dev's test customer (specs/shared/test-customer.spec.ts, owner decision of 2026-12-31), whose
+ * sign-in uses the same entry as the company sign-in.
  * Each write is one entry with its reason; stg keeps reads only, and prd has the one write of ALLOWED_WRITES.
  */
 export const WRITING_ENVIRONMENTS: readonly RealEnvironment[] = ['dev'];
@@ -782,10 +783,11 @@ export function checkAllowedList(
       !REAL_ENVIRONMENT_METHODS.includes(method) &&
       !writes.includes(`${method} ${String(host)}${String(pathname)}`)
     ) {
+      const exceptions = writes.length > 0 ? `, and of the writes only ${writes.join(', ')}` : '';
       errors.push(
-        `${at} allows ${method} ${String(pathname)}: a real environment allows reads only (` +
-          `${REAL_ENVIRONMENT_METHODS.join(', ')}). A request that may write or trigger anything needs the owner's` +
-          ' decision first.',
+        `${at} allows ${method} ${String(pathname)}: this list allows reads only (` +
+          `${REAL_ENVIRONMENT_METHODS.join(', ')})${exceptions}. A request that may write or trigger anything needs the` +
+          " owner's decision first.",
       );
     }
     if (typeof host !== 'string' || !/^[a-z0-9.-]+(:\d+)?$/.test(host))

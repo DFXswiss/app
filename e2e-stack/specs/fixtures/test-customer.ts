@@ -125,8 +125,8 @@ async function signIn(request: APIRequestContext, key: string): Promise<TestCust
 const signedIn = new Map<string, TestCustomer>();
 
 /**
- * The signed-in customer of `key`, signed in once per worker. A run has one worker, so that is once per run; a test
- * that fails ends its worker, and the next test signs in anew.
+ * The signed-in customer of `key`, signed in once per worker. A run has one worker at a time, so that is once per run,
+ * and again after a failed signed-in test: it ends its worker, and the next test signs in anew.
  */
 export async function testCustomer(request: APIRequestContext, key: string): Promise<TestCustomer> {
   const known = signedIn.get(key);

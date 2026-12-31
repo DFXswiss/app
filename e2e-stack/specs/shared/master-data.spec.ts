@@ -5,7 +5,7 @@
  *
  * front-api answers languages, countries and currencies itself, in `ci` as on the real environments: those tests also
  * demand the response header `x-front-api`. The app asks for the assets with `includePrivate=true`, which front-api
- * forwards to the DFX API, so that answer has no such header.
+ * forwards to the DFX API, so that answer has no such header; the test demands that the request carries that query.
  *
  * The languages and the countries are also checked on the page: the login in German, and the IBAN check of a ticket
  * about an order (a quote link; the form is never submitted, the order does not exist). No page shows the currencies or
@@ -13,7 +13,7 @@
  * half is in test-customer.spec.ts (docs/test-environments.md, "What counts as live coverage of an endpoint").
  *
  * The checks are functions of fixtures/master-data.ts, because master-data-proof.spec.ts (ci only) proves on the same
- * functions that a 503, an empty list and a missing header fail them.
+ * functions that a 503, an empty list, a missing header and a request for the assets without its query fail them.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.

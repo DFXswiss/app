@@ -911,8 +911,8 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call),
   `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it), `master-data.ts`
   (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
-  fail on a 503 and an empty list), `test-customer.ts` (the sign-in of the dedicated test customer and the checks of
-  its pages, which `specs/test-customer-proof.spec.ts` proves likewise); so no
+  fail on a 503, an empty list and a request for the assets without its query), `test-customer.ts` (the sign-in of the
+  dedicated test customer and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -946,12 +946,13 @@ To add a test to an environment:
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
    reads). The list of stg takes reads only (`GET`, `HEAD`), that of prd besides them exactly one write, the sign-in of
    [the test customer](../docs/test-environments.md#the-dedicated-test-customer) (`ALLOWED_WRITES`); loading the config
-   refuses every other one there. The list of dev may also name the writes of the passkey wallet, the key pair login and the company sign-in
+   refuses every other one there. The list of dev may also name the writes of four tests: the passkey wallet, the key
+   pair login, the company sign-in and the sign-in of dev's test customer
    (`WRITING_ENVIRONMENTS`; [the passkey wallet](../docs/test-environments.md#the-passkey-wallet-on-dev),
    [the key pair login](../docs/test-environments.md#the-key-pair-login-on-dev) and
    [the company sign-in](../docs/test-environments.md#the-company-sign-in-on-dev) on dev), each as an entry whose reason
-   says so. A test of the DFX Web Wallet asks for the fixture `runWallet` (the run's one wallet, below); another test
-   that needs a passkey asks for the fixture `virtualPasskey`.
+   says so; the last two share one entry. A test of the DFX Web Wallet asks for the fixture `runWallet` (the run's one
+   wallet, below); another test that needs a passkey asks for the fixture `virtualPasskey`.
 3. Set the environment to `true` in its line of `test-environments.json`. For prd, also check what the test does with
    the switches of `src/config/features/prd.json`, and name the
    file in [docs/test-environments.md](../docs/test-environments.md#tests-on-prd) under the switch it follows.

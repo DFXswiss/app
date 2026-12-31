@@ -72,7 +72,9 @@ The checks of such a test are functions of a module in `e2e-stack/specs/fixtures
 same functions that a 503 and an answer without content fail them: `master-data-proof.spec.ts` for
 `shared/master-data.spec.ts` (`fixtures/master-data.ts`) and `test-customer-proof.spec.ts` for
 `shared/test-customer.spec.ts` (`fixtures/test-customer.ts`). For a list that is never empty an empty one must fail too,
-and the display of the currencies and the assets is proven to fail on its own. Only the ci-only spec may change an answer.
+and the display of the currencies and the assets is proven to fail on its own. For the assets the check of
+`shared/master-data.spec.ts` also demands that the app's request carries `includePrivate=true`, and a request without it
+must fail. Only the ci-only spec may change an answer or a request.
 
 ### Endpoints and their live tests
 
@@ -389,10 +391,11 @@ status, the settings and the buy form.
 
 **What a run does**
 
-- It signs the customer in once, in Node (`e2e-stack/specs/fixtures/test-customer.ts`): `GET /v1/auth/signMessage`, then
-  `POST /v1/auth/signIn` with the address and the signature and nothing else. The tests of the file share that session. A
-  failed test ends Playwright's worker, and the next test signs in anew.
-- One sign-in stores one row of table `ip_log` (`IpCountryGuard`), the change log row of that insert where the change log
+- It signs the customer in once per run, and again after a failed signed-in test, in Node
+  (`e2e-stack/specs/fixtures/test-customer.ts`): `GET /v1/auth/signMessage`, then `POST /v1/auth/signIn` with the
+  address and the signature and nothing else. The tests of the file share that session. A failed test ends Playwright's
+  worker, and the next test signs in anew, so a run with failed tests stores the rows below once per sign-in.
+- Each sign-in stores one row of table `ip_log` (`IpCountryGuard`), the change log row of that insert where the change log
   triggers are installed, and one login event at the fraud screening provider where it is configured. No mail, no KYC and
   no payment follows. From an IP on the DFX API's block list (setting `ipBlacklist`) a sign-in also sets `hasIpRisk` on
   the account, and it stays set. This is the one write on the list of prd, an entry whose reason says

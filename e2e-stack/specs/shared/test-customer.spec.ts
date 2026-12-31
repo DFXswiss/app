@@ -27,8 +27,8 @@
  * Owns no route: /account, /tx, /kyc, /settings and /buy are claimed by the ci-only spec files that open them
  * (registry/).
  *
- * What the test stores: what one POST /v1/auth/signIn stores, once per run (allowed-requests.json, the entry's reason).
- * No other write is sent, and every test proves it for its page.
+ * What the test stores: what a POST /v1/auth/signIn stores (allowed-requests.json, the entry's reason), once per run and
+ * again after a failed test of this file. No other write is sent, and every test proves it for its page.
  */
 
 import { test } from '../fixtures/environment';

@@ -6,7 +6,8 @@
  * endpoint"). For the languages and the countries it also demands that the page works with the list.
  *
  * They live here and not in the spec, because master-data-proof.spec.ts (ci only) runs the same functions against a
- * planted 503, an empty list and a missing header and demands that they fail.
+ * planted 503, an empty list, a missing header and a request for the assets without its query, and demands that they
+ * fail.
  *
  * What the app does with each list without a session (src/, @dfx.swiss/react):
  * - languages (SettingsContextProvider): a page is shown in a language only when the list offers it;
@@ -50,14 +51,21 @@ function answerTo(page: Page, path: string): Promise<Response> {
   );
 }
 
-/** Opens `address` and returns the list the DFX API answered to the app's own request of `path`. */
+/**
+ * Opens `address` and returns the list the DFX API answered to the app's own request of `path`. `query` is the pair
+ * `name=value` that request must carry, where the query decides who answers it.
+ */
 async function openAndReadList(
   page: Page,
   address: string,
   path: string,
-  { frontApi }: { frontApi: boolean },
+  { frontApi, query }: { frontApi: boolean; query?: string },
 ): Promise<Entry[]> {
   const [answer] = await Promise.all([answerTo(page, path), page.goto(address)]);
+  if (query !== undefined) {
+    const sent = new URL(answer.request().url()).search.slice(1).split('&');
+    expect(sent, `GET ${path}: the app's request carries ${query}`).toContain(query);
+  }
   expect(answer.status(), `GET ${path}: status`).toBe(200);
   if (frontApi) {
     expect(ANSWERED_BY_FRONT_API, `GET ${path}: header x-front-api`).toContain(answer.headers()['x-front-api']);
@@ -167,10 +175,11 @@ export async function checkCurrencies(page: Page): Promise<void> {
  * Opening Sell loads the assets: Bitcoin is offered. The page then leads a visitor to the login.
  *
  * The app asks with `includePrivate=true` (App.tsx, includePrivateAssets), which front-api forwards to the DFX API: the
- * answer has no header `x-front-api`, so only its status and content are checked.
+ * answer has no header `x-front-api`, so its status and content are checked, and that the request carries this query.
+ * Without it front-api would answer the request itself, so the test would check another answer than the one it is for.
  */
 export async function checkAssets(page: Page): Promise<void> {
-  const assets = await openAndReadList(page, '/sell', '/v1/asset', { frontApi: false });
+  const assets = await openAndReadList(page, '/sell', '/v1/asset', { frontApi: false, query: 'includePrivate=true' });
   expect(
     incomplete(assets, { id: ID, name: TEXT, uniqueName: TEXT, blockchain: TEXT }),
     'GET /v1/asset: entries without their fields',

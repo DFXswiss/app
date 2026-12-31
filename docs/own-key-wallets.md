@@ -919,8 +919,9 @@ hardware wallet and activating DFX Ultra as gaps.
   `e2e-stack/allowed-requests.json` and in the pinned set of `e2e-stack/specs/test-environments.unit.spec.ts` and adds
   them to the table of writes of `docs/test-environments.md`; step 8 also adds the tile to the inventory there. The line
   of the new file in `e2e-stack/test-environments.json` starts as every line does; switching it on for the development
-  environment is a change of its own, ordered by the owner. The lists of the other deployed environments take reads
-  only, so the file stays off there.
+  environment is a change of its own, ordered by the owner. The list of stg takes reads only, and
+  the list of prd takes besides reads only the sign-in of the dedicated test customer (`POST /v1/auth/signIn`), so the
+  file stays off on both.
 
 No live check connects a device, and none pays, so a binding with a device and sending have no tile in any configuration
 (the binding by the wallet key is what the new tile checks), and connecting a hardware wallet stays a gap of the

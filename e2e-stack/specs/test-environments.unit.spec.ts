@@ -767,10 +767,15 @@ test.describe('allowed-requests.json', () => {
     ]);
   });
 
-  test('a list of a real environment allows reads only', () => {
+  test('the lists of stg and prd allow reads only, but for the one write of prd', () => {
     const quote = { method: 'PUT', host: 'api.dfx.swiss', path: '/v1/buy/quote', why: 'the price quote' };
-    expect(checkAllowedList([quote], 'prd', true).errors).toEqual([
-      'prd[0] allows PUT /v1/buy/quote: a real environment allows reads only (GET, HEAD). A request that may write' +
+    expect(checkAllowedList([quote], 'stg', true).errors).toEqual([
+      'stg[0] allows PUT /v1/buy/quote: this list allows reads only (GET, HEAD). A request that may write' +
+        " or trigger anything needs the owner's decision first.",
+    ]);
+    expect(checkAllowedList([quote], 'prd', true, ALLOWED_WRITES.prd).errors).toEqual([
+      'prd[0] allows PUT /v1/buy/quote: this list allows reads only (GET, HEAD), and of the writes only' +
+        ' POST api.dfx.swiss/v1/auth/signIn. A request that may write' +
         " or trigger anything needs the owner's decision first.",
     ]);
     // A test-only stand-in list may name it.
@@ -783,10 +788,10 @@ test.describe('allowed-requests.json', () => {
       return target;
     };
     expect(() => loadAllowedRequests(file({ dev: [reads], stg: [quote], prd: [reads] }))).toThrow(
-      /stg\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+      /stg\[0\] allows PUT \/v1\/buy\/quote: this list allows reads only/,
     );
     expect(() => loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [quote] }))).toThrow(
-      /prd\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+      /prd\[0\] allows PUT \/v1\/buy\/quote: this list allows reads only/,
     );
     const three = file({ dev: [quote], stg: [reads], prd: [reads] });
     expect(loadAllowedRequests(three).dev).toEqual([quote]);
@@ -795,7 +800,7 @@ test.describe('allowed-requests.json', () => {
     const signIn = { method: 'POST', host: 'api.dfx.swiss', path: '/v1/auth/signIn', why: 'the test customer' };
     expect(loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [signIn] })).prd).toEqual([signIn]);
     expect(() => loadAllowedRequests(file({ dev: [reads], stg: [signIn], prd: [reads] }))).toThrow(
-      /stg\[0\] allows POST \/v1\/auth\/signIn: a real environment allows reads only/,
+      /stg\[0\] allows POST \/v1\/auth\/signIn: this list allows reads only/,
     );
     for (const other of [
       { ...signIn, method: 'PUT' },
@@ -808,7 +813,7 @@ test.describe('allowed-requests.json', () => {
       expect(
         () => loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [signIn, other] })),
         `${other.method} ${other.host}${other.path}`,
-      ).toThrow(/prd\[1\] allows (PUT|POST) \S+: a real environment allows reads only/);
+      ).toThrow(/prd\[1\] allows (PUT|POST) \S+: this list allows reads only/);
     }
     fs.rmSync(three, { force: true });
   });
@@ -2211,7 +2216,7 @@ test.describe('the run mode against a local stand-in', () => {
     expect(runLine(passing.lines)).toMatchObject({ result: 'passed', tests: { passed: 1 }, problems: [] });
     expect(standIn.hits).toContain('PUT /v1/buy/quote');
 
-    // With the reads only, as allowed-requests.json has them for dev, stg and prd: the quote never leaves.
+    // With the reads only, without the quote, which no list of allowed-requests.json names: the quote never leaves.
     standIn.hits.length = 0;
     const stopped = await runStandIn({ standIn, specs, specsDir: SPECS_DIR, allowed: reads });
     expect(stopped.status, stopped.stderr).toBe(1);

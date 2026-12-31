@@ -168,8 +168,10 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **The proof of the master data tests changes the answers of the API in the browser.**
   `e2e-stack/specs/master-data-proof.spec.ts` takes the stack's real answer to `GET /v1/language`, `/v1/country`,
   `/v1/fiat` and `/v1/asset` and hands the page a 503, an empty list or an answer without `x-front-api` instead
-  (`page.route`). A green run proves that the checks of `shared/master-data.spec.ts` fail on such an answer, not that
-  front-api or the DFX API ever answers this way or how often. The live tests themselves change no answer.
+  (`page.route`). One case takes `includePrivate=true` out of the page's own request for the assets (`window.fetch`). A
+  green run proves that the checks of `shared/master-data.spec.ts` fail on such an answer or request, not that front-api
+  or the DFX API ever answers this way, that the app ever asks this way, or how often. The live tests themselves change
+  no answer and no request.
 - **The proof of the test customer changes the answers of the API in the browser.**
   `e2e-stack/specs/test-customer-proof.spec.ts` opens an account of the stack with a key made for the run and hands the
   account, transactions, KYC, settings and buy pages a 503 or an answer without content (`{}`) in place of the stack's

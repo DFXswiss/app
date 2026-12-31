@@ -7,6 +7,9 @@
  * else of the answer stays the real one of the stack, so the planted fault alone is what fails. A control passes the
  * real answer through the same change unaltered and must pass: a failure is the fault's, not the interception's.
  *
+ * The assets are asked for with `includePrivate=true`. A page whose request lost that query must fail the check, whatever
+ * the answer holds.
+ *
  * The languages and the countries are also checked on the page. Those checks run on their own as well, so a list that is
  * missing or empty is caught by what the page shows, not only by the answer.
  *
@@ -14,7 +17,8 @@
  * that the checks catch these faults, not that a deployed front-api or DFX API ever answers this way
  * (docs/test-architecture.md, reality declaration).
  *
- * Owns no route. What the test plants: the changed answers, in its own browser context only. No database, no test data.
+ * Owns no route. What the test plants: the changed answers and the changed request, in its own browser context only. No
+ * database, no test data.
  */
 
 import { expect, test } from './fixtures/environment';
@@ -68,6 +72,20 @@ test.describe('The live tests of the master data turn red', () => {
       }
     });
   }
+
+  test('GET /v1/asset: a request of the app without includePrivate=true fails', async ({ page }) => {
+    // The page's own fetch loses the query, so the changed request is the one the page sends.
+    await page.addInitScript(() => {
+      const ask = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+        if (url.pathname !== '/v1/asset') return ask(input, init);
+        url.searchParams.delete('includePrivate');
+        return ask(input instanceof Request ? new Request(url, input) : url, init);
+      };
+    });
+    await expect(checkAssets(page)).rejects.toThrow("GET /v1/asset: the app's request carries includePrivate=true");
+  });
 
   for (const [name, fault] of [
     ['a 503', NOT_SERVED],
