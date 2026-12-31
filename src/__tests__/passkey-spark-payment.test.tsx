@@ -118,10 +118,9 @@ describe('SparkProgress', () => {
       render(<SparkProgress text="Sending…" testId="stage" nothingSent={false} />);
       expect(shown).toEqual([screen.getByTestId('passkey-spark-progress')]);
       wait(SPARK_WAIT_LONG_MS);
-      expect(shown).toEqual([
-        screen.getByTestId('passkey-spark-progress'),
-        screen.getByTestId('passkey-spark-progress-long'),
-      ]);
+      // The whole box, not only its new line.
+      const box = screen.getByTestId('passkey-spark-progress');
+      expect(shown).toEqual([box, box]);
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
     } finally {
       Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
