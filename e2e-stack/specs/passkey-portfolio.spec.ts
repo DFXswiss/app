@@ -30,7 +30,8 @@
  * wallet-db, front-api, wallet-link and frontend of the loc pair; wallet-api-locdev, wallet-sync-dev with its Spark
  * simulator, front-api-locdev and frontend-locdev; the price mock, bitcoind and electrs). It needs a wallet-api in the
  * stack (the head of the chosen branch, or the `wallet_api` input of the Full-stack E2E workflow, CONTRIBUTING.md
- * "Tests on demand") that has DFXswiss/wallet-api#87 (the portfolio routes and the job), and for the Spark case
+ * "Tests on demand") that has DFXswiss/wallet-api#87 (the portfolio routes and the job), DFXswiss/wallet-api#417 (the
+ * balance per asset, `holdings`; without it the desk says "Assets not available"), and for the Spark case
  * DFXswiss/wallet-api#218.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -276,12 +277,17 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await backToDesk(page, 'Receive');
     await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
     await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
-    const toggle = row.getByRole('button', { name: /^Bitcoin/ });
+    const toggle = row.getByRole('button', { name: /^Test Bitcoin/ });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     const panel = page.getByTestId('passkey-asset-address');
     await expect(panel).toHaveCount(0);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // The network the balance is on stands only here, in the details of the asset.
+    const network = row.getByTestId('passkey-asset-network');
+    await expect(network).toHaveCount(1);
+    await expect(network).toHaveAttribute('data-network', 'BitcoinRegtest');
+    await expect(network).toContainText('0.001 BTC');
     // The glass design shows the whole address in groups of four, the other one shortens it and has it whole as title.
     const shown = row.getByTestId('passkey-asset-address').locator('p').first();
     await expect(shown).toBeVisible();
@@ -293,7 +299,8 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(receiving);
     await toggle.click();
-    await expect(panel).toHaveCount(0);
+    // The glass design keeps the folded panel in the page, hidden.
+    await expect(panel).toBeHidden();
 
     // Where the sync service left it: the holding and the total of the account in wallet-api's database.
     const holdings = await walletDb<{ asset_id: string; state: string; balance: string; value_chf: number }>(
@@ -528,10 +535,19 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     const testValueTotal = page.getByRole('button', { name: /^Total balance .*Test value at the Bitcoin price$/ });
     await expect(testValueTotal).toHaveCount(0);
     const coinRow = assetList(page)
-      .locator('[data-testid="passkey-asset-row"][data-source="chain"]')
+      .locator('[data-testid="passkey-asset-row"][data-asset="test:BTC"]')
       .filter({ hasText: '0.001 BTC' });
     await expect(coinRow.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible({ timeout: 30_000 });
     await expect(coinRow).toHaveAttribute('data-state', 'synced');
+    // One row per asset: the test coin and the real Bitcoin, whose balance is the Spark wallet's. Its network stands in
+    // its details, and the desk has no Lightning balance beside the list.
+    await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(2);
+    const bitcoinRow = assetList(page).locator('[data-testid="passkey-asset-row"][data-asset="BTC"]');
+    await expect(bitcoinRow.getByTestId('passkey-asset-value')).toContainText('0 BTC');
+    await expect(bitcoinRow).not.toContainText('Spark');
+    await expect(page.getByTestId('passkey-spark-balance')).toHaveCount(0);
+    await bitcoinRow.getByRole('button', { name: /^Bitcoin/ }).click();
+    await expect(bitcoinRow.locator('[data-testid="passkey-asset-network"][data-network="Spark"]')).toBeVisible();
     const [stored] = await walletDb<{ total_chf: number }>(
       `SELECT total_chf FROM portfolio_account WHERE wallet_account_id = $1`,
       [accountId],

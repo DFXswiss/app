@@ -259,7 +259,7 @@ export async function openSparkWallet(page: Page): Promise<void> {
 
 /**
  * A new passkey wallet of the DEV build in a browser context of its own, its Spark session open (the desk shows the
- * Lightning row). Two of them are two devices with two accounts. `withoutGlass`: `sparkPage`.
+ * Lightning balance, sparkBalanceShown). Two of them are two devices with two accounts. `withoutGlass`: `sparkPage`.
  */
 export async function newSparkWallet(browser: Browser, name: string, withoutGlass = false): Promise<SparkWalletPage> {
   const { context, page, requests, lnurlServer } = await sparkPage(browser, withoutGlass);
@@ -288,23 +288,47 @@ export function keepWalletAwake(page: Page): () => void {
 }
 
 /**
- * The Lightning balance on the desk: its row or, in the glass design, the welcome view. That view shows only once the desk
- * knows that the wallet holds nothing, its Lightning balance included.
+ * The amount of the asset Bitcoin in «Your assets», once wallet-api has it over all its networks (never while one of
+ * them syncs). It includes the Lightning balance, which has no row of its own there (DFXswiss/wallet-api#417). On DEV's
+ * profile it is that balance: the coins of the regtest chain are the asset "Test Bitcoin".
  */
-export function sparkBalanceShown(page: Page): Locator {
-  const row = page.getByTestId('passkey-spark-sats').first();
-  return glassOn(page) ? row.or(page.getByTestId('passkey-welcome')).first() : row;
-}
-
-/** The sats of the Lightning row of the desk; none on the welcome view of an empty wallet (sparkBalanceShown). */
-export async function sparkBalance(page: Page): Promise<number> {
-  if (glassOn(page) && (await page.getByTestId('passkey-welcome').isVisible())) return 0;
-  return digits(await page.getByTestId('passkey-spark-sats').first().textContent());
+function bitcoinAmount(page: Page): Locator {
+  return page
+    .locator('[data-testid="passkey-asset-row"][data-asset="BTC"]')
+    .getByTestId('passkey-asset-value')
+    .filter({ hasText: /\d BTC/ });
 }
 
 /**
- * Waits until the Lightning row of the desk shows `expected` sats (the wallet reads its balance by itself). Only the
- * desk has that row: on another page this fails by its name after 30 s, instead of a poll that never reads a value.
+ * The Lightning balance on the desk: in the row of the asset Bitcoin, on the card of its own where the desk has no asset
+ * list, or, in the glass design, the welcome view. That view shows only once the desk knows that the wallet holds
+ * nothing, its Lightning balance included.
+ */
+export function sparkBalanceShown(page: Page): Locator {
+  const shown = bitcoinAmount(page).or(page.getByTestId('passkey-spark-sats'));
+  return (glassOn(page) ? shown.or(page.getByTestId('passkey-welcome')) : shown).first();
+}
+
+/** The Lightning balance of the desk in sats; none on the welcome view of an empty wallet (sparkBalanceShown). */
+export async function sparkBalance(page: Page): Promise<number> {
+  if (glassOn(page) && (await page.getByTestId('passkey-welcome').isVisible())) return 0;
+  const text = (await sparkBalanceShown(page).textContent()) ?? '';
+  const btc = /^([\d.]+) BTC/.exec(text);
+  return btc ? Math.round(Number(btc[1]) * 100_000_000) : digits(text);
+}
+
+/** The value of the Lightning balance in CHF, beside the balance (sparkBalanceShown). */
+export function sparkValueShown(page: Page): Locator {
+  return bitcoinAmount(page)
+    .filter({ hasText: /CHF\s?[0-9.,'’]+$/ })
+    .or(page.getByTestId('passkey-spark-fiat').filter({ hasText: /^CHF [0-9.,'’]+$/ }))
+    .first();
+}
+
+/**
+ * Waits until the desk shows a Lightning balance of `expected` sats: wallet-api's sync service values it in the
+ * portfolio, at most every 30 s, and the desk reads it by itself (its live updates). Only the desk shows it: on another
+ * page this fails by its name after 30 s, instead of a poll that never reads a value.
  */
 export async function expectSparkBalance(page: Page, expected: number, timeout = 180_000): Promise<void> {
   await expect(sparkBalanceShown(page), 'the desk shows the Lightning balance').toBeVisible({

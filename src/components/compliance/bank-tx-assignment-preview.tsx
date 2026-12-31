@@ -16,6 +16,10 @@ const EffectTexts: Record<string, string> = {
   StaysUnassigned: 'it stays in the list of unassigned bank transactions',
   InternalTransferRecorded: 'whether both accounts belong to DFX is recorded',
   TransactionCreated: 'the transaction of the customer is created',
+  TransactionRequestCompleted: 'the matching open transaction request of the route is completed',
+  CustodyOrderLinked: 'the purchase is linked to the existing custody order',
+  CustodyOrderCreated: 'a new custody order is created for the customer',
+  PaymentWebhookSent: 'the wallet services connected to the customer get a payment webhook',
   SenderBankDataStored: 'the account of the sender is stored as a bank account of the customer',
   AmlCheck: 'the AML check of the payment follows',
   CustomerMail: 'the customer gets a mail once the AML check has a result',
@@ -119,9 +123,14 @@ const isPreview = objectOf({
   previewToken: optional(isText),
 });
 
+// The confirmation states which amount goes where, so nothing is saved without an amount and its currency.
+function namesAmount({ amount, currency }: BankTxAssignmentPreview['bankTx']): boolean {
+  return isNumber(amount) && !!currency?.trim();
+}
+
 // Whether an answer of GET bankTx/:id/assignmentPreview is the preview of exactly the assignment asked for, with every
 // field the page shows in its form. A buy route is always the one asked for, and only an answer that refuses may leave
-// the route or its customer out. Fails closed: any other answer is no preview.
+// the amount, its currency, the route or its customer out. Fails closed: any other answer is no preview.
 export function isPreviewOf(
   answer: unknown,
   id: number,
@@ -132,14 +141,14 @@ export function isPreviewOf(
 
   const { bankTx, buy, customer, refusals, type: answeredType } = answer as BankTxAssignmentPreview;
   if (bankTx.id !== id || answeredType !== type || (buy && buy.id !== buyId)) return false;
-  return type !== BUY_CRYPTO || refusals.length > 0 || (buy != null && customer != null);
+  return refusals.length > 0 || (namesAmount(bankTx) && (type !== BUY_CRYPTO || (buy != null && customer != null)));
 }
 
 // Whether the preview names everything the admin confirms and may be saved: no refusal, the token that binds the save,
-// and for a buy route the route and its customer. Fails closed.
+// the amount with its currency, and for a buy route the route and its customer. Fails closed.
 export function isAssignmentSaveable(preview: BankTxAssignmentPreview): boolean {
   const namesTarget = preview.type !== BUY_CRYPTO || (preview.buy != null && preview.customer != null);
-  return preview.refusals.length === 0 && !!preview.previewToken && namesTarget;
+  return preview.refusals.length === 0 && !!preview.previewToken && namesAmount(preview.bankTx) && namesTarget;
 }
 
 function amountText({ amount, currency }: BankTxAssignmentPreview['bankTx']): string {
@@ -185,6 +194,11 @@ export function assignmentSentence(translate: Translate, preview: BankTxAssignme
       });
 }
 
+// A code the API sends more than once is shown once.
+function uniqueCodes(codes: string[]): string[] {
+  return Array.from(new Set(codes));
+}
+
 export function AssignmentWarnings({ warnings }: { warnings: string[] }): JSX.Element | null {
   const { translate } = useSettingsContext();
   if (warnings.length === 0) return null;
@@ -197,7 +211,7 @@ export function AssignmentWarnings({ warnings }: { warnings: string[] }): JSX.El
     >
       <p className="font-semibold">{translate('screens/compliance', 'Check this before you save')}</p>
       <ul className="list-disc pl-5">
-        {warnings.map((code) => (
+        {uniqueCodes(warnings).map((code) => (
           <li key={code}>{codeText(translate, WarningTexts, code, 'The server warns about {{code}}.')}</li>
         ))}
       </ul>
@@ -217,7 +231,7 @@ function AssignmentRefusals({ refusals }: { refusals: string[] }): JSX.Element {
       <p className="font-semibold">{translate('screens/compliance', 'This assignment cannot be saved')}</p>
       <ul className="list-disc pl-5">
         {refusals.length > 0 ? (
-          refusals.map((code) => (
+          uniqueCodes(refusals).map((code) => (
             <li key={code}>{codeText(translate, RefusalTexts, code, 'The server refuses it with {{code}}.')}</li>
           ))
         ) : (

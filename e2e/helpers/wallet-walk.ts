@@ -223,7 +223,7 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await look('home, history open');
     const asset = page
       .getByTestId('passkey-asset-row')
-      .getByRole('button', { name: /^Bitcoin/ })
+      .getByRole('button', { name: /^Test Bitcoin/ })
       .first();
     await asset.click();
     await expect(asset).toHaveAttribute('aria-expanded', 'true');

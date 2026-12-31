@@ -102,6 +102,7 @@ import {
   showOnCamera,
   sparkBalance,
   sparkBalanceShown,
+  sparkValueShown,
   sparkBrowserArgs,
   sparkConfig,
   sparkLookupsOn,
@@ -276,7 +277,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
     // The balance in sats and its value in CHF, as wallet-api holds them.
     await expectSparkBalance(page, 3000 + secondSats);
-    await expect(page.getByTestId('passkey-spark-fiat')).toHaveText(/^CHF [0-9.,'’]+$/, { timeout: 60_000 });
+    await expect(sparkValueShown(page)).toBeVisible({ timeout: 60_000 });
     // The two payments: stored by the sync service, and listed on the desk.
     const stored = await sparkPayments(a.accountId);
     expect(stored.filter((row) => row.direction === 'receive').map((row) => row.amount_sats)).toEqual(

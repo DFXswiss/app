@@ -1,0 +1,15 @@
+e79b4d75,2026-12-31T03:34:23Z,544.988,8,pass,,e2e/lightning
+e79b4d75,2026-12-31T03:43:29Z,724.407,8,pass,,e2e/passkey fiat values
+e79b4d75,2026-12-31T03:55:35Z,321.456,8,fail,,e2e/passkey networks
+e79b4d75,2026-12-31T04:00:57Z,123.843,8,pass,,e2e/passkey offline
+e79b4d75,2026-12-31T03:11:23Z,1414.948,8,pass,,e2e/stack setup
+e79b4d75,2026-12-31T03:03:22Z,14.657,8,pass,,handbook image
+e79b4d75,2026-12-31T03:04:10Z,46.466,8,pass,,jest/passkey desk
+e79b4d75,2026-12-31T03:05:36Z,7.142,8,pass,,jest/passkey lightning
+e79b4d75,2026-12-31T03:06:19Z,8.939,8,pass,,jest/passkey settings
+e79b4d75,2026-12-31T03:07:03Z,5.981,8,pass,,jest/passkey values
+e79b4d75,2026-12-31T03:07:53Z,10.165,8,pass,,jest/passkey wallet
+e79b4d75,2026-12-31T03:08:43Z,7.606,8,pass,,jest/tooling
+e79b4d75,2026-12-31T04:10:14Z,337.008,8,pass,,visual/passkey settings
+e79b4d75,2026-12-31T04:15:52Z,510.611,8,pass,,visual/passkey wallet
+e79b4d75,2026-12-31T04:24:25Z,519.760,8,pass,,visual/passkey wallet states
