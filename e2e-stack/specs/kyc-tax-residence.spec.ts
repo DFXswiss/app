@@ -1030,9 +1030,7 @@ test.describe('KYC step TaxResidence', () => {
     const states = receiving(apiCountries);
     const question = page.getByRole('button', { name: 'Which states receive transaction data?', exact: true });
     const sendsSettings = apiCountries.some((c) => 'carfEnable' in c);
-    test
-      .info()
-      .annotations.push({ type: 'switch', description: `dfx-api:carfStates=${sendsSettings ? 'on' : 'off'}` });
+    test.info().annotations.push({ type: 'switch', description: `dfx-api:carfStates=${sendsSettings ? 'on' : 'off'}` });
     // the browser's own answer, from front-api's database route, names the same states as the API: a front-api that
     // leaves the settings out hides the FAQ from the customer and fails here
     expect(served, 'states that receive data in the country list of the browser').toEqual(states);

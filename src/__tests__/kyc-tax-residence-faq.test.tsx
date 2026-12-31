@@ -19,8 +19,11 @@ jest.mock('@dfx.swiss/react-components', () => {
   };
 });
 
-const mockSettings: { countries: object[]; language?: { symbol: string }; translate: (ns: string, key: string) => string } =
-  { countries: [], translate: (_namespace, key) => key };
+const mockSettings: {
+  countries: object[];
+  language?: { symbol: string };
+  translate: (ns: string, key: string) => string;
+} = { countries: [], translate: (_namespace, key) => key };
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
 
 import { fireEvent, render, screen } from '@testing-library/react';
