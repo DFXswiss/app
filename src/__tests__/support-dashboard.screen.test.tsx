@@ -12,6 +12,8 @@ const mockGetUserData = jest.fn();
 const mockCopy = jest.fn();
 
 const mockAuth = { role: 'Admin' as string | undefined, hasSession: true };
+// the API's signal for the ticket type SecurityIssue; undefined is an older API
+let mockSecuritySignal: boolean | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   SupportIssueInternalState: {
@@ -33,6 +35,7 @@ jest.mock('@dfx.swiss/react', () => ({
     NOTIFICATION_OF_CHANGES: 'NotificationOfChanges',
     BUG_REPORT: 'BugReport',
     VERIFICATION_CALL: 'VerificationCall',
+    SECURITY_ISSUE: 'SecurityIssue',
   },
   Department: {
     SUPPORT: 'Support',
@@ -91,9 +94,14 @@ jest.mock('src/components/support-templates/template-picker-modal', () => ({
 
 // The API's answer for the session (capabilities of GET /v2/user), standing in for the session's role.
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({
-    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.hasSession ? mockAuth.role : undefined),
-  }),
+  useSessionUser: () => {
+    const user = jest
+      .requireActual('src/__fixtures__/staff-capabilities')
+      .staffUserForRole(mockAuth.hasSession ? mockAuth.role : undefined);
+    return {
+      user: user && { capabilities: { ...user.capabilities, canCreateSecurityIssue: mockSecuritySignal } },
+    };
+  },
 }));
 
 jest.mock('src/hooks/guard.hook', () => ({
@@ -231,6 +239,7 @@ describe('SupportDashboardScreen', () => {
     jest.clearAllMocks();
     mockAuth.role = 'Admin';
     mockAuth.hasSession = true;
+    mockSecuritySignal = undefined;
     mockGetIssueList.mockResolvedValue({ data: [], total: 0 });
     mockGetIssueCounts.mockResolvedValue({ OnHold: 0, Canceled: 0, Completed: 0 });
     mockGetIssueActivity.mockResolvedValue({ count: 0 });
@@ -292,6 +301,21 @@ describe('SupportDashboardScreen', () => {
     expect(filterSelect('Type')).toHaveValue('');
     expect(filterSelect('State')).toHaveValue('');
     expect(filterSelect('Department')).toHaveValue('');
+  });
+
+  it('filters by the security type only when the API signals it', async () => {
+    const { unmount } = render(<SupportDashboardScreen />);
+    await flushDebounce();
+    expect(filterSelect('Type').querySelector('option[value="SecurityIssue"]')).toBeNull();
+    unmount();
+
+    mockSecuritySignal = true;
+    render(<SupportDashboardScreen />);
+    await flushDebounce();
+    mockGetIssueList.mockClear();
+    fireEvent.change(filterSelect('Type'), { target: { value: 'SecurityIssue' } });
+    await flushDebounce();
+    expect(mockGetIssueList).toHaveBeenCalledWith({ states: 'Created,Pending', type: 'SecurityIssue' });
   });
 
   it('hides the department filter on Open for Support role', async () => {
