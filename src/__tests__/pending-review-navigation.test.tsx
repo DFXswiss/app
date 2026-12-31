@@ -74,6 +74,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import type { JSX } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { PendingReviewsSection } from 'src/components/compliance/pending-reviews-section';
+import { FeatureFlags } from 'src/config/feature-flags';
 import type { ComplianceUserData, KycStepInfo } from 'src/hooks/compliance.hook';
 import ComplianceReviewScreen from 'src/screens/compliance-review.screen';
 
@@ -165,7 +166,15 @@ async function openItem(stepId: number): Promise<void> {
 }
 
 describe('from a Pending Reviews item to the review of its step', () => {
+  const shippedInternalPages = FeatureFlags.internalPages;
+
+  afterAll(() => {
+    FeatureFlags.internalPages = shippedInternalPages;
+  });
+
   beforeEach(() => {
+    // the real navigation opens a staff page only while the switch internalPages is on
+    FeatureFlags.internalPages = true;
     jest.clearAllMocks();
     mockGetPendingReviewItems.mockResolvedValue([
       { id: 22, userDataId: 7, userName: 'Fixture User', date: '2026-09-12' },

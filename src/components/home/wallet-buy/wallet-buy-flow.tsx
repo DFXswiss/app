@@ -27,6 +27,7 @@ import {
   chooseAsset,
   EVM_CONFIRM_FAILED,
   EVM_LOGIN_TEXTS,
+  EVM_LOGIN_WAYS,
   isEvmAsset,
 } from '../wallet-trade-kit/evm-trade';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
@@ -679,8 +680,9 @@ function BuyForm({
         <span>{t(EVM_LOGIN_TEXTS[state.fault])}</span>
       </TradeNotice>
     );
-    // An address of another account stays that account's: asking again changes nothing, another asset does.
-    if (state.fault !== 'taken') primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
+    const way = EVM_LOGIN_WAYS[state.fault];
+    if (way === 'retry') primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
+    if (way === 'leave') primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
   } else if (state.kind === 'unrecognized') {
     side = (
       <TradeNotice

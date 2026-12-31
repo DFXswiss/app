@@ -12,6 +12,7 @@
   "walletReload": true,
   "walletPasskeyOnOpen": true,
   "realunitCustomerExport": true,
+  "internalPages": true,
   "walletTradePages": true,
   "walletBuyFlow": true,
   "walletSellFlow": true,
