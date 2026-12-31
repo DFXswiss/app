@@ -1,9 +1,9 @@
 /**
  * What a BitBox02 and the maker's library do, shown with the maker's firmware simulators (compose.yml, bitbox02-*)
  * before the wallet builds on it: the proofs of docs/own-key-wallets.md, section 8.2, whose numbers the titles carry.
- * The page is one of the harness (fixtures/bitbox02-page.ts), because the app has no code for these functions yet. The
- * proofs run on `@bitboxswiss/bitbox-api`; the last case shows the limit of `bitbox-api`, which the signer uses today
- * and on which proof 11 failed. Proof 1 is the BitBox02 case of hardware-wallet.spec.ts, on the app's own page.
+ * The page is one of the harness (fixtures/bitbox02-page.ts), without the app's code. The proofs run on
+ * `@bitboxswiss/bitbox-api`, which the signer uses; the last case shows the limit of its predecessor `bitbox-api`, on
+ * which proof 11 failed. Proof 1 is the BitBox02 case of hardware-wallet.spec.ts, on the app's own page.
  *
  * Owns no route. Every case prints what it saw as `proof <number>: …`, so the output of a run is the evidence.
  */
@@ -385,7 +385,7 @@ test.describe('A BitBox02 firmware simulator', () => {
   }
 });
 
-test("limit of bitbox-api 0.13.0, not proof 11: today's library cannot close the connection while a request waits", async ({
+test("limit of bitbox-api 0.13.0, not proof 11: the older library cannot close the connection while a request waits", async ({
   page,
 }) => {
   test.setTimeout(180_000);

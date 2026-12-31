@@ -30,9 +30,9 @@
  * (`Browser_LocalNetworkPermissionMissing`) has no case: see docs/test-architecture.md, "The Trezor cases of the
  * hardware wallet page replace Trezor Suite and have no device".
  *
- * BitBox02: the real `bitbox-api` of the page's signer talks to a firmware simulator of the maker (compose.yml,
- * bitbox02-a) through a `navigator.hid` whose reports the test process relays (fixtures/bitbox02-hid.ts). The page
- * pairs, reads the account key and sends it to wallet-api as for the Trezor. This is proof 1 of
+ * BitBox02: the real `@bitboxswiss/bitbox-api` of the page's signer talks to a firmware simulator of the maker
+ * (compose.yml, bitbox02-a) through a `navigator.hid` whose reports the test process relays (fixtures/bitbox02-hid.ts).
+ * The page pairs, reads the account key and sends it to wallet-api as for the Trezor. This is proof 1 of
  * docs/own-key-wallets.md, section 8.2; the others are in bitbox02-simulator.spec.ts.
  *
  * Pending (test.fixme below) - see docs/hardware-wallets.md:

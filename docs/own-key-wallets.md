@@ -59,11 +59,11 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 - The DFX sign-in with a BitBox02 (`src/hooks/wallets/bitbox.hook.ts`) signs the sign-in message with the key of the
   account, address type and index the user chooses, by default account 0, native segwit and index 0, always with
   coin type 0.
-- `bitbox-api` keeps the pairing of the browser with each BitBox02 it has paired with in `localStorage` (key
+- The maker's library keeps the pairing of the browser with each BitBox02 it has paired with in `localStorage` (key
   `bitbox02Config`: the browser's key of the encrypted channel and the public key of each device), so a paired device
-  connects without the pairing code. `/wallet/hardware` and the BitBox02 sign-in of the main app share that entry,
-  nothing removes it, and the list of places in CONTRIBUTING.md, "The device never stores wallet data", item 4, does not
-  name it.
+  connects without the pairing code. The signer of the wallet (`@bitboxswiss/bitbox-api`) and the BitBox02 sign-in of the
+  main app (its predecessor `bitbox-api`) share that entry, nothing removes it, and the list of places in
+  CONTRIBUTING.md, "The device never stores wallet data", item 4, does not name it.
 
 **wallet-api** (the names in quotes are sections of its `README.md`)
 
@@ -144,7 +144,7 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
    names the check for it.
 6. **No wallet datum is stored on the device that runs the browser** (CONTRIBUTING.md, "The device never stores wallet
    data"). The key set is in wallet-api; a signature that is not submitted yet is in the memory of the tab only. The one
-   place these flows keep is the pairing entry of `bitbox-api` that exists today (PLT-4).
+   place these flows keep is the pairing entry of the BitBox02 library that exists today (PLT-4).
 7. **Every account kind gets the same** (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): an account of
    a passkey with PRF, of a passkey with a password and of an e-mail address with a password.
 
@@ -250,7 +250,7 @@ What the checks of the client do not find, and what does:
 - **PLT-3** A Ledger and a Trezor keep what `/wallet/hardware` does for them today. Their account shows the receive
   address of RCV-1 to RCV-4, which needs no device, and keeps today's check on the device, which then runs on the
   address of `receive.index`.
-- **PLT-4** The pairing entry of `bitbox-api` (section 2) stays as it is: it holds no wallet datum, the BitBox02 sign-in
+- **PLT-4** The BitBox02 pairing entry (section 2) stays as it is: it holds no wallet datum, the BitBox02 sign-in
   of the main app shares it, and without it every connection asks for the pairing code again. The pull request of step 4
   enters it in item 4 of "The device never stores wallet data" with its exact content and its reason; that entry needs
   the owner's decision (8.1).
@@ -361,15 +361,13 @@ The app and the packages build on these rules; the part of wallet-api for a key 
   a line says "The previous address was used. This is your new address." A `receive` with a lower index, after a payment
   that was replaced or dropped, replaces them the same way without that line. Without live updates the address changes
   when the view is opened and on "Reload data", the control both pages have (APP-1, APP-2). While `receiveMissing` is
-  `scanning` the view of a key set (B, C) loads nothing by a timer of its own: the end of the scan reaches it as an event
-  of wallet-api, which the live version follows. The view of `/wallet/hardware` (A) still loads the wallet again every
-  five seconds by itself meanwhile, also without live updates: an `xpub` wallet that was used before advances by one
-  window of addresses with each read.
-  Under the [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
-  both timed loads are defects to be repaired. The load every 60 seconds does not yet meet point 6 of that rule: it runs
-  in place of the stream while the stream is down, so the user depends on it, and no event it finds is logged. The load
-  every five seconds stands in for an event: the end of a scan has to reach the view as an event of wallet-api, and no
-  read of the view may be what drives the scan.
+  `scanning` no Receive view, of an `xpub` wallet (A) or of a key set (B, C), may load by a timer of its own: such a load
+  stands in for an event and is a defect under the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). The
+  end of the scan has to reach the view as an event of wallet-api, which the live version follows, and no read of the
+  view may be what drives the scan. The view of a key set has no such timer. The load every 60 seconds is a defect to be
+  repaired too, because it does not yet meet point 6 of that rule: it runs in place of the stream while the stream is
+  down, so the user depends on it, and no event it finds is logged.
 - **RCV-5** "Check on BitBox02" shows the same address on the device: for A the address of the account, for B and C the
   address of the registered multisig account. The page compares the address the device returns with the address of its
   request, the one at the index it asked for, and not with the address the view shows by then; a difference reads "The
@@ -985,17 +983,18 @@ with step 7, the three writes of the new tile with step 8.
 
 **Every proof but proof 6 has passed, proofs 2 to 5 and 7 to 11 with `@bitboxswiss/bitbox-api` 0.4.0.** Proof 6 cannot
 be shown with the published simulator, so nothing of steps 2 to 8 may rest on a refusal at the device, nor on a hold
-longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of today's signer: the signers of
-PKG-3 (steps 3 and 6 of section 7) have to be built on `@bitboxswiss/bitbox-api`, the maker's successor package. That
-version pins `bitcoinjs-lib` 7.0.1, which has a published advisory; PKG-3 settles it before the library reaches the
-product (`e2e-stack/README.md`, "BitBox02 simulators").
+longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of the signer at that time: the
+signers of PKG-3 (steps 3 and 6 of section 7) are therefore built on `@bitboxswiss/bitbox-api` 0.4.0, the maker's
+successor package. That version pins `bitcoinjs-lib` 7.0.1, which has a published advisory; the `package.json` of the app
+lifts it to a version without it (`docs/hardware-wallets.md`).
 
 Results of the test run `tr-bced037fd92b` of commit `5bcf4d2f` (2026-12-29, an arm64 test VM with 8 cores, the
 simulators under emulation; 41 cases passed, none failed, 3 are `test.fixme`):
 
-- **Proof 1: passed, on `bitbox-api` 0.13.0,** because today's product page uses it. `/wallet/hardware` paired with a
-  simulator of 9.29.0, whose only screen was the pairing code, and sent wallet-api the account key of the published test
-  seed with its origin `[4c00739d/84'/1'/0']`. So 9.29.0 accepts the order of that library, which sends the unlock
+- **Proof 1: passed, on `bitbox-api` 0.13.0,** which the product page used in that run; its case now runs on
+  `@bitboxswiss/bitbox-api` 0.4.0, for which this result does not stand. `/wallet/hardware` paired with a simulator of
+  9.29.0, whose only screen was the pairing code, and sent wallet-api the account key of the published test seed with its
+  origin `[4c00739d/84'/1'/0']`. So 9.29.0 accepts the order of that library, which sends the unlock
   before the pairing, although the maker's Go library sends it after the pairing from 9.28.0 on. The simulator is
   unlocked since its seeding, so this does not show that a locked device asks for its password in that order; that needs
   a hardware BitBox02.
@@ -1052,7 +1051,7 @@ goes to the owner with the alternatives; nothing is built on an assumption.
 
 | #   | Proof                                                                                                                                  | Passed when                                                                                                                                                                                                                                                                                                                             |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The `navigator.hid` fixture and the relay connect the page's `bitbox-api` to a simulator                                               | today's `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                               |
+| 1   | The `navigator.hid` fixture and the relay connect the page's BitBox02 library to a simulator                                           | today's `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                               |
 | 2   | Three simulator instances hold three different seeds                                                                                   | their master fingerprints differ                                                                                                                                                                                                                                                                                                        |
 | 3   | The firmware shows the message of POP-2 and signs it with the keys of POP-3, below `m/84'` and `m/48'`                                 | the simulator printed the message, and a verification against the key derived from the account key accepts both signatures                                                                                                                                                                                                              |
 | 4   | The firmware registers the account of KEY-4, signs its payment on regtest and takes its change as the wallet's own                     | Bitcoin Core accepts a payment signed by two instances, and each instance printed the recipient, the amount and the fee and no screen for the change output                                                                                                                                                                             |
