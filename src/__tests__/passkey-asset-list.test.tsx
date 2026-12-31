@@ -514,6 +514,17 @@ describe('PasskeyAssetList', () => {
       expect(panel).not.toBeVisible();
     });
 
+    it('names the network of the only known address under a glass row of an asset on two networks', () => {
+      const offered = { ...addresses('Bitcoin Mainnet'), keyOf: (id: string) => (id === 'Bitcoin' ? id : undefined) };
+      renderGlass(<PasskeyAssetList rows={[btcOnBoth]} currency="EUR" addresses={offered} />);
+      fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
+      expect(screen.getAllByTestId('passkey-asset-network')).toHaveLength(2);
+      const panel = screen.getByTestId('passkey-asset-address');
+      expect(within(panel).getByText('Bitcoin Mainnet')).toBeInTheDocument();
+      expect(within(panel).queryByText('Address')).toBeNull();
+      expect(within(panel).getByRole('button', { name: 'Copy address Bitcoin Mainnet' })).toBeInTheDocument();
+    });
+
     it('offers the code of an address in a glass row only where the caller has a page for it', () => {
       const onShowCode = jest.fn();
       const glass = (offersCode: boolean) => (

@@ -993,7 +993,8 @@ build with the switch off has it.
   network shows the Bitcoin icon in place of the label over the address, with that label as its accessible name. Every
   other row keeps the label of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all
   EVM chains share). When it is off, the rows show as before. In the glass design (`walletGlassDesign`) an expanded row
-  with one address says "Address". It has no route, menu entry or backend request of its own;
+  of an asset on one network says "Address"; on more than one network each address has the label of its own. It has no
+  route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 - Spark and Lightning in the DFX Web Wallet (the device session, the Lightning balance, receiving and paying) have no
   switch in this app, because they depend on wallet-api

@@ -205,17 +205,17 @@ export default function PasskeyAssetList({
       <div id={id} data-testid="passkey-asset-details" className="border-t border-dfxGray-400">
         <ul className="px-4 py-2">{details.networks.map(networkLine)}</ul>
         {details.addresses.map((address) => (
-          <Fragment key={address.key}>{addressPanel(title, address, details.addresses.length > 1)}</Fragment>
+          <Fragment key={address.key}>{addressPanel(title, address, details.networks.length > 1)}</Fragment>
         ))}
       </div>
     );
   }
 
-  // `several`: the asset has more than one address, so each one names its kind or network.
+  // `several`: the asset is on more than one network, so an address names its own, also where it is the only one known.
   function addressPanel(title: string, expand: AddressView, several: boolean): JSX.Element {
     const row = expand.read();
     if (glass) {
-      // One address names no kind of address: On-Chain, Spark and Lightning belong to Receive.
+      // On one network the address names no kind of address: On-Chain, Spark and Lightning belong to Receive.
       const name = several ? row.label : title;
       return (
         <div data-testid="passkey-asset-address">
