@@ -230,7 +230,9 @@ async function openStep(
 
   // a step link of the own account asks before it starts
   await page.getByRole('button', { name: 'Start' }).click();
-  await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+  // the account's own section, headed "Tax residences": a known controlling person has a "Tax residence 1" as well
+  const ownSection = page.getByText('Tax residences', { exact: true }).locator('xpath=..');
+  await expect(ownSection.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
 }
 
 async function confirmAndSubmit(page: Page): Promise<void> {
