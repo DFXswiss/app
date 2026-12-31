@@ -143,8 +143,13 @@ type LoadedPart = (typeof LOADED_PARTS)[number];
 // The load a live event starts is a background load: when it fails, the screens keep what they show and name no failure
 // (CONTRIBUTING.md, `walletLiveUpdates`). The package keeps the values and names the code whoever asked, so `shown()`
 // leaves out the code of a load marked with `start()`. A failure that already shows stays, and the failure of any other
-// load (the 15 s timer, Try again, Show more) shows as before. A load that overtakes a marked one counts as marked.
-function quietLiveLoads(): { start: () => void; shown: (wallet: SparkWalletInterface) => SparkWalletInterface } {
+// load (the 15 s timer, Try again, Show more) shows as before. A load the package starts itself counts as marked when
+// it overtakes a marked one; Try again takes the mark away with `end()`, as its answer replaces that of the live load.
+function quietLiveLoads(): {
+  start: () => void;
+  end: () => void;
+  shown: (wallet: SparkWalletInterface) => SparkWalletInterface;
+} {
   const seen = new Map<LoadedPart, { errorCode?: string }>();
   const quiet = new Set<LoadedPart>();
   let live = false;
@@ -152,12 +157,15 @@ function quietLiveLoads(): { start: () => void; shown: (wallet: SparkWalletInter
     start: () => {
       live = true;
     },
+    end: () => {
+      live = false;
+    },
     shown: (wallet) => {
       let ended = false;
       for (const name of LOADED_PARTS) {
         const part = wallet[name];
         const before = seen.get(name);
-        // The package replaces a part only when a load of it starts or ends.
+        // The same object: nothing of this part changed since the last look.
         if (part === before) continue;
         seen.set(name, part);
         if (part.loading) continue;
@@ -267,10 +275,14 @@ function SparkLink({
   // The package ignores loadMorePayments() while it reads the list. "Show more" is kept until that read ended (the
   // effect of the live events below) and shows as loading meanwhile, so a live event costs the visitor no click.
   const [moreAsked, setMoreAsked] = useState(false);
-  const withMore = (shown: SparkWalletInterface): SparkWalletInterface => ({
+  const withActions = (shown: SparkWalletInterface): SparkWalletInterface => ({
     ...shown,
     ...(moreAsked ? { payments: { ...shown.payments, loadingMore: true } } : {}),
     loadMorePayments: async () => setMoreAsked(true),
+    refresh: () => {
+      liveLoads.end();
+      return wallet.refresh();
+    },
   });
   useEffect(() => {
     onChange(
@@ -278,7 +290,7 @@ function SparkLink({
         ? { status: 'unavailable' }
         : {
             status: 'open',
-            wallet: withMore(liveLoads.shown(wallet)),
+            wallet: withActions(liveLoads.shown(wallet)),
             lookups: { createLnurlLookup, getLnurlLookup, renewLnurlLookup },
             ...(deviceLnurl ? { deviceLnurl } : {}),
             confirmation,
@@ -289,13 +301,15 @@ function SparkLink({
 
   // A live event of wallet-api (passkey-live.ts) reads balance, payments and sends again together with the desk; the
   // wallet's own timer (15 s) stays the fallback, and what is shown stays until the answer is in. Only while the session
-  // runs, as that timer: a session that runs again reads by itself, so an event it missed is not kept for later. After
-  // the effect that shows the wallet, so an answer that came with the event is not taken for the answer of this load.
-  // refresh() drops the answer of every load under way, so events that arrive during a load are read together, once it
-  // ended; a page "Show more" asked for meanwhile goes first.
+  // runs, as that timer: a session that runs again reads by itself, so an event it missed is not kept for later, also
+  // when a read is still under way. After the effect that shows the wallet, so an answer that came with the event is not
+  // taken for the answer of this load. refresh() drops the answer of every load under way, so events that arrive during a
+  // load are read together, once it ended; a page "Show more" asked for meanwhile goes first.
   const live = useLiveVersion();
   const liveSeen = useRef(live);
+  const running = wallet.session.status === 'running';
   useEffect(() => {
+    if (!running) liveSeen.current = live;
     if (!moreAsked && liveSeen.current === live) return;
     if (wallet.payments.loading || wallet.payments.loadingMore) return;
     if (moreAsked) {
@@ -304,10 +318,9 @@ function SparkLink({
       return;
     }
     liveSeen.current = live;
-    if (wallet.session.status !== 'running') return;
     liveLoads.start();
     void wallet.refresh();
-  }, [live, wallet.payments, moreAsked]);
+  }, [live, wallet.payments, moreAsked, running]);
 
   return null;
 }

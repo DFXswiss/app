@@ -60,10 +60,10 @@ function sparkSession(status: Status) {
   let sats = 2100;
   let payments: string[] = ['payment-1'];
   let held: (() => void)[] | undefined;
-  let failing = false;
-  const answer = <T,>(value: () => T): Promise<T> =>
+  let failing: (keyof typeof reads)[] = [];
+  const answer = <T,>(read: keyof typeof reads, value: () => T): Promise<T> =>
     new Promise((resolve, reject) => {
-      const settleRead = () => (failing ? reject({ code: 'ServiceUnavailable' }) : resolve(value()));
+      const settleRead = () => (failing.includes(read) ? reject({ code: 'ServiceUnavailable' }) : resolve(value()));
       if (held) held.push(settleRead);
       else settleRead();
     });
@@ -76,17 +76,17 @@ function sparkSession(status: Status) {
     },
     state: () => {
       reads.state += 1;
-      return answer(() => ({
+      return answer('state', () => ({
         wallet: { balanceSats: sats, balanceFiat: null, status: 'ready', errorCode: null, syncedAt: null },
       }));
     },
     payments: ({ offset, limit }: { offset: number; limit: number }) => {
       reads.payments += 1;
-      return answer(() => ({ payments: payments.slice(offset, offset + limit).map((id) => ({ id })) }));
+      return answer('payments', () => ({ payments: payments.slice(offset, offset + limit).map((id) => ({ id })) }));
     },
     sends: () => {
       reads.sends += 1;
-      return answer(() => ({ sends: [] }));
+      return answer('sends', () => ({ sends: [] }));
     },
     send: (_request: unknown, confirm: SendRun['confirm'], options: { onProgress: (progress: unknown) => void }) =>
       new Promise((resolve) => {
@@ -105,8 +105,8 @@ function sparkSession(status: Status) {
       sats = 3100;
       payments = ids;
     },
-    fail: (on: boolean) => {
-      failing = on;
+    fail: (...parts: (keyof typeof reads)[]) => {
+      failing = parts;
     },
     hold: () => {
       held = [];
@@ -222,6 +222,24 @@ describe('the Lightning card and the live version', () => {
     },
   );
 
+  it('keeps no live event for later when the session pauses while a read is under way', async () => {
+    const spark = await mount();
+    spark.hold();
+    await liveEvent();
+    // One event waits for that read before the pause, one arrives during it.
+    await liveEvent();
+    act(() => spark.turn('paused'));
+    await liveEvent();
+    act(() => spark.turn('running'));
+    await settle();
+    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
+
+    // The session read by itself when it ran again, so nothing is left to read.
+    act(() => spark.release());
+    await settle();
+    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
+  });
+
   it("keeps the package's timer as the fallback without a live event", async () => {
     const spark = await mount();
     await timerTick();
@@ -289,7 +307,7 @@ describe('the Lightning card and the live version', () => {
     const codes = () => [wallet().balance.errorCode, wallet().payments.errorCode, wallet().sends.errorCode];
     const none = [undefined, undefined, undefined];
     const failed = ['ServiceUnavailable', 'ServiceUnavailable', 'ServiceUnavailable'];
-    spark.fail(true);
+    spark.fail('state', 'payments', 'sends');
 
     await liveEvent();
     expect(spark.reads.state).toBe(2);
@@ -313,9 +331,29 @@ describe('the Lightning card and the live version', () => {
     await liveEvent();
     expect(codes()).toEqual(failed);
 
-    spark.fail(false);
+    spark.fail();
     await liveEvent();
     expect(codes()).toEqual(none);
+  });
+
+  it('shows a failure of "Try again" also when a live load is still under way', async () => {
+    const spark = await mount();
+    spark.fail('payments');
+    await timerTick();
+    expect(wallet().payments.errorCode).toBe('ServiceUnavailable');
+    expect(wallet().balance.errorCode).toBeUndefined();
+
+    spark.hold();
+    await liveEvent();
+    act(() => void wallet().refresh());
+    expect(spark.reads.state).toBe(4);
+    spark.fail('state');
+    act(() => spark.release());
+    await settle();
+    // The answer of the visitor's own load: the payments are in, and the balance could not be read.
+    expect(wallet().payments.errorCode).toBeUndefined();
+    expect(wallet().balance.errorCode).toBe('ServiceUnavailable');
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
   });
 
   it('leaves a payment in progress as it is in every stage, up to its end', async () => {

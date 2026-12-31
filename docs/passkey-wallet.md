@@ -926,8 +926,9 @@ unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schl�
   der aufgeklappten Wallet steht deshalb keine Lightning-Zeile.
 
 Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf der
-Startseite. Solange die Lightning-Sitzung läuft, liest die Wallet das Guthaben und die Lightning-Zahlungen bei jedem
-Live-Ereignis neu, gleichzeitig mit Total, Diagramm und Verlauf, und unabhängig davon alle 15 Sekunden. Bis die neue
+Startseite. Solange die Lightning-Sitzung läuft, liest die Wallet das Guthaben und die Lightning-Zahlungen nach einem
+Live-Ereignis neu, wie Total, Diagramm und Verlauf, und unabhängig davon alle 15 Sekunden. Läuft gerade ein Lesen, wartet
+das Ereignis, bis es zu Ende ist; mehrere Ereignisse in dieser Zeit führen zu einem einzigen Lesen. Bis die neue
 Antwort da ist, bleibt stehen, was die Seite zeigt, auch wenn das Lesen nach einem Live-Ereignis fehlschlägt: das meldet
 sie nicht. Eine eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im
 Guthaben führt; eine Zahlung an die Spark-Adresse zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Läuft die Sitzung nicht, zeigt die Wahl
@@ -959,8 +960,8 @@ wie er gerade ist: Aus **Pending** wird **Completed**, sobald wallet-api das mel
 
 Vor der ersten Antwort steht **Loading the Lightning payments…**, ohne Zahlungen **No Lightning payments yet.** Schlägt
 das Lesen fehl, steht **The Lightning payments could not be updated.** mit **Try again** über den zuletzt gelesenen
-Einträgen. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nächste Seite (**Loading…**, solange sie
-lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; die Zeile **Lightning
+Einträgen; nur ein Lesen nach einem Live-Ereignis meldet seinen Fehler nicht. Kann wallet-api ältere Zahlungen haben,
+lädt **Show more** die nächste Seite (**Loading…**, solange sie lädt oder auf ein laufendes Lesen wartet). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; die Zeile **Lightning
 (Spark)** nennt dann den Grund. Die Bilder heissen `passkey-spark-history-*`.
 
 Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-receive-*` unter «DFX Web Wallet: alle Zustände»)
