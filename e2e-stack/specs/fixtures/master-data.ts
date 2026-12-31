@@ -14,7 +14,7 @@
  *   list that is open for KYC;
  * - currencies and assets (FiatContextProvider, AssetContextProvider): loaded at the start, but every page that shows
  *   them is behind the sign-in. Their checks stop at the answer, which alone is no full coverage; that the app shows the
- *   entries is checked signed in (checkBuySelections of test-customer.ts).
+ *   entries is checked signed in (checkBuyForm of test-customer.ts).
  *
  * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it opens pages of the app, reads answers, chooses a
  * reason and fills one field of a form it never submits; it sends no request of its own and routes nothing.

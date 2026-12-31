@@ -953,8 +953,8 @@ To add a test to an environment:
    says so. A test of the DFX Web Wallet asks for the fixture `runWallet` (the run's one wallet, below); another test
    that needs a passkey asks for the fixture `virtualPasskey`.
 3. Set the environment to `true` in its line of `test-environments.json`. For prd, also check what the test does with
-   the switches of `src/config/features/prd.json`, and add its row to
-   [docs/test-environments.md](../docs/test-environments.md#tests-on-prd).
+   the switches of `src/config/features/prd.json`, and name the
+   file in [docs/test-environments.md](../docs/test-environments.md#tests-on-prd) under the switch it follows.
 
 prd runs the shared files that only read, without a session or as the test customer; which ones, why the others stay off and what makes a test
 count as live coverage of an endpoint: [docs/test-environments.md](../docs/test-environments.md#what-counts-as-live-coverage-of-an-endpoint).

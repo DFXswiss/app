@@ -9,6 +9,9 @@
  * must fail as well. A control per page passes the real answers through the same change unaltered and must pass: a
  * failure is the fault's, not the interception's.
  *
+ * A request the app sends only with a switch (the mail preference) follows the switch set of the run: with it the two
+ * faults must fail the check, without it the page must not ask at all.
+ *
  * What the buy form shows of the currencies and the assets also runs on its own, compared with the stack's real list
  * while the page got a 503 or an empty one: so the display catches a missing list, not only the answer.
  *
@@ -21,7 +24,7 @@
  * POST /v1/auth of the stack, removed at the end.
  */
 
-import { expect, test } from './fixtures/environment';
+import { expect, featureSwitch, test } from './fixtures/environment';
 import { signatureLogin } from './fixtures/auth';
 import { queryOne } from './fixtures/db';
 import { evmSigner, randomPrivateKey } from './fixtures/evm-signer';
@@ -31,18 +34,18 @@ import { type Fault, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-ans
 import {
   checkAccount,
   checkBuyForm,
-  checkBuySelections,
   checkKyc,
   checkSettings,
   checkTransactions,
   expectAssetsOffered,
   expectCurrenciesOffered,
   type Fields,
-  openBuySelections,
+  openBuyForm,
   signInMessage,
   signSignInMessage,
   testCustomer,
 } from './fixtures/test-customer';
+import { redactText } from './fixtures/test-environments';
 
 const WITHOUT_CONTENT: Fault = (real) => ({ ...real, json: {} });
 const EMPTY: Fault = (real) => ({ ...real, json: [] });
@@ -52,9 +55,10 @@ interface CheckedPage {
   check: typeof checkAccount;
   /**
    * Each endpoint on the page whose check covers it, with the assertion that must catch an answer without content;
-   * `neverEmpty`: the list has entries whatever the account is, so an empty one must fail too.
+   * `neverEmpty`: the list has entries whatever the account is, so an empty one must fail too; `onlyWith`: the switch
+   * without which the page must not send the request at all.
    */
-  endpoints: { path: string; withoutContent?: string; neverEmpty?: boolean }[];
+  endpoints: { path: string; withoutContent?: string; neverEmpty?: boolean; onlyWith?: string }[];
 }
 
 const PAGES: CheckedPage[] = [
@@ -85,13 +89,14 @@ const PAGES: CheckedPage[] = [
     endpoints: [
       { path: '/v1/language', withoutContent: 'a list', neverEmpty: true },
       { path: '/v1/bankAccount', withoutContent: 'a list' },
+      { path: '/v1/mailPreference', withoutContent: 'the choice', onlyWith: 'optionalMails' },
     ],
   },
-  { page: '/buy', check: checkBuyForm, endpoints: [{ path: '/v1/buy/personalIban', withoutContent: 'a list' }] },
   {
-    page: '/buy, its selections',
-    check: checkBuySelections,
+    page: '/buy',
+    check: checkBuyForm,
     endpoints: [
+      { path: '/v1/buy/personalIban', withoutContent: 'a list' },
       { path: '/v1/fiat', withoutContent: 'a list', neverEmpty: true },
       { path: '/v1/asset', withoutContent: 'a list', neverEmpty: true },
     ],
@@ -103,6 +108,27 @@ const SELECTIONS = [
   { path: '/v1/fiat', list: 'the currencies', shown: expectCurrenciesOffered, missing: 'the currency selection' },
   { path: '/v1/asset', list: 'the assets', shown: expectAssetsOffered, missing: 'the asset selection' },
 ];
+
+/** The check fails, and with this reason, which the log of a run must still hold after its redaction. */
+async function failsWith(check: Promise<unknown>, reason: string): Promise<void> {
+  const failure = await check.then(
+    () => undefined,
+    (error: unknown) => String(error),
+  );
+  expect(failure, 'the check fails').toBeDefined();
+  expect(redactText(failure ?? ''), 'the reason in the log').toContain(reason);
+}
+
+/** Whether the page sends this request in the switch set of the run. Only inside a running case. */
+function isSent(onlyWith: string | undefined): boolean {
+  return onlyWith === undefined || featureSwitch(onlyWith);
+}
+
+/** Without its switch the page asks for nothing: the check passes and the changed answer was never given. */
+async function neverAsked(check: Promise<void>, planted: { answers: number }): Promise<void> {
+  await check;
+  expect(planted.answers, 'requests of a section that is not built in').toBe(0);
+}
 
 test.describe('The live tests of the signed-in test customer turn red', () => {
   const key = randomPrivateKey();
@@ -128,18 +154,21 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
     test(`${name}: the real answers pass`, async ({ page, request }) => {
       const customer = await testCustomer(request, key);
       const controls = [];
-      for (const { path } of endpoints) controls.push(await plant(page, path, UNCHANGED));
+      for (const { path, onlyWith } of endpoints) {
+        controls.push({ sent: isSent(onlyWith), planted: await plant(page, path, UNCHANGED) });
+      }
       await check(page, customer);
-      for (const control of controls) {
-        expect(control.answers, 'the control went through the interception').toBeGreaterThan(0);
+      for (const { sent, planted } of controls) {
+        expect(planted.answers > 0, 'the control went through the interception').toBe(sent);
       }
     });
 
-    for (const { path, withoutContent, neverEmpty } of endpoints) {
+    for (const { path, withoutContent, neverEmpty, onlyWith } of endpoints) {
       test(`${name}: a 503 of GET ${path} fails`, async ({ page, request }) => {
         const customer = await testCustomer(request, key);
         const planted = await plant(page, path, NOT_SERVED);
-        await expect(check(page, customer)).rejects.toThrow(`GET ${path}: status`);
+        if (!isSent(onlyWith)) return neverAsked(check(page, customer), planted);
+        await failsWith(check(page, customer), `GET ${path}, status`);
         expect(planted.answers).toBeGreaterThan(0);
       });
 
@@ -147,7 +176,8 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
       test(`${name}: an answer of GET ${path} without content fails`, async ({ page, request }) => {
         const customer = await testCustomer(request, key);
         const planted = await plant(page, path, WITHOUT_CONTENT);
-        await expect(check(page, customer)).rejects.toThrow(`GET ${path}: ${withoutContent}`);
+        if (!isSent(onlyWith)) return neverAsked(check(page, customer), planted);
+        await failsWith(check(page, customer), `GET ${path}, ${withoutContent}`);
         expect(planted.answers).toBeGreaterThan(0);
       });
 
@@ -155,7 +185,7 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
       test(`${name}: an empty list of GET ${path} fails`, async ({ page, request }) => {
         const customer = await testCustomer(request, key);
         const planted = await plant(page, path, EMPTY);
-        await expect(check(page, customer)).rejects.toThrow(`GET ${path}: number of entries`);
+        await failsWith(check(page, customer), `GET ${path}, number of entries`);
         expect(planted.answers).toBeGreaterThan(0);
       });
     }
@@ -173,16 +203,17 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
           real = answer.json;
           return fault(answer);
         });
-        await openBuySelections(page, customer);
-        await expect(shown(page, real as Fields[])).rejects.toThrow(missing);
-        expect(planted.answers).toBeGreaterThan(0);
+        await openBuyForm(page, customer);
+        // The real list to compare with is there once the page got its changed one.
+        await expect.poll(() => planted.answers).toBeGreaterThan(0);
+        await failsWith(shown(page, real as Fields[]), missing);
       });
     }
   }
 
   test('an address without an account gets no session, and the sign-in opens none', async ({ request }) => {
     const unknown = randomPrivateKey();
-    await expect(testCustomer(request, unknown)).rejects.toThrow('POST /v1/auth/signIn: status');
+    await failsWith(testCustomer(request, unknown), 'POST /v1/auth/signIn, status');
     const row = await queryOne('SELECT id FROM "user" WHERE address = $1', [evmSigner(unknown).address]);
     expect(row).toBeUndefined();
   });
@@ -199,7 +230,7 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
       'another text',
       undefined,
     ]) {
-      expect(() => signSignInMessage(signer, 'prd', message)).toThrow('No signature');
+      expect(() => signSignInMessage(signer, 'prd', message)).toThrow('Not signed');
     }
   });
 });

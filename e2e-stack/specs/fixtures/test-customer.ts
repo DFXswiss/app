@@ -15,6 +15,9 @@
  * argument of page.evaluate, never into an address. The key, the signature, the token and the customer's KYC code
  * (`kyc.hash`) stand in no step, no message and no comparison an `expect` could print; those compare booleans.
  *
+ * In a message a comma follows the path, never a colon: the log cuts a text after a sensitive word with a colon behind it
+ * (redactText of test-environments.ts), and paths hold such words (`sig`, `iban`, `mail`), so the reason would be lost.
+ *
  * Every read of a signed-in page is answered by the DFX API behind front-api: a request with an Authorization header is
  * forwarded, also one for the languages or the currencies; GET /v1/asset, sent without that header, is forwarded for its
  * query `includePrivate=true`; and GET /v2/kyc, which carries the KYC code instead, is a path front-api does not serve.
@@ -85,7 +88,7 @@ export function signInMessage(environment: string, address: string): string {
 /** The signature of the sign-in message; every other text gets none, whatever the API answered. */
 export function signSignInMessage(signer: EvmSigner, environment: string, message: unknown): string {
   if (message !== signInMessage(environment, signer.address)) {
-    throw new Error(`No signature: GET /v1/auth/signMessage answered another text than the sign-in of ${environment}`);
+    throw new Error(`Not signed, GET /v1/auth/signMessage answered another text than the sign-in of ${environment}`);
   }
   return signer.signMessage(message);
 }
@@ -103,7 +106,7 @@ async function signIn(request: APIRequestContext, key: string): Promise<TestCust
   const auth = `${apiUrl.replace(/\/$/u, '')}/v1/auth`;
 
   const asked = await request.get(`${auth}/signMessage`, { params: { address: signer.address }, maxRedirects: 0 });
-  expect(asked.status(), 'GET /v1/auth/signMessage: status').toBe(200);
+  expect(asked.status(), 'GET /v1/auth/signMessage, status').toBe(200);
   const offered = (await asked.json().catch(() => null)) as { message?: unknown } | null;
   const signature = signSignInMessage(signer, name, offered?.message);
 
@@ -111,10 +114,10 @@ async function signIn(request: APIRequestContext, key: string): Promise<TestCust
     data: { address: signer.address, signature },
     maxRedirects: 0,
   });
-  expect(answer.status(), 'POST /v1/auth/signIn: status (404: the test customer has no account)').toBe(201);
+  expect(answer.status(), 'POST /v1/auth/signIn, status (404 without an account)').toBe(201);
   const body = (await answer.json().catch(() => null)) as { accessToken?: unknown } | null;
   const token = typeof body?.accessToken === 'string' ? body.accessToken : '';
-  expect(token.length > 0, 'POST /v1/auth/signIn: a session').toBe(true);
+  expect(token.length > 0, 'POST /v1/auth/signIn, a session').toBe(true);
   return { address: signer.address, token };
 }
 
@@ -137,6 +140,8 @@ export async function testCustomer(request: APIRequestContext, key: string): Pro
 // Pages and answers
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** A small static file of the app: a document of the app's origin that starts no app and asks the API for nothing. */
+const ORIGIN_PAGE = '/robots.txt';
 /** Where the app keeps its session (store.hook.js of @dfx.swiss/react); it reads it when a page loads. */
 const SESSION_STORAGE_KEY = 'dfx.authenticationToken';
 
@@ -156,14 +161,14 @@ function answerTo(page: Page, path: string): Promise<Response> {
 interface OpenedPage {
   /** The JSON of the answer to the page's own GET of `path`, after its status was checked. */
   read(path: string): Promise<unknown>;
-  /** Waits until the page is quiet and demands that it sent nothing but reads. */
-  onlyReads(): Promise<void>;
+  /** Waits until the page is quiet and demands that it sent nothing but reads, and none of the paths in `never`. */
+  onlyReads(never?: readonly string[]): Promise<void>;
 }
 
 /**
  * Opens `address` as the signed-in customer and follows its GETs of `paths`. The session is put into the app's storage
- * on the public login page, once that page is quiet, so the opened page starts with it. The page's requests must be
- * tracked (trackRequests of network-quiet.ts).
+ * on a static file of its origin, so `address` is the only page of the app a test loads, and it starts with the session.
+ * The page's requests must be tracked (trackRequests of network-quiet.ts).
  */
 async function openSignedIn(
   page: Page,
@@ -171,18 +176,18 @@ async function openSignedIn(
   address: string,
   paths: readonly string[],
 ): Promise<OpenedPage> {
-  await page.goto('/login?lang=en');
-  await waitForNetworkQuiet(page);
+  await page.goto(ORIGIN_PAGE);
   await page.evaluate(({ name, value }) => window.localStorage.setItem(name, value), {
     name: SESSION_STORAGE_KEY,
     value: customer.token,
   });
 
+  const reads = new Set<string>();
   const writes: string[] = [];
   page.on('request', (request) => {
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
-      writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
-    }
+    const { pathname } = new URL(request.url());
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method())) reads.add(pathname);
+    else writes.push(`${request.method()} ${pathname}`);
   });
   const answers = new Map(paths.map((path) => [path, answerTo(page, path)]));
   // Each is reported by the read() that awaits it; one the check never reached must not end as an unhandled rejection.
@@ -194,38 +199,40 @@ async function openSignedIn(
       const answer = answers.get(path);
       if (answer === undefined) throw new Error(`GET ${path} is not followed on this page`);
       const response = await answer;
-      expect(response.status(), `GET ${path}: status`).toBe(200);
+      expect(response.status(), `GET ${path}, status`).toBe(200);
       return response.json().catch(() => undefined);
     },
-    onlyReads: async () => {
+    onlyReads: async (never = []) => {
       await waitForNetworkQuiet(page);
       expect(writes, 'requests other than reads').toEqual([]);
+      const unexpected = never.filter((path) => reads.has(path));
+      expect(unexpected, 'reads this page must not send').toEqual([]);
     },
   };
 }
 
 async function readFields(opened: OpenedPage, path: string): Promise<Fields> {
   const body = await opened.read(path);
-  expect(isFields(body), `GET ${path}: an object`).toBe(true);
+  expect(isFields(body), `GET ${path}, an object`).toBe(true);
   return body as Fields;
 }
 
 /** The entries of a list, each with its fields. The message gives their number only, never what they hold. */
 async function readList(opened: OpenedPage, path: string, fields: readonly string[]): Promise<Fields[]> {
   const body = await opened.read(path);
-  expect(Array.isArray(body), `GET ${path}: a list`).toBe(true);
+  expect(Array.isArray(body), `GET ${path}, a list`).toBe(true);
   const entries = body as unknown[];
   const incomplete = entries.filter(
     (entry) => !isFields(entry) || fields.some((name) => entry[name] === undefined || entry[name] === null),
   );
-  expect(incomplete.length, `GET ${path}: entries without their fields`).toBe(0);
+  expect(incomplete.length, `GET ${path}, entries without their fields`).toBe(0);
   return entries as Fields[];
 }
 
 /** A list that is never empty: the master data, which do not depend on the account. */
 async function readFilledList(opened: OpenedPage, path: string, fields: readonly string[]): Promise<Fields[]> {
   const entries = await readList(opened, path, fields);
-  expect(entries.length, `GET ${path}: number of entries`).toBeGreaterThan(0);
+  expect(entries.length, `GET ${path}, number of entries`).toBeGreaterThan(0);
   return entries;
 }
 
@@ -241,13 +248,13 @@ async function readCustomer(opened: OpenedPage, customer: TestCustomer): Promise
   const user = await readFields(opened, path);
   const own = (entry: unknown): boolean =>
     isFields(entry) && String(entry.address).toLowerCase() === customer.address.toLowerCase();
-  expect(own(user.activeAddress), `GET ${path}: the test customer's own address`).toBe(true);
-  expect(Array.isArray(user.addresses) && user.addresses.some(own), `GET ${path}: the address in its list`).toBe(true);
+  expect(own(user.activeAddress), `GET ${path}, the test customer's own address`).toBe(true);
+  expect(Array.isArray(user.addresses) && user.addresses.some(own), `GET ${path}, the address in its list`).toBe(true);
   const kyc = isFields(user.kyc) ? user.kyc : {};
-  expect(typeof kyc.hash === 'string' && kyc.hash !== '', `GET ${path}: a KYC code`).toBe(true);
-  expect(Number.isInteger(kyc.level), `GET ${path}: a KYC level`).toBe(true);
+  expect(typeof kyc.hash === 'string' && kyc.hash !== '', `GET ${path}, a KYC code`).toBe(true);
+  expect(Number.isInteger(kyc.level), `GET ${path}, a KYC level`).toBe(true);
   const currency = isFields(user.currency) ? String(user.currency.name) : '';
-  expect(currency, `GET ${path}: the currency of the account`).toMatch(/^[A-Z]{3}$/);
+  expect(currency, `GET ${path}, the currency of the account`).toMatch(/^[A-Z]{3}$/);
   const volumes = isFields(user.volumes) ? user.volumes : {};
   const totals = ['buy', 'sell', 'swap'].map((side) => {
     const volume = volumes[side];
@@ -255,7 +262,7 @@ async function readCustomer(opened: OpenedPage, customer: TestCustomer): Promise
   });
   expect(
     totals.every((total) => typeof total === 'number'),
-    `GET ${path}: the volumes`,
+    `GET ${path}, the volumes`,
   ).toBe(true);
   return { currency, totalVolume: (totals as number[]).reduce((sum, total) => sum + total, 0) };
 }
@@ -279,15 +286,15 @@ function amount(value: number, decimals: number): string {
 async function readKyc(opened: OpenedPage): Promise<KycAnswer> {
   const path = '/v2/kyc';
   const kyc = await readFields(opened, path);
-  expect(Number.isInteger(kyc.kycLevel), `GET ${path}: a KYC level`).toBe(true);
+  expect(Number.isInteger(kyc.kycLevel), `GET ${path}, a KYC level`).toBe(true);
   const limit = isFields(kyc.tradingLimit) ? kyc.tradingLimit : {};
   const period = LIMIT_PERIODS[String(limit.period)];
-  expect(typeof limit.limit === 'number' && period !== undefined, `GET ${path}: a trading limit`).toBe(true);
-  expect(Array.isArray(kyc.kycSteps), `GET ${path}: a list of steps`).toBe(true);
+  expect(typeof limit.limit === 'number' && period !== undefined, `GET ${path}, a trading limit`).toBe(true);
+  expect(Array.isArray(kyc.kycSteps), `GET ${path}, a list of steps`).toBe(true);
   const steps = (kyc.kycSteps as unknown[]).map((step) => (isFields(step) ? step : {}));
   expect(
     steps.every((step) => typeof step.name === 'string' && typeof step.status === 'string'),
-    `GET ${path}: steps with name and status`,
+    `GET ${path}, steps with name and status`,
   ).toBe(true);
 
   const level = Number(kyc.kycLevel);
@@ -393,13 +400,13 @@ export async function checkAccount(page: Page, customer: TestCustomer): Promise<
   const referral = await readFields(opened, '/v2/user/ref');
   expect(
     REFERRAL_NUMBERS.filter((name) => typeof referral[name] !== 'number'),
-    'GET /v2/user/ref: fields that are no number',
+    'GET /v2/user/ref, fields that are no number',
   ).toEqual([]);
   await readFields(opened, '/v2/user/profile');
   const blockchains = await opened.read('/v1/balance/pdf/blockchains');
   expect(
     Array.isArray(blockchains) && blockchains.length > 0,
-    'GET /v1/balance/pdf/blockchains: a list with entries',
+    'GET /v1/balance/pdf/blockchains, a list with entries',
   ).toBe(true);
   for (const path of TRANSACTION_PATHS) await readList(opened, path, TRANSACTION_FIELDS);
   const kyc = await readKyc(opened);
@@ -466,7 +473,8 @@ export async function checkKyc(page: Page, customer: TestCustomer): Promise<void
  * list. No value is changed, so nothing is saved.
  */
 export async function checkSettings(page: Page, customer: TestCustomer): Promise<void> {
-  // The page asks for the mail preference only where its section is built in (settings.screen.tsx).
+  // The page asks for the mail preference only where the switch builds its section in (settings.screen.tsx): on, the
+  // answer is checked; off, the page must not ask.
   const mails = featureSwitch('optionalMails');
   const opened = await openSignedIn(page, customer, '/settings?lang=en', [
     '/v2/user',
@@ -479,7 +487,7 @@ export async function checkSettings(page: Page, customer: TestCustomer): Promise
   const accounts = await readList(opened, '/v1/bankAccount', ['id', 'iban']);
   if (mails) {
     const preference = await readFields(opened, '/v1/mailPreference');
-    expect(typeof preference.optionalMails, 'GET /v1/mailPreference: optionalMails').toBe('boolean');
+    expect(typeof preference.optionalMails, 'GET /v1/mailPreference, the choice').toBe('boolean');
   }
 
   await expectAddressShown(page, customer);
@@ -495,36 +503,16 @@ export async function checkSettings(page: Page, customer: TestCustomer): Promise
     languages.filter((language) => language.enable === true && APP_LANGUAGES.includes(String(language.symbol))),
     'the language selection',
   );
-  await opened.onlyReads();
-}
-
-/**
- * /buy with the amount 0 shows the form for the signed-in customer: the account's currency and the target address. With
- * an amount above 0 the page requests a quote or payment information (PUT /v1/buy/quote, PUT /v1/buy/paymentInfos),
- * which stores rows; with 0 it sends neither, and onlyReads proves it.
- */
-export async function checkBuyForm(page: Page, customer: TestCustomer): Promise<void> {
-  const opened = await openSignedIn(page, customer, '/buy?amount-in=0&lang=en', ['/v2/user', '/v1/buy/personalIban']);
-  const { currency } = await readCustomer(opened, customer);
-  await readList(opened, '/v1/buy/personalIban', []);
-
-  const spend = page.getByText('You spend', { exact: true }).first();
-  await expect(spend, 'the buy form').toBeVisible({ timeout: SHOWN_MS });
-  await expect(
-    spend.locator('xpath=following::button[1]'),
-    'the currency of the account in the buy form',
-  ).toContainText(currency, { timeout: SHOWN_MS });
-  await expectAddressShown(page, customer);
-  await opened.onlyReads();
+  await opened.onlyReads(mails ? [] : ['/v1/mailPreference']);
 }
 
 /** The blockchain the buy form is opened for: its assets are the ones the asset selection shows. */
 const BUY_BLOCKCHAIN = 'Ethereum';
 
-/** Opens the buy form with the amount 0 and a fixed blockchain, following the two lists its selections show. */
-export function openBuySelections(page: Page, customer: TestCustomer): Promise<OpenedPage> {
+/** Opens the buy form with the amount 0 and a fixed blockchain, following the reads whose answers it shows. */
+export function openBuyForm(page: Page, customer: TestCustomer): Promise<OpenedPage> {
   const address = `/buy?amount-in=0&blockchain=${BUY_BLOCKCHAIN}&lang=en`;
-  return openSignedIn(page, customer, address, ['/v1/fiat', '/v1/asset']);
+  return openSignedIn(page, customer, address, ['/v1/fiat', '/v1/asset', '/v2/user', '/v1/buy/personalIban']);
 }
 
 /** The block of the buy form below one of its headings. */
@@ -566,13 +554,25 @@ export async function expectAssetsOffered(page: Page, assets: Fields[]): Promise
 }
 
 /**
- * The buy form shows the answered currencies and assets in its selections. Opening them sends nothing, and none of their
- * entries is chosen; onlyReads proves for the whole page that no quote and no payment information was requested.
+ * /buy with the amount 0 shows the form for the signed-in customer: the account's currency, the target address, and the
+ * answered currencies and assets in its two selections. With an amount above 0 the page requests a quote or payment
+ * information (PUT /v1/buy/quote, PUT /v1/buy/paymentInfos), which stores rows; with 0 it sends neither. Opening the
+ * selections sends nothing, and none of their entries is chosen; onlyReads proves it for the whole page.
  */
-export async function checkBuySelections(page: Page, customer: TestCustomer): Promise<void> {
-  const opened = await openBuySelections(page, customer);
+export async function checkBuyForm(page: Page, customer: TestCustomer): Promise<void> {
+  const opened = await openBuyForm(page, customer);
   const currencies = await readFilledList(opened, '/v1/fiat', ['id', 'name']);
   const assets = await readFilledList(opened, '/v1/asset', ['id', 'name', 'uniqueName', 'blockchain']);
+  const { currency } = await readCustomer(opened, customer);
+  await readList(opened, '/v1/buy/personalIban', []);
+
+  const spend = page.getByText('You spend', { exact: true }).first();
+  await expect(spend, 'the buy form').toBeVisible({ timeout: SHOWN_MS });
+  await expect(
+    spend.locator('xpath=following::button[1]'),
+    'the currency of the account in the buy form',
+  ).toContainText(currency, { timeout: SHOWN_MS });
+  await expectAddressShown(page, customer);
   await expectCurrenciesOffered(page, currencies);
   await expectAssetsOffered(page, assets);
   await opened.onlyReads();

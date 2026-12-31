@@ -117,18 +117,18 @@ customer](#the-dedicated-test-customer). The DFX API answers every one of them t
 carries the header `x-kyc-code` instead. This is the ground for moving such an endpoint later. "Yes" holds once the
 customer's key is set; until then the tests are skipped and cover nothing.
 
-| Endpoint                                                   | What the test checks                                                                                                   | dev     | prd                                      |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------- |
-| `GET /v2/user`                                             | the account is the customer's own; `/account` shows its address and volume, `/settings` and `/buy` its currency        | yes     | yes                                      |
-| `GET /v1/transaction/detail`, `/v1/transaction/unassigned` | `/tx` lists the answered transactions by month, or says that there are none                                            | yes     | yes                                      |
-| `GET /v2/kyc`                                              | `/kyc` and `/account` show the answered level and limit and the button the steps lead to                               | yes     | yes                                      |
-| `GET /v1/bankAccount`                                      | `/settings` says that there is no bank account exactly when the answer has none                                        | yes     | yes                                      |
-| `GET /v2/user/ref`                                         | status and numbers on `/account`; the page shows them only for an account with a referral code                         | in part | in part                                  |
-| `GET /v2/user/profile`                                     | status and form on `/account`; the profile of an account without personal data is empty, so no content can be demanded | in part | in part                                  |
-| `GET /v1/balance/pdf/blockchains`                          | status and a filled list on `/account`; the page uses it only for the PDF                                              | in part | in part                                  |
-| `GET /v1/buy/personalIban`                                 | status and a list on `/buy`; the test customer has none to show                                                        | in part | in part                                  |
-| `GET /v1/mailPreference`                                   | status and value on `/settings`                                                                                        | in part | not sent: the switch `optionalMails` off |
-| `GET /v1/auth/signMessage`, `POST /v1/auth/signIn`         | the test sends them itself to sign in, so this is no coverage of the app's login                                       | no      | no                                       |
+| Endpoint                                                   | What the test checks                                                                                                   | dev     | prd     |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- | ------- |
+| `GET /v2/user`                                             | the account is the customer's own; `/account` shows its address and volume, `/settings` and `/buy` its currency        | yes     | yes     |
+| `GET /v1/transaction/detail`, `/v1/transaction/unassigned` | `/tx` lists the answered transactions by month, or says that there are none                                            | yes     | yes     |
+| `GET /v2/kyc`                                              | `/kyc` and `/account` show the answered level and limit and the button the steps lead to                               | yes     | yes     |
+| `GET /v1/bankAccount`                                      | `/settings` says that there is no bank account exactly when the answer has none                                        | yes     | yes     |
+| `GET /v2/user/ref`                                         | status and numbers on `/account`; the page shows them only for an account with a referral code                         | in part | in part |
+| `GET /v2/user/profile`                                     | status and form on `/account`; the profile of an account without personal data is empty, so no content can be demanded | in part | in part |
+| `GET /v1/balance/pdf/blockchains`                          | status and a filled list on `/account`; the page uses it only for the PDF                                              | in part | in part |
+| `GET /v1/buy/personalIban`                                 | status and a list on `/buy`; the test customer has none to show                                                        | in part | in part |
+| `GET /v1/mailPreference`                                   | status and value on `/settings`, by the switch `optionalMails` ([Tests on prd](#tests-on-prd))                         | in part | in part |
+| `GET /v1/auth/signMessage`, `POST /v1/auth/signIn`         | the test sends them itself to sign in, so this is no coverage of the app's login                                       | no      | no      |
 
 In the test stack front-api answers languages and countries from its database (`db`) and the currencies from its cache
 (`hit`); on dev, stg and prd it answered all three from its cache on 2026-12-31. The test takes both values everywhere
@@ -144,6 +144,9 @@ and refuses an answer without the header.
   no list are.
 - **Signed-in pages no live test opens.** `/sell`, `/swap`, `/profile`, `/contact`, `/tx/:id` and the buy form with an
   amount: opening them stores or starts something ([The dedicated test customer](#the-dedicated-test-customer)).
+- **What the signed-in pages send while the customer's key is unset.** Until the first run with a key nobody sees whether
+  a signed-in page sends a read that is missing from the list of prd. The guard would block it and turn the run red, never
+  falsely green; the list then needs that read.
 - **`GET /v1/asset` as front-api answers it.** The app always asks for the full list with `includePrivate=true`
   (`src/App.tsx`), which front-api forwards. Only the retry of the wallet's purchase form asks without the private
   assets (`wallet-buy-quote.hook.ts`), after a failure of the first list.
@@ -163,33 +166,25 @@ and refuses an answer without the header.
 - That sign-in is the one write on prd. Nothing else is stored or triggered there: no buy, sell, swap or payment, no KYC
   submission, no mail, no support ticket and no other stored change.
 - The prd list names each read by its exact path; only the app's own static files and its pictures have a `/*`.
-- A run starts every 5 minutes and stays below 200 s, as on dev. Nothing in this repository ends a longer run: each test
-  has its limit of 60 s, the run as a whole has none.
+- A run stays below 200 s, so that it fits the pace of the live check: on dev that starts a run every 5 minutes, and prd
+  is to follow at the same pace ([Planned, not built](#planned-not-built)). Nothing in this repository ends a longer
+  run: each test has its limit of 60 s, the run as a whole has none.
 
-Every shared file was checked on its own. These run on prd; a file that follows a switch checks the position of prd,
-and none is skipped there but `test-customer`, while its key is not set:
+Every shared file was checked on its own, in both positions of the switch it follows. The run reads the position from
+`src/config/features/prd.json`, so switching stays one line there and changes no test, list or document. These files run
+on prd, and none is skipped there but `test-customer`, while its key is not set:
 
-| Shared file            | With the switches of prd                                                                                       |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `account-signed-out`   | follows no switch                                                                                              |
-| `app-start`            | `rootLoginRedirect` on: `/` must lead to the login card                                                        |
-| `bank-transfer`        | `rootLoginRedirect` on: the staff pages must lead to the login                                                 |
-| `buy-payment-result`   | `rootLoginRedirect` on: a result without a payment must lead to the login                                      |
-| `buy-signed-out`       | follows no switch                                                                                              |
-| `email-links`          | follows no switch                                                                                              |
-| `front-api-version`    | follows no switch                                                                                              |
-| `invoices`             | `rootLoginRedirect` on: Back must lead to the login                                                            |
-| `key-pair-login`       | `agentWalletLogin` off: the tile and the form must be absent, so the test holds that the login stays off there |
-| `login`                | `rootLoginRedirect` on: the logo must lead to the login card                                                   |
-| `master-data`          | follows no switch                                                                                              |
-| `payment-link-pages`   | `rootLoginRedirect` on: a link without its details must lead to the login                                      |
-| `point-of-sale`        | follows no switch                                                                                              |
-| `sell-signed-out`      | follows no switch                                                                                              |
-| `sell-wallet-partners` | `walletEntryPoints` on: the Bitcoin-only partner must show the DFX Wallet and the hardware wallets             |
-| `start-page`           | follows no switch                                                                                              |
-| `stickers`             | `rootLoginRedirect` on: Back must lead to the login                                                            |
-| `swap-signed-out`      | follows no switch                                                                                              |
-| `test-customer`        | `optionalMails` off: the settings must not ask for the mail preference                                         |
+- **No switch:** `account-signed-out`, `buy-signed-out`, `email-links`, `front-api-version`, `master-data`,
+  `point-of-sale`, `sell-signed-out`, `start-page`, `swap-signed-out`.
+- **`rootLoginRedirect`:** `app-start` (`/`), `bank-transfer` (the staff pages), `buy-payment-result` (a result without a
+  payment), `invoices` and `stickers` (Back), `login` (the way back to `/`), `payment-link-pages` (a link without its
+  details). On, each must lead to the login; off, to `/`, the home screen.
+- **`agentWalletLogin`:** `key-pair-login`. On, the tile opens the page, Back leads to the login, and the form shows
+  exactly when the DFX API offers this login; off, neither tile nor form may exist.
+- **`walletEntryPoints`:** `sell-wallet-partners`. On, the Bitcoin-only partner must show the DFX Wallet and the hardware
+  wallets; off, the hardware wallets alone.
+- **`optionalMails`:** `test-customer`. On, `/settings` reads the mail preference, whose status and value are checked;
+  off, it must not ask for it.
 
 These stay `false` for prd:
 
@@ -399,7 +394,8 @@ status, the settings and the buy form.
   failed test ends Playwright's worker, and the next test signs in anew.
 - One sign-in stores one row of table `ip_log` (`IpCountryGuard`), the change log row of that insert where the change log
   triggers are installed, and one login event at the fraud screening provider where it is configured. No mail, no KYC and
-  no payment follows. This is the one write on the list of prd, an entry whose reason says
+  no payment follows. From an IP on the DFX API's block list (setting `ipBlacklist`) a sign-in also sets `hasIpRisk` on
+  the account, and it stays set. This is the one write on the list of prd, an entry whose reason says
   `a write (owner decision of 2026-12-31, prd: this one write only)`.
 - The entry matches method, host and path only, so it would let any sign-in through. That only the test customer's is sent
   is kept by the one helper above and its review.
@@ -435,7 +431,7 @@ None of these writes is on the list of prd, so a page that sent one would fail t
 - The key signs one text only, the DFX API's sign-in message for its own address, compared letter by letter before.
 - That message never changes, so neither does its signature: whoever has the signature can sign in, as with the key.
   Key, signature and session stay out of every address, message, step and log line. The session goes from Node into the
-  app's storage (`dfx.authenticationToken`), not into a link. A failure screenshot shows the page, so the customer's
+  app's storage (`dfx.authenticationToken`), on the app's static file `/robots.txt`, not into a link. A failure screenshot shows the page, so the customer's
   address and level, never the key or the session.
 - In `ci` the tests are skipped: the stack has no such customer, and a shared test may not make one.
   `test-customer-proof.spec.ts` runs the same sign-in and checks there with an account of its own.
@@ -458,7 +454,9 @@ configured. It sends no mail.
 The account must have one address, the default wallet, and no referral or invitation. It must have no mail and no KYC
 step: with a finished contact step `GET /v2/kyc` also looks for other accounts with the same mail. It must have no
 transaction, no bank account and no funds, and must never be deactivated: a sign-in reactivates a deactivated account,
-which is a stored change. An account merged into another one can no longer sign in.
+which is a stored change. An account merged into another one can no longer sign in. It must never be registered or signed
+in from an IP on the DFX API's block list, so the address the live check runs from must not be on it: that sets
+`hasIpRisk` on the account.
 
 ## The key pair login on dev
 
@@ -576,12 +574,13 @@ Until then it stays outside `shared/`.
 
 ## Planned, not built
 
-- A regular run every few minutes for dev and prd only, from a separate machine, not from the servers they check:
-  each by its own checker in its own virtual machine, through the public addresses, like a visitor. So an outage of a
-  checked server is noticed by the check itself.
+The live check already runs on dev, every 5 minutes. What this repository still records as planned:
+
+- The same regular run on prd, at the same pace: by a checker of its own, on a separate machine and not on the servers it
+  checks, through the public addresses, like a visitor. So an outage of a checked server is noticed by the check itself.
 - stg gets no regular run: a run on stg is by hand only.
 - A report of each run to the existing uptime monitoring, which raises the alarm when a report is missing.
 - The logs stored in the existing log system, at first without alarms.
 - A run after each production deployment.
 
-Before any of this, it must be checked whether Cloudflare lets the test browser through to the running systems.
+Before the regular run on prd, it must be checked whether Cloudflare lets the test browser through to it.

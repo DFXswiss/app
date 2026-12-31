@@ -26,7 +26,6 @@ import {
   type StandIn,
   type StandInRun,
 } from './fixtures/environment-stand-in';
-import { switchSet } from './fixtures/feature-switches';
 import { syncsChain } from './fixtures/run-wallet';
 import {
   ALLOWED_LOCAL_MODULES,
@@ -828,7 +827,13 @@ test.describe('allowed-requests.json', () => {
       allowedEntry(lists.prd, method, `https://api.dfx.swiss${pathname}`, true);
     expect(sent('POST', '/v1/auth/signIn')).toBeDefined();
     // What the signed-in pages of shared/test-customer.spec.ts read passes, at its exact path.
-    for (const pathname of ['/v2/user', '/v1/transaction/detail', '/v1/transaction/unassigned', '/v2/kyc']) {
+    for (const pathname of [
+      '/v2/user',
+      '/v1/transaction/detail',
+      '/v1/transaction/unassigned',
+      '/v2/kyc',
+      '/v1/mailPreference',
+    ]) {
       expect(sent('GET', pathname), pathname).toBeDefined();
       expect(sent('GET', `${pathname}/x`), `${pathname}/x`).toBeUndefined();
     }
@@ -866,21 +871,6 @@ test.describe('allowed-requests.json', () => {
       ['POST', '/v1/wallet/authenticate/begin'],
     ] as const) {
       expect(sent(method, pathname), `${method} ${pathname}`).toBeUndefined();
-    }
-  });
-
-  test('the settings of the test customer may read the mail preference exactly where the app asks for it', () => {
-    // /settings sends GET /v1/mailPreference only while optionalMails is on: switching it on in an environment needs the
-    // entry in the same change, or the live test there fails on a blocked request.
-    const lists = loadAllowedRequests();
-    for (const [environment, host] of [
-      ['dev', 'dev.api.dfx.swiss'],
-      ['prd', 'api.dfx.swiss'],
-    ] as const) {
-      const allowed = allowedEntry(lists[environment], 'GET', `https://${host}/v1/mailPreference`, true) !== undefined;
-      expect(allowed, `${environment}: GET /v1/mailPreference in allowed-requests.json follows optionalMails`).toBe(
-        switchSet(environment).optionalMails,
-      );
     }
   });
 
@@ -1661,6 +1651,26 @@ test.describe('the run and its log', () => {
     }
     // A status name that is not sensitive keeps its number.
     expect(redactText('request failed, status: 500')).toBe('request failed, status: 500');
+  });
+
+  test('a failed check of the test customer keeps its reason in the log, and a secret after it does not', () => {
+    // The form of the messages of fixtures/test-customer.ts: a comma after the path. Each path holds a sensitive word
+    // (`sig`, `iban`, `mail`); with a colon behind it the reason was cut.
+    for (const message of [
+      'GET /v1/auth/signMessage, status',
+      'POST /v1/auth/signIn, status (404 without an account)',
+      'POST /v1/auth/signIn, a session',
+      'GET /v1/buy/personalIban, a list',
+      'GET /v1/transaction/unassigned, status',
+      'GET /v1/mailPreference, the choice',
+    ]) {
+      const failure = `Error: ${message}\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 503`;
+      expect(redactText(failure)).toBe(failure);
+      for (const name of ['accessToken', 'signature', 'key', 'Authorization']) {
+        expect(redactText(`${failure}\n${name}: abc-secret`)).toBe(`${failure}\n${name}: [removed]`);
+      }
+    }
+    expect(redactText('GET /v1/auth/signMessage: status')).toBe('GET /v1/auth/signMessage: [removed]');
   });
 
   test('no generated sensitive name with a separator keeps its value in the log', () => {

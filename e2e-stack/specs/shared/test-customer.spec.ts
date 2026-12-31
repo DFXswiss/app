@@ -36,7 +36,6 @@ import { trackRequests, waitForNetworkQuiet } from '../fixtures/network-quiet';
 import {
   checkAccount,
   checkBuyForm,
-  checkBuySelections,
   checkKyc,
   checkSettings,
   checkTransactions,
@@ -109,20 +108,7 @@ test.describe('The signed-in test customer', () => {
   );
 
   test(
-    'the buy form opens for the customer without requesting a quote',
-    {
-      annotation: [
-        { type: 'topic-group', description: 'Account / Test customer' },
-        { type: 'topic-label', description: 'Buy form opens for the signed-in customer' },
-      ],
-    },
-    async ({ page, request }) => {
-      await checkBuyForm(page, await testCustomer(request, testCustomerKey()));
-    },
-  );
-
-  test(
-    'the buy form offers the currencies and the assets of the DFX API',
+    'the buy form shows currency and address of the account and offers the currencies and assets, without a quote',
     {
       annotation: [
         { type: 'topic-group', description: 'Account / Test customer' },
@@ -130,7 +116,7 @@ test.describe('The signed-in test customer', () => {
       ],
     },
     async ({ page, request }) => {
-      await checkBuySelections(page, await testCustomer(request, testCustomerKey()));
+      await checkBuyForm(page, await testCustomer(request, testCustomerKey()));
     },
   );
 });
