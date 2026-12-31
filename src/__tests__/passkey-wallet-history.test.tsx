@@ -265,7 +265,7 @@ describe('Passkey wallet history', () => {
       expect(frames).toHaveLength(0);
     });
 
-    it.each(['wheel', 'touchstart', 'pointerdown', 'keydown'])('leaves the page alone after a %s of the customer', (type) => {
+    it.each(['wheel', 'touchstart', 'pointerdown', 'keydown'])('leaves the page alone after a %s', (type) => {
       const { rerender } = render(view(false));
       rerender(view(true));
       frame(16);

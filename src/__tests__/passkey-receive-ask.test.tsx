@@ -433,6 +433,12 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
   });
 
+  it('announces a payment of another amount in the answer in which a known one is gone', async () => {
+    const { again } = await show('bitcoin', { history: [{ ...fresh, txid: 'waiting', netAmount: 7000 }, old] });
+    await again('bitcoin', { history: [fresh, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+  });
+
   it('keeps a new payment announced when a known one leaves the history', async () => {
     const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
     const other: IncomingRow = { ...waiting, txid: 'other', netAmount: 7000 };

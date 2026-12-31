@@ -660,7 +660,11 @@ describe('PasskeySparkReceive', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
     // wallet-glass.css finds the secondary buttons, whose surface is glass, by these classes.
-    expect(screen.getByRole('button', { name: 'Back' })).toHaveClass('bg-white', 'text-dfxBlue-800', 'font-semibold');
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveClass(
+      'passkey-quiet',
+      'text-dfxBlue-800',
+      'font-semibold',
+    );
   });
 
   it('asks wallet-api for the Spark address when the user chooses it, and derives none', () => {
