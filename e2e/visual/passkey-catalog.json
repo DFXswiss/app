@@ -949,7 +949,25 @@
       "id": "assets-registry",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-assets",
-      "description": "Several registry assets; a custom token is left out"
+      "description": "One row per asset with the sum of its networks: Test Bitcoin on two test networks, and Ether"
+    },
+    {
+      "id": "assets-networks",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-asset-networks",
+      "description": "The expanded row of Bitcoin: its balance on Bitcoin and on Spark, the only place of the overview that names a network"
+    },
+    {
+      "id": "assets-network-syncing",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-asset-network-syncing",
+      "description": "Bitcoin while Spark still syncs: Syncing… instead of an amount; the details name the network that syncs"
+    },
+    {
+      "id": "assets-no-holdings",
+      "source": "src/components/home/wallet/passkey-asset-list.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-no-holdings",
+      "description": "Assets not available where wallet-api answers no balance per asset, with its total and chart"
     },
     {
       "id": "assets-fiat",
@@ -974,6 +992,12 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-offline.spec.ts-passkey-offline-assets",
       "description": "Offline (switch walletOfflineView): the last synced state with the asset list, read-only, with \"Last synchronized on\""
+    },
+    {
+      "id": "desk-offline-no-holdings",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-offline.spec.ts-passkey-offline-no-holdings",
+      "description": "Offline with the copy of an earlier app, which has its assets per network: the total stays, the asset list says that it is not available"
     },
     {
       "id": "desk-offline-bitcoin",
@@ -3853,7 +3877,7 @@
       "id": "spark-home-balance",
       "source": "src/components/home/wallet/passkey-spark.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance",
-      "description": "Home with the Lightning balance of wallet-api and the time of its last sync (spark family on)"
+      "description": "Home without the asset list (registry off) with the Lightning balance of wallet-api and the time of its last sync (spark family on)"
     },
     {
       "id": "spark-home-balance-fiat",
@@ -3979,7 +4003,19 @@
       "id": "spark-home-portfolio",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-portfolio",
-      "description": "Home with the Lightning wallet in wallet-api's total and as the asset BTC on Spark of Your assets"
+      "description": "Home with the Lightning wallet in wallet-api's total and in the one row of Bitcoin, without a balance of its own"
+    },
+    {
+      "id": "spark-notice-retrying",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-retrying",
+      "description": "Beside the asset list: Lightning is not reachable right now, without a balance"
+    },
+    {
+      "id": "spark-notice-stopped",
+      "source": "src/components/home/wallet/passkey-spark.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-spark-notice-stopped-in-use",
+      "description": "Beside the asset list: why the Spark session stopped (every stop reason in the same place), without a balance"
     },
     {
       "id": "business-history-lightning",

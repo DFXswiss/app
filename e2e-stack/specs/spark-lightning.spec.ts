@@ -54,9 +54,9 @@
  * 12. a payment that shows on the open desk without a visitor's action, then Settings › Help › Reload data. Where
  *    wallet-api offers the comparison with the Spark network (its constant `sparkRefresh`), a first reload ends the
  *    comparison under way, so the next one orders a comparison of its own (202, joined to none) and says Data reloaded
- *    once that has ended; and where its live events reach the wallet too, the page runs none of the wallet's timed reads
- *    while the payment arrives, so only an event can show it. Against a wallet-api without the constant the timed read
- *    shows the payment, the reload says Data reloaded after it read what is stored, and the wallet never asks for a
+ *    once that has ended; and where its live events reach the wallet too, the page runs none of the desk's timed reads
+ *    while the payment arrives, so only an event can show it (of the kind `portfolio` where the desk has the asset
+ *    list). Against a wallet-api without the constant a timed read may show the payment, the reload says Data reloaded after it read what is stored, and the wallet never asks for a
  *    comparison. The case runs in both positions.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
@@ -107,6 +107,7 @@ import {
   showOnCamera,
   sparkBalance,
   sparkBalanceShown,
+  sparkValueShown,
   sparkBrowserArgs,
   sparkConfig,
   sparkLookupsOn,
@@ -282,7 +283,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
     // The balance in sats and its value in CHF, as wallet-api holds them.
     await expectSparkBalance(page, 3000 + secondSats);
-    await expect(page.getByTestId('passkey-spark-fiat')).toHaveText(/^CHF [0-9.,'’]+$/, { timeout: 60_000 });
+    await expect(sparkValueShown(page)).toBeVisible({ timeout: 60_000 });
     // The two payments: stored by the sync service, and listed on the desk.
     const stored = await sparkPayments(a.accountId);
     expect(stored.filter((row) => row.direction === 'receive').map((row) => row.amount_sats)).toEqual(
@@ -791,9 +792,10 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const before = await sparkBalance(page);
     const restoreTimedReads = byEvents ? await dropTimedReads(page) : undefined;
     await receiveFromFaucet(a, 1_900);
-    // wallet-api has stored the payment by now. With the events nothing else is left that could show it, so the time is
-    // far below the age at which wallet-api ends a stream, whose successor would read everything again.
-    await expectSparkBalance(page, before + 1_900, byEvents ? 30_000 : undefined);
+    // wallet-api has stored the payment by now; the row of Bitcoin follows its portfolio, valued every 30 s. With the
+    // events nothing else is left that could show it, so the time is far below the age at which wallet-api ends a stream,
+    // whose successor would read everything again.
+    await expectSparkBalance(page, before + 1_900, byEvents ? 90_000 : undefined);
     await restoreTimedReads?.();
 
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -827,27 +829,35 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 });
 
 /**
- * Takes the timed reads of the Spark wallet away from `page`: a timer of exactly their pauses (passkey-spark-live.ts,
- * SPARK_FALLBACK_READ_MS and SPARK_FALLBACK_RECEIVE_MS) is never set, and those set before have run out when this
- * returns. The app sets none while the events work; with them broken it would, and could show a payment without one.
- * Answers how to give the timers back.
+ * Takes the timed reads of the desk away from `page`: a timer of exactly their pauses (passkey-spark-live.ts,
+ * SPARK_FALLBACK_READ_MS and SPARK_FALLBACK_RECEIVE_MS; passkey-live.ts, LIVE_FALLBACK_POLL_MS) is never set. Of those
+ * set before, the reads of the Spark wallet have run out when this returns, and the poll of the other data ends with a
+ * short loss of the network, after which the page opens its stream anew. The app sets none of them while the events work;
+ * with them broken it would, and could show a payment without one. Answers how to give the timers back.
  */
 async function dropTimedReads(page: Page): Promise<() => Promise<void>> {
   const pauses = [15_000, 5_000];
-  await page.evaluate((dropped) => {
-    const held = window as unknown as { e2eSetTimeout?: typeof window.setTimeout };
-    held.e2eSetTimeout = window.setTimeout;
-    type SetTimer = (handler: TimerHandler, delay?: number, ...args: unknown[]) => number;
-    const original = window.setTimeout as unknown as SetTimer;
-    const dropping: SetTimer = (handler, delay, ...args) =>
-      dropped.includes(delay ?? 0) ? 0 : original.call(window, handler, delay, ...args);
-    window.setTimeout = dropping as unknown as typeof window.setTimeout;
-  }, pauses);
+  await page.evaluate(
+    ({ pauses, poll }) => {
+      type SetTimer = (handler: TimerHandler, delay?: number, ...args: unknown[]) => number;
+      const timers = window as unknown as Record<'setTimeout' | 'setInterval', SetTimer> & { e2eTimers?: SetTimer[] };
+      const { setTimeout: once, setInterval: repeated } = timers;
+      timers.e2eTimers = [once, repeated];
+      timers.setTimeout = (handler, delay, ...args) =>
+        pauses.includes(delay ?? 0) ? 0 : once.call(window, handler, delay, ...args);
+      timers.setInterval = (handler, delay, ...args) =>
+        delay === poll ? 0 : repeated.call(window, handler, delay, ...args);
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+    },
+    { pauses, poll: 60_000 },
+  );
   await page.waitForTimeout(Math.max(...pauses) + 1_000);
   return () =>
     page.evaluate(() => {
-      const held = window as unknown as { e2eSetTimeout?: typeof window.setTimeout };
-      if (held.e2eSetTimeout) window.setTimeout = held.e2eSetTimeout;
+      type Timers = { setTimeout: unknown; setInterval: unknown; e2eTimers?: unknown[] };
+      const timers = window as unknown as Timers;
+      if (timers.e2eTimers) [timers.setTimeout, timers.setInterval] = timers.e2eTimers;
     });
 }
 

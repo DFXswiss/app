@@ -3,6 +3,7 @@ import { useContext, useEffect, useId, useRef, useState, type JSX, type ReactNod
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { recommendationRules, useRecommendationList } from '../../hooks/recommendation-list.hook';
+import { customerKycCapabilities } from '../../util/customer-kyc-capability.util';
 import { invitationLink, referralLink } from '../../util/referral-link';
 import { formatSwissDate } from '../../util/utils';
 import { COPY_FAILED, COPY_FEEDBACK_MS, writeClipboard } from './wallet/passkey-copy';
@@ -15,11 +16,6 @@ import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 // words, links and requests, in the design of the wallet. It runs on the DFX API, so it lives outside the wallet folder:
 // connect-wrapper.tsx hands it to the wallet, which shows it only over the wallet's own DFX session (WalletReferralSlot).
 // It keeps nothing on the device. The DFX API decides who may invite whom and answers a refusal; the page shows it.
-
-// The minimum KYC level of the recommendations, copied from the account page (account.screen.tsx, isKycLevel50), which
-// shows the recommendations only from this level: a declared deviation of "Where the logic lives" (pull request #2181).
-// It goes once the DFX API says itself whether the account may invite (for example a field of GET /v2/user/ref).
-const RECOMMENDATION_KYC_LEVEL = 50;
 
 export const NOT_VERIFIED = 'Invitations and your referral link are available once your account is verified.';
 
@@ -104,7 +100,7 @@ function InviteField({
 }
 
 type PageState =
-  { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; referral?: Referral; level50: boolean };
+  { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; referral?: Referral; canRecommend: boolean };
 
 function Disclosure({ open }: { open: boolean }): JSX.Element {
   return (
@@ -249,17 +245,19 @@ export default function WalletReferral(): JSX.Element {
     return known ? r(known) : message;
   };
 
-  // The account's user (its KYC level), its ref data and, from KYC level 50 as on the account page, its
-  // recommendations: all from the DFX session the wallet signed in, loaded anew on every opening of the page.
+  // The account's user (whether the DFX API lets it recommend: capability canRecommend of GET /v2/user, as on the
+  // account page), its ref data and, where it may recommend, its recommendations: all from the DFX session the wallet
+  // signed in, loaded anew on every opening of the page. A user without the capability (an older API) hides the
+  // recommendations, as the API would refuse them.
   async function load(): Promise<void> {
     const own = ++attempt.current;
     setState({ status: 'loading' });
     try {
       const [user, referral] = await Promise.all([getUser(), getRef()]);
-      const level50 = (user?.kyc.level ?? 0) >= RECOMMENDATION_KYC_LEVEL;
-      const listed = level50 ? await list.load() : true;
+      const canRecommend = customerKycCapabilities(user).canRecommend;
+      const listed = canRecommend ? await list.load() : true;
       if (own !== attempt.current) return;
-      setState(listed ? { status: 'loaded', referral, level50 } : { status: 'failed' });
+      setState(listed ? { status: 'loaded', referral, canRecommend } : { status: 'failed' });
     } catch {
       if (own === attempt.current) setState({ status: 'failed' });
     }
@@ -298,7 +296,7 @@ export default function WalletReferral(): JSX.Element {
 
   // A reload after an action that failed is no empty list: the page shows the failure with Try again.
   if (state.status === 'loading') return <WalletReferralSkeleton />;
-  if (state.status === 'failed' || (state.level50 && list.loadFailed)) {
+  if (state.status === 'failed' || (state.canRecommend && list.loadFailed)) {
     return (
       <div className={`grid gap-4${glass ? '' : ' px-4 pt-4'}`} data-testid="wallet-referral-failed">
         <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-dfxRedBlue-400">
@@ -314,13 +312,13 @@ export default function WalletReferral(): JSX.Element {
     );
   }
 
-  const { referral, level50 } = state;
+  const { referral, canRecommend } = state;
   const code = referral?.code;
 
-  // Not verified yet (no ref code and below KYC level 50, the conditions of the account page): only the hint. It offers
-  // no way to the KYC: the wallet leads nowhere into the main app, and a way to a KYC page of the wallet itself is
-  // added together with that page.
-  if (!code && !level50) {
+  // Not verified yet (no ref code and the API does not let it recommend, the conditions of the account page): only the
+  // hint. It offers no way to the KYC: the wallet leads nowhere into the main app, and a way to a KYC page of the wallet
+  // itself is added together with that page.
+  if (!code && !canRecommend) {
     return (
       <div className={glass ? undefined : 'px-4'}>
         <p
@@ -428,7 +426,7 @@ export default function WalletReferral(): JSX.Element {
         </>
       )}
 
-      {level50 && (
+      {canRecommend && (
         <>
           {list.pendingRequests.length > 0 && (
             <>

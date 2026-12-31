@@ -613,6 +613,17 @@
     background: #f3f4f7; /* dfxGray-300 */
   }
 
+  /* The network of an amount's asset: a quiet line under the amount, its value a unit in the size of the line. */
+  .wtk-network {
+    --wtk-unit: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+    color: #65728a; /* dfxGray-800 */
+  }
+
   .wtk-danger-line {
     margin: 0;
     font-size: 13px;

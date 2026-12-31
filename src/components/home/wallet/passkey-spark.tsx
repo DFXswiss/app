@@ -376,10 +376,51 @@ export function PasskeySparkIncoming({ className = '' }: { className?: string })
   );
 }
 
-// The Lightning balance as wallet-api holds it, with how fresh it is there (`syncedAt`), or what the session says
-// instead. Its value in the wallet's display currency is the one wallet-api computed (`balance.fiat` of the package,
-// passed through): the row shows it while wallet-api names one for that currency and nothing otherwise; the app
-// prices nothing itself. `stale` is wallet-api's word that at least one of its three prices is missing.
+// wallet-api's word that an incoming payment waits, and why (`wallet.errorCode`).
+function claimTextOf(spark: PasskeySpark): string | undefined {
+  return spark.status === 'open' ? sparkClaimText(spark.wallet.balance.walletErrorCode) : undefined;
+}
+
+function SparkClaimAlert({ text }: { text: string }): JSX.Element {
+  return (
+    <p role="alert" className="mt-2 text-sm leading-[1.43] text-dfxRedBlue-400" data-testid="passkey-spark-claim">
+      {text}
+    </p>
+  );
+}
+
+// Lightning on the home page beside the asset list, whose asset BTC includes its balance (owner's rule: a balance is
+// listed by asset, never by blockchain): no balance, only what the visitor has to know about the session or an incoming
+// payment. A session that starts, or pauses while the page is in the background or offline, needs no word here.
+export function PasskeySparkNotice(): JSX.Element | null {
+  const { translate } = useSettingsContext();
+  const spark = usePasskeySpark();
+  if (!spark) return null;
+  const t = (key: string) => translate('screens/home', key);
+  const session = sparkStatusText(spark);
+  const status = session === SPARK_CONNECTING || session === SPARK_PAUSED ? undefined : session;
+  const claimText = claimTextOf(spark);
+  if (status === undefined && claimText === undefined) return null;
+  return (
+    <section className="mt-6" aria-label={t('Lightning (Spark)')} data-testid="passkey-spark-notice">
+      {status !== undefined ? (
+        <div className="rounded-[16px] bg-dfxGray-300 px-4 py-3">
+          <b className="font-semibold">{t('Lightning (Spark)')}</b>
+          <p className="text-sm leading-[1.43] text-dfxBlue-400" role="status">
+            {t(status)}
+          </p>
+        </div>
+      ) : null}
+      {claimText !== undefined ? <SparkClaimAlert text={t(claimText)} /> : null}
+    </section>
+  );
+}
+
+// The Lightning balance as wallet-api has it, on Receive and on a home page without the asset list, with how fresh it
+// is there (`syncedAt`), or what the session says instead. Its value in the wallet's display currency is the one
+// wallet-api computed (`balance.fiat` of the package, passed through): the row shows it while wallet-api names one for
+// that currency and nothing otherwise; the app prices nothing itself. `stale` is wallet-api's word that at least one of
+// its three prices is missing.
 export function PasskeySparkBalance({ currency }: { currency: WalletCurrency }): JSX.Element | null {
   const { translate, locale } = useSettingsContext();
   const spark = usePasskeySpark();
@@ -389,8 +430,7 @@ export function PasskeySparkBalance({ currency }: { currency: WalletCurrency }):
   // The last balance the screen read stays beside a session that paused or stopped.
   const balance = spark.status === 'open' ? spark.wallet.balance : NO_BALANCE;
   const fiat = sparkFiat(balance.fiat, currency);
-  // wallet-api's word that an incoming payment waits, and why (`wallet.errorCode`).
-  const claimText = spark.status === 'open' ? sparkClaimText(spark.wallet.balance.walletErrorCode) : undefined;
+  const claimText = claimTextOf(spark);
   let detail: string;
   if (status !== undefined) detail = t(status);
   else if (spark.status === 'open' && spark.comparing) detail = t(SPARK_COMPARING);
@@ -426,11 +466,7 @@ export function PasskeySparkBalance({ currency }: { currency: WalletCurrency }):
         ) : null}
       </div>
       <PasskeySparkIncoming />
-      {claimText !== undefined ? (
-        <p role="alert" className="mt-2 text-sm leading-[1.43] text-dfxRedBlue-400" data-testid="passkey-spark-claim">
-          {t(claimText)}
-        </p>
-      ) : null}
+      {claimText !== undefined ? <SparkClaimAlert text={t(claimText)} /> : null}
     </section>
   );
 }
