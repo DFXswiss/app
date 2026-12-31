@@ -64,6 +64,7 @@ import {
   PasskeyNetworkSend,
   pageStart,
   TESTNET_NOTICE,
+  WAYSTONE_DRAFTS_NOTICE,
   type NetworkSources,
 } from '../components/home/wallet/passkey-network-receive';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -308,6 +309,16 @@ describe('PasskeyNetworkReceive', () => {
     await renderReceive('mainnet');
     await choose('Lightning');
     expect(screen.queryByTestId('passkey-testnet-notice')).toBeNull();
+  });
+
+  it('says that the Waystone rules are drafts and not active Bitcoin consensus, where Waystone is offered', async () => {
+    const { unmount } = await renderReceive('testnet');
+    expect(screen.getByTestId('passkey-testnet-notice').textContent).toBe(
+      `${TESTNET_NOTICE} ${WAYSTONE_DRAFTS_NOTICE}`,
+    );
+    unmount();
+    await renderReceive('testnet', {}, { networks: ['mutinynet'] });
+    expect(screen.getByTestId('passkey-testnet-notice').textContent).toBe(TESTNET_NOTICE);
   });
 
   it('opens a network named by the link at once', async () => {

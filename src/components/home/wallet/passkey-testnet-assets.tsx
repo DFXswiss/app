@@ -135,7 +135,7 @@ export default function PasskeyTestnetAssets({
   if (networks.length === 0) {
     return (
       <section data-testid="passkey-testnet" className="contents">
-        <PasskeyTestnetNotice className="mt-4 px-4" />
+        <PasskeyTestnetNotice networks={networks} className="mt-4 px-4" />
         <p role="status" data-testid="passkey-no-network" className="mt-6 px-4 text-center text-base text-dfxGray-800">
           {t(NO_NETWORK)}
         </p>
@@ -144,7 +144,7 @@ export default function PasskeyTestnetAssets({
   }
   const view = (mutinynetState: MutinynetState | undefined, waystone: WaystoneNetwork) => (
     <section data-testid="passkey-testnet" className="contents">
-      <PasskeyTestnetNotice className="mt-4 px-4" />
+      <PasskeyTestnetNotice networks={networks} className="mt-4 px-4" />
       <PasskeyAssetList
         currency="CHF"
         networkRows={networks.map((network) =>

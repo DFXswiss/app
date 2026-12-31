@@ -643,6 +643,20 @@ describe('a node that does not answer', () => {
     expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
   });
 
+  it('reads the account itself after the confirmation, so a change no other read has seen yet stops the payment', async () => {
+    sendingPackage();
+    const api = apiWith();
+    // The node goes away while the user confirms: its event still waits for the read of the page.
+    const confirm = jest.fn(async () => {
+      api.waystoneLiveAccount.mockResolvedValue(DOWN);
+      return { signature: 'sig' };
+    });
+    await expect(openWallet(confirm, api).send(request)).resolves.toEqual(nodeDown);
+    expect(confirm).toHaveBeenCalledWith(PAYMENT);
+    expect(api.waystoneLiveAccount).toHaveBeenCalledTimes(2);
+    expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['sends once it shows the node', true],
     ['signs nothing once it fails', false],
@@ -669,6 +683,84 @@ describe('a node that does not answer', () => {
       answers ? { kind: 'ok', value: { answer: 'submit', rulesVersion: 3 } } : nodeDown,
     );
     expect(api.waystoneLiveSubmit).toHaveBeenCalledTimes(answers ? 1 : 0);
+  });
+
+  it.each([
+    ['shows it once the read names the node', true],
+    ['shows none once the read fails', false],
+  ])('waits for an account read still under way before the review: %s', async (_case, answers) => {
+    // The package's own read is over; another one (an event, the window's focus) runs when it asks for the confirmation.
+    const api = apiWith();
+    let settle!: () => void;
+    mockMake.mockImplementation(async ({ api: calls, confirmPayment }: Options) =>
+      instanceWith({
+        account: jest.fn(() => calls.waystoneLiveAccount()),
+        send: jest.fn(async () => {
+          await calls.waystoneLivePrepare(request);
+          await calls.waystoneLiveAccount();
+          api.waystoneLiveAccount.mockReturnValue(
+            new Promise((resolve, reject) => {
+              settle = () => (answers ? resolve(ACCOUNT_ANSWER) : reject(new TypeError('Failed to fetch')));
+            }),
+          );
+          void wallet.account();
+          await confirmPayment(PAYMENT).catch((cause) => {
+            throw Object.assign(new Error('refused'), { code: 'waystone-triple-confirmation-refused', cause });
+          });
+          return calls.waystoneLiveSubmit({ prepareId: 'prep-1' });
+        }),
+      }),
+    );
+    const confirm = jest.fn().mockResolvedValue({ signature: 'sig' });
+    const wallet = openWallet(confirm, api);
+    const sent = wallet.send(request);
+    for (let step = 0; step < 50; step += 1) await Promise.resolve();
+    expect(settle).toBeDefined();
+    expect(confirm).not.toHaveBeenCalled();
+    settle();
+    await expect(sent).resolves.toEqual(
+      answers ? { kind: 'ok', value: { answer: 'submit', rulesVersion: 3 } } : nodeDown,
+    );
+    expect(confirm).toHaveBeenCalledTimes(answers ? 1 : 0);
+    expect(api.waystoneLiveSubmit).toHaveBeenCalledTimes(answers ? 1 : 0);
+  });
+
+  it.each([
+    ['sends where the newer one shows the node', DOWN, ACCOUNT_ANSWER],
+    ['signs nothing where the newer one does not', ACCOUNT_ANSWER, DOWN],
+  ])('goes by the read that started while it waited for another: %s', async (_case, first, newer) => {
+    sendingPackage();
+    const api = apiWith();
+    const settle: (() => void)[] = [];
+    const reads = (answer: unknown) => {
+      api.waystoneLiveAccount.mockReturnValue(new Promise((resolve) => settle.push(() => resolve(answer))));
+      void wallet.account();
+    };
+    const turns = async () => {
+      for (let step = 0; step < 50; step += 1) await Promise.resolve();
+    };
+    const confirm = jest.fn(async () => {
+      reads(first);
+      return { signature: 'sig' };
+    });
+    const wallet = openWallet(confirm, api);
+    let ended = false;
+    const sent = wallet.send(request).finally(() => {
+      ended = true;
+    });
+    await turns();
+    // The check waits for the first read; the second one starts, and the first one ends.
+    reads(newer);
+    await turns();
+    settle[0]();
+    await turns();
+    expect(ended).toBe(false);
+    expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
+    settle[1]();
+    await expect(sent).resolves.toEqual(
+      newer === DOWN ? nodeDown : { kind: 'ok', value: { answer: 'submit', rulesVersion: 3 } },
+    );
+    expect(api.waystoneLiveSubmit).toHaveBeenCalledTimes(newer === DOWN ? 0 : 1);
   });
 
   it('sends once the node answers again', async () => {

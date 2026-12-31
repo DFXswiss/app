@@ -1718,7 +1718,8 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   sich einmal. Guthaben der früheren Kette gehen nicht über: Die Wallet migriert nichts und zeigt sie nicht mehr an.
   Guthaben, Coins und Empfangenes gelten nur für die heutige Adresse. Zahlungen einer früheren Generation bleiben im
   Verlauf, wie wallet-api sie führt (`rulesVersion` 2 am Eintrag): mit ihrem Tag und dem Satz, dass sie auf einem früheren
-  Testnetz liegen, ohne Block, nie als ausstehend und ohne Link, weil der Explorer die beendete Kette nicht zeigt. Ein
+  Testnetz liegen, ohne Block, nie als ausstehend und ohne Link, weil der Explorer die beendete Kette nicht zeigt. Eine
+  dort abgelehnte Zahlung nennt beides (**Rejected, on an earlier test network**). Ein
   früherer Schlüssel oder eine frühere Empfangsadresse wird nie angeboten.
 - **Registrierung:** jedes Mal, wenn eine Ansicht von Testnet mit Waystone öffnet (die Startseite auf Testnet, die
   Einzahlungsansicht oder die Send-Schritte von Waystone), in einer entsperrten Sitzung, auch nach Anmeldung,
@@ -1746,7 +1747,12 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   bei jedem Ereignis von wallet-api neu (`GET /v1/wallet/events`, Art `chain`, DFXswiss/wallet-api#450): Adresse, Zahlung,
   Startgutschrift, Coins, Eingänge und Zustand des Knotens kommen so ohne Zeitplan an
   ([harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
-  Kommt ein Ereignis während eines Lesens, folgt danach genau ein weiteres. Nach Zeitplan (15 s) liest sie nur, wenn die
+  Kommt ein Ereignis oder eine eigene Zahlung während eines Lesens, folgt danach genau ein weiteres. Wurde der
+  Start abgelehnt (neue Wallet oder eine des früheren Netzes), führt ein Ereignis ihn sofort neu aus, auch wenn der Knoten
+  eine Wartezeit nannte: Es kann das Ereignis sein, dass er wieder antwortet. Nur die Wartezeit für zu viele Aufrufe hält
+  die Wallet ein und startet gleich danach. wallet-api meldet auch jede neue Blockhöhe und lässt 600 Lesungen und 120
+  Schreibaufrufe je Konto und Stunde zu; damit das reicht, stehen für Ereignisse 30 Lesungen (je 15 s eine neue) und 10
+  Starts (je 2 min einer) bereit. Erst wenn sie aufgebraucht sind, teilen sich die Ereignisse den nächsten. Nach Zeitplan (15 s) liest sie nur, wenn die
   Sitzung keinen Ereignis-Strom hat (`liveUpdates` aus oder abgelehnt) oder um ein abgelehntes Lesen zu wiederholen; ist der
   Strom unterbrochen, lädt die Wallet wie überall alle 60 s.
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
@@ -1781,8 +1787,8 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   ohne Haken, ohne **Try again** und ohne den Satz, dass nichts gesendet wurde. Sie liest das Konto sofort neu, und der
   Verlauf klärt den Zustand; **Done** führt zurück.
 - **Knoten nicht bereit:** Meldet wallet-api den Knoten der Kette nicht als `ok` (`node.status` der Kontoantwort), ist
-  Waystone nicht erreichbar. Die Wallet prüft das vor der Bestätigung und noch einmal danach an der neuesten
-  Kontoantwort (`requireNode` in `src/util/waystone-wallet.ts`); in beiden Fällen wird nichts signiert und nichts
+  Waystone nicht erreichbar; eine Antwort ohne Knoten zählt gleich. Die Wallet prüft das vor der Bestätigung an der
+  neuesten Kontoantwort und danach an einer, die sie erst dann liest (`requireNode` in `src/util/waystone-wallet.ts`); in beiden Fällen wird nichts signiert und nichts
   gesendet. Ein gescheitertes Lesen des Kontos (503 `WaystoneNodeUnavailable`, kein Netz) zählt gleich, und auf ein noch
   laufendes Lesen wartet die Prüfung.
 - **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
@@ -2365,7 +2371,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
-  **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
+  **Testnet: test coins have no value and cannot be exchanged for money.** Bietet wallet-api Waystone an, sagt derselbe
+  Hinweis auch **The rules of Waystone are drafts and not active Bitcoin consensus.** Kein Netz hat einen Hinweis oder eine
   Kennzeichnung eigener Art.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
   einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für

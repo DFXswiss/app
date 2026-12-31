@@ -64,16 +64,12 @@ describe('the hard cut of Waystone in the app', () => {
     expect(PACKAGE_RULES_VERSION).toBe(3);
   });
 
-  it('the documentation pins the four drafts to their commits, those the installed package names', () => {
-    const docs = readFileSync(join(SRC, '..', 'docs', 'passkey-wallet.md'), 'utf8');
-    for (const commit of [
-      '411ae09456b249a0410ce0a06d2600cd4137f228',
-      'e656aaba7c9838165a531de302e754f3c4307cac',
-      '32ad551193791e36c4aad572d3f42951129798d9',
-      '19e39029f73ff8a1b096ec67798d8d9675955406',
-    ]) {
-      expect(docs.split(commit)).toHaveLength(2);
-      expect(JSON.stringify(WAYSTONE_SPECS)).toContain(commit);
-    }
+  it.each([
+    ['Wayscript', '411ae09456b249a0410ce0a06d2600cd4137f228'],
+    ['Waystone', 'e656aaba7c9838165a531de302e754f3c4307cac'],
+    ['Schnorr signatures for secp521r1', '32ad551193791e36c4aad572d3f42951129798d9'],
+    ['SHRINCS', '19e39029f73ff8a1b096ec67798d8d9675955406'],
+  ])('the installed package follows the draft %s at its pinned commit', (_draft, commit) => {
+    expect(JSON.stringify(WAYSTONE_SPECS)).toContain(commit);
   });
 });

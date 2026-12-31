@@ -211,9 +211,17 @@ function ofGeneration<T extends { rulesVersion?: number }>(answer: T): T {
  * knows the state of that moment without a call of its own. Before any read, and after a read that failed (wallet-api's
  * 503, no network, another rules generation), it counts as not answering. A read under way is not known yet: the check
  * waits for it (the wallet reads again whenever an event or the window's focus comes, also while the user confirms).
+ * After the confirmation the check makes a read of its own: an event that came while the user confirmed may still wait
+ * for its read (the debounce of passkey-live.ts, a running read, the wallet's read budget), and an earlier `ok` would
+ * stand until then.
  */
 interface NodeWatch {
   up: Promise<boolean>;
+}
+
+/** Whether an account answer names its node as answering. An answer without a node, whatever its type promises, does not. */
+export function waystoneNodeUp(account: WaystoneAccount): boolean {
+  return (account.node as WaystoneAccount['node'] | null | undefined)?.status === 'ok';
 }
 
 async function requireNode(node: NodeWatch): Promise<void> {
@@ -247,10 +255,7 @@ function sharedCalls(api: unknown, node: NodeWatch): WaystoneTripleApi | undefin
     waystoneLiveAddress: async (request) => ofGeneration(await waystoneLiveAddress.call(client, request)),
     waystoneLiveAccount: () => {
       const read = (async () => ofGeneration(await waystoneLiveAccount.call(client)))();
-      node.up = read.then(
-        (account) => account.node?.status === 'ok',
-        () => false,
-      );
+      node.up = read.then(waystoneNodeUp, () => false);
       return read;
     },
     waystoneLivePrepare: async (request) => ofGeneration(await waystoneLivePrepare.call(client, request)),
@@ -350,10 +355,13 @@ export function openWaystoneWallet(options: {
   const calls = sharedCalls(options.api, node);
   if (!calls) return { kind: 'unavailable', reason: 'client' };
   // Nothing is signed while the node does not answer: neither shown for a review, nor signed when the node went away
-  // while the user confirmed. The package signs only after this answered.
+  // while the user confirmed, which only a read made after the confirmation tells. The package signs only after this
+  // answered.
   const confirm: WaystoneConfirm = async (payment) => {
     await requireNode(node);
     const confirmation = await options.confirm(payment);
+    // Its answer or refusal reaches the check through `node`.
+    calls.waystoneLiveAccount().catch(() => undefined);
     await requireNode(node);
     return confirmation;
   };

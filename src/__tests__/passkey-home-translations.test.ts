@@ -67,6 +67,9 @@ const addedHomeKeys = [
   'EVM',
   // A change of a balance without a transaction that explains it (passkey-business.ts).
   'Balance adjustment',
+  // Waystone: what its rules are (passkey-network-receive.tsx) and a payment rejected before they changed.
+  'The rules of Waystone are drafts and not active Bitcoin consensus.',
+  'Rejected, on an earlier test network',
   'Bitcoin',
   'Spark',
   'Paste',
