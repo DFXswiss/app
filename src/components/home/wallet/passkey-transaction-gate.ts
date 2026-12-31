@@ -132,6 +132,9 @@ function gateError(error: unknown): Error {
       ...(typeof reason === 'string' ? { reason } : {}),
     });
   }
+  // Another payment of the account is still being sent: wallet-api's refusal goes on as it is, so the page names that
+  // payment as it does when the check before the signature answers it, and the wallet client releases this one.
+  if (code === 'PaymentUnresolved') return error as Error;
   // The payment was submitted already, so the text of a failed confirmation ("Nothing was sent") would be wrong.
   if (code === 'PrepareAlreadySubmitted') return Object.assign(new Error(PASSKEY_ERROR_OUTCOME_UNKNOWN), { code });
   return new Error(

@@ -350,18 +350,41 @@ function unconfirmedPrepareId(error: unknown): string | undefined {
   return typeof prepareId === 'string' ? prepareId : undefined;
 }
 
-// Gives such a payment up, so a declined confirmation ends the same way whether it was the first or the second: the
-// payment is released on wallet-api, its coins are free, and the person starts over. A release that fails changes
-// nothing for the person: the payment is never submitted, and the next prepare takes its place.
-function giveUpUnconfirmed(send: WalletBitcoinSend): void {
-  const methods = send as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+type PreparedReview = { prepare: { prepareId: string } };
+
+// The package also keeps a payment that wallet-api refused before the signature with 409 `PaymentUnresolved`: another
+// payment of the account is still being sent. `shown` is the payment the review showed: the refusal's own `prepareId`
+// names the other payment, which must never be released.
+function unresolvedPrepareId(error: unknown, shown: PreparedReview | undefined): string | undefined {
+  return (error as { code?: unknown } | null | undefined)?.code === 'PaymentUnresolved'
+    ? shown?.prepare.prepareId
+    : undefined;
+}
+
+type ReviewedPayment = (
+  what: unknown,
+  confirm: (prepared: PreparedReview) => unknown,
+  ...options: unknown[]
+) => Promise<unknown>;
+
+// Gives such a payment up, so a declined confirmation ends the same way whether it was the first or the second, and no
+// unsigned payment stays prepared behind a page that ended it: the payment is released on wallet-api, its coins are
+// free, and the person starts over. A release that fails changes nothing for the person: the payment is never submitted,
+// and the next prepare takes its place.
+function giveUpUnsent(send: WalletBitcoinSend): void {
+  const methods = send as unknown as Record<string, ReviewedPayment>;
   for (const name of ['send', 'cancelPayment', 'speedUp']) {
     const run = methods[name];
-    methods[name] = async (...args) => {
+    methods[name] = async (what, confirm, ...options) => {
+      let shown: PreparedReview | undefined;
+      const review = (prepared: PreparedReview) => {
+        shown = prepared;
+        return confirm(prepared);
+      };
       try {
-        return await run.apply(send, args);
+        return await run.call(send, what, review, ...options);
       } catch (error) {
-        const prepareId = unconfirmedPrepareId(error);
+        const prepareId = unconfirmedPrepareId(error) ?? unresolvedPrepareId(error, shown);
         if (prepareId !== undefined) await send.cancel(prepareId).catch(() => undefined);
         throw error;
       }
@@ -505,7 +528,7 @@ export function createWalletClient() {
         throw error;
       }
     }) as WalletBitcoinSend['submit'];
-    giveUpUnconfirmed(send);
+    giveUpUnsent(send);
     return send;
   }
 

@@ -88,7 +88,7 @@ describe('confirmTransactionWithPasskey', () => {
     ['another passkey', { code: 'credential-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
     ['a challenge of another payment', { code: 'confirmation-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
     ['no passkey of the session', { code: 'credential-required' }, PASSKEY_CONFIRMATION_NO_PASSKEY, false],
-    ['a refused begin', { statusCode: 409, code: 'PaymentUnresolved' }, PASSKEY_CONFIRMATION_FAILED, false],
+    ['a refused begin', { statusCode: 429, code: 'PrepareRateLimited' }, PASSKEY_CONFIRMATION_FAILED, false],
     // wallet-api switched the feature off after the gate read it as on: fail closed, read it again next time.
     ['the feature switched off (package)', { code: 'confirmation-unavailable' }, PASSKEY_CONFIRMATION_FAILED, true],
     ['the feature switched off (wallet-api)', featureOff, PASSKEY_CONFIRMATION_FAILED, true],
@@ -124,6 +124,20 @@ describe('confirmTransactionWithPasskey', () => {
     );
     const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
     expect(endedNote(failure)).toBe(ENDED_SUPERSEDED_NOTE);
+  });
+
+  it("hands on wallet-api's refusal while another payment is still being sent, and prepares nothing for it", async () => {
+    const unresolved = Object.assign(new Error('PaymentUnresolved'), { statusCode: 409, code: 'PaymentUnresolved' });
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject(unresolved)),
+    );
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(failure).toBe(unresolved);
+    expect(prepareEnded(failure)).toBe(false);
+    expect(passkeyErrorText(failure)).toBe(
+      'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+    );
   });
 
   it('never says that nothing was sent, nor prepares again, for a payment that was submitted already', async () => {

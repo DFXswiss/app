@@ -319,6 +319,9 @@ describe('wallet package codes', () => {
       // SparkLnurlMismatchError takes the part of a scan-to-pay check that failed (for example `lnurl-offer`) under its
       // fixed code `spark-lnurl-mismatch`.
       'SparkLnurlMismatch',
+      // EvmDestinationMismatchError takes the part that differs (for example `kind`) under its fixed code
+      // `evm-destination-mismatch`.
+      'EvmDestinationMismatch',
     ];
     const codes = new Set<string>();
     for (const file of files) {
