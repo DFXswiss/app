@@ -39,6 +39,7 @@ import {
   CONNECTIONS_PER_HOST,
   entryLine,
   environmentCheckedSpecs,
+  defaultMaximum,
   errorDetail,
   fulfilOrAborted,
   GuardTimeout,
@@ -60,6 +61,7 @@ import {
   requestRecord,
   resolveEnvironmentRun,
   selectedSpecs,
+  SLOW_MS,
   socketUsedBefore,
   specFilesIn,
   SPECS_DIR,
@@ -1647,9 +1649,15 @@ test.describe('the run and its log', () => {
         timing: 'total-only',
         outcome: 'finished',
       });
-    expect(timed(99.96)).toMatchObject({ total_ms: 100, slow: false });
-    expect(timed(100)).toMatchObject({ total_ms: 100, slow: false });
-    expect(timed(100.04)).toMatchObject({ total_ms: 100, slow: true });
+    expect(timed(SLOW_MS - 0.04)).toMatchObject({ total_ms: SLOW_MS, slow: false });
+    expect(timed(SLOW_MS)).toMatchObject({ total_ms: SLOW_MS, slow: false });
+    expect(timed(SLOW_MS + 0.04)).toMatchObject({ total_ms: SLOW_MS, slow: true });
+  });
+
+  test('the time above which a request is slow is the default maximum of scripts/test-runs/entries.js', () => {
+    expect(SLOW_MS).toBe(500);
+    expect(defaultMaximum('// text\nconst DEFAULT_MAX_MS = 750;\n')).toBe(750);
+    expect(() => defaultMaximum('const OTHER_MS = 500;\n')).toThrow('has no line "const DEFAULT_MAX_MS');
   });
 
   test('an incomplete test log is named', () => {
@@ -1760,7 +1768,7 @@ test.describe('the run mode against a local stand-in', () => {
       expect(typeof line.total_ms).toBe('number');
       expect(typeof line.size).toBe('number');
     }
-    expect(fromTest[1].slow, 'a request above 100 ms is marked, the run does not fail on it').toBe(true);
+    expect(fromTest[1].slow, 'a request above SLOW_MS is marked, the run does not fail on it').toBe(true);
     expect(requests.filter((line) => line.source === 'fetch')).toEqual([
       expect.objectContaining({ method: 'GET', url: `${standIn.url}/v1/read`, status: 200, outcome: 'finished' }),
     ]);

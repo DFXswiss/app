@@ -31,24 +31,28 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#the-app-holds-no-authority).
 - A pull request that adds a file, a rule, a text or a higher count to `scripts/checks/frontend-authority-debt.json` is a
   defect. Lowering or removing an entry with the code it counts is correct.
 
-## Every page and every API call within 100 ms
+## Every page and every API call within its maximum response time
 
 See [Response times](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times) of the A38
-method and [CONTRIBUTING.md](CONTRIBUTING.md#every-page-and-every-api-call-within-100-ms).
+method and [CONTRIBUTING.md](CONTRIBUTING.md#every-page-and-every-api-call-within-its-maximum-response-time).
 
 - A pull request that adds or changes a page, or an API call the app makes, without figures measured at a volume like
   production's is a defect, except as the provisional point below allows; figures from an empty or small database are
-  no proof. A value over the 100 ms rule (or 50
-  ms for a request a page waits for) is no defect when it is recorded in the known violations of
-  `docs/100-ms-inventory.md` with its cause.
+  no proof. A value over the maximum of its
+  endpoint is no defect when it is recorded in the known violations of
+  `docs/response-time-inventory.md` with its cause.
 - While the owner holds the heavy runs, a missing figure that only such a run can deliver is no defect when the page or
-  call is entered as not measured in `docs/100-ms-inventory.md`, section "Not measured while the heavy runs are held",
-  with the reason and the run that will deliver the figure. A missing figure that a permitted run can deliver stays a
-  defect, and figures from an empty or small database stay no proof. This provision lapses when the owner releases the
-  heavy runs; the entries marked as not measured are then measured.
+  call is entered as not measured in `docs/response-time-inventory.md`, section "Not measured while the heavy runs are
+  held", with the reason and the run that will deliver the figure. A missing figure that a permitted run can deliver
+  stays a defect, and figures from an empty or small database stay no proof. This provision lapses when the owner
+  releases the heavy runs; the entries marked as not measured are then measured.
 - A page that waits for one request before it starts the next, or requests its code after its data, is a defect.
-- A higher bound, an exemption not decided by the owner, or a slow request explained with the test machine is a
-  defect.
+- The review judges the reason of every maximum above the default that the pull request adds or raises (`max_reason` in
+  `docs/response-times.csv`, the reason in `docs/response-time-inventory.md`). A raise without a written reason, or with
+  one that does not follow from what the endpoint does (it is slow today, the test machine), is a defect. So is a
+  maximum of a call that differs from the list of the repository that serves it (its `docs/response-times.csv`; for a
+  call of DFXswiss/backend no measurement can reach, its line in `scripts/response-times/requests.jsonl` there).
+- A slow request explained with the test machine is a defect.
 
 ## No app switch for a feature that depends on the backend
 

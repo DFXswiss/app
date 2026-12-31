@@ -94,11 +94,17 @@ alone. In this repository:
   [Test and review protocol](#test-and-review-protocol)). The scan with CodeQL needs a test VM of 4 cores with 8 GiB.
 - A test of the software and the measurement of the response times are kept apart. No test of a test run, light or
   heavy, and no shared setup, fixture or helper fails because a request, a page, a statement or other work took longer
-  than a time bound, so no row of `docs/test-results.csv` is red for a time. The 100 ms rule is judged only by the
-  measurement below and its list `docs/response-times.csv`; `e2e-stack/specs/response-times.spec.ts` belongs to that
+  than a time bound, so no row of `docs/test-results.csv` is red for a time. The response time rule is judged only by
+  the measurement below and its list `docs/response-times.csv`; `e2e-stack/specs/response-times.spec.ts` belongs to that
   measurement and to no test run. A limit that only ends the wait for something that does not come (the timeout of a
   test, a step or a poll) judges no speed and stays.
-- The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
+- The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`: one row per page
+  with its last time, `ignored_until`, its maximum in milliseconds (`max_ms`) and the reason of a maximum above the
+  default (`max_reason`, a text without a comma). The default is `DEFAULT_MAX_MS` in `scripts/test-runs/entries.js`, and
+  a page the router adds gets it by itself. Another maximum is written by hand into the CSV file, in the pull request
+  that needs it, with its reason in the same row; an entry in `docs/response-times/` names neither, and no measurement
+  changes them. Both `check.js` and `update.js --check` are red on a row without a maximum and on one above the default
+  without a reason; a time over the maximum of its row is named, not red.
 - `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
   names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
 - `node scripts/response-times/check.js` judges the list for the release, as `release gate / response times`, and
@@ -1066,9 +1072,9 @@ build with the switch off has it.
   works there, the tax residence declaration included. The page shows in every mode of the wallet, Testnet included,
   like `/wallet/referral` and `/wallet/support`, because it holds the DFX account and no chain data. The code of the
   flow is requested beside the sign-in on arrival (`kycCode`, `preloadWalletKyc`), as the support code is, so no load
-  waits for the other ([The 100 ms rule](docs/100-ms-rule.md)). When it is off, `/wallet/kyc` answers like an unknown
-  path (`featureRoute` in `App.tsx`). No wallet page links it yet; the hint "Identity needed" of the wallet's buy and
-  sell pages gets its button in their own pull requests. `src/__tests__/kyc-screen-wallet.test.tsx`,
+  waits for the other ([The response time rule](docs/response-time-rule.md)). When it is off, `/wallet/kyc` answers like
+  an unknown path (`featureRoute` in `App.tsx`). No wallet page links it yet; the hint "Identity needed" of the wallet's
+  buy and sell pages gets its button in their own pull requests. `src/__tests__/kyc-screen-wallet.test.tsx`,
   `src/__tests__/tfa-screen-wallet.test.tsx`, `src/__tests__/passkey-desk.test.tsx` ("the KYC page"),
   `src/__tests__/wallet-kyc.test.tsx`, `src/__tests__/wallet-kyc-code.test.ts`, `src/__tests__/connect-wrapper.test.tsx`
   and `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in
@@ -1422,11 +1428,12 @@ How the tests cover both states:
 ### A task opens only the pull requests of its job
 
 The rule is in the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#draft-and-lifecycle). In this
-repository a violation of the 100 ms rule beside a task's job is documented, not repaired: in `docs/100-ms-inventory.md`
-in the pull request of the task's job when that pull request is in this repository and its scope allows a document
-change, otherwise (another repository, or a switch pull request that changes only its switch lines) in the task's
-answer. What holds for a call or page of the job itself says
-[Every page and every API call within 100 ms](#every-page-and-every-api-call-within-100-ms).
+repository a violation of the response time rule beside a task's job is documented, not repaired: in
+`docs/response-time-inventory.md` in the pull request of the task's job when that pull request is in this repository and
+its scope allows a document change, otherwise (another repository, or a switch pull request that changes only its switch
+lines) in the task's answer. What holds for a call or page of the job itself says
+[Every page and every API call within its maximum response
+time](#every-page-and-every-api-call-within-its-maximum-response-time).
 
 ### CI start rule
 
@@ -1443,9 +1450,8 @@ How the workflows of this repository keep it:
    automatically nor by hand. A check of the CI may only judge whether the result rows of the heavy test runs meet the
    criteria. The heavy test runs take place outside the CI, in the nightly measuring run of agent.dfx.swiss
    (`.agent/measuring.json`) and with `node scripts/test-runs/start.js`, which enters their rows. The security
-   scans (CodeQL and `npm audit`) are such test runs. One long workflow stays, which is no heavy test run:
-   `visual-update.yml`, which starts by hand only, makes baseline files and checks nothing (see
-   [Tests on demand](#tests-on-demand)).
+   scans (CodeQL and `npm audit`) are such test runs. The visual baselines are made outside the CI too (see
+   [Updating baselines](#updating-baselines)).
 4. That a newer commit cancels the runs of the older one says the A38 method,
    [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
    On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running
@@ -1615,10 +1621,8 @@ other.
 | ----------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pr.yml` (PR CI)                                      | light     | dispatched by the Hub (CI start rule) or by a person; no `pull_request` trigger (a release pull request shows the checks of the push runs of its head); also `push` of `develop` and `main` |
 | `light-cancel-pr-ci.yml` (`cancel light PR CI`)       | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                           |
-| `heavy-cancel-visual-update.yml`                      | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the baselines update of that branch, its job is always skipped (no runner)                     |
 | `release-source-branch.yml` (`Release source branch`) | control   | only the release pull requests                                                                                                                                                              |
 | `release-gate-main.yml` (`release gate`)              | control   | only the release pull request into `main`, when it opens or gets a commit; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds)                       |
-| `visual-update.yml`                                   | long      | never; by hand                                                                                                                                                                              |
 | `auto-release-pr.yaml`                                | control   | never; `push` of `develop` and `staging`                                                                                                                                                    |
 | `dev.yml`, `stg.yml`                                  | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                                             |
 | `prd.yml`, `handbook-deploy.yaml`                     | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                 |
@@ -1654,8 +1658,8 @@ only the seconds of the failing first steps.
 
 **Branch names.** No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...):
 GitHub would treat it as the release branch in every expression. No two branches may differ only in case (`fix/A` and
-`fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy
-groups, and a push of one would cancel the runs of the other.
+`fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light
+group, and a push of one would cancel the runs of the other.
 
 **A newer commit, or closing the pull request, cancels the older run,** but never a running release
 gate (item 4 of the [CI start rule](#ci-start-rule)), and within its limits: skip
@@ -1667,21 +1671,12 @@ head branch,
 `light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}`
 (a release pull request run is keyed by its number, so it never cancels the push run of `develop` or `staging`).
 
-The one long workflow is `visual-update.yml`. It has one concurrency group per branch and a canceller that takes no
-runner: a push of that branch (not of `develop`, `staging` or `main`) or closing its pull request cancels its running
-run on that branch. A push of `develop`, `staging` or `main` cancels none: a run of those branches only ever starts by
-hand, and a merge into them must not cancel it. A newer run in the same group still cancels the older one. The group is
-`heavy:<suite>:${{ github.ref_name }}`.
+In PR CI each job has a group of its own (`light-<run id>-<job>`), so the light checks run side by side. A job that calls
+another workflow would have none: it would hold the group its called jobs wait for.
 
-Every job of it is also in the job-level group `heavy-runner-<branch>` with `queue: max`, and every matrix there has
-`max-parallel: 1`, so a branch takes one runner for it at a time. The branch is
-`github.head_ref || github.ref_name`. A job that calls another workflow has no such group: it would hold the group its
-called jobs wait for. In PR CI each job has a group of its own (`light-<run id>-<job>`), so the light checks run side
-by side.
-
-A canceller (`light-cancel-pr-ci.yml` for the light checks, `heavy-cancel-visual-update.yml` for the baselines update) runs on a
-push of every branch but `develop`, `staging` and `main` (light: their push runs share the group; heavy: a run of those
-branches starts only by hand) and on a closed pull request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
+The canceller (`light-cancel-pr-ci.yml` for the light checks) takes no runner. It runs on a
+push of every branch but `develop`, `staging` and `main` (their push runs share the group) and on a closed pull
+request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
 request into `develop` from another branch of this repository is keyed by its head branch (the Hub dispatches only for
 those). Every other closed pull request (into `staging` or `main`, a release pull request, a head `develop`, `staging`
 or `main`, a fork) is keyed by its number (`pr:<number>`): closing it cancels its own runs, which use that key (a
@@ -1704,9 +1699,8 @@ GitHub also starts no `pull_request` run while a pull request has a merge confli
 runs stay on the old head. No workflow cancels it: a push canceller on those groups would race the new `pull_request`
 run once the conflict is resolved.
 
-No group key can collide with a branch: the keys of a pull request are `pr:<number>` (`light-pr-ci-pr:<number>`,
-`heavy:<suite>:pr:<number>`), and a git branch name can never contain `:`, so no push or dispatch on a branch enters
-such a group. The heavy groups separate the suite and the branch with `:` for the same reason. Group names compare
+No group key can collide with a branch: the keys of a pull request are `pr:<number>` (`light-pr-ci-pr:<number>`),
+and a git branch name can never contain `:`, so no push or dispatch on a branch enters such a group. Group names compare
 case-insensitively, so branches that differ only in case share their groups; that is why such branch names are not
 allowed (**Branch names** above).
 
@@ -1722,19 +1716,19 @@ The runs that are no pull-request runs go on:
   to `develop` also the light checks of PR CI; on a push to `main`: PR CI for that commit, which tests and builds nothing again and passes only with evidence
   ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
   handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
-- a push of a branch and a closed pull request start the cancellers, which take no runner.
+- a push of a branch and a closed pull request start the canceller, which takes no runner.
 
 **No heavy check is a workflow** (see [Tests on demand](#tests-on-demand)): the full-stack E2E, the visual regression,
 the handbook image with its container smoke, the release gate tests, the PRD deploy test and the security scans run
-outside the CI. The one long workflow is the visual baselines update (`visual-update.yml`, by hand only). It is no
-required check.
+outside the CI, and so is the making of the visual baselines ([Updating baselines](#updating-baselines)).
 
 **Control workflows** build and test nothing: `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
 `cancel-in-progress: false`, so two pushes never open two release pull requests), `release-gate-main.yml` (one
 judgement at a time for all release pull requests in a job-level group with `cancel-in-progress: false` and no workflow-level
 group; see [Test and review protocol](#test-and-review-protocol)).
 
-**Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
+**Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) build and publish, and install
+packages without a dependency audit like every other workflow. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
 older deploy never goes live after a newer one).
 
@@ -1774,7 +1768,17 @@ person started by hand.
   `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
   `cancelled()`. A cleanup step that needs a status function would be allowed only as an exactly pinned exception, and
   there is none. PR CI has no summary job: `Build and test` is a job of its own with exactly the light gate;
-- an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`);
+- an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`), runs a heavy
+  test run, a browser, a service container or a job container, or builds the app or the widget without being a deploy
+  job. The test judges the commands of a step together with those of the package scripts and shell scripts it calls, up to
+  five levels deep and from the directory it is in (`working-directory`, `cd`), with the hooks npm runs around a script
+  and at an install (`prelint`, `postinstall`) unless `--ignore-scripts` leaves them out. A shell comment counts for
+  nothing, so an option in one switches nothing off. The test reads commands as people usually write them and is no
+  shell: it catches an oversight, not somebody who hides a command. It does not follow
+  a name or a directory held in a variable, nor a script called through a program it does not know as a wrapper (it knows
+  `timeout`, `env`, `sudo`, `xargs` and the others in `WRAPPER`), and it may misread nested quotes, a `#` in them and any
+  other unusual spelling. Such a constructed spelling is a known limit and no defect of the test; the review of the
+  workflow change covers it;
 - a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
   trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of
@@ -1787,7 +1791,7 @@ person started by hand.
   cancels the older one but never a running release gate, deploys keep their serialization), the release exception, the bot rule (a bot's association
   counts for nothing), the draft rule (no label `ci` needed by the gate), the sentences on branches
   from before this rule and their remedy, on fork pull requests, on the runs on comments of the review process before
-  Review 1, on the Review 1 record in clear, on the heavy groups and their cancellers, on the Hub and the release pull
+  Review 1, on the Review 1 record in clear, on the Hub and the release pull
   requests (the Hub reads the review records, the release pull requests keep their light checks), on the retired workflows, on where the
   workflows run from, on the cost of the dispatch race, on branch names that
   differ only in case, on the keying of a closed pull request, on skip markers, on conflicted pull requests (their
@@ -1817,22 +1821,22 @@ person started by hand.
   missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`,
   or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`),
   or a `reason` in the exclusions of `.github/a38.json` has more than the 500 characters the A38 policy allows;
-- the long workflow by hand lacks exactly its group per branch with `cancel-in-progress: true` or its
-  canceller; or a job of it lacks exactly the group `heavy-runner-<branch>` with `queue: max`, a matrix there lacks
-  `max-parallel: 1`, or a job there that calls another workflow has a group; or a job of PR CI lacks exactly the group
-  of its own;
-- a workflow runs a heavy check, whatever starts it (a pull request, a push, a schedule, another workflow or a person):
-  a job outside the light, control, canceller and deploy lists that is not of the long workflow, a job of that one that
-  runs a heavy test run or compares screenshots, a job that scans the code with CodeQL, a removed heavy workflow that
-  comes back (`full-stack-e2e.yml`, `visual.yml`, `handbook-check.yaml`, `codeql.yml`, `pr-review-bot.yml` or one of
-  their cancellers), or PR CI that can start without `base`;
+- a job of PR CI lacks exactly the group of its own, a matrix there lacks `max-parallel: 1`, or a job there that calls
+  another workflow has a group;
+- a workflow does heavy work, whatever starts it (a pull request, a push, a schedule, another workflow or a person):
+  a job outside the light, control, canceller and deploy lists, a job that scans the code with CodeQL, an automatic job
+  that runs a heavy test run or makes the visual baselines, a removed workflow that comes back as a file or by its name
+  (`full-stack-e2e.yml`, `visual.yml`, `handbook-check.yaml`, `codeql.yml`, `pr-review-bot.yml`, `visual-update.yml` or
+  one of their cancellers), or PR CI that can start without `base`;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by
   evaluating both for branches, forks and release pull requests), it lacks `cancel-in-progress: true`, its triggers are
   not exactly a push and `pull_request` `closed`, its job is not skipped by exactly that condition (or `if: false`), or
   a job of a canceller or any job with `if: false` carries a required check name;
-- the long workflow can start automatically; a light job uses a service container, a job container, Docker (also a
+- a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
-  ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a light job uses any action but exactly
+  ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a job of any workflow,
+  a deploy included, installs packages with npm without `--no-audit` (npm asks for a dependency audit otherwise, which
+  is a heavy test run); a light job uses any action but exactly
   `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
   `$GITHUB_PATH`, or start a container); another workflow outside the control list has `schedule` or
@@ -2540,10 +2544,11 @@ operators and Breez. The wallet reaches no other host but for the device's own r
 
 A fourth named exception, the device's own requests of scan to pay, was decided by the owner on 2026-12-17 (D1 and
 D2; the second exception of wallet-api's architecture rule and of rule 8 of its REVIEW.md; wallet-api
-`docs/spark-scan-to-pay.md`, section 3). D1: "after the user's yes the device fetches the invoice from the DFX API
-itself, host from its own fixed list, host and link id from the scanned text, signs only on exact match". D2:
-"Lightning addresses/LNURL-pay of any host: the device fetches pay request and invoice from the scanned host and pays
-exactly that invoice". For D1, after the user's yes and before it signs, the device asks the DFX API itself for the
+`docs/spark-scan-to-pay.md`, section 3). D1 is the direct check: once the user has confirmed, the device itself
+fetches the invoice from the DFX API, with the host from its own fixed list and the host and link id from the scanned
+text, and it signs only when the invoice matches exactly. D2 covers a Lightning address or an LNURL-pay of any host:
+the device itself fetches the pay request and the invoice from the scanned host and pays exactly that invoice. For D1,
+after the user's yes and before it signs, the device asks the DFX API itself for the
 invoice of the scanned payment link and signs only exactly the invoice of the package. `@dfx.swiss/wallet` chooses the URL (its own host list per environment, host and link id from
 the scanned text, never from a server answer) and checks the answer; the app only sends that one GET:
 `passkey-lnurl-direct.ts` is the only wallet file that may use `fetch` (by its bare name), without cookie, login,
@@ -2994,9 +2999,9 @@ requests once this page is merged.
 ## Password wallets are equal to PRF wallets
 
 **A password wallet is a full DFX Web Wallet.** This is binding, decided by the owner on 2026-12-11, and every review
-checks it: "Password-protected wallets must be absolutely equal to passkey wallets. With a passkey that has PRF, the PRF
-module signs (unlocks the key material); with a passkey without PRF, the password signs." The same rule is in the
-CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
+checks it: a password-protected wallet is equal in every respect to a passkey wallet. The two differ only in what
+signs: the PRF module, which unlocks the key material, where the passkey has PRF, and the password where it has none.
+The same rule is in the CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
 
 1. An account of the DFX Web Wallet keeps its seed in one of two ways (wallet-api `seedProtection`): `prf`, derived from
    the PRF output of the passkey, or `password`, a ciphertext opened with the personal password (switch
@@ -3254,29 +3259,42 @@ prerequisite of its own for it.
   `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
   areas; what that leaves unproven is listed in `docs/test-architecture.md`.
 
-## Every page and every API call within 100 ms
+## Every page and every API call within its maximum response time
 
 The rule is in the A38 method, [Response times](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times).
 In this repository it covers every page as well as every API call of app.dfx.swiss, and the noise of a runner is never
-an excuse. The decision record is `docs/100-ms-rule.md` (a path, not a link, for
-the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
+an excuse. The decision record is `docs/response-time-rule.md` (a path, not a link, for
+the handbook build), the maxima of the calls and the measured figures are in `docs/response-time-inventory.md`.
 
-- **Every API call within 100 ms.** The calls are the requests this app sends to `api.dfx.swiss`, measured end to end
-  at front-api, the server that receives them: from the request line and headers received to the last byte of the
+- **Every endpoint has its own maximum.** The default is 500 ms, for a page, a call and a database statement; a
+  statement behind an endpoint with a higher maximum may take as long as that endpoint. Every single request stays
+  within the maximum of its endpoint; no average, no percentile, no timeout and no error answer makes up for one above
+  it.
+- **A higher maximum has a reason.** It stands with the maximum, in the same row, and names what the endpoint does that
+  needs the time: a held wait, or a wait for a chain confirmation, each with a bound of its own. That it is slow today
+  is no reason. That the answer is a whole file is none by itself, and an event stream is judged by its opening. The
+  [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) requires the open event
+  stream of wallet-api; its response time is bound as the response-time rule of this repository defines it: 500 ms to
+  the first event, by the measure wallet-api defines. The maximum of a page is in `docs/response-times.csv`. That of a
+  call is defined, with its reason, in the list of the repository that serves it (its `docs/response-times.csv`; for a
+  call of DFXswiss/backend no measurement can reach, its line in `scripts/response-times/requests.jsonl` there), and
+  `docs/response-time-inventory.md` copies it; a difference is a defect of the copy.
+- **Every API call within its maximum.** The calls are the requests this app sends to `api.dfx.swiss`, measured end to
+  end at front-api, the server that receives them: from the request line and headers received to the last byte of the
   answer handed to the transport, every wait included, also the forwarding to the DFX backend or wallet-api and their
   work.
-- **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
-  the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
-  server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
+- **Every page within its maximum.** A signed-in visitor who opens a page inside the app sees its content within that
+  time of the navigation, measured in the full-stack harness. A request a page waits for has the maximum of its own
+  endpoint, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
 - **A violation is a product defect.** That one in this repository is documented and holds no merge says the method.
   A task that measures a violation documents it with its figures and its cause in the known violations of
-  `docs/100-ms-inventory.md` and reports it, as the section "A task opens only the pull requests of its job" says; it
-  does not rebuild that call or page. The repair starts only when it is ordered, and is then a pull request of its own
-  with the figures before and after (a figure only a held heavy run can deliver may be missing under the provisional
-  point below; every figure a permitted run can deliver is supplied). A violation of a call or a page is never hidden,
-  never excused, never explained with the noise of a test machine and never answered with a higher bound. Work that
-  needs longer is rebuilt in that ordered repair (an index, a figure kept up to date, a result prepared in the
-  background, accept and return, a call to another system moved into a job); only the owner exempts a call.
+  `docs/response-time-inventory.md` and reports it, as the section "A task opens only the pull requests of its job"
+  says; it does not rebuild that call or page. The repair starts only when it is ordered, and is then a pull request of
+  its own with the figures before and after (a figure only a held heavy run can deliver may be missing under the
+  provisional point below; every figure a permitted run can deliver is supplied). A violation of a call or a page is
+  never hidden, never excused, never explained with the noise of a test machine and never answered with a higher maximum
+  whose only reason is the violation. The work is rebuilt in that ordered repair (an index, a figure kept up to date, a
+  result prepared in the background, accept and return, a call to another system moved into a job).
 - **Every review checks it.** A pull request that adds or changes a page or an API call the app makes measures it at
   a volume like production's (the rows of the tables it reads, as production has them) and records the figures, or
   enters it as not measured under the provisional point below; a measurement on an empty or small database is no
@@ -3284,17 +3302,13 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
 - **A figure only a held heavy run can deliver (provisional).** As long as the owner holds the heavy runs (the heavy
   test runs of [Tests on demand](#tests-on-demand), among them the full-stack runs, and the heavy runs of
   DFXswiss/backend), a figure that only such a run can deliver may be missing. The pull request then enters the page or
-  call in `docs/100-ms-inventory.md`, section "Not measured while the heavy runs are held", as not measured, with the
-  reason and the run that will deliver the figure; the missing figure does not block the merge and is no defect. Where
-  a permitted run can deliver the figure, the pull request still measures it at a volume like production's, and a
+  call in `docs/response-time-inventory.md`, section "Not measured while the heavy runs are held", as not measured, with
+  the reason and the run that will deliver the figure; the missing figure does not block the merge and is no defect.
+  Where a permitted run can deliver the figure, the pull request still measures it at a volume like production's, and a
   measurement on an empty or small database stays no proof. The provision lapses when the owner releases the heavy
   runs; the entries marked as not measured are then measured. It holds only in this repository and in
   DFXswiss/backend; agent, wallet-api and front-api keep the rule fully strict. The decision record is section 4 of
-  `docs/100-ms-rule.md`.
-- **No exemption without the owner.** A call that cannot answer within 100 ms by its nature (a held wait, a live
-  channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it. The
-  [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) requires the open event
-  stream of wallet-api; its response time is bound as the response-time rule of this repository defines it.
+  `docs/response-time-rule.md`.
 
 ## Testing
 
@@ -3363,7 +3377,7 @@ waives no review on the platform: neither the Hub's Ready nor its merge is decid
 acts on it here: for an opener on the list, its task ledger and its coordinator can go on without Review 2.
 
 This is a **public** repository. GitHub-hosted runners execute PR CI (lint,
-formatting, the type check and Jest) and, by hand, the visual baselines update.
+formatting, the type check and Jest).
 They run no heavy check ([CI start rule](#ci-start-rule)).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no `local_ci`
@@ -3515,7 +3529,8 @@ This is this repository's row of the
   itself: a person approves the held run, or closes the pull request and opens it again (event `reopened`). A commit that a
   person merges into `staging` afterwards starts the run of the new head by itself.
 - **Limits.** The two security scans end green even with findings: `security/code scanning` and `security/npm audit`
-  print them and fail only when the scan did not end or `npm audit` gave no usable report. So a green row of one says that
+  print them and fail only when the scan did not end or gave no list of results for a language, or `npm audit` gave no
+  usable report. So a green row of one says that
   the scan was made and is fresh, not what it found. The release review reads what the newest run of each found, in its
   output or by a run on the head (`node scripts/test-runs/start.js "security/code scanning" "security/npm audit"`), and names
   both in the release-review record comment. The scan uploads no alert to GitHub. Changes to workflow files need a person's review (see [The gate](#the-gate)).
@@ -3651,16 +3666,16 @@ expected, actual and diff images. The lint job of the light checks (see
 
 #### One environment
 
-Baselines are made (in CI) and compared (outside it) only in one pinned environment: the
+Baselines are made and compared outside the CI, only in one pinned environment: the
 official Playwright image (`mcr.microsoft.com/playwright`, the version of
 `@playwright/test` in `package-lock.json`, pinned by digest) in its
 `linux/arm64` variant. Their names end in `-chromium-linux.png`. A run on
 macOS or in another image has no baselines to compare with; do not commit
-screenshots from your machine. `node scripts/checks/visual-image.mjs` (lint
-job) keeps `visual-update.yml`, whose image the visual runs take, on the pinned image of the lock file. A new
+screenshots taken outside the image. `scripts/visual/image.json` names it, for the visual runs and for
+`scripts/visual/render.mjs`; `node scripts/checks/visual-image.mjs` (lint
+job) keeps it on the version of the lock file. A new
 Playwright version changes the image and every baseline in the same pull
-request. The digest names a multi-architecture image; the arm64 runner of
-the update uses its `linux/arm64` variant, so the runs that compare use that variant too
+request. The digest names a multi-architecture image; both use its `linux/arm64` variant
 (`docker run --platform linux/arm64 …`). Both install with
 `npm ci --ignore-scripts`: the image has no compiler for the native modules
 without an arm64 build, and the dev server needs none of their install scripts.
@@ -3694,8 +3709,8 @@ although the page is the same (the moving arc of the loading spinner, frozen as
 a dot of a few pixels), each rule with its reason. Before its screenshot a gate
 spec waits for the last part of the page to appear (a text or field of the
 loaded page), never only for something that already shows while the page loads
-(a banner, the URL, the header): on a busy runner the update run would otherwise
-commit the loading page as the baseline.
+(a banner, the URL, the header): on a busy machine the loading page would
+otherwise become the baseline.
 
 #### What runs where
 
@@ -3713,7 +3728,7 @@ commit the loading page as the baseline.
 - **Live backend** (project `local`, not in the gate): the specs listed in
   `e2e/visual/live-backend-specs.json`, each with its reason. They sign in
   against a running DFX API or read its database, so they cannot be
-  deterministic in CI. The one exception is `spar-place-map.spec.ts`: it
+  deterministic in the gate. The one exception is `spar-place-map.spec.ts`: it
   answers the API itself, but its map renders a live third-party map style with
   WebGL, a declared deviation named in the list. A test that needs no live
   backend belongs in a gate spec of its own, not in one of these files. Their
@@ -3731,75 +3746,38 @@ commit the loading page as the baseline.
 
 #### Updating baselines
 
-When your change affects the UI, regenerate the baselines in CI and keep the
-commit in your pull request:
+When your change affects the UI, make the baselines anew in your checkout, outside the CI, and commit them in your
+pull request:
 
-- Run `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`
-  (the branch must be in this repository). It makes files, checks nothing and starts only
-  by hand: no label, no ready for review and no comment starts it. A person or
-  the agent of the task that changes the UI starts it (see
-  [Tests on demand](#tests-on-demand)).
-- Without `specs`, `.github/workflows/visual-update.yml` renders every gate screenshot of the
-  branch in the pinned image and commits the changed and new baselines, removes
-  the ones no test takes any more, and removes the macOS baselines of every gate
-  spec. A screenshot that the gate would still accept as its committed baseline
-  keeps the committed file (`scripts/visual/keep-matching.cjs` with Playwright's
-  comparator at the gate's threshold), so a few pixels of noise between runner
-  machines never rewrite the baseline of a screen you did not touch. It commits through the GitHub API, so the commit is signed and verified,
-  and it moves the branch only from the commit it rendered. The branch and its
-  commit come from the event, never from the rendering jobs, and `main`,
-  `develop` and `staging` are refused. The rendering jobs run the branch's code
-  and npm packages with a read-only token and no secret; only the commit job
-  writes, and no npm package or app code runs there (only
-  `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
-  workflow file, only people with write access change).
-- A partial run renders only the spec files you name and writes, changes or
-  removes only their baselines; every other baseline stays as it is:
-  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch> -f specs='a.spec.ts b.spec.ts'`
-  (bare names of gate specs directly in `e2e/`, separated by spaces or commas,
-  at most 15). It is enough only when your change touches no screen but those
-  of the named specs; otherwise, and for more than 15 specs, run the full
-  update without `specs`. The specs a pull request needs are the new or changed
-  spec files of `e2e/` in its diff against `develop`
+- `node scripts/visual/render.mjs a.spec.ts b.spec.ts` renders the named gate specs in the pinned image and changes
+  only their baselines. That is enough only when your change touches no other screen; without names it renders every
+  gate spec. The specs a pull request needs are the new or changed spec files of `e2e/` in its diff against `develop`
   (`git diff --name-only --diff-filter=AM origin/develop...HEAD -- 'e2e/*.spec.ts'`)
   and the specs whose comparison failed in its last visual run
   (the output of `node scripts/test-runs/start.js "visual/<name>"` names them).
-  `Resolve the branch` checks every name with
-  `scripts/visual/update-specs.mjs` of the run's own commit and fails on a name
-  that is no gate spec there; the input reaches no script but through the
-  environment. The parts `Render part <n>/<m>` (three specs each, one after
-  another) render only those specs, each selected exactly (Playwright reads a
-  file argument as a regular expression, so the parts pass `/e2e/<name>$` with
-  escaped dots), and the commit job takes the list of names from
-  `Resolve the branch`, never from an upload: it refuses a file of a spec that
-  was not named, and a named spec that rendered nothing, so a named spec whose
-  tests were all skipped keeps all its baselines. That protects a whole spec
-  only: within a named spec that rendered at least one screenshot, the baseline
-  of a test that was skipped or failed to capture is removed like one no test
-  takes any more, as in the full run. Look at the commit of a partial run as at
-  the commit of a full run. A spec that no longer takes screenshots, or a
-  deleted spec, loses its baselines in the full run.
-- A failed run is continued, not started anew: "Re-run failed jobs" on the run
-  page, or `gh run rerun <run id> --repo DFXswiss/app --failed`. A failing
-  shard stops none of the others, every green shard keeps its uploaded
-  screenshots for the re-run, a re-run shard replaces the upload of its own
-  earlier attempt, and the commit job then takes all of them. The uploads are
-  kept for seven days; after that the re-run finds no screenshots of the green
-  shards, so start a new run then. A push of the branch cancels the run; its
-  re-run cannot commit any more (the branch is no longer at the rendered
-  commit), so start a new run then.
-- Because a failing shard stops none of the others, a full run that fails in
-  every shard (for example a broken install) still runs all remaining shards,
-  up to about 17 times 7 runner minutes. Cancel such a run by hand:
-  `gh run cancel <run id> --repo DFXswiss/app`.
-- The comparison on the new head stays the authority: the update renders
+- It needs Docker on an arm64 machine and refuses any other: under emulation pages render differently. A visual run
+  asks for 8 cores and 16 GiB of memory, and so does this one.
+- `--part 2/3` renders the second of three parts of the specs. The parts share no spec, so a full set that takes
+  longer than a machine lives is made part by part, also on several machines.
+- It writes the new and changed files into `e2e/screenshots/baseline/`, removes the ones no test takes any more and the
+  macOS baselines of the rendered specs, and lists every file. Without names it also removes the baselines of a spec
+  that is gone. A screenshot that the gate would still accept as its committed baseline
+  keeps the committed file byte for byte (`scripts/visual/keep-matching.cjs` with Playwright's
+  comparator at the gate's threshold), so a few pixels of noise between
+  machines never rewrite the baseline of a screen you did not touch.
+- The checkout changes only after the whole run succeeded and every new file is on the disk. A link in place of a
+  baseline or of its directory, a rendered file that is no complete PNG and a new file whose name differs from another
+  one only in case end the run without a change. Complete means: 8-bit RGB or RGBA as the browser writes it, every
+  checksum right, and image data that unpacks to every row of the size it names. A
+  spec that rendered nothing ends the run as well, so a spec whose tests were all skipped keeps its baselines. That protects a whole spec
+  only: within a spec that rendered at least one screenshot, the baseline
+  of a skipped test is removed like one no test takes any more.
+- The script commits nothing. Commit the listed files, the removed ones included, with a signed commit in the checkout
+  they were made in.
+- The comparison on the new head stays the authority: the script makes
   baselines, it tests nothing. Compare the new head outside the CI with
   `node scripts/test-runs/start.js "visual/<name>"`.
-- GitHub does not run the workflows of the baseline commits by itself: their
-  runs wait for a maintainer's approval ("requires action").
-- The author of a pull request from a fork runs the same workflow in the fork
-  (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which
-  renders in the same image and commits to the fork's branch.
+- The author of a pull request from a fork runs the same script in the checkout of the fork.
 
 Review the updated images in the pull-request diff: only the screens your
 change touches may differ.
@@ -3817,7 +3795,7 @@ reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 or when a baseline of a catalogued spec (`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
 `passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`, `passkey-imports.spec.ts`) belongs to no state. A screenshot
 a spec no longer
-takes disappears with the next update run, and its state then fails as not
+takes disappears when `scripts/visual/render.mjs` next renders that spec, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
 entry.
@@ -3834,7 +3812,7 @@ changes what a skill describes updates the skill as well.
 
 - `skills/synpress-e2e/`: run the MetaMask end-to-end tests by hand (pinned Chrome 126 and MetaMask
   11.9.1, headed, serial).
-- `skills/visual-baselines/`: update the visual baselines in CI after a UI change (see
+- `skills/visual-baselines/`: update the visual baselines after a UI change (see
   [Visual regression tests](#visual-regression-tests-playwright)).
 
 <a id="no-forced-backup-in-the-passkey-wallet"></a>
@@ -4289,7 +4267,7 @@ changes has to be represented there:
 
 If the screen you touched has no baseline yet, create one. That is the case this
 rule exists for: a screen you changed is affected, whether or not it had a
-baseline before. The update workflow (see
+baseline before. `node scripts/visual/render.mjs` (see
 [Updating baselines](#updating-baselines)) writes missing baselines as well as
 changed ones, so the same run covers both, and the review of the updated images
 still applies. If the screen has no spec
@@ -4325,7 +4303,8 @@ The specs listed in its `KNOWN_ORPHANS` had no committed baseline when the check
 was introduced. A spec that leaves the list never returns to it. Adding a new
 spec to the list is a declared deviation that needs the reviewer's written
 grant; a test pins the list, so the addition shows in the diff. Baselines of a
-gate spec come from the update workflow, never from your machine. Whether every
+gate spec come from `scripts/visual/render.mjs`, which renders them in the pinned
+image outside the CI, never from a screenshot taken outside that image. Whether every
 changed screen and every visual variant has a baseline is still checked in
 review: the check sees files, not screens.
 
@@ -4794,12 +4773,8 @@ the run starts only when the fixes for its failures are in the exact commit to b
 that the branch does not contain is no fix, and neither is an open draft. Otherwise the run does not start; the fixes
 go into the branch first. A run whose red result is known in advance proves nothing.
 
-One long workflow starts by hand (`workflow_dispatch`), on the branch you name. It creates no required check on a pull
-request, no commit status and no deployment: it makes files.
-
-| Workflow                | File                                                                         | Start it                                                                    |
-| ----------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Visual baselines update | [`.github/workflows/visual-update.yml`](.github/workflows/visual-update.yml) | `gh workflow run visual-update.yml --repo DFXswiss/app --ref <your branch>` |
+The visual baselines, which are files and no test, are made outside the CI as well: `node scripts/visual/render.mjs` (see
+[Updating baselines](#updating-baselines)).
 
 **A full-stack run** takes the backends from the checkouts beside this repository, or from the paths and images in
 `E2E_API_REPO`, `E2E_WALLET_API_REPO`, `E2E_FRONT_API_REPO` and their `E2E_*_IMAGE`
