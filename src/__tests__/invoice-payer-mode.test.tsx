@@ -28,6 +28,8 @@ jest.mock('src/hooks/layout-config.hook', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import i18n from 'i18next';
+import { initReactI18next } from 'react-i18next';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { FeatureFlags } from 'src/config/feature-flags';
 import InvoiceScreen from 'src/screens/invoice.screen';
@@ -90,6 +92,8 @@ async function fillInvoice(invoiceNumber = 'INV-1', amount = '12.5'): Promise<vo
 }
 
 const payButton = () => screen.getByRole('button', { name: 'Continue to payment' });
+
+beforeAll(() => i18n.use(initReactI18next).init({ lng: 'en', resources: {}, interpolation: { escapeValue: false } }));
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -268,12 +272,14 @@ describe('the way to the payment', () => {
   // the page itself keeps nothing foreign, and a parameter that comes back into its URL still stays behind
   it('drops a foreign parameter that enters the URL after the page opened', async () => {
     const { router } = await openChecked();
-    await act(async () => router.navigate('/invoice?recipient=shop&pay=1&lightning=LNURL1FOREIGN', { replace: true }));
+    const foreign = '/invoice?recipient=shop&pay=1&lightning=LNURL1FOREIGN&amount=999&route=foreign';
+    await act(async () => router.navigate(foreign, { replace: true }));
     await fillInvoice();
     fireEvent.click(payButton());
 
     const params = new URLSearchParams(router.state.location.search);
     expect([...params.keys()].sort()).toEqual(['amount', 'expiryDate', 'message', 'route']);
+    expect([params.get('amount'), params.get('route')]).toEqual(['12.5', 'shop']);
   });
 
   it('keeps the page over a reload and replaces its history entry', async () => {
@@ -384,6 +390,16 @@ describe('answers that no longer match the form', () => {
     expect(payButton()).toBeDisabled();
     type('Amount', '12.5');
     expect(payButton()).toBeEnabled();
+  });
+
+  it('leaves the link of the merchant open while a new value is typed, as before', async () => {
+    await openChecked('?recipient=shop');
+    type('Invoice ID', 'INV-1');
+    type('Amount', '12.5');
+    await settle();
+
+    type('Amount', '13');
+    expect(screen.getByRole('button', { name: 'Open invoice' })).toBeEnabled();
   });
 
   it('hides the refusal of other values', async () => {
