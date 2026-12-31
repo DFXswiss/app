@@ -32,7 +32,16 @@ interface ResultControllingPerson {
   taxResidences?: ResultResidence[];
 }
 
+// The onboarding answer of an organization on its operational activity as it was when the self-certification was
+// submitted, with the classification it suggests; the result of an individual or of an older API has none.
+interface ResultOnboardingClassification {
+  isOperational?: boolean;
+  entityType?: string;
+  kycStepId?: number;
+}
+
 interface TaxResidenceStepResult {
+  onboardingClassification?: ResultOnboardingClassification;
   accountType?: string;
   residenceCountry?: ResultCountry;
   taxResidences?: ResultResidence[];
@@ -59,6 +68,27 @@ function parseResult(result: string | undefined): TaxResidenceStepResult | undef
 
 function countryText(country: ResultCountry | undefined): string {
   return country?.symbol ?? (country?.id != null ? `#${country.id}` : '-');
+}
+
+// The onboarding answer beside the submitted classification: plain when it suggests the same one, in red when it
+// suggests another. Both can be right, as the tax definition differs from the question of the onboarding.
+function OnboardingRow({
+  classification,
+  onboarding,
+}: {
+  classification: string;
+  onboarding: ResultOnboardingClassification;
+}): JSX.Element {
+  const isDifferent = onboarding.entityType !== classification;
+
+  return (
+    <Row label="Angabe im Onboarding">
+      <span className={isDifferent ? 'text-dfxRed-100 font-semibold' : undefined}>
+        Operativ tätig: {onboarding.isOperational ? 'Ja' : 'Nein'}, entspricht {onboarding.entityType}
+        {isDifferent && ' (weicht von der Klassifikation der Selbstauskunft ab)'}
+      </span>
+    </Row>
+  );
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }): JSX.Element {
@@ -130,6 +160,9 @@ export function TaxResidenceResult({
             </Row>
             {result.birthday && <Row label="Geburtsdatum">{result.birthday}</Row>}
             {result.entityType && <Row label="Klassifikation">{result.entityType}</Row>}
+            {result.entityType && result.onboardingClassification?.entityType && (
+              <OnboardingRow classification={result.entityType} onboarding={result.onboardingClassification} />
+            )}
             {result.entityCriterion && <Row label="Kriterium">{result.entityCriterion}</Row>}
             <Row label="Bestätigt">
               {result.confirmed ? `Ja${result.confirmedAt ? ` (${result.confirmedAt})` : ''}` : 'Nein'}
