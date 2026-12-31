@@ -69,7 +69,7 @@ export const EVM_RECORDS_UNREADABLE =
   'The storage of this browser does not respond, so the wallet cannot tell whether an earlier payment is still open. No new payment starts until it can, so that nothing is paid twice.';
 // Every environment but Production (evmSimulated).
 export const EVM_SIMULATED =
-  'This is a test environment: these networks are simulated, and their coins are worth nothing.';
+  'This is a test environment: these networks are simulated and no real funds move. Their coins are worth nothing.';
 export const EVM_FEE_AT_MOST = 'Network fee (at most)';
 export const EVM_L1_FEE =
   'This includes an estimated {{fee}} that the network charges for its base layer. That part can still change.';

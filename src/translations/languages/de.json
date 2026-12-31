@@ -1012,7 +1012,7 @@
     "No asset can be sent on these networks right now.": "Auf diesen Netzwerken kann gerade kein Vermögenswert gesendet werden.",
     "The assets could not be loaded. Please try again.": "Die Vermögenswerte konnten nicht geladen werden. Bitte versuche es erneut.",
     "The highest amount that can be sent. You see it before you confirm.": "Der höchste Betrag, der gesendet werden kann. Du siehst ihn, bevor Du bestätigst.",
-    "This is a test environment: these networks are simulated, and their coins are worth nothing.": "Dies ist eine Testumgebung: Diese Netzwerke sind simuliert, und ihre Coins haben keinen Wert.",
+    "This is a test environment: these networks are simulated and no real funds move. Their coins are worth nothing.": "Dies ist eine Testumgebung: Diese Netzwerke sind simuliert, und es wird kein echtes Geld bewegt. Ihre Coins haben keinen Wert.",
     "{{network}} (simulated)": "{{network}} (simuliert)",
     "Network fee (at most)": "Netzwerkgebühr (höchstens)",
     "This includes an estimated {{fee}} that the network charges for its base layer. That part can still change.": "Darin sind geschätzt {{fee}} enthalten, die das Netzwerk für seine Basisschicht verlangt. Dieser Teil kann sich noch ändern.",
