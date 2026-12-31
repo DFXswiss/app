@@ -17,6 +17,10 @@ let mockBankAccounts: { id: number; iban: string }[] | undefined;
 let mockAppParams: Record<string, unknown>;
 let mockActiveWallet: string | undefined;
 
+const mockPaymentInfoText = ({ uid, amount, asset, depositAddress }: any): string =>
+  [uid, amount, asset.name, asset.blockchain, depositAddress].join(' ');
+const paymentInfoText = mockPaymentInfoText;
+
 const mockGetAssets = () => mockAssets;
 const mockFindByName = (list: { name: string }[], name?: string) => list.find((i) => i.name === name);
 const mockGetAccount = (accounts: { iban: string }[], iban: string) => accounts.find((a) => a.iban === iban);
@@ -104,7 +108,8 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 
 jest.mock('src/components/payment/payment-info-sell', () => ({
-  PaymentInformationContent: ({ info }: any) => <div data-testid="payment-info">{info.uid}</div>,
+  // The values the real one shows (showAmount), after the order's own ID.
+  PaymentInformationContent: ({ info }: any) => <div data-testid="payment-info">{mockPaymentInfoText(info)}</div>,
 }));
 jest.mock('../components/error-hint', () => ({
   ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div>,
@@ -152,7 +157,14 @@ import {
   PASSKEY_ERROR_SWAP_CHANGED,
 } from 'src/components/home/wallet/passkey-error-text';
 import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_REFUSED } from 'src/components/home/wallet/passkey-submit';
-import { SALE_PREPARE_ENDED, SALE_QUOTE_CHANGED, SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
+import { SALE_CHANGES } from 'src/__fixtures__/sale-changes';
+import {
+  SALE_PREPARE_ENDED,
+  SALE_QUOTE_CHANGED,
+  SELL_FAILED_MANUAL,
+  SELL_OFFER_INVALID,
+  WALLET_SELL_FAILED,
+} from 'src/util/sell-failure';
 
 // An error of the wallet package with its code (the device's refusals before the signature, a failed submit).
 function coded(code: string, fields: Record<string, unknown> = {}): Error {
@@ -363,58 +375,62 @@ describe('SellInfoScreen', () => {
       expect(screen.getByText(completionText)).toBeInTheDocument();
     });
 
-    it.each([
-      ['pays out less', { estimatedAmount: 249 }],
-      ['is no longer valid', { estimatedAmount: 249, isValid: false }],
-    ])('signs nothing when the quote %s at the confirmation and shows the new order first', async (_case, change) => {
+    // The same changed answer to every request: at the first click, and again after the page showed it.
+    it.each(SALE_CHANGES)('signs no order with %s (%s) the page does not show', async (name, kind, change) => {
       mockSendTransaction.mockResolvedValue('txid-3');
       await renderRunningQuote();
-      mockReceiveFor.mockResolvedValueOnce(quote(2, change)).mockResolvedValueOnce(quote(3, { estimatedAmount: 249 }));
+      const changed = change(quote(1));
+      let id = 1;
+      mockReceiveFor.mockImplementation(() => Promise.resolve(quote((id += 1), changed)));
       await clickButton(confirmLabel);
       expect(mockSendTransaction).not.toHaveBeenCalled();
-      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);
-      // Exactly the quote that was compared, without another request.
-      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
-      expect(screen.getByText(/249\.00 CHF/)).toBeInTheDocument();
+      // One request: the page shows the compared order or none, never a third one.
       expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+      if (kind === 'changed') {
+        expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);
+      } else {
+        expect(screen.getByTestId('error-hint')).toHaveTextContent(
+          kind === 'other' ? SALE_QUOTE_CHANGED : SELL_OFFER_INVALID,
+        );
+        expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+        await clickButton('Retry');
+      }
+      if (kind === 'refused') {
+        // Asked again, the same answer is still a failure: no order and no button to confirm it.
+        expect(screen.getByTestId('error-hint')).toHaveTextContent(SELL_OFFER_INVALID);
+        expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+        return;
+      }
 
+      const shown = quote(id, changed);
+      expect(screen.getByTestId('payment-info').textContent).toBe(paymentInfoText(shown));
+      expect(screen.getByText(new RegExp(`${shown.estimatedAmount}\\.00 ${shown.currency.name}`))).toBeInTheDocument();
+      expect(screen.getByText(new RegExp(shown.beneficiary.iban))).toBeInTheDocument();
       await clickButton(confirmLabel);
-      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-3' }));
-      expect(screen.getByText(completionText)).toBeInTheDocument();
+      if (name === 'another payout account') {
+        // Not the account of this sale: shown or not, it is never paid.
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      } else {
+        const { id: _id, uid: _uid, timestamp: _timestamp, ...terms } = shown;
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining(terms));
+        expect(screen.getByText(completionText)).toBeInTheDocument();
+      }
     });
 
-    it.each([
-      ['in another currency', { currency: { name: 'EUR' }, estimatedAmount: 300 }, '300.00 EUR'],
-      ['to another account', { beneficiary: { iban: 'DE89370400440532013000' } }, 'DE89370400440532013000'],
-    ])('signs no order that pays out %s before a new confirmation shows it', async (_case, change, shown) => {
-      mockSendTransaction.mockResolvedValue('txid-3');
+    it("shows the DFX API's own error when it gives no quote at the confirmation, and loads the order again", async () => {
+      mockSendTransaction.mockResolvedValue('txid');
       await renderRunningQuote();
-      mockReceiveFor.mockResolvedValueOnce(quote(2, change)).mockResolvedValueOnce(quote(3, change));
+      mockReceiveFor.mockRejectedValueOnce({ statusCode: 500, message: 'Price service down' });
       await clickButton(confirmLabel);
       expect(mockSendTransaction).not.toHaveBeenCalled();
-      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);
-      expect(screen.getByText(new RegExp(shown.replace('.', '\\.')))).toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Price service down');
+      expect(screen.queryByTestId('sell-info-payment-error')).not.toBeInTheDocument();
 
+      await clickButton('Retry');
       await clickButton(confirmLabel);
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-3', ...change }));
-    });
-
-    it('signs no smaller amount than the confirmed one for the same payout before a new confirmation', async () => {
-      mockSendTransaction.mockResolvedValue('txid-3');
-      await renderRunningQuote();
-      const { amount } = quote(1);
-      const less = { amount: amount / 2 };
-      mockReceiveFor.mockResolvedValueOnce(quote(2, less)).mockResolvedValueOnce(quote(3, less));
-      await clickButton(confirmLabel);
-      expect(mockSendTransaction).not.toHaveBeenCalled();
-      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);
-      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
-
-      await clickButton(confirmLabel);
-      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
-      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-3', ...less }));
     });
 
     it('shows why the sale cannot be paid when the new quote names an error', async () => {

@@ -80,7 +80,13 @@ import {
 } from '../hooks/sell-shared.hook';
 import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { displayWalletAddress } from '../util/lnurl';
-import { SALE_QUOTE_CHANGED, type SaleAsked, salePaysTo } from '../util/sell-failure';
+import {
+  SALE_QUOTE_CHANGED,
+  type SaleAnswer,
+  type SaleAsked,
+  SELL_OFFER_INVALID,
+  shownSale,
+} from '../util/sell-failure';
 
 // The texts of the wallet's sell page and of a form that could not load, shared with the wallet's own sale.
 export { SELL_FORM_LOAD_FAILED, WALLET_SELL_FAILED, WALLET_SELL_UNAVAILABLE } from '../hooks/sell-shared.hook';
@@ -214,7 +220,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   });
   // The note beside the new quote, until the customer confirms again.
   const [quoteChanged, setQuoteChanged] = useState(false);
-  // The side the shown final quote was asked by: its confirmation asks the DFX API the same again (saleQuoteHolds).
+  // The side the shown final quote was asked by: its confirmation asks the DFX API the same again (compareSale).
   const quoteAskedRef = useRef<SaleAsked>();
   // The quoteGeneration of the quote the running payment confirmed: a form edited since has a quote of its own.
   const confirmedGeneration = useRef<number>();
@@ -552,44 +558,41 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     if (heldQuote && !exceedsWalletBalance(heldQuote)) setRetryToken((token) => token + 1);
   }, [heldQuote, balances, walletPays]);
 
-  // Writes a quote's other side into the form. A field the customer emptied meanwhile needs no check here: emptying
-  // it moves quoteGeneration in the same commit, so every caller has returned on the generation check already.
+  // Writes a quote's other side into the form. Where the passkey wallet pays, the asked side too when the quote answers
+  // another amount than the entered one: the wallet sends the quote's amount, so the form shows no other. A field the
+  // customer emptied meanwhile needs no check here: emptying it moves quoteGeneration in the same commit, so every
+  // caller has returned on the generation check already.
   function showQuote(info: Sell): void {
-    if (validatedData?.sideToUpdate === Side.SPEND) {
-      const nextAmount = info.amount.toString();
-      if (enteredAmountLiveRef.current !== nextAmount) {
-        isExactPriceWriteRef.current = true;
-        setVal('amount', nextAmount);
-      } else {
-        isExactPriceWriteRef.current = false;
-      }
-    } else {
-      const nextTarget = info.estimatedAmount.toString();
-      if (selectedTargetAmountLiveRef.current !== nextTarget) {
-        isExactPriceWriteRef.current = true;
-        setVal('targetAmount', nextTarget);
-      } else {
-        isExactPriceWriteRef.current = false;
-      }
-    }
+    const amount = info.amount.toString();
+    const target = info.estimatedAmount.toString();
+    const showsAskedSide = walletBalanceLive.current.walletPays && info.isValid;
+    const asksPayout = validatedData?.sideToUpdate === Side.SPEND;
+    const writesAmount = asksPayout
+      ? enteredAmountLiveRef.current !== amount
+      : showsAskedSide && Number(enteredAmountLiveRef.current) !== info.amount;
+    const writesTarget = asksPayout
+      ? showsAskedSide && Number(selectedTargetAmountLiveRef.current) !== info.estimatedAmount
+      : selectedTargetAmountLiveRef.current !== target;
+    isExactPriceWriteRef.current = writesAmount || writesTarget;
+    if (writesAmount) setVal('amount', amount);
+    if (writesTarget) setVal('targetAmount', target);
     setPaymentInfo(info);
   }
 
-  // The confirmed quote no longer holds and nothing was sent: the form shows exactly the quote it was compared with.
-  // Asking once more could answer yet another price. Only a form edited meanwhile, or an answer for another asset,
-  // payout currency or account than the form's, asks for its quote again.
-  function showRequote(newest: Sell): void {
-    setQuoteChanged(true);
-    if (
-      confirmedGeneration.current !== quoteGeneration.current ||
-      newest.asset.id !== validatedData?.asset.id ||
-      !salePaysTo(newest, validatedData.currency.name, validatedData.iban)
-    ) {
+  // The newest quote is not what the form showed at the confirmation, and nothing was sent. One of the same sale with
+  // another amount or payout shows in the form exactly as it was compared; asking once more could answer yet another
+  // price. A quote of another sale is not taken over: the form asks for its quote again, as after an edit meanwhile.
+  function showRequote(newest: Sell, answer: Exclude<SaleAnswer, 'same'>): void {
+    setQuoteChanged(answer !== 'refused');
+    if (confirmedGeneration.current !== quoteGeneration.current || answer === 'other') {
       setRetryToken((token) => token + 1);
       return;
     }
     validateSell(newest);
     showQuote(newest);
+    if (answer === 'refused' && !sellQuoteProblem(newest)) {
+      setErrorMessage(translate('screens/sell', SELL_OFFER_INVALID));
+    }
   }
 
   function showQuoteFailure(error: ApiError): void {
@@ -717,7 +720,15 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     if (selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private')) return;
     setQuoteChanged(false);
     confirmedGeneration.current = quoteGeneration.current;
-    void pay(paymentInfo, selectedBankAccount, selectedCurrency, quoteAskedRef.current);
+    // What the form shows at this click, not what its quote says.
+    const shown = shownSale(paymentInfo, {
+      account: selectedBankAccount?.iban,
+      asset: selectedAsset,
+      currency: selectedCurrency?.name,
+      amount: Number(enteredAmount),
+      payout: Number(selectedTargetAmount),
+    });
+    void pay(paymentInfo, selectedBankAccount, selectedCurrency, quoteAskedRef.current, shown);
   }
 
   function setAddress() {

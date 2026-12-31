@@ -119,6 +119,7 @@ import FiatBalanceScreen, {
   walletPaymentText,
   walletSellPaymentKept,
 } from '../screens/fiat-balance.screen';
+import { SALE_CHANGES } from '../__fixtures__/sale-changes';
 
 const ASSETS = [
   { id: 1, name: 'BTC', blockchain: 'Bitcoin', chainId: undefined, decimals: 8 },
@@ -401,6 +402,8 @@ describe('parsers', () => {
     expect(transfer).toEqual({ asset: ASSETS[0], amount: 0.001, depositAddress: 'bcrt1qdeposit' });
     const foreign = { ...SELL, asset: { id: 99, name: 'X', blockchain: 'Y' } };
     expect(plainTransfer(foreign as never, ASSETS as never)).toBeUndefined();
+    const elsewhere = { ...SELL, asset: { ...SELL.asset, blockchain: 'Lightning' } };
+    expect(plainTransfer(elsewhere as never, ASSETS as never)).toBeUndefined();
     // The API may leave the deposit address out (optional in SellPaymentInfoDto): nothing to transfer to.
     const { depositAddress: _address, ...withoutAddress } = SELL;
     expect(plainTransfer(withoutAddress as never, ASSETS as never)).toBeUndefined();
@@ -750,27 +753,55 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
     });
 
-    // A higher number in another currency is no higher payout; it is never credited to the balance of this page.
-    it('pays no sale the DFX API credits in another currency, and shows that currency', async () => {
+    // The same changed answer to every request: at the first click, and again after the page showed it.
+    it.each(SALE_CHANGES)('sends no sale with %s (%s) the page does not show', async (name, kind, change) => {
       await quotedSale();
-      mockSell.mockResolvedValue({ ...SELL, id: 10, currency: { id: 2, name: 'EUR' }, estimatedAmount: 95 });
-      for (let click = 0; click < 2; click += 1) {
-        await press('Pay from wallet');
-        expect(screen.getByTestId('fiat-sell-details')).toHaveTextContent(fiat(95, 'EUR'));
-        expect(screen.getByRole('status')).toHaveTextContent('The offer for this sale changed. Nothing was sent.');
-      }
-      expect(mockSendTransaction).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['another account', { beneficiary: { iban: 'DE02' } }],
-      ['another network', { asset: { ...SELL.asset, blockchain: 'Lightning' } }],
-    ])('sends nothing before a new confirmation when the new quote names %s', async (_case, change) => {
-      await quotedSale();
-      mockSell.mockResolvedValue({ ...SELL, id: 10, ...change });
+      const newest = { ...SELL, id: 10, ...change(SELL) };
+      mockSell.mockResolvedValue(newest);
       await press('Pay from wallet');
       expect(mockSendTransaction).not.toHaveBeenCalled();
+      if (kind === 'refused') {
+        expect(screen.getByTestId('error-hint')).toHaveTextContent('This sale cannot be placed.');
+        expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+        return;
+      }
       expect(screen.getByRole('status')).toHaveTextContent('The offer for this sale changed. Nothing was sent.');
+      if (kind === 'other') {
+        // Back at the entry: the new quote is not on the page.
+        expect(screen.queryByTestId('fiat-sell-details')).not.toBeInTheDocument();
+        await press('Continue');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      }
+      const details = screen.getByTestId('fiat-sell-details');
+      expect(details).toHaveTextContent(`${formatAssetAmount(newest.amount, mockLocale)} BTC (${newest.asset.blockchain})`);
+      expect(details).toHaveTextContent(fiat(newest.estimatedAmount, newest.currency.name as 'CHF'));
+      expect(details).toHaveTextContent(newest.depositAddress);
+
+      const button = screen.queryByRole('button', { name: 'Pay from wallet' });
+      if (button) await press('Pay from wallet');
+      if (kind === 'changed' || name === 'another deposit address') {
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        const { amount, depositAddress } = newest;
+        expect(mockSendTransaction).toHaveBeenCalledWith({ asset: ASSETS[0], amount, depositAddress });
+      } else {
+        // An asset or network this session cannot send, a payout account the page does not show, or another balance.
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      }
+    });
+
+    it('goes back to the entry for a kept sale whose payment was refused and whose offer is another one', async () => {
+      setOpenPasskey(WALLET);
+      const first = await failAfterSigning(submitError('submit-unknown'));
+      first.unmount();
+      renderAt('?action=sell&currency=CHF');
+      mockResubmitSellPayment.mockRejectedValueOnce(refusedSubmit('This payment cannot be sent.', false));
+      await press('[home] Try again');
+      mockSendTransaction.mockClear();
+      mockSell.mockResolvedValue({ ...SELL, id: 10, beneficiary: { iban: 'DE02' } });
+      await press('Pay from wallet');
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+      expect(screen.queryByTestId('fiat-sell-details')).not.toBeInTheDocument();
     });
 
     it('asks again by the amount as entered, not by the rounded one of the quote', async () => {
@@ -788,13 +819,21 @@ describe('FiatBalanceScreen', () => {
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     });
 
-    it('sends nothing when the DFX API gives no quote at the confirmation', async () => {
+    // The API's own answer to the quote, as the form shows it, never a failure of the wallet's payment.
+    it.each([
+      [new Error('Price service down'), 'Price service down'],
+      [apiError('LIMIT_EXCEEDED'), 'The amount is above your limit.'],
+    ])('sends nothing when the DFX API gives no quote at the confirmation: %s', async (error, text) => {
       await quotedSale();
-      mockSell.mockRejectedValue(new Error('down'));
+      mockSell.mockRejectedValueOnce(error);
       await press('Pay from wallet');
       expect(mockSendTransaction).not.toHaveBeenCalled();
-      expect(screen.getByTestId('error-hint')).toBeInTheDocument();
+      expect(screen.getByTestId('error-hint').textContent).toBe(text);
       expect(screen.getByTestId('fiat-sell-details')).toBeInTheDocument();
+
+      // The next click asks again and pays.
+      await press('Pay from wallet');
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     });
 
     it('asks for no new quote for another wallet', async () => {

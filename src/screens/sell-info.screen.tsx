@@ -48,11 +48,13 @@ import {
 } from 'src/components/home/wallet/passkey-submit';
 import { WalletType, useWalletContext } from 'src/contexts/wallet.context';
 import {
+  compareSale,
   SALE_QUOTE_CHANGED,
   type SaleAsked,
   salePrepareEnded,
-  saleQuoteHolds,
   SELL_FAILED_MANUAL,
+  SELL_OFFER_INVALID,
+  shownSale,
   WALLET_SELL_FAILED,
 } from 'src/util/sell-failure';
 import { hasUserRejectedCode } from 'src/util/user-rejection';
@@ -179,7 +181,7 @@ export default function SellInfoScreen(): JSX.Element {
 
   useEffect(() => fetchData(), [asset, currency, bankAccount, amountIn, amountOut]);
 
-  // The side the link names: the quote is asked by it, also at the confirmation (saleQuoteHolds).
+  // The side the link names: the quote is asked by it, also at the confirmation (compareSale).
   const asked: SaleAsked = amountIn ? { amount: +amountIn } : { targetAmount: Number(amountOut) };
 
   function fetchData() {
@@ -252,7 +254,49 @@ export default function SellInfoScreen(): JSX.Element {
         return undefined;
     }
 
+    // The passkey wallet never pays an order that is no valid offer, so the page shows none it has no text for.
+    if (activeWallet === WalletType.PASSKEY && (!sell.isValid || sell.error)) {
+      setErrorMessage(translate('screens/sell', SELL_OFFER_INVALID));
+      return undefined;
+    }
+
     return sell;
+  }
+
+  // The passkey wallet pays only the order the page shows: it asks the DFX API for the newest quote of the sale and
+  // compares it with what the customer sees (compareSale). Undefined: nothing may be sent, and the page says why.
+  async function newestOrder(shown: Sell): Promise<Sell | undefined> {
+    const { asset, currency } = shown;
+    const iban = bankAccount?.iban;
+    let newest: Sell;
+    try {
+      newest = await receiveFor({ ...asked, asset, currency, iban, externalTransactionId, exactPrice: true });
+    } catch (error) {
+      // No payment was started: the DFX API's answer to the quote, as for the page's own quote request.
+      setPaymentInfo(undefined);
+      setErrorMessage((error as ApiError).message ?? 'Unknown error');
+      return undefined;
+    }
+    switch (compareSale(newest, shownSale(shown, { account: iban }))) {
+      case 'same':
+        return newest;
+
+      // The page shows exactly the compared order. Loading it once more could answer yet another price.
+      case 'changed':
+        setPaymentError(translate('screens/sell', SALE_QUOTE_CHANGED));
+        setPaymentInfo(newest);
+        return undefined;
+
+      case 'refused':
+        setPaymentInfo(validateSell(newest));
+        return undefined;
+
+      // Another sale than the one on the page: it is not taken over. Retry loads the order from the link again.
+      case 'other':
+        setPaymentInfo(undefined);
+        setErrorMessage(translate('screens/sell', SALE_QUOTE_CHANGED));
+        return undefined;
+    }
   }
 
   async function handleNext(paymentInfo: Sell): Promise<void> {
@@ -267,16 +311,8 @@ export default function SellInfoScreen(): JSX.Element {
     try {
       let order = paymentInfo;
       if (activeWallet === WalletType.PASSKEY && canSendTransaction()) {
-        const { asset, currency } = paymentInfo;
-        const iban = bankAccount?.iban;
-        const newest = await receiveFor({ ...asked, asset, currency, iban, externalTransactionId, exactPrice: true });
-        if (!saleQuoteHolds(newest, paymentInfo)) {
-          // The confirmed quote no longer holds and nothing was sent: the page shows exactly the new one. Loading the
-          // order once more could answer yet another price than the one that was compared.
-          setPaymentError(translate('screens/sell', SALE_QUOTE_CHANGED));
-          setPaymentInfo(validateSell(newest));
-          return;
-        }
+        const newest = await newestOrder(paymentInfo);
+        if (!newest) return;
         // The page and its polling follow the order that is paid.
         order = newest;
         setPaymentInfo(newest);

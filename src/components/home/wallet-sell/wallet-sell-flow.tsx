@@ -22,7 +22,7 @@ import {
   type KeptSellPayment,
   type SellPayment,
 } from '../../../hooks/sell-shared.hook';
-import { SALE_QUOTE_CHANGED, salePaysTo } from '../../../util/sell-failure';
+import { SALE_QUOTE_CHANGED, type SaleAnswer, salePaysTo, shownSale } from '../../../util/sell-failure';
 import { Modal } from '../../modal';
 import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
@@ -186,23 +186,18 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
     [],
   );
 
-  // The confirmed offer no longer holds and nothing was sent: the review shows the new one for a new confirmation. An
-  // answer that may not be sold (a limit, verification) leads back to the form, which asks again and names the reason.
+  // The newest offer is not what the review showed, and nothing was sent. One of the same sale with another amount or
+  // payout shows in the review for a new confirmation. An offer of another sale, which the review would not name in full,
+  // and one that may not be sold (a limit, verification) lead back to the form, which asks again and names the reason.
   // An EVM order must still match the asset and the amount of the review, as payEvm checks it.
-  function showRequote(order: Sell): void {
-    setReviewed((shown) => shown && { ...shown, order });
+  function showRequote(order: Sell, answer: Exclude<SaleAnswer, 'same'>): void {
+    if (answer !== 'refused') setPayError(translate('screens/sell', SALE_QUOTE_CHANGED));
     const problem =
       reviewed?.asset && isEvmAsset(reviewed.asset)
         ? judgeEvmSellAnswer(order, reviewed.amount as number, reviewed.asset, trade.address as string)
         : judgeSellAnswer(order, order.amount);
-    // The review stays with the asset, the payout currency and the account it was opened for (saleQuoteHolds and pay()
-    // compare them too): it shows that account, never the one an order names.
-    if (
-      problem === undefined &&
-      order.asset.id === reviewed?.asset?.id &&
-      salePaysTo(order, reviewed.currency?.name, reviewed.account?.iban)
-    ) {
-      setPayError(translate('screens/sell', SALE_QUOTE_CHANGED));
+    if (answer === 'changed' && problem === undefined) {
+      setReviewed((shown) => shown && { ...shown, order });
     } else {
       setStep('form');
       quote.retry();
@@ -229,7 +224,9 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
   async function sell({ order, account, currency, amount }: NonNullable<typeof reviewed>): Promise<void> {
     if (started.current !== undefined) return;
     started.current = order.id;
-    const result = await payment.pay(order, account, currency, amount === undefined ? undefined : { amount });
+    // What the review shows: its order, and the account it was opened for.
+    const shown = shownSale(order, { account: account?.iban });
+    const result = await payment.pay(order, account, currency, amount === undefined ? undefined : { amount }, shown);
     // A payment that sent nothing may be tried again for the same quote; one that went through or is kept may not.
     if (result === 'failed' || result === 'requoted') started.current = undefined;
   }
@@ -993,7 +990,7 @@ function SellReview({
   // An e-mail account confirms with its password, never with a passkey (CONTRIBUTING.md, e-mail and password account).
   const emailAccount = getOpenPasskey()?.email !== undefined;
 
-  const row = (key: string, label: string, value: ReactNode, sub?: ReactNode, mono = false) => (
+  const row = (key: string, label: ReactNode, value: ReactNode, sub?: ReactNode, mono = false) => (
     <div className="wtk-list-row" key={key} data-testid={`wallet-sell-${key}`}>
       <div className="wtk-list-text">
         <dt>{label}</dt>
@@ -1032,7 +1029,13 @@ function SellReview({
             )}
             {row(
               'payout',
-              s('Payout to'),
+              // Where the screen is too low for the summary, the proceeds stand here: the review always shows them.
+              <>
+                {s('Payout to')}
+                <span className="wtk-dense-only">
+                  {` · ≈ ${fiatAmount(order.estimatedAmount)} ${order.currency.name}`}
+                </span>
+              </>,
               // As the purchase shows an IBAN: on one line, shrunk by the screen not below 12px, and where it is still
               // too long broken only between its groups.
               <span className="wtk-iban" data-fit-text data-fit-min="12" data-fit-wrap>

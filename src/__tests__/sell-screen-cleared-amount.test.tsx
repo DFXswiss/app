@@ -480,7 +480,8 @@ import SellScreen, {
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
-import { SALE_PREPARE_ENDED, SALE_QUOTE_CHANGED } from 'src/util/sell-failure';
+import { SALE_CHANGES } from 'src/__fixtures__/sale-changes';
+import { SALE_PREPARE_ENDED, SALE_QUOTE_CHANGED, SELL_OFFER_INVALID } from 'src/util/sell-failure';
 import { WALLET_CHOICE_REQUIRED, WalletChoiceRequiredError } from 'src/hooks/wallets/injected-provider';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
@@ -2614,6 +2615,43 @@ describe('SellScreen', () => {
         mockReceiveFor.mockClear();
       });
 
+      // The same changed answer to every request: at the first click, and again after the form showed it.
+      it.each(SALE_CHANGES)('sends no offer with %s (%s) the form does not show', async (name, kind, change) => {
+        const changed = (req: any) => {
+          const same = answer(req, {});
+          return { ...same, ...change(same) };
+        };
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(changed(req)));
+        await confirm();
+        await flushQuote();
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+        if (kind === 'refused') {
+          expect(screen.getByTestId('error-hint')).toHaveTextContent(SELL_OFFER_INVALID);
+          expect(screen.queryByTestId('sell-quote-changed')).not.toBeInTheDocument();
+          expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+          return;
+        }
+        expect(screen.getByTestId('sell-quote-changed')).toHaveTextContent(SALE_QUOTE_CHANGED);
+        const newest = changed({ amount: 0.001 });
+        // The form shows the quote's own amounts; what else differs is not taken over from it.
+        expect(screen.getByTestId('input-amount')).toHaveValue(String(newest.amount));
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue(String(newest.estimatedAmount));
+
+        await confirm();
+        await flushQuote();
+        if (kind === 'changed' || name === 'another deposit address') {
+          const { amount, estimatedAmount, depositAddress } = newest;
+          expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+          expect(mockSendTransaction).toHaveBeenCalledWith(
+            expect.objectContaining({ amount, estimatedAmount, depositAddress }),
+          );
+          // Asked every time by the customer's own entry.
+          for (const [request] of mockReceiveFor.mock.calls) expect(request.amount).toBe(0.001);
+        } else {
+          expect(mockSendTransaction).not.toHaveBeenCalled();
+        }
+      });
+
       it('shows exactly the offer it was compared with, without asking for a third one', async () => {
         // Every answer pays out less than the one before: only the compared one may show.
         let payout = 241;
@@ -2727,10 +2765,16 @@ describe('SellScreen', () => {
         mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'BTC', hideTargetSelection: false, ...params }));
         renderWallet();
         await flushQuote();
+        const shownAmounts = ['input-amount', 'input-targetAmount'].map(
+          (field) => (screen.getByTestId(field) as HTMLInputElement).value,
+        );
         await confirm();
         expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ ...asked, exactPrice: true }));
         expect(screen.queryByTestId('sell-quote-changed')).not.toBeInTheDocument();
         expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        // The form showed the amounts the DFX API answered, also on the side the customer entered.
+        const [sent] = mockSendTransaction.mock.calls[0];
+        expect(shownAmounts).toEqual([String(sent.amount), String(sent.estimatedAmount)]);
       });
 
       // A lower price sells more for the entered payout, a higher one less: neither amount is the confirmed one.

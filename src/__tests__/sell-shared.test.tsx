@@ -110,7 +110,8 @@ import {
   WALLET_SELL_FAILED,
 } from '../hooks/sell-shared.hook';
 import { WalletChoiceRequiredError } from '../hooks/wallets/injected-provider';
-import { SALE_PREPARE_ENDED } from '../util/sell-failure';
+import { SALE_CHANGES } from '../__fixtures__/sale-changes';
+import { SALE_PREPARE_ENDED, shownSale } from '../util/sell-failure';
 
 const BTC = { id: 1, name: 'BTC', category: 'Public' };
 const ETH = { id: 2, name: 'ETH', category: 'Public' };
@@ -345,7 +346,7 @@ describe('useSellPayment', () => {
   }
 
   it('asks the DFX API for the quote again at the confirmation and pays the newest order that holds', async () => {
-    const newest = { ...QUOTE, id: 816, estimatedAmount: 81 };
+    const newest = { ...QUOTE, id: 816 };
     mockReceiveFor.mockResolvedValue(newest);
     const { result, onRequote } = pay();
     await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
@@ -375,22 +376,24 @@ describe('useSellPayment', () => {
     expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['pays out less', { estimatedAmount: 79.99 }],
-    ['is not valid', { isValid: false }],
-    ['names another address', { depositAddress: 'bcrt1qother' }],
-    ['names another asset', { asset: ETH }],
-    ['names another network', { asset: { ...BTC, blockchain: 'Lightning' } }],
-    ['sells more', { amount: 0.002 }],
-    ['sells less for the same payout', { amount: 0.0009 }],
-    ['pays out in another currency', { currency: { name: 'EUR' }, estimatedAmount: 90 }],
-    ['pays out to another account', { beneficiary: { iban: 'DE02' }, estimatedAmount: 90 }],
-  ])('signs nothing and hands over the new quote when it %s', async (_case, change) => {
-    const newest = { ...QUOTE, id: 816, ...change };
+  it('compares with what the page shows, not with the figures of its quote', async () => {
+    const { result, onRequote } = pay();
+    const shown = { ...shownSale(QUOTE, { account: 'CH01' }), amount: 0.002 };
+    await act(async () =>
+      expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never, { amount: 0.001 }, shown)).toBe(
+        'requoted',
+      ),
+    );
+    expect(onRequote).toHaveBeenCalledWith(ORDER, 'changed');
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it.each(SALE_CHANGES)('signs nothing and hands over the new quote with %s, as %s', async (_name, kind, change) => {
+    const newest = { ...QUOTE, id: 816, ...change(QUOTE) };
     mockReceiveFor.mockResolvedValue(newest);
     const { result, onRequote } = pay();
     await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('requoted'));
-    expect(onRequote).toHaveBeenCalledWith(newest);
+    expect(onRequote).toHaveBeenCalledWith(newest, kind);
     expect(mockSend).not.toHaveBeenCalled();
     expect(result.current.isTxDone).toBe(false);
     expect(result.current.isProcessing).toBe(false);
@@ -529,21 +532,21 @@ describe('useSellPayment', () => {
     });
 
     it.each([
-      ['pays out less', { estimatedAmount: 79.99 }],
-      ['names another asset at the same address', { asset: { ...ETH, id: 4, blockchain: 'Ethereum' } }],
-      ['names another address', { depositAddress: '0xother' }],
-      ['sells another amount', { amount: 0.002 }],
-      ['names the asset on another network', { asset: { ...ETH, blockchain: 'Bitcoin' } }],
-      ['pays out in another currency', { currency: { name: 'EUR' }, estimatedAmount: 90 }],
-      ['pays out to another account', { beneficiary: { iban: 'DE02' }, estimatedAmount: 90 }],
-    ])('sends nothing when that quote %s', async (_case, change) => {
+      ['pays out less', { estimatedAmount: 79.99 }, 'changed'],
+      ['names another asset at the same address', { asset: { ...ETH, id: 4, blockchain: 'Ethereum' } }, 'other'],
+      ['names another address', { depositAddress: '0xother' }, 'other'],
+      ['sells another amount', { amount: 0.002 }, 'changed'],
+      ['names the asset on another network', { asset: { ...ETH, blockchain: 'Bitcoin' } }, 'other'],
+      ['pays out in another currency', { currency: { name: 'EUR' }, estimatedAmount: 90 }, 'other'],
+      ['pays out to another account', { beneficiary: { iban: 'DE02' }, estimatedAmount: 90 }, 'other'],
+    ])('sends nothing when that quote %s', async (_case, change, answer) => {
       const newest = { ...(EVM_ORDER as object), ...change };
       evmReceive.mockResolvedValue(newest);
       const { result, onRequote } = show(route);
       await act(async () =>
         expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('requoted'),
       );
-      expect(onRequote).toHaveBeenCalledWith(newest);
+      expect(onRequote).toHaveBeenCalledWith(newest, answer);
       expect(evmPay).not.toHaveBeenCalled();
     });
 

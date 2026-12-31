@@ -35,11 +35,13 @@ import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext, WalletType } from '../contexts/wallet.context';
 import {
+  compareSale,
+  type SaleAnswer,
   type SaleAsked,
-  salePaysTo,
   salePrepareEnded,
-  saleQuoteHolds,
   SELL_FAILED_MANUAL,
+  type ShownSale,
+  shownSale,
   WALLET_SELL_FAILED,
 } from '../util/sell-failure';
 import { useTxHelper } from './tx-helper.hook';
@@ -294,12 +296,14 @@ export interface SellPayment {
   sellTxId?: string;
   // Pays the quote: keeps the payout currency on the bank account, then the wallet pays (or the integrator's wallet
   // gets the order handed off, or the customer transfers by hand on the app's /sell). `asked`: the side the quote was
-  // asked by, the quote's own amount when absent (saleQuoteHolds).
+  // asked by, the quote's own amount when absent. `shown`: what the page shows at the click (shownSale); when absent the
+  // quote's own figures with this account and currency. The passkey wallet pays only an order that is exactly that.
   pay: (
     paymentInfo: Sell,
     account: BankAccount | undefined,
     currency: Fiat | undefined,
     asked?: SaleAsked,
+    shown?: ShownSale,
   ) => Promise<SellPaymentResult>;
   // Undefined while another resubmit runs.
   resubmitKept: (kept: KeptSellPayment) => Promise<SellPaymentResult | undefined>;
@@ -307,9 +311,10 @@ export interface SellPayment {
 
 // The payment of a sell from the paying wallet. `wallet`: the passkey wallet's own page /wallet/sell, which never ends
 // in a manual transfer; its `onBusy` holds the wallet's Back while a payment runs or waits to be submitted again.
-// `setErrorMessage` shows the general failure on the screen. `onRequote`: the passkey wallet's confirmed quote no longer
-// holds (saleQuoteHolds); the screen shows the new quote for a new confirmation. `onQuoteFailed`: the request for that
-// quote failed and nothing was sent; the screen shows the error as one of its own quote requests.
+// `setErrorMessage` shows the general failure on the screen. `onRequote`: the newest quote is not what the customer of the
+// passkey wallet was shown, and nothing was sent; `answer` says whether the screen shows it for a new confirmation or goes
+// back to its entry (compareSale). `onQuoteFailed`: the request for that quote failed and nothing was sent; the screen
+// shows the error as one of its own quote requests.
 // `externalTransactionId` goes with that quote as with the screen's own.
 // `evm`: how the wallet's page asks again for the quote of an order of an EVM asset (with the wallet's EVM address, to
 // which the DFX API binds such an order) and pays it. Such an order never takes the way of the wallet's Bitcoin, also
@@ -326,7 +331,7 @@ export function useSellPayment({
   wallet: boolean;
   onBusy?: (busy: boolean) => void;
   setErrorMessage: (message: string | undefined) => void;
-  onRequote: (quote: Sell) => void;
+  onRequote: (quote: Sell, answer: Exclude<SaleAnswer, 'same'>) => void;
   onQuoteFailed: (error: ApiError) => void;
   externalTransactionId?: string;
   evm?: {
@@ -480,6 +485,7 @@ export function useSellPayment({
     account: BankAccount | undefined,
     currency: Fiat | undefined,
     asked: SaleAsked = { amount: confirmed.amount },
+    shown: ShownSale = shownSale(confirmed, { account: account?.iban, currency: currency?.name }),
   ): Promise<SellPaymentResult> {
     // The order that is paid: the confirmed one, or for the passkey wallet the DFX API's newest quote of the same sale.
     let paymentInfo = confirmed;
@@ -526,9 +532,9 @@ export function useSellPayment({
         }
         if (refusedAsOut(newest)) return 'failed';
         saleOrders.current.add(newest.id);
-        // Both: the same as the confirmed one, and paid out as chosen on the page.
-        if (!saleQuoteHolds(newest, confirmed) || !salePaysTo(newest, currency?.name, iban)) {
-          onRequote(newest);
+        const answer = compareSale(newest, shown);
+        if (answer !== 'same') {
+          onRequote(newest, answer);
           return 'requoted';
         }
         paymentInfo = newest;

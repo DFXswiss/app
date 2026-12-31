@@ -159,6 +159,8 @@ import WalletSellFlow, {
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
 import { EVM_LOGIN_TEXTS } from '../components/home/wallet-trade-kit/evm-trade';
+import { SALE_CHANGES } from '../__fixtures__/sale-changes';
+import { compareSale, shownSale, type ShownSale } from '../util/sell-failure';
 
 const CHF = { name: 'CHF' };
 const EUR = { name: 'EUR' };
@@ -739,7 +741,8 @@ describe('WalletSellFlow', () => {
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(1);
-    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 });
+    const shown = shownSale(sale(), { account: ACCOUNT.iban });
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 }, shown);
     await act(async () => finish('failed'));
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(2);
@@ -757,7 +760,8 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent('CH00 0000 0000 0000 0000 1Main account');
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(1);
-    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 });
+    const shown = shownSale(sale(), { account: ACCOUNT.iban });
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF, { amount: 0.001 }, shown);
   });
 
   it('opens no review for an offer in another currency than the chosen one', () => {
@@ -962,19 +966,54 @@ describe('WalletSellFlow', () => {
     expect(pay).toHaveBeenCalledTimes(2);
   });
 
-  // The payment that answers "the confirmed offer no longer holds" with `newest` on the first click, then pays.
-  function requote(newest: Record<string, unknown>): jest.Mock {
+  // The payment as useSellPayment makes it, with the DFX API answering `newest` at every confirmation: `sent` gets the
+  // order only when it is what the page showed.
+  function requote(newest: ReturnType<typeof sale>, sent = jest.fn()): jest.Mock {
     const pay = jest.fn();
-    mockPayment.mockImplementation(({ onRequote }: { onRequote: (order: unknown) => void }) => ({
+    mockPayment.mockImplementation(({ onRequote }: { onRequote: (order: unknown, answer: string) => void }) => ({
       ...payment(),
-      pay: pay.mockImplementation(async () => {
-        if (pay.mock.calls.length > 1) return 'done';
-        onRequote(newest);
+      pay: pay.mockImplementation(async (...args: unknown[]) => {
+        const answer = compareSale(newest, args[4] as ShownSale);
+        if (answer === 'same') {
+          sent(newest);
+          return 'done';
+        }
+        onRequote(newest, answer);
         return 'requoted';
       }),
     }));
     return pay;
   }
+
+  it.each(SALE_CHANGES)('sends no offer with %s (%s) before the review shows it', async (_name, kind, change) => {
+    const value = quote();
+    mockQuote.mockReturnValue(value);
+    const newest = sale({ id: 816, ...change(sale()) });
+    const sent = jest.fn();
+    requote(newest, sent);
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(sent).not.toHaveBeenCalled();
+    if (kind === 'changed') {
+      // Both the summary and, where a low screen hides it, the rows name the amount to sell and the payout.
+      const payout = `≈ ${newest.estimatedAmount.toFixed(2)} CHF`;
+      expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent(`${newest.amount} BTCfor ${payout}`);
+      expect(screen.getByTestId('wallet-sell-send')).toHaveTextContent(`${newest.amount} BTC`);
+      expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent(payout);
+      await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+      expect(sent).toHaveBeenCalledTimes(1);
+      expect(sent).toHaveBeenCalledWith(newest);
+      return;
+    }
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+    expect(value.retry).toHaveBeenCalledTimes(1);
+    // The form still has its own offer here: reviewed and confirmed again, the same answer sends nothing either.
+    fireEvent.click(primary());
+    await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
 
   it('shows the new offer when the confirmed one no longer holds, and pays it only after a new confirmation', async () => {
     mockQuote.mockReturnValue(quote());
@@ -990,7 +1029,8 @@ describe('WalletSellFlow', () => {
     );
     await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
     expect(pay).toHaveBeenCalledTimes(2);
-    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, { amount: 0.001 });
+    const shown = shownSale(newest, { account: ACCOUNT.iban });
+    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, { amount: 0.001 }, shown);
   });
 
   it('asks by the entered amount at each confirmation, never by the rounded one of the new offer', async () => {
@@ -1003,10 +1043,12 @@ describe('WalletSellFlow', () => {
     render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
     fireEvent.click(primary());
     await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
-    expect(pay).toHaveBeenLastCalledWith(sale({ amount: entered }), ACCOUNT, CHF, { amount: entered });
+    const asked = { amount: entered };
+    expect(pay).toHaveBeenLastCalledWith(sale(asked), ACCOUNT, CHF, asked, expect.objectContaining(asked));
     await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
     expect(pay).toHaveBeenCalledTimes(2);
-    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, { amount: entered });
+    const shown = expect.objectContaining({ amount: 0.0012345 });
+    expect(pay).toHaveBeenLastCalledWith(newest, ACCOUNT, CHF, asked, shown);
   });
 
   it.each([
@@ -1405,10 +1447,10 @@ describe('WalletSellFlow for an EVM asset', () => {
   ])('%s, judged against the asset and amount reviewed', async (_case, problem) => {
     const newest = order({ id: 816, estimatedAmount: 80 });
     mockJudgeEvm.mockReturnValue(problem);
-    mockPayment.mockImplementation(({ onRequote }: { onRequote: (next: unknown) => void }) => ({
+    mockPayment.mockImplementation(({ onRequote }: { onRequote: (next: unknown, answer: string) => void }) => ({
       ...payment(),
       pay: async () => {
-        onRequote(newest);
+        onRequote(newest, 'changed');
         return 'requoted';
       },
     }));
