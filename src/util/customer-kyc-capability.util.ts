@@ -25,6 +25,8 @@ export interface CustomerKycCapabilities {
   requestLimitIncrease: DiscoverableCapability;
   /** The account may still be linked to an already verified one. */
   canLinkVerifiedAccount: boolean;
+  /** The API takes tickets of type SecurityIssue; an API that does not know the type leaves the field out. */
+  canCreateSecurityIssue: boolean;
 }
 
 type RawCapabilities = Partial<Record<keyof CustomerKycCapabilities, unknown>>;
@@ -52,6 +54,8 @@ export function customerKycCapabilities(user: object | undefined): CustomerKycCa
     requestLimitIncrease: readDiscoverable(capabilities?.requestLimitIncrease, { available: false }),
     // a missing or malformed value hides the link: only the API's explicit permission offers the account link
     canLinkVerifiedAccount: capabilities?.canLinkVerifiedAccount === true,
+    // a missing value hides the type: the API would refuse the ticket
+    canCreateSecurityIssue: capabilities?.canCreateSecurityIssue === true,
   };
 }
 
@@ -75,4 +79,13 @@ export function kycDataFacts(info: object | undefined): KycDataFacts {
     contactDataComplete: facts?.contactDataComplete === true,
     personalDataComplete: facts?.personalDataComplete === true,
   };
+}
+
+/**
+ * The country the API derived from the address of the request (ISO symbol of a KYC session answer), to preselect a
+ * country field. A missing value (unknown country, older API) means no preselection: the field starts empty.
+ */
+export function kycConnectionCountry(info: object | undefined): string | undefined {
+  const connectionCountry = (info as { connectionCountry?: unknown } | undefined)?.connectionCountry;
+  return typeof connectionCountry === 'string' ? connectionCountry : undefined;
 }

@@ -11,7 +11,7 @@ let mockLikelyReturn = false;
 let mockOpenPasskey: { email?: { address?: string } } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
-  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum', BASE: 'Base' },
   TransactionError: {
     AMOUNT_TOO_LOW: 'AmountTooLow',
     AMOUNT_TOO_HIGH: 'AmountTooHigh',
@@ -113,6 +113,15 @@ jest.mock('../components/payment/add-bank-account', () => ({
 jest.mock('../components/home/wallet-sell/wallet-sell-quote.hook', () => ({
   useWalletSellQuote: (...args: unknown[]) => mockQuote(...args),
 }));
+// The wallet's EVM side has its own test (evm-orders.hook.test.tsx).
+const mockTrade = { networks: [], payments: { status: jest.fn() }, pay: jest.fn(), resubmit: jest.fn() };
+const mockUseEvmTrade = jest.fn();
+jest.mock('../components/home/wallet-trade-kit/evm-orders.hook', () => ({
+  useEvmTrade: (evm: unknown) => {
+    mockUseEvmTrade(evm);
+    return mockTrade;
+  },
+}));
 
 import WalletSellFlow, {
   ibanFit,
@@ -161,9 +170,15 @@ function sale(overrides: Record<string, unknown> = {}) {
 }
 
 function quote(overrides: Record<string, unknown> = {}) {
+  const asset = 'asset' in overrides ? overrides.asset : BTC;
   return {
     assetsLoaded: true,
+    assets: asset ? [asset] : [],
     asset: BTC,
+    setAsset: jest.fn(),
+    feeCoinMissing: false,
+    feeCheck: 'known',
+    retryFeeCheck: jest.fn(),
     amount: '0.001',
     setAmount: jest.fn(),
     balance: 0.0123,
@@ -543,6 +558,31 @@ describe('WalletSellFlow', () => {
     rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
     expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('Asset not sellable');
     expect(screen.getByTestId('wallet-sell-error')).not.toHaveTextContent('DFX could not be reached');
+  });
+
+  it('offers the amount DFX rounded down to, and takes it over with one press', () => {
+    const value = quote({ amount: '0.12345678', state: { kind: 'rounded', amount: '0.12345' } });
+    show(value);
+    expect(screen.getByTestId('wallet-sell-rounded')).toHaveTextContent('DFX can quote 0.12345 BTC for this sale.');
+    expect(screen.queryByTestId('wallet-sell-error')).toBeNull();
+    expect(primary()).toHaveTextContent('Use 0.12345 BTC');
+    fireEvent.click(primary());
+    expect(value.setAmount).toHaveBeenCalledWith('0.12345');
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
+  it('drops the error of an earlier payment with the amount DFX rounded to', () => {
+    const pay = payment();
+    show(quote({ amount: '0.12345678', state: { kind: 'rounded', amount: '0.12345' } }), pay);
+    const { setErrorMessage } = mockPayment.mock.calls[mockPayment.mock.calls.length - 1][0];
+    act(() => setErrorMessage('The payment from your wallet failed. Please try again.'));
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment from your wallet failed.');
+    expect(pay.setWalletError).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use 0.12345 BTC' }));
+    expect(screen.queryByTestId('wallet-sell-send-error')).not.toBeInTheDocument();
+    expect(pay.setWalletError).toHaveBeenCalledTimes(1);
+    expect(pay.setWalletError).toHaveBeenCalledWith(undefined);
   });
 
   it('leads back into the wallet when the DFX login expired', () => {
@@ -1020,15 +1060,15 @@ describe('WalletSellFlow after a kept payment and while none is asked for', () =
   it('asks for no offer while a payment is kept or went through, and for one again on the form', () => {
     const kept = { failure: new Error('kept'), paymentInfo: sale(), iban: 'CH0000000000000000001' };
     const { rerender } = show(quote(), payment({ keptPayment: kept }));
-    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', true);
+    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', true, mockTrade);
 
     mockPayment.mockReturnValue(payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid' }));
     rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
-    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', true);
+    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', true, mockTrade);
 
     mockPayment.mockReturnValue(payment());
     rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
-    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', false);
+    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', false, mockTrade);
   });
 
   // The page was opened anew with a kept payment (no review of this visit): Try again, wallet-api refuses it for good,
@@ -1058,6 +1098,187 @@ describe('WalletSellFlow after a kept payment and while none is asked for', () =
   it('shows no payment notice on a form that comes from no refused payment', () => {
     show(quote());
     expect(screen.queryByTestId('wallet-sell-send-error')).not.toBeInTheDocument();
+  });
+});
+
+describe('WalletSellFlow for an EVM asset', () => {
+  const USDC = { id: 2, name: 'USDC', uniqueName: 'Ethereum/USDC', description: 'USD Coin', blockchain: 'Ethereum' };
+  const USDC_BASE = { ...USDC, id: 3, uniqueName: 'Base/USDC', blockchain: 'Base' };
+  const ETH = { id: 4, name: 'ETH', uniqueName: 'Base/ETH', description: 'Ether', blockchain: 'Base' };
+  const order = (overrides: Record<string, unknown> = {}) => sale({ asset: USDC, amount: 300, ...overrides });
+  const evmQuote = (overrides: Record<string, unknown> = {}) =>
+    quote({
+      asset: USDC,
+      assets: [BTC, USDC, USDC_BASE, ETH],
+      amount: '300',
+      balance: 500,
+      state: { kind: 'quote', sell: order(), final: true },
+      ...overrides,
+    });
+  const done = (overrides: Record<string, unknown> = {}) =>
+    payment({ isTxDone: true, confirmedPaymentInfo: order(), sellTxId: '0xhash', ...overrides });
+
+  it('offers no network and no choice for the Bitcoin of a wallet without EVM assets', () => {
+    show(quote());
+    expect(screen.queryByTestId('wallet-trade-network')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bitcoin, change' })).not.toBeInTheDocument();
+    expect(mockUseEvmTrade).toHaveBeenCalledWith(undefined);
+  });
+
+  it('chooses the asset once per name and its network beside it, and drops the notice of an earlier payment', () => {
+    const value = evmQuote();
+    const pay = payment();
+    show(value, pay);
+    fireEvent.click(screen.getByRole('button', { name: 'USD Coin, change' }));
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('option', { name: /ETH/ }));
+    expect(value.setAsset).toHaveBeenLastCalledWith('Base/ETH');
+    expect(pay.setWalletError).toHaveBeenLastCalledWith(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Ethereum, change' }));
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'Choose a network' })).getByText('Base'));
+    expect(value.setAsset).toHaveBeenLastCalledWith('Base/USDC');
+  });
+
+  it('opens no review for the offer of the asset or network chosen before, nor without the coin for the fee', () => {
+    for (const asset of [USDC_BASE, BTC]) {
+      const view = show(evmQuote({ asset }));
+      expect(primary()).toBeDisabled();
+      view.unmount();
+    }
+    // The other way round: the offer of Bitcoin while an EVM asset is chosen.
+    const bitcoin = show(evmQuote({ state: { kind: 'quote', sell: order({ asset: BTC }), final: true } }));
+    expect(primary()).toBeDisabled();
+    bitcoin.unmount();
+    const view = show(evmQuote({ feeCoinMissing: true }));
+    expect(screen.getByTestId('wallet-sell-fee-coin')).toHaveTextContent(
+      'This sale needs ETH on Ethereum for the network fee, and this wallet does not hold enough of it.',
+    );
+    expect(primary()).toBeDisabled();
+    view.unmount();
+  });
+
+  // The offer may be final before the wallet answered whether it can pay the network fee.
+  it('opens no review before the wallet knows the network fee, and asks it again where it could not say', () => {
+    const waiting = show(evmQuote({ feeCheck: 'pending' }));
+    expect(primary()).toBeDisabled();
+    waiting.unmount();
+    const value = evmQuote({ feeCheck: 'unknown', balance: undefined });
+    show(value);
+    expect(screen.getByTestId('wallet-sell-fee-unknown')).toHaveTextContent('could not check the network fee');
+    fireEvent.click(primary());
+    expect(value.retryFeeCheck).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
+  it('offers the amount DFX can quote', () => {
+    const value = evmQuote({ amount: '123.4567', state: { kind: 'rounded', amount: '123.45' } });
+    show(value);
+    expect(screen.getByTestId('wallet-sell-rounded')).toHaveTextContent('DFX can quote 123.45 USDC for this sale.');
+    expect(primary()).toHaveTextContent('Use 123.45 USDC');
+    fireEvent.click(primary());
+    expect(value.setAmount).toHaveBeenCalledWith('123.45');
+  });
+
+  it('says when the EVM address belongs to another account, and offers to try again only when it does not', () => {
+    const view = show(evmQuote({ state: { kind: 'evmLogin', fault: 'taken' } }));
+    expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent('already belongs to another DFX account');
+    expect(primary()).toBeDisabled();
+    view.unmount();
+    for (const [fault, text] of [
+      ['denied', 'cannot be added to your DFX account'],
+      ['country', 'from the country of your internet connection'],
+      ['blocked', 'DFX does not allow a sign-in with the EVM address of this wallet.'],
+    ]) {
+      const refused = show(evmQuote({ state: { kind: 'evmLogin', fault } }));
+      const message = screen.getByTestId('wallet-sell-evm-login');
+      expect(message).toHaveTextContent(text);
+      // Only an address the account cannot take leaves Bitcoin; the other two refuse every sign-in.
+      expect(message.textContent?.includes('Choose Bitcoin')).toBe(fault === 'denied');
+      expect(primary()).toBeDisabled();
+      refused.unmount();
+    }
+    for (const [fault, text] of [
+      ['failed', 'could not be added to your DFX account'],
+      ['refused', 'DFX did not accept the EVM address of this wallet for this order.'],
+      ['busy', 'Your DFX account is being updated'],
+      ['signature', 'DFX did not accept the signature'],
+    ]) {
+      const value = evmQuote({ state: { kind: 'evmLogin', fault } });
+      const again = show(value);
+      expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent(text);
+      fireEvent.click(primary());
+      expect(value.retry).toHaveBeenCalledTimes(1);
+      again.unmount();
+    }
+  });
+
+  it.each([
+    ['session', 'Your DFX login ended before the EVM address of this wallet was added.'],
+    ['merged', 'Your DFX account was merged with another one.'],
+  ])('leads back into the wallet, which signs in again, after %s', (fault, text) => {
+    const value = evmQuote({ state: { kind: 'evmLogin', fault } });
+    const { onDone } = show(value);
+    expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent(text);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to wallet' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(value.retry).not.toHaveBeenCalled();
+  });
+
+  it('opens no review for an offer of the rounded number of an amount typed longer', () => {
+    const sell = order({ amount: 1000000000 });
+    show(evmQuote({ amount: '999999999.99999999', state: { kind: 'quote', sell, final: true } }));
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+  });
+
+  it('names the network in the review and pays against the asset and amount reviewed', async () => {
+    mockTrade.pay.mockResolvedValue('0xhash');
+    show(evmQuote());
+    const route = () => mockPayment.mock.calls[mockPayment.mock.calls.length - 1][0].evm;
+    // Before a review nothing is there to check an order against.
+    void route().pay(order());
+    expect(mockTrade.pay).toHaveBeenLastCalledWith(order(), undefined, 0);
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-send')).toHaveTextContent('300 USDCfrom this wallet, on Ethereum');
+    await expect(route().pay(order())).resolves.toBe('0xhash');
+    expect(mockTrade.pay).toHaveBeenLastCalledWith(order(), USDC, 300);
+    expect(route().resubmit).toBe(mockTrade.resubmit);
+  });
+
+  it('checks the order against the amount entered, not against the amount the order names', async () => {
+    mockTrade.pay.mockResolvedValue('0xhash');
+    const sell = order();
+    show(evmQuote({ state: { kind: 'quote', sell, final: true } }));
+    // The order names another amount by the time Continue is pressed.
+    sell.amount = 301;
+    fireEvent.click(primary());
+    const { evm } = mockPayment.mock.calls[mockPayment.mock.calls.length - 1][0];
+    await evm.pay(sell);
+    expect(mockTrade.pay).toHaveBeenLastCalledWith(sell, USDC, 300);
+  });
+
+  it.each([
+    [undefined, false, 'Sale of USDC'],
+    ['broadcast', false, 'Sale waits for confirmation'],
+    ['broadcast', true, 'USDC sent to DFX'],
+    ['rejected', false, 'Sale refused by the Ethereum network'],
+  ])('confirms a payment that is %s (glass %p) without a word of Bitcoin', async (status, on, title) => {
+    glass = on;
+    mockTrade.payments.status.mockResolvedValue(status);
+    show(evmQuote(), done());
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(mockTrade.payments.status).toHaveBeenCalledWith('0xhash');
+    expect(mockStatus).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).not.toHaveTextContent('Bitcoin');
+    if (on) expect(screen.getByText('Waiting for the Ethereum network')).toBeInTheDocument();
+  });
+
+  it('keeps its general title when the state cannot be asked for', async () => {
+    mockTrade.payments.status.mockRejectedValue(new Error('down'));
+    show(evmQuote(), done());
+    await act(async () => undefined);
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of USDC');
   });
 });
 

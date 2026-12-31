@@ -105,6 +105,7 @@ jest.mock('@dfx.swiss/react', () => {
     PARTNERSHIP_REQUEST: 'PartnershipRequest',
     NOTIFICATION_OF_CHANGES: 'NotificationOfChanges',
     BUG_REPORT: 'BugReport',
+    SECURITY_ISSUE: 'SecurityIssue',
   };
 
   const SupportIssueReason = {

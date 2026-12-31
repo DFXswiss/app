@@ -87,22 +87,20 @@ jest.mock('src/hooks/trade-navigation.hook', () => ({
   useTradeNavigation: () => ({ href: mockTradeHref, onClick: mockTradeClick }),
 }));
 
+// the real entry decides which staff pages the menu shows (switch internalPages, tested below)
+let mockRealLinks = false;
 jest.mock('src/components/navigation-link', () => ({
-  NavigationLink: ({
-    icon,
-    label,
-    url,
-    onClose,
-  }: {
-    icon: string;
-    label: string;
-    url: string;
-    onClose: () => void;
-  }) => (
-    <button type="button" data-testid="nav-link" data-icon={icon} data-url={url} onClick={onClose}>
-      {label}
-    </button>
-  ),
+  NavigationLink: (props: { icon: string; label: string; url: string; onClose: () => void }) => {
+    const { NavigationLink: RealLink } = jest.requireActual('src/components/navigation-link');
+    const { icon, label, url, onClose } = props;
+    return mockRealLinks ? (
+      <RealLink {...props} />
+    ) : (
+      <button type="button" data-testid="nav-link" data-icon={icon} data-url={url} onClick={onClose}>
+        {label}
+      </button>
+    );
+  },
 }));
 
 import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -542,6 +540,52 @@ describe('Navigation', () => {
 
       const staffLinks = ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap', 'Onboarding fee'];
       expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual(expected);
+    });
+
+    describe('switch internalPages', () => {
+      const shipped = FeatureFlags.internalPages;
+
+      beforeEach(() => {
+        mockRealLinks = true;
+      });
+
+      afterEach(() => {
+        mockRealLinks = false;
+        FeatureFlags.internalPages = shipped;
+      });
+
+      async function menuOf(role: string, on: boolean): Promise<string[]> {
+        FeatureFlags.internalPages = on;
+        mockFetches.length = 0;
+        mockIsLoggedIn = true;
+        mockSession = { role };
+        const { unmount } = renderNavigation({ title: 'Login' });
+        // a RealUnit capability on top, so the RealUnit entry shows as well
+        const capabilities = { ...staffCapabilitiesForRole(role), realUnitStaffDashboard: { available: true } };
+        await act(async () => {
+          for (const fetch of mockFetches) fetch.resolve({ capabilities });
+        });
+        openMenu();
+        const labels = linkLabels();
+        unmount();
+        return labels;
+      }
+
+      it.each([
+        ['Admin', ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Hardware keys', 'Sitemap']],
+        ['SuperAdmin', ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Hardware keys', 'Sitemap']],
+        ['Compliance', ['Compliance', 'Support Dashboard', 'RealUnit']],
+        ['Support', ['Support Dashboard', 'RealUnit']],
+        ['RealUnit', ['RealUnit']],
+        ['Marketing', ['RealUnit']],
+      ])('takes only the staff pages out of the menu of %s while it is off', async (role, staffLinks) => {
+        const on = await menuOf(role, true);
+        const off = await menuOf(role, false);
+
+        expect(on).toEqual(expect.arrayContaining(staffLinks));
+        expect(off).toEqual(on.filter((label) => !staffLinks.includes(label)));
+        expect(off).toEqual(expect.arrayContaining(['Account', 'Transactions', 'KYC', 'Settings', 'Support']));
+      });
     });
 
     it('links an Admin to the hardware-key administration', async () => {

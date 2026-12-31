@@ -1,6 +1,7 @@
-import { lazy, Suspense, type JSX } from 'react';
+import { lazy, Suspense, type ComponentProps, type JSX } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useAppParams } from '../../hooks/app-params.hook';
+import { useCustomerUser } from '../../hooks/customer-user.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { isInviteDelivered } from '../../util/invite-delivery';
@@ -11,7 +12,7 @@ import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 import { preloadWalletSupport, WalletSupport } from './wallet-support';
 import { preloadWalletKyc, WalletKyc } from './wallet-kyc';
 import { WalletBuyPreload, WalletTrade, walletTradeFits, walletTradeFrame, type WalletTradeKind } from './wallet-trade';
-import type { SupportPage, WalletKycActions, WalletSupportActions } from './wallet/passkey-desk';
+import type { SupportPage, WalletKycActions, WalletSupportActions, WalletTradeEvm } from './wallet/passkey-desk';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -40,14 +41,18 @@ export function walletTrade(
     onDone,
     onBusy,
     onHolding,
+    evm,
   }: {
     blockchain: string;
     onDone: () => void;
     onBusy: (busy: boolean) => void;
     onHolding: (holding: boolean) => void;
+    evm?: WalletTradeEvm;
   },
 ): JSX.Element {
-  return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />;
+  return (
+    <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} evm={evm} />
+  );
 }
 
 // The support pages of the passkey wallet, handed to the wallet from here, outside the wallet folder: they run on the
@@ -86,6 +91,13 @@ export function walletKyc({ returnTo, onDone }: WalletKycActions): JSX.Element {
 // reported here and is forgotten (preloadWalletKyc): the slot then requests the code again when it renders.
 export function walletKycCode(): void {
   preloadWalletKyc().catch(() => undefined);
+}
+
+// The passkey wallet with the KYC level of the DFX account the app holds at this moment, which its settings only show. It
+// is read here, outside the wallet folder, from the user already loaded for the session: nothing is requested for it.
+function PasskeyWithAccount(props: ComponentProps<typeof ConnectPasskey>): JSX.Element {
+  const { user } = useCustomerUser();
+  return <ConnectPasskey {...props} kycLevel={user?.kyc.level} />;
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
@@ -165,7 +177,7 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
         <>
           {/* The code of the wallet's own bank purchase loads with the desk on /wallet/buy, not after its gates. */}
           <WalletBuyPreload />
-          <ConnectPasskey
+          <PasskeyWithAccount
             {...props}
             scrollRef={scrollRef}
             invitation={invitation}

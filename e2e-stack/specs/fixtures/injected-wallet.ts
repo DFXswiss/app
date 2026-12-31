@@ -199,6 +199,28 @@ export function recordAuthAndErrorReports(page: Page): string[] {
   return sent;
 }
 
+/**
+ * Records the sign-in and client-error POSTs of a wallet login: those the page sends until the API accepts its sign-in.
+ * After the sign-in the app opens /buy, where a new, unverified user gets the KYC notice, which the buy screen reports as
+ * a client error (`QuoteError`) a moment later; that report belongs to the buy screen, not to the login, and whether it
+ * arrives before an assertion depends only on timing. The browser sends it only after it has read the answer to the
+ * sign-in, and Playwright reports the events of a page in order, so it is never recorded here.
+ */
+export function recordLoginReports(page: Page): string[] {
+  const sent: string[] = [];
+  let signedIn = false;
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (!signedIn && request.method() === 'POST' && /\/v1\/(auth|log\/clientError)$/.test(pathname))
+      sent.push(pathname);
+  });
+  page.on('response', (response) => {
+    const { pathname } = new URL(response.url());
+    if (response.request().method() === 'POST' && /\/v1\/auth$/.test(pathname) && response.ok()) signedIn = true;
+  });
+  return sent;
+}
+
 // The rejection MetaMask sends when the user closes the connection request: a plain object with code and data.
 export const USER_REJECTION = {
   code: 4001,

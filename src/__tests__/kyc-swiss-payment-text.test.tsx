@@ -184,8 +184,6 @@ jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => moc
 
 jest.mock('../components/kyc-status', () => ({ KycStatusTable: () => null }));
 
-jest.mock('../hooks/geo-location.hook', () => ({ useGeoLocation: () => ({ countryCode: 'CH' }) }));
-
 jest.mock('../hooks/guard.hook', () => ({ useUserGuard: () => undefined }));
 
 jest.mock('../hooks/kyc-helper.hook', () => ({
@@ -213,6 +211,7 @@ function session(stepName: string) {
     kycClients: [],
     kycSteps: [],
     currentStep: { name: stepName, status: 'InProgress', session: { url: 'step-url', type: 'Browser' } },
+    connectionCountry: 'CH',
   };
 }
 

@@ -221,7 +221,6 @@ jest.mock('../components/kyc-status', () => ({
   ),
 }));
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
-jest.mock('../hooks/geo-location.hook', () => ({ useGeoLocation: () => ({ countryCode: 'CH' }) }));
 jest.mock('../hooks/guard.hook', () => ({ useUserGuard: (...args: unknown[]) => mockGuard(...args) }));
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({

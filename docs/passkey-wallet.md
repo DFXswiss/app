@@ -18,8 +18,9 @@ its page directly.
 Receive opens with the first network of the wallet. The other available networks stay selectable. Send has one form for
 the amount and the address. Continue to review stays disabled until both can be used. A wallet that is known to be empty
 and unused shows a welcome view instead of the dock, the balance and the assets.
-History previews two entries, with the kind below the date or in its place when the date is missing, then the status and
-the amounts on the right. Show all expands the list and Show less folds it back. The plot comes first in the balance
+The history is one line, History, that unfolds the whole list in place. It is closed on arrival and still open on the way
+back from a transaction. An entry shows the kind below the date or in its place when the date is missing, then the status
+and the amounts on the right. The plot comes first in the balance
 chart, and a drawn plot has no second line with the total below it. Where the wallet offers Show wallet, the control sits at the bottom of the card.
 The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
 referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
@@ -28,8 +29,8 @@ Speed up and Cancel payment open their review as a full page over the transactio
 The settings stay a sheet; their entries open as pages: `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and
 `/wallet/block-passkey`, besides the pages of the recommendations, support, DFX Ultra and hardware wallets. Back returns
 to the settings. A page this wallet does not have leads to the wallet home. Add wallet starts with a choice (scan, paste,
-enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account is a page of its
-own.
+enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account unfolds in the row
+of the account, together with its check on the device.
 
 Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
 opaque surfaces and no optical effects; sizes, edges and shadows stay the same.
@@ -295,18 +296,27 @@ Passwort (EM-15).
 ## Guthaben und Verlauf ansehen
 
 Die Startseite zeigt das Gesamtguthaben mit der Guthabengrafik, deine Vermögenswerte (**Your assets**) und den
-Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Nur ein Vermögenswert auf einem Netzwerk, auf dem
-die Wallet eine Adresse hat, lässt sich aufklappen. Tippst du auf ihn, erscheint darunter diese Adresse mit dem
-Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu. Guthaben in Euro oder Franken und
-Vermögenswerte auf anderen Netzwerken klappen nicht auf. Mit `walletGlassDesign` stehen zuerst zwei Vermögenswerte da,
-**Show all** zeigt alle.
+Transaktionsverlauf. Jeder Vermögenswert hat genau eine Zeile mit seinem Guthaben über alle Netzwerke: Bitcoin auf
+Bitcoin und auf Spark ist eine Zeile **Bitcoin**. Die Summe, den Wert, den Namen und die Reihenfolge nennt wallet-api
+(`holdings` von `GET /v1/wallet/portfolio`, je Vermögenswert ein Eintrag mit seinen Netzwerken in `parts`); die App
+summiert, sortiert und filtert nichts. Ist ein Netzwerk des Vermögenswerts noch nicht synchronisiert, steht **Syncing…**
+statt eines Betrags. Testmünzen sind ein eigener Vermögenswert (**Test Bitcoin**). Nennt wallet-api keine `holdings`,
+steht **Assets not available**, Gesamtguthaben und Grafik bleiben; die Offline-Ansicht sagt dann dasselbe.
+
+Einen eigenen Adressbereich gibt es nicht. Tippst du auf einen Vermögenswert, erscheinen darunter sein Guthaben auf
+jedem Netzwerk und die Adresse, die die Wallet dort hat, mit dem Kopiersymbol (**Copy address**); ein zweiter Tipp
+klappt sie wieder zu. Nur dort nennt die Übersicht ein Netzwerk. Hat ein Vermögenswert Adressen mehrerer Arten, steht
+jede mit ihrem Namen da. Guthaben in Euro oder Franken klappen nicht auf. Mit `walletGlassDesign` stehen zuerst zwei
+Vermögenswerte da, **Show all** zeigt alle.
+
+![Bitcoin mit seinen Guthaben auf Bitcoin und Spark](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-asset-networks-chromium-linux.png)
+
 Name und Wert einer Zeile teilen sich ihre Breite auf jedem Bildschirm ab 320 px, auch mit den längeren deutschen
 Texten: Der Name wird nie schmaler als sein längstes Wort und läuft nie in den Wert, der Wert bekommt den Rest bis zu
 seiner ganzen Breite, sodass Betrag und Einheit auf einer Zeile bleiben, wo sie passen. Erst dann bricht der Wert in
 seiner eigenen Spalte um (ein Satz wie „… is not available for this wallet right now.“ an seinen Leerzeichen).
 Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`) zeigt jede Zeile links das Symbol
-des Vermögenswerts, etwa das Bitcoin-Symbol. Das Netzwerk steht nur noch darunter, wenn es etwas anderes sagt als der
-Name (zum Beispiel **Testnet4**). Ohne `walletGlassDesign` steht in der aufgeklappten Bitcoin-Zeile das Bitcoin-Symbol statt des
+des Vermögenswerts, etwa das Bitcoin-Symbol. Ohne `walletGlassDesign` steht in der aufgeklappten Bitcoin-Zeile das Bitcoin-Symbol statt des
 Netzwerknamens über der Adresse; andere Zeilen behalten dort den Namen ihrer Adresse, etwa **Ethereum & EVM** für einen
 Token auf Ethereum.
 Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
@@ -316,7 +326,8 @@ Mit `walletGlassDesign` begrüsst dich eine Wallet, die sicher leer und unbenutz
 ist, mit **Welcome**, **Your wallet is ready** und **Only you have access to your Bitcoin**. Darunter fragt sie **How
 would you like to start?**: **Buy Bitcoin** (**With CHF or EUR by bank**, nur wo der Bankkauf angeboten wird) öffnet den
 Kauf, **Transfer to your wallet** (**From another wallet or an exchange**) die Empfangsseite. Gesamtguthaben, Grafik,
-Vermögenswerte und die untere Leiste fehlen in dieser Ansicht.
+Vermögenswerte und die untere Leiste fehlen in dieser Ansicht. In jeder anderen Wallet steht **Welcome** über dem
+Gesamtguthaben, ohne Namen, denn die App kennt keinen.
 
 ![Wallet-Startseite mit Gesamtguthaben, Transaktionsverlauf und den Aktionen Receive, Scan und Send](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-chromium-linux.png)
 
@@ -334,9 +345,9 @@ seconds.**
 
 ![Aufgeklappte Wallet bei nicht verfügbaren Bitcoin-Kontodaten](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline-chromium-linux.png)
 
-Mit `walletGlassDesign` zeigt **History** zunächst zwei Einträge. Unter dem Datum steht die Art des Vorgangs, darunter
-gegebenenfalls sein Status. Rechts stehen Betrag und Gegenwert. **Show all** öffnet die längere Liste, **Show less**
-klappt sie wieder ein. Ohne diesen Schalter siehst du zunächst bis zu fünf Einträge mit Titel und bei Bedarf **Show more**.
+Mit `walletGlassDesign` ist der Verlauf hinter der einen Zeile **History** zugeklappt. Ein Tipp darauf klappt die ganze
+Liste auf, ein zweiter klappt sie wieder zu. Kommst du von einer Transaktion zurück, ist sie noch offen. Unter dem Datum
+steht die Art des Vorgangs, darunter gegebenenfalls sein Status. Rechts stehen Betrag und Gegenwert. Ohne diesen Schalter siehst du zunächst bis zu fünf Einträge mit Titel und bei Bedarf **Show more**.
 Bei Bankeinzahlungen (auch ohne Zuordnung), Bankauszahlungen, Empfehlungsprämien, Überträgen an dich selbst sowie
 Wechselgeld und Startguthaben auf Waystone siehst du mit `walletGlassDesign` den Titel als Art des Vorgangs.
 
@@ -386,9 +397,9 @@ Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen
 neben dem Titel und die Zeile **Network** auf der Transaktionsseite. Mit `walletGlassDesign` steht es nur auf der
 Transaktionsseite.
 
-![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
+![Startseite mit dem zugeklappten Verlauf hinter der Zeile History](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
 
-![Erweiterter Verlauf nach der Auswahl von Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
+![Aufgeklappter Verlauf mit eingehenden und ausgehenden Transaktionen](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
 
 Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen im Verlauf wie andere Zahlungen derselben Art.
 Darunter steht der Status von wallet-api: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie
@@ -837,6 +848,26 @@ der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ga
 Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
 ist nicht kopiert. Ohne `walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
 
+Mit `walletGlassDesign` klappt bei **On-Chain** unter der Karte die Zeile **Set an amount** auf. Dort gibst du einen
+Betrag in BTC oder, solange wallet-api einen Preis nennt, in deiner Anzeigewährung ein und, wenn du willst, eine **Note
+for the payer**. Nach **Apply** stehen Betrag, Wert und Notiz über dem QR-Code, die Zeile heisst **Change amount**, und
+**Remove** nimmt den Betrag wieder weg. Der Code, **Copy** und **Share** enthalten dann den Zahlungslink mit Betrag und
+Notiz (BIP 21), den das Gerät aus der gezeigten Adresse baut. Unter **Spark** und **Lightning** gibt es die Zeile nicht.
+Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach
+der Bestätigung **Payment received**, mit Betrag, Netz, Notiz und Status. Für Spark und Lightning zeigt die Seite das
+nicht. Kürzt wallet-api einen langen Verlauf, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue
+erscheint.
+
+![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
+
+![Empfangen mit Betrag, Wert und Notiz über dem QR-Code](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-asked-chromium-linux.png)
+
+![Eine eingehende Zahlung: Payment on its way](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-incoming-chromium-linux.png)
+
+![Die eingegangene Zahlung nach der Bestätigung: Payment received](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-incoming-confirmed-chromium-linux.png)
+
+Die QR-Codes sind schwarz auf weiss. In ihrer Mitte steht das Bitcoin-Symbol mit dem Zeichen des Netzes.
+
 ![Empfangen: die Adresse ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-copied-chromium-linux.png)
 
 ![Empfangen: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-no-clipboard-chromium-linux.png)
@@ -885,8 +916,11 @@ keine Spark-Sitzung auf, schickt keine Anfrage an `/v1/wallet/spark/*` und lädt
 
 Ist sie an, öffnet die Wallet nach dem Entsperren eine Spark-Sitzung und schliesst sie beim Sperren, beim Abmelden
 und beim Verlassen der Wallet. Das Gerät signiert nur; Guthaben, Rechnungen und die Spark-Adresse kommen von
-wallet-api, im Netz, das wallet-api nennt (`sparkNetwork`). Auf der Startseite steht unter den Aktionen die Zeile
-**Lightning (Spark)** mit dem Guthaben in Sats und darunter **Updated** mit dem Zeitpunkt, zu dem wallet-api das
+wallet-api, im Netz, das wallet-api nennt (`sparkNetwork`). Auf der Startseite gehört das Lightning-Guthaben zur Zeile
+**Bitcoin** der Vermögenswerte und steht nirgends für sich; neben der Liste sagt **Lightning (Spark)** nur etwas, wenn
+Lightning nicht erreichbar, gestoppt oder nicht gestartet ist oder eine eingehende Zahlung wartet, ohne Betrag. Hat
+wallet-api die Liste der Vermögenswerte ausgeschaltet, steht unter den Aktionen die Zeile **Lightning (Spark)** mit dem
+Guthaben in Sats und darunter **Updated** mit dem Zeitpunkt, zu dem wallet-api das
 Guthaben zuletzt synchronisiert hat. Solange wallet-api noch kein Guthaben nennt, steht dort **Syncing…**; schlägt
 das Lesen fehl, **The Lightning balance could not be updated.** neben dem letzten bekannten Guthaben. Unter den Sats
 steht der Wert des Guthabens in der Anzeigewährung der Wallet (CHF, EUR oder USD), so wie wallet-api ihn nennt
@@ -894,8 +928,9 @@ steht der Wert des Guthabens in der Anzeigewährung der Wallet (CHF, EUR oder US
 wallet-api für diese Währung einen nennt, sonst nichts. Fehlt wallet-api der Kurs einer der drei Währungen (`stale`),
 steht unter dem Wert **Not every price is current.**
 
-Läuft die Sitzung nicht, sagt dieselbe Zeile, warum: **Connecting to Lightning…** beim Start, **Lightning is paused
-while this page is in the background or offline.**, **Lightning is not reachable right now. Trying again…**, und nach
+Läuft die Sitzung nicht, sagt **Lightning (Spark)**, warum: **Connecting to Lightning…** beim Start und **Lightning is
+paused while this page is in the background or offline.** (beide nicht neben der Liste der Vermögenswerte),
+**Lightning is not reachable right now. Trying again…**, und nach
 einem endgültigen Stopp **Lightning is switched off.** (wallet-api hat die Familie ausgeschaltet), **The wallet is
 locked. Open it again to use Lightning.**, **Your wallet session has ended. Open the wallet again to use Lightning.**,
 **Lightning of this wallet is open in another account. Close it there first.** oder, für jeden anderen Grund,
@@ -943,11 +978,14 @@ unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schl�
   als QR-Code mit **Copy** und **Share**. Das Gerät leitet keine Spark-Adresse mehr selbst ab; unter **Addresses**
   der aufgeklappten Wallet steht deshalb keine Lightning-Zeile.
 
-Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf der
-Startseite. Die Wallet liest es alle 15 Sekunden neu: eine
+Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf
+einer Startseite ohne Liste der Vermögenswerte. Die Wallet liest es alle 15 Sekunden neu: eine
 eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im Guthaben führt; eine Zahlung an die Spark-Adresse
-zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Läuft die Sitzung nicht, zeigt die Wahl
-**Lightning** nur diese Zeile mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
+zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Die Zeile **Bitcoin** der Vermögenswerte folgt nicht
+diesem Lesen, sondern dem Portfolio von wallet-api: Sie zeigt die Zahlung, sobald wallet-api sie dort eingerechnet hat
+und die Startseite das Portfolio neu lädt (mit `walletLiveUpdates` von selbst). Läuft die Sitzung nicht, zeigt die Wahl
+**Lightning** nur die Zeile **Lightning (Spark)** mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung
+und Lightning».
 
 Bekannter Mangel: Ein Lesen nach Zeitplan, wie es hier das Guthaben und die Lightning-Zahlungen aktualisiert, verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
@@ -980,8 +1018,8 @@ wie er gerade ist: Aus **Pending** wird **Completed**, sobald wallet-api das mel
 Vor der ersten Antwort steht **Loading the Lightning payments…**, ohne Zahlungen **No Lightning payments yet.** Schlägt
 das Lesen fehl, steht **The Lightning payments could not be updated.** mit **Try again** über den zuletzt gelesenen
 Einträgen. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nächste Seite (**Loading…**, solange sie
-lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; die Zeile **Lightning
-(Spark)** nennt dann den Grund. Die Bilder heissen `passkey-spark-history-*`.
+lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning (Spark)** nennt
+dann den Grund, neben der Liste der Vermögenswerte nicht beim Start und nicht während einer Pause. Die Bilder heissen `passkey-spark-history-*`.
 
 Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-receive-*` unter «DFX Web Wallet: alle Zustände»)
 entstehen mit einer festen Spark-Sitzung des Handbuchs, nicht mit einer Sitzung des Geräts.
@@ -1122,8 +1160,8 @@ Anfrage an diese Route.
   die Familie `spark` von wallet-api und eine laufende Spark-Sitzung; sonst steht **This destination
   cannot be paid from this wallet.**, und die App versucht nichts.
 
-Können beide Familien bezahlt werden, nennt die Kameraseite kein Netz mehr: **Point the camera at a QR
-code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
+Mit `walletGlassDesign`, und ohne ihn, wenn beide Familien bezahlt werden können, nennt die Kameraseite kein Netz:
+**Point the camera at a QR code**. Ohne `walletGlassDesign` heisst dann im Blatt **Enter address** das Feld **Address or invoice**, ohne den Hinweis
 auf das Bitcoin-Präfix, und bei leerer Zwischenablage steht **Nothing to paste**.
 
 Die Lightning-Zahlung zeigt zuerst **Payment** (Lightning invoice oder Spark address), **To**, bei einer Rechnung
@@ -1268,8 +1306,9 @@ Aktivität und, sobald dieses Gerät ein Paket signiert hat, wann und für welch
 never stores wallet data», Punkt 4). Nur mit diesem Datensatz lässt sich eine Zahlung hier fortsetzen. Er geht, wenn die
 Zahlung zu Ende, abgelehnt oder zurückgewiesen ist, beim Abmelden, bei «Use another passkey», wenn der Passkey gesperrt
 wird, und spätestens sieben Tage nach der letzten Aktivität. Nennt die Liste eine offene Zahlung,
-steht auf der Startseite unter der Zeile **Lightning (Spark)** und auf der Kameraseite von **Send** der Hinweis
-**A Lightning payment is unfinished** mit **Show**. **Show** öffnet **Unfinished Lightning payments** mit einer Karte
+steht auf der Startseite über dem Verlauf, unter den Vermögenswerten und, wo sie gerade steht, unter der Zeile
+**Lightning (Spark)**, und auf der Kameraseite von **Send** der Hinweis **A Lightning payment is unfinished** mit
+**Show**. **Show** öffnet **Unfinished Lightning payments** mit einer Karte
 je Zahlung (Ziel, Betrag wie eingegeben, Beginn) und genau dem, was das Wallet-Paket für diese Zeile vorsieht:
 
 - Eine signierte Zahlung: **This payment is on its way. It is only checked, never paid again.** mit **Check this
@@ -1303,7 +1342,8 @@ Formular geöffnet hast: zur Auswahl oder zur Kamera. **Continue to review** ble
 und eine erkannte Adresse da sind.
 
 Rechts vom Betrag steht seine Einheit, darunter der Gegenwert, soweit wallet-api ihn nennt, und **Available …**, das
-Guthaben, das auch die Startseite zeigt. Mit dem Schalter `walletFiatAmount` wählst du unter dem Betrag zwischen **BTC**
+verfügbare Guthaben auf dem Bitcoin-Netzwerk (die Zeile **Bitcoin** der Startseite zählt auch das Lightning-Guthaben
+mit). Mit dem Schalter `walletFiatAmount` wählst du unter dem Betrag zwischen **BTC**
 und der Anzeigewährung. Passt der Betrag nicht, steht der Grund neben **You send**:
 
 - **Enter an amount**, wenn im Feld kein gültiger Betrag oder 0 steht;
@@ -1898,7 +1938,9 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
   (**Available … BTC**). Liegt der Betrag darüber oder ausserhalb der Grenzen, steht mit `walletGlassDesign` neben **You
   sell** **You don't have that much available**, **At least …** oder **At most …**, ohne Betrag **Enter an amount**;
   **Continue to review** bleibt dafür bedienbar, nennt den Grund und setzt den Fokus ins Betragsfeld. Ohne diesen Schalter
-  steht der Grund unter dem Betrag (**More than your balance of … BTC**), und **Continue to review** ist gesperrt. Das
+  steht der Grund unter dem Betrag (**More than your balance of … BTC**), und **Continue to review** ist gesperrt.
+  Rundet DFX einen langen Betrag ab, steht dort **DFX can quote … BTC for this sale.**, und der Knopf **Use … BTC**
+  übernimmt den gerundeten Betrag ins Feld; die Wallet verkauft nie einen anderen Betrag als den im Feld. Das
   Auszahlungskonto (**Payout to**) wählt eine Liste an Ort und Stelle (**Payout
   account**), die ein Klick daneben oder Escape schliesst; sie zeigt nur die Bankkonten des eigenen DFX-Kontos der
   Wallet. **Add bank account** fügt eine IBAN hinzu, ohne die Seite zu verlassen. Ohne Bankkonto steht dort **No bank
@@ -1926,6 +1968,91 @@ Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Verkaufen an, steht 
 from this wallet is not available yet.** Für das Scrollen, die Anmeldung bei DFX beim direkten Öffnen der Seite und
 eine nicht geladene Konfiguration gilt dasselbe wie beim Kauf.
 
+### EVM-Assets kaufen und verkaufen
+
+Schaltet wallet-api die Familie `evm` ein (`families.evm` von `GET /v1/wallet/config`), bieten die eigenen Abläufe der
+Wallet (`walletBuyFlow`, `walletSellFlow`) neben Bitcoin auch EVM-Assets an; einen eigenen Schalter der App gibt es
+dafür nicht. Ist die Familie aus, bleibt alles wie oben beschrieben. Zeigt die Wallet Testnet oder läuft ihr Bitcoin auf
+einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sind Hauptnetze. Die Formulare der App unter /wallet/buy und
+/wallet/sell (beide Schalter aus) handeln weiterhin nur Bitcoin.
+
+- **Asset und Netz:** Zur Wahl stehen die öffentlichen Assets, die DFX als kaufbar bzw. verkaufbar führt, auf den Netzen,
+  die wallet-api anbietet. Jedes Asset steht einmal in der Liste; unter dem Betrag steht das Netz (**Network**), als Auswahl,
+  wenn DFX das Asset auf mehreren Netzen führt.
+- **Ein DFX-Konto:** Die Wallet meldet sich bei DFX mit ihrer Bitcoin-Adresse an, und das bleibt so. Beim ersten Angebot
+  für ein EVM-Asset fügt sie ihre EVM-Adresse demselben Konto hinzu: `POST /v1/auth` der DFX API mit der Signatur der
+  EVM-Adresse und dem Token der laufenden Sitzung. Eine unbekannte Adresse kommt so in dieses Konto, eine Adresse dieses
+  Kontos meldet sich nur an. Das Token der EVM-Adresse bleibt im Speicher der Seite und dient nur diesen Aufträgen,
+  denn DFX bindet einen Auftrag an die Adresse, mit der er angefragt wird, und zahlt einen Kauf an sie aus.
+- **Die EVM-Adresse gehört schon zu einem anderen DFX-Konto:** Die DFX API lehnt mit 409 ab und führt nichts zusammen. Die
+  Seite zeigt **The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose
+  Bitcoin, or contact DFX support.** Bitcoin lässt sich weiter handeln. Die Wallet meldet sich nie von selbst am
+  anderen Konto an und verlangt keine Zusammenführung.
+- **Genau dieses Konto (`accountId`):** Meldet `GET /v2/user` `capabilities.canAddLoginAddress` als `true`, schickt die
+  Wallet bei `POST /v1/auth` die Nummer des Kontos ihrer Sitzung als `accountId` mit. Die DFX API prüft dann Sitzung,
+  Konto und Adresse in einem Schritt: Sie fügt die Adresse genau diesem Konto hinzu oder lehnt mit einem Code ab und legt
+  nichts an. Endet die Sitzung zwischen den beiden Anfragen, entsteht so weder ein zweites Konto noch ein Auftrag. Jede
+  Ablehnung hat ihren eigenen Text, und auf keine folgt eine Anmeldung ohne die Sitzung:
+
+  | Code der DFX API                                                | Die Seite zeigt                                                                                                                                                       | Weiter mit         |
+  | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+  | `ADDRESS_LINKED_TO_OTHER_ACCOUNT` (409)                         | den Text oben zum anderen DFX-Konto                                                                                                                                   | Bitcoin            |
+  | `ACCOUNT_CANNOT_ADD_ADDRESS` (403)                              | **The EVM address of this wallet cannot be added to your DFX account. Nothing was changed. Choose Bitcoin, or contact DFX support.**                                  | Bitcoin            |
+  | `SESSION_ACCOUNT_MISMATCH` (401)                                | **Your DFX login ended before the EVM address of this wallet was added. Nothing was ordered. Go back to the wallet to sign in again.**                                | **Back to wallet** |
+  | `ACCOUNT_MERGED` (401)                                          | **Your DFX account was merged with another one. Nothing was ordered. Go back to the wallet to sign in again.**                                                        | **Back to wallet** |
+  | `ACCOUNT_UPDATE_IN_PROGRESS` (409)                              | **Your DFX account is being updated, so the EVM address of this wallet was not added yet. Nothing was ordered. Please try again.**                                    | **Try again**      |
+  | `INVALID_SIGNATURE` (400), `INVALID_CREDENTIALS` (401)          | **DFX did not accept the signature of the EVM address of this wallet. Nothing was ordered. Please try again.**                                                        | **Try again**      |
+  | `IP_COUNTRY_NOT_ALLOWED` (403)                                  | **DFX does not allow a sign-in from the country of your internet connection, so the EVM address of this wallet cannot be used.** mit dem Hinweis auf den DFX-Support  | nichts             |
+  | `LOGIN_DENIED` (403)                                            | **DFX does not allow a sign-in with the EVM address of this wallet. Nothing was ordered. If you have questions, contact DFX support.**                                | nichts             |
+  | jede andere Ablehnung, auch ohne Code (zum Beispiel 401 allein) | **The EVM address of this wallet could not be added to your DFX account.** mit dem Rest dieses allgemeinen Textes; die Anmeldung der Wallet gilt nicht als abgelaufen | **Try again**      |
+
+  Meldet die DFX API `false`, schickt die Wallet nichts und zeigt den Text von `ACCOUNT_CANNOT_ADD_ADDRESS`. Hat das
+  Konto die EVM-Adresse schon, meldet sie sich damit an, ohne `accountId`, denn dabei wird nichts hinzugefügt.
+
+  `IP_COUNTRY_NOT_ALLOWED` und `LOGIN_DENIED` gelten für jede Anmeldung, auch ohne `accountId`. Die DFX API schickt sie nur,
+  solange ihr Schalter `signInErrorCodes` an ist; ohne Code zeigt die Seite den allgemeinen Text.
+
+- **Nach `SESSION_ACCOUNT_MISMATCH` und `ACCOUNT_MERGED` meldet sich die Wallet wirklich neu an:** Das Token der beendeten
+  Sitzung nennt noch immer die eigene Bitcoin-Adresse und ist noch nicht abgelaufen, deshalb merkt sich die Wallet genau
+  dieses Token. Die Seite mit der Meldung bleibt stehen, auch mit einer schon gezeigten Überweisung. Erst die nächste Seite,
+  die DFX braucht, meldet die Wallet neu an, und zwar ohne die alte Sitzung, wie die Support-Seiten nach einer
+  Zusammenführung. Hat inzwischen ein anderer Tab ein anderes DFX-Konto angemeldet, fragt sie vorher wie immer. Gemerkt
+  wird das Token nur, bis die App neu geladen wird; danach meldet erst die nächste Ablehnung die Sitzung wieder als
+  beendet. Kommt die Ablehnung erst, wenn die Seite schon verlassen ist, bleibt sie ohne Folge: Die jetzt offene Seite
+  ändert sich nicht und meldet sich nicht neu an, und erst der nächste EVM-Auftrag trifft wieder auf die Ablehnung.
+
+- **Eine DFX API ohne `canAddLoginAddress`:** Sie kennt `accountId` nicht, behandelt ein ungültiges Token bei
+  `POST /v1/auth` wie keine Anmeldung und würde ein zweites Konto anlegen. Dort gilt der eigene Schutz der Wallet: Die
+  Sitzung muss noch mindestens eine Minute gelten, und die Wallet prüft sie als letzte Anfrage davor (`GET /v2/user`,
+  höchstens zehn Sekunden). Eine Lücke von Sekunden bleibt dabei, etwa wenn das Konto genau dazwischen gesperrt wird. Sie
+  schliesst sich erst mit einer DFX API, die das Feld meldet; bis sie überall ausgeliefert ist, bleibt dieser Schutz im
+  Code. Mit dem Feld entscheidet die DFX API, und die beiden Fristen halten nichts auf.
+- **In beiden Fällen:** Die Sitzung muss mit der eigenen Bitcoin-Adresse der Wallet angemeldet sein. Die Wallet holt den
+  Anmeldetext, signiert ihn und liest danach `GET /v2/user`. Sie prüft, dass das neue Token zum selben Konto und zur
+  eigenen EVM-Adresse gehört; sonst fragt sie keinen Auftrag an. Ein Auftrag gehört zu der Seite, der Sitzung und der
+  Wallet, mit denen er begann: Wird die Seite verlassen oder wechselt eine der beiden anderen, wird nichts mehr signiert,
+  hinzugefügt oder angefragt, auch nicht im zweiten Versuch nach einem abgelehnten Token.
+- **DFX nimmt das neue Token der EVM-Adresse nicht an (401):** Die Seite zeigt **DFX did not accept the EVM address of
+  this wallet for this order. Nothing was ordered. Please try again.** Die Anmeldung der Wallet gilt nur dann als
+  abgelaufen, wenn DFX ihre eigene Sitzung bei `GET /v2/user` ablehnt oder diese, bei einer DFX API ohne
+  `canAddLoginAddress`, in weniger als einer Minute endet. Scheitert die Anmeldung
+  der EVM-Adresse bei **I have transferred**, steht dort, dass diese Bestätigung nicht ausgeführt wurde, statt eines
+  unbekannten Ergebnisses.
+- **Verkauf:** EVM-Assets erscheinen erst, wenn die Wallet sie auch bezahlen kann (`payments` von `WalletTradeEvm` in
+  `passkey-desk.tsx`). Vor dem Signieren vergleicht die Wallet den Auftrag mit dem, was geprüft wurde: Asset, Vertrag,
+  Netz, Betrag und eine gültige Einzahlungsadresse, die weder die eigene noch die des Token-Vertrags ist
+  (`checkEvmSale` in `wallet-trade-kit/evm-trade.ts`). Passt etwas nicht, wird nichts signiert. Fehlt die Münze des
+  Netzes für die Gebühr, steht dort **This sale needs … on … for the network fee, and this wallet does not hold enough
+  of it.** Die Prüfung öffnet sich erst, wenn die Wallet das beantwortet hat; kann sie es nicht, steht dort **This wallet
+  could not check the network fee for this sale. Please try again.** mit **Try again**. Die Wallet wird bei jedem neuen
+  Betrag, sobald die Eingabe ruht, und bei jeder Wahl eines Assets neu gefragt; bis zur Antwort öffnet sich die Prüfung
+  nicht. Ihre Antwort hängt noch nicht vom Betrag ab, denn `spendable` von `WalletEvmPayments` nennt ihn nicht. Die Wahl
+  von Bitcoin fragt ebenso neu nach dem Guthaben, weil die Seite nur die Antwort zum zuletzt gewählten Asset behält; die
+  Prüfung wartet dort nicht darauf. Bietet die Seite nur Bitcoin an, gibt es keine Wahl und damit keine zweite Frage.
+  Verglichen wird mit dem eingegebenen Betrag, nicht mit dem Betrag, den der Auftrag nennt. Einen Betrag, den eine Zahl
+  nicht genau trägt (`999999999.99999999` würde zu `1000000000`), nimmt das Feld nicht an, auch nicht bei Bitcoin. Rundet
+  DFX den Betrag ab, bietet die Seite den gerundeten Betrag an (**Use …**).
+
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.
 
@@ -1933,22 +2060,27 @@ Schritte zusätzlich bei 390×667 und 390×560.
 
 Öffne **Settings** über das Zahnrad auf der Wallet-Karte. Unter **Display** wählst du die Währung für das
 angezeigte Guthaben und die Sprache der App. Die jeweils hervorgehobene Schaltfläche zeigt die aktuelle Auswahl und
-wird von Screenreadern als gedrückt angesagt. Mit `walletGlassDesign` steht am Ende dieser Gruppe **Glass effect**.
+wird von Screenreadern als gedrückt angesagt. Mit `walletGlassDesign` ist **Display** eine Zeile, die du aufklappst, und
+am Ende steht **Glass effect**.
 Mit **Off** bleiben die Bedienelemente deckend, mit **On** erscheint der Glaseffekt, sofern das Gerät ihn unterstützt.
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-linux.png)
 
-Mit `walletGlassDesign` stehen die Einträge in diesen Gruppen:
+Mit `walletGlassDesign` steht oben die Karte **Your account** mit **Unlocked**. Hat die App schon eine eigene
+DFX-Sitzung dieser Wallet, zeigt sie auch das **KYC level** oder **Not verified yet**; sie meldet dafür niemanden an und
+fragt nichts zusätzlich ab. Darunter stehen die Einträge in diesen Gruppen:
 
-- **Display**: Währung, Sprache und **Glass effect**.
-- **Advanced**: **Expert mode** und, solange er an ist, **Network** (Schalter `walletExpertMode`).
+- **Display**: Währung, Sprache und **Glass effect**, in einer Zeile, die du aufklappst.
+- **Advanced**: die Zeile **Expert mode** (Schalter `walletExpertMode`). Darunter steht, was gilt: **Off**,
+  **On · Mainnet** oder **On · Testnet**. Aufgeklappt zeigt sie die Wahl **Additional features** und, solange sie auf
+  **On** steht, **Network**.
 - **Wallet and support**: **Manage wallets** (**Add addresses and keys**) und **Contact support**.
 - **Security and help**: die Zeilen **Security**, **Export** und **Help**, die du einzeln aufklappst. Unter jeder steht,
   was sie enthält.
 - **Danger zone**: eine eigene Karte mit **Block passkey**. Eine Wallet mit E-Mail und Passwort hat sie nicht.
 
-**Security**, **Export**, **Help** und **Danger zone** sind bei jedem Öffnen der Einstellungen zu. Ohne
-`walletGlassDesign` sind sie Gruppen mit eigener Überschrift; **Security** und **Help** sind dann nur mit dem Schalter
+**Display**, **Expert mode**, **Security**, **Export**, **Help** und **Danger zone** sind bei jedem Öffnen der
+Einstellungen zu. Ohne `walletGlassDesign` ist **Display** immer offen, und die übrigen sind Gruppen mit eigener Überschrift; **Security** und **Help** sind dann nur mit dem Schalter
 `walletSettingsGroups` (Werte je Umgebung in `src/config/features/`) zu, sonst offen. Mit dem
 Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) öffnet **Contact support** (**Write us a ticket**)
 die Support-Tickets der Wallet unter `/wallet/support`. Ohne `walletSupport` öffnet dort, nur mit
@@ -2044,9 +2176,9 @@ hinzu. Schlüssel und Wörter verlassen das Gerät nie unverschlüsselt.
 
 **Hardware wallets** unter **Security** (nur mit dem Schalter `hardwareWallets`) öffnet `/wallet/hardware`. Wähle unter
 **Choose your hardware wallet** Ledger, Trezor oder BitBox02 und folge den Schritten. Kann der Browser ein Gerät nicht
-verbinden, steht dort **Not available in this browser**. Bei einem Konto öffnet **Show address** mit `walletGlassDesign`
-die Seite **Hardware wallet address**; **Check the address on the device** zeigt die Adresse auf dem verbundenen Gerät
-zum Vergleich. **Back** führt zu den Einstellungen, wenn eine Wallet offen ist.
+verbinden, steht dort **Not available in this browser**. Die Zeile eines Kontos klappt seine Adresse auf, mit
+`walletGlassDesign` ganz in Vierergruppen; **Check the address on the device** zeigt sie auf dem verbundenen Gerät zum
+Vergleich, und das Ergebnis steht darunter. **Back** führt zu den Einstellungen, wenn eine Wallet offen ist.
 
 ![Wahl der Hardware-Wallet und Konten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-hardware-open-chromium-linux.png)
 
@@ -2091,8 +2223,8 @@ du es mit **Continue** oder **Back** verlassen hast.
 Hat sich die Gebühr einer Lightning-Zahlung nach deiner Bestätigung erhöht, wird nichts signiert: Es steht **The fee
 changed. Nothing was sent. Check the new offer.** mit **Show the new offer**. Ist ein Betrag für eine einzelne
 Lightning-Zahlung zu gross, steht **This amount is too large to send in one payment. Enter a smaller amount.**; kann
-eine eingehende Zahlung noch nicht gutgeschrieben werden, steht bei der Lightning-Zeile **An incoming payment is too
-large to be added to your balance right now.**, oder, solange wallet-api dem Gerät die Daten der Leaves noch nicht
+eine eingehende Zahlung noch nicht gutgeschrieben werden, steht auf der Startseite unter den Vermögenswerten, sonst unter der
+Zeile **Lightning (Spark)**, **An incoming payment is too large to be added to your balance right now.**, oder, solange wallet-api dem Gerät die Daten der Leaves noch nicht
 übergeben konnte (`claim-sign-context`), **An incoming payment could not be added to your balance yet. It is added
 with a later update.** Lehnt das Gerät ab, was es signieren soll, weil es die Anfrage nicht selbst nachbauen oder
 lesen kann, steht **Your wallet could not check what it was asked to sign. Nothing was signed. Please try again.**;
@@ -2102,8 +2234,8 @@ own. Do not use it. Please create a new one.**
 
 ### Empfehlungen
 
-Mit dem Schalter `walletReferral` (Werte je Umgebung in `src/config/features/`) steht direkt unter der Passkey-Kachel,
-vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Referral link and invitations**, für
+Mit dem Schalter `walletReferral` (Werte je Umgebung in `src/config/features/`) steht direkt unter der Passkey-Kachel
+(mit `walletGlassDesign` unter der Karte des Kontos), vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Referral link and invitations**, für
 Passkey-, Passwort- und E-Mail-Konten gleich. Sie öffnet die Wallet-Seite `/wallet/referral`, das Empfehlungssystem der
 Kontoseite `/account` in der Wallet: dieselben Felder, Wörter, Links und Anfragen an die DFX API. Die Seite meldet sich
 wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an (bei der DFX-Sitzung eines anderen Kontos fragt
@@ -2139,7 +2271,12 @@ Seiten der Wallet. Ohne den Schalter gibt es die drei Seiten nicht (sie antworte
 Support-Seite meldet sich beim Öffnen wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an: solange
 steht **Connecting to your DFX account…** (Bild `passkey-support-connecting`), scheitert sie, **DFX could not be
 reached** mit **Try again** (Bild `passkey-support-dfx-error`), und über der DFX-Sitzung eines anderen Kontos fragt sie
-zuerst (**Switch your DFX login?**; **Cancel** führt zur Wallet). Die Seiten speichern nichts auf dem Gerät; welches
+zuerst (**Switch your DFX login?**; **Cancel** führt zur Wallet). Kennt DFX die Wallet noch nicht und erlaubt die DFX API
+dem angemeldeten Konto eine weitere Anmeldeadresse, wählt der Kunde dort stattdessen das Konto (**Which DFX account
+should this wallet use?** mit **Add to this account** und **Open a separate account**, Bild `passkey-account-choice`);
+das gilt für jede DFX-Anmeldung der Wallet ausser bei einem Einladungslink und der Erneuerung nach einer
+Kontozusammenführung. Nimmt das gewählte Konto die Wallet nicht auf, nennt sie den Grund, und ein eigenes Konto eröffnet
+erst ein Klick auf **Open a separate account** (Bild `login-passkey-separate-account`). Die Seiten speichern nichts auf dem Gerät; welches
 Ticket der Chat zeigt, hält nur der Speicher der Seite. Lädt der Code der Support-Seiten nicht (etwa bei einer
 unterbrochenen Verbindung), steht in der Seite der Wallet, deren Titel und **Back** bleiben, **The support could not be
 loaded.** mit **Try again**, das den Code erneut lädt. Für diesen Zustand gibt es kein Bild (eine erklärte Abweichung),
@@ -2206,9 +2343,13 @@ die nichts hält, macht der Offline-Ansicht Platz.
 ## Expertenmodus: Mainnet und Testnet
 
 Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Advanced**
-den Schalter **Expert mode** (deutsch **Expertenmodus**), ohne `walletGlassDesign` unter **Display** als Wahl mit **Off**
-und **On**. Nur solange der Expertenmodus an ist,
-folgt darunter **Network** mit **Mainnet** und **Testnet**. Ohne Expertenmodus wählt das Konto Mainnet; wer ihn
+die Zeile **Expert mode** (deutsch **Expertenmodus**), die sich aufklappen lässt. Unter ihrem Titel steht, was gilt:
+**Off**, **On · Mainnet** oder **On · Testnet**; solange der Modus geladen wird oder nicht geladen werden konnte, steht
+das dort. Aufgeklappt zeigt sie zuerst **Additional features** mit **Off** und **On** (**For experienced users**).
+Nur solange der Expertenmodus an ist, folgen seine Funktionen, jede als eigener Block mit Name, Wahl und einer kurzen
+Zeile: **Network** mit **Mainnet** (**Real bitcoin**) und **Testnet** (**Test coins have no value**). Ausgeschaltet sind
+sie auch mit der Tastatur nicht erreichbar. Ohne `walletGlassDesign` steht **Expert mode** unter **Display** als Wahl
+mit **Off** und **On**, darunter **Network**. Ohne Expertenmodus wählt das Konto Mainnet; wer ihn
 ausschaltet, wählt wieder Mainnet, und die Netzwahl verschwindet. Gezeigt wird der gewählte Modus, ausser wallet-api
 bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
 
@@ -2270,15 +2411,16 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht verfügbar ist. Summe und Diagramm des
   Portfolios bleiben, wie wallet-api sie für seine wirksamen Netze antwortet (DFXswiss/wallet-api#233: nur deren
   Bestände und ihre Summe, keine Punkte des Diagramms, solange ein Bestand zurückgehalten wird), und die Anlagenliste
-  zeigt nur Zeilen der angebotenen Netze. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
+  zeigt die Vermögenswerte dieser Antwort; ist im Modus kein Netz angeboten, fehlt sie ganz. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
   die Seiten für Kaufen und Verkaufen kein Netz, sondern sagen **This wallet could not be loaded. Please try again.** mit
   **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Lehnt wallet-api eine Anfrage an ein abgeschaltetes
   Netz mit 403 `WalletNetworkDisabled` ab (etwa, weil es nach der letzten Antwort abgeschaltet wurde), gilt das Netz als
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
-  **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
-  Kennzeichnung eigener Art.
+  **Testnet: test coins have no value and cannot be exchanged for money.** Mit `walletGlassDesign` steht auf der
+  Startseite statt des Satzes die kurze Marke **Testnet · coins without value** unter der Karte. Kein Netz hat einen
+  Hinweis oder eine Kennzeichnung eigener Art.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
   einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den

@@ -102,6 +102,7 @@ const mockBlockchains = ['Ethereum', 'Bitcoin'];
 
 jest.mock('@dfx.swiss/react', () => ({
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   KycLevel: { Completed: 50 },
   TransactionError: {
     AMOUNT_TOO_LOW: 'AmountTooLow',

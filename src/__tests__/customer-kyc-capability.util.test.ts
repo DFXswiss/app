@@ -1,6 +1,7 @@
 import {
   customerKycCapabilities,
   isMissing,
+  kycConnectionCountry,
   kycDataFacts,
   MissingPrerequisite,
 } from 'src/util/customer-kyc-capability.util';
@@ -15,6 +16,7 @@ describe('customerKycCapabilities', () => {
         createSupportTicket: { available: true },
         requestLimitIncrease: { available: true },
         canLinkVerifiedAccount: true,
+        canCreateSecurityIssue: true,
       },
     };
 
@@ -24,6 +26,7 @@ describe('customerKycCapabilities', () => {
       createSupportTicket: { available: true },
       requestLimitIncrease: { available: true },
       canLinkVerifiedAccount: true,
+      canCreateSecurityIssue: true,
     });
   });
 
@@ -44,6 +47,7 @@ describe('customerKycCapabilities', () => {
       createSupportTicket: { available: false, missingPrerequisite: MissingPrerequisite.EMAIL },
       requestLimitIncrease: { available: false, missingPrerequisite: MissingPrerequisite.KYC },
       canLinkVerifiedAccount: false,
+      canCreateSecurityIssue: false,
     });
   });
 
@@ -68,11 +72,20 @@ describe('customerKycCapabilities', () => {
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
       canLinkVerifiedAccount: false,
+      canCreateSecurityIssue: false,
     });
   });
 
   it.each([
-    ['a string flag', { screeningNoticeRequired: 'true', canRecommend: 1, canLinkVerifiedAccount: 'true' }],
+    [
+      'a string flag',
+      {
+        screeningNoticeRequired: 'true',
+        canRecommend: 1,
+        canLinkVerifiedAccount: 'true',
+        canCreateSecurityIssue: 'true',
+      },
+    ],
     ['null discoverables', { createSupportTicket: null, requestLimitIncrease: null, canLinkVerifiedAccount: null }],
     ['non-boolean availability', { createSupportTicket: { available: 'yes' }, requestLimitIncrease: { available: 1 } }],
   ])('treats %s as missing', (_, capabilities) => {
@@ -82,6 +95,7 @@ describe('customerKycCapabilities', () => {
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
       canLinkVerifiedAccount: false,
+      canCreateSecurityIssue: false,
     });
   });
 
@@ -121,5 +135,19 @@ describe('kycDataFacts', () => {
     ['non-boolean facts', { contactDataComplete: 'true', personalDataComplete: 1 }],
   ])('counts %s as not complete, whatever the level', (_, info) => {
     expect(kycDataFacts(info)).toEqual({ contactDataComplete: false, personalDataComplete: false });
+  });
+});
+
+describe('kycConnectionCountry', () => {
+  it('reads the country of a KYC session answer', () => {
+    expect(kycConnectionCountry({ kycLevel: 0, connectionCountry: 'CH' })).toBe('CH');
+  });
+
+  it.each([
+    ['no answer', undefined],
+    ['an answer without the field', { kycLevel: 0 }],
+    ['a value that is no string', { connectionCountry: { symbol: 'CH' } }],
+  ])('names no country for %s', (_, info) => {
+    expect(kycConnectionCountry(info)).toBeUndefined();
   });
 });
