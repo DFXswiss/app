@@ -1,6 +1,7 @@
 import { ApiError, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWalletContext } from 'src/contexts/wallet.context';
+import { followSelfApprovals } from 'src/util/hardware-key-approval-stream';
 import {
   getHelperStatus,
   HardwareKeyHelperError,
@@ -38,6 +39,10 @@ import { useNavigation } from './navigation.hook';
 // (offersSelfApproval) and calls none of its routes otherwise. Only an explicit choice and a click confirm anything, and
 // nothing polls: the result comes from the answer of the approval itself.
 //
+// The list is read once, which also tells why the API refuses it, and then followed over an open connection
+// (followSelfApprovals): a key registered or revoked while the page is open appears or disappears by itself. The
+// connection opens after the read, so its first list is never older. Without the connection the page works from the read.
+//
 // The proof of the confirmation follows the session: one proven in the browser confirms there with one touch. Every other
 // session asks the local helper first, as the gate does. A helper that does not answer, has no YubiKey or does not sign
 // in the namespace of this approval cannot confirm it; the page then offers the browser when the account has a WebAuthn
@@ -70,6 +75,7 @@ interface ApproveState {
   step: HardwareKeyApproveStep;
   keys: HardwareKeySelfApproval[];
   chosen?: HardwareKeySelfApproval;
+  chosenLeft?: boolean; // the chosen key waits no more (approved elsewhere, revoked), so the choice is cleared
   // the touch of a confirmation that needs two of them; undefined when one is enough
   touch?: 'first' | 'second';
 }
@@ -88,6 +94,10 @@ const STALE = Symbol('stale');
 
 // A confirmation runs: it is started once.
 const BUSY_STEPS: HardwareKeyApproveStep[] = ['working', 'touch'];
+
+// The steps that show the list, and those that wait for the person to go on with the chosen key.
+const LIST_STEPS: HardwareKeyApproveStep[] = ['none', 'choose'];
+const CHOSEN_STEPS: HardwareKeyApproveStep[] = ['browser', 'cannot-confirm', 'cancelled', 'wrong-key', 'error'];
 
 // The API has no WebAuthn key of the account to ask for: told by the refused options, before any touch.
 const NO_BROWSER_KEY = Symbol('no-browser-key');
@@ -173,12 +183,13 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   const provenKeyId = session?.provenKeyId;
 
   // the functions of the contexts and of the API may be new in every render: the callbacks read the latest ones
-  const latest = useRef({ auth, approval, provenKeyId, setAuthToken, navigate });
-  latest.current = { auth, approval, provenKeyId, setAuthToken, navigate };
+  const latest = useRef({ auth, approval, provenKeyId, setAuthToken, navigate, token });
+  latest.current = { auth, approval, provenKeyId, setAuthToken, navigate, token };
 
   const [state, setState] = useState<ApproveState>({ step: 'checking', keys: [] });
   const attempt = useRef(0);
   const promptAbort = useRef<AbortController | undefined>(undefined);
+  const stopFollowing = useRef<(() => void) | undefined>(undefined);
   // the last confirmation ran in the browser: "Try again" repeats it there
   const inBrowser = useRef(false);
   // what the last load told: the account has a WebAuthn key that counts, and the ids of its WebAuthn keys
@@ -186,13 +197,19 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   // the approval that follows a sign-in in the browser, once the page holds exactly this new token
   const followUp = useRef<{ token: string; keyId: number } | undefined>(undefined);
 
-  // the step as the callbacks know it, ahead of the render: a second click before it starts nothing again
-  const currentStep = useRef(state.step);
+  // the state as the callbacks know it, ahead of the render: a second click before it starts nothing again
+  const current = useRef(state);
 
-  const show = useCallback((next: Partial<ApproveState> & Pick<ApproveState, 'step'>) => {
-    currentStep.current = next.step;
-    setState((prev) => ({ ...prev, touch: undefined, ...next }));
+  const update = useCallback((next: Partial<ApproveState>) => {
+    current.current = { ...current.current, ...next };
+    setState(current.current);
   }, []);
+
+  const show = useCallback(
+    (next: Partial<ApproveState> & Pick<ApproveState, 'step'>) =>
+      update({ touch: undefined, chosenLeft: undefined, ...next }),
+    [update],
+  );
 
   const move = useCallback(
     (step: HardwareKeyApproveStep, touch?: ApproveState['touch']) => show({ step, touch }),
@@ -242,11 +259,40 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     }
   }, []);
 
+  // --- THE OPEN LIST --- //
+
+  const unfollow = useCallback(() => {
+    stopFollowing.current?.();
+    stopFollowing.current = undefined;
+  }, []);
+
+  // Takes a new list. It never changes the chosen key, and never disturbs a running confirmation or its result: only the
+  // answer of the confirmation decides those. A chosen key that waits no more ends the choice while nothing runs.
+  const receive = useCallback(
+    (keys: HardwareKeySelfApproval[]) => {
+      const { step, chosen } = current.current;
+      const showsList = LIST_STEPS.includes(step);
+      const listStep = keys.length ? 'choose' : 'none';
+      if (chosen && (showsList || CHOSEN_STEPS.includes(step)) && !keys.some((key) => key.id === chosen.id))
+        return show({ step: listStep, keys, chosen: undefined, chosenLeft: true });
+      update({ keys, step: showsList ? listStep : step });
+    },
+    [show, update],
+  );
+
+  // Follows the list for the session the page holds now (only a signed-in one comes here), in place of any connection
+  // before.
+  const follow = useCallback(() => {
+    unfollow();
+    stopFollowing.current = followSelfApprovals(latest.current.token as string, receive);
+  }, [receive, unfollow]);
+
   // Ends what runs and forgets the list and the choice.
   const clear = useCallback(() => {
     endAttempt();
+    unfollow();
     show({ step: 'checking', keys: [], chosen: undefined });
-  }, [endAttempt, show]);
+  }, [endAttempt, show, unfollow]);
 
   const load = useCallback(async () => {
     clear();
@@ -275,16 +321,23 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
         ids: ownKeys.filter((key) => key.path === HardwareKeyPath.WEBAUTHN).map((key) => key.id),
       };
       show({ step: keys.length ? 'choose' : 'none', keys });
+      follow();
     } catch (e) {
       if (e !== STALE) move(loadErrorStep(e));
     }
-  }, [canProve, clear, move, show, startAttempt]);
+  }, [canProve, clear, follow, move, show, startAttempt]);
 
   useEffect(() => {
     if (isInitialized && !isSignedIn) latest.current.navigate('/login', { setRedirect: true });
   }, [isInitialized, isSignedIn]);
 
-  useEffect(() => endAttempt, [endAttempt]);
+  useEffect(
+    () => () => {
+      endAttempt();
+      unfollow();
+    },
+    [endAttempt, unfollow],
+  );
 
   // Only the answer of the approval itself says that the key counts now, and only for the key that was sent.
   const finish = useCallback(
@@ -385,21 +438,24 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     const next = followUp.current;
     followUp.current = undefined;
     if (!isInitialized || !isSignedIn) return clear();
-    if (next && next.token === token) return void approveInBrowser(next.keyId, 'second');
+    if (next && next.token === token) {
+      follow();
+      return void approveInBrowser(next.keyId, 'second');
+    }
     void load();
-  }, [token, isInitialized, isSignedIn, approveInBrowser, clear, load]);
+  }, [token, isInitialized, isSignedIn, approveInBrowser, clear, follow, load]);
 
   // --- ACTIONS --- //
 
-  const chosenId = state.chosen?.id;
   const run = useCallback(
     (browser: boolean) => {
-      if (chosenId == null || BUSY_STEPS.includes(currentStep.current)) return;
+      const { step, chosen } = current.current;
+      if (!chosen || BUSY_STEPS.includes(step)) return;
       const provenInBrowser = browserKeys.current.ids.some((id) => id === latest.current.provenKeyId);
-      if (provenInBrowser) return void approveInBrowser(chosenId);
-      void (browser ? signInInBrowser(chosenId) : approveWithHelper(chosenId));
+      if (provenInBrowser) return void approveInBrowser(chosen.id);
+      void (browser ? signInInBrowser(chosen.id) : approveWithHelper(chosen.id));
     },
-    [chosenId, approveInBrowser, approveWithHelper, signInInBrowser],
+    [approveInBrowser, approveWithHelper, signInInBrowser],
   );
 
   const signInAgain = useCallback(async () => {
@@ -415,7 +471,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
 
   return {
     ...state,
-    choose: (chosen) => setState((prev) => ({ ...prev, chosen })),
+    choose: (chosen) => update({ chosen, chosenLeft: undefined }),
     confirm: () => run(false),
     confirmInBrowser: () => run(true),
     tryAgain: () => run(inBrowser.current),

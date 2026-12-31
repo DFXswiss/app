@@ -31,9 +31,10 @@ This rule binds every change in this repository. Nothing is exempt from it witho
    justifies nothing. A path that is added or changed and breaks the rule is a blocking defect in every review.
 
 **What this means in this repository.** The app may hold an event stream only to an API it is allowed to call. It has
-to display what arrives without delay, restore a broken stream and fetch what it missed. Today it opens one such stream,
+to display what arrives without delay, restore a broken stream and fetch what it missed. Today it opens two such streams:
 wallet-api's `GET /v1/wallet/events` for the DFX Web Wallet, the third named exception of the
-[Wallet client rule](#wallet-client-rule). On a reload the app has to order a fresh comparison from the API and show
+[Wallet client rule](#wallet-client-rule), and the DFX API's `GET /v1/auth/hardwareKey/selfApproval/wait` for the page
+`/hardware-key/approve`. On a reload the app has to order a fresh comparison from the API and show
 that it is running; the API has to accept the order and answer immediately, compare with the source outside the
 request, and deliver the result over the stream. No such call exists yet: today a reload reads only what the API stored
 last, which is a defect. This section loosens no other rule: the response times, the
@@ -502,7 +503,13 @@ build with the switch off has it.
   approval is not available. The app reads no role for this. Everything the page shows belongs to one session: another
   token than the one of its own sign-in in the browser ends what runs, drops the list and the choice and loads the page
   again, and a late answer of the session before changes nothing. The page says "approved" only for an answer that names
-  the key it sent. The sitemap entry is always there. The page has a `HardwareKeyGate` of its own in `src/App.tsx` and
+  the key it sent. The same signal offers the open connection `GET /v1/auth/hardwareKey/selfApproval/wait`
+  (`src/util/hardware-key-approval-stream.ts`), which sends the list of the waiting keys at once and again with every
+  change: a key registered while the page is open appears without a reload. The page opens it after its own read of the
+  list, opens it again by itself when it ends or breaks (never after a 401 or 403), and closes it when it goes away or
+  gets another token. A change of the list never touches the chosen key or a running confirmation; a chosen key that
+  waits no more ends the choice while nothing runs, and the page says so. Without the connection the page works from its
+  read and "Check again"; nothing polls. The sitemap entry is always there. The page has a `HardwareKeyGate` of its own in `src/App.tsx` and
   is the one deliberate exception to the switch `internalPages` (`switchInternalPages` skips it): it stays reachable
   while the staff pages are off, because staff need it to move to the dashboard. `src/__tests__/app-routes.test.tsx`
   opens it with every switch of the app on and off. It is also the one page under `/hardware-key` the staff sign-in returns to

@@ -69,7 +69,17 @@ export default function HardwareKeyApproveScreen(): JSX.Element {
       >
         {content.title}
       </h2>
-      <p className="text-base text-dfxBlue-800">{content.text}</p>
+      <div className="text-base text-dfxBlue-800">
+        {/* always there, so that a screen reader announces the sentence the moment it appears */}
+        <div role="status" className="font-bold">
+          {approve.chosenLeft && (
+            <p className="mb-5">
+              {translate(NS, 'The YubiKey you chose no longer waits for approval. Nothing is chosen now.')}
+            </p>
+          )}
+        </div>
+        <p>{content.text}</p>
+      </div>
       {approve.step === 'choose' && <KeyChoice approve={approve} />}
       {content.details && <p className="text-sm text-dfxGray-800">{content.details}</p>}
       {content.busy && <StyledLoadingSpinner size={SpinnerSize.MD} />}
@@ -184,7 +194,9 @@ function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
     case 'none':
       return {
         title: t('No registration waits for you'),
-        text: t('Register your YubiKey on the dashboard first. Then come back to this page and press "Check again".'),
+        text: t(
+          'Register your YubiKey on the dashboard first. It then appears here by itself. If it does not, press "Check again".',
+        ),
         primary: reload,
       };
 

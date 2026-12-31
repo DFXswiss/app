@@ -4180,10 +4180,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   answers whose body never arrives; it does not prove how a browser's `fetch` ends such a read.
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
   `src/__tests__/hardware-key-approve-screen.test.tsx` does so for the page that approves a YubiKey registered on the
-  dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper and browser prompt; a green run
-  proves which screen each answer and refusal code leads to and that nothing of a session stays or arrives late once the
-  test's auth state holds another token, not that the API offers the routes, that a helper signs the
-  namespace of the approval or that the approved key opens the dashboard.
+  dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper, browser prompt and open connection
+  of the list; a green run proves which screen each answer, refusal code and new list leads to and that nothing of a
+  session stays or arrives late once the test's auth state holds another token, not that the API offers the routes, that
+  a helper signs the namespace of the approval or that the approved key opens the dashboard.
+  `src/__tests__/hardware-key-approval-stream.test.ts` runs the real reader of that connection against a stubbed `fetch`
+  in the API's format: the reconnect, its delays, the refusals and the stop. It does not prove that the API sends a list
+  with each change.
   The staff sign-in has no switch of this app; it follows the API's switch `hardwareKeyLogin` through the status
   answer `required` and the pending session the API mints only while that switch is on. `hardware-key-gate.test.tsx`
   covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
@@ -4524,7 +4527,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the dashboard sends (`fixtures/hardware-key-dashboard.ts`, origin `http://localhost:3002`) and approve it on the page:
   with two touches after a helper that cannot sign the approval, with one touch in a session proven in the browser and
   through a helper that signs it; the database then names the owner as the approver, the list is empty and the key signs
-  in. They skip while the API of the run does not send `keySelfApproval: true`, so such a run does not prove an
+  in. In the second one the key is registered while the page is open and appears there without a reload, over the open
+  connection of the list. They skip while the API of the run does not send `keySelfApproval: true`, so such a run does not prove an
   approval; every case records the position as `api:keySelfApproval=on|off`, and the others run in both. The case of the
   unproven role token (`api-switch-off`, wallet 9444) proves the way to the staff sign-in and back, or without the
   signal that nothing is offered. No case opens the real dashboard.

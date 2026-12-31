@@ -378,6 +378,8 @@ maximum of 500 ms and is entered by DFXswiss/app#2729:
 - **Page `/hardware-key/approve` with the list of the waiting keys, and its call `GET /v1/auth/hardwareKey/selfApproval`.**
   Reason: no API the stacks run sends the signal. Run that delivers the figure:
   `node scripts/response-times/measure.js /hardware-key/approve` with an API that sends it.
+- **`GET /v1/auth/hardwareKey/selfApproval/wait` (the event stream of that list; to its first event).** Reason and run: as
+  above.
 - **`POST /v1/auth/hardwareKey/selfApproval/challenge`, `/verify`, `/webAuthn/challenge` and `/webAuthn/verify`.** Reason:
   as above, and only the confirmation of the person sends them, so no page visit does. Run that delivers the figure: a
   full-stack run outside the CI with such an API, whose describe "approval of a YubiKey registered on the dashboard" in

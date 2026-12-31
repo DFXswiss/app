@@ -1062,6 +1062,8 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     refusal?: { status: number; code?: string }; // the refused confirmation
     listRefusal?: { status: number; code: string }; // the refused list of the waiting keys
     unproven?: boolean; // the API asks for no proof, and the session has none
+    // the list the open connection sends once this promise resolves (default: the connection stays silent)
+    change?: Promise<(typeof FIRST_KEY)[]>;
   }
 
   // opens the page, with a proven session by default; every approval route answers synthetically
@@ -1095,6 +1097,10 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
         if (listRefusal)
           return fulfillJson(route, { ...listRefusal, statusCode: listRefusal.status }, listRefusal.status);
         return fulfillJson(route, scenario.waiting ?? [FIRST_KEY]);
+      }
+      if (path === `${base}/selfApproval/wait`) {
+        const list = await (scenario.change ?? new Promise<never>(() => undefined));
+        return route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify(list)}\n\n` });
       }
       if (path === `${base}/selfApproval/webAuthn/challenge`) {
         return fulfillJson(route, {
@@ -1220,6 +1226,20 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     await openApproval(page, { unproven: true });
     await expect(page.getByRole('heading', { name: 'Bestätige zuerst, wer du bist' })).toBeVisible();
     await shot(page, 'hardware-key-approve-18-prove.png');
+  });
+
+  test('19 the chosen key waits no more: the open connection drops it, and the choice is cleared', async ({ page }) => {
+    let send: (list: (typeof FIRST_KEY)[]) => void = () => undefined;
+    const change = new Promise<(typeof FIRST_KEY)[]>((resolve) => (send = resolve));
+    await openApproval(page, { waiting: [FIRST_KEY, SECOND_KEY], change });
+    await page.getByRole('radio', { name: new RegExp(FIRST_KEY.comparisonCode) }).check();
+
+    send([SECOND_KEY]);
+
+    await expect(page.getByText('Der YubiKey, den du gewählt hast, wartet nicht mehr auf die Freigabe.')).toBeVisible();
+    await expect(page.getByRole('radio')).toHaveCount(1);
+    await expect(page.getByRole('radio')).not.toBeChecked();
+    await shot(page, 'hardware-key-approve-19-choice-left.png');
   });
 });
 

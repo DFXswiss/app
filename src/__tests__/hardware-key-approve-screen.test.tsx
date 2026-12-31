@@ -95,6 +95,24 @@ jest.mock('src/util/hardware-key-helper', () => ({
   signWithHelper: (message: string, namespace: string) => mockHelper.signWithHelper(message, namespace),
 }));
 
+// the open connection of the list: the test sends the lists of the latest one (its own tests:
+// hardware-key-approval-stream.test.ts), which like the real one hands on nothing after its stop
+interface FakeStream {
+  token: string;
+  send: (keys: unknown[]) => void;
+  stop: jest.Mock;
+}
+const mockStreams: FakeStream[] = [];
+jest.mock('src/util/hardware-key-approval-stream', () => ({
+  followSelfApprovals: (token: string, onList: (keys: unknown[]) => void) => {
+    const stop = jest.fn();
+    mockStreams.push({ token, stop, send: (keys) => stop.mock.calls.length === 0 && onList(keys) });
+    return stop;
+  },
+}));
+const push = (keys: unknown[], stream = mockStreams[mockStreams.length - 1]) => act(() => stream.send(keys));
+const openStreams = () => mockStreams.filter(({ stop }) => stop.mock.calls.length === 0);
+
 const mockWebAuthn = { supported: true, get: jest.fn() };
 jest.mock('src/util/hardware-key-webauthn', () => ({
   ...jest.requireActual('src/util/hardware-key-webauthn'),
@@ -180,6 +198,7 @@ function deferred<T>() {
 
 function expectNoApprovalRequest(): void {
   Object.values(mockApproval).forEach((request) => expect(request).not.toHaveBeenCalled());
+  expect(mockStreams).toEqual([]);
 }
 
 const TITLES = {
@@ -200,6 +219,7 @@ const TITLES = {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockStreams.length = 0;
   mockLogout.mockResolvedValue(undefined);
   mockIsInitialized = true;
   mockWebAuthn.supported = true;
@@ -557,6 +577,233 @@ describe('the keys that wait', () => {
 
     expect(result.current.step).toBe('choose');
     expect(mockHelper.getHelperStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('the list while the page is open', () => {
+  const LEFT = 'The YubiKey you chose no longer waits for approval. Nothing is chosen now.';
+  const codes = () => screen.queryAllByRole('radio').map((radio) => (radio as HTMLInputElement).labels?.[0].textContent);
+  const followed = () => waitFor(() => expect(openStreams()).toHaveLength(1));
+
+  async function openEmpty(): Promise<void> {
+    mockApproval.getSelfApprovals.mockResolvedValue([]);
+    renderPage();
+    expect(await heading(TITLES.none)).toBeInTheDocument();
+    await followed();
+  }
+
+  it('shows the first list of the connection, opened with the session after the read', async () => {
+    const list = deferred<unknown>();
+    mockApproval.getSelfApprovals.mockReturnValue(list.promise);
+    renderPage();
+    await waitFor(() => expect(mockApproval.getSelfApprovals).toHaveBeenCalled());
+    expect(mockStreams).toEqual([]);
+
+    await act(async () => list.resolve([FIRST]));
+    expect(mockStreams.map(({ token }) => token)).toEqual([PIV_SESSION]);
+    push([SECOND]);
+
+    expect(codes()).toEqual([expect.stringContaining(SECOND.comparisonCode)]);
+  });
+
+  it('shows a key registered later without a reload, and chooses nothing', async () => {
+    await openEmpty();
+    expect(screen.getByText(/It then appears here by itself/)).toBeVisible();
+
+    push([FIRST]);
+
+    expect(await heading(TITLES.choose)).toHaveFocus();
+    expect(screen.getByRole('radio')).not.toBeChecked();
+    // one read and one connection: nothing was asked again
+    expect(mockAuth.getStatus).toHaveBeenCalledTimes(1);
+    expect(mockApproval.getSelfApprovals).toHaveBeenCalledTimes(1);
+    expect(mockStreams).toHaveLength(1);
+  });
+
+  it('adds a further key next to the chosen one, and keeps the choice', async () => {
+    renderPage();
+    await choose(FIRST.comparisonCode);
+    await followed();
+
+    push([SECOND, FIRST]);
+
+    expect(codes()).toHaveLength(2);
+    expect(screen.getByRole('radio', { name: new RegExp(FIRST.comparisonCode) })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Approve this YubiKey' })).toBeEnabled();
+  });
+
+  it('drops a key that waits no more, and says nothing about one that was not chosen', async () => {
+    mockApproval.getSelfApprovals.mockResolvedValue([FIRST, SECOND]);
+    renderPage();
+    await choose(SECOND.comparisonCode);
+    await followed();
+
+    push([SECOND]);
+    expect(codes()).toHaveLength(1);
+    expect(screen.getByRole('radio')).toBeChecked();
+    expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
+  });
+
+  it('clears the choice and says so calmly when the chosen key waits no more', async () => {
+    mockApproval.getSelfApprovals.mockResolvedValue([FIRST, SECOND]);
+    renderPage();
+    await choose(FIRST.comparisonCode);
+    await followed();
+
+    push([SECOND]);
+
+    expect(screen.getByRole('status')).toHaveTextContent(LEFT);
+    expect(screen.getByRole('radio')).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Approve this YubiKey' })).toBeDisabled();
+    expect(mockHelper.getHelperStatus).not.toHaveBeenCalled();
+
+    // the sentence stays until the person goes on
+    push([SECOND, FIRST]);
+    expect(screen.getByText(LEFT)).toBeVisible();
+    await choose(SECOND.comparisonCode);
+    expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
+  });
+
+  it('says so as well when no other key waits', async () => {
+    renderPage();
+    await choose(FIRST.comparisonCode);
+    await followed();
+
+    push([]);
+
+    expect(await heading(TITLES.none)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(LEFT);
+  });
+
+  it.each([
+    [
+      'the browser is offered',
+      TITLES.browser,
+      () => mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable')),
+    ],
+    [
+      'the touched key was wrong',
+      TITLES.wrongKey,
+      () => mockApproval.verifySelfApproval.mockRejectedValue(apiError(403, HardwareKeyErrorCode.NOT_REGISTERED)),
+    ],
+    [
+      'the answer of the approval was lost',
+      TITLES.error,
+      () => mockApproval.verifySelfApproval.mockRejectedValue(apiError()),
+    ],
+  ])('leads back to the list when the chosen key leaves while %s', async (_, title, arrange) => {
+    arrange();
+    await confirm();
+    expect(await heading(title)).toBeInTheDocument();
+
+    push([FIRST, SECOND]);
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    push([SECOND]);
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(LEFT);
+
+    // the page is on its list again: it follows the next change
+    push([]);
+    expect(await heading(TITLES.none)).toBeInTheDocument();
+  });
+
+  it('never disturbs a running touch, whose own answer decides', async () => {
+    const touch = deferred<unknown>();
+    mockWebAuthn.get.mockReturnValue(touch.promise);
+    await confirm(BROWSER_SESSION);
+    await waitFor(() => expect(mockWebAuthn.get).toHaveBeenCalled());
+
+    push([FIRST, SECOND]);
+    push([SECOND]);
+
+    expect(screen.getByRole('heading', { name: TITLES.touch })).toBeInTheDocument();
+    expect((mockWebAuthn.get.mock.calls[0][1] as AbortSignal).aborted).toBe(false);
+    await act(async () => touch.resolve({ credentialId: 'cred' }));
+
+    expect(await heading(TITLES.done)).toBeInTheDocument();
+    expect(mockApproval.verifySelfApprovalWebAuthn).toHaveBeenCalledWith(expect.objectContaining({ keyId: FIRST.id }));
+    expect(screen.getByText(`Comparison code: ${FIRST.comparisonCode}`)).toBeVisible();
+  });
+
+  it('keeps the approval on the page when the approved key leaves the list', async () => {
+    const answer = deferred<unknown>();
+    mockApproval.verifySelfApproval.mockReturnValue(answer.promise);
+    await confirm();
+    await waitFor(() => expect(mockApproval.verifySelfApproval).toHaveBeenCalled());
+
+    // the connection may bring the change before the answer of the approval, and once more after it
+    push([]);
+    expect(screen.getByRole('heading', { name: 'Checking your YubiKey' })).toBeInTheDocument();
+    await act(async () => answer.resolve(approvedKey(FIRST.id)));
+    push([]);
+
+    expect(screen.getByRole('heading', { name: TITLES.done })).toBeInTheDocument();
+    expect(screen.getByText(`Comparison code: ${FIRST.comparisonCode}`)).toBeVisible();
+  });
+
+  it('works from the read and "Check again" without any list of the connection', async () => {
+    mockApproval.getSelfApprovals.mockResolvedValueOnce([]);
+    renderPage();
+    expect(await heading(TITLES.none)).toBeInTheDocument();
+
+    await click('Check again');
+    await choose(FIRST.comparisonCode);
+    await click('Approve this YubiKey');
+
+    expect(await heading(TITLES.done)).toBeInTheDocument();
+  });
+
+  it('opens one new connection for each "Check again", in place of the one before', async () => {
+    await openEmpty();
+    await click('Check again');
+    await waitFor(() => expect(mockStreams).toHaveLength(2));
+
+    expect(openStreams()).toEqual([mockStreams[1]]);
+    push([FIRST], mockStreams[0]);
+    expect(screen.getByRole('heading', { name: TITLES.none })).toBeInTheDocument();
+  });
+
+  it('opens no connection when the API refuses the list', async () => {
+    mockApproval.getSelfApprovals.mockRejectedValue(apiError(403, HardwareKeyErrorCode.APPROVAL_PENDING));
+    renderPage();
+
+    expect(await heading(TITLES.keyRefused)).toBeInTheDocument();
+    expect(mockStreams).toEqual([]);
+  });
+
+  it('closes the connection when the page goes away', async () => {
+    const { unmount } = renderPage();
+    await followed();
+
+    unmount();
+
+    expect(openStreams()).toEqual([]);
+  });
+
+  it('shows no list of the session before under a new token', async () => {
+    const OTHER_SESSION = jwt({ role: 'Support', hardwareKey: 9 });
+    await openEmpty();
+
+    replaceSession(OTHER_SESSION);
+    push([FIRST], mockStreams[0]);
+    await waitFor(() => expect(mockStreams).toHaveLength(2));
+    push([FIRST], mockStreams[0]);
+
+    expect(await heading(TITLES.none)).toBeInTheDocument();
+    expect(mockStreams[0].stop).toHaveBeenCalled();
+    expect(openStreams().map(({ token }) => token)).toEqual([OTHER_SESSION]);
+    push([SECOND]);
+    expect(codes()).toEqual([expect.stringContaining(SECOND.comparisonCode)]);
+  });
+
+  it('follows with the new token after the own sign-in in the browser', async () => {
+    mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+    await confirm();
+    await click('Confirm with two touches');
+
+    expect(await heading(TITLES.done)).toBeInTheDocument();
+    expect(mockStreams.map(({ token }) => token)).toEqual([PIV_SESSION, BROWSER_SESSION]);
+    expect(openStreams()).toEqual([mockStreams[1]]);
   });
 });
 
