@@ -102,7 +102,9 @@ test.describe('Passkey wallet offline states', () => {
     await openOffline(page, WITH_LIGHTNING);
     await expect(page.getByText('Assets not available', { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-asset-row')).toHaveCount(0);
-    await expect(page.getByText(/\d BTC/)).toHaveCount(0);
+    // The one amount on the page is the one of the received transaction, no balance.
+    await expect(page.getByTestId('passkey-history-amount')).toHaveText(/\d BTC/);
+    await expect(page.getByText(/\d BTC/)).toHaveCount(1);
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-offline-holdings-missing.png', { fullPage: true });
   });
