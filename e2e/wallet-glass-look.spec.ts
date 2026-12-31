@@ -446,8 +446,10 @@ test.describe('Fields and quiet buttons', () => {
     await enterSendAddress(form, SEND_DESTINATION);
 
     const everything = form.getByRole('button', { name: 'Send everything' });
-    await expect(everything).toHaveCSS('background-color', GROUND);
-    await expect(everything).toHaveCSS('box-shadow', 'none');
+    // The gray glass of every button beside a blue one, with its edge.
+    await expect(everything).toHaveCSS('background-color', 'rgba(118, 118, 128, 0.12)');
+    await expect(everything).toHaveCSS('background-image', /linear-gradient/);
+    await expect(everything).toHaveCSS('box-shadow', /inset/);
     await expectText(everything, 14, 600, INK);
     expect((await boxOf(everything)).height).toBeGreaterThanOrEqual(44);
     await expect(form.getByRole('button', { name: TO_REVIEW })).toHaveCSS('font-weight', '600');

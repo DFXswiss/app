@@ -502,7 +502,7 @@ test.describe('Passkey wallet support', () => {
       await expect(chat.getByText(/Your transfer arrived today/)).toBeVisible();
       const send = chat.getByRole('button', { name: 'Send' });
       const box = await send.boundingBox();
-      expect([box?.width, box?.height]).toEqual([48, 48]);
+      expect([box?.width, box?.height]).toEqual([44, 44]);
       await expect(send).toHaveCSS('border-radius', '999px');
       await expectPrimaryLook(send, false);
       await shot(page, name);
@@ -519,7 +519,7 @@ test.describe('Passkey wallet support', () => {
     const bubble = chat.getByText(MESSAGE);
     await expect(bubble).toBeVisible();
     await expect(bubble).toHaveCSS('background-color', 'rgb(30, 110, 247)');
-    await expect(bubble).toHaveCSS('border-radius', '16px 16px 6px');
+    await expect(bubble).toHaveCSS('border-radius', '26px 26px 6px');
     await shot(page, 'passkey-support-sent.png');
   });
 
@@ -529,8 +529,11 @@ test.describe('Passkey wallet support', () => {
     await support.getByRole('button', { name: /Bug report/ }).click();
     const chat = region(page, 'Bug report');
     await expect(chat.getByText(/This ticket is closed/)).toBeVisible();
-    // The badge stands out from the ground of the title bar.
-    await expect(page.getByText('Completed', { exact: true })).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    // The badge has the gray of the quiet buttons and stands out from the ground of the title bar.
+    await expect(page.getByText('Completed', { exact: true })).toHaveCSS(
+      'background-color',
+      'rgba(118, 118, 128, 0.12)',
+    );
     await shot(page, 'passkey-support-closed.png');
     await chat.getByRole('textbox', { name: 'Message' }).fill('It happens again.');
     await chat.getByRole('button', { name: 'Send' }).click();

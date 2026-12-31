@@ -1110,8 +1110,8 @@ export async function expectPrimaryLook(button: Locator, enabled: boolean): Prom
   await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 98, 120)');
 }
 
-// The buttons under the code of Receive: flat, without glass or shadow, equally wide over the whole row, and each label
-// inside its button.
+// The buttons in the card of the code of Receive: the gray glass with its edge, equally wide over the whole row, and each
+// label inside its button.
 export async function expectReceiveButtons(receive: Locator, names: string[]): Promise<Locator[]> {
   const row = receive.locator('.passkey-receive-buttons');
   await expect(row.getByRole('button')).toHaveText(names);
@@ -1131,7 +1131,8 @@ export async function expectReceiveButtons(receive: Locator, names: string[]): P
         width: box.width,
         height: box.height,
         fits: text.left >= box.left && text.right <= box.right && text.top >= box.top && text.bottom <= box.bottom,
-        flat: style.backgroundImage === 'none' && style.boxShadow === 'none' && style.backdropFilter === 'none',
+        glass: style.backgroundImage.includes('linear-gradient') && style.boxShadow.includes('inset'),
+        fill: style.backgroundColor,
       };
     });
     return { left: bounds.left, right: bounds.right, boxes };
@@ -1140,10 +1141,11 @@ export async function expectReceiveButtons(receive: Locator, names: string[]): P
   expect(boxes[0].left).toBeCloseTo(measured.left, 0);
   expect(boxes[boxes.length - 1].right).toBeCloseTo(measured.right, 0);
   for (const box of boxes) {
-    expect(box.height).toBeCloseTo(52, 0);
+    expect(box.height).toBeCloseTo(44, 0);
     expect(box.width).toBeCloseTo(boxes[0].width, 0);
     expect(box.fits).toBe(true);
-    expect(box.flat).toBe(true);
+    expect(box.glass).toBe(true);
+    expect(box.fill).toBe('rgba(118, 118, 128, 0.12)');
   }
   return buttons;
 }

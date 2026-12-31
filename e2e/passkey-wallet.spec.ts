@@ -278,6 +278,7 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       if (language !== 'English') {
         await openSettings(page);
+        await openSettingsGroup(page, 'Display');
         const dialog = page.getByRole('dialog');
         const choice = dialog.getByRole('button', { name: language, exact: true });
         await choice.click();
@@ -1373,7 +1374,7 @@ test.describe('Passkey wallet design', () => {
     await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
     const send = walletPage(page, SCAN_PAGE);
     await expect(send.getByTestId('passkey-send-scan')).toHaveJSProperty('videoWidth', 64);
-    await expect(send.getByRole('button', { name: 'Back' })).toHaveCSS('color', 'rgb(7, 36, 64)');
+    await expect(send.getByRole('button', { name: 'Back' })).toHaveCSS('color', 'rgb(0, 0, 0)');
     await send.getByRole('button', { name: 'Back' }).click();
     await expect(scan).toBeFocused();
     await page.goForward();
@@ -1439,7 +1440,7 @@ test.describe('Passkey wallet design', () => {
         fraction: weight('.text-xl'),
         assetRow: weight('[data-testid="passkey-asset-row"] button[aria-expanded]'),
         receive: weight('nav[aria-label="Actions"] button'),
-        history: weight('section[aria-label="History"] h2'),
+        history: weight('section[aria-label="History"] h2 button'),
       };
     });
     expect(weights).toEqual({
@@ -1448,7 +1449,7 @@ test.describe('Passkey wallet design', () => {
       fraction: '400',
       assetRow: '400',
       receive: '600',
-      history: '700',
+      history: '500',
     });
     // The asset list starts on the first screen, between the card and the history.
     const assetsBox = await page.getByRole('heading', { name: 'Your assets', level: 2 }).boundingBox();
