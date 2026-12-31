@@ -80,6 +80,13 @@ test.describe('DFX Web Wallet: the desk', () => {
         return;
       }
       await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible({ timeout: 30_000 });
+      // The glass design folds the history behind its heading.
+      if (featureSwitch('walletGlassDesign')) {
+        await page
+          .getByRole('region', { name: 'History' })
+          .getByRole('button', { name: 'History', exact: true })
+          .click({ timeout: 30_000 });
+      }
       await expect(page.getByText('No transactions yet.')).toBeVisible({ timeout: 30_000 });
     },
   );

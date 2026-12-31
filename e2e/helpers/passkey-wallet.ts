@@ -781,6 +781,8 @@ export interface DeskRouteOptions {
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
   fiat?: boolean;
+  // With `fiat`: what the value route answers instead of SEND_FIAT_VALUE, for a page that asks for one whole bitcoin.
+  bitcoinPrice?: string;
   // With `fiat`: wallet-api's stored price is older than its freshness limit, so the value route and prepare's `fiat`
   // answer `stale: true` (DFXswiss/app#2106).
   fiatStale?: boolean;
@@ -1213,7 +1215,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return fulfillJson(route, {
         sats: url.searchParams.get('sats'),
         currency: url.searchParams.get('currency'),
-        value: SEND_FIAT_VALUE,
+        value: options.bitcoinPrice ?? SEND_FIAT_VALUE,
         sourceTime: SEND_PREPARE_FIAT.sourceTime,
         stale: options.fiatStale === true,
         // As wallet-api: a test network named in `blockchain` is a test value.
@@ -1230,8 +1232,11 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
   });
 }
 
-/** A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on. */
-export type SettingsGroup = 'Security' | 'Export' | 'Help';
+/**
+ * A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on, or in the
+ * glass design (Display only there).
+ */
+export type SettingsGroup = 'Display' | 'Security' | 'Export' | 'Help';
 
 /**
  * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
@@ -1244,6 +1249,19 @@ export async function openSettingsGroup(page: Page, group: SettingsGroup): Promi
   if ((await toggle.count()) === 0) return;
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
+ * Unfolds the history of the home page, as a visitor does before reading or opening an entry. The glass design folds it
+ * behind one line; without that line (the look with walletGlassDesign off), or when it is open already, nothing happens.
+ */
+export async function openHistory(page: Page): Promise<void> {
+  const history = page.getByRole('region', { name: 'History' });
+  await expect(history).toBeVisible();
+  const line = history.getByRole('button', { name: 'History', exact: true });
+  if ((await line.count()) === 0) return;
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+  await expect(line).toHaveAttribute('aria-expanded', 'true');
 }
 
 export async function openDesk(
@@ -1275,7 +1293,7 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }
 

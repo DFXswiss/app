@@ -33,6 +33,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createRef, type RefObject } from 'react';
 import PasskeyEmailStep, {
   lastEmailAccountOfTab,
   PASSKEY_EMAIL_FEATURE_OFF,
@@ -48,6 +49,7 @@ import {
   PASSKEY_ERROR_RATE_LIMITED,
   PASSKEY_ERROR_UNREACHABLE,
 } from '../components/home/wallet/passkey-error-text';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { normalizePasskeyEmail, passkeyEmailError } from '../components/home/wallet/passkey-password';
 import { PASSKEY_WALLET_NAME_REJECTED } from '../components/home/wallet/passkey-wallet-name';
 import { FeatureFlags } from '../config/feature-flags';
@@ -315,6 +317,54 @@ describe('passkey-email', () => {
       view.rerender(<PasskeyEmailStep {...props({ mode: 'create', onSwitch, initialAddress: 'a@b.ch' })} />);
       press('I already have a wallet with this e-mail address');
       expect(onSwitch).toHaveBeenCalledWith('');
+    });
+  });
+
+  describe('the glass design', () => {
+    const step = (overrides: Partial<PasskeyEmailStepProps> = {}) => (
+      <GlassDesignContext.Provider value={createRef<Set<string>>() as RefObject<Set<string>>}>
+        <PasskeyEmailStep {...props(overrides)} />
+      </GlassDesignContext.Provider>
+    );
+
+    it('logs in on a sheet with the fields in one card, and closing it leads back', () => {
+      const onLogin = jest.fn();
+      const onBack = jest.fn();
+      const onRememberChange = jest.fn();
+      render(step({ onLogin, onBack, onRememberChange }));
+      const sheet = screen.getByRole('dialog', { name: 'Log in with e-mail and password' });
+      const card = sheet.querySelector('.passkey-step-card');
+      expect(card).toContainElement(screen.getByLabelText('E-mail address'));
+      expect(card).toContainElement(screen.getByLabelText('Password'));
+      expect(
+        screen.queryByText('Open your wallet with the e-mail address and the password you chose for it.'),
+      ).toBeNull();
+      fireEvent.click(screen.getByLabelText('Keep unlocked for 7 days'));
+      expect(onRememberChange).toHaveBeenCalledWith(false);
+      type('E-mail address', 'person@example.com');
+      type('Password', PASSWORD);
+      press('Log in');
+      expect(onLogin).toHaveBeenCalledWith('person@example.com', PASSWORD);
+      press('Close');
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows on the sheet why it opened, what runs and what failed', () => {
+      const notice = { key: 'Your wallet was locked.' };
+      const view = render(step({ notice, busy: true }));
+      expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet was locked.');
+      expect(screen.getByRole('status')).toHaveTextContent('Checking your password. This can take a few seconds…');
+      expect(screen.getByLabelText('Keep unlocked for 7 days')).toBeDisabled();
+      view.rerender(step({ error: { key: PASSKEY_EMAIL_LOGIN_FAILED } }));
+      expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_EMAIL_LOGIN_FAILED);
+    });
+
+    it('creates on the page, with the short line for the device', () => {
+      render(step({ mode: 'create' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Create a wallet with e-mail and password' })).toBeInTheDocument();
+      expect(screen.getByText(/Nobody can reset a lost password/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Keep unlocked for 7 days')).toBeChecked();
     });
   });
 });

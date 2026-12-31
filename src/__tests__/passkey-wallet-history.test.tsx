@@ -20,6 +20,9 @@ const items: PasskeyTx[] = Array.from({ length: 6 }, (_, index) => ({
   fiatValue: '1 CHF',
 }));
 
+// The glass history as the home page shows it once it is unfolded.
+const UNFOLDED = { open: true, onToggle: () => undefined };
+
 describe('Passkey wallet history', () => {
   it.each([
     ['receive', 'M6 6L18 18M18 9.5V18H9.5'],
@@ -36,6 +39,7 @@ describe('Passkey wallet history', () => {
       render(
         <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
           <PasskeyWalletHistory
+            fold={UNFOLDED}
             onOpen={onOpen}
             history={{
               items: [{ ...items[0], type, txid: 'payment', onchain: type === 'send', network: 'Bitcoin' }],
@@ -103,6 +107,7 @@ describe('Passkey wallet history', () => {
     render(
       <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
         <PasskeyWalletHistory
+          fold={UNFOLDED}
           history={{
             items: [
               { ...items[0], pending: true, pendingLabel: 'Unconfirmed' },
@@ -175,70 +180,130 @@ describe('Passkey wallet history', () => {
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument();
   });
 
-  it('folds glass history back to two rows without discarding the additional page', () => {
+  it('folds the whole glass history behind one line, out of sight and of the tab order until it is tapped', () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory
+          history={{ items: items.map((item, i) => ({ ...item, txid: `t${i}` })), hasMore: false }}
+          onOpen={jest.fn()}
+        />
+      </GlassDesignContext.Provider>,
+    );
+    const line = screen.getByRole('button', { name: 'History' });
+    expect(screen.getAllByRole('button')).toEqual([line]);
+    expect(line).toHaveAttribute('aria-expanded', 'false');
+    const panel = document.getElementById(line.getAttribute('aria-controls') as string);
+    expect(panel).not.toBeVisible();
+    fireEvent.click(line);
+    expect(line).toHaveAttribute('aria-expanded', 'true');
+    expect(panel).toBeVisible();
+    // The whole list at once, without a preview.
+    expect(screen.getAllByRole('button')).toHaveLength(1 + items.length);
+    fireEvent.click(line);
+    expect(line).toHaveAttribute('aria-expanded', 'false');
+    expect(panel).not.toBeVisible();
+  });
+
+  it('leaves the state of the line to the page that keeps it', () => {
+    const onToggle = jest.fn();
+    const view = (open: boolean) => (
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory history={{ items, hasMore: false }} fold={{ open, onToggle }} />
+      </GlassDesignContext.Provider>
+    );
+    const { rerender } = render(view(false));
+    const line = screen.getByRole('button', { name: 'History' });
+    fireEvent.click(line);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(line).toHaveAttribute('aria-expanded', 'false');
+    rerender(view(true));
+    expect(line).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  describe('while the glass history unfolds', () => {
+    const frames: FrameRequestCallback[] = [];
+    let now = 0;
+    const scrollIntoView = jest.fn();
+    const originalScroll = Element.prototype.scrollIntoView;
+
+    beforeEach(() => {
+      frames.length = 0;
+      now = 0;
+      scrollIntoView.mockClear();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      jest.spyOn(performance, 'now').mockImplementation(() => now);
+      jest.spyOn(window, 'requestAnimationFrame').mockImplementation((next) => frames.push(next));
+      jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {
+        frames.length = 0;
+      });
+    });
+    afterEach(() => {
+      Element.prototype.scrollIntoView = originalScroll;
+      jest.restoreAllMocks();
+    });
+
+    const frame = (at: number) => {
+      now = at;
+      frames.splice(0).forEach((next) => next(at));
+    };
+    const view = (open: boolean) => (
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletHistory history={{ items, hasMore: false }} fold={{ open, onToggle: jest.fn() }} />
+      </GlassDesignContext.Provider>
+    );
+
+    it('keeps it above the dock until the unfolding is done', () => {
+      const { rerender } = render(view(false));
+      rerender(view(true));
+      frame(16);
+      frame(400);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' });
+      expect(scrollIntoView.mock.instances[0]).toBe(screen.getByRole('region', { name: 'History' }));
+      frame(500);
+      expect(scrollIntoView).toHaveBeenCalledTimes(3);
+      expect(frames).toHaveLength(0);
+    });
+
+    it.each(['wheel', 'touchstart'])('leaves the page alone after a %s of the customer', (type) => {
+      const { rerender } = render(view(false));
+      rerender(view(true));
+      frame(16);
+      fireEvent(window, new Event(type));
+      frame(32);
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    });
+
+    it('moves nothing when it closes or arrives open', () => {
+      const { rerender } = render(view(true));
+      expect(frames).toHaveLength(0);
+      rerender(view(false));
+      expect(frames).toHaveLength(0);
+    });
+  });
+
+  it('lets a glass history of more than five entries scroll inside its card, below the line that closes it', () => {
     const view = (count: number, hasMore = false) => (
       <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
         <PasskeyWalletHistory
-          history={{
-            items: items.slice(0, count).map((item, i) => (i === 0 ? { ...item, title: 'Receive' } : item)),
-            hasMore,
-          }}
+          fold={UNFOLDED}
+          history={{ items: Array.from({ length: count }, (_, i) => ({ ...items[0], txid: `t${i}` })), hasMore }}
         />
       </GlassDesignContext.Provider>
     );
-    const { rerender } = render(view(0));
-    expect(screen.queryByRole('button')).toBeNull();
-    rerender(view(2));
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getAllByText('Receive')).toHaveLength(2);
-    rerender(view(2, true));
-    expect(screen.getByRole('button', { name: 'Show all' })).toHaveAttribute('aria-expanded', 'false');
-    rerender(view(3));
-    const fold = screen.getByRole('button', { name: 'Show all' });
-    expect(document.getElementById(fold.getAttribute('aria-controls') as string)).toContainElement(
-      screen.getAllByTestId('passkey-history-icon')[0],
-    );
-    expect(screen.queryByText('Transaction 2')).toBeNull();
-    fireEvent.click(fold);
-    expect(screen.getByText('Transaction 2')).toBeInTheDocument();
-    rerender(view(6));
-    expect(screen.getByText('Transaction 5')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(fold);
-    expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(2);
-    fireEvent.click(fold);
-    expect(screen.getByText('Transaction 5')).toBeInTheDocument();
-  });
-
-  it('opens up to ten glass entries at full length and lets a longer list scroll inside its card', () => {
-    const view = (count: number) => (
-      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
-        <PasskeyWalletHistory
-          history={{ items: Array.from({ length: count }, (_, i) => ({ ...items[0], txid: `t${i}` })), hasMore: false }}
-        />
-      </GlassDesignContext.Provider>
-    );
-    const { container, rerender } = render(view(10));
+    const { container, rerender } = render(view(5));
     const list = container.querySelector('.passkey-history-rows') as HTMLElement;
-    const card = container.querySelector('.passkey-history-card') as HTMLElement;
-    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-    expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(10);
     expect(list).not.toHaveAttribute('data-long');
     expect(list).not.toHaveAttribute('tabindex');
-
-    rerender(view(11));
-    expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(11);
-    expect(list).toHaveAttribute('data-long');
-    expect(list).toHaveAttribute('tabindex', '0');
-    expect(screen.getByRole('group', { name: 'History' })).toBe(list);
-    const fold = screen.getByRole('button', { name: 'Show less' });
-    expect(card).toContainElement(fold);
-    expect(list).not.toContainElement(fold);
-    card.scrollIntoView = jest.fn();
-    fireEvent.click(fold);
-    expect(card.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
-    expect(list).not.toHaveAttribute('data-long');
-    expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(2);
+    for (const longer of [view(5, true), view(6)]) {
+      rerender(longer);
+      expect(list).toHaveAttribute('data-long');
+      expect(list).toHaveAttribute('tabindex', '0');
+      expect(screen.getByRole('group', { name: 'History' })).toBe(list);
+    }
+    expect(container.querySelector('.passkey-history-card')).not.toContainElement(
+      screen.getByRole('button', { name: 'History' }),
+    );
   });
 
   it('names no on-chain mark in the glass history', () => {
@@ -259,7 +324,7 @@ describe('Passkey wallet history', () => {
     }
   });
 
-  it.each([false, true])('loads more on intersection and preserves the preview (glass %s)', async (glass) => {
+  it.each([false, true])('loads more on intersection once the list is open (glass %s)', async (glass) => {
     let callback: IntersectionObserverCallback | undefined;
     const observe = jest.fn();
     const disconnect = jest.fn();
@@ -292,24 +357,22 @@ describe('Passkey wallet history', () => {
         </GlassDesignContext.Provider>
       );
       const { rerender } = render(view(history));
-      for (let index = 0; index < (glass ? 2 : 5); index += 1) {
-        expect(screen.getByText(`Transaction ${index}`)).toBeInTheDocument();
-      }
-      expect(screen.queryByText('Transaction 5')).not.toBeInTheDocument();
-      const fold = screen.getByRole('button', { name: glass ? 'Show all' : 'Show more' });
+      const fold = screen.getByRole('button', { name: glass ? 'History' : 'Show more' });
       const section = screen.getByRole('region', { name: 'History' });
       const card = section.querySelector('.passkey-history-card');
       if (glass) {
-        expect(card).toContainElement(fold);
         for (const row of screen.getAllByTestId('passkey-history-icon')) expect(card).toContainElement(row);
-        expect(card).not.toContainElement(screen.getByRole('heading', { name: 'History' }));
       } else {
+        for (let index = 0; index < 5; index += 1) expect(screen.getByText(`Transaction ${index}`)).toBeVisible();
+        expect(screen.queryByText('Transaction 5')).not.toBeInTheDocument();
         expect(card).toBeNull();
         expect(fold.parentElement).toBe(section);
+        expect(fold).toHaveClass('w-full', 'min-h-[48px]');
       }
-      if (!glass) expect(fold).toHaveClass('w-full', 'min-h-[48px]');
+      // Nothing asks for the next page while the list is closed.
+      expect(observe).not.toHaveBeenCalled();
       fireEvent.click(fold);
-      expect(screen.getByText('Transaction 5')).toBeInTheDocument();
+      expect(screen.getByText('Transaction 5')).toBeVisible();
       act(() => callback?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
       expect(loadMore).toHaveBeenCalledTimes(1);
       act(() => callback?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
@@ -319,9 +382,9 @@ describe('Passkey wallet history', () => {
       rerender(view({ ...history, hasMore: false }));
       if (glass) {
         fireEvent.click(fold);
-        expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(2);
+        expect(screen.getByText('Transaction 5')).not.toBeVisible();
         fireEvent.click(fold);
-        expect(screen.getByText('Transaction 5')).toBeInTheDocument();
+        expect(screen.getByText('Transaction 5')).toBeVisible();
         expect(loadMore).toHaveBeenCalledTimes(1);
       }
       await waitFor(() => expect(screen.getByText('That is all your transactions.')).toBeInTheDocument());
