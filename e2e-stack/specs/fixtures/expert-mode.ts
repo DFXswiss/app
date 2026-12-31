@@ -38,9 +38,7 @@ export async function enterTestnet(page: Page): Promise<readonly TestnetNetwork[
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
   await sheet.getByRole('button', { name: 'Expert mode' }).click();
-  const on = sheet
-    .getByRole('group', { name: 'Additional features' })
-    .getByRole('button', { name: 'On', exact: true });
+  const on = sheet.getByRole('group', { name: 'Additional features' }).getByRole('button', { name: 'On', exact: true });
   await on.click({ timeout: 60_000 });
   await expect(on).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });
