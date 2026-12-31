@@ -1,0 +1,454 @@
+// Unit tests of /invoice for the person who pays (switch invoicePayerMode, `?pay=1`), in both positions of the switch.
+// The page, its form, its fields, the debounce, the router and useNavigation are the real ones; the answers of the API
+// are made here. They do not claim to cover the website function: its real test, from /invoice to /pl against the API,
+// is in e2e-stack/specs/payment-links.spec.ts.
+
+const mockGetPaymentRecipient = jest.fn();
+const mockGetInvoicePayment = jest.fn();
+jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('@dfx.swiss/react'),
+  usePaymentRoutes: () => ({
+    getPaymentRecipient: mockGetPaymentRecipient,
+    getInvoicePayment: mockGetInvoicePayment,
+  }),
+}));
+jest.mock('src/contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_ns: string, key: string) => key,
+    translateError: (key: string) => key,
+  }),
+}));
+jest.mock('src/contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ params: {}, setRedirectPath: jest.fn() }),
+}));
+jest.mock('src/hooks/report-displayed-error.hook', () => ({ useReportDisplayedError: () => undefined }));
+const mockTitles: (string | undefined)[] = [];
+jest.mock('src/hooks/layout-config.hook', () => ({
+  useLayoutOptions: ({ title }: { title?: string }) => mockTitles.push(title),
+}));
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { FeatureFlags } from 'src/config/feature-flags';
+import InvoiceScreen from 'src/screens/invoice.screen';
+
+const GUIDE = 'Enter the invoice number and the amount exactly as they are printed on your invoice.';
+const UNKNOWN_MERCHANT = 'DFX does not know this merchant. Please check your invoice or contact the merchant.';
+const REFUSED =
+  'This invoice is already paid or cannot be paid here. Please check the invoice number and the amount, or contact the merchant.';
+const TECHNICAL = 'Something went wrong. Please try again. If the issue persists please reach out to our support.';
+
+const PUBLIC_URL = process.env.REACT_APP_PUBLIC_URL;
+const configuredPayerMode = FeatureFlags.invoicePayerMode;
+
+type Answer = { resolve: (value: unknown) => Promise<void>; reject: (error: unknown) => Promise<void> };
+
+// the next call of the mock stays open until the test answers it
+function openAnswer(mock: jest.Mock): Answer {
+  let settle: { resolve: (value: unknown) => void; reject: (error: unknown) => void };
+  mock.mockReturnValueOnce(new Promise((resolve, reject) => (settle = { resolve, reject })));
+  return {
+    resolve: (value) => act(async () => settle.resolve(value)),
+    reject: (error) => act(async () => settle.reject(error)),
+  };
+}
+
+function openPage(search: string) {
+  const router = createMemoryRouter(
+    [
+      { path: '/', element: <p>start</p> },
+      { path: '/invoice', element: <InvoiceScreen /> },
+      { path: '/pl', element: <p>payment page</p> },
+    ],
+    { initialEntries: ['/', `/invoice${search}`], initialIndex: 1 },
+  );
+  const view = render(<RouterProvider router={router} />);
+  return { router, ...view };
+}
+
+// lets the debounce of the form pass and the answers of the API arrive
+async function settle(): Promise<void> {
+  await act(async () => {
+    jest.advanceTimersByTime(600);
+  });
+}
+
+function type(placeholder: string, value: string): void {
+  fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+}
+
+async function openChecked(search = '?recipient=shop&pay=1') {
+  const page = openPage(search);
+  await settle();
+  return page;
+}
+
+async function fillInvoice(invoiceNumber = 'INV-1', amount = '12.5'): Promise<void> {
+  type('Invoice number', invoiceNumber);
+  type('Amount', amount);
+  await settle();
+}
+
+const payButton = () => screen.getByRole('button', { name: 'Continue to payment' });
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  process.env.REACT_APP_PUBLIC_URL = 'https://app.example.com';
+  FeatureFlags.invoicePayerMode = true;
+  mockTitles.length = 0;
+  mockGetPaymentRecipient.mockReset().mockResolvedValue({ currency: { name: 'CHF' } });
+  mockGetInvoicePayment.mockReset().mockResolvedValue({ quote: {} });
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  process.env.REACT_APP_PUBLIC_URL = PUBLIC_URL;
+  FeatureFlags.invoicePayerMode = configuredPayerMode;
+});
+
+describe('/invoice in the words of the payer', () => {
+  it.each(['1', 'true', 'yes'])('speaks to the payer from the first frame with pay=%s', async (pay) => {
+    openPage(`?recipient=shop&pay=${pay}`);
+
+    // the first frame, before any effect of a later render
+    expect(mockTitles[0]).toBe('Pay invoice');
+    expect(screen.getByText(GUIDE)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Merchant' })).toHaveTextContent('shop');
+
+    await settle();
+    await fillInvoice();
+    expect(new Set(mockTitles)).toEqual(new Set(['Pay invoice']));
+    expect(screen.getByPlaceholderText('Invoice number')).toBeInTheDocument();
+    expect(payButton()).toBeInTheDocument();
+    for (const word of ['Recipient', 'Invoice ID', 'Open invoice', 'Copy Link'])
+      expect(screen.queryByText(word)).not.toBeInTheDocument();
+  });
+
+  it.each(['', '?pay=', '?pay=0', '?pay=false', '?pay=2', '?pay=YES', '?pay=1x', '?paying=1'])(
+    'stays the page of the merchant with "%s"',
+    async (search) => {
+      openPage(search);
+      await settle();
+
+      expect(new Set(mockTitles)).toEqual(new Set(['Create Invoice']));
+      expect(screen.getByText('Copy Link')).toBeInTheDocument();
+      expect(screen.getByText('Recipient')).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('John Doe')).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('Invoice ID')).toBeInTheDocument();
+      expect(screen.getByText('Open invoice')).toBeInTheDocument();
+      expect(screen.queryByText(GUIDE)).not.toBeInTheDocument();
+    },
+  );
+
+  it('ignores pay while the switch is off', async () => {
+    FeatureFlags.invoicePayerMode = false;
+    const { router } = await openChecked();
+
+    expect(new Set(mockTitles)).toEqual(new Set(['Create Invoice']));
+    expect(screen.getByPlaceholderText('John Doe')).toHaveValue('shop');
+    expect(screen.getByText('Copy Link')).toBeInTheDocument();
+    expect(screen.queryByText(GUIDE)).not.toBeInTheDocument();
+    // the page of the merchant clears every parameter
+    expect(router.state.location.search).toBe('');
+
+    type('Invoice ID', 'INV-1');
+    type('Amount', '12.5');
+    await settle();
+    fireEvent.click(screen.getByText('Open invoice'));
+    expect(router.state.location.pathname).toBe('/pl');
+  });
+});
+
+describe('the merchant of the invoice', () => {
+  it('shows a printed merchant as text and marks it once DFX knows it', async () => {
+    openPage('?recipient=shop&pay=1');
+
+    const merchant = screen.getByRole('group', { name: 'Merchant' });
+    expect(merchant).toHaveTextContent('shop');
+    expect(merchant).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByPlaceholderText('Merchant')).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Merchant found' })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Invoice number')).toBeDisabled();
+
+    const answer = openAnswer(mockGetPaymentRecipient);
+    await settle();
+    expect(merchant).toHaveAttribute('aria-busy', 'true');
+    await answer.resolve({ currency: { name: 'CHF' } });
+
+    expect(merchant).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByRole('img', { name: 'Merchant found' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Invoice number')).toBeEnabled();
+    expect(screen.getByText('CHF')).toBeInTheDocument();
+  });
+
+  it.each(['?pay=1', '?recipient=&pay=1'])('lets the payer type the merchant with "%s"', async (search) => {
+    await openChecked(search);
+    expect(mockGetPaymentRecipient).not.toHaveBeenCalled();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('John Doe')).not.toBeInTheDocument();
+
+    type('Merchant', 'shop');
+    await settle();
+
+    expect(mockGetPaymentRecipient).toHaveBeenCalledWith('shop');
+    expect(screen.getByRole('img', { name: 'Merchant found' })).toBeInTheDocument();
+  });
+
+  it('says that DFX does not know the merchant only for a not-found answer', async () => {
+    mockGetPaymentRecipient.mockRejectedValue({ statusCode: 404, message: 'Payment route not found' });
+    await openChecked();
+
+    const merchant = screen.getByRole('group', { name: 'Merchant' });
+    expect(merchant).toHaveAttribute('aria-invalid', 'true');
+    expect(merchant).toHaveAccessibleDescription(UNKNOWN_MERCHANT);
+    expect(screen.queryByText(TECHNICAL)).not.toBeInTheDocument();
+    // no text for merchants and no detail of the API
+    expect(screen.queryByText(/active account with DFX|Payment route/)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Invoice number')).toBeDisabled();
+  });
+
+  it.each([
+    [{ statusCode: 0, message: 'Network error: Failed to fetch' }, 'Network error: Failed to fetch'],
+    [{ statusCode: 500, message: 'Internal server error' }, 'Internal server error'],
+    [{ statusCode: 429, message: 'Too many requests' }, 'Too many requests'],
+    [{ statusCode: 502, message: '' }, 'Unknown Error'],
+  ])('shows a failed lookup as a failure, not as an unknown merchant (%p)', async (error, message) => {
+    mockGetPaymentRecipient.mockRejectedValue(error);
+    await openChecked();
+
+    expect(screen.getByText(TECHNICAL)).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(UNKNOWN_MERCHANT)).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Merchant' })).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('shows every failed lookup to the merchant as before', async () => {
+    mockGetPaymentRecipient.mockRejectedValue({ statusCode: 500, message: 'Internal server error' });
+    await openChecked('?recipient=shop');
+
+    expect(screen.getByText('shop').tagName).toBe('STRONG');
+    expect(screen.queryByText(TECHNICAL)).not.toBeInTheDocument();
+  });
+
+  it('drops a failed lookup once the merchant changes', async () => {
+    mockGetPaymentRecipient.mockRejectedValueOnce({ statusCode: 500, message: 'Internal server error' });
+    await openChecked('?pay=1');
+    type('Merchant', 'first');
+    await settle();
+    expect(screen.getByText(TECHNICAL)).toBeInTheDocument();
+
+    type('Merchant', 'second');
+    await settle();
+    expect(screen.queryByText(TECHNICAL)).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Merchant found' })).toBeInTheDocument();
+  });
+});
+
+describe('the way to the payment', () => {
+  it.each([
+    ['shop', { route: 'shop' }],
+    ['42', { routeId: '42' }],
+  ])('takes only the checked payment of %s to /pl', async (recipient, route) => {
+    const { router } = await openChecked(
+      `?lightning=LNURL1FOREIGN&merchant=foreign&recipient=${recipient}&pay=1&route=foreign&routeId=7&amount=999` +
+        '&message=foreign&externalId=foreign&redirect-uri=https%3A%2F%2Fexample.com&version=2',
+    );
+    await fillInvoice();
+    fireEvent.click(payButton());
+
+    expect(router.state.location.pathname).toBe('/pl');
+    const { expiryDate } = mockGetInvoicePayment.mock.calls[0][0];
+    expect(mockGetInvoicePayment.mock.calls[0][0]).toEqual({ ...route, amount: '12.5', message: 'INV-1', expiryDate });
+    expect([...new URLSearchParams(router.state.location.search)].sort()).toEqual(
+      Object.entries({ ...route, amount: '12.5', message: 'INV-1', expiryDate: expiryDate.toISOString() }).sort(),
+    );
+    expect(screen.getByText('payment page')).toBeInTheDocument();
+  });
+
+  // the page itself keeps nothing foreign, and a parameter that comes back into its URL still stays behind
+  it('drops a foreign parameter that enters the URL after the page opened', async () => {
+    const { router } = await openChecked();
+    await act(async () => router.navigate('/invoice?recipient=shop&pay=1&lightning=LNURL1FOREIGN', { replace: true }));
+    await fillInvoice();
+    fireEvent.click(payButton());
+
+    const params = new URLSearchParams(router.state.location.search);
+    expect([...params.keys()].sort()).toEqual(['amount', 'expiryDate', 'message', 'route']);
+  });
+
+  it('keeps the page over a reload and replaces its history entry', async () => {
+    const { router, unmount } = await openChecked('?recipient=shop&pay=1&lightning=LNURL1FOREIGN');
+
+    expect(router.state.historyAction).toBe('REPLACE');
+    expect(router.state.location.search).toBe('?recipient=shop&pay=1');
+
+    // a reload opens the page again with the URL of the address bar
+    unmount();
+    const reloaded = await openChecked(router.state.location.search);
+    expect(screen.getByRole('group', { name: 'Merchant' })).toHaveTextContent('shop');
+    expect(payButton()).toBeInTheDocument();
+
+    // one step back leaves the page
+    await act(async () => reloaded.router.navigate(-1));
+    expect(reloaded.router.state.location.pathname).toBe('/');
+  });
+
+  it('opens nothing before the invoice is checked', async () => {
+    const { router } = await openChecked();
+    expect(payButton()).toBeDisabled();
+
+    const answer = openAnswer(mockGetInvoicePayment);
+    await fillInvoice();
+    fireEvent.click(payButton());
+    expect(router.state.location.pathname).toBe('/invoice');
+
+    await answer.resolve({ quote: {} });
+    expect(payButton()).toBeEnabled();
+  });
+
+  it.each([400, 403, 404, 409, 499])('explains a refusal of the invoice to the payer (%s)', async (statusCode) => {
+    mockGetInvoicePayment.mockRejectedValue({ statusCode, message: 'Invoices are not enabled for this route' });
+    await openChecked();
+    await fillInvoice();
+
+    expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
+    expect(screen.queryByText(/not enabled/)).not.toBeInTheDocument();
+    expect(screen.queryByText(TECHNICAL)).not.toBeInTheDocument();
+    expect(payButton()).toBeDisabled();
+  });
+
+  it.each([0, 429, 500, 503])('shows a check that failed as a failure (%s)', async (statusCode) => {
+    mockGetInvoicePayment.mockRejectedValue({ statusCode, message: 'No answer' });
+    await openChecked();
+    await fillInvoice();
+
+    expect(screen.getByText(TECHNICAL)).toBeInTheDocument();
+    expect(screen.getByText('No answer')).toBeInTheDocument();
+    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
+    expect(payButton()).toBeDisabled();
+  });
+
+  it('shows a failure after a refusal as a failure', async () => {
+    mockGetInvoicePayment.mockRejectedValueOnce({ statusCode: 409, message: 'Payment complete' });
+    await openChecked();
+    await fillInvoice();
+    expect(screen.getByText(REFUSED)).toBeInTheDocument();
+
+    mockGetInvoicePayment.mockResolvedValueOnce({ message: 'No quote' });
+    await fillInvoice('INV-2');
+    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
+    expect(screen.getByText('No quote')).toBeInTheDocument();
+  });
+});
+
+describe('answers that no longer match the form', () => {
+  it.each([
+    ['Invoice number', 'INV-2'],
+    ['Amount', '13'],
+  ])('removes the link at once when the %s changes, until the new value is checked', async (field, value) => {
+    const { router } = await openChecked();
+    await fillInvoice();
+    expect(payButton()).toBeEnabled();
+
+    const answer = openAnswer(mockGetInvoicePayment);
+    type(field, value);
+    expect(payButton()).toBeDisabled();
+    await settle();
+    expect(payButton()).toBeDisabled();
+
+    await answer.resolve({ quote: {} });
+    fireEvent.click(payButton());
+    const params = new URLSearchParams(router.state.location.search);
+    expect([params.get('message'), params.get('amount')]).toContain(value);
+  });
+
+  it('removes the link at once when the merchant changes, and asks for a new invoice', async () => {
+    await openChecked('?pay=1');
+    type('Merchant', 'shop');
+    await settle();
+    await fillInvoice();
+    expect(payButton()).toBeEnabled();
+
+    type('Merchant', 'other');
+    expect(payButton()).toBeDisabled();
+    await settle();
+    expect(payButton()).toBeDisabled();
+    expect(screen.getByPlaceholderText('Invoice number')).toHaveValue('');
+  });
+
+  it('gives the link back when the payer returns to the checked values', async () => {
+    await openChecked();
+    await fillInvoice();
+
+    type('Amount', '13');
+    expect(payButton()).toBeDisabled();
+    type('Amount', '12.5');
+    expect(payButton()).toBeEnabled();
+  });
+
+  it('hides the refusal of other values', async () => {
+    mockGetInvoicePayment.mockRejectedValueOnce({ statusCode: 409, message: 'Payment complete' });
+    await openChecked();
+    await fillInvoice();
+    expect(screen.getByText(REFUSED)).toBeInTheDocument();
+
+    type('Amount', '13');
+    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a quote', (answer: Answer) => answer.resolve({ quote: {} })],
+    ['an answer without a quote', (answer: Answer) => answer.resolve({ message: 'No quote' })],
+    ['a refusal', (answer: Answer) => answer.reject({ statusCode: 409, message: 'Payment complete' })],
+  ])('keeps the newest check when %s for older values arrives late', async (_name, arrive) => {
+    const { router } = await openChecked();
+    const late = openAnswer(mockGetInvoicePayment);
+    await fillInvoice('INV-1', '1');
+    await fillInvoice('INV-1', '2');
+    expect(payButton()).toBeEnabled();
+
+    await arrive(late);
+    expect(payButton()).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(TECHNICAL)).not.toBeInTheDocument();
+
+    fireEvent.click(payButton());
+    expect(new URLSearchParams(router.state.location.search).get('amount')).toBe('2');
+  });
+
+  it.each([
+    ['a found merchant', (answer: Answer) => answer.resolve({ currency: { name: 'EUR' } })],
+    ['an unknown merchant', (answer: Answer) => answer.reject({ statusCode: 404, message: 'Not found' })],
+    ['a failure', (answer: Answer) => answer.reject({ statusCode: 500, message: 'Internal server error' })],
+  ])('keeps the newest merchant when %s of an older one arrives late', async (_name, arrive) => {
+    const { router } = await openChecked('?pay=1');
+    const late = openAnswer(mockGetPaymentRecipient);
+    type('Merchant', 'first');
+    await settle();
+    type('Merchant', 'second');
+    await settle();
+
+    await arrive(late);
+    expect(screen.getByText('CHF')).toBeInTheDocument();
+    expect(screen.queryByText('EUR')).not.toBeInTheDocument();
+    expect(screen.queryByText(UNKNOWN_MERCHANT)).not.toBeInTheDocument();
+    expect(screen.queryByText(TECHNICAL)).not.toBeInTheDocument();
+
+    await fillInvoice();
+    fireEvent.click(payButton());
+    expect(new URLSearchParams(router.state.location.search).get('route')).toBe('second');
+  });
+
+  it('shows no merchant as found once the field is empty', async () => {
+    await openChecked('?pay=1');
+    const late = openAnswer(mockGetPaymentRecipient);
+    type('Merchant', 'first');
+    await settle();
+    type('Merchant', '');
+    await settle();
+    await late.resolve({ currency: { name: 'EUR' } });
+
+    expect(screen.queryByRole('img', { name: 'Merchant found' })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Invoice number')).toBeDisabled();
+  });
+});

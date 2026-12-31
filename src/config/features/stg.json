@@ -48,5 +48,6 @@
   "walletSupport": false,
   "walletGlassDesign": false,
   "walletKyc": false,
-  "sparPlaceDetails": false
+  "sparPlaceDetails": false,
+  "invoicePayerMode": false
 }

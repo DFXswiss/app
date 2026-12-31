@@ -462,10 +462,13 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `GET /v1/paymentLink/recipient` and the sticker links show a Lightning payment route to an anonymous caller only
   while its owner's `user_data.paymentLinksConfig` has `allowAnonymousInvoices: true`, a setting DFX staff store and no
   customer endpoint writes; `GET /v1/paymentLink/payment` with invoice parameters answers `403` without it. The
-  `/invoice` valid-recipient case and the `/pl` valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts`
+  `/invoice` valid-recipient case, the `/invoice` case of a printed payer code that leads to `/pl` and the `/pl`
+  valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts`
   and the `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
-  (`e2e-stack/specs/fixtures/factories.ts`); the `/invoice` case also checks that another owner's Lightning route
-  without it is not recognized. A green run does not prove how staff set it, that a route stays hidden without it on
+  (`e2e-stack/specs/fixtures/factories.ts`); the `/invoice` valid-recipient case also checks that another owner's
+  Lightning route without it is not recognized. The payer case lets the API create the invoice and its pending payment,
+  then sets that payment to `Completed` with SQL, because the stack settles none, and expects the API's refusal; it does
+  not prove that a real payment completes the invoice. A green run does not prove how staff set it, that a route stays hidden without it on
   `/stickers`, or the `403` of `GET /v1/paymentLink/payment` without it.
 - **No payment is settled through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The processes `Lightning`
   and `BuyFiatOutput` are on in the stack (`e2e-stack/compose.yml`), so a payment link on a sell route has a quote and
@@ -1547,6 +1550,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   wallet list answers late, that the error text appears, and that the page requests no
   `/paymentLink/payment`. It does not prove that the API returns this merchant info or this wallet list, or answers an
   unknown route with this `404`.
+- **The pictures of the invoice page for the payer answer the API themselves.** `e2e/invoice-payer.spec.ts` fulfils
+  `GET /v1/paymentLink/recipient` with a CHF merchant, a `404` or a `503`, `GET /v1/paymentLink/payment` with a quote or
+  a `409`, and every other `**/v1/**` and `**/v2/**` call so the page renders without a live DFX API. A green run proves
+  how the page looks for these answers; it does not prove that the API gives them.
 - **The payment-link stack spec answers the place API itself for the SPAR merchant.**
   `e2e-stack/specs/payment-links.spec.ts` fulfils that same SPAR-Switzerland place URL with one
   synthetic SPAR shop, and answers every other place URL with HTTP 500, while the rest of that
