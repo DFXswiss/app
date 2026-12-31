@@ -50,7 +50,8 @@ method and [CONTRIBUTING.md](CONTRIBUTING.md#every-page-and-every-api-call-withi
 - The review judges the reason of every maximum above the default that the pull request adds or raises (`max_reason` in
   `docs/response-times.csv`, the reason in `docs/response-time-inventory.md`). A raise without a written reason, or with
   one that does not follow from what the endpoint does (it is slow today, the test machine), is a defect. So is a
-  maximum of a call that differs from the list of the repository that serves it.
+  maximum of a call that differs from the list of the repository that serves it (its `docs/response-times.csv`; for a
+  call of DFXswiss/backend no measurement can reach, its line in `scripts/response-times/requests.jsonl` there).
 - A slow request explained with the test machine is a defect.
 
 ## No app switch for a feature that depends on the backend

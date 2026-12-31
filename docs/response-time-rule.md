@@ -34,7 +34,9 @@ waits for has the maximum of its endpoint and no stricter one.
 
 The endpoints of these calls belong to other repositories, and the list of the response times there defines their
 maximum: that of DFXswiss/backend for the routes of the DFX API, that of DFXswiss/wallet-api for `/v1/wallet/*`, that of
-DFXswiss/front-api for what front-api answers itself. Where
+DFXswiss/front-api for what front-api answers itself. That list is `docs/response-times.csv` there; for a call of
+DFXswiss/backend no measurement can reach, which has no row in it, the line of the call in
+`scripts/response-times/requests.jsonl` there defines the maximum and its reason. Where
 [docs/response-time-inventory.md](response-time-inventory.md) lists such a call, its row copies that maximum and names
 the repository. The two stay equal because only the defining list is changed on purpose: a difference is a defect of the
 row here, which is then corrected to the defining list.

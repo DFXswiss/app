@@ -3277,7 +3277,8 @@ the handbook build), the maxima of the calls and the measured figures are in `do
   [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) requires the open event
   stream of wallet-api; its response time is bound as the response-time rule of this repository defines it: 500 ms to
   the first event, by the measure wallet-api defines. The maximum of a page is in `docs/response-times.csv`. That of a
-  call is defined, with its reason, in the list of the repository that serves it, and
+  call is defined, with its reason, in the list of the repository that serves it (its `docs/response-times.csv`; for a
+  call of DFXswiss/backend no measurement can reach, its line in `scripts/response-times/requests.jsonl` there), and
   `docs/response-time-inventory.md` copies it; a difference is a defect of the copy.
 - **Every API call within its maximum.** The calls are the requests this app sends to `api.dfx.swiss`, measured end to
   end at front-api, the server that receives them: from the request line and headers received to the last byte of the
