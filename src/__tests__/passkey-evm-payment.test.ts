@@ -563,7 +563,10 @@ describe('the cancellations this device knows', () => {
 
   it('are not kept when the submit ends only after the sign-out', async () => {
     let end: (payment: WalletEvmPayment) => void = () => undefined;
-    const cancel = run(() => new Promise((resolve) => (end = resolve)), evmReview({ kind: 'cancel', prepareId: 'c-1' }));
+    const cancel = run(
+      () => new Promise((resolve) => (end = resolve)),
+      evmReview({ kind: 'cancel', prepareId: 'c-1' }),
+    );
     const paying = payEvm(cancel, yes, cancels);
     await later();
     setOpenPasskey(undefined);
