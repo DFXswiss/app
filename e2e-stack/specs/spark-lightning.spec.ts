@@ -792,9 +792,9 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const before = await sparkBalance(page);
     const restoreTimedReads = byEvents ? await dropTimedReads(page) : undefined;
     await receiveFromFaucet(a, 1_900);
-    // wallet-api has stored the payment by now; the row of Bitcoin follows its portfolio, valued every 30 s. With the
-    // events nothing else is left that could show it, so the time is far below the age at which wallet-api ends a stream,
-    // whose successor would read everything again.
+    // wallet-api has stored the payment by now; the row of Bitcoin follows its portfolio, which its job computes when the
+    // Spark wallet changes and every 30 s. With the events nothing else is left that could show it on the page, so the
+    // time is far below the age at which wallet-api ends a stream, whose successor would read everything again.
     await expectSparkBalance(page, before + 1_900, byEvents ? 90_000 : undefined);
     await restoreTimedReads?.();
 

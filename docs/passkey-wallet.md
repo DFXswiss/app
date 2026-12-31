@@ -961,14 +961,10 @@ Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit 
 einer Startseite ohne Liste der Vermögenswerte. Eine eingegangene Zahlung zeigt sich dort, sobald wallet-api sie meldet
 (nächster Abschnitt); eine Zahlung an die Spark-Adresse zeigt sich dort und in der Liste der Lightning-Zahlungen
 (unten). Die Zeile **Bitcoin** der Vermögenswerte folgt nicht den Spark-Daten, sondern dem Portfolio von wallet-api: Sie
-zeigt die gutgeschriebene Zahlung, sobald wallet-api sie dort eingerechnet hat (alle 30 Sekunden) und das als Ereignis
-meldet. Läuft die Sitzung nicht, zeigt die Wahl **Lightning** nur die Zeile **Lightning (Spark)** mit dem Grund. Das
-Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
-
-Bekannter Mangel: Neben der Liste der Vermögenswerte steht eine gutgeschriebene Zahlung deshalb nicht in unter einer
-Sekunde im Guthaben, wie es die
-[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
-verlangt; wallet-api rechnet das Portfolio nach Zeitplan.
+zeigt die gutgeschriebene Zahlung, sobald wallet-api sie dort eingerechnet hat und das als Ereignis meldet (Art
+`portfolio`). Mit DFXswiss/wallet-api#444 beginnt diese Rechnung sofort, wenn sich die Spark-Wallet ändert, mit einer
+älteren wallet-api spätestens nach 30 Sekunden. Läuft die Sitzung nicht, zeigt die Wahl **Lightning** nur die Zeile
+**Lightning (Spark)** mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
 
 ### Live-Ereignisse und Abgleich mit dem Spark-Netzwerk
 
