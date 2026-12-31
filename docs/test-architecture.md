@@ -2707,8 +2707,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `/wallet/hardware`; `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
   (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do where the app has no code
   yet, as `docs/own-key-wallets.md`, section 8.2, asks.
-  - _Library._ The app's page uses `bitbox-api` 0.13.0. The page of the harness runs the proofs on
-    `@bitboxswiss/bitbox-api` 0.4.0, the maker's successor, bundled in the test process. One case, "limit of bitbox-api
+  - _Library._ The app's page uses `@bitboxswiss/bitbox-api` 0.4.0 through the signer of `@dfx.swiss/wallet`. The page of
+    the harness runs the proofs on the same library, the maker's successor of `bitbox-api`, bundled in the test process. One case, "limit of bitbox-api
     0.13.0", loads the older library there: it shows that a page cannot close the connection while a request waits, and
     turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has passed; the results,
     apart for the two libraries, are in `docs/own-key-wallets.md`, section 8.2.
@@ -2724,7 +2724,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   - _Connection._ `e2e-stack/specs/fixtures/bitbox02-hid.ts` replaces `navigator.hid`, and
     `e2e-stack/specs/fixtures/bitbox02-relay.ts` passes its 64-byte reports between the page and one instance. The test
     plugs an instance in and out, and the relay holds a request back on its order, which stands for a device that waits
-    for its user. On the app's page, `bitbox-api`, the signer and the page above them are the product.
+    for its user. On the app's page, `@bitboxswiss/bitbox-api`, the signer and the page above them are the product.
   - _Display._ The simulator writes each screen to its output, and the tests read it there
     (`e2e-stack/specs/fixtures/bitbox02-screens.ts`, `bitbox02-simulators.ts`); a screen the reader does not know fails
     the case.

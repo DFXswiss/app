@@ -1,3 +1,4 @@
+import { WAYSTONE_RULES_VERSION as PACKAGE_RULES_VERSION, WAYSTONE_SPECS } from '@dfx.swiss/wallet';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 
@@ -59,9 +60,11 @@ describe('the hard cut of Waystone in the app', () => {
   it('the adapter speaks the rules generation 3, and only it', () => {
     const adapter = readFileSync(join(SRC, 'util', 'waystone-wallet.ts'), 'utf8');
     expect(adapter.match(/WAYSTONE_RULES_VERSION = \d+/g)).toEqual(['WAYSTONE_RULES_VERSION = 3']);
+    // The installed package follows the same generation.
+    expect(PACKAGE_RULES_VERSION).toBe(3);
   });
 
-  it('the documentation pins the four drafts to their commits', () => {
+  it('the documentation pins the four drafts to their commits, those the installed package names', () => {
     const docs = readFileSync(join(SRC, '..', 'docs', 'passkey-wallet.md'), 'utf8');
     for (const commit of [
       '411ae09456b249a0410ce0a06d2600cd4137f228',
@@ -70,6 +73,7 @@ describe('the hard cut of Waystone in the app', () => {
       '19e39029f73ff8a1b096ec67798d8d9675955406',
     ]) {
       expect(docs.split(commit)).toHaveLength(2);
+      expect(JSON.stringify(WAYSTONE_SPECS)).toContain(commit);
     }
   });
 });

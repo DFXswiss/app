@@ -188,8 +188,9 @@ export interface WaystoneFixture {
   // How prepare answers: a payment of the own coins, or 422 WaystoneInsufficientFunds.
   prepare: 'ok' | 'insufficient';
   // How submit answers: queued with the txid of the signed payment, 409 WaystonePrepareStale (the
-  // prepare was not made from the account's current key), or no answer until `release` is called.
-  submit: 'ok' | 'stale' | 'hold';
+  // prepare was not made from the account's current key), no answer until `release` is called, or an answer of the server
+  // in front of wallet-api without its code (502), which leaves open whether the payment was sent.
+  submit: 'ok' | 'stale' | 'hold' | 'unknown';
 }
 
 export interface WaystoneRoutes {
@@ -449,6 +450,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
           409,
         );
       }
+      if (fixture.submit === 'unknown') return fulfillJson(route, { message: 'Bad Gateway' }, 502);
       if (fixture.submit === 'hold') await submitHeld;
       return fulfillJson(route, { paymentId: 'payment-3', txid: prepared.txid, status: 'queued' });
     }

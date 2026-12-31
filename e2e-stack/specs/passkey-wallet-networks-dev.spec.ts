@@ -52,6 +52,11 @@ const NETWORK_IDS = [
   'Spark',
   'Lightning',
   'Ethereum',
+  'BinanceSmartChain',
+  'Polygon',
+  'Arbitrum',
+  'Optimism',
+  'Base',
   'Waystone',
 ] as const;
 

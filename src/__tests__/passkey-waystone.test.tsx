@@ -1064,11 +1064,9 @@ describe('Send', () => {
     ['waystone-live-insufficient-funds', 'amount'],
     ['waystone-live-amount-invalid', 'amount'],
     ['waystone-live-destination-invalid', 'recipient'],
-    ['waystone-triple-txid-mismatch', 'amount'],
     ['waystone-live-submit-refused', 'amount'],
     ['waystone-live-utxo-locked', 'amount'],
     ['waystone-live-prepare-expired', 'amount'],
-    ['waystone-live-prepare-used', 'amount'],
     ['waystone-live-prepare-mismatch', 'amount'],
     ['waystone-request-failed', 'amount'],
     ['waystone-prepare-stale', 'amount'],
@@ -1082,6 +1080,51 @@ describe('Send', () => {
     await flush();
     expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', step);
     expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
+  });
+
+  it('shows a payment whose outcome is open as one that may have been sent, with no way to send it again', async () => {
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-live-submit-unknown', 30);
+    });
+    const sheet = await toAmount();
+    const reads = wallet.account.mock.calls.length;
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'unknown');
+    expect(within(sheet).getByRole('heading', { name: 'The payment may have been sent.' })).toHaveFocus();
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(
+      'It is not clear whether the payment was sent. Check the history before you send it again.',
+    );
+    // The payment the user confirmed, with its transaction to look up, and never that nothing was sent.
+    expect(within(sheet).getByTestId('waystone-sent-to')).toHaveAttribute('aria-label', DEST);
+    expect(sheet).toHaveTextContent('2000 sats');
+    expect(sheet).toHaveTextContent('Not confirmed yet');
+    expect(sheet).not.toHaveTextContent(/nothing was sent/i);
+    expect(within(sheet).queryByRole('heading', { name: 'Payment sent' })).not.toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Copy transaction ID' }));
+    expect(mockCopy).toHaveBeenCalledWith(TX_C, 'Transaction ID copied');
+    // Only Done: no repeat, no way back to the amount. The account is read at once for the history.
+    expect(within(sheet).getAllByRole('button').map((button) => button.textContent)).toEqual(['', 'Done']);
+    expect(wallet.account.mock.calls.length).toBe(reads + 1);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+    expect(sheet).not.toBeInTheDocument();
+    expect(wallet.send).toHaveBeenCalledTimes(1);
+    expect(wallet.dispose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+  });
+
+  it('names no payment in an open outcome this page saw no review of', async () => {
+    wallet.send.mockResolvedValue(refused('waystone-live-submit-unknown'));
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    expect(within(sheet).getByRole('heading', { name: 'The payment may have been sent.' })).toBeInTheDocument();
+    expect(within(sheet).queryByTestId('waystone-sent-to')).not.toBeInTheDocument();
+    expect(within(sheet).queryByTestId('waystone-sent-txid')).not.toBeInTheDocument();
+    expect(sheet).not.toHaveTextContent('2000 sats');
   });
 
   it("names wallet-api's wait with a refused payment, under the refusal on the amount step", async () => {
@@ -3009,6 +3052,36 @@ describe('Waystone as a network of the shared Testnet', () => {
       const heading = document.getElementById('passkey-wallet-page-title');
       expect(heading).toHaveTextContent('Payment sent');
       expect(within(panel).getByTestId('passkey-send-done')).toContainElement(heading);
+    });
+
+    it('names an open outcome on the real page too, with Done as the only way on', async () => {
+      wallet.send = jest.fn(async () => {
+        await confirm(PAYMENT);
+        return refused('waystone-live-submit-unknown');
+      });
+      const onDone = jest.fn();
+      render(
+        <PasskeyWalletPage title="Send" onBack={jest.fn()}>
+          <WaystoneSendPanel open={SESSION} walletApi={API} onDone={onDone} unavailable={() => <p />} />
+        </PasskeyWalletPage>,
+      );
+      await flush();
+      const panel = screen.getByTestId('waystone-send-inline');
+      const field = within(panel).getByLabelText('Waystone address') as HTMLInputElement;
+      field.value = DEST;
+      fireEvent.keyDown(field, { key: 'Enter' });
+      fireEvent.change(within(panel).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+      fireEvent.click(within(panel).getByRole('button', { name: 'Continue' }));
+      await flush();
+      fireEvent.click(within(panel).getByTestId('waystone-confirm'));
+      await flush();
+      expect(document.querySelector('button[aria-label="Back"]')).toBeNull();
+      const heading = document.getElementById('passkey-wallet-page-title');
+      expect(heading).toHaveTextContent('The payment may have been sent.');
+      expect(within(panel).getByTestId('waystone-send')).toContainElement(heading);
+      fireEvent.click(within(panel).getByRole('button', { name: 'Done' }));
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(wallet.send).toHaveBeenCalledTimes(1);
     });
 
     it("cancels the review with the page's way back: nothing is signed", async () => {

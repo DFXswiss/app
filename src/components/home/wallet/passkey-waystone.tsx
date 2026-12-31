@@ -26,8 +26,9 @@ import {
   type WaystoneWelcomeGrant,
 } from '../../../util/waystone-wallet';
 import { TXID_COPIED, useCopyFeedback } from './passkey-copy';
-import { passkeyErrorMessage } from './passkey-error-text';
+import { PASSKEY_ERROR_OUTCOME_UNKNOWN, passkeyErrorMessage } from './passkey-error-text';
 import type { OpenPasskey } from './passkey-session';
+import { PAYMENT_MAY_HAVE_BEEN_SENT } from './passkey-submit';
 import {
   CopyStatus,
   GroupedAddress,
@@ -126,8 +127,9 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-live-utxo-locked':
     'Coins of this wallet are held by a payment that is prepared (for up to 10 minutes) or waiting for its block. Nothing was sent. Please try again later.',
   'waystone-live-prepare-expired': 'The prepared payment expired. Nothing was sent. Please check it again.',
-  'waystone-live-prepare-used': 'This payment was already sent once. Nothing was sent again.',
   'waystone-live-submit-refused': 'The DFX server refused the signed payment. Nothing was sent.',
+  // Shown on a screen of its own (`unknown` of SendSheet), under the payment that may have been sent.
+  'waystone-live-submit-unknown': PASSKEY_ERROR_OUTCOME_UNKNOWN,
   'waystone-live-prepare-mismatch': 'The prepared payment did not match your input, so nothing was signed.',
   'waystone-request-failed': 'The DFX server did not answer. Please try again in a moment.',
   // Never shown: Waystone is hidden for it, without a sentence (`stop` of useWaystone).
@@ -140,8 +142,6 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-triple-confirmation-refused': WAYSTONE_REVIEW_CANCELLED,
   'waystone-triple-confirmation-rejected':
     'The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.',
-  'waystone-triple-txid-mismatch':
-    'The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.',
   'waystone-stable-address-locked':
     'The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.',
   'waystone-prepare-stale':
@@ -226,7 +226,9 @@ type SendStage =
   | { step: 'checking'; destination: string }
   | { step: 'review'; review: PendingReview }
   | { step: 'confirming'; payment: WaystoneConfirmable }
-  | { step: 'done'; sent: WaystoneSent; payment?: WaystoneConfirmable };
+  | { step: 'done'; sent: WaystoneSent; payment?: WaystoneConfirmable }
+  // The signed payment went out, but wallet-api's answer does not say whether it is queued: an open payment, no refusal.
+  | { step: 'unknown'; payment?: WaystoneConfirmable };
 
 /** The hand-over of the open Send steps: only the steps on the page answer the package's review. */
 type ReviewHandler = (payment: WaystoneConfirmable) => Promise<void>;
@@ -341,7 +343,7 @@ function SendSheet({
         setStage({ step: 'recipient' });
       });
     } else if (stage.step === 'review') setStepBack(stage.review.cancel);
-    else if (stage.step === 'done') setStepBack(onClose);
+    else if (stage.step === 'done' || stage.step === 'unknown') setStepBack(onClose);
     else setStepBack(undefined);
   }, [stage, setStepBack, onClose]);
   useEffect(() => {
@@ -364,7 +366,7 @@ function SendSheet({
     if (stage.step === 'review') {
       (sendPageStep ? document.getElementById('passkey-wallet-page-title') : reviewHeading.current)?.focus();
     }
-    if (stage.step === 'done') doneHeading.current?.focus();
+    if (stage.step === 'done' || stage.step === 'unknown') doneHeading.current?.focus();
   }, [stage.step]);
 
   async function send(destination: string): Promise<void> {
@@ -395,7 +397,13 @@ function SendSheet({
     if (!alive.current) return;
     if (result.kind === 'error') {
       const { code } = result;
-      if (code === 'waystone-triple-txid-mismatch') onSent();
+      // The payment may be on its way: its own screen offers no repeat, and the account read now (and every read after
+      // it) shows it in the history once wallet-api lists it.
+      if (code === 'waystone-live-submit-unknown') {
+        setStage({ step: 'unknown', payment: confirmed.current });
+        onSent();
+        return;
+      }
       setStage(code === 'waystone-live-destination-invalid' ? { step: 'recipient' } : { step: 'amount', destination });
       if (code === 'waystone-live-amount-invalid') setInvalidAmount(true);
       const text =
@@ -544,40 +552,74 @@ function SendSheet({
       </SendReviewFrame>,
     );
   }
-  if (stage.step === 'done') {
-    const { sent, payment } = stage;
-    return frame(
-      <SendDoneFrame
-        headingRef={doneHeading}
-        headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
-        title={t('Payment sent')}
-        amount={payment ? sats(payment.amountSats) : null}
-        lines={[
-          ...(payment
-            ? [
-                {
-                  label: t('To'),
-                  value: <SendDoneAddress testId="waystone-sent-to" address={payment.destination} />,
-                },
-              ]
-            : []),
-          { label: t('Status'), value: <span>{t('Waiting for confirmation')}</span> },
+  // The lines of a payment that went out: its recipient, state and transaction.
+  const outLines = (payment: WaystoneConfirmable | undefined, status: string, txid: string | undefined) => [
+    ...(payment
+      ? [{ label: t('To'), value: <SendDoneAddress testId="waystone-sent-to" address={payment.destination} /> }]
+      : []),
+    { label: t('Status'), value: <span>{t(status)}</span> },
+    ...(txid !== undefined
+      ? [
           {
             label: t('Transaction'),
             value: (
               <SendTxid
                 testId="waystone-sent-txid"
-                txid={sent.confirmedTxid}
+                txid={txid}
                 copied={feedback?.ok === true}
-                onCopy={() => void copy(sent.confirmedTxid, TXID_COPIED)}
+                onCopy={() => void copy(txid, TXID_COPIED)}
               />
             ),
           },
-        ]}
-        after={<CopyStatus feedback={feedback} text={t} testId="waystone-sent-copy-status" />}
+        ]
+      : []),
+  ];
+  const copyStatus = <CopyStatus feedback={feedback} text={t} testId="waystone-sent-copy-status" />;
+  const outHeadingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
+  if (stage.step === 'done') {
+    const { sent, payment } = stage;
+    return frame(
+      <SendDoneFrame
+        headingRef={doneHeading}
+        headingId={outHeadingId}
+        title={t('Payment sent')}
+        amount={payment ? sats(payment.amountSats) : null}
+        lines={outLines(payment, 'Waiting for confirmation', sent.confirmedTxid)}
+        after={copyStatus}
         doneLabel={t('Done')}
         onDone={onClose}
       />,
+    );
+  }
+  // An open outcome: the review's frame, without the check mark of a sent payment and without a way to send it again.
+  if (stage.step === 'unknown') {
+    const { payment } = stage;
+    return frame(
+      <SendReviewFrame
+        heading={
+          <h2
+            ref={doneHeading}
+            id={outHeadingId}
+            tabIndex={-1}
+            className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
+          >
+            {t(PAYMENT_MAY_HAVE_BEEN_SENT)}
+          </h2>
+        }
+        actions={
+          <button type="button" className={SEND_PRIMARY} onClick={onClose}>
+            {t('Done')}
+          </button>
+        }
+        back={null}
+      >
+        <p role="alert" data-testid="waystone-send-unknown" className={`${small} text-dfxBlue-800`}>
+          {t(WAYSTONE_ERROR_TEXT['waystone-live-submit-unknown'])}
+        </p>
+        {payment && <SendAmount value={sats(payment.amountSats)} />}
+        <SendLines lines={outLines(payment, 'Not confirmed yet', payment?.txid)} />
+        {copyStatus}
+      </SendReviewFrame>,
     );
   }
   return frame(steps);
@@ -1003,7 +1045,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     pollNotBefore.current = 0;
     setAccount(result.value);
     if (!keepNotice) {
-      setNodeDown(result.value.node.status === 'unavailable');
+      setNodeDown(result.value.node.status !== 'ok');
       setNotice(undefined);
     }
     return result.value;
@@ -1040,7 +1082,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
       setAddress(registered.value);
       const account = await read(target, false, fromPoll);
       if (!account || account === 'legacy' || live.current !== target) return;
-      setNodeDown(account.node.status === 'unavailable');
+      setNodeDown(account.node.status !== 'ok');
       setNotice(undefined);
       readyWallet.current = target;
       startRepeats.current = 0;

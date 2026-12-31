@@ -621,7 +621,7 @@ the test or logged, and both browser contexts are closed at the end.
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
 load and on every page it checks, and the shared mode right after each registration, before any payment.
 
-The app pins the released `@dfx.swiss/wallet` with `WaystoneTripleWallet`. Node, wallet-api and app deploy in any order:
+The app pins `@dfx.swiss/wallet` 2.0.0-beta.51 with `WaystoneTripleWallet` and `@dfx.swiss/waystone` 1.0.0-beta.0. Node, wallet-api and app deploy in any order:
 until wallet-api answers `rulesVersion: 3`, the app shows Waystone as not available. The acceptance needs all three on
 DEV; until then it is unexecuted. Only a green run counts as the acceptance; a skipped
 or absent run proves nothing.
@@ -657,14 +657,15 @@ the running stack has no route to the download.
 - A simulator confirms every prompt by itself. `new Display('a')` (`specs/fixtures/bitbox02-simulators.ts`) reads the
   screens it showed.
 - `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, for what the app has no code for:
-  `@bitboxswiss/bitbox-api`, which `esbuild` bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')`
-  the one the app uses. `package.json` pins both; the version of `bitbox-api` is the app's, so change these two together.
+  `@bitboxswiss/bitbox-api`, which the signer of the app uses and `esbuild` bundles in the test process, or with
+  `BitBox02Page.open(page, 'bitbox-api')` the older one, which only the BitBox02 sign-in of the login screen still uses.
+  `package.json` pins both in the versions of the app, so change them together.
 - `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1 exactly. npm lists the advisory GHSA-8vv3-6qpc-gpw6 for it,
   rated critical and fixed in 7.0.2: the check of the merkle root of a whole block can accept a forged list of
   transactions. It stays as published, without an `overrides` entry, because the proofs have to run the maker's library
   exactly as the maker publishes it. The library does not import that part (`Block`), and the package is used by these
-  tests only and reaches no build of the product. Whoever brings the library into `@dfx.swiss/wallet`
-  (`docs/own-key-wallets.md`, PKG-3) has to settle it there.
+  tests only and reaches no build of the product. The app installs the library with its own, fixed `bitcoinjs-lib` (the
+  `overrides` of the `package.json` of the repository).
 
 `specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
 `@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`. All have passed but proof 6, a refusal on

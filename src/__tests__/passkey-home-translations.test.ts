@@ -65,6 +65,8 @@ const addedHomeKeys = [
   // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
   'Not copied',
   'EVM',
+  // A change of a balance without a transaction that explains it (passkey-business.ts).
+  'Balance adjustment',
   'Bitcoin',
   'Spark',
   'Paste',

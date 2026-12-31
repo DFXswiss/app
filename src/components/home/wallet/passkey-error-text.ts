@@ -357,7 +357,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.9). `null`: known, but the person can do nothing specific, so
+// test checks the installed 2.0.0-beta.51). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -423,8 +423,10 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PasskeyNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   PayloadTooLarge: null,
   PeriodInvalid: null,
-  // A cancel of a prepared payment that was already submitted (409); the wallet's release() swallows it today.
-  PrepareAlreadySubmitted: null,
+  // A cancel of a prepared payment that was already submitted (409; the wallet's release() swallows it), and wallet-api's
+  // check before the signature (DFXswiss/wallet-api#430): the payment may be on its way, so the text never asks to
+  // simply try again.
+  PrepareAlreadySubmitted: PASSKEY_ERROR_OUTCOME_UNKNOWN,
   PrepareExpired: PASSKEY_ERROR_EXPIRED,
   // Also a prepared payment deleted a day after it expired, whose transaction may have gone out.
   PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
@@ -647,10 +649,32 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
+  // Listed by @dfx.swiss/core 2.0.0-beta.51: a payment request paid on-chain through wallet-api, the swap through DFX,
+  // the multisig of several devices and the EVM payments. The app offers none of them yet, so only an app error can cause
+  // these: the general sentence shows, and the code goes to the diagnostic.
+  AddressNotRegistered: null,
+  AssetNotFound: null,
+  AssetUnsupported: null,
+  AssetWithoutPrice: null,
+  EvmNetworkUnknown: null,
+  KeyFingerprintRepeated: null,
+  NonceTaken: null,
+  OpenCryptoPayExpired: PASSKEY_ERROR_REQUEST_EXPIRED,
+  OpenCryptoPayMethodUnavailable: null,
+  OpenCryptoPayNotFound: null,
+  OpenCryptoPayNotReady: null,
+  OpenCryptoPayNotRecoverable: null,
+  OpenCryptoPayRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  OpenCryptoPayUnresolved: null,
+  ProofInvalid: null,
+  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  ProofRequired: null,
+  SecondProofRequired: null,
+  SwapInvalid: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.14 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.51 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -671,6 +695,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // wallet-api refused the begin because its feature transactionPasskeyConfirmation is off now (DFXswiss/packages#358):
   // no ceremony ran, nothing was signed, the payment was released; the next payment reads the feature again.
   'confirmation-unavailable': PASSKEY_ERROR_CONFIRMATION_FAILED,
+  // The second confirmation of a signed payment was declined or failed (DFXswiss/packages#451): nothing was sent. The
+  // cause says why (DEFERRING_CODES, and the gate's own texts in passkeyErrorText).
+  'confirmation-failed': PASSKEY_ERROR_CONFIRMATION_FAILED,
   'credential-ambiguous': PASSKEY_ERROR_DID_NOT_UNLOCK,
   'credential-mismatch': PASSKEY_ERROR_DID_NOT_UNLOCK,
   // A confirmation without the passkey of the session: refused before anything is sent.
@@ -857,6 +884,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // Added in @dfx.swiss/wallet 1.2.0-beta.1 (DFXswiss/packages#376): codes of the package's Waystone classes; the Waystone
   // network of the wallet maps them to its own sentences (passkey-waystone.tsx, src/util/waystone-wallet.ts).
   'waystone-feature-disabled': null,
+  'waystone-node-unavailable': null,
   'waystone-prepare-mismatch': null,
   'waystone-regtest-unavailable': null,
   'waystone-request-failed': null,
@@ -916,20 +944,89 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'passkey-not-started': PASSKEY_ERROR_PASSKEY_NOT_STARTED,
   // Added in @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405): BitcoinSend re-checks the prepared transaction
   // after the review and again right before the signature, and runs the app's check after the passkey ceremony. Each
-  // refusal signs nothing and releases the prepared transaction. A prepare whose lifetime ran out on this device's clock
-  // (also a clock ahead of wallet-api's) has the expired text of wallet-api's PrepareExpired; one that changed after its
+  // refusal signs nothing and releases the prepared transaction. A prepare wallet-api says can no longer be sent
+  // (`prepare-expired`) has the text of wallet-api's PrepareExpired; one that changed after its
   // review the text of a payment that no longer matches what was confirmed. Cancel payment names the three in the words
   // of the cancellation (passkey-cancel-payment.tsx).
   'prepare-expired': PASSKEY_ERROR_EXPIRED,
   'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
   'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
+  // Added up to @dfx.swiss/wallet 2.0.0-beta.51. A Lightning send that is cancelled before the yes ends like a declined
+  // one; the app does not pass the option for it yet.
+  'spark-send-cancelled': PASSKEY_ERROR_CANCELLED,
+  // The hardware wallets page maps the codes of the devices itself (device-transport.ts).
+  'hardware-firmware-outdated': null,
+  'hardware-invalid-message': null,
+  'hardware-not-selected': null,
+  // The receive address of a device account, the multisig of several devices, a payment request paid on-chain through
+  // wallet-api and the EVM payments: the app offers none of them yet, so the general sentence shows and the code goes to
+  // the diagnostic.
+  'account-mismatch': null,
+  'receive-address-mismatch': null,
+  'receive-address-used': null,
+  'combine-mismatch': null,
+  'multisig-already-signed': null,
+  'multisig-key-origin-missing': null,
+  'multisig-key-repeated': null,
+  'multisig-not-supported': null,
+  'multisig-signer-unknown': null,
+  'multisig-wallet-key-missing': null,
+  'open-crypto-pay-mismatch': null,
+  'open-crypto-pay-not-ready': null,
+  'open-crypto-pay-outcome': null,
+  'evm-access-list': null,
+  'evm-call-data-length': null,
+  'evm-contract-creation': null,
+  'evm-contract-not-pinned': null,
+  'evm-destination-amount': null,
+  'evm-destination-function': null,
+  'evm-destination-mismatch': null,
+  'evm-destination-name': null,
+  'evm-destination-parameter': null,
+  'evm-dirty-address': null,
+  'evm-estimate-timeout': null,
+  'evm-fee-not-raised': null,
+  'evm-fee-too-high': null,
+  'evm-invalid-address': null,
+  'evm-invalid-call-data': null,
+  'evm-invalid-destination': null,
+  'evm-invalid-gas-limit': null,
+  'evm-invalid-intent': null,
+  'evm-invalid-number': null,
+  'evm-invalid-quantity': null,
+  'evm-invalid-recipient': null,
+  'evm-missing-nonce': null,
+  'evm-missing-replaced-nonce': null,
+  'evm-payment-refused': null,
+  'evm-priority-fee-too-high': null,
+  'evm-replacement-unproven': null,
+  'evm-signature-invalid': null,
+  'evm-type-not-allowed': null,
+  'evm-unexpected-call-data': null,
+  'evm-unexpected-field': null,
+  'evm-unexpected-value': null,
+  'evm-unknown-action': null,
+  'evm-unknown-call': null,
+  'evm-unlimited-approval': null,
+  'evm-unreadable-input': null,
+  'evm-unsupported-chain': null,
+  'evm-unsupported-type': null,
+  'evm-wrong-amount': null,
+  'evm-wrong-chain': null,
+  'evm-wrong-contract': null,
+  'evm-wrong-nonce': null,
+  'evm-wrong-recipient': null,
+  'evm-wrong-sender': null,
+  'evm-wrong-signing-hash': null,
+  'invalid-evm-transaction': null,
+  'invalid-rlp': null,
 };
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example
 // `PrepareExpired`), `provider-unavailable` the answer it could not use, `passkey-refused` wallet-api's answer to the
-// passkey. `submit-unknown` is no such wrapper: its cause may be a network error, and the payment may have gone out
-// all the same.
-const DEFERRING_CODES = ['submit-refused', 'provider-unavailable', 'passkey-refused'];
+// passkey, `confirmation-failed` the failure of the second confirmation. `submit-unknown` is no such wrapper: its cause
+// may be a network error, and the payment may have gone out all the same.
+const DEFERRING_CODES = ['submit-refused', 'provider-unavailable', 'passkey-refused', 'confirmation-failed'];
 
 // Where an SDK error may carry the wallet-api body or the error it wraps (and `refusal` of the wallet package's
 // PasskeyRefusedError), and how deep: a self-referencing error cannot loop. passkeyUnknownCredential and
@@ -1035,6 +1132,7 @@ export function passkeyPasswordWrong(error: unknown): boolean {
 const PASSKEY_WORDED_CONFIRMATION_CODES = new Set([
   'TransactionConfirmationRequired',
   'TransactionConfirmationInvalid',
+  'confirmation-failed',
   'confirmation-mismatch',
   'confirmation-required',
   'confirmation-unavailable',
@@ -1109,6 +1207,14 @@ export function passkeyErrorText(error: unknown): string | undefined {
   const links = chain(error);
   const codes = codesOf(error);
   const chosen = chosenCode(codes);
+  const own = links.find((item) => item.message !== undefined && PASSKEY_APP_ERROR_TEXTS.includes(item.message));
+  // The gate's failure carries its text and no code, so the package's `confirmation-failed` around it reads as that text.
+  if (chosen === 'confirmation-failed' && own?.message !== undefined) return own.message;
+  // The password prompt of an e-mail session closed at that second confirmation: only the confirmation was declined, and
+  // the text of `send-cancelled` would say that a payment was cancelled, which is false during a cancellation.
+  if (chosen === 'send-cancelled' && codes[0] === 'confirmation-failed') {
+    return PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED;
+  }
   if (chosen !== undefined && PASSKEY_WORDED_CONFIRMATION_CODES.has(chosen) && passwordConfirmationMarked(error)) {
     return PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED;
   }
@@ -1124,7 +1230,6 @@ export function passkeyErrorText(error: unknown): string | undefined {
   }
   const status = links.find((item) => item.status !== undefined)?.status;
   if (status !== undefined && has(STATUS_TEXTS, status)) return STATUS_TEXTS[status];
-  const own = links.find((item) => item.message !== undefined && PASSKEY_APP_ERROR_TEXTS.includes(item.message));
   if (own?.message !== undefined) return own.message;
   // No text is chosen by a message: a failed fetch reaches the wallet only through @dfx.swiss/core, which answers
   // it with status 0 (STATUS_TEXTS), and the wallet fetches nothing of its own (passkey-wallet-api-only.test.ts).

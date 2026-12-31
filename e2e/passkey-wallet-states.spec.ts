@@ -1028,8 +1028,8 @@ test.describe('Passkey receive and send states', () => {
     await expect(failed).toHaveCount(0);
   });
 
-  // The device's re-check right before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the
-  // prepared payment expired after the review, so the device signs nothing and releases it, and the page says so without
+  // wallet-api's answer right before the signature (@dfx.swiss/wallet asks `POST prepare/:prepareId/check`): the prepared
+  // payment can no longer be sent, so the device signs nothing and releases it, and the page says so without
   // Try again. The prepare-changed and sign-check-refused texts of the send have no state of their own: no visitor
   // reaches them (e2e/visual/passkey-catalog.json names why).
   test('shows a payment the device refused to sign because it expired', async ({ page }) => {
