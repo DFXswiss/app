@@ -53,7 +53,7 @@ export const OCP_SENDING_HINT = 'Please do not pay again. You can leave this pag
 // While the state of a payment is read that was confirmed before: whether it was sent is not known until it is read.
 export const OCP_READING = 'Checking the state of your payment…';
 export const OCP_READING_HINT = 'Its outcome is not known yet. Please do not pay again before it is shown here.';
-export const OCP_UNKNOWN ='It is not clear yet whether the merchant took your payment. Do not pay again.';
+export const OCP_UNKNOWN = 'It is not clear yet whether the merchant took your payment. Do not pay again.';
 export const OCP_RECOVER_FROM = 'If this does not clear up, you can take your bitcoin back from {{time}}.';
 export const OCP_RECOVER_HINT =
   'You can take your bitcoin back to your own wallet. If the payment reaches the network first, it stays paid.';
