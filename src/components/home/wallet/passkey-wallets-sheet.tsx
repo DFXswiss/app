@@ -174,10 +174,10 @@ const SECRET_REASONS: WalletImportUnsupportedReason[] = [
 ];
 // What reads like a secret, also while it is not complete yet: more than one word, also numbered or with commas; the
 // beginning of a private key (WIF), alone, behind a prefix (`p2wpkh:`), one of several or in a descriptor, but no number or
-// public key in hex; an extended private key.
+// public key in hex; an extended private key. A key with a mistyped character (0, O, I or l) stays covered.
 const LOOKS_SECRET = [
   /^\W*(?:\d+\W*)?[a-z]+[\s.,;-]\W*(?:\d+\W*)?[a-z]/i,
-  /(?:^|[\s:(,{\]])(?![\da-f]+(?:$|[\s:),}]))[59KLc][1-9A-HJ-NP-Za-km-z]{4,}(?:$|[\s:),}])/,
+  /(?:^|[\s:(,{\]])(?![\da-f]+(?:$|[\s:),}]))[59KLc][\dA-Za-z]{4,}(?:$|[\s:),}])/,
   /[tuvxyz]prv/i,
 ];
 

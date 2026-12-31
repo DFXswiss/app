@@ -57,6 +57,7 @@ import {
   accountSeedImports,
   accountWallets,
   chooseKind,
+  expectNotSent,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
   leaveWallets,
@@ -237,7 +238,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await fillAdd(page, 'Extended public key', 'Cold storage', vprv);
     await walletsStep(page, 'Add wallet').getByRole('button', { name: 'Add wallet' }).click();
     await expect(page.getByRole('alert')).toContainText('It was not sent.');
-    expect(sent.filter((request) => request.includes(vprv))).toEqual([]);
+    expectNotSent(sent, [vprv]);
     expect(await accountWallets(walletAccountId)).toEqual([]);
 
     await walletsStep(page, 'Add wallet').getByLabel('Extended public key').fill(vpub);
@@ -328,8 +329,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       () => seedImportAddresses(stored.id),
       (addresses) => addresses.includes(firstAddress),
     );
-    expect(sent.filter((request) => request.includes(mnemonic))).toEqual([]);
-    expect(sent.filter((request) => request.includes(eleven))).toEqual([]);
+    expectNotSent(sent, [mnemonic, eleven]);
     // The name of recovery words is encrypted with them on wallet-api, never kept on this device.
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
   });
@@ -380,23 +380,10 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       await sheet.getByRole('button', { name: 'Back' }).click();
     }
 
-    // Nothing reached wallet-api, no request carried a secret and no name was kept on the device. Request and secret
-    // are compared as their runs of letters and digits, so a secret is found in whatever form it would travel: split
-    // into a JSON list of addresses, with escaped line breaks or URL-encoded spaces, or in another case.
+    // Nothing reached wallet-api, no request carried a secret, in whatever form it would travel (`carries`), and no name
+    // was kept on the device.
     expect(await accountWallets(walletAccountId)).toEqual([]);
-    const runs = (text: string) =>
-      (
-        text
-          .replace(/\\[nrt]|%[0-9a-f]{2}/gi, ' ')
-          .toLowerCase()
-          .match(/[a-z0-9]+/g) ?? []
-      ).join(' ');
-    for (const secret of secrets) {
-      expect(
-        sent.filter((request) => runs(request).includes(runs(secret))),
-        `a request carried ${secret.slice(0, 6)}…`,
-      ).toEqual([]);
-    }
+    expectNotSent(sent, secrets);
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
   });
 
@@ -568,17 +555,12 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     );
     expect(secrets).toHaveLength(1);
     expect(secrets[0].purpose).toBe('private-key');
-    const ciphertext = secrets[0].ciphertext.toString('latin1');
-    expect(ciphertext).not.toContain(key.wif);
-    expect(secrets[0].ciphertext.toString('hex')).not.toContain(key.privateKeyHex);
+    const { ciphertext } = secrets[0];
+    expect(ciphertext.toString('latin1').includes(key.wif), 'the ciphertext holds the key').toBe(false);
+    expect(ciphertext.toString('hex').includes(key.privateKeyHex), 'the ciphertext holds its raw bytes').toBe(false);
 
     // No request of the page carried the key, its raw bytes or the wallet's name in plaintext.
-    for (const secret of [key.wif, key.privateKeyHex, name]) {
-      expect(
-        sent.filter((request) => request.includes(secret)),
-        `a request carried ${secret.slice(0, 6)}…`,
-      ).toEqual([]);
-    }
+    expectNotSent(sent, [key.wif, key.privateKeyHex, name]);
 
     // A reload keeps the open wallet without a passkey sign-in (switch walletReload, and wallet-api in
     // DEV hands out the session's reload secret; passkey-reload.spec.ts). The further wallets are not kept: they need

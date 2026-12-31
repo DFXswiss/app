@@ -32,8 +32,8 @@ import { expect, test } from './fixtures';
 import { randomRegtestWif } from './fixtures/bip84';
 import {
   accountWallets,
-  carries,
   enterWallet,
+  expectNotSent,
   expectRecognised,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
@@ -93,15 +93,6 @@ async function openImports(page: Page): Promise<Locator> {
 async function closeImports(sheet: Locator): Promise<void> {
   await sheet.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(sheet).toBeHidden();
-}
-
-function expectNotSent(sent: string[], secrets: string[]): void {
-  for (const secret of secrets) {
-    expect(
-      sent.filter((request) => carries(request, secret)),
-      `a request carried ${secret.slice(0, 6)}…`,
-    ).toEqual([]);
-  }
 }
 
 /**

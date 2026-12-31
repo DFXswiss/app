@@ -1554,6 +1554,7 @@ describe('Add wallet as a page of the glass design', () => {
     ['the beginning of a private key in a descriptor', 'wpkh(L1aW4', true],
     ['a private key with its origin in a descriptor', 'wsh(multi(1,[d34db33f/84h]L1aW4aubDF))', true],
     ['a private key behind a prefix', 'p2wpkh:L1aW4', true],
+    ['a private key with a mistyped character', 'L1aW40ubDFB7yfras2S1mN3bqg9nwySY8nkoLmJebSLD5BWv3ENZ', true],
     ['a private key on a later line', 'bc1qw508d6qejx\nL1aW4aubDF\nbc1q', true],
     ['one word', 'abandon', false],
     ['public keys in hex on separate lines', '5a3b0c9d8e7f\n9a3b0c9d8e7f', false],

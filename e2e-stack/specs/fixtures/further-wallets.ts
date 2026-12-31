@@ -274,3 +274,14 @@ export function carries(request: string, secret: string): boolean {
     ).join(' ');
   return runs(request).includes(runs(secret));
 }
+
+/**
+ * No recorded request carries one of `secrets`. The report names the place of the secret in the list and how many
+ * requests carried it, never the secret or a request, which would hold it.
+ */
+export function expectNotSent(sent: string[], secrets: string[]): void {
+  secrets.forEach((secret, at) => {
+    const carrying = sent.filter((request) => carries(request, secret)).length;
+    expect(carrying, `requests that carried secret ${at + 1} of ${secrets.length}`).toBe(0);
+  });
+}

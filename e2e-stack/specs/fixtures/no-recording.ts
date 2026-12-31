@@ -5,9 +5,11 @@ import { expect, type Locator } from '@playwright/test';
  * video, which would hold the secret in the report. Say `test.use(NO_RECORDING)` at the top level of the file (the
  * options belong to the worker). The page snapshot of a failure is off for the whole harness (playwright.config.ts).
  * The report also names every step with the locator and the text of `fill`, also of a test that passed: type a secret with
- * fillSecret and click a recovery word with clickAt. The message of an `expect` is the title of a step too: say how many
- * words were found, never which. no-recording.unit.spec.ts finds a spec file that uses such a secret without
- * NO_RECORDING, that gives one to `fill`, that writes one into a text or that logs the text of a whole page.
+ * fillSecret and click a recovery word with clickAt. The message of an `expect` is the title of a step too, and a failure
+ * prints the value `expect` got: say how many words or requests were found, never which. no-recording.unit.spec.ts finds
+ * the usual forms, by the names of the helpers and of the values: a spec file that uses such a secret without
+ * NO_RECORDING, gives one to `fill`, writes one into a text, gives `expect` a value that holds one or logs the text of a
+ * whole page.
  */
 export const NO_RECORDING = { trace: 'off', screenshot: 'off', video: 'off' } as const;
 
@@ -18,8 +20,22 @@ const SECRET_HELPERS =
 /** A `fill` whose text is named like a secret, for example `fill(input.words)` or `fill(key.wif)`. */
 const SECRET_FILL = /\.fill\([^;\n]*\b(?:words|mnemonic|wif|[tv]prv|secret|passphrase|privateKey(?:Hex)?)\);/;
 
-/** A secret, or a word of one, inside a template text, for example the message of an `expect`: `holds "${word}"`. */
-const SECRET_IN_TEXT = /\$\{(?:\w+\.)*(?:words?!?|plain|mnemonic|wif|privateKey(?:Hex)?)\}/;
+/**
+ * A secret, a word or a part of one, inside a template text, for example the message of an `expect`: `holds "${word}"`
+ * or `carried ${secret.slice(0, 6)}`.
+ */
+const SECRET_IN_TEXT =
+  /\$\{(?:\w+\.)*(?:words?!?|plain|mnemonic|wif|secret|privateKey(?:Hex)?)(?:\.(?:slice|substring|split|at|charAt)\([^}]*)?\}/;
+
+/**
+ * A check whose failure prints a secret: the list of the requests that carry one, a text that must not contain one, or
+ * the words a helper read. Compare first and give `expect` the number or the boolean.
+ */
+const SECRET_IN_CHECK = [
+  /\bexpect\(\s*\w+\.filter\([^;]*?(?:\bcarries\(|\.includes\((?:\w+\.)*(?:words?!?|mnemonic|wif|[tv]prv|secret|privateKey(?:Hex)?)\))/,
+  /\.toContain\((?:\w+\.)*(?:words?!?|mnemonic|wif|[tv]prv|secret|privateKey(?:Hex)?)\)/,
+  /\bexpect\(\s*await (?:wordsWithPassword|shownWords|recoveryWords|mnemonicOf)\(/,
+];
 
 /** The text of a whole page, for example for the log of a failure. */
 const PAGE_TEXT = /\.locator\(\s*'body'\s*\)\s*\.(?:innerText|textContent)\(/;
@@ -34,9 +50,13 @@ export function namesSecret(source: string): boolean {
   return SECRET_FILL.test(source);
 }
 
-/** Whether the source of a spec file writes a secret into a text, or reads the text of a whole page that can hold one. */
+/**
+ * Whether the source of a spec file writes a secret into a text, or, in a file that uses such secrets, gives `expect` a
+ * value that holds one or reads the text of a whole page.
+ */
 export function tellsSecret(source: string): boolean {
-  return SECRET_IN_TEXT.test(source) || (SECRET_HELPERS.test(source) && PAGE_TEXT.test(source));
+  if (SECRET_IN_TEXT.test(source)) return true;
+  return SECRET_HELPERS.test(source) && [PAGE_TEXT, ...SECRET_IN_CHECK].some((pattern) => pattern.test(source));
 }
 
 /**

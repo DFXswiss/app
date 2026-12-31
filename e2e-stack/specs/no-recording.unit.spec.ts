@@ -57,9 +57,32 @@ test.describe('no recording of recovery words and keys', () => {
     expect(tellsSecret('expect(found, `the ciphertext holds "${plain}" as plaintext`).toBe(false);')).toBe(true);
     expect(tellsSecret('console.log(`the key ${key.wif}`);')).toBe(true);
     expect(tellsSecret('expect(found, `${words.length} words`).toBe(0);')).toBe(false);
+    expect(tellsSecret('expect(found, `a request carried ${secret.slice(0, 6)}…`).toBe(0);')).toBe(true);
+    expect(tellsSecret('expect(found, `requests that carried secret ${at + 1}`).toBe(0);')).toBe(false);
     const log = "const text = await page\n  .locator('body')\n  .innerText();";
     expect(tellsSecret(log)).toBe(false);
     expect(tellsSecret(`const words = await recoveryWords(page);\n${log}`)).toBe(true);
+  });
+
+  test('a check whose failure prints a secret is found in a file that uses such secrets', () => {
+    const using = (check: string) => `const key = randomRegtestWif();\n${check}`;
+    for (const check of [
+      'expect(sent.filter((request) => request.includes(mnemonic))).toEqual([]);',
+      'expect(\n  sent.filter((request) => carries(request, key.wif)),\n).toEqual([]);',
+      'expect(ciphertext).not.toContain(key.wif);',
+      "expect(await wordsWithPassword(page, 'wrong')).toBeUndefined();",
+    ]) {
+      expect(tellsSecret(using(check)), check).toBe(true);
+      expect(tellsSecret(check), check).toBe(false);
+    }
+    for (const check of [
+      'expectNotSent(sent, [mnemonic]);',
+      'expect(sent.filter((request) => request.includes(path))).toEqual([]);',
+      "expect(ciphertext.includes(key.wif), 'the ciphertext holds the key').toBe(false);",
+      'expect(await walletAddresses(stored.id)).toContain(key.address);',
+    ]) {
+      expect(tellsSecret(using(check)), check).toBe(false);
+    }
   });
 
   test('the harness writes no page snapshot of a failure', () => {

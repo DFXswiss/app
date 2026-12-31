@@ -509,7 +509,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expectDesk(page);
 
-    expect(await wordsWithPassword(page, 'not the password 0')).toBeUndefined();
+    const refused = (await wordsWithPassword(page, 'not the password 0')) === undefined;
+    expect(refused, 'a wrong password shows no words').toBe(true);
     await leaveSettingsStep(page, wordsStep(page));
     const words = await wordsWithPassword(page, PASSWORD);
     expect(words).toBeDefined();
