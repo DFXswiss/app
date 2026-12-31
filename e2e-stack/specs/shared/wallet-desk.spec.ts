@@ -18,7 +18,9 @@
  * In the glass design (switch walletGlassDesign) a wallet that is known to be empty opens on its welcome view instead:
  * no actions, no total, no history and no cash balances, but the two ways to start, Buy Bitcoin where a bank purchase is
  * offered and Transfer to your wallet. The first test checks that view; the tests of the history and of the cash balances
- * check that it does not name them, and end there.
+ * check that it does not name them, and end there. Where the environment's wallet-api syncs no Bitcoin chain, nobody
+ * knows that the wallet is empty: the app then shows its normal desk, and the tests demand that one, with its actions,
+ * total, history and cash balances (newWalletDesk, fixtures/run-wallet-desk.ts).
  *
  * Not covered: a balance above zero, a history entry and its page /wallet/tx/:txid (a new wallet on Bitcoin mainnet holds nothing
  * and has no transaction), the portfolio chart over time (a new wallet has no points), pull to refresh (a touch gesture).
@@ -29,6 +31,7 @@
  */
 
 import { expect, featureSwitch, test } from '../fixtures/environment';
+import { deskAction, newWalletDesk, welcomeStart } from '../fixtures/run-wallet-desk';
 
 /** The states of the total on the card: an amount with two decimals and the display currency, or a waiting state. */
 const TOTAL_STATE = /^\s*Total balance\s+(\d[\d'’ ,.]*[.,]\s*\d{2}\s*(CHF|€|\$)|Syncing…|Not available yet)/;
@@ -42,22 +45,17 @@ test.describe('DFX Web Wallet: the desk', () => {
         { type: 'topic-label', description: 'New wallet shows its actions and total or the welcome view' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       const { page } = runWallet;
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
-      if (featureSwitch('walletGlassDesign')) {
-        const welcome = page.getByTestId('passkey-welcome');
-        await expect(welcome).toContainText('Your wallet is ready', { timeout: 60_000 });
-        const start = page.getByRole('region', { name: 'How would you like to start?' });
-        await expect(start.getByRole('button', { name: /^Transfer to your wallet / })).toBeEnabled();
-        await expect(page.getByRole('navigation', { name: 'Actions' })).toHaveCount(0);
+      if (featureSwitch('walletGlassDesign') && (await newWalletDesk(page, request)) === 'welcome') {
+        await expect(page.getByTestId('passkey-welcome')).toContainText('Your wallet is ready');
+        await expect(welcomeStart(page, 'Transfer to your wallet')).toBeEnabled();
         await expect(page.getByRole('button', { name: /^Total balance\b/ })).toHaveCount(0);
         return;
       }
-      // With the glass design (switch walletGlassDesign) the two actions also name the bank business they lead to.
-      const actions = page.getByRole('navigation', { name: 'Actions' });
-      await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeEnabled();
-      await expect(actions.getByRole('button', { name: /^Send( or sell)?$/ })).toBeEnabled();
+      await expect(deskAction(page, 'Receive')).toBeEnabled();
+      await expect(deskAction(page, 'Send')).toBeEnabled();
       // The total is the button of the card (passkey-wallet-card.tsx): 'Total balance', then the amount in the display
       // currency, 'Syncing…' while wallet-api computes it, or 'Not available yet' while the desk has none. Only the state
       // is read here; that the new wallet's total is zero is checked last (wallet-z-total.spec.ts).
@@ -75,10 +73,9 @@ test.describe('DFX Web Wallet: the desk', () => {
         { type: 'topic-label', description: 'New wallet shows no transactions' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       const { page } = runWallet;
-      if (featureSwitch('walletGlassDesign')) {
-        await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 60_000 });
+      if (featureSwitch('walletGlassDesign') && (await newWalletDesk(page, request)) === 'welcome') {
         await expect(page.getByRole('heading', { name: 'History', exact: true })).toHaveCount(0);
         return;
       }
@@ -95,10 +92,9 @@ test.describe('DFX Web Wallet: the desk', () => {
         { type: 'topic-label', description: 'New wallet shows EUR and CHF or the welcome view' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       const { page } = runWallet;
-      if (featureSwitch('walletGlassDesign')) {
-        await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 60_000 });
+      if (featureSwitch('walletGlassDesign') && (await newWalletDesk(page, request)) === 'welcome') {
         await expect(page.getByRole('region', { name: 'Cash balances' })).toHaveCount(0);
         return;
       }

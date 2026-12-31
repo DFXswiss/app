@@ -23,7 +23,7 @@ Every test exists once. `e2e-stack/test-environments.json` has one line per spec
 "new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
 ```
 
-`ci` is the test stack in Docker, run by the Full-stack E2E workflow; `dev`, `stg` and `prd` are the running
+`ci` is the test stack in Docker, run outside the CI by the full-stack runs; `dev`, `stg` and `prd` are the running
 development, staging and production systems. The light check requires a line for every spec file and names the line
 to add. A run treats a spec file without its line as `ci` only (never dev, stg or prd) and prints a notice naming it.
 A line without its file, a missing or unknown value, a duplicate line or lines out of order stop every run and name
@@ -71,8 +71,8 @@ loads and console errors of the page since Send.
   up a transaction, blocking a passkey, storing words, keys or addresses of another wallet - stays blocked before it
   leaves. `specs/test-environments.unit.spec.ts` pins the whole set of writes; a new one is a decision of the owner and
   a change of that test.
-- The test enters the sale as a customer does (Send, then "To bank"), with the glass design by the address
-  `/wallet/sell`, and needs the switches `walletTradePages` and
+- The test enters the sale as a customer does (Send, then "To bank"; in the glass design "Send or sell", then Sell, or
+  by the address `/wallet/sell` where the welcome view stands in place of the actions), and needs the switches `walletTradePages` and
   `walletSellFlow`. Where one is off it is skipped, so a run never reports a sale it did not check as passed.
 - The passkey comes from the fixture `runWallet` of `e2e-stack/specs/fixtures/environment.ts`, whose page has a
   Chromium virtual passkey device that answers every passkey prompt by itself (the fixture `virtualPasskey` gives one
@@ -106,6 +106,13 @@ of the DFX Web Wallet at `/wallet` on dev is checked by the live check, one tile
 - What a test changes it changes back in the same test. A step that cannot be undone is walked up to its confirmation
   and cancelled there. Nothing moves value, sends a mail, starts KYC, pays or opens a support ticket.
 - A tile whose page is switched off is skipped with `featureSwitch()`; what wallet-api offers is read from its answer.
+- In the glass design the app greets the new wallet with its welcome view only where wallet-api can know that it is
+  empty, so only where its sync service syncs the wallet's Bitcoin chain. wallet-api of dev held no Bitcoin chain on
+  2026-12-30 (`GET /v1/wallet/esplora/Bitcoin/blocks/tip/height` answered 503 `ChainNotSynced`): every new wallet there
+  keeps the normal desk. The files that check the desk or start from it (`wallet-desk`, `wallet-receive`,
+  `wallet-send`, `wallet-unlock`, `wallet-z-sell`, `wallet-z-total`) ask for that answer first and then demand the one
+  desk that belongs to it (`newWalletDesk` of `e2e-stack/specs/fixtures/run-wallet-desk.ts`): the welcome view where the chain is synced, else
+  the actions, the total and the history. Once dev syncs the chain, they demand the welcome view by themselves.
 
 The writes of the wallet functions on the dev list, each `a write (owner order of 2026-12-28, dev only)`:
 
@@ -286,16 +293,16 @@ review, with the owners `.github/CODEOWNERS` names. How the guard works and what
 
 Every run is logged as JSON lines: the run (environment, start, end, result, app and API version), each test (with its
 topic, above) and step, each console error or warning, and each request on its own line with method, address, status,
-size and its times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured
-is `null`. Tokens, cookies, authorization headers and sensitive query values are removed first. An incomplete log fails
-the run, and so does a version that cannot be read; a test waits for its requests still running before its log is
-written, except those of the page of the run's wallet: each of them is logged where it ends, in the test then running,
-else in the next test or after the last test, and only the close of that page at the end of the run waits for them
-([`e2e-stack/README.md`, "The run's wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A failed test keeps its
-screenshot; no trace is recorded (with its recording on, a page on dev stopped answering after a navigation). A blocked
-error report of the app (POST /v1/log/clientError) stays blocked, and its line names what the app reported: type,
-message, route and build, redacted, never the account or the stack. A run with nothing switched on says so and ends with
-exit code 3, no pass.
+size and its times (connection, first byte, download, total). A request above the default maximum response time (500 ms,
+`docs/response-time-rule.md`) is marked; a time nobody measured is `null`. Tokens, cookies, authorization headers and
+sensitive query values are removed first. An incomplete log fails the run, and so does a version that cannot be read; a
+test waits for its requests still running before its log is written, except those of the page of the run's wallet: each
+of them is logged where it ends, in the test then running, else in the next test or after the last test, and only the
+close of that page at the end of the run waits for them ([`e2e-stack/README.md`, "The run's
+wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A failed test keeps its screenshot; no trace is recorded
+(with its recording on, a page on dev stopped answering after a navigation). A blocked error report of the app (POST
+/v1/log/clientError) stays blocked, and its line names what the app reported: type, message, route and build, redacted,
+never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no pass.
 
 ## The first three tests
 

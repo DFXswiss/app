@@ -37,6 +37,7 @@
 
 import type { ConsoleMessage, Request, Response } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
+import { deskAction, newWalletDesk, openSelection } from '../fixtures/run-wallet-desk';
 import { redactText } from '../fixtures/test-environments';
 
 /**
@@ -71,7 +72,7 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
         { type: 'topic-label', description: 'New passkey wallet: the sale form opens' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request: api }) => {
       const deadline = Date.now() + SALE_DEADLINE_MS;
       const left = (): number => Math.max(1, deadline - Date.now());
       // The wallet's own sale needs both switches: walletTradePages opens /wallet/sell from "To bank", walletSellFlow
@@ -85,14 +86,13 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       // The open wallet: its settings and its two actions.
       const settings = page.getByRole('button', { name: 'Settings' });
       await expect(settings).toBeVisible();
-      const actions = page.getByRole('navigation', { name: 'Actions' });
-      const send = actions.getByRole('button', { name: 'Send', exact: true });
-      // The glass design (switch walletGlassDesign) welcomes a wallet without a balance and offers it no sale.
+      const send = deskAction(page, 'Send');
+      // The glass design (switch walletGlassDesign) welcomes a wallet that is known to be empty and offers it no sale;
+      // where wallet-api cannot know that, its desk keeps the actions (fixtures/run-wallet-desk.ts).
       const glass = featureSwitch('walletGlassDesign');
-      if (glass) {
-        await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: left() });
-      } else {
-        await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+      const desk = glass ? await newWalletDesk(page, api) : undefined;
+      if (!glass) {
+        await expect(deskAction(page, 'Receive')).toBeVisible();
         await expect(send).toBeVisible();
       }
 
@@ -144,9 +144,13 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       const form = page.getByTestId('wallet-sell-form');
       try {
         // Into the sale as a customer goes: Send, then "To bank" of the Send page, which signs the wallet in at DFX and
-        // opens /wallet/sell. In the glass design the page of the sale opens by its address inside the running app (a
-        // page load would open the wallet anew) and signs in itself.
-        if (glass) {
+        // opens /wallet/sell; in the glass design it is Sell of the selection behind "Send or sell". Where the welcome
+        // view stands in place of the actions, the page of the sale opens by its address inside the running app (a page
+        // load would open the wallet anew) and signs in itself.
+        if (desk === 'actions') {
+          const selection = await openSelection(page, 'Send');
+          await selection.getByRole('button', { name: /^Sell / }).click();
+        } else if (desk === 'welcome') {
           await page.evaluate(() => {
             window.history.pushState({}, '', '/wallet/sell');
             window.dispatchEvent(new PopStateEvent('popstate'));
