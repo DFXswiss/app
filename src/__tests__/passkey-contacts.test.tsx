@@ -73,27 +73,31 @@ function deferred<T>() {
 }
 const refusal = (code: string, more: object = {}) => Object.assign(new Error(code), { statusCode: 400, code, ...more });
 
-// wallet-api with a list that a case sets; every change goes through `change`, which answers the contact as sent, and
-// every reading of the list through `read`.
+// wallet-api with a list that a case sets; every change goes through `change`, which answers the contact with the fields
+// that were sent and the others as they were, and every reading of the list through `read`.
 let contacts: Contact[];
 let read: () => Promise<unknown>;
 const change = jest.fn();
 interface Change {
   url: string;
-  data?: { name: string; addresses: { address: string }[] };
+  data?: { name?: string; addresses?: { address: string }[] };
 }
 beforeEach(() => {
   contacts = [ANNA, BEN, CLOSED, NONE];
   mockSpark = undefined;
-  change.mockReset().mockImplementation(async ({ url, data }: Change) =>
-    data
-      ? {
-          id: url.split('/')[2] ?? 'new',
-          name: data.name,
-          addresses: data.addresses.map((item) => address(item.address)),
-        }
-      : undefined,
-  );
+  const changed = new Map<string, Contact>();
+  change.mockReset().mockImplementation(async ({ url, data }: Change) => {
+    if (!data) return undefined;
+    const id = url.split('/')[2] ?? 'new';
+    const before = changed.get(id) ?? contacts.find((contact) => contact.id === id);
+    const contact = {
+      id,
+      name: data.name ?? before?.name,
+      addresses: data.addresses?.map((item) => address(item.address)) ?? before?.addresses,
+    } as Contact;
+    changed.set(id, contact);
+    return contact;
+  });
   read = () => Promise.resolve({ contacts, limits });
   mockRequest.mockReset().mockImplementation((token: string, request: { method: string }) => {
     expect(token).toBe(TOKEN);
@@ -242,7 +246,7 @@ describe.each([
     expect(screen.queryByText('Contact saved.')).toBeNull();
   });
 
-  it('changes a contact: adds up to the limit, removes an address, sends the whole list', async () => {
+  it('changes a contact: adds up to the limit, removes an address, sends the whole list and no name', async () => {
     await open();
     await press('Edit Anna');
     expect(screen.getByLabelText('Name')).toHaveValue('Anna');
@@ -261,7 +265,113 @@ describe.each([
     expect(change).toHaveBeenCalledWith({
       url: 'wallet/contacts/c1',
       method: 'POST',
-      data: { name: 'Anna', addresses: [{ address: 'ben@dfx.swiss' }] },
+      data: { addresses: [{ address: 'ben@dfx.swiss' }] },
+    });
+  });
+
+  it('sends nothing when nothing was changed, also after a change was taken back', async () => {
+    await open();
+    await press('Edit Anna');
+    type('Name', 'Anne');
+    type('Name', 'Anna');
+    type('Address', 'bc1qnew');
+    type('Address', BTC);
+    await press('Save');
+    expect(heading()).toHaveTextContent('Contacts');
+    expect(screen.getByText('Contact saved.')).toBeVisible();
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  // A contact is saved, and the reading after it answers only while the form of Ben is open: Ben has a newer state there.
+  describe('when the list shows a newer state of the contact in the open form', () => {
+    const OLD = 'bc1qold';
+    const NEWER = 'bc1qnewer';
+    const ben = (name: string, ...addresses: string[]): Contact => ({
+      id: 'c2',
+      name,
+      addresses: addresses.map((text) => address(text)),
+    });
+    async function editBen(now: Contact, typing: () => void = () => undefined) {
+      contacts = [ANNA, ben('Ben', OLD)];
+      const { onChoose } = await open();
+      const reading = deferred<unknown>();
+      read = () => reading.promise;
+      await press('Edit Anna');
+      type('Name', 'Anne');
+      await press('Save');
+      await press('Edit Ben');
+      expect(screen.getByLabelText('Address')).toHaveValue(OLD);
+      typing();
+      contacts = [{ ...ANNA, name: 'Anne' }, now];
+      await act(async () => reading.resolve({ contacts, limits }));
+      change.mockClear();
+      // What the page lists after the save is wallet-api's answer to it alone.
+      read = () => new Promise(() => undefined);
+      return onChoose;
+    }
+    const overtaken = () => screen.queryByTestId('passkey-contact-overtaken');
+    const sent = () => change.mock.calls.map(([request]) => [request.url, request.data]);
+
+    it.each(['before', 'after'])('keeps the newer address when only the name is changed %s it arrives', async (when) => {
+      const rename = () => type('Name', 'Benno');
+      const onChoose = await editBen(ben('Ben', NEWER), when === 'before' ? rename : undefined);
+      if (when === 'after') rename();
+      expect(screen.getByLabelText('Name')).toHaveValue('Benno');
+      expect(screen.getByLabelText('Address')).toHaveValue(NEWER);
+      expect(overtaken()).toBeNull();
+      await press('Save');
+      expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno' }]]);
+      await press(/^Benno/);
+      expect(onChoose.mock.calls).toEqual([[{ name: 'Benno', address: NEWER }]]);
+    });
+
+    it('keeps a changed address, says what is saved now and replaces it only by the save', async () => {
+      await editBen(ben('Ben', NEWER), () => type('Address', 'bc1qmine'));
+      expect(screen.getByLabelText('Address')).toHaveValue('bc1qmine');
+      const notice = overtaken();
+      expect(notice).toHaveAttribute('role', 'alert');
+      expect(notice).toHaveTextContent('This contact was changed in the meantime.');
+      expect(within(notice as HTMLElement).getByText(NEWER)).toBeVisible();
+      expect(notice).not.toHaveTextContent('Ben');
+      expect(change).not.toHaveBeenCalled();
+      await press('Save');
+      expect(sent()).toStrictEqual([['wallet/contacts/c2', { addresses: [{ address: 'bc1qmine' }] }]]);
+    });
+
+    it('sends no address once the user takes the one that is saved now', async () => {
+      await editBen(ben('Ben', NEWER), () => type('Address', 'bc1qmine'));
+      type('Address', NEWER);
+      expect(overtaken()).toBeNull();
+      type('Name', 'Benno');
+      await press('Save');
+      expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno' }]]);
+    });
+
+    it('keeps a changed name, says the one that is saved now and shows every newer address', async () => {
+      await editBen(ben('Benjamin', NEWER, 'bc1qmore'), () => type('Name', 'Benno'));
+      expect(screen.getByLabelText('Name')).toHaveValue('Benno');
+      expect(screen.getByLabelText('Address 1')).toHaveValue(NEWER);
+      expect(screen.getByLabelText('Address 2')).toHaveValue('bc1qmore');
+      expect(overtaken()).toHaveTextContent('Benjamin');
+      expect(overtaken()).not.toHaveTextContent(NEWER);
+      await press('Save');
+      expect(sent()).toStrictEqual([['wallet/contacts/c2', { name: 'Benno' }]]);
+    });
+
+    it('shows a newer name where the user changed the address alone, and does not send it', async () => {
+      await editBen(ben('Benjamin', OLD), () => type('Address', 'bc1qmine'));
+      expect(screen.getByLabelText('Name')).toHaveValue('Benjamin');
+      expect(overtaken()).toBeNull();
+      await press('Save');
+      expect(sent()).toStrictEqual([['wallet/contacts/c2', { addresses: [{ address: 'bc1qmine' }] }]]);
+    });
+
+    it('asks to delete the contact by its newest name', async () => {
+      await editBen(ben('Benjamin', NEWER));
+      await press('Delete contact');
+      expect(screen.getByText('Delete Benjamin?')).toBeVisible();
+      await press('Cancel');
+      expect(screen.getByLabelText('Address')).toHaveValue(NEWER);
     });
   });
 
@@ -355,7 +465,7 @@ describe.each([
       expect(change).toHaveBeenLastCalledWith({
         url: 'wallet/contacts/c1',
         method: 'POST',
-        data: { name: 'Zora', addresses: [{ address: 'bc1qnew' }] },
+        data: { name: 'Zora' },
       });
       expect(names()).toEqual(['Edit Ben', 'Edit Clara', 'Edit Dora', 'Edit Zora']);
     });
@@ -608,6 +718,7 @@ describe.each([
       await open();
       await press('Edit Anna');
       if (step === 'Save') {
+        type('Name', 'Anne');
         change.mockRejectedValueOnce(lost());
         await press('Save');
       }
@@ -637,6 +748,7 @@ describe.each([
       await open();
       await press('Edit Anna');
       if (step === 'Delete') await press('Delete contact');
+      else type('Name', 'Anne');
       change.mockRejectedValueOnce(refusal(code, { statusCode }));
       await press(step);
       expect(screen.getByRole('alert')).toBeVisible();
@@ -670,9 +782,24 @@ describe.each([
       },
     );
 
+    it('sends a field again after a lost answer, also when it reads as before, and still nothing else', async () => {
+      await open();
+      await press('Edit Anna');
+      type('Address', 'bc1qnew');
+      change.mockRejectedValueOnce(lost());
+      await press('Save');
+      type('Address', BTC);
+      await press('Save');
+      expect(change.mock.calls.map(([request]) => request.data)).toStrictEqual([
+        { addresses: [{ address: 'bc1qnew' }] },
+        { addresses: [{ address: BTC }] },
+      ]);
+    });
+
     it('reads nothing again on Back after a refusal of the entry', async () => {
       await open();
       await press('Edit Anna');
+      type('Name', 'Anne');
       change.mockRejectedValueOnce(refusal('ContactNameInvalid'));
       await press('Save');
       await press('Back');
@@ -773,6 +900,7 @@ describe.each([
       const saved = deferred<unknown>();
       const view = await open();
       await press('Edit Anna');
+      type('Name', 'Anne');
       change.mockReturnValueOnce(saved.promise);
       await press('Save');
       view.unmount();
@@ -806,7 +934,9 @@ describe.each([
     const stored = jest.spyOn(Storage.prototype, 'setItem');
     await open();
     await press('Edit Anna');
+    type('Name', 'Annabel');
     await press('Save');
+    expect(change).toHaveBeenCalledTimes(1);
     expect(stored).not.toHaveBeenCalled();
     expect(window.location.href).not.toContain('Anna');
     stored.mockRestore();
@@ -979,6 +1109,73 @@ describe.each([
       await settle();
       expect(screen.queryByRole('button')).toBeNull();
       expect(mockRequest).not.toHaveBeenCalled();
+    });
+
+    // A config read again switches the contact book off and on under the send page.
+    it('ends its sheet and its result with the contact book, and leaves the page around them as it is', async () => {
+      const at = (token?: string) =>
+        design(
+          glass,
+          <PasskeyContactSaving token={token}>
+            <input aria-label="Amount" />
+            <PasskeySaveContact address="bc1qnew" />
+          </PasskeyContactSaving>,
+        );
+      const view = render(at());
+      const amount = screen.getByLabelText('Amount');
+      type('Amount', '15000');
+      const show = async (token?: string) => {
+        view.rerender(at(token));
+        await settle();
+        expect(screen.getByLabelText('Amount')).toBe(amount);
+        expect(amount).toHaveValue('15000');
+      };
+      const nothing = () => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.queryByRole('button')).toBeNull();
+        expect(screen.queryByRole('status')).toBeNull();
+      };
+      nothing();
+      await show(TOKEN);
+      await press('Save as contact');
+      type('Name', 'Emil');
+      await show();
+      nothing();
+      // The offer comes back with the contact book, the sheet does not.
+      await show(TOKEN);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await press('Save as contact');
+      expect(screen.getByLabelText('Name')).toHaveValue('');
+      type('Name', 'Emil');
+      await press('Save');
+      expect(screen.getByRole('status')).toHaveTextContent('Contact saved.');
+      contacts = [{ id: 'new', name: 'Emil', addresses: [address('bc1qnew')] }];
+      await show();
+      nothing();
+      await show(TOKEN);
+      nothing();
+    });
+
+    it('offers the address of a Lightning payment when the contact book came only during the payment', async () => {
+      const at = (token?: string) =>
+        design(
+          glass,
+          <PasskeyContactSaving token={token}>
+            <PasskeySaveSparkContact
+              destination={{ kind: 'sparkAddress', family: 'spark', normalized: 'spark1new' }}
+            />
+          </PasskeyContactSaving>,
+        );
+      mockSpark = { status: 'open', wallet: { sending: { stage: 'idle' } } };
+      const view = render(at());
+      mockSpark = { status: 'open', wallet: { sending: { stage: 'done', result: { outcome: 'published' } } } };
+      view.rerender(at());
+      await settle();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(mockRequest).not.toHaveBeenCalled();
+      view.rerender(at(TOKEN));
+      await settle();
+      expect(button('Save as contact')).toBeVisible();
     });
 
     it('drops a list that arrives after the page was left', async () => {

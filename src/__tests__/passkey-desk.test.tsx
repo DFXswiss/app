@@ -11814,6 +11814,41 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         },
       );
 
+      // The same element after a live refresh: the page was not mounted anew, so it keeps what was entered on it.
+      describe.each([true, false])('when a live refresh changes the signal (glass design: %s)', (glass) => {
+        const refresh = async (contacts: boolean) => {
+          const config = (await mockGetConfig()) as { features?: object };
+          mockGetConfig.mockResolvedValue({ ...config, features: { ...config.features, contacts } });
+          await act(async () => publishLiveVersion());
+        };
+
+        it.each([
+          ['/wallet/send', true],
+          ['/wallet/send', false],
+          ['/wallet/send/address', true],
+          ['/wallet/send/address', false],
+        ])('keeps the send panel of %s (named at first: %s)', async (path, first) => {
+          await start(path, glass, first);
+          const element = screen.getByTestId('send-panel');
+          for (const contacts of [!first, first]) {
+            await refresh(contacts);
+            await waitFor(() => expect(panel().onContacts !== undefined).toBe(contacts));
+            expect(screen.getByTestId('send-panel')).toBe(element);
+          }
+        });
+
+        it('keeps the open settings around their row', async () => {
+          await start('/wallet', glass, false);
+          await click('Settings');
+          const dialog = settingsDialog();
+          await refresh(true);
+          await waitFor(() => expect(within(dialog).getByRole('button', { name: /^Contacts/ })).toBeVisible());
+          await refresh(false);
+          await waitFor(() => expect(within(dialog).queryByRole('button', { name: /^Contacts/ })).toBeNull());
+          expect(settingsDialog()).toBe(dialog);
+        });
+      });
+
       it('waits for the config on its page and asks nothing before', async () => {
         offer('Bitcoin');
         mockGetWalletSettings.mockResolvedValue(MAINNET);
@@ -11841,7 +11876,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         },
       );
 
-      it('offers to save the address of a Lightning payment only where wallet-api has the contact book', async () => {
+      it('follows a Lightning payment to a destination for "Save as contact"', async () => {
         await start('/wallet/send', false);
         const { lightning } = mockSendPanel.mock.calls.at(-1)?.[0] as {
           lightning: (target: unknown, back: () => void) => JSX.Element;

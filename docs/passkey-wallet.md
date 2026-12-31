@@ -1116,7 +1116,8 @@ keinen Schlüssel deiner Wallet: Es ist für eine Wallet mit Passkey und eine mi
 Ein Kontakt hat einen Namen und eine oder mehrere Adressen: Bitcoin, Spark oder Lightning. **Add contact** legt ihn an,
 der Stift neben dem Namen öffnet ihn zum Ändern. wallet-api prüft Namen und Adressen; nimmt es eine Adresse nicht an,
 steht der Grund im Formular, und ihr Feld ist markiert. Gehört die Adresse schon einem Kontakt, öffnest du diesen
-Kontakt von dort. **Delete contact** fragt auf der Seite nach, bevor der Kontakt gelöscht ist; deine Zahlungen bleiben,
+Kontakt von dort. **Save** sendet nur, was du geändert hast. Hat inzwischen ein anderes Gerät dasselbe Feld geändert,
+nennt das Formular den Stand, den dein Speichern ersetzen würde. **Delete contact** fragt auf der Seite nach, bevor der Kontakt gelöscht ist; deine Zahlungen bleiben,
 wie sie sind.
 
 ![Add contact mit einer abgelehnten Adresse und markiertem Feld](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-add-refused-chromium-linux.png)

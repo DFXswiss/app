@@ -62,6 +62,11 @@ describe('the routes', () => {
     expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts', method: 'POST', data });
     await updateContact(TOKEN, 'c/1', { name: 'Anna', addresses: ['bc1q', 'a@b.ch'] });
     expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts/c%2F1', method: 'POST', data });
+    // A field that did not change is not sent, not even as undefined.
+    await updateContact(TOKEN, 'c1', { name: 'Anne' });
+    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ name: 'Anne' });
+    await updateContact(TOKEN, 'c1', { addresses: ['bc1q'] });
+    expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ addresses: [{ address: 'bc1q' }] });
     await deleteContact(TOKEN, 'c1');
     expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts/c1/delete', method: 'POST' });
   });

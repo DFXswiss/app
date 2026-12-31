@@ -78,26 +78,28 @@ describe.each([
 
   // The way back the panel names to the Back of its page (SendPageStep.setBack).
   const setBack = jest.fn();
+  // The send page as the desk shows it; `token` is undefined while wallet-api names no contact book.
+  const sendPage = (extra: Partial<Panel>, token?: string) => (
+    <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
+      <SendPageStepContext.Provider value={{ report: jest.fn(), setBack, setBusy: jest.fn() } as never}>
+        <PasskeyContactSaving token={token}>
+          <PasskeySendPanel
+            form
+            loadFees={async () => ({ rates: { fast: 3, normal: 2, slow: 1 } })}
+            send={send}
+            onDone={jest.fn()}
+            network="regtest"
+            availableSats="150000"
+            contact={ANNA}
+            {...extra}
+          />
+        </PasskeyContactSaving>
+      </SendPageStepContext.Provider>
+    </GlassDesignContext.Provider>
+  );
   async function open(extra: Partial<Panel> = {}) {
     setBack.mockReset();
-    const view = render(
-      <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
-        <SendPageStepContext.Provider value={{ report: jest.fn(), setBack, setBusy: jest.fn() } as never}>
-          <PasskeyContactSaving token="wallet-token">
-            <PasskeySendPanel
-              form
-              loadFees={async () => ({ rates: { fast: 3, normal: 2, slow: 1 } })}
-              send={send}
-              onDone={jest.fn()}
-              network="regtest"
-              availableSats="150000"
-              contact={ANNA}
-              {...extra}
-            />
-          </PasskeyContactSaving>
-        </SendPageStepContext.Provider>
-      </GlassDesignContext.Provider>,
-    );
+    const view = render(sendPage(extra, 'wallet-token'));
     await act(async () => undefined);
     return view;
   }
@@ -283,6 +285,61 @@ describe.each([
     await press('Confirm and send');
     await press('Save as contact');
     expect(within(screen.getByRole('dialog', { name: 'Add contact' })).getByLabelText('Address')).toHaveValue(OTHER);
+  });
+
+  // A live refresh of wallet-api's config names the contact book, or no longer names it, during an ordinary payment.
+  it.each([
+    ['comes', undefined, 'wallet-token'],
+    ['goes', 'wallet-token', undefined],
+  ])('keeps recipient, amount and open review of an ordinary payment when the contact book %s', async (_way, from, to) => {
+    const decided = jest.fn();
+    send.mockImplementation(async (input: { destination: string }, confirm: (r: SendReview) => Promise<boolean>) => {
+      const accepted = await confirm(review(input.destination));
+      decided(accepted);
+      return accepted ? { txid: 'ab'.repeat(32) } : new Promise<never>(() => undefined);
+    });
+    const page = (token?: string) =>
+      sendPage({ contact: undefined, onContacts: token ? jest.fn() : undefined, checkDestination: bitcoin }, token);
+    const view = render(page(from));
+    await act(async () => undefined);
+    const change = async (token?: string) => {
+      view.rerender(page(token));
+      await act(async () => undefined);
+    };
+    if (glass) {
+      await act(
+        async () => void fireEvent.change(screen.getByLabelText('Bitcoin address'), { target: { value: OTHER } }),
+      );
+    } else {
+      await press('Enter');
+      const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+      fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: OTHER } });
+      await act(async () => void fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' })));
+    }
+    await amount('15000');
+    const field = screen.getByLabelText('Amount (sats)');
+    const recipient = screen.getByTestId('passkey-send-recipient');
+    const shown = recipient.textContent;
+
+    await change(to);
+    expect(screen.getByLabelText('Amount (sats)')).toBe(field);
+    expect(field).toHaveValue('15000');
+    expect(screen.getByTestId('passkey-send-recipient')).toBe(recipient);
+    expect(recipient).toHaveTextContent(shown as string);
+
+    await press(glass ? 'Continue to review' : 'Continue');
+    const confirm = screen.getByRole('button', { name: 'Confirm and send' });
+    // Back and forth: each of them would decline the review of a panel that is mounted anew.
+    for (const token of [from, to]) {
+      await change(token);
+      expect(screen.getByRole('button', { name: 'Confirm and send' })).toBe(confirm);
+      expect(document.querySelector(`[aria-label="${OTHER}"]`)).toBeInTheDocument();
+      expect(decided).not.toHaveBeenCalled();
+    }
+    await press('Confirm and send');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(decided.mock.calls).toEqual([[true]]);
+    expect(screen.queryByTestId('passkey-save-contact') !== null).toBe(to !== undefined);
   });
 
   it('keeps the name with a refused prepare', async () => {

@@ -74,9 +74,13 @@ function Foot({ children }: { children: ReactNode }): JSX.Element {
   return <div className={`${glass ? 'passkey-step-actions' : 'mt-5'} grid gap-3`}>{children}</div>;
 }
 
+const addressesOf = (contact: Contact) => contact.addresses.map(({ address }) => address);
+const sameTexts = (one: string[], other: string[]) =>
+  one.length === other.length && one.every((text, position) => text === other[position]);
+
 interface ContactFormProps {
   token: string;
-  // The contact to change; none adds one.
+  // The contact to change, in the newest state the page knows; none adds one.
   contact?: Contact;
   // The address of a new contact.
   address?: string;
@@ -96,6 +100,9 @@ interface ContactFormProps {
 
 // The name and the addresses of a contact, as the user types them. wallet-api says what is wrong and which address it is
 // about: that field is marked and takes the focus.
+// A save sends only what the user changed, so nothing else of the contact is written over. When the contact turns out to
+// be another one meanwhile (changed on another device), the fields without a change of the user show its new state, and
+// the ones with a change stay and say what is saved now.
 export function PasskeyContactForm({
   token,
   contact,
@@ -114,11 +121,17 @@ export function PasskeyContactForm({
   const nextKey = useRef(1);
   const [name, setName] = useState(contact?.name ?? '');
   const [fields, setFields] = useState(() =>
-    (contact ? contact.addresses.map((item) => item.address) : [address ?? '']).map((text) => ({
+    (contact ? addressesOf(contact) : [address ?? '']).map((text) => ({
       key: nextKey.current++,
       text,
     })),
   );
+  // The state of the contact the fields were last compared with.
+  const [known, setKnown] = useState(contact);
+  // The fields the user had changed when a newer state of the contact had another value for them.
+  const [overtaken, setOvertaken] = useState({ name: false, addresses: false });
+  // The fields that were sent without an answer: what wallet-api has of them is not known, so they are sent again.
+  const [unsure, setUnsure] = useState({ name: false, addresses: false });
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<ContactRefusal>();
   // The key of the address field the refusal is about.
@@ -145,6 +158,31 @@ export function PasskeyContactForm({
   }, [fields.length]);
 
   const typed = fields.filter((field) => field.text.trim() !== '');
+  const entry = { name, addresses: typed.map((field) => field.text.trim()) };
+  const differs = {
+    name: name !== known?.name,
+    addresses: known === undefined || !sameTexts(entry.addresses, addressesOf(known)),
+  };
+  const changed = { name: differs.name || unsure.name, addresses: differs.addresses || unsure.addresses };
+
+  // The list was read again under the open form (set while rendering, so no older state is ever shown or sent).
+  if (contact && known && contact !== known) {
+    const now = addressesOf(contact);
+    const renamed = contact.name !== known.name;
+    const moved = !sameTexts(now, addressesOf(known));
+    setKnown(contact);
+    if (!changed.name) setName(contact.name);
+    if (moved && !changed.addresses) {
+      setFields((all) => now.map((text, position) => ({ key: all[position]?.key ?? nextKey.current++, text })));
+    }
+    setOvertaken((before) => ({
+      name: before.name || (renamed && changed.name),
+      addresses: before.addresses || (moved && changed.addresses),
+    }));
+  }
+  // What a save would replace although the user has not seen it in the field.
+  const savedName = overtaken.name && differs.name ? known?.name : undefined;
+  const savedAddresses = overtaken.addresses && differs.addresses && known ? addressesOf(known) : undefined;
 
   // `action` answers what stands in the way, or nothing.
   async function attempt(action: () => Promise<ContactRefusal | undefined>): Promise<void> {
@@ -160,14 +198,24 @@ export function PasskeyContactForm({
 
   const save = () =>
     attempt(async () => {
-      const entry = { name, addresses: typed.map((field) => field.text.trim()) };
+      // Nothing was changed, so nothing is sent: wallet-api refuses a change without a field.
+      if (contact && !changed.name && !changed.addresses) {
+        onSaved(contact);
+        return undefined;
+      }
       let saved: Contact;
       try {
         saved = contact
-          ? await updateContact(token, contact.id, entry)
+          ? await updateContact(token, contact.id, {
+              ...(changed.name ? { name } : {}),
+              ...(changed.addresses ? { addresses: entry.addresses } : {}),
+            })
           : await createContact(token, entry, retry.current);
       } catch (caught) {
-        retry.current = retry.current || contactAnswerLost(caught);
+        if (contactAnswerLost(caught)) {
+          retry.current = true;
+          setUnsure(changed);
+        }
         if (contactListStale(caught)) onStale();
         return entryRefusal(token, caught, entry, contact);
       }
@@ -262,6 +310,23 @@ export function PasskeyContactForm({
           >
             {t('Add another address')}
           </button>
+        ) : null}
+        {savedName !== undefined || savedAddresses ? (
+          <div
+            role="alert"
+            className="my-3 rounded-[16px] border border-dfxGray-500 px-4 py-3 text-sm leading-[1.43]"
+            data-testid="passkey-contact-overtaken"
+          >
+            <p className="font-semibold">
+              {t('This contact was changed in the meantime. If you save, your entry replaces what is saved now:')}
+            </p>
+            {savedName !== undefined ? <p className="mt-1 [overflow-wrap:anywhere]">{savedName}</p> : null}
+            {savedAddresses?.map((text) => (
+              <p key={text} className="mt-1 break-all font-mono">
+                {text}
+              </p>
+            ))}
+          </div>
         ) : null}
         {refusal ? (
           <div role="alert" id={alertId} className={ALERT} data-testid="passkey-contact-error">

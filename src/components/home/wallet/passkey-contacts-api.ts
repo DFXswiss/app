@@ -10,6 +10,7 @@ import { walletContactRequest } from './wallet-client';
 //   GET  wallet/contacts             -> ContactBook, ordered by name
 //   POST wallet/contacts             -> the contact   400 the codes of MESSAGES, 409 ContactLimit, ContactAddressDuplicate
 //   POST wallet/contacts/:id         -> the contact; `addresses` replaces the whole list   the same, 404 ContactNotFound
+//        A field that is left out stays as wallet-api has it; at least one has to be there.
 //   POST wallet/contacts/:id/delete  -> nothing       404 ContactNotFound
 // Every route: 429 ContactsRateLimited.
 
@@ -176,7 +177,10 @@ export function withContact(book: ContactBook, contact: Contact): ContactBook {
   return { ...book, contacts: [...others.slice(0, position), contact, ...others.slice(position)] };
 }
 
-const body = ({ name, addresses }: ContactEntry) => ({ name, addresses: addresses.map((address) => ({ address })) });
+const body = ({ name, addresses }: Partial<ContactEntry>) => ({
+  ...(name !== undefined ? { name } : {}),
+  ...(addresses ? { addresses: addresses.map((address) => ({ address })) } : {}),
+});
 
 function contactUrl(id: string): `wallet/contacts/${string}` {
   return `wallet/contacts/${encodeURIComponent(id)}`;
@@ -208,8 +212,9 @@ export async function createContact(token: string, entry: ContactEntry, retry: b
   }
 }
 
-export function updateContact(token: string, id: string, entry: ContactEntry): Promise<Contact> {
-  return walletContactRequest<Contact>(token, { url: contactUrl(id), method: 'POST', data: body(entry) });
+// `change` names only what the user changed: a field that is sent replaces what another device saved meanwhile.
+export function updateContact(token: string, id: string, change: Partial<ContactEntry>): Promise<Contact> {
+  return walletContactRequest<Contact>(token, { url: contactUrl(id), method: 'POST', data: body(change) });
 }
 
 // A contact wallet-api no longer knows (deleted on another device) is gone as well.

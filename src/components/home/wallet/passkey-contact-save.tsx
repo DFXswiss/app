@@ -31,12 +31,20 @@ interface ContactSaving {
 const ContactSavingContext = createContext<ContactSaving | undefined>(undefined);
 
 // Around the send page: it holds the sheet with the name of the new contact, outside the frames of the send steps.
+// `token` is undefined while wallet-api offers no contact book. That can change under an open payment, so the children
+// stand at the same place with and without it: the send page keeps its recipient, its amount and its open review.
 export function PasskeyContactSaving({ token, children }: { token?: string; children: ReactNode }): JSX.Element {
   const [asked, setAsked] = useState<{ address: string; limits: ContactBook['limits']; contact?: Contact }>();
   const [saved, setSaved] = useState<string>();
   const [round, setRound] = useState(0);
   const stale = useRef(false);
-  if (token === undefined) return <>{children}</>;
+  // The sheet and the result end with the contact book and do not come back with it.
+  useEffect(() => {
+    if (token !== undefined) return;
+    setAsked(undefined);
+    setSaved(undefined);
+    stale.current = false;
+  }, [token]);
 
   function end(): void {
     setAsked(undefined);
@@ -46,10 +54,14 @@ export function PasskeyContactSaving({ token, children }: { token?: string; chil
 
   return (
     <ContactSavingContext.Provider
-      value={{ token, saved, round, open: (address, limits) => setAsked({ address, limits }) }}
+      value={
+        token === undefined
+          ? undefined
+          : { token, saved, round, open: (address, limits) => setAsked({ address, limits }) }
+      }
     >
       {children}
-      {asked ? (
+      {asked && token !== undefined ? (
         <PasskeyContactForm
           key={asked.contact?.id ?? 'new'}
           token={token}

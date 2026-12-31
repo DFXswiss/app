@@ -2852,7 +2852,8 @@ export default function PasskeyDesk({
     );
   }
 
-  // The send panel with "Save as contact" after a payment, while wallet-api offers the contact book.
+  // The send panel with "Save as contact" after a payment, while wallet-api offers the contact book. A config read again
+  // may switch the contact book on or off under an open payment: the panel stays the same one.
   function sendPanel(): JSX.Element {
     return (
       <PasskeyContactSaving token={contactsOn ? open?.token : undefined}>{bitcoinSendPanel()}</PasskeyContactSaving>
@@ -2920,7 +2921,9 @@ export default function PasskeyDesk({
                       onBack={back}
                       onDone={() => navigate(WALLET_PATHS.home)}
                     />
-                    {target && contactsOn ? <PasskeySaveSparkContact destination={target} /> : null}
+                    {/* It follows the payment from its start, so it stands here also while there is no contact book:
+                        PasskeyContactSaving then offers nothing. */}
+                    {target ? <PasskeySaveSparkContact destination={target} /> : null}
                   </>
                 ) : (
                   <div className="grid gap-3 px-4 pt-4" data-testid="passkey-spark-destination-unavailable">
