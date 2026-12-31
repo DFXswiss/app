@@ -417,6 +417,7 @@ describe('with the DFX YubiKey app', () => {
     expect(await heading(TITLES.error)).toBeInTheDocument();
   });
 
+  // decided before the app is asked to sign: its status is enough
   const cannotSign: [string, () => void][] = [
     ['does not answer', () => mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'))],
     ['answers its status with an error', () => mockHelper.getHelperStatus.mockRejectedValue(helperError('refused'))],
@@ -425,28 +426,54 @@ describe('with the DFX YubiKey app', () => {
       'names other namespaces only',
       () =>
         mockHelper.getHelperStatus.mockResolvedValue({
-          version: '1.0.0',
+          version: '1.1.0',
           keyPresent: true,
           namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss'],
         }),
     ],
     ['names no namespaces', () => mockHelper.getHelperStatus.mockResolvedValue({ version: '1.0.0', keyPresent: true })],
-    [
-      'refuses the namespace',
-      () => mockHelper.signWithHelper.mockRejectedValue(helperError('denied', 'namespace_refused')),
-    ],
-    ['gives an unreadable answer', () => mockHelper.signWithHelper.mockRejectedValue(helperError('invalid'))],
   ];
 
-  it.each(cannotSign)('offers the touch in the browser when the app %s', async (_, arrange) => {
-    arrange();
-    await confirm();
-
+  async function expectBrowserOffer(): Promise<void> {
     expect(await heading(TITLES.browser)).toBeInTheDocument();
     expect(buttons()).toEqual(['Confirm with a touch', 'Back to the list']);
     expect(mockApproval.verifySelfApproval).not.toHaveBeenCalled();
     // the touches start only on the click
     expect(mockAuth.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+  }
+
+  it.each(cannotSign)('offers the browser without asking the app to sign when it %s', async (_, arrange) => {
+    arrange();
+    await confirm();
+
+    await expectBrowserOffer();
+    expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+  });
+
+  it('compares with the namespace of the challenge, not with one it knows itself', async () => {
+    mockApproval.createSelfApprovalChallenge.mockResolvedValue({
+      challenge: 'c1',
+      message: 'approve me',
+      namespace: 'renamed@api.dfx.swiss',
+      expiry: '2026-12-31T08:10:00.000Z',
+    });
+    await confirm();
+
+    await expectBrowserOffer();
+    expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['refuses the namespace', helperError('denied', 'namespace_refused')],
+    ['refuses the message', helperError('denied', 'message_refused')],
+    ['is gone meanwhile', helperError('unreachable')],
+    ['gives an unreadable answer', helperError('invalid')],
+  ])('offers the browser when the app names the namespace but %s', async (_, error) => {
+    mockHelper.signWithHelper.mockRejectedValue(error);
+    await confirm();
+
+    await expectBrowserOffer();
+    expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
   });
 
   it.each([
