@@ -117,9 +117,8 @@ describe('the residence country', () => {
     const selected = [{ country: DE, tin: '', noTin: false }];
     expect(initialTaxResidenceForm(undefined, DE)).toEqual({ ...emptyTaxResidenceForm(), taxResidences: selected });
     expect(initialTaxResidenceForm(onboarding({ entityType: 'ActiveEntity' }), DE).taxResidences).toEqual(selected);
-    expect(
-      initialTaxResidenceForm(declared({ taxResidences: [{ country: ref(CH) }] }), DE).taxResidences,
-    ).toEqual([{ country: CH, tin: '', noTin: false }]);
+    const earlier = declared({ taxResidences: [{ country: ref(CH) }] });
+    expect(initialTaxResidenceForm(earlier, DE).taxResidences).toEqual([{ country: CH, tin: '', noTin: false }]);
   });
 });
 
