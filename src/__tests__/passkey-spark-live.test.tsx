@@ -248,6 +248,42 @@ describe('the Lightning card and the live version', () => {
     expect(spark.reads).toEqual({ state: 3, payments: 4, sends: 3 });
   });
 
+  it('loads the page "Show more" asks for during a live load, before the next live event is read', async () => {
+    const spark = await mount();
+    const ids = Array.from({ length: 25 }, (_, index) => `payment-${25 - index}`);
+    spark.arrive(ids);
+    await liveEvent();
+
+    spark.hold();
+    await liveEvent();
+    act(() => void wallet().loadMorePayments());
+    // The button says at once that it loads; the package would have ignored the click.
+    expect(wallet().payments.loadingMore).toBe(true);
+    await liveEvent();
+    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
+
+    act(() => spark.release());
+    await settle();
+    expect(paymentIds()).toEqual(ids);
+    expect(wallet().payments.loadingMore).toBe(false);
+    expect(spark.reads).toEqual({ state: 4, payments: 5, sends: 4 });
+  });
+
+  it('lets a load end before it reads for the events that came meanwhile, so quick events hide no answer', async () => {
+    const spark = await mount();
+    spark.arrive();
+    spark.hold();
+    await liveEvent();
+    await liveEvent();
+    await liveEvent();
+    expect(spark.reads).toEqual({ state: 2, payments: 2, sends: 2 });
+
+    act(() => spark.release());
+    await settle();
+    expect(screen.getByTestId('passkey-spark-sats')).toHaveTextContent('3100 sats');
+    expect(spark.reads).toEqual({ state: 3, payments: 3, sends: 3 });
+  });
+
   it('shows no failure of a live load and keeps what it shows; a failure of the timer shows and stays until a load succeeds', async () => {
     const spark = await mount();
     const codes = () => [wallet().balance.errorCode, wallet().payments.errorCode, wallet().sends.errorCode];

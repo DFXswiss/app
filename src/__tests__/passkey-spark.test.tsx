@@ -193,7 +193,8 @@ describe('PasskeySparkScope', () => {
     // requests of a third-party server for the same config (owner decision D2).
     expect(seen).toEqual({
       status: 'open',
-      wallet,
+      // "Show more" goes through the scope, which keeps it during a load (passkey-spark-live.test.tsx).
+      wallet: { ...wallet, loadMorePayments: expect.any(Function) },
       lookups: mockLookups,
       deviceLnurl: mockDeviceLnurl,
       confirmation: 'passkey',

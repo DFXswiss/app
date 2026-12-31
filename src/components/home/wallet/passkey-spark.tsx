@@ -264,35 +264,50 @@ function SparkLink({
   const confirmation = sparkConfirmationOf(open);
 
   const [liveLoads] = useState(quietLiveLoads);
+  // The package ignores loadMorePayments() while it reads the list. "Show more" is kept until that read ended (the
+  // effect of the live events below) and shows as loading meanwhile, so a live event costs the visitor no click.
+  const [moreAsked, setMoreAsked] = useState(false);
+  const withMore = (shown: SparkWalletInterface): SparkWalletInterface => ({
+    ...shown,
+    ...(moreAsked ? { payments: { ...shown.payments, loadingMore: true } } : {}),
+    loadMorePayments: async () => setMoreAsked(true),
+  });
   useEffect(() => {
     onChange(
       unavailable
         ? { status: 'unavailable' }
         : {
             status: 'open',
-            wallet: liveLoads.shown(wallet),
+            wallet: withMore(liveLoads.shown(wallet)),
             lookups: { createLnurlLookup, getLnurlLookup, renewLnurlLookup },
             ...(deviceLnurl ? { deviceLnurl } : {}),
             confirmation,
           },
     );
-  }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);
+  }, [wallet, moreAsked, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);
   useEffect(() => () => onChange(undefined), []);
 
   // A live event of wallet-api (passkey-live.ts) reads balance, payments and sends again together with the desk; the
   // wallet's own timer (15 s) stays the fallback, and what is shown stays until the answer is in. Only while the session
   // runs, as that timer: a session that runs again reads by itself, so an event it missed is not kept for later. After
   // the effect that shows the wallet, so an answer that came with the event is not taken for the answer of this load.
-  // refresh() drops the page "Show more" is loading, so an event during that load is read once the page is in.
+  // refresh() drops the answer of every load under way, so events that arrive during a load are read together, once it
+  // ended; a page "Show more" asked for meanwhile goes first.
   const live = useLiveVersion();
   const liveSeen = useRef(live);
   useEffect(() => {
-    if (liveSeen.current === live || wallet.payments.loadingMore) return;
+    if (!moreAsked && liveSeen.current === live) return;
+    if (wallet.payments.loading || wallet.payments.loadingMore) return;
+    if (moreAsked) {
+      setMoreAsked(false);
+      void wallet.loadMorePayments();
+      return;
+    }
     liveSeen.current = live;
     if (wallet.session.status !== 'running') return;
     liveLoads.start();
     void wallet.refresh();
-  }, [live, wallet.payments]);
+  }, [live, wallet.payments, moreAsked]);
 
   return null;
 }
