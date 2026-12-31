@@ -1502,6 +1502,9 @@ function LegalEntityData({ rootRef, code, isLoading, step, onDone }: EditProps):
   );
 }
 
+// the API and the form name the field `nationality`; the type of the SDK names it `country`
+type NationalityFormData = KycNationalityData & { nationality: Country };
+
 function NationalityData({ rootRef, code, isLoading, step, connectionCountry, onDone }: EditProps): JSX.Element {
   const { nationalityCountries, translate, translateError } = useSettingsContext();
   const nationalityField = useCountryField(nationalityCountries);
@@ -1516,7 +1519,7 @@ function NationalityData({ rootRef, code, isLoading, step, connectionCountry, on
     getValues,
     setValue,
     formState: { errors, isSubmitted },
-  } = useForm<KycNationalityData>({ mode: 'onTouched' });
+  } = useForm<NationalityFormData>({ mode: 'onTouched' });
 
   // preselects the country of the connection, only while the customer never touched the field (a cleared field is null)
   useEffect(() => {
@@ -1524,7 +1527,7 @@ function NationalityData({ rootRef, code, isLoading, step, connectionCountry, on
     if (country && getValues('nationality') === undefined) setValue('nationality', country, { shouldValidate: true });
   }, [nationalityCountries, connectionCountry]);
 
-  function onSubmit(data: KycNationalityData) {
+  function onSubmit(data: NationalityFormData) {
     if (!step.session) return;
 
     setIsUpdating(true);

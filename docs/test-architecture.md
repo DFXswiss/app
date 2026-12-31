@@ -1009,7 +1009,7 @@ nationality preselects the country of the connection …`) fetches the real answ
   and adds `connectionCountry: 'CH'`, because the stack's requests come from private addresses, for which the API
   names no country. A green run proves that the form preselects this country and that the API stores it on Next. It
   does **not** prove that the API sends the field or that it derives the right country from a real client address;
-  DFXswiss/backend tests the first in `kyc.controller.delegation.spec.ts`.
+  DFXswiss/backend tests both with one Swiss address in `kyc-ident-type.customer-flow.spec.ts`.
 - **The beneficial owner cases SQL-seed a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` and the two onboarding cases of
   `e2e-stack/specs/kyc-tax-residence.spec.ts` (`seedStrictTfa` in `e2e-stack/specs/fixtures/strict-tfa.ts`) insert a
   `kyc_log` TfaLog `Strict (App)` for the addresses the browser's requests reach the API from (front-api, or the
