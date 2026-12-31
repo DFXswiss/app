@@ -3968,7 +3968,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   parameters the wallet receives (the ones web3 1.x sent), how results are formatted and how failures are passed
   on. It does not prove that a real wallet answers like those objects, that a transaction reaches a chain, or the
   real poll timing.
-  Known defect: `waitForReceipt` asks the wallet for the receipt every second until the transaction is mined, which
+  Known defect: `waitForReceipt` asks the wallet for the receipt every second, for about 750 seconds at most, which
   breaks the same [hard rule](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The Solana wallet hook test replaces the wallet adapters and the Solana hook.**
   `src/hooks/wallets/__tests__/solana-wallets.hook.test.ts` runs `usePhantom` and `useTrustSol` against

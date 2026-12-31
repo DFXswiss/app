@@ -510,8 +510,9 @@ gesendet oder wartet auf Bestätigung (**Cancelling…**), die Zahlung ist storn
 **Confirmed**), oder das Netzwerk hat die Stornierung abgelehnt (**Sent, waiting for confirmation**); dann bietet die
 Seite **Cancel payment** erneut an. Die Transaktionsseite liest den Stand von wallet-api alle 30 Sekunden neu, solange
 die gezeigte Transaktion nicht abgeschlossen ist, also nicht nur während einer Stornierung, sondern bei jeder
-eingehenden oder ausgehenden Zahlung, die noch auf ihre Bestätigung wartet. Sie pausiert, solange die Prüfung einer
-Stornierung oder Beschleunigung offen oder der Browser offline ist.
+eingehenden oder ausgehenden Zahlung, die noch auf ihre Bestätigung wartet. Bei einer eingehenden Zahlung liest sie auch
+weiter, solange die Transaktion, die sie beschleunigt, noch wartet oder storniert wird. Sie pausiert, solange die Prüfung
+einer Stornierung oder Beschleunigung offen oder der Browser offline ist.
 
 Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt bei jeder dieser Zahlungen die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
