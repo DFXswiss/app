@@ -777,6 +777,21 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `Kyc`; `kyc.level` and `mail` stay as the API answers them. A green visual run therefore does not
   prove that the API offers this account a ticket, the mail-first redirect, the closed form of an
   account the API offers no ticket, nor which limit request the API offers the account.
+- **The support form security-type visual spec answers GET /v2/user itself.**
+  `e2e/support-issue-security-type.spec.ts` fulfils `/v2/user` with a synthetic user with and without
+  `capabilities.canCreateSecurityIssue`, and the bootstrap GETs with fixtures; unmatched `/v1/**` and `/v2/**`
+  calls get `501`, and the session is a synthetic unsigned JWT. A green run proves only that the open type list
+  shows or leaves out "Security" for such an answer, in each language. It does not prove that the API sends the
+  signal or takes a ticket of that type.
+- **The staff security-type visual spec answers every request itself.** `e2e/support-staff-security-type.spec.ts` fulfils
+  the staff user with `capabilities.canCreateSecurityIssue: true`, the ticket lists and the bootstrap GETs with fixtures.
+  A green run proves only how the two filters and the create form look with "Security" chosen, not that the API filters by
+  the type.
+- **The full-stack cases of the ticket type SecurityIssue follow the signal of the harness's API.**
+  `e2e-stack/specs/support.spec.ts`, `support-dashboard.spec.ts` and `realunit.spec.ts` read
+  `capabilities.canCreateSecurityIssue` of the real `GET /v2/user` and record `api:canCreateSecurityIssue=on|off`. While the
+  API does not send it, a green run proves only that no screen offers the type; it does not prove that a security ticket
+  is created or found by the filter. The RealUnit case sets the customer's service provider by SQL as its starting row.
 - **The closed support ticket form visual spec answers GET /v2/user itself.**
   `e2e/support-issue-ticket-closed.spec.ts` fulfils `/v2/user` with a synthetic user with a mail whose
   `capabilities.createSupportTicket` and `capabilities.requestLimitIncrease` are unavailable without a
