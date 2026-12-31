@@ -1552,9 +1552,10 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByText('Lightning (Spark)')).not.toBeInTheDocument();
     expect(screen.queryByTitle('spark1identityaddress000000')).not.toBeInTheDocument();
 
-    await browse('/wallet/receive');
-    const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { readReceive: (family: string) => string };
-    expect(props.readReceive('bitcoin')).toBe('bcrt1qreceiveaddress2');
+    await browse('/wallet/receive?network=bitcoin');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
+    await browse('/wallet/receive?network=spark');
+    expect(screen.getByTestId('spark-receive')).toBeInTheDocument();
     expect(sparkIdentity).not.toHaveBeenCalled();
   });
 
@@ -10254,10 +10255,10 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(mockSaveWalletMode).not.toHaveBeenCalled();
   });
 
-  it('offers the three networks of Mainnet on Receive and Bitcoin Onchain under its real name', async () => {
+  it('offers the three networks of Mainnet and EVM on Receive, and Bitcoin Onchain under its real name', async () => {
     await home();
     await browse('/wallet/receive');
-    expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+    expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning', 'EVM']);
     // Spark is wallet-api's Lightning receive, never an address of the key ring.
     await click('Spark', screen.getByRole('group', { name: 'Network' }));
     expect(within(screen.getByTestId('passkey-network-spark')).getByTestId('spark-receive')).toBeInTheDocument();
@@ -10962,7 +10963,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       offer(...DEV);
       await home(MAINNET);
       await browse('/wallet/receive');
-      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning', 'EVM']);
       // A link to a network of the other mode on the same page: not available, nothing else opens.
       await browse('/wallet/receive?network=waystone');
       expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent(
@@ -10983,7 +10984,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.queryByTestId('send-panel')).toBeNull();
     });
 
-    it('DEV Mainnet stays as it is: its total, the Bitcoin send panel without a choice, and the choice of Receive', async () => {
+    it('DEV Mainnet: its total, the Bitcoin send panel without a choice, and the choice of Receive with EVM', async () => {
       offer(...DEV);
       await home(MAINNET);
       await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
@@ -10992,7 +10993,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
       expect(screen.getByTestId('send-panel')).toBeInTheDocument();
       await browse('/wallet/receive');
-      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning', 'EVM']);
       expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
     });
 
@@ -11122,9 +11123,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
     });
 
-    it('with the switch walletExpertMode off and several Mainnet networks: the receive panel and Bitcoin send panel as before', async () => {
+    it('with the switch walletExpertMode off and several Mainnet networks without EVM: the receive panel and Bitcoin send panel as before', async () => {
       FeatureFlags.walletExpertMode = false;
-      offer(...DEV);
+      offer('Bitcoin', 'Spark', 'Lightning', 'Waystone');
       await home(OFF);
       await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
       await click('Receive');
@@ -12000,6 +12001,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     ])('without Expert mode and with %j: glass %s keeps the family panel: %s', async (ids, glass, panel) => {
       FeatureFlags.walletExpertMode = false;
       offer(...ids);
+      // The glass design opens the first network at once, here also Lightning.
+      mockClient.lightningAddress.mockResolvedValue({ status: 'registered', address: 'satoshi@dfx.swiss' });
       open(ring(), { bitcoinNetwork: 'mainnet' });
       await renderDesk({}, '/wallet/receive', glass);
       expect(screen.queryByTestId('receive-panel') !== null).toBe(panel);
