@@ -1,7 +1,13 @@
 import jsQR from 'jsqr';
 import { expect, test, type Locator, type Page } from './visual/fixtures';
 import { darkEdges, expectSystemEdge, outlines } from './helpers/glass-look';
-import { fulfillJson, openDesk, openHistory, registerThroughGuidance, SEND_DESTINATION } from './helpers/passkey-wallet';
+import {
+  fulfillJson,
+  openDesk,
+  openHistory,
+  registerThroughGuidance,
+  SEND_DESTINATION,
+} from './helpers/passkey-wallet';
 import { TO_REVIEW, enterSendAddress, openCameraFixture, openSelection, openSendForm } from './helpers/passkey-spec';
 import { openWalletBuy } from './helpers/wallet-buy-fixtures';
 import { openWalletSell, SELL_PAYABLE } from './helpers/wallet-sell-fixtures';
