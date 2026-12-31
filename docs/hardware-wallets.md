@@ -26,7 +26,9 @@ The page follows the live updates of the open session, reads the list on opening
 data"; no timer of its own asks wallet-api again (RCV-4). While such a read runs, "Reload data" reads "Reloading…" (at
 the first one "Loading…") and cannot be pressed again, until the list, and in an open account also its balance, is in;
 a list that fails shows "Your hardware wallet accounts could not be loaded. Try again later." in every view that has the
-control. A read that a live update starts shows nothing of that. Without internet it shows "Your own-key wallets are not
+control. A read that a live update starts shows nothing of that. "Reload data" reads what wallet-api stored last:
+wallet-api has no call that orders a fresh comparison of a Bitcoin account with the node, a known defect against point 4
+of the hard rule on events (CONTRIBUTING.md). Without internet it shows "Your own-key wallets are not
 available offline." and no balance, history or address; only a payment whose submit has started keeps its view (HW-4).
 
 ## A BitBox02 as a device account
@@ -82,6 +84,10 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     leaves the prepared one to the next prepare of the account. So does a list or config that no longer lets the account
     send, also while the page is online: the page releases nothing then, and the coins of the payment stay reserved until
     the next prepare of the account or the end of the payment's lifetime.
+  - The fee estimates, the price of a bitcoin and the display currency of the account have no event at wallet-api. The
+    send reads them when it opens and again with every event of the open session (`ready` after a reconnect included) and
+    on focus; no timer of its own asks for them. An amount typed in a currency keeps the price it was typed at, and a
+    prepared payment keeps its fee, which the review and the BitBox02 show.
   - A reload loses the send; the next prepare of the account releases an earlier payment that was not submitted.
 - **HW-5 The device of the account.** A connected BitBox02 whose account key is not the account's reads "This BitBox02
   does not belong to this account."; it signs nothing and shows no address. Checking an address, or sending, without a

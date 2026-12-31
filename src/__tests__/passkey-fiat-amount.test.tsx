@@ -29,7 +29,11 @@ import {
   usablePrice,
   useBtcPrices,
 } from '../components/home/wallet/passkey-fiat-amount';
-import type { FiatValueAnswer, SendFiat } from '../components/home/wallet/passkey-fiat-value';
+import {
+  FIAT_VALUE_DEBOUNCE_MS,
+  type FiatValueAnswer,
+  type SendFiat,
+} from '../components/home/wallet/passkey-fiat-value';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import { PasskeySendPanel, type SendPayment, type SendReview } from '../components/home/wallet/passkey-transfer';
 import { FeatureFlags } from '../config/feature-flags';
@@ -283,6 +287,55 @@ describe('the prices of one bitcoin', () => {
     expect(load).toHaveBeenCalledTimes(3);
     expect(load).toHaveBeenCalledWith(SATS_PER_BTC, 'chf', undefined);
     expect(result.current.CHF).toEqual({ price: '80000', testValue: false, stale: false });
+  });
+
+  // `version` is the live version: every `ready` of wallet-api's stream raises it.
+  function versioned(load: SendFiat['load']) {
+    const fiat: SendFiat = { currency: 'CHF', load, blockchain: 'BitcoinRegtest' };
+    return renderHook(({ version, held }) => useBtcPrices(fiat, true, version, held), {
+      initialProps: { version: 0, held: false },
+    });
+  }
+
+  it('asks again with a new live version and keeps the price before until the answer, or after a failure', async () => {
+    const { load, pending } = deferredLoad();
+    const { result, rerender } = versioned(load);
+    await act(async () => pending.forEach(({ resolve }) => resolve({ value: '80000' })));
+    rerender({ version: 1, held: false });
+    expect(load).toHaveBeenCalledTimes(6);
+    expect(result.current.CHF?.price).toBe('80000');
+    await act(async () => pending.slice(3).forEach(({ resolve }) => resolve({ value: '90000' })));
+    expect(result.current.CHF?.price).toBe('90000');
+    load.mockImplementation(() => Promise.reject(new Error('PricesNotSynced')));
+    rerender({ version: 2, held: false });
+    await act(async () => undefined);
+    expect(result.current.CHF?.price).toBe('90000');
+  });
+
+  it('drops an answer that a later version overtook', async () => {
+    const { load, pending } = deferredLoad();
+    const { result, rerender } = versioned(load);
+    rerender({ version: 1, held: false });
+    await act(async () => pending.slice(3).forEach(({ resolve }) => resolve({ value: '90000' })));
+    await act(async () => pending.slice(0, 3).forEach(({ resolve }) => resolve({ value: '80000' })));
+    expect(result.current.CHF?.price).toBe('90000');
+  });
+
+  it('changes no price while an amount holds it, and asks again once it is released', async () => {
+    const { load, pending } = deferredLoad();
+    const { result, rerender } = versioned(load);
+    await act(async () => pending.forEach(({ resolve }) => resolve({ value: '80000' })));
+    // The answer of a read that was on its way when the amount was typed.
+    rerender({ version: 1, held: false });
+    rerender({ version: 1, held: true });
+    await act(async () => pending.slice(3).forEach(({ resolve }) => resolve({ value: '90000' })));
+    expect(result.current.CHF?.price).toBe('80000');
+    rerender({ version: 2, held: true });
+    expect(load).toHaveBeenCalledTimes(6);
+    rerender({ version: 2, held: false });
+    expect(load).toHaveBeenCalledTimes(9);
+    await act(async () => pending.slice(6).forEach(({ resolve }) => resolve({ value: '100000' })));
+    expect(result.current.CHF?.price).toBe('100000');
   });
 
   it('drops the failures that arrive after the panel is gone', async () => {
@@ -617,6 +670,120 @@ describe('the send amount in fiat', () => {
     fireEvent.click(chip('CHF, switch to EUR'));
     fireEvent.click(chip('EUR, switch to USD'));
     expect(chip('USD, switch to BTC')).toBeInTheDocument();
+  });
+
+  // wallet-api sends no event for a new price or fee, but asks its clients to load everything again on every `ready`.
+  describe('with a new live version', () => {
+    let fees = FEES;
+    let price = '80000';
+    let feesRefused = false;
+    const load = async (): Promise<FiatValueAnswer> => ({ value: price });
+    const panel = (live: number, send: SendPayment) => (
+      <PasskeySendPanel
+        live={live}
+        loadFees={async () => {
+          if (feesRefused) throw new Error('FeeEstimatesStale');
+          return fees;
+        }}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        availableSats="150000"
+        fiat={{ currency: 'CHF', load, blockchain: 'BitcoinRegtest' }}
+      />
+    );
+
+    beforeEach(() => {
+      fees = FEES;
+      price = '80000';
+      feesRefused = false;
+    });
+
+    async function open(send: SendPayment = jest.fn()) {
+      const { rerender } = render(panel(0, send));
+      await act(async () => undefined);
+      await openAmount();
+      return (live: number) => act(async () => rerender(panel(live, send)));
+    }
+
+    it('converts at the new price, and never moves an amount that is typed in a currency', async () => {
+      const next = await open();
+      fireEvent.click(chip('BTC, switch to sats'));
+      fireEvent.click(chip('sats, switch to CHF'));
+      price = '100000';
+      await next(1);
+      type('Amount (CHF)', '10');
+      expect(screen.getByTestId('passkey-amount-btc')).toHaveTextContent(/^0\.0001 BTC$/);
+      price = '50000';
+      await next(2);
+      expect(screen.getByTestId('passkey-amount-btc')).toHaveTextContent(/^0\.0001 BTC$/);
+      await act(async () => type('Amount (CHF)', ''));
+      type('Amount (CHF)', '10');
+      expect(screen.getByTestId('passkey-amount-btc')).toHaveTextContent(/^0\.0002 BTC$/);
+    });
+
+    it('shows the new fee estimates in the open review, and keeps the prepared payment and its fee', async () => {
+      const send = reviewingSend();
+      const next = await open(send);
+      type('Amount (BTC)', '0.00015');
+      fireEvent.click(continueButton());
+      const review = await screen.findByTestId('passkey-send-review');
+      const fast = () => within(review).getByRole('button', { name: /^Fast/ });
+      expect(fast()).toHaveTextContent('9 sat/vB');
+      fees = { rates: { fast: 20, normal: 12, slow: 2 } };
+      await next(1);
+      expect(fast()).toHaveTextContent('20 sat/vB');
+      feesRefused = true;
+      await next(2);
+      expect(fast()).toHaveTextContent('20 sat/vB');
+      expect(review).toHaveTextContent('Network fee141 sats');
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    });
+
+    it('asks the value of the same amount again, and shows the one before until the answer', async () => {
+      const wait = () =>
+        act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, FIAT_VALUE_DEBOUNCE_MS + 50));
+        });
+      const next = await open();
+      type('Amount (BTC)', '0.00015');
+      price = '12.00';
+      await wait();
+      expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('12.00');
+      price = '15.00';
+      await next(1);
+      expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('12.00');
+      await wait();
+      expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('15.00');
+    });
+
+    it('takes back that no estimates are available', async () => {
+      feesRefused = true;
+      const next = await open();
+      expect(screen.getByText('Fee estimates are not available.')).toBeInTheDocument();
+      feesRefused = false;
+      await next(1);
+      expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
+    });
+
+    it('keeps the fees asked for last when the answers overtake each other', async () => {
+      const answers: ((next: typeof FEES) => void)[] = [];
+      const loadFees = () => new Promise<typeof FEES>((resolve) => answers.push(resolve));
+      const view = (live: number) => (
+        <PasskeySendPanel live={live} loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />
+      );
+      const send = reviewingSend();
+      const { rerender } = render(view(0));
+      rerender(view(1));
+      await act(async () => answers[1]({ rates: { fast: 20, normal: 12, slow: 2 } }));
+      await act(async () => answers[0](FEES));
+      await openAmount();
+      type('Amount (BTC)', '0.00015');
+      fireEvent.click(continueButton());
+      const review = await screen.findByTestId('passkey-send-review');
+      expect(within(review).getByRole('button', { name: /^Fast/ })).toHaveTextContent('20 sat/vB');
+    });
   });
 
   it('sends everything in fiat as in BTC', async () => {

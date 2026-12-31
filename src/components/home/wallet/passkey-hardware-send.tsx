@@ -8,6 +8,7 @@ import { SEND_WITHDRAWN, errorCode, type HardwareWalletEntry } from './passkey-h
 import type { ConnectedDevice, HardwareDevices } from './passkey-hardware-devices';
 import { resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
 import { HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
+import { useLiveVersion } from './passkey-live';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
 import { submitFailureCode } from './passkey-submit';
@@ -71,6 +72,7 @@ export default function PasskeyHardwareSend({
   const scrollRef = useLayoutContext()?.scrollRef;
   const walletApi = useWalletApi(session.token);
   const destinationCheck = useWalletFeature('destinationCheck');
+  const live = useLiveVersion();
   const network = session.bitcoinNetwork;
   const blockchain = bitcoinBlockchain(network);
   const [currency, setCurrency] = useState<WalletCurrency>(() =>
@@ -83,18 +85,23 @@ export default function PasskeyHardwareSend({
   // The payment this view runs: the next one, or leaving the view, takes its turn away.
   const turn = useRef(0);
 
-  // The display currency the account keeps at wallet-api, as the desk reads it; CHF until it answers.
+  // The display currency the account keeps at wallet-api, as the desk reads it; CHF until it answers. wallet-api sends no
+  // event when another session changes it: it is read again with every live version, so with every `ready` as well.
   useEffect(() => {
-    if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return;
+    if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return undefined;
+    let newest = true;
     createWalletClient()
       .walletSettings(session)
       .then(
         (settings) => {
-          if (isWalletCurrency(settings.currency)) setCurrency(settings.currency);
+          if (newest && isWalletCurrency(settings.currency)) setCurrency(settings.currency);
         },
         () => undefined,
       );
-  }, [session.token]);
+    return () => {
+      newest = false;
+    };
+  }, [session.token, live]);
 
   // Ends the payment before, where it was not handed over yet, and answers whether the new turn is still the current one.
   function takeTurn(): () => boolean {
@@ -210,6 +217,7 @@ export default function PasskeyHardwareSend({
       form
       onFit={onFit}
       sellDisabled
+      live={live}
       network={network}
       availableSats={availableSats}
       fiat={FeatureFlags.walletFiatValues ? { currency, load: walletApi.getBtcValue, blockchain } : undefined}

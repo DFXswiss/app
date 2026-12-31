@@ -2094,7 +2094,12 @@ export function PasskeySendPanel({
   form = false,
   onFit,
   onReceive,
+  live = 0,
 }: {
+  // The live version of the open wallet (passkey-live.ts). wallet-api sends no event for new fees and prices, but asks
+  // its clients to load everything again on every `ready`: each new version reads both again. An amount typed in a
+  // currency keeps its price, and a prepared payment keeps its fee.
+  live?: number;
   // A payment a hardware wallet signs: what the review shows while the payment is confirmed, signed and sent, and the
   // Back of that step, which ends the payment instead of leaving it to run behind the page. `onForm`: Back led from the
   // review, or from the outcome of the payment, to the amount form.
@@ -2284,26 +2289,43 @@ export function PasskeySendPanel({
     progressStatusRef.current = progress?.status;
   }, [progress]);
 
+  // The fees on opening the panel and with every live version. Of reads that overtake each other the one asked last
+  // counts; a failed one keeps the fees already shown.
+  const feeReads = useRef({ asked: 0, shown: 0 });
+  function readFees(): Promise<SendFees> {
+    const own = ++feeReads.current.asked;
+    return loadFeesRef.current().then((next) => {
+      if (own > feeReads.current.shown) {
+        feeReads.current.shown = own;
+        setFees(next);
+        setFeesFailed(false);
+      }
+      return next;
+    });
+  }
   useEffect(() => {
-    let alive = true;
-    loadFeesRef.current().then(
-      (next) => {
-        if (alive) setFees(next);
-      },
-      () => {
-        if (alive) setFeesFailed(true);
-      },
-    );
-    return () => {
-      alive = false;
+    readFees().catch(() => {
+      if (feeReads.current.shown === 0) setFeesFailed(true);
+    });
+  }, [live]);
+
+  useEffect(
+    () => () => {
       sendGenerationRef.current += 1;
       decideRef.current?.(false);
       decideRef.current = undefined;
-    };
-  }, []);
+    },
+    [],
+  );
 
-  // The prices of one bitcoin in the display currencies (switch walletFiatAmount), asked on the amount step only.
-  const prices = useBtcPrices(fiat, fiatAmount && (stage === 'amount' || stage === 'preparing'));
+  // The prices of one bitcoin in the display currencies (switch walletFiatAmount), asked on the amount step only. An
+  // amount that stands in a currency holds them: its BTC never move under the user's hands.
+  const prices = useBtcPrices(
+    fiat,
+    fiatAmount && (stage === 'amount' || stage === 'preparing'),
+    live,
+    fiatUnit !== undefined && amount !== '',
+  );
   const priceOf = (currency: WalletCurrency): string | undefined => prices[currency]?.price;
   const entryUnit: EntryUnit = fiatUnit ?? unit;
   const units = fiatAmount
@@ -2410,6 +2432,7 @@ export function PasskeySendPanel({
           ? availableSats
           : undefined
       : undefined,
+    live,
   );
   // Glass design: Send everything shows the balance in the field, in the unit the amount is typed in.
   const maxText =
@@ -2529,10 +2552,8 @@ export function PasskeySendPanel({
   // next-block rate follows the mempool from block to block. The Ultra choice takes the fresh rate; when wallet-api no
   // longer sends one, the payment is prepared at Fast. A failed reload keeps the fees and the rate already shown.
   async function freshFeeRate(choice: SendFeeRate): Promise<SendFeeRate> {
-    const fresh = await loadFeesRef.current().catch(() => undefined);
+    const fresh = await readFees().catch(() => undefined);
     if (fresh === undefined) return choice;
-    setFees(fresh);
-    setFeesFailed(false);
     if (!isUltraFeeRate(choice)) return choice;
     const rate = ultraFeeRate(fresh);
     const next: SendFeeRate = rate === undefined ? 'fast' : { ultra: rate };

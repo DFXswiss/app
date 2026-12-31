@@ -38,6 +38,7 @@ import { FeatureFlags } from '../config/feature-flags';
 import { SEND_WITHDRAWN, type HardwareWalletEntry } from '../components/home/wallet/passkey-hardware-api';
 import type { ConnectedDevice, HardwareDevices } from '../components/home/wallet/passkey-hardware-devices';
 import PasskeyHardwareSend, { CONFIRM_AGAIN, CONFIRM_ON_BITBOX } from '../components/home/wallet/passkey-hardware-send';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import type { PasskeySendPanel, SendInput, SendReview } from '../components/home/wallet/passkey-transfer';
 
@@ -157,6 +158,22 @@ describe('the send of a device account', () => {
     show();
     await act(async () => undefined);
     expect(panel().fiat?.currency).toBe('CHF');
+  });
+
+  // Another session changed it: wallet-api sends no event for that, but every `ready` raises the live version.
+  it('follows the currency of the account with every live version, and hands the panel that version', async () => {
+    show();
+    await waitFor(() => expect(panel().fiat?.currency).toBe('EUR'));
+    const before = panel().live as number;
+    let late!: (settings: unknown) => void;
+    mockSettings.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    act(() => publishLiveVersion());
+    expect(panel().live).toBe(before + 1);
+    mockSettings.mockResolvedValue({ currency: 'USD' });
+    act(() => publishLiveVersion());
+    await waitFor(() => expect(panel().fiat?.currency).toBe('USD'));
+    await act(async () => late({ currency: 'CHF' }));
+    expect(panel().fiat?.currency).toBe('USD');
   });
 
   it('shows no fiat value and asks for no currency while the wallet shows none', () => {

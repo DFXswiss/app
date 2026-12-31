@@ -155,8 +155,13 @@ export function reviewFiat(
 // The value of `sats` (the whole sats of the typed amount) in the display currency for the amount step: asked
 // FIAT_VALUE_DEBOUNCE_MS after the amount last changed. Which amounts can be valued (format, at most 21 million BTC)
 // is wallet-api's decision: its refusal, like any failure, shows nothing. An answer for an older amount, currency or
-// blockchain is dropped. While `sats` is undefined (empty, invalid, Send everything) nothing is asked.
-export function useFiatValue(fiat: SendFiat | undefined, sats: string | undefined): ShownFiatValue | undefined {
+// blockchain is dropped. While `sats` is undefined (empty, invalid, Send everything) nothing is asked. A new `version`
+// (the live version, passkey-live.ts) asks again for the same amount; the value before shows until the answer is in.
+export function useFiatValue(
+  fiat: SendFiat | undefined,
+  sats: string | undefined,
+  version = 0,
+): ShownFiatValue | undefined {
   const [shown, setShown] = useState<{ key: string; value: ShownFiatValue }>();
   // The page builds `load` anew on every render; only the amount, the currency and the blockchain start a request.
   const loadRef = useRef(fiat?.load);
@@ -192,7 +197,7 @@ export function useFiatValue(fiat: SendFiat | undefined, sats: string | undefine
       current = false;
       clearTimeout(timer);
     };
-  }, [key]);
+  }, [key, version]);
 
   return shown !== undefined && shown.key === key ? shown.value : undefined;
 }
