@@ -21,10 +21,8 @@ import {
 } from '@dfx.swiss/react-components';
 import { useEffect, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
-import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 
 export function useKycStepIcon() {
   const { translate } = useSettingsContext();
@@ -114,7 +112,6 @@ interface KycStatusProps {
 export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Element | null {
   const { translate } = useSettingsContext();
   const { user } = useUserContext();
-  const { user: customer } = useCustomerUser();
   const { getKycInfo } = useKyc();
   const { navigate } = useNavigation();
   const { levelToString, limitToString, canRequestLimitIncrease } = useKycHelper();
@@ -148,10 +145,10 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
   }
 
   // Without the KYC info the API decides the way of the limit button (capability requestLimitIncrease of /v2/user, read
-  // from the session account's user): the limit request where it is offered, else the KYC flow, which shows the next
-  // step. A capability the API does not send counts as not offered (customerKycCapabilities).
+  // by useKycHelper from the session account's user): the limit request where it is offered, else the KYC flow, which
+  // shows the next step. A capability the API does not send counts as not offered.
   function onFallbackLimitIncrease() {
-    return customerKycCapabilities(customer).requestLimitIncrease.available
+    return canRequestLimitIncrease
       ? navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
       : navigate('/kyc');
   }

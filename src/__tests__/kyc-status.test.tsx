@@ -3,14 +3,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { KycStatus, KycStatusTable } from '../components/kyc-status';
 
 // The KYC status of the account screen and the KYC overview. Whether a completed KYC offers the limit request is the
-// API's requestLimitIncrease of the session's account (useKycHelper().canRequestLimitIncrease, and in the fallback
-// without KYC info the capability of useCustomerUser), never the KYC level.
+// API's requestLimitIncrease of the session's account (useKycHelper().canRequestLimitIncrease, also in the fallback
+// without KYC info), never the KYC level.
 
 const mockNavigate = jest.fn();
 const mockGetKycInfo = jest.fn();
 const mockUserContext: { user?: { kyc: { level: number; hash?: string }; tradingLimit: unknown } } = {};
 const mockKycHelper = { canRequestLimitIncrease: false };
-const mockCustomerUser: { user?: { capabilities?: object } } = {};
 
 // The SDK ships ES modules that Jest does not transform, so its enums and isStepDone are mirrored here.
 jest.mock('@dfx.swiss/react', () => ({
@@ -87,7 +86,6 @@ jest.mock('../hooks/kyc-helper.hook', () => ({
     canRequestLimitIncrease: mockKycHelper.canRequestLimitIncrease,
   }),
 }));
-jest.mock('../hooks/customer-user.hook', () => ({ useCustomerUser: () => mockCustomerUser }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
 const LIMIT_REQUEST = { pathname: '/support/issue', search: '?issue-type=LimitRequest' };
@@ -109,7 +107,6 @@ async function renderStatus(showStartButton?: boolean) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockKycHelper.canRequestLimitIncrease = false;
-  mockCustomerUser.user = {};
   mockUserContext.user = { kyc: { level: 10, hash: 'HASH' }, tradingLimit: { limit: 100 } };
 });
 
@@ -184,12 +181,13 @@ describe('KycStatus', () => {
     expect(mockGetKycInfo).not.toHaveBeenCalled();
   });
 
+  // useKycHelper reads requestLimitIncrease of the session account's user and answers false for a missing capability
+  // (kyc-helper.hook.test.tsx); the fallback follows only that answer.
   it.each([
-    ['offers it', 0, { requestLimitIncrease: { available: true } }, LIMIT_REQUEST],
-    ['names the missing KYC', 50, { requestLimitIncrease: { available: false, missingPrerequisite: 'Kyc' } }, '/kyc'],
-    ['sends no capability', 50, undefined, '/kyc'],
-  ])('leads the fallback limit button where the API %s', async (_, level, capabilities, target) => {
-    mockCustomerUser.user = capabilities ? { capabilities } : {};
+    ['offers it', 0, true, LIMIT_REQUEST],
+    ['does not offer it (missing KYC or no capability)', 50, false, '/kyc'],
+  ])('leads the fallback limit button where the API %s', async (_, level, allowed, target) => {
+    mockKycHelper.canRequestLimitIncrease = allowed;
     // the level beside it decides nothing
     mockUserContext.user = { kyc: { level }, tradingLimit: { limit: 100 } };
     await renderStatus();
