@@ -1,0 +1,17 @@
+9e4df021,2026-12-30T18:44:47Z,103.194,8,pass,,e2e/financial dashboard
+9e4df021,2026-12-30T18:46:31Z,155.509,8,fail,,e2e/harness
+9e4df021,2026-12-30T18:49:07Z,697.534,8,pass,,e2e/kyc
+9e4df021,2026-12-30T19:05:52Z,85.691,8,pass,,e2e/passkey kyc
+9e4df021,2026-12-30T19:07:19Z,1177.573,8,fail,,e2e/passkey wallet
+9e4df021,2026-12-30T19:26:57Z,73.759,8,pass,,e2e/passkey wallet functions
+9e4df021,2026-12-30T18:26:56Z,1106.565,8,pass,,e2e/stack setup
+9e4df021,2026-12-30T19:00:45Z,164.047,8,pass,,e2e/wallet entry points
+9e4df021,2026-12-30T19:03:29Z,142.526,8,pass,,e2e/wallet support
+9e4df021,2026-12-30T17:58:20Z,4.398,4,pass,,jest/financial dashboard
+9e4df021,2026-12-30T17:58:57Z,12.133,4,pass,,jest/kyc
+9e4df021,2026-12-30T17:59:38Z,47.147,4,pass,,jest/passkey desk
+9e4df021,2026-12-30T18:00:59Z,16.030,4,pass,,jest/passkey wallet
+9e4df021,2026-12-30T18:01:46Z,6.791,4,pass,,jest/wallet client
+9e4df021,2026-12-30T18:02:25Z,25.899,4,pass,,jest/wallet connections
+9e4df021,2026-12-30T18:03:18Z,4.922,4,pass,,jest/wallet support
+9e4df021,2026-12-30T17:57:19Z,31.304,4,pass,,tooling/release gate

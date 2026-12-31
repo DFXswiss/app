@@ -14,7 +14,18 @@ import { join } from 'path';
 // (`withoutUserActivation`, the prompt /wallet opens by itself). Since 2.0.0-beta.5 it also has the check between the
 // passkey confirmation and the signature (DFXswiss/packages#405) and the parallel answers to the public-key requests of
 // one poll (DFXswiss/packages#400).
-// Core 2.0.0-beta.13 and react 2.0.0-beta.15 were the release of DFXswiss/packages#423 (their
+// Core 2.0.0-beta.19 and react 2.0.0-beta.22 (core ^2.0.0-beta.19) were the release of DFXswiss/packages#443 (their
+// `gitHead` 1db70e23): the portfolio by asset (`WalletPortfolioHolding`, the optional `WalletPortfolio.holdings`), the
+// asset of a registry entry (`WalletRegistryAsset.asset`) and the portfolio source `spark`. They differ from core
+// 2.0.0-beta.18 and react 2.0.0-beta.21 before them, built from the base of that pull request (`gitHead` e1110ee7),
+// only in these type declarations. The releases between the earlier pins and these add calls and types for wallets of
+// own keys and BitBox02 accounts (the key proof that binds an xpub wallet or a key set to the account,
+// `getWalletDeviceChallenge`, `bindWalletDevice`, `getUltraDescriptorChallenge`, `deleteUltraDescriptor`, a prepare
+// request of a device), the next receive address of a wallet (`WalletReceive`) and a long poll of a Spark send that an
+// `AbortSignal` ends; a failed asset list of react's asset context is logged and keeps the list loaded before, so it is
+// no uncaught error; and `useSparkWallet` cancels a Lightning send whose view closes before the user's yes
+// (`cancelSend`). Core 2.0.0-beta.13 and react 2.0.0-beta.15 (core ^2.0.0-beta.13) before them were the release of
+// DFXswiss/packages#423 (their
 // `gitHead` d50e51a1): the calls of the key pair login (`getInviteConfig`, `requestKeyPairChallenge`,
 // `signInWithKeyPair`) with their types, and `AccountMergePreview.loginKey`. Against core 2.0.0-beta.9 and react
 // 2.0.0-beta.11 before them their code differs besides only in `Blockchain`, which no longer names Arweave
@@ -34,7 +45,7 @@ import { join } from 'path';
 // Wallet of Satoshi answers on walletofsatoshi.com with a callback on livingroomofsatoshi.com). React 2.0.0-beta.9
 // (core ^2.0.0-beta.7) before it was the release of
 // DFXswiss/packages#404 (release commit 2da17a7a, its `gitHead`): a call refused with 401 goes out again only with a
-// refreshed session of the same account (sdk-api-resend-account.test.ts), which react 2.0.0-beta.15 keeps; its code
+// refreshed session of the same account (sdk-api-resend-account.test.ts), which react 2.0.0-beta.22 keeps; its code
 // differs from 2.0.0-beta.3 only in hooks/api.hook. Core 2.0.0-beta.7 (`gitHead` f7595fac) had the code of
 // 2.0.0-beta.4 and differed only in its version; core moves with react and stays one copy for wallet and react. React
 // 2.0.0-beta.3 before it was the release of

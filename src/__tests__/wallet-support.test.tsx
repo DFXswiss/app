@@ -489,8 +489,8 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(mockChat.loadTickets).toHaveBeenCalledTimes(1);
   });
 
-  // The 100 ms rule (docs/100-ms-rule.md): the requests a page waits for run side by side, so the tickets are not read
-  // only after the account answered.
+  // The response time rule (docs/response-time-rule.md): the requests a page waits for run side by side, so the tickets
+  // are not read only after the account answered.
   it('reads the account and the tickets side by side on arrival', async () => {
     const account = deferred<unknown>();
     const load = deferred();

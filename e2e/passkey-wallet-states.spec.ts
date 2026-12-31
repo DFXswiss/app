@@ -139,7 +139,7 @@ async function showAllAssets(page: Page): Promise<void> {
   await page.getByRole('region', { name: 'Your assets' }).getByRole('button', { name: 'Show all' }).click();
 }
 
-// With the asset list, an asset row expands to the address of its network.
+// With the asset list, an asset row expands to its networks and the wallet's address on them.
 async function expandAsset(page: Page, name: string): Promise<void> {
   const toggle = page
     .getByTestId('passkey-asset-row')
@@ -409,15 +409,44 @@ test.describe('Passkey wallet home states', () => {
     await shot(page, 'passkey-home-portfolio-failed.png');
   });
 
-  test('lists only the registry assets with their balances and values', async ({ page }) => {
+  test('lists one row per asset with its balance and value over all networks', async ({ page }) => {
     await openLoadedWallet(page, { portfolio: 'assets' });
-    // Two assets at first, the others behind "Show all".
     await expect(page.getByTestId('passkey-asset-row')).toHaveCount(2);
-    await showAllAssets(page);
-    await expect(page.getByTestId('passkey-asset-row')).toHaveCount(3);
+    await expect(page.getByText('0.002 BTC', { exact: true })).toBeVisible();
     await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
-    await expect(page.getByText('0.0005 BTC', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-network')).toHaveCount(0);
     await shot(page, 'passkey-home-assets.png');
+  });
+
+  test('names the networks of an asset with their balances once its row is expanded', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'lightning' });
+    await expect(page.getByTestId('passkey-asset-row')).toHaveCount(1);
+    await expandAsset(page, 'Bitcoin');
+    const networks = page.getByTestId('passkey-asset-network');
+    await expect(networks).toHaveCount(2);
+    await expect(networks.nth(0)).toContainText('0.0015 BTC');
+    await expect(networks.nth(1)).toContainText('Spark');
+    await expect(networks.nth(1)).toContainText('0.00021 BTC');
+    await shot(page, 'passkey-home-asset-networks.png');
+  });
+
+  test('shows no balance of an asset as complete while one of its networks syncs', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'lightningSyncing' });
+    const row = page.getByTestId('passkey-asset-row');
+    await expect(row).toHaveCount(1);
+    await expect(row.getByTestId('passkey-asset-value')).toHaveText('Syncing…');
+    await expandAsset(page, 'Bitcoin');
+    await expect(page.getByTestId('passkey-asset-network').nth(0)).toContainText('0.0015 BTC');
+    await expect(page.getByTestId('passkey-asset-network').nth(1)).toContainText('Syncing…');
+    await shot(page, 'passkey-home-asset-network-syncing.png');
+  });
+
+  test('says the assets are not available where wallet-api names no balance per asset', async ({ page }) => {
+    await openLoadedWallet(page, { portfolio: 'noHoldings' });
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-assets-error')).toHaveText('Assets not available');
+    await expect(page.getByTestId('passkey-asset-row')).toHaveCount(0);
+    await shot(page, 'passkey-home-no-holdings.png');
   });
 
   test('lists the EUR and CHF balances of the linked DFX account after the registry assets', async ({ page }) => {
@@ -426,7 +455,7 @@ test.describe('Passkey wallet home states', () => {
     await expect(rows).toHaveCount(2);
     await showAllAssets(page);
     await expect(rows).toHaveCount(3);
-    await expect(rows.nth(1)).toHaveAttribute('data-source', 'fiat');
+    await expect(rows.nth(1)).toHaveAttribute('data-asset', 'fiat:EUR');
     await expect(rows.nth(1)).toContainText('Euro');
     await expect(rows.nth(2)).toContainText('Swiss franc');
     await expect(rows.nth(2)).toContainText('Cash balance');
@@ -455,7 +484,7 @@ test.describe('Passkey wallet home states', () => {
 
   test('shows the reused-address hint when every address is used', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
-    await expandAsset(page, 'Bitcoin');
+    await expandAsset(page, 'Test Bitcoin');
     await expect(page.getByTestId('passkey-address-reuse')).toBeVisible();
     await shot(page, 'passkey-home-address-reuse.png');
   });
@@ -467,21 +496,21 @@ test.describe('Passkey wallet home states', () => {
     await expect(page.getByRole('heading', { name: 'Your wallet' })).toHaveCount(0);
     await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
-    await expect(row.getByRole('button', { name: /^Bitcoin/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(row.getByRole('button', { name: /^Test Bitcoin/ })).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByTestId('passkey-asset-address')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Copy address/ })).toHaveCount(0);
 
-    await expandAsset(page, 'Bitcoin');
+    await expandAsset(page, 'Test Bitcoin');
     // The row names no kind of address: On-Chain, Spark and Lightning belong to Receive.
     await expect(row.getByTestId('passkey-asset-address').getByText('Address', { exact: true })).toBeVisible();
     // The expanded row is the state of the shots passkey-home-address-reuse and passkey-home-address-copied.
-    await expect(row.getByRole('button', { name: 'Copy address Bitcoin', exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Copy address Test Bitcoin', exact: true })).toBeVisible();
   });
 
   test('shows the copied-address toast', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openLoadedWallet(page);
-    await expandAsset(page, 'Bitcoin');
+    await expandAsset(page, 'Test Bitcoin');
     await page.getByRole('button', { name: /^Copy address/ }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
     await shot(page, 'passkey-home-address-copied.png');
@@ -4560,6 +4589,8 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
 }
 
 // `bitcoin` false: wallet-api offers no Bitcoin Onchain, so the home has no Bitcoin history to wait for.
+// The Lightning balance is part of the asset BTC of the asset list. It has a card of its own only on a home without
+// that list (`registryOff`), which this returns; beside the list it returns the place of the Lightning notice.
 async function openSparkWallet(
   page: Page,
   fixture: SparkFixture,
@@ -4576,12 +4607,14 @@ async function openSparkWallet(
     if ((request.postData() ?? '').includes('"spark"')) sparkAddressStored += 1;
   });
   await (bitcoin ? openLoadedWallet : openWallet)(page, { config: SPARK_FAMILIES, sparkAccount: true, ...options });
-  const balance = page.getByTestId('passkey-spark-balance');
-  await expect(balance).toBeVisible();
+  const card = page.getByTestId('passkey-spark-balance');
+  const alone = options.portfolio === 'registryOff';
+  await expect(alone ? card : region(page, 'Your assets')).toBeVisible();
+  await expect(card).toHaveCount(alone ? 1 : 0);
   // Once by the sign-in of the package, once by the desk's own address sync.
   await expect.poll(() => sparkAddressStored, { timeout: 30000 }).toBeGreaterThanOrEqual(2);
   await expect(page.getByRole('status').filter({ hasText: 'wallet account' })).toHaveCount(0);
-  return balance;
+  return alone ? card : page.getByTestId('passkey-spark-notice');
 }
 
 // Receive, then the network Spark, which shows the Spark address of wallet-api's answer.
@@ -4595,47 +4628,53 @@ async function openSparkReceive(page: Page, fixture: SparkFixture): Promise<Loca
 }
 
 test.describe('Passkey Spark states', () => {
+  // A home without the asset list: wallet-api has its registry off.
+  const NO_LIST: DeskRouteOptions = { portfolio: 'registryOff' };
+
   test('shows the Lightning balance with the time of its last sync', async ({ page }) => {
-    const balance = await openSparkWallet(page, SPARK_RUNNING);
+    const balance = await openSparkWallet(page, SPARK_RUNNING, NO_LIST);
     await expect(balance.getByTestId('passkey-spark-sats')).toHaveText('21000 sats');
     await expect(balance.getByRole('status')).toContainText('Updated');
     await shot(page, 'passkey-spark-home-balance.png');
   });
 
-  test('counts the Lightning wallet in the total and lists it among the assets', async ({ page }) => {
-    await openSparkWallet(page, SPARK_RUNNING, { portfolio: 'lightning' });
-    // wallet-api's holding of the Spark wallet (source spark), shown as any registry asset; the total is wallet-api's.
-    await expect(page.getByText('0.00021 BTC').first()).toBeVisible();
+  test('counts the Lightning wallet in the one row of Bitcoin, without a balance of its own', async ({ page }) => {
+    const notice = await openSparkWallet(page, SPARK_RUNNING, { portfolio: 'lightning' });
+    // 150 000 sats on Bitcoin and 21 000 on Spark: wallet-api's sum and total, and no word about a session that runs.
+    await expect(page.getByTestId('passkey-asset-row')).toHaveCount(1);
+    await expect(page.getByTestId('passkey-asset-value')).toContainText('0.00171 BTC');
+    await expect(notice).toHaveCount(0);
     await shot(page, 'passkey-spark-home-portfolio.png');
   });
 
   const SPARK_FIAT = { chf: '15.23', eur: '16.31', usd: '19.08', priceTime: '2026-12-01T09:59:30.000Z', stale: false };
 
   test("shows wallet-api's value of the Lightning balance in the display currency", async ({ page }) => {
-    const balance = await openSparkWallet(page, { ...SPARK_RUNNING, fiat: SPARK_FIAT });
+    const balance = await openSparkWallet(page, { ...SPARK_RUNNING, fiat: SPARK_FIAT }, NO_LIST);
     await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText('CHF 15.23');
     await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveCount(0);
     await shot(page, 'passkey-spark-home-balance-fiat.png');
   });
 
   test('marks the value of the Lightning balance while not every price is current', async ({ page }) => {
-    const balance = await openSparkWallet(page, {
-      ...SPARK_RUNNING,
-      fiat: { ...SPARK_FIAT, usd: null, stale: true },
-    });
+    const balance = await openSparkWallet(
+      page,
+      { ...SPARK_RUNNING, fiat: { ...SPARK_FIAT, usd: null, stale: true } },
+      NO_LIST,
+    );
     await expect(balance.getByTestId('passkey-spark-fiat')).toHaveText('CHF 15.23');
     await expect(balance.getByTestId('passkey-spark-fiat-stale')).toHaveText('Not every price is current.');
     await shot(page, 'passkey-spark-home-balance-fiat-stale.png');
   });
 
   test('says syncing until wallet-api names a Lightning balance', async ({ page }) => {
-    const balance = await openSparkWallet(page, { status: 'running', sats: null, syncedAt: null });
+    const balance = await openSparkWallet(page, { status: 'running', sats: null, syncedAt: null }, NO_LIST);
     await expect(balance.getByRole('status')).toHaveText('Syncing…');
     await shot(page, 'passkey-spark-home-syncing.png');
   });
 
   test('says that the Lightning balance could not be updated', async ({ page }) => {
-    const balance = await openSparkWallet(page, { status: 'running', stateFails: true });
+    const balance = await openSparkWallet(page, { status: 'running', stateFails: true }, NO_LIST);
     await expect(balance.getByRole('status')).toHaveText('The Lightning balance could not be updated.');
     await shot(page, 'passkey-spark-home-balance-failed.png');
   });
@@ -4672,9 +4711,27 @@ test.describe('Passkey Spark states', () => {
   ];
   for (const [name, fixture, sentence] of sessionStates) {
     test(`shows the Lightning session state ${name}`, async ({ page }) => {
-      const balance = await openSparkWallet(page, fixture);
+      const balance = await openSparkWallet(page, fixture, NO_LIST);
       await expect(balance.getByRole('status')).toHaveText(sentence);
       await shot(page, `passkey-spark-home-${name}.png`);
+    });
+  }
+
+  // Beside the asset list Lightning names no balance: only a session the visitor has to know about has a word there.
+  for (const [name, fixture, sentence] of sessionStates) {
+    const silent = name === 'connecting' || name === 'paused';
+    if (!silent && name !== 'retrying' && name !== 'stopped-in-use') continue;
+    test(`${silent ? 'says nothing of' : 'shows'} the Lightning session state ${name} beside the asset list`, async ({
+      page,
+    }) => {
+      const notice = await openSparkWallet(page, fixture, { portfolio: 'lightning' });
+      if (silent) {
+        await expect(notice).toHaveCount(0);
+        return;
+      }
+      await expect(notice.getByRole('status')).toHaveText(sentence);
+      await expect(notice).not.toContainText('sats');
+      await shot(page, `passkey-spark-notice-${name}.png`);
     });
   }
 
@@ -6820,6 +6877,8 @@ async function installReferral(page: Page, fixture: ReferralFixture = {}): Promi
       return fulfillJson(route, {
         ...dfxUser(address),
         kyc: { level: fixture.level ?? 50, status: 'Completed', hash: '' },
+        // as the DFX API derives it (customer-kyc-access.ts of DFXswiss/backend: recommendations from level 50)
+        capabilities: { canRecommend: (fixture.level ?? 50) >= 50 },
       });
     }
     if (method === 'GET' && path === '/v2/user/ref') {

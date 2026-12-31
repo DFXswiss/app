@@ -666,7 +666,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   OpenCryptoPayExpired: PASSKEY_ERROR_OPEN_CRYPTO_PAY_EXPIRED,
   OpenCryptoPayRateLimited: PASSKEY_ERROR_LOOKUP_RATE_LIMITED,
   // Listed by @dfx.swiss/core 2.0.0-beta.23 for functions the app does not offer yet: the price and position of an asset,
-  // the swap through DFX a payment pays, and the proof of an own-key wallet (device account or key set). Their own texts
+  // the swap through DFX a payment pays, and the proof of an own-key wallet (docs/own-key-wallets.md). Their own texts
   // come with those changes; until then the general sentence shows and the code goes to the diagnostic.
   AssetNotFound: null,
   SwapInvalid: null,

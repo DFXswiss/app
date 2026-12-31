@@ -1,9 +1,9 @@
 // The first reads of a support page (src/components/wallet-support/support-reads.ts) and the slot that starts them
 // (src/components/home/wallet-support.tsx). The slot starts the reads a page shows first while the pages' code is still
 // on its way, so the data never waits for the code, also on the first support page of a fresh page load
-// (docs/100-ms-rule.md); the page then takes them, and reads anew only on its Try again. Each test of the slot loads it
-// afresh (jest.resetModules), so the pages' code is not loaded yet when it shows. The pages' code is replaced by a page
-// that takes its first read and shows what it got; the real pages take them in wallet-support.test.tsx.
+// (docs/response-time-rule.md); the page then takes them, and reads anew only on its Try again. Each test of the slot
+// loads it afresh (jest.resetModules), so the pages' code is not loaded yet when it shows. The pages' code is replaced
+// by a page that takes its first read and shows what it got; the real pages take them in wallet-support.test.tsx.
 
 import type { WalletSupportActions } from '../components/home/wallet/passkey-desk';
 import { SupportReads } from '../components/wallet-support/support-reads';
