@@ -767,8 +767,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   that a mail opened the ticket, or that the session is a real staff login.
 - **The staff customer-origin visual spec answers boot, the ticket list and the ticket itself.**
   `e2e/support-customer-origins.spec.ts` fulfils every request with fixtures and invented names. A green run proves
-  that the list and the account data render those origins, in the light and the dark theme. It does not prove which
-  origins the API answers for a customer; the test in `e2e-stack/specs/support-dashboard.spec.ts` reads a real one.
+  that the list renders those origins in the light and the dark theme, and the account data in the light one. It does
+  not prove which origins the API answers for a customer; the test in `e2e-stack/specs/support-dashboard.spec.ts` reads
+  a real one once the API sends the field.
 - **The full-stack case of the customer origin writes the customer's wallet as a starting row.**
   `e2e-stack/specs/support-dashboard.spec.ts` writes a wallet by SQL and sets it on the customer's user, instead of a
   sign-up with the parameter `wallet`. While the API sends no origin, a green run proves only that the list and the

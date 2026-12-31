@@ -418,20 +418,19 @@ describe('SupportDashboardIssueScreen panels', () => {
     expect(screen.queryByRole('option', { name: '-' })).not.toBeInTheDocument();
   });
 
-  it.each([
-    {
-      name: 'every origin the API names',
-      customerOrigins: ['Orchid', 'Tulip', 'Acacia'],
-      shown: 'Orchid, Tulip, Acacia',
-    },
-    { name: 'no row for an empty list', customerOrigins: [], shown: undefined },
-    { name: 'no row without the field', customerOrigins: undefined, shown: undefined },
-  ])('shows the origin of the customer: $name', async ({ customerOrigins, shown }) => {
-    const account = { id: 8, status: 'Active', kycLevel: '50', annualVolume: 1000, kycHash: 'h', customerOrigins };
-    mockGetIssueData.mockResolvedValue(issue(1, { account }));
-    await renderLoaded();
+  it('shows every origin of the customer, and no row for an empty list or without the field', async () => {
+    const originRowOf = async (customerOrigins?: string[]): Promise<string | null | undefined> => {
+      const account = { id: 8, status: 'Active', kycLevel: '50', annualVolume: 1000, kycHash: 'h', customerOrigins };
+      mockGetIssueData.mockResolvedValue(issue(1, { account }));
+      const { unmount } = await renderLoaded();
+      const text = screen.queryByTestId('row-Origin')?.textContent;
+      unmount();
+      return text;
+    };
 
-    expect(screen.queryByTestId('row-Origin')?.textContent).toBe(shown);
+    expect(await originRowOf(['Orchid', 'Tulip', 'Acacia'])).toBe('Orchid, Tulip, Acacia');
+    expect(await originRowOf([])).toBeUndefined();
+    expect(await originRowOf()).toBeUndefined();
   });
 
   it('opens the account in the compliance tool for compliance staff', async () => {
