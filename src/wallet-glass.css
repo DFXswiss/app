@@ -999,7 +999,7 @@
     font-weight: 500;
   }
 
-  /* An asset row: its icon at 28px, the line between two rows inside the card's gutter, the address without one. */
+  /* An asset row: its icon at 28px, the line between two rows inside the card's gutter, its details without one. */
   .dfx-wallet-glass [data-testid='passkey-asset-row'] {
     border: 0;
 
@@ -1031,8 +1031,12 @@
       color: var(--glass-label);
     }
 
-    & > [data-testid='passkey-asset-address'] {
+    & > [data-testid='passkey-asset-details'],
+    & [data-testid='passkey-asset-address'] {
       border: 0;
+    }
+
+    & [data-testid='passkey-asset-address'] {
       padding-block-end: 4px;
     }
 

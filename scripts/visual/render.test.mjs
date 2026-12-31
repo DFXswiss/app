@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -135,24 +134,66 @@ test('the container renders into an empty directory and sees the committed basel
   assert.equal(args[args.indexOf('--platform') + 1], 'linux/arm64');
   assert.deepEqual(args.slice(args.indexOf('play@sha256:1') + 1, -3), ['bash', '-c']);
   assert.match(args.at(-3), /--update-snapshots=all "\$@" && .*keep-matching\.config\.ts && /);
-  assert.ok(args.at(-3).endsWith(` && ${collect(BASELINE_DIR, '/rendered')}`));
+  const step = `import { collect } from './scripts/visual/render.mjs'; collect('${BASELINE_DIR}', '/rendered');`;
+  assert.ok(args.at(-3).endsWith(` && node --input-type=module -e "${step}"`));
   assert.deepEqual(args.slice(-2), ['render', '/e2e/a\\.spec\\.ts$']);
 });
 
-test('the container copies its files out, but none when two names differ only in case', (t) => {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-collect-'));
-  t.after(() => fs.rmSync(cwd, { recursive: true }));
-  for (const dir of ['from', 'refused', 'to']) fs.mkdirSync(path.join(cwd, dir));
-  for (const name of ['other', 'shot']) fs.writeFileSync(path.join(cwd, 'from', name), name);
-  const bash = (script) => spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8' });
-  // The listing is given, so the test holds on a disk that ignores case as well.
-  const twins = bash(`ls() { printf '%s\\n' Shot other shot; }; ${collect('from', 'refused')}`);
-  assert.notEqual(twins.status, 0);
-  assert.deepEqual(twins.stdout.trim().split('\n').sort(), ['Shot', 'shot']);
-  assert.match(twins.stderr, /differ only in case/);
-  assert.deepEqual(fs.readdirSync(path.join(cwd, 'refused')), []);
-  assert.equal(bash(collect('from', 'to')).status, 0);
-  assert.deepEqual(fs.readdirSync(path.join(cwd, 'to')).sort(), ['other', 'shot']);
+// An empty directory `to` and a directory `from` with `files` (path → content).
+function staging(t, files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-collect-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const [from, to] = ['from', 'to'].map((dir) => path.join(root, dir));
+  fs.mkdirSync(to);
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(from, name)), { recursive: true });
+    fs.writeFileSync(path.join(from, name), content);
+  }
+  return { from, to };
+}
+const FILES = { '.hidden': 'h', other: 'o', shot: 's', 'sub/deep': 'd' };
+
+test('collect copies every file, a hidden one and one in a subdirectory as well', (t) => {
+  const { from, to } = staging(t, FILES);
+  collect(from, to);
+  assert.deepEqual(fs.readdirSync(to, { recursive: true }).sort(), ['.hidden', 'other', 'shot', 'sub', 'sub/deep']);
+  for (const [name, text] of Object.entries(FILES)) assert.equal(fs.readFileSync(path.join(to, name), 'utf8'), text);
+});
+
+test('collect copies only what was listed', (t) => {
+  const { from, to } = staging(t, FILES);
+  collect(from, to, () => ['shot']);
+  assert.deepEqual(fs.readdirSync(to), ['shot']);
+});
+
+// The listings are given where a disk that ignores case, or root, would not give them.
+test('collect leaves nothing copied after a collision or an error', (t) => {
+  const { from, to } = staging(t, FILES);
+  const unreadable = () => {
+    throw new Error('EACCES: permission denied, scandir');
+  };
+  for (const [source, list, reason] of [
+    [from, () => ['shot', 'other', 'Shot'], /only in case: Shot, shot$/],
+    [from, () => ['Sub', 'Sub/a', 'sub', 'sub/deep'], /only in case: Sub, sub$/],
+    [from, unreadable, /EACCES/],
+    [path.join(from, 'missing'), undefined, /ENOENT/],
+    [path.join(from, 'shot'), undefined, /ENOTDIR/],
+    [from, () => ['other', 'sub', 'sub/deep', 'vanished'], /ENOENT/],
+  ]) {
+    assert.throws(() => collect(source, to, list), reason);
+    assert.deepEqual(fs.readdirSync(to), [], String(reason));
+  }
+  fs.symlinkSync('shot', path.join(from, 'z-link'));
+  assert.throws(() => collect(from, to), /neither a file nor a directory: z-link$/);
+  assert.deepEqual(fs.readdirSync(to), []);
+});
+
+test('collect writes over no file, and removes only its own copies', (t) => {
+  const { from, to } = staging(t, FILES);
+  fs.writeFileSync(path.join(to, 'shot'), 'there before');
+  assert.throws(() => collect(from, to), /EEXIST/);
+  assert.deepEqual(fs.readdirSync(to), ['shot']);
+  assert.equal(fs.readFileSync(path.join(to, 'shot'), 'utf8'), 'there before');
 });
 
 test('checkRendered refuses files of another spec or kind and a spec without a file', () => {
@@ -266,6 +307,15 @@ test('a run of one spec changes only its baselines and lists them', (t) => {
     'notes.txt': 'kept',
   });
   assert.ok(!fs.existsSync(dirs[0]), 'the temporary directory is gone');
+});
+
+test('a new and a changed image reach the baselines by way of collect', (t) => {
+  const root = checkout(t);
+  const { from } = staging(t, { [png('a.spec.ts')]: image('new'), [png('a.spec.ts', '2')]: image('more') });
+  const { code, out } = start(['a.spec.ts'], root, docker({}, { during: (dir) => collect(from, dir) }).spawn);
+  assert.deepEqual([code, out.at(-1)], [0, '1 added, 1 changed, 0 removed, 0 kept']);
+  const after = baselines(root);
+  assert.deepEqual([after[png('a.spec.ts')], after[png('a.spec.ts', '2')]], ['new', 'more']);
 });
 
 test('a run without names also removes the baselines of a spec that is gone', (t) => {

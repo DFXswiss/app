@@ -383,7 +383,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.15). `null`: known, but the person can do nothing specific, so
+// test checks the installed 2.0.0-beta.19). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -679,6 +679,12 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
+  // Listed by @dfx.swiss/core 2.0.0-beta.19: the key proofs of a wallet of several own keys (docs/own-key-wallets.md),
+  // which the app does not offer yet. Their own texts come with it; until then the general sentence shows and the code
+  // goes to the diagnostic. The codes of the proof of a device account (ProofInvalid, ProofRateLimited, ProofRequired)
+  // stand above.
+  KeyFingerprintRepeated: null,
+  SecondProofRequired: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its

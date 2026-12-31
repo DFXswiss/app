@@ -35,6 +35,13 @@ describe('the amount of a sale', () => {
     },
   );
 
+  it('takes no more decimals than the asset has, and never more than a quote carries', () => {
+    expect(amountInput('1', '1.123456', 6)).toBe('1.123456');
+    expect(amountInput('1', '1.1234567', 6)).toBe('1');
+    expect(amountInput('1', '1,', 0)).toBe('1.');
+    expect(amountInput('1', '0.123456789', 18)).toBe('1');
+  });
+
   it('quotes only an amount above zero, with at most the decimals of bitcoin', () => {
     expect(BTC_DECIMALS).toBe(8);
     expect(quotableAmount('0.001')).toBe(0.001);

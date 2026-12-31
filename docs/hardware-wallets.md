@@ -181,10 +181,11 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 
 ## Dependencies
 
-- `@dfx.swiss/wallet` `2.0.0-beta.25`, `@dfx.swiss/react` `2.0.0-beta.18` and `@dfx.swiss/core` `2.0.0-beta.15`
-  (DFXswiss/packages#439): the signers of `@dfx.swiss/wallet/hardware` (`connect`, `showAddress`, `signPsbt`,
-  `disconnect`, and `signKeyProof` of the BitBox02), the send of a device account in `BitcoinSend`, the receive address
-  (`walletReceiveAddress`, `hardwareCanShowAddress`) and the calls of `useWalletApi`.
+- `@dfx.swiss/wallet` `2.0.0-beta.25` (DFXswiss/packages#439), `@dfx.swiss/react` `2.0.0-beta.22` and `@dfx.swiss/core`
+  `2.0.0-beta.19` (DFXswiss/packages#443, which keeps the calls of DFXswiss/packages#439): the signers of
+  `@dfx.swiss/wallet/hardware` (`connect`, `showAddress`, `signPsbt`, `disconnect`, and `signKeyProof` of the BitBox02),
+  the send of a device account in `BitcoinSend`, the receive address (`walletReceiveAddress`, `hardwareCanShowAddress`)
+  and the calls of `useWalletApi`.
 - `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1, which has the advisory GHSA-8vv3-6qpc-gpw6. npm ignores the
   `overrides` of a dependency, so the app's own `package.json` lifts it to the version the app uses itself.
 - wallet-api: `features` of `GET /v1/wallet/config` and the fields `receive`, `receiveMissing`, `used` and `device` of a

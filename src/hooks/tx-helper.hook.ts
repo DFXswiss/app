@@ -26,6 +26,7 @@ import {
 } from '../components/home/wallet/passkey-session';
 import { saleRequest } from '../components/home/wallet/passkey-sale';
 import { loadPasskeySpendable } from '../components/home/wallet/passkey-spendable';
+import { isEvmAsset } from '../components/home/wallet-trade-kit/evm-trade';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance, useBalanceContext } from '../contexts/balance.context';
 import { WalletType, useWalletContext } from '../contexts/wallet.context';
@@ -216,6 +217,9 @@ export function useTxHelper(): TxHelperInterface {
         // The DFX session and type=Passkey can both come from the URL, so the session that created this
         // sell may belong to someone else. The open wallet pays only for its own DFX session: the
         // one signed in with its DFX login address, the same address usePasskeyDfxAccount() signs in with.
+        // This way pays in Bitcoin, whatever the order names: an order of an EVM asset takes the wallet's EVM payment
+        // (useSellPayment) and never this one, where its amount would be sent as BTC.
+        if (isEvmAsset(asset)) throw new Error('An EVM order cannot be paid in Bitcoin.');
         const keys = getOpenPasskey()?.keys;
         if (!keys) throw new Error(PASSKEY_LOCKED);
         if (!session?.address || session.address !== dfxLoginAddress(keys)) throw new Error(DFX_SESSION_MISMATCH);
