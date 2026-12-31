@@ -344,7 +344,11 @@ Wallet keine Kaufpreise kennt. Alle Zahlen rechnet wallet-api, auch die Summen, 
 bekannt ist, steht nie als 0 da: Ohne Preis steht **Price not known** mit dem Grund, ohne Wert **Value not known**, und
 solange wallet-api den Bestand eines Vermögenswerts nicht liefert, **Your position is not available at the moment.** Ein
 Preis, der nicht mehr aktuell ist, ein simulierter Preis und eine Testmünze sind als solche bezeichnet. Offline fragt
-die Seite nichts an und behält, was sie zeigt. Passkey- und Passwort-Konten sehen dieselbe Seite.
+die Seite nichts an und behält, was sie zeigt. Schlägt eine spätere Aktualisierung von Preis, Grafik oder Bestand fehl
+oder dauert sie länger als eine Sekunde, bleibt der gezeigte Teil stehen und ist als nicht aktuell bezeichnet, mit **Try
+again**; die anderen Teile bleiben ohne diesen Hinweis. Ist die Wallet-Sitzung abgelaufen, zeigt die Seite keine Zahlen
+mehr, nur diesen Satz und **Log in**. Ist der Ereignis-Stream von wallet-api unterbrochen, sagt sie **Live updates are
+interrupted. New data may be missing.** und liest alles neu, sobald er wieder steht. Passkey- und Passwort-Konten sehen dieselbe Seite.
 
 ![Wallet-Startseite mit Bitcoin-Bestand und der Schaltfläche Copy address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-expanded-chromium-linux.png)
 

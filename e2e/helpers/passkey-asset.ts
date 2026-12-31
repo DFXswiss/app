@@ -9,8 +9,10 @@ import type { Page } from '@playwright/test';
 // `known`: a market price, the chart and a position on two networks. `stale`: the same, not current any more, simulated
 // and of a test coin. `unknown`: an asset without a price source, with an amount and no value. `syncing`: nothing is
 // synchronized yet. `unserved`: a wallet-api that serves the price but not the position (404 of a missing route).
-// `fail`: every read answers 500. `missing`: wallet-api does not list the asset. `hold` leaves every read open.
-export type AssetFixture = 'known' | 'stale' | 'unknown' | 'syncing' | 'unserved' | 'fail' | 'missing' | 'hold';
+// `fail`: every read answers 500. `positionFails`: the position alone does. `signedOut`: every read answers 401, the
+// wallet session has ended. `missing`: wallet-api does not list the asset. `hold` leaves every read open.
+export type AssetFixture =
+  'known' | 'stale' | 'unknown' | 'syncing' | 'unserved' | 'fail' | 'positionFails' | 'signedOut' | 'missing' | 'hold';
 
 export const ASSET_SOURCE_TIME = '2026-11-28T08:30:00.000Z';
 
@@ -40,7 +42,14 @@ const REGISTRY = {
   updatedAt: '2026-11-28T00:00:00.000Z',
 };
 
-const STATE = { known: 'known', unserved: 'known', stale: 'stale', unknown: 'unknown', syncing: 'unknown' } as const;
+const STATE = {
+  known: 'known',
+  unserved: 'known',
+  positionFails: 'known',
+  stale: 'stale',
+  unknown: 'unknown',
+  syncing: 'unknown',
+} as const;
 const REASON = { unknown: 'no_source', syncing: 'not_synced' } as const;
 
 type Answered = keyof typeof STATE;
@@ -129,8 +138,11 @@ function positionAnswer(asset: string, url: URL, fixture: Answered) {
 }
 
 function answer(asset: string, call: string, url: URL, fixture: Exclude<AssetFixture, 'hold'>) {
-  if (fixture === 'fail') {
+  if (fixture === 'fail' || (fixture === 'positionFails' && call === 'position')) {
     return { status: 500, body: { statusCode: 500, message: 'Internal server error' } };
+  }
+  if (fixture === 'signedOut') {
+    return { status: 401, body: { statusCode: 401, code: 'SessionRequired', message: 'SessionRequired' } };
   }
   if (fixture === 'missing') {
     return { status: 404, body: { statusCode: 404, code: 'AssetNotFound', message: 'AssetNotFound' } };

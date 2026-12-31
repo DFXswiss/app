@@ -33,12 +33,14 @@ describe('passkey asset price', () => {
     expect(priceIn(price, 'USD')).toBeNull();
   });
 
-  it('tells an unknown asset, a missing route, a switched-off route and any other failure apart', () => {
+  it('tells an unknown asset, a missing or switched-off route, an ended session and any other failure apart', () => {
     expect(assetReadFailure({ statusCode: 404, code: 'AssetNotFound' })).toBe('unknown-asset');
     expect(assetReadFailure({ statusCode: 404, message: 'Cannot GET /v1/wallet/assets/BTC/position' })).toBe(
       'unavailable',
     );
     expect(assetReadFailure({ statusCode: 403, code: 'WalletFeatureDisabled' })).toBe('unavailable');
+    expect(assetReadFailure({ statusCode: 401, code: 'SessionRequired' })).toBe('session');
+    expect(assetReadFailure({ statusCode: 401 })).toBe('session');
     expect(assetReadFailure({ statusCode: 403 })).toBe('error');
     expect(assetReadFailure({ statusCode: 500 })).toBe('error');
     expect(assetReadFailure(new TypeError('Failed to fetch'))).toBe('error');

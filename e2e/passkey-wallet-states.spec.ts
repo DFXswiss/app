@@ -1549,6 +1549,45 @@ test.describe('Passkey asset page', () => {
     await shot(page, 'passkey-asset-error.png');
   });
 
+  // The window gets the focus: the open wallet reads its data again in the background.
+  async function readAgain(page: Page, fixture: AssetFixture): Promise<void> {
+    await expect(page.getByTestId('passkey-asset-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-network')).toHaveCount(2);
+    await installAssetRoutes(page, fixture);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  }
+
+  test('marks the position whose last update failed beside a current price and chart', async ({ page }) => {
+    await openAsset(page, 'known');
+    await readAgain(page, 'positionFails');
+    const mark = page.getByTestId('passkey-asset-outdated');
+    await expect(mark).toHaveCount(1);
+    await expect(mark).toContainText('The balance is not current. The latest update has not arrived.');
+    await expect(txFact(page, 'Balance')).toHaveText('0.02 BTC');
+    await shot(page, 'passkey-asset-outdated.png');
+  });
+
+  test('shows no old figure once the wallet session has ended', async ({ page }) => {
+    await openAsset(page, 'known');
+    await readAgain(page, 'signedOut');
+    await expect(page.getByRole('alert')).toHaveText('Your wallet session has ended. Please log in again.');
+    await expect(page.getByTestId('passkey-asset-price')).toHaveCount(0);
+    await shot(page, 'passkey-asset-session-ended.png');
+  });
+
+  test('says that live updates are interrupted while the event stream is down', async ({ page }) => {
+    await page.route('**/v1/wallet/events', (route) => fulfillJson(route, { statusCode: 503 }, 503));
+    await openAsset(page, 'known', 'BTC', {
+      config: { ...DESK_CONFIG, features: { ...DESK_CONFIG.features, liveUpdates: true } },
+    });
+    await expect(page.getByTestId('passkey-asset-interrupted')).toHaveText(
+      'Live updates are interrupted. New data may be missing.',
+    );
+    await expect(page.getByTestId('passkey-asset-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-network')).toHaveCount(2);
+    await shot(page, 'passkey-asset-interrupted.png');
+  });
+
   test('says that the wallet does not know an asset', async ({ page }) => {
     await openAsset(page, 'missing', 'XYZ');
     await expect(page.getByText('The wallet does not know this asset.', { exact: true })).toBeVisible();

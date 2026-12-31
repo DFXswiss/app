@@ -16,6 +16,7 @@ import {
   LIVE_DEBOUNCE_MS,
   LIVE_FALLBACK_POLL_MS,
   LIVE_HEARTBEAT_TIMEOUT_MS,
+  LIVE_INTERRUPTED_AFTER_MS,
   LIVE_STABLE_MS,
   liveUpdatesOffered,
   publishAssetChange,
@@ -23,8 +24,10 @@ import {
   startLiveUpdates,
   subscribeLiveVersion,
   useAssetVersion,
+  useLiveInterrupted,
   useLiveVersion,
   usePasskeyLiveUpdates,
+  usePushedVersion,
 } from '../components/home/wallet/passkey-live';
 import { FeatureFlags } from '../config/feature-flags';
 import { WalletStreamRefused, type WalletStreamEvent } from '../util/wallet-event-stream';
@@ -480,6 +483,98 @@ describe('startLiveUpdates with the stream', () => {
     expect(calls).toHaveLength(8);
     expect(refreshes).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves the load every 60 s out of the pushed version, unless an event asks for the same load', async () => {
+    const { result } = renderHook(() => usePushedVersion());
+    const before = result.current;
+    stop = startLiveUpdates('token', true);
+    const fail = () =>
+      act(async () => {
+        lastCall().reject(new Error('network'));
+        await flush();
+      });
+    await fail();
+    // Every retry fails at once, so the stream stays down for two loads.
+    const failFor = async (ms: number) => {
+      for (let waited = 0; waited < ms; waited += 250) {
+        const count = calls.length;
+        await advance(250);
+        if (calls.length > count) await fail();
+      }
+    };
+    await failFor(LIVE_FALLBACK_POLL_MS + LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(result.current).toBe(before);
+
+    // The focus comes while the second load is pending: the load counts.
+    await failFor(LIVE_FALLBACK_POLL_MS - LIVE_DEBOUNCE_MS);
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+    expect(result.current).toBe(before + 1);
+  });
+
+  it('says that live updates are interrupted once the stream is down for 3 s, until one opens', async () => {
+    const { result } = renderHook(() => useLiveInterrupted());
+    stop = startLiveUpdates('token', true);
+    act(() => lastCall().handlers.onOpen());
+    await advance(10_000);
+    expect(result.current).toBe(false);
+
+    // The end wallet-api sets for a stream: open again at once, no interruption.
+    await act(async () => {
+      lastCall().resolve();
+      await flush();
+    });
+    await advance(500);
+    expect(calls).toHaveLength(2);
+    act(() => lastCall().handlers.onOpen());
+    await advance(LIVE_INTERRUPTED_AFTER_MS * 2);
+    expect(result.current).toBe(false);
+
+    // A new connection that does not come up.
+    await act(async () => {
+      lastCall().reject(new Error('network'));
+      await flush();
+    });
+    await advance(LIVE_INTERRUPTED_AFTER_MS - 1);
+    expect(result.current).toBe(false);
+    await advance(1);
+    expect(result.current).toBe(true);
+    act(() => lastCall().handlers.onOpen());
+    expect(result.current).toBe(false);
+  });
+
+  it('counts no interruption while the tab is hidden or the browser offline, and forgets it on stop', async () => {
+    const { result, unmount } = renderHook(() => useLiveInterrupted());
+    stop = startLiveUpdates('token', true);
+    setVisibility('hidden');
+    await advance(LIVE_INTERRUPTED_AFTER_MS * 2);
+    expect(result.current).toBe(false);
+    setVisibility('visible');
+    setOnline(false);
+    await advance(LIVE_INTERRUPTED_AFTER_MS * 2);
+    expect(result.current).toBe(false);
+    setOnline(true);
+    await advance(LIVE_INTERRUPTED_AFTER_MS);
+    expect(result.current).toBe(true);
+    act(() => stop?.());
+    expect(result.current).toBe(false);
+    unmount();
+  });
+
+  it.each([401, 403])(
+    'says at once that live updates are interrupted when the stream is refused with %s',
+    async (status) => {
+      const { result } = renderHook(() => useLiveInterrupted());
+      stop = startLiveUpdates('token', true);
+      await act(async () => {
+        lastCall().reject(new WalletStreamRefused(status, undefined));
+        await flush();
+      });
+      expect(result.current).toBe(true);
+    },
+  );
 
   it('takes the jitter into the delay', async () => {
     jest.spyOn(Math, 'random').mockReturnValue(0.999);

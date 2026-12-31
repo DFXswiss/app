@@ -1775,6 +1775,24 @@
       "description": "Details page of an asset whose price, chart and position could not load, each with Try again"
     },
     {
+      "id": "asset-outdated",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-outdated",
+      "description": "Details page of an asset whose position could not be read again: the shown one is marked as not current, with Try again, beside a current price and chart"
+    },
+    {
+      "id": "asset-session-ended",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-session-ended",
+      "description": "Details page of an asset after the wallet session has ended: no figure, and Log in"
+    },
+    {
+      "id": "asset-interrupted",
+      "source": "src/components/home/wallet/passkey-asset-details.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-asset-interrupted",
+      "description": "Details page of an asset while the event stream of wallet-api is down, which it says above the price"
+    },
+    {
       "id": "asset-missing",
       "source": "src/components/home/wallet/passkey-asset-details.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-asset-missing",

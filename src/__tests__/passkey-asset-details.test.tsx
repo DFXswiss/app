@@ -1,6 +1,11 @@
 const mockUseWalletApi = jest.fn();
 const mockWalletSettings = jest.fn();
+const mockOpenStream = jest.fn();
 
+jest.mock('../util/wallet-event-stream', () => ({
+  ...jest.requireActual('../util/wallet-event-stream'),
+  openWalletEventStream: (...args: unknown[]) => mockOpenStream(...args),
+}));
 jest.mock('@dfx.swiss/react', () => ({
   ...jest.requireActual('@dfx.swiss/react'),
   useWalletApi: (token?: string) => mockUseWalletApi(token),
@@ -31,17 +36,25 @@ import type {
 } from '@dfx.swiss/react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyAssetDetails, {
+  BALANCE_NOT_CURRENT,
+  CHART_NOT_CURRENT,
+  LIVE_INTERRUPTED,
+  OUTDATED_AFTER_MS,
   POSITION_UNAVAILABLE,
   TEST_COIN_HINT,
+  UPDATE_MISSING,
 } from '../components/home/wallet/passkey-asset-details';
 import type { AssetApi } from '../components/home/wallet/passkey-asset-price';
+import { PASSKEY_ERROR_SESSION } from '../components/home/wallet/passkey-error-text';
+import { PRICES_NOT_CURRENT } from '../components/home/wallet/passkey-fiat-value';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { publishAssetChange, publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { publishAssetChange, publishLiveVersion, startLiveUpdates } from '../components/home/wallet/passkey-live';
 import { OFFLINE_HINT } from '../components/home/wallet/passkey-offline';
 import { clearPortfolioCache, writeRegistryCache } from '../components/home/wallet/passkey-portfolio';
 import { noteWalletCurrency, WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
-import { setOpenPasskey } from '../components/home/wallet/passkey-session';
+import { getOpenPasskey, setOpenPasskey } from '../components/home/wallet/passkey-session';
 import { FeatureFlags } from '../config/feature-flags';
+import { WalletStreamRefused } from '../util/wallet-event-stream';
 
 const SOURCE_TIME = '2026-12-29T10:00:00.000Z';
 const SYNCED_AT = '2026-12-29T10:05:00.000Z';
@@ -109,6 +122,7 @@ const MISSING_ROUTE = { statusCode: 404, message: 'Cannot GET /v1/wallet/assets/
 const DISABLED = { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' };
 const UNKNOWN_ASSET = { statusCode: 404, code: 'AssetNotFound', message: 'AssetNotFound' };
 const BROKEN = { statusCode: 500, message: 'Internal server error' };
+const SESSION_ENDED = { statusCode: 401, code: 'SessionRequired', message: 'SessionRequired' };
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => undefined;
@@ -558,6 +572,28 @@ describe('the position of the customer', () => {
     expect(screen.getByTestId('passkey-asset-network')).toHaveTextContent(/Not current$/);
   });
 
+  it.each([
+    ['simulated', { simulated: true }, 'Valued at a simulated price.'],
+    ['not current', { price: { ...position.price, state: 'stale' as const } }, PRICES_NOT_CURRENT],
+  ])('says that the value of one network is %s also while the total is not known', async (_label, patch, note) => {
+    const [bitcoin, spark] = position.networks;
+    client({
+      getAssetPosition: answers({ ...position, ...patch, value: null, networks: [bitcoin, { ...spark, value: null }] }),
+    });
+    const partly = await show();
+    expect(fact('Value')).toHaveTextContent('Value not known');
+    expect(screen.getAllByTestId('passkey-asset-network')[0]).toHaveTextContent('CHF 1,000.00');
+    expect(screen.getByTestId('passkey-asset-position-note').textContent).toBe(note);
+    partly.unmount();
+
+    // Without any value there is nothing to warn about.
+    client({
+      getAssetPosition: answers({ ...position, ...patch, value: null, networks: [{ ...bitcoin, value: null }] }),
+    });
+    await show();
+    expect(screen.queryByTestId('passkey-asset-position-note')).not.toBeInTheDocument();
+  });
+
   it('names only what applies: a balance that is not current, without a word about a test coin', async () => {
     client({ getAssetPosition: answers({ ...position, state: 'stale' }) });
     await show();
@@ -749,12 +785,22 @@ describe('the page of an open wallet', () => {
     expect(api.getAssetPrice).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps what it shows when a read in the background fails, with the time of the price', async () => {
+  const PRICE_MARK = `${PRICES_NOT_CURRENT} ${UPDATE_MISSING}`;
+  const CHART_MARK = `${CHART_NOT_CURRENT} ${UPDATE_MISSING}`;
+  const POSITION_MARK = `${BALANCE_NOT_CURRENT} ${UPDATE_MISSING}`;
+  const marks = () =>
+    screen.queryAllByTestId('passkey-asset-outdated').map((mark) => within(mark).getByRole('status').textContent);
+  const failing = [
+    ['price', 'getAssetPrice', PRICE_MARK],
+    ['chart', 'getAssetPriceHistory', CHART_MARK],
+    ['position', 'getAssetPosition', POSITION_MARK],
+  ] as const;
+
+  it('keeps what it shows when every read in the background fails, each part marked as not current', async () => {
     const api = client();
     await show();
-    api.getAssetPrice.mockRejectedValue(BROKEN);
-    api.getAssetPriceHistory.mockRejectedValue(BROKEN);
-    api.getAssetPosition.mockRejectedValue(BROKEN);
+    expect(marks()).toEqual([]);
+    for (const [, call] of failing) api[call].mockRejectedValue(BROKEN);
     act(() => publishLiveVersion());
     await settle();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -762,6 +808,129 @@ describe('the page of an open wallet', () => {
     expect(priceNotes()).toHaveTextContent(shown(SOURCE_TIME));
     expect(screen.getByRole('img')).toBeInTheDocument();
     expect(fact('Balance')).toHaveTextContent('1.5 BTC');
+    expect(marks()).toEqual([PRICE_MARK, CHART_MARK, POSITION_MARK]);
+  });
+
+  it.each(failing)(
+    'marks the %s alone when only its read fails, until a later one succeeds',
+    async (_part, call, mark) => {
+      const api = client();
+      await show();
+      api[call].mockRejectedValueOnce(BROKEN).mockRejectedValueOnce(BROKEN);
+      act(() => publishLiveVersion());
+      await settle();
+      expect(marks()).toEqual([mark]);
+      expect(positionSection().contains(screen.getByTestId('passkey-asset-outdated'))).toBe(
+        call === 'getAssetPosition',
+      );
+      // It stays with the next failure and goes with the next answer.
+      act(() => publishLiveVersion());
+      await settle();
+      expect(marks()).toEqual([mark]);
+      act(() => publishLiveVersion());
+      await settle();
+      expect(marks()).toEqual([]);
+    },
+  );
+
+  it.each(failing)('reads the marked %s again with Try again, and shows that it loads', async (_part, call) => {
+    const api = client();
+    await show();
+    api[call].mockRejectedValueOnce(BROKEN);
+    act(() => publishLiveVersion());
+    await settle();
+    fireEvent.click(within(screen.getByTestId('passkey-asset-outdated')).getByRole('button', { name: 'Try again' }));
+    const part = { getAssetPrice: 'price', getAssetPriceHistory: 'chart', getAssetPosition: 'position' }[call];
+    expect(screen.getByTestId(`passkey-asset-${part}-skeleton`)).toHaveAttribute('aria-busy', 'true');
+    await settle();
+    expect(marks()).toEqual([]);
+    expect(api[call]).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(failing)('marks the %s while its read in the background takes too long', async (_part, call, mark) => {
+    jest.useFakeTimers();
+    try {
+      const api = client();
+      await show();
+      const late = deferred<never>();
+      api[call].mockReturnValueOnce(late.promise);
+      act(() => publishLiveVersion());
+      await settle();
+      act(() => {
+        jest.advanceTimersByTime(OUTDATED_AFTER_MS - 1);
+      });
+      expect(marks()).toEqual([]);
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(marks()).toEqual([mark]);
+      const answer = { getAssetPrice: price, getAssetPriceHistory: history, getAssetPosition: position }[call];
+      await act(async () => late.resolve(answer as never));
+      expect(marks()).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('marks nothing while the first read takes long: it still shows that it loads', async () => {
+    jest.useFakeTimers();
+    try {
+      client({ getAssetPrice: jest.fn().mockReturnValue(deferred<WalletAssetPrice>().promise) });
+      await show();
+      act(() => {
+        jest.advanceTimersByTime(OUTDATED_AFTER_MS * 2);
+      });
+      expect(screen.getByTestId('passkey-asset-price-skeleton')).toBeInTheDocument();
+      expect(marks()).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(failing)('shows no old figure once the read of the %s says that the session ended', async (_part, call) => {
+    const api = client();
+    await show();
+    api[call].mockRejectedValue(SESSION_ENDED);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SESSION);
+    expect(screen.queryByTestId('passkey-asset-price')).not.toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-asset-position')).not.toBeInTheDocument();
+    // The login of the wallet follows: the ended session is closed.
+    expect(getOpenPasskey()).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('takes no part in the load every 60 s, and reads everything with the next event', async () => {
+    const api = client();
+    await show();
+    act(() => publishLiveVersion(true));
+    await settle();
+    for (const read of Object.values(api)) expect(read).toHaveBeenCalledTimes(1);
+    act(() => publishLiveVersion());
+    await settle();
+    for (const [, call] of failing) expect(api[call]).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that live updates are interrupted while the stream is down, but not beside the offline sentence', async () => {
+    mockOpenStream.mockRejectedValue(new WalletStreamRefused(403, 'WalletFeatureDisabled'));
+    client();
+    await show();
+    expect(screen.queryByTestId('passkey-asset-interrupted')).not.toBeInTheDocument();
+    let stop: () => void = () => undefined;
+    await act(async () => {
+      stop = startLiveUpdates('wallet-token', true);
+    });
+    expect(screen.getByTestId('passkey-asset-interrupted')).toHaveTextContent(LIVE_INTERRUPTED);
+    expect(priceText()).toHaveTextContent('CHF 80,000.00');
+    goOnline(false);
+    expect(screen.getByRole('status')).toHaveTextContent(OFFLINE_HINT);
+    goOnline(true);
+    expect(screen.getByTestId('passkey-asset-interrupted')).toBeInTheDocument();
+    act(() => stop());
+    expect(screen.queryByTestId('passkey-asset-interrupted')).not.toBeInTheDocument();
   });
 
   it('follows wallet-api when it stops serving the position', async () => {

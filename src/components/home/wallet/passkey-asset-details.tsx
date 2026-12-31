@@ -23,9 +23,11 @@ import {
 } from './passkey-asset-price';
 import PasskeyAssetPriceChart from './passkey-asset-price-chart';
 import { DEFAULT_PERIOD, PERIOD_LABELS, type WalletPeriod } from './passkey-chart';
+import { PASSKEY_ERROR_SESSION } from './passkey-error-text';
 import { PRICES_NOT_CURRENT } from './passkey-fiat-value';
 import { GlassDesignContext } from './passkey-glass/context';
-import { useAssetVersion, useLiveVersion } from './passkey-live';
+import { lockWallet } from './passkey-guard';
+import { useAssetVersion, useLiveInterrupted, usePushedVersion } from './passkey-live';
 import { OFFLINE_HINT, useOnline } from './passkey-offline';
 import { formatAssetBalance, formatSyncedAt, readRegistryCache } from './passkey-portfolio';
 import { SYNCING } from './passkey-portfolio-chart';
@@ -42,18 +44,29 @@ import { createWalletClient } from './wallet-client';
 
 type Translate = (key: string, values?: Record<string, string>) => string;
 
+// `outdated`: a later read of the same failed or has no answer yet, so the data is not from the last refresh.
 type AssetRead<T> =
-  { status: 'loading' } | { status: 'failed'; failure: AssetReadFailure } | { status: 'ready'; data: T };
+  | { status: 'loading' }
+  | { status: 'failed'; failure: AssetReadFailure }
+  | { status: 'ready'; data: T; outdated: boolean };
 
 const LOADING = { status: 'loading' } as const;
 
 export const TEST_COIN_HINT = 'Test coin, shown at the price of the real coin';
 export const POSITION_UNAVAILABLE = 'Your position is not available at the moment.';
+export const UPDATE_MISSING = 'The latest update has not arrived.';
+export const LIVE_INTERRUPTED = 'Live updates are interrupted. New data may be missing.';
+export const CHART_NOT_CURRENT = 'The chart is not current.';
+export const BALANCE_NOT_CURRENT = 'The balance is not current.';
+
+// How long a read in the background may take before the shown answer is marked: a slower one must not pass as current.
+export const OUTDATED_AFTER_MS = 1_000;
 
 // One read of wallet-api. `key` names what is asked for: with another key the answer before is gone and the read loads
 // again, as after `retry`. `refresh` reads the same again in the background: the shown answer stays until the new one is
-// in, and a failed read keeps it. Without `read` (offline, or its input is not known yet) nothing is asked: it shows what
-// it has, else it loads, and it reads once `read` is there.
+// in. A read that fails or takes longer than OUTDATED_AFTER_MS marks it as outdated, until a read succeeds. Without
+// `read` (offline, or its input is not known yet) nothing is asked: it shows what it has, else it loads, and it reads once
+// `read` is there.
 function useAssetRead<T>(
   read: (() => Promise<T>) | undefined,
   key: string,
@@ -67,23 +80,28 @@ function useAssetRead<T>(
   const ready = read !== undefined;
 
   useEffect(() => {
+    const asking = readRef.current?.();
+    if (!asking) return;
     let cancelled = false;
-    readRef
-      .current?.()
+    // The shown answer of the same question, marked; undefined without one.
+    const marked = (shown?: { asked: string; read: AssetRead<T> }) =>
+      shown?.asked === asked && shown.read.status === 'ready'
+        ? { asked, read: { ...shown.read, outdated: true } }
+        : undefined;
+    const slow = setTimeout(() => setAnswer((shown) => marked(shown) ?? shown), OUTDATED_AFTER_MS);
+    asking
       .then((data) => {
-        if (!cancelled) setAnswer({ asked, read: { status: 'ready', data } });
+        if (!cancelled) setAnswer({ asked, read: { status: 'ready', data, outdated: false } });
       })
       .catch((error: unknown) => {
         if (cancelled) return;
         const failure = assetReadFailure(error);
-        setAnswer((shown) =>
-          failure === 'error' && shown?.asked === asked && shown.read.status === 'ready'
-            ? shown
-            : { asked, read: { status: 'failed', failure } },
-        );
-      });
+        setAnswer((shown) => (failure === 'error' && marked(shown)) || { asked, read: { status: 'failed', failure } });
+      })
+      .finally(() => clearTimeout(slow));
     return () => {
       cancelled = true;
+      clearTimeout(slow);
     };
   }, [asked, ready, refresh]);
 
@@ -131,9 +149,11 @@ export default function PasskeyAssetDetails({
   const t: Translate = (key, values) => translate('screens/home', key, values);
   const api: AssetApi = useWalletApi(token);
   // Offline the page asks nothing and keeps what it shows; a connection that is back reads everything again, as do a live
-  // event of wallet-api and the focus (passkey-live.ts).
+  // event of wallet-api and the focus (passkey-live.ts). The page takes no part in the load every 60 s that stands in for
+  // a stream that is down: it says that live updates are interrupted, and `ready` of the next stream reads everything.
   const online = useOnline();
-  const refresh = useLiveVersion();
+  const refresh = usePushedVersion();
+  const interrupted = useLiveInterrupted();
   // News of this asset alone reads only what shows it: a new price also changes the value of the position. All these
   // versions only rise, so each sum changes with either of its two.
   const priceRefresh = refresh + useAssetVersion(asset, 'price');
@@ -198,6 +218,10 @@ export default function PasskeyAssetDetails({
   }, [token, asset, online, named]);
 
   const names = assetNames(asset, registry);
+  // One refused read is enough: without its session the page shows nothing of the account any more.
+  const sessionEnded = [price, history, position].some(
+    (read) => read.status === 'failed' && read.failure === 'session',
+  );
   // wallet-api does not serve the route yet, or has no balance of the asset at the moment: said, never a zero.
   const positionUnavailable =
     position.status === 'failed' || (position.status === 'ready' && position.data.state === 'unavailable');
@@ -251,7 +275,24 @@ export default function PasskeyAssetDetails({
           {t(OFFLINE_HINT)}
         </p>
       )}
-      {price.status === 'failed' && price.failure === 'unknown-asset' ? (
+      {online && interrupted && !sessionEnded && (
+        <p
+          role="status"
+          data-testid="passkey-asset-interrupted"
+          className="mt-2 text-sm leading-[1.43] text-dfxGray-800"
+        >
+          {t(LIVE_INTERRUPTED)}
+        </p>
+      )}
+      {sessionEnded ? (
+        <div className="py-5 text-dfxRed-150">
+          <p role="alert">{t(PASSKEY_ERROR_SESSION)}</p>
+          {/* Closes the ended session: the login of the wallet follows on this address. */}
+          <button type="button" className={`${button} -ml-4 underline`} onClick={() => lockWallet()}>
+            {t('Log in')}
+          </button>
+        </div>
+      ) : price.status === 'failed' && price.failure === 'unknown-asset' ? (
         <p role="alert" className="py-5 text-dfxRed-150">
           {t('The wallet does not know this asset.')}
         </p>
@@ -282,7 +323,10 @@ export default function PasskeyAssetDetails({
                 )}
               </>
             ) : price.status === 'ready' && currency ? (
-              <CurrentPrice price={price.data} currency={currency} locale={locale} t={t} />
+              <>
+                <CurrentPrice price={price.data} currency={currency} locale={locale} t={t} />
+                {price.outdated && <Outdated what={PRICES_NOT_CURRENT} onRetry={price.retry} onCard t={t} />}
+              </>
             ) : (
               <p data-testid="passkey-asset-price-skeleton" aria-busy="true" className="mt-1 h-10">
                 <span aria-hidden="true" className="block h-8 w-48 max-w-full animate-pulse rounded bg-white/20" />
@@ -290,7 +334,11 @@ export default function PasskeyAssetDetails({
               </p>
             )}
             {history.status === 'ready' && currency && (
-              <PeriodChange history={history.data} currency={currency} period={period} locale={locale} t={t} />
+              <>
+                <PeriodChange history={history.data} currency={currency} period={period} locale={locale} t={t} />
+                {/* Above the chart: it holds for the change as well. */}
+                {history.outdated && <Outdated what={CHART_NOT_CURRENT} onRetry={history.retry} onCard t={t} />}
+              </>
             )}
             {/* The line of the change keeps its place while another period loads. */}
             {history.status === 'loading' && <div aria-hidden="true" className="mt-4 h-5" />}
@@ -318,7 +366,10 @@ export default function PasskeyAssetDetails({
                 {t(POSITION_UNAVAILABLE)}
               </p>
             ) : position.status === 'ready' && currency ? (
-              <Position position={position.data} names={names} currency={currency} locale={locale} t={t} />
+              <>
+                {position.outdated && <Outdated what={BALANCE_NOT_CURRENT} onRetry={position.retry} t={t} />}
+                <Position position={position.data} names={names} currency={currency} locale={locale} t={t} />
+              </>
             ) : (
               <div
                 data-testid="passkey-asset-position-skeleton"
@@ -332,6 +383,35 @@ export default function PasskeyAssetDetails({
         </>
       )}
     </main>,
+  );
+}
+
+// The mark of an answer that is not from the last refresh, with the way to ask again (which shows that it loads).
+function Outdated({
+  what,
+  onRetry,
+  onCard = false,
+  t,
+}: {
+  what: string;
+  onRetry: () => void;
+  // On the dark card of the price.
+  onCard?: boolean;
+  t: Translate;
+}): JSX.Element {
+  return (
+    <div data-testid="passkey-asset-outdated" className="mt-2 text-sm leading-[1.43]">
+      <p role="status" className={`font-semibold ${onCard ? 'text-white' : 'text-dfxGray-800'}`}>
+        {t(what)} {t(UPDATE_MISSING)}
+      </p>
+      <button
+        type="button"
+        className={`min-h-[44px] font-semibold underline focus-visible:outline focus-visible:outline-2${onCard ? ' focus-visible:outline-white' : ''}`}
+        onClick={onRetry}
+      >
+        {t('Try again')}
+      </button>
+    </div>
   );
 }
 
@@ -444,10 +524,11 @@ function Position({
     notes.push(
       position.syncedAt
         ? t('Not current: last synchronized {{time}}.', { time: formatSyncedAt(position.syncedAt, locale) })
-        : t('The balance is not current.'),
+        : t(BALANCE_NOT_CURRENT),
     );
   }
-  if (position.value !== null) {
+  // For every value that shows, also that of one network while the total is not known.
+  if (position.value !== null || position.networks.some((part) => part.value !== null)) {
     if (position.price.state === 'stale') notes.push(t(PRICES_NOT_CURRENT));
     if (position.simulated) notes.push(t('Valued at a simulated price.'));
   }

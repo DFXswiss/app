@@ -17,6 +17,9 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // while the stream was down stays unseen. A stream that ends or fails is opened again after 1 s, 2 s, 4 s ... up to
 // 30 s, with jitter; the delay starts over after a stream that lived longer than 30 s. 45 s without a byte (wallet-api
 // sends a heartbeat every 15 s) count as a dead stream. Only while the stream is down does the wallet load every 60 s.
+// The page of an asset takes no part in that load (usePushedVersion below): it loads with the events, with `ready` after
+// a reconnect, on focus and when the tab shows or is online again, and says while the stream is down that live updates
+// are interrupted (useLiveInterrupted).
 // 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. Without wallet-api's
 // feature liveUpdates there is no stream and no poll. With the switch on, the wallet also loads when the window gets the
 // focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline view sends
@@ -29,8 +32,12 @@ export const LIVE_FALLBACK_POLL_MS = 60_000;
 export const LIVE_BACKOFF_MIN_MS = 1_000;
 export const LIVE_BACKOFF_MAX_MS = 30_000;
 export const LIVE_STABLE_MS = 30_000;
+// A stream wallet-api ends at its age limit is open again within about a second: only a longer gap is an interruption.
+export const LIVE_INTERRUPTED_AFTER_MS = 3_000;
 
 let liveVersion = 0;
+// How many of these versions only the 60 s load raised.
+let pollLoads = 0;
 const liveListeners = new Set<() => void>();
 
 /** Raised by every (debounced) refresh of the open wallet; screens load their data again when it changes. */
@@ -45,15 +52,54 @@ export function subscribeLiveVersion(listener: () => void): () => void {
   };
 }
 
-/** Raises the live version at once: every screen of the open wallet loads its data again. */
-export function publishLiveVersion(): void {
+/**
+ * Raises the live version at once: every screen of the open wallet loads its data again. `byPoll`: only the 60 s load
+ * asked for it, which the screens of `usePushedVersion` leave out.
+ */
+export function publishLiveVersion(byPoll = false): void {
   liveVersion += 1;
+  if (byPoll) pollLoads += 1;
   liveListeners.forEach((listener) => listener());
 }
 
 /** The live version, for a screen that loads its data again when it changes. */
 export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
+}
+
+const getPushedVersion = () => liveVersion - pollLoads;
+
+/**
+ * The live version without the 60 s load, for a screen that must not depend on a timer (CONTRIBUTING.md, hard rule on
+ * events, points 3 and 6). Such a screen shows `useLiveInterrupted`.
+ */
+export function usePushedVersion(): number {
+  return useSyncExternalStore(subscribeLiveVersion, getPushedVersion, getPushedVersion);
+}
+
+// Whether the event stream of the open wallet is down although it should run: no connection for longer than
+// LIVE_INTERRUPTED_AFTER_MS, or refused for this session. The next open stream ends it.
+let interrupted = false;
+const interruptedListeners = new Set<() => void>();
+
+function setInterrupted(value: boolean): void {
+  if (interrupted === value) return;
+  interrupted = value;
+  interruptedListeners.forEach((listener) => listener());
+}
+
+function subscribeInterrupted(listener: () => void): () => void {
+  interruptedListeners.add(listener);
+  return () => {
+    interruptedListeners.delete(listener);
+  };
+}
+
+const getInterrupted = () => interrupted;
+
+/** Whether live updates are interrupted at the moment, for a screen that says so. */
+export function useLiveInterrupted(): boolean {
+  return useSyncExternalStore(subscribeInterrupted, getInterrupted, getInterrupted);
 }
 
 // News of one asset, beside the live version: a new price or a new history of an asset loads only what shows it, on the
@@ -122,6 +168,9 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   let connection: AbortController | undefined;
   let failures = 0;
   let refreshTimer: Timer | undefined;
+  // Whether only the poll asked for the pending load.
+  let pollOnly = false;
+  let interruptedTimer: Timer | undefined;
   let retryTimer: Timer | undefined;
   let heartbeatTimer: Timer | undefined;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -131,12 +180,28 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   // no stream, no retry, no poll and no load; the `online` event starts them again.
   const online = () => navigator.onLine !== false;
 
-  function refresh(): void {
-    if (stopped || refreshTimer !== undefined || !online()) return;
+  function load(byPoll: boolean): void {
+    if (stopped || !online()) return;
+    if (refreshTimer !== undefined) {
+      pollOnly = pollOnly && byPoll;
+      return;
+    }
+    pollOnly = byPoll;
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      if (online()) publishLiveVersion();
+      if (online()) publishLiveVersion(pollOnly);
     }, LIVE_DEBOUNCE_MS);
+  }
+
+  const refresh = (): void => load(false);
+
+  function armInterrupted(): void {
+    interruptedTimer ??= setTimeout(() => setInterrupted(true), LIVE_INTERRUPTED_AFTER_MS);
+  }
+
+  function disarmInterrupted(): void {
+    clearTimeout(interruptedTimer);
+    interruptedTimer = undefined;
   }
 
   function stopPoll(): void {
@@ -147,7 +212,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   // The safety poll, only while the stream is down.
   function startPoll(): void {
     if (pollTimer !== undefined) return;
-    pollTimer = setInterval(refresh, LIVE_FALLBACK_POLL_MS);
+    pollTimer = setInterval(() => load(true), LIVE_FALLBACK_POLL_MS);
   }
 
   function armHeartbeat(current: AbortController): void {
@@ -159,6 +224,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     clearTimeout(retryTimer);
     retryTimer = undefined;
     clearTimeout(heartbeatTimer);
+    disarmInterrupted();
     const current = connection;
     connection = undefined;
     current?.abort();
@@ -184,11 +250,17 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     if (error instanceof WalletStreamRefused && (error.status === 401 || error.status === 403)) {
       streamOff = true;
       stopPoll();
+      disarmInterrupted();
+      setInterrupted(true);
       return;
     }
     if (openedAt !== undefined && Date.now() - openedAt > LIVE_STABLE_MS) failures = 0;
     // A stream the lost network broke: the `online` event opens it again.
-    if (!online()) return;
+    if (!online()) {
+      disarmInterrupted();
+      return;
+    }
+    armInterrupted();
     startPoll();
     scheduleRetry();
   }
@@ -199,11 +271,14 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     connection = current;
     let openedAt: number | undefined;
     armHeartbeat(current);
+    armInterrupted();
     openWalletEventStream(token, {
       signal: current.signal,
       onOpen: () => {
         openedAt = Date.now();
         stopPoll();
+        disarmInterrupted();
+        setInterrupted(false);
       },
       onActivity: () => armHeartbeat(current),
       onEvent: ({ event, data }) => {
@@ -254,6 +329,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     window.removeEventListener('offline', onOffline);
     window.removeEventListener('online', onOnline);
     disconnect();
+    setInterrupted(false);
     stopPoll();
     clearTimeout(refreshTimer);
     refreshTimer = undefined;

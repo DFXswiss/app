@@ -24,13 +24,15 @@ export type AssetApi = Pick<
 >;
 
 // Why a read has no answer. `unknown-asset`: wallet-api does not list the asset key. `unavailable`: this wallet-api
-// does not serve the route (404 without that code) or has it switched off. `error`: anything else; trying again may help.
-export type AssetReadFailure = 'unknown-asset' | 'unavailable' | 'error';
+// does not serve the route (404 without that code) or has it switched off. `session`: the wallet session has ended (401);
+// only a new login helps. `error`: anything else; trying again may help.
+export type AssetReadFailure = 'unknown-asset' | 'unavailable' | 'session' | 'error';
 
 export function assetReadFailure(error: unknown): AssetReadFailure {
   const code = portfolioErrorCode(error);
   if (code === 'AssetNotFound') return 'unknown-asset';
   const { statusCode } = (error ?? {}) as { statusCode?: unknown };
+  if (statusCode === 401) return 'session';
   return code === FEATURE_DISABLED || statusCode === 404 ? 'unavailable' : 'error';
 }
 

@@ -1337,6 +1337,8 @@
     "No price history": "Pas d'historique des prix",
     "The chart is not current.": "Le graphique n'est pas à jour.",
     "The balance is not current.": "Le solde n'est pas à jour.",
+    "The latest update has not arrived.": "La dernière mise à jour n'est pas arrivée.",
+    "Live updates are interrupted. New data may be missing.": "Les mises à jour en direct sont interrompues. De nouvelles données peuvent manquer.",
     "The chart shows simulated prices.": "Le graphique montre des prix simulés.",
     "Your position": "Votre position",
     "Loading your position": "Chargement de votre position",
