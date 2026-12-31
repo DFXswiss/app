@@ -26,9 +26,11 @@ import {
   type StandIn,
   type StandInRun,
 } from './fixtures/environment-stand-in';
+import { switchSet } from './fixtures/feature-switches';
 import { syncsChain } from './fixtures/run-wallet';
 import {
   ALLOWED_LOCAL_MODULES,
+  ALLOWED_WRITES,
   allowedEntry,
   answerBegun,
   checkAllowedList,
@@ -710,15 +712,19 @@ test.describe('allowed-requests.json', () => {
   test('the versioned lists load and allow only what they name', () => {
     const lists = loadAllowedRequests();
     expect(Object.keys(lists).sort()).toEqual([...REAL_ENVIRONMENTS].sort());
-    // Whatever the lists name today: reads only on stg and prd; on dev a write only as an entry that says so and names
-    // the owner's decision. Each entry allows what it names, over HTTPS, and no write it does not name.
+    // Whatever the lists name today: reads only on stg; on prd besides them the one write of ALLOWED_WRITES; on dev and
+    // prd a write only as an entry that says so and names the owner's decision. Each entry allows what it names, over
+    // HTTPS, and no write it does not name.
     expect(WRITING_ENVIRONMENTS).toEqual(['dev']);
+    expect(ALLOWED_WRITES).toEqual({ prd: ['POST api.dfx.swiss/v1/auth/signIn'] });
     for (const environment of REAL_ENVIRONMENTS) {
       for (const entry of lists[environment]) {
         const at = `${environment} ${entry.method} ${entry.host}${entry.path}`;
         const read = ['GET', 'HEAD'].includes(entry.method);
-        if (!WRITING_ENVIRONMENTS.includes(environment)) expect(read, at).toBe(true);
-        else if (!read) {
+        if (environment === 'stg') expect(read, at).toBe(true);
+        else if (environment === 'prd' && !read) {
+          expect(entry.why, at).toContain('a write (owner decision of 2026-12-31, prd: this one write only)');
+        } else if (!read) {
           expect(entry.why, at).toMatch(
             /a write \((owner decision of 2026-12-27|owner order of 2026-12-28), dev only\)/,
           );
@@ -770,7 +776,7 @@ test.describe('allowed-requests.json', () => {
     ]);
     // A test-only stand-in list may name it.
     expect(checkAllowedList([quote], 'allowedRequests').errors).toEqual([]);
-    // The versioned file: stg and prd refuse a write, dev may name one (WRITING_ENVIRONMENTS).
+    // The versioned file: stg and prd refuse this write, dev may name one (WRITING_ENVIRONMENTS).
     const reads = { method: 'GET', host: 'api.dfx.swiss', path: '/v1/fiat', why: 'the currencies' };
     const file = (lists: Record<string, unknown[]>): string => {
       const target = path.join(os.tmpdir(), `allowed-requests-${process.pid}-${Object.keys(lists).join('')}.json`);
@@ -785,10 +791,100 @@ test.describe('allowed-requests.json', () => {
     );
     const three = file({ dev: [quote], stg: [reads], prd: [reads] });
     expect(loadAllowedRequests(three).dev).toEqual([quote]);
+    // The one write of prd (ALLOWED_WRITES) loads there, exactly as it is named: not on stg, and on prd with no other
+    // method, host or path, nor below a wildcard.
+    const signIn = { method: 'POST', host: 'api.dfx.swiss', path: '/v1/auth/signIn', why: 'the test customer' };
+    expect(loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [signIn] })).prd).toEqual([signIn]);
+    expect(() => loadAllowedRequests(file({ dev: [reads], stg: [signIn], prd: [reads] }))).toThrow(
+      /stg\[0\] allows POST \/v1\/auth\/signIn: a real environment allows reads only/,
+    );
+    for (const other of [
+      { ...signIn, method: 'PUT' },
+      { ...signIn, host: 'stg.api.dfx.swiss' },
+      { ...signIn, path: '/v1/auth' },
+      { ...signIn, path: '/v1/auth/signUp' },
+      { ...signIn, path: '/v1/auth/signIn/*' },
+      { ...signIn, path: '/v1/auth/*' },
+    ]) {
+      expect(
+        () => loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [signIn, other] })),
+        `${other.method} ${other.host}${other.path}`,
+      ).toThrow(/prd\[1\] allows (PUT|POST) \S+: a real environment allows reads only/);
+    }
     fs.rmSync(three, { force: true });
   });
 
-  test('the writes of dev are exactly those of the passkey wallet, key pair login and company sign-in tests, and every other write stays blocked', () => {
+  test('the one write of prd is the sign-in of the test customer, and every other write stays blocked', () => {
+    const lists = loadAllowedRequests();
+    const writes = (environment: 'stg' | 'prd') =>
+      lists[environment]
+        .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
+        .map((entry) => `${entry.method} ${entry.host}${entry.path}`);
+    // The whole exception: a new write is a decision of the owner and a change of this list.
+    expect(writes('prd')).toEqual(['POST api.dfx.swiss/v1/auth/signIn']);
+    expect(writes('stg')).toEqual([]);
+
+    const sent = (method: string, pathname: string) =>
+      allowedEntry(lists.prd, method, `https://api.dfx.swiss${pathname}`, true);
+    expect(sent('POST', '/v1/auth/signIn')).toBeDefined();
+    // What the signed-in pages of shared/test-customer.spec.ts read passes, at its exact path.
+    for (const pathname of ['/v2/user', '/v1/transaction/detail', '/v1/transaction/unassigned', '/v2/kyc']) {
+      expect(sent('GET', pathname), pathname).toBeDefined();
+      expect(sent('GET', `${pathname}/x`), `${pathname}/x`).toBeUndefined();
+    }
+    // Blocked before it leaves: every way to open an account, everything a signed-in page could store or start (also by
+    // a GET), and the error report.
+    for (const [method, pathname] of [
+      ['POST', '/v1/auth'],
+      ['POST', '/v1/auth/signUp'],
+      ['POST', '/v1/auth/mail'],
+      ['POST', '/v1/auth/keyPair'],
+      ['POST', '/v1/auth/keyPair/challenge'],
+      ['POST', '/v1/auth/signIn/x'],
+      ['PUT', '/v1/auth/signIn'],
+      ['PUT', '/v1/buy/quote'],
+      ['PUT', '/v1/buy/paymentInfos'],
+      ['POST', '/v1/buy/personalIban'],
+      ['PUT', '/v1/sell/quote'],
+      ['PUT', '/v1/sell/paymentInfos'],
+      ['GET', '/v1/sell/address-check'],
+      ['PUT', '/v1/swap/quote'],
+      ['PUT', '/v1/swap/paymentInfos'],
+      ['POST', '/v1/user/change'],
+      ['PUT', '/v2/user'],
+      ['DELETE', '/v2/user'],
+      ['PUT', '/v2/user/mail'],
+      ['PUT', '/v2/user/reactivate'],
+      ['PUT', '/v2/kyc'],
+      ['GET', '/v2/kyc/ContactData'],
+      ['POST', '/v1/bankAccount'],
+      ['PUT', '/v1/mailPreference'],
+      ['POST', '/v1/support/issue'],
+      ['POST', '/v1/log/clientError'],
+      ['GET', '/v1/balance/pdf'],
+      ['POST', '/v1/wallet/register/begin'],
+      ['POST', '/v1/wallet/authenticate/begin'],
+    ] as const) {
+      expect(sent(method, pathname), `${method} ${pathname}`).toBeUndefined();
+    }
+  });
+
+  test('the settings of the test customer may read the mail preference exactly where the app asks for it', () => {
+    // /settings sends GET /v1/mailPreference only while optionalMails is on: switching it on in an environment needs the
+    // entry in the same change, or the live test there fails on a blocked request.
+    const lists = loadAllowedRequests();
+    for (const [environment, host] of [
+      ['dev', 'dev.api.dfx.swiss'],
+      ['prd', 'api.dfx.swiss'],
+    ] as const) {
+      const allowed = allowedEntry(lists[environment], 'GET', `https://${host}/v1/mailPreference`, true) !== undefined;
+      expect(allowed, `${environment}: GET /v1/mailPreference in allowed-requests.json follows optionalMails`).toBe(
+        switchSet(environment).optionalMails,
+      );
+    }
+  });
+
+  test('the writes of dev are exactly those of the passkey wallet, key pair login, company and test customer sign-in tests, and every other write stays blocked', () => {
     const dev = loadAllowedRequests().dev;
     const writes = dev
       .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
@@ -801,7 +897,8 @@ test.describe('allowed-requests.json', () => {
         'POST dev.api.dfx.swiss/v1/auth',
         'POST dev.api.dfx.swiss/v1/auth/keyPair',
         'POST dev.api.dfx.swiss/v1/auth/keyPair/challenge',
-        // the company sign-in of the WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts)
+        // the company sign-in of the WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts) and the sign-in
+        // of dev's test customer (shared/test-customer.spec.ts)
         'POST dev.api.dfx.swiss/v1/auth/signIn',
         'POST dev.api.dfx.swiss/v1/historyGrant',
         'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
@@ -889,7 +986,8 @@ test.describe('allowed-requests.json', () => {
       ['PUT', '/v2/user/mail'],
       ['PUT', '/v2/kyc'],
       ['POST', '/v1/log/clientError'],
-      // of auth only the company sign-in and the sign-in of the passkey wallet: no sign-up, mail login or account change
+      // of auth only the sign-ins of the company wallet, the test customer and the passkey wallet: no sign-up, mail
+      // login or account change
       ['POST', '/v1/auth/signUp'],
       ['POST', '/v1/auth/mail'],
       ['POST', '/v1/auth/signIn/x'],
@@ -898,7 +996,7 @@ test.describe('allowed-requests.json', () => {
     ] as const) {
       expect(sent(method, pathname), `${method} ${pathname}`).toBeUndefined();
     }
-    // The company sign-in passes, exactly at its path.
+    // The sign-in of the company wallet and the test customer passes, exactly at its path.
     expect(sent('POST', '/v1/auth/signIn')).toBeDefined();
   });
 });

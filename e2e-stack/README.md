@@ -911,7 +911,8 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call),
   `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it), `master-data.ts`
   (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
-  fail on a 503 and an empty list); so no
+  fail on a 503 and an empty list), `test-customer.ts` (the sign-in of the dedicated test customer and the checks of
+  its pages, which `specs/test-customer-proof.spec.ts` proves likewise); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -936,15 +937,16 @@ a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `s
 
 To add a test to an environment:
 
-1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data (the exceptions on dev
-   are the passkey wallet, the key pair login and the company sign-in, see
+1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data (the exceptions are
+   on dev the passkey wallet, the key pair login and the company sign-in, on dev and prd the test customer, see
    [docs/test-environments.md](../docs/test-environments.md#when-a-test-may-run-on-dev-stg-or-prd)). Take `test`,
    `expect`, `runEnvironment()` (the addresses), `featureSwitch()` and, for a wallet function that needs a wallet-api
    feature, `walletApiFeature(request, name)` (`GET /v1/wallet/config` of the run's wallet-api; the test stack's runs
    `loc`, whose features differ from dev's) from `../fixtures/environment`, and give it its topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
-   reads). The lists of stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method
-   there. The list of dev may also name the writes of the passkey wallet, the key pair login and the company sign-in
+   reads). The list of stg takes reads only (`GET`, `HEAD`), that of prd besides them exactly one write, the sign-in of
+   [the test customer](../docs/test-environments.md#the-dedicated-test-customer) (`ALLOWED_WRITES`); loading the config
+   refuses every other one there. The list of dev may also name the writes of the passkey wallet, the key pair login and the company sign-in
    (`WRITING_ENVIRONMENTS`; [the passkey wallet](../docs/test-environments.md#the-passkey-wallet-on-dev),
    [the key pair login](../docs/test-environments.md#the-key-pair-login-on-dev) and
    [the company sign-in](../docs/test-environments.md#the-company-sign-in-on-dev) on dev), each as an entry whose reason
@@ -954,12 +956,12 @@ To add a test to an environment:
    the switches of `src/config/features/prd.json`, and add its row to
    [docs/test-environments.md](../docs/test-environments.md#tests-on-prd).
 
-prd runs the shared files that only read and need no session; which ones, why the others stay off and what makes a test
+prd runs the shared files that only read, without a session or as the test customer; which ones, why the others stay off and what makes a test
 count as live coverage of an endpoint: [docs/test-environments.md](../docs/test-environments.md#what-counts-as-live-coverage-of-an-endpoint).
 
 `price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
 public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
-mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, the key pair login and the company sign-in, see [docs/test-environments.md](../docs/test-environments.md#the-company-sign-in-on-dev)). Its run-mode path is proven against the local stand-in only.
+mail, and no list may name it: stg takes reads only, prd besides them only the sign-in of the test customer, and dev names only the writes of the passkey wallet, the key pair login and the sign-ins of the company wallet and the test customer (see [docs/test-environments.md](../docs/test-environments.md#protection)). Its run-mode path is proven against the local stand-in only.
 
 `specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
 mode, except those it skips with a reason, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback

@@ -10,10 +10,9 @@
  * send; fixtures/environment.ts blocks every other one before it leaves.
  *
  * A spec file holds either only shared tests (they only read, need no login, database or test data, trigger nothing
- * on the server, and the running environment shows the same; the exceptions on dev are the writes of
- * WRITING_ENVIRONMENTS below: the passkey wallet, the key pair login and the company sign-in) or only ci-only tests.
- * The shared files live in
- * e2e-stack/specs/shared/ (SHARED_DIR): only a file there may be true for dev, stg or prd, and every file there passes
+ * on the server, and the running environment shows the same; the exceptions are the writes of WRITING_ENVIRONMENTS and
+ * ALLOWED_WRITES below: on dev the passkey wallet, the key pair login and the company sign-in, on dev and prd the
+ * sign-in of the test customer) or only ci-only tests. The shared files live in e2e-stack/specs/shared/ (SHARED_DIR): only a file there may be true for dev, stg or prd, and every file there passes
  * the check of a real environment (checkEnvironmentSpecs) even while all its values are false.
  *
  * The checks here need no stack, no browser and no network. A run (playwright.config.ts, playwright.environments.config.ts)
@@ -344,6 +343,9 @@ export const ALLOWED_LOCAL_MODULES = [
   // The checks of the master data tests: opens pages of the app, reads the answers to the app's own requests, and fills
   // one field of a form it never submits. No request of its own, no route.
   'specs/fixtures/master-data.ts',
+  // The dedicated test customer: reads its key from the environment's variable, signs it in with the spec's own guarded
+  // request fixture (the one write of the prd list), and reads pages of the app and their answers. No route.
+  'specs/fixtures/test-customer.ts',
 ];
 
 /**
@@ -724,9 +726,10 @@ export interface AllowedRequest {
 
 const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
 /**
- * The methods a list of stg or prd may name: reads only (dev: see WRITING_ENVIRONMENTS below). PUT /v1/buy/quote, the public price quote, is no pure
- * read (it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
- * mail), so it stays out until the owner decides; a test-only stand-in list may name any method.
+ * The methods a list of stg or prd may name: reads only (dev: see WRITING_ENVIRONMENTS below; prd: the one write of
+ * ALLOWED_WRITES). PUT /v1/buy/quote, the public price quote, is no pure read (it can start a background price refresh
+ * on the API that stores the price and, rarely, sends a monitoring mail), so it stays out until the owner decides; a
+ * test-only stand-in list may name any method.
  */
 export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
 /**
@@ -735,15 +738,27 @@ export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
  * (specs/shared/wallet-z-sell.spec.ts), the key pair login, which opens a new customer on every run
  * (specs/shared/key-pair-new-customer.spec.ts), and the company sign-in of the WalletPartner dashboard with the live
  * check's company wallet, which stores one ip_log row per sign-in (specs/shared/wallet-partner-dashboard.spec.ts).
- * Each write is one entry with its reason; stg and prd keep reads only.
+ * The sign-in of dev's test customer (specs/shared/test-customer.spec.ts) uses the same entry as the company sign-in.
+ * Each write is one entry with its reason; stg keeps reads only, and prd has the one write of ALLOWED_WRITES.
  */
 export const WRITING_ENVIRONMENTS: readonly RealEnvironment[] = ['dev'];
+/**
+ * The exact writes a list of reads may name all the same (`<method> <host><path>`, no wildcard), by owner decision of
+ * 2026-12-31: on prd the sign-in of the dedicated test customer (specs/shared/test-customer.spec.ts) and nothing else.
+ */
+export const ALLOWED_WRITES: Readonly<Partial<Record<RealEnvironment, readonly string[]>>> = {
+  prd: ['POST api.dfx.swiss/v1/auth/signIn'],
+};
 
-/** Checks one list of allowed requests; `label` names it in the errors; `readsOnly` for the lists of dev, stg, prd. */
+/**
+ * Checks one list of allowed requests; `label` names it in the errors; `readsOnly` for the lists of stg and prd, with
+ * the exact writes such a list may name all the same (`writes`, ALLOWED_WRITES).
+ */
 export function checkAllowedList(
   list: unknown,
   label: string,
   readsOnly = false,
+  writes: readonly string[] = [],
 ): { list: AllowedRequest[]; errors: string[] } {
   const errors: string[] = [];
   const valid: AllowedRequest[] = [];
@@ -761,7 +776,11 @@ export function checkAllowedList(
     const { method, host, path: pathname, why } = entry;
     if (typeof method !== 'string' || !METHODS.includes(method))
       errors.push(`${at}.method must be one of ${METHODS.join(', ')}`);
-    else if (readsOnly && !REAL_ENVIRONMENT_METHODS.includes(method)) {
+    else if (
+      readsOnly &&
+      !REAL_ENVIRONMENT_METHODS.includes(method) &&
+      !writes.includes(`${method} ${String(host)}${String(pathname)}`)
+    ) {
       errors.push(
         `${at} allows ${method} ${String(pathname)}: a real environment allows reads only (` +
           `${REAL_ENVIRONMENT_METHODS.join(', ')}). A request that may write or trigger anything needs the owner's` +
@@ -803,6 +822,7 @@ export function loadAllowedRequests(file = ALLOWED_REQUESTS_FILE): Record<RealEn
       parsed[environment],
       `${ALLOWED_LABEL} ${environment}`,
       !WRITING_ENVIRONMENTS.includes(environment),
+      ALLOWED_WRITES[environment],
     );
     errors.push(...checked.errors);
     lists[environment] = checked.list;

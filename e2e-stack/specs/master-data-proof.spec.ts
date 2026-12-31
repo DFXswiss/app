@@ -17,7 +17,6 @@
  * Owns no route. What the test plants: the changed answers, in its own browser context only. No database, no test data.
  */
 
-import type { APIResponse, Page } from '@playwright/test';
 import { expect, test } from './fixtures/environment';
 import {
   checkAssets,
@@ -28,41 +27,14 @@ import {
   expectIbanCheckedByCountry,
   openOrderTicket,
 } from './fixtures/master-data';
+import { type Fault, NOT_SERVED, plant, UNCHANGED } from './fixtures/planted-answer';
 
-interface PlantedAnswer {
-  status: number;
-  json: unknown;
-  headers: Record<string, string>;
-}
-
-type Fault = (real: PlantedAnswer) => PlantedAnswer;
-
-const NOT_SERVED: Fault = (real) => ({ ...real, status: 503, json: { statusCode: 503, message: 'not served' } });
 const EMPTY: Fault = (real) => ({ ...real, json: [] });
-const UNCHANGED: Fault = (real) => real;
 const NO_HEADER: Fault = (real) => {
   const headers = { ...real.headers };
   delete headers['x-front-api'];
   return { ...real, headers };
 };
-
-/** Answers every GET of `path` with the stack's real answer changed by `fault`, and counts the answers. */
-async function plant(page: Page, path: string, fault: Fault): Promise<{ answers: number }> {
-  const planted = { answers: 0 };
-  await page.route(
-    (url) => url.pathname === path,
-    async (route) => {
-      const response: APIResponse = await route.fetch();
-      const headers = response.headers();
-      // They describe the body as it was sent, and the body is written anew here.
-      delete headers['content-length'];
-      delete headers['content-encoding'];
-      planted.answers += 1;
-      await route.fulfill(fault({ status: response.status(), json: await response.json(), headers }));
-    },
-  );
-  return planted;
-}
 
 const CHECKS = [
   { path: '/v1/language', check: checkLanguages, frontApi: true },

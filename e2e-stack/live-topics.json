@@ -6,7 +6,7 @@
     { "area": "Sell", "groups": ["Signed out", "Wallet partners", "Passkey wallet"] },
     { "area": "Swap", "groups": ["Signed out"] },
     { "area": "Payments", "groups": ["Payment links", "Point of sale", "Invoices", "Stickers", "Bank transfer"] },
-    { "area": "Account", "groups": ["Signed out"] },
+    { "area": "Account", "groups": ["Signed out", "Test customer"] },
     { "area": "API", "groups": ["Version", "Master data"] },
     { "area": "WalletPartner", "groups": ["Dashboard"] },
     {

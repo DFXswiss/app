@@ -645,6 +645,7 @@
       "topics": ["support", "notes"],
       "files": ["support-dashboard.spec.ts", "support-debug.spec.ts", "support-statistics.spec.ts", "support.spec.ts"]
     },
+    { "name": "e2e/test customer", "files": ["shared/test-customer.spec.ts", "test-customer-proof.spec.ts"] },
     {
       "name": "e2e/transactions",
       "topics": ["transactions", "fiat balance"],
