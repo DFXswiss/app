@@ -54,7 +54,14 @@ import { SALE_PREPARE_ENDED, SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../u
 
 const ACCOUNT = { id: 5, iban: 'CH01', active: true } as never;
 const CHF = { name: 'CHF', sellable: true } as never;
-const mockOrder = { id: 815, amount: 0.001, estimatedAmount: 80, depositAddress: 'bcrt1qd', isValid: true } as never;
+const mockOrder = {
+  id: 815,
+  asset: { id: 1 },
+  amount: 0.001,
+  estimatedAmount: 80,
+  depositAddress: 'bcrt1qd',
+  isValid: true,
+} as never;
 const onRequote = jest.fn();
 
 beforeEach(() => {
