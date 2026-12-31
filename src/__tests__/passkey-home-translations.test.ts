@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'fs';
+import { join } from 'path';
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
@@ -848,6 +850,53 @@ it('keeps the existing generic error translated', () => {
     expect(messages[key].trim()).not.toBe('');
     expect(messages[key]).not.toBe(key);
   }
+});
+
+// The three statements of the Testnet notice while it offers Waystone (passkey-network-receive.tsx, checked there): this
+// is a test network, its coins have no value, and the drafts are not active Bitcoin consensus. The languages are read
+// from the translation files, so a new language fails here until it says all three.
+describe('the statements about the Waystone test network', () => {
+  const NO_VALUE = 'Testnet: test coins have no value and cannot be exchanged for money.';
+  const TEST_NETWORK = 'Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.';
+  const STATEMENTS: Record<string, { testNetwork: RegExp; noValue: RegExp; notConsensus: RegExp }> = {
+    en: {
+      testNetwork: /Waystone is a test network/,
+      noValue: /test coins have no value/,
+      notConsensus: /drafts, not active Bitcoin consensus/,
+    },
+    de: {
+      testNetwork: /Waystone ist ein Testnetz/,
+      noValue: /Testmünzen haben keinen Wert/,
+      notConsensus: /Entwürfe und kein aktiver Bitcoin-Konsens/,
+    },
+    fr: {
+      testNetwork: /Waystone est un réseau de test/,
+      noValue: /pièces de test n’ont aucune valeur/,
+      notConsensus: /projets et ne font pas partie du consensus actif de Bitcoin/,
+    },
+    it: {
+      testNetwork: /Waystone è una rete di test/,
+      noValue: /monete di test non hanno valore/,
+      notConsensus: /bozze e non fanno parte del consenso attivo di Bitcoin/,
+    },
+  };
+  const directory = join(__dirname, '../translations/languages');
+  const languages = readdirSync(directory).map((file) => file.replace(/\.json$/, ''));
+
+  it('finds every language the app ships', () => {
+    // English is the text of the key itself and has no file.
+    expect(['en', ...languages].sort()).toEqual(Object.keys(STATEMENTS).sort());
+  });
+
+  it.each(['en', ...languages])('are all there in %s', (language) => {
+    const home: Record<string, string> =
+      language === 'en'
+        ? { [NO_VALUE]: NO_VALUE, [TEST_NETWORK]: TEST_NETWORK }
+        : JSON.parse(readFileSync(join(directory, `${language}.json`), 'utf8'))['screens/home'];
+    expect(home[TEST_NETWORK]).toMatch(STATEMENTS[language].testNetwork);
+    expect(home[TEST_NETWORK]).toMatch(STATEMENTS[language].notConsensus);
+    expect(home[NO_VALUE]).toMatch(STATEMENTS[language].noValue);
+  });
 });
 
 it('rejects missing and empty translations of added home keys', () => {

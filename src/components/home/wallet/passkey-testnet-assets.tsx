@@ -144,7 +144,7 @@ export default function PasskeyTestnetAssets({
   }
   const view = (mutinynetState: MutinynetState | undefined, waystone: WaystoneNetwork) => (
     <section data-testid="passkey-testnet" className="contents">
-      <PasskeyTestnetNotice className="mt-4 px-4" />
+      <PasskeyTestnetNotice className="mt-4 px-4" waystone={networks.includes('waystone')} />
       <PasskeyAssetList
         currency="CHF"
         networkRows={networks.map((network) =>

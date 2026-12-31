@@ -58,8 +58,9 @@ import { createWalletClient } from './wallet-client';
 // payment confirmation, and the explorer links of waystone.info - behind the wallet's shared screens only: an asset row
 // and the rows of the common history (WaystoneNetworkSource, passkey-testnet-assets.tsx), the deposit view of the one
 // Receive flow (WaystoneDepositSource) and the review and result of the one Send page (WaystoneSendPanel). There is no
-// Waystone section, sheet or chooser of its own. util/waystone-wallet.ts opens the wallet only on DEV (switch
-// waystoneRegtest); everywhere else every adapter answers unavailable and reads nothing. Only an account answer in the
+// Waystone section, sheet or chooser of its own. util/waystone-wallet.ts opens the wallet on the hosts of DEV,
+// STG and PRD while wallet-api offers Waystone (switch waystoneRegtest); everywhere else every adapter answers
+// unavailable and reads nothing. Only an account answer in the
 // shared mode makes it ready; any other mode is unavailable, and so is a wallet-api that does not offer this app's rules
 // generation (`waystone-generation-unavailable`), in both cases without an error. There is no faucet, no key choice and
 // nothing a user claims.
@@ -838,7 +839,7 @@ export function waystoneNetwork(state: WaystoneState, t: Translate, locale?: str
   };
 }
 
-/** The Waystone network of the open session for the Testnet asset list and history; unavailable outside DEV. */
+/** The Waystone network of the open session for the Testnet asset list and history; unavailable on a page that is not its build's own host. */
 export function WaystoneNetworkSource({
   open,
   walletApi,

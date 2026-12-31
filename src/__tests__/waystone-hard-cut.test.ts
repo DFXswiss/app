@@ -2,7 +2,7 @@ import { WAYSTONE_RULES_VERSION as PACKAGE_RULES_VERSION, WAYSTONE_SPECS } from 
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 
-// One Waystone identity of the wallet (DEV only): the triple key of the published BIP drafts (WaystoneTripleWallet of
+// One Waystone identity of the wallet: the triple key of the published BIP drafts (WaystoneTripleWallet of
 // @dfx.swiss/wallet, key type 0x43: secp256k1 + secp521r1 + SHRINCS, stateless) on the DFX test network v3. No file of
 // the app may use another Waystone identity of the package, its version, key type or codes, or the package's key-type
 // option: not an identity of an earlier generation (WaystoneSharedWallet; the triple key of the DFX test network v2 with

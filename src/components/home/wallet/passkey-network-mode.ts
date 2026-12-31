@@ -229,9 +229,19 @@ export function shownMode(current: ModeState | undefined, token: string | undefi
   return modeOfState(current);
 }
 
+// How long a wallet waits for its mode. A read that stays without an answer counts as failed after it, so it shows
+// Mainnet, as after a refused read, and never holds back the wallet of an account that uses no Testnet. An answer that
+// still comes later counts, as that of Try again does.
+export const MODE_READ_TIMEOUT_MS = 5_000;
+let readTimer: ReturnType<typeof setTimeout> | undefined;
+
 // A new session starts to read its mode: what another session showed is gone at once.
 export function modeLoading(token: string): void {
+  clearTimeout(readTimer);
   publish({ token, status: 'loading' });
+  readTimer = setTimeout(() => {
+    if (state?.status === 'loading') publish({ token, status: 'failed' });
+  }, MODE_READ_TIMEOUT_MS);
 }
 
 // A page of the session reads its mode again (the desk on every opening): the mode shown for this session stays until
@@ -322,6 +332,7 @@ export async function saveMode(
 
 // Tests start from nothing.
 export function resetModeState(): void {
+  clearTimeout(readTimer);
   state = undefined;
   saves = 0;
   epoch += 1;

@@ -64,6 +64,7 @@ import {
   PasskeyNetworkSend,
   pageStart,
   TESTNET_NOTICE,
+  WAYSTONE_NOTICE,
   type NetworkSources,
 } from '../components/home/wallet/passkey-network-receive';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -303,8 +304,14 @@ describe('PasskeyNetworkReceive', () => {
     expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
     await choose('Waystone');
     expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
-    expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(TESTNET_NOTICE);
+    // The same one notice says that Waystone is a test network whose drafts are not active consensus.
+    expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(
+      'Testnet: test coins have no value and cannot be exchanged for money. Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.',
+    );
     unmount();
+    const alone = await renderReceive('testnet', {}, { networks: ['mutinynet'] });
+    expect(screen.getByTestId('passkey-testnet-notice').textContent).toBe(TESTNET_NOTICE);
+    alone.unmount();
     await renderReceive('mainnet');
     await choose('Lightning');
     expect(screen.queryByTestId('passkey-testnet-notice')).toBeNull();
@@ -653,6 +660,7 @@ describe('PasskeyNetworkSend', () => {
     expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
     expect(screen.queryByTestId('bitcoin-send-panel')).toBeNull();
     expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-testnet-notice').textContent).toBe(`${TESTNET_NOTICE} ${WAYSTONE_NOTICE}`);
     expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Waystone');
     // No sheet over the page: the steps are the page's own.
     expect(screen.queryByRole('dialog')).toBeNull();

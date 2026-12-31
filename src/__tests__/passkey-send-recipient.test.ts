@@ -28,6 +28,7 @@ const TESTNET_P2TR = 'tb1pyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3q7f
 const TESTNET_P2PKH = 'mkBg6GwqZ4XdYQ72vTEqiwfgb6T6WRSDm5';
 const TESTNET_P2SH = '2MwuwnWHKuPv74ExQ17YvwboZ5yMGwqUamA';
 const REGTEST_P2WPKH = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
+const WAYSTONE_P2MR = 'bcrt1zrnvju7ltqc6tp05kapq2s4flqfr6kvxcs9tlwajpz7drqzxwlzaqws06k7';
 
 const accepted = (input: string, network?: Parameters<typeof parseRecipient>[1]) => {
   const result = parseRecipient(input, network);
@@ -175,6 +176,17 @@ describe('parseRecipient: addresses', () => {
     (address) => {
       expect(refusal(address)).toBe(RECIPIENT_WRONG_NETWORK);
       expect(refusal(`bitcoin:${address}`, 'mainnet')).toBe(RECIPIENT_WRONG_NETWORK);
+    },
+  );
+
+  // A Waystone address (P2MR, witness version 2) of the package's test vectors: typed, pasted or scanned, as an address
+  // or a payment request, it never becomes the recipient of a payment with real coins.
+  it.each([WAYSTONE_P2MR, WAYSTONE_P2MR.toUpperCase(), `bitcoin:${WAYSTONE_P2MR}?amount=0.001`])(
+    'refuses the Waystone address %s on the mainnet wallet',
+    (value) => {
+      expect(refusal(value)).toBe(RECIPIENT_INVALID);
+      expect(refusal(value, 'mainnet')).toBe(RECIPIENT_INVALID);
+      expect(() => recipientOf(value)).toThrow(RECIPIENT_INVALID);
     },
   );
 

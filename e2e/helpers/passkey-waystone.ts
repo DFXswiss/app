@@ -13,8 +13,8 @@ import { BITCOIN_ONLY, fulfillJson as fulfillPlainJson, type WalletConfigFixture
 
 // The Waystone network of Testnet in the visual gate (passkey-expert-mode.spec.ts).
 //
-// The app offers Waystone only on the DEV host itself (src/util/waystone-wallet.ts, waystoneEnvironmentAllowed: a DEV
-// or test build on dev-app.dfx.swiss), a strict rule this test keeps: the page is opened on https://dev-app.dfx.swiss,
+// The app offers Waystone only to a build on its own host (src/util/waystone-wallet.ts, waystoneEnvironmentAllowed; the
+// test build runs it on dev-app.dfx.swiss alone), a strict rule this test keeps: the page is opened on https://dev-app.dfx.swiss,
 // and serveDevHost answers every request to that origin from the gate's own dev server (localhost:3001), so the page
 // runs the local test build under the DEV host name. Nothing reaches a deployed environment: the gate's proxy refuses
 // every host outside localhost (playwright.config.ts), the DEV origin never leaves the test, and the wallet-api routes

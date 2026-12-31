@@ -1660,7 +1660,14 @@ up** anbietet); hat sie sich geändert, bereitet die Prüfung die Beschleunigung
 lehnt die Prüfung der App ab, steht **This speed-up can no longer be signed. Nothing was sent, and this transaction stays
 as it is. Please start the speed-up again.** Auch hier gibt es kein **Try again**.
 
-## Waystone (nur DEV)
+## Waystone
+
+Waystone läuft auf DEV, STG und PRD, je nur mit dem Build der Umgebung auf ihrem eigenen Host
+(`waystoneEnvironmentAllowed` in `src/util/waystone-wallet.ts`), nie auf LOC, und nur, solange wallet-api es anbietet.
+Auf jedem Bildschirm von Testnet sagt der eine Hinweis dazu, dass Waystone ein Testnetz ist, die Testmünzen keinen Wert
+haben und die Entwürfe kein aktiver Bitcoin-Konsens sind. Bleibt ein Aufruf von wallet-api 30 Sekunden ohne Antwort,
+endet er von selbst (`WAYSTONE_CALL_TIMEOUT_MS`): Lesen, Registrieren und Vorbereiten gelten als gescheitert, das
+Einreichen als offener Ausgang.
 
 Die Wallet zeigt Waystone in der gemeinsamen Anlagenliste von Testnet und die Transaktionen im gemeinsamen
 Verlauf mit Links zu waystone.info. **Receive** und **Send** verwenden dieselben Seiten wie die anderen Netze.
@@ -1672,7 +1679,7 @@ ein Link (`?network=`) ein Netz, das wallet-api im Modus nicht anbietet, zeigt S
 Bietet wallet-api insgesamt nur Waystone an, öffnet sich Testnet auch bei ausgeschaltetem Expertenmodus und
 bei gespeicherter Mainnet-Einstellung. Die gespeicherte Einstellung bleibt erhalten.
 
-Massgeblich ist `networks.Waystone` in `GET /v1/wallet/config`. Für den Betrieb auf dev-app.dfx.swiss braucht
+Massgeblich ist `networks.Waystone` in `GET /v1/wallet/config`. Für den Betrieb braucht
 Waystone ausserdem die bestehende Freigabe `waystoneRegtest` der API und den passenden Host. Die Schalter
 für `BitcoinRegtest` und `BitcoinMutinynet` sind unabhängig davon. Auf Mainnet liest die Wallet keine
 Waystone-Daten. Die frühere Offline-Demo und die separate Seite `/wallet/waystone` sind entfallen.
@@ -1798,7 +1805,7 @@ Die App pinnt `@dfx.swiss/wallet` 2.0.0-beta.51 mit `WaystoneTripleWallet` und d
 die Klasse und ihre Typen über den benannten Import. Das Paket nennt die vier Stände der Entwürfe selbst
 (`WAYSTONE_SPECS`); `src/__tests__/waystone-hard-cut.test.ts` hält sie gegen die Tabelle oben.
 
-**Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
+**Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung des Hosts
 nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-expert-mode.spec.ts` öffnet die Seite für
 Waystone deshalb unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage an diesen Host im Test aus dem eigenen
 Dev-Server des Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem
@@ -2310,7 +2317,9 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   den Grund. Bei `NetworkModeRequiresExpertMode` zeigt die Wallet an, dass der Expertenmodus ausgeschaltet wurde.
   Bei 429 `WalletSettingsRateLimited` bittet sie um eine Minute Geduld. Bei anderen Lesefehlern liest **Try again**
   nur den Modus erneut und behält die gewählte Währung bei. In allen Fällen bleibt Mainnet die Vorgabe, soweit
-  dort Netze verfügbar sind. Während die Wallet den Modus lädt, zeigt sie noch keine Daten eines Netzes.
+  dort Netze verfügbar sind. Während die Wallet den Modus lädt, zeigt sie noch keine Daten eines Netzes;
+  bleibt die Antwort 5 Sekunden aus, gilt das Lesen als gescheitert, und sie zeigt Mainnet
+  (`MODE_READ_TIMEOUT_MS` in `passkey-network-mode.ts`).
 - **Netze je Modus:** Mainnet kann **Bitcoin Onchain**, **Spark** und **Lightning** (die Lightning-Adresse der Wallet)
   enthalten, Testnet **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als gleichwertige Wahl in dieser Reihenfolge;
   welche davon angeboten werden, sagt wallet-api (nächster Punkt). Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
@@ -2365,7 +2374,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
-  **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
+  **Testnet: test coins have no value and cannot be exchanged for money.**, und wo wallet-api Waystone anbietet, im
+  selben Hinweis **Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.**; kein Netz hat einen Hinweis oder eine
   Kennzeichnung eigener Art.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der angebotenen Netze des Modus (bei einem
   einzigen Netz gleich dessen Ansicht, ohne Wahl), danach dieselbe Ansicht für

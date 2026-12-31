@@ -14,7 +14,7 @@ import {
   type WaystoneTripleSendResult,
   type WaystoneTripleWalletOptions,
 } from '@dfx.swiss/wallet';
-import { walletEnvForHost } from '../components/home/wallet/passkey-host';
+import { hostedWalletEnv, walletEnvForHost } from '../components/home/wallet/passkey-host';
 import { isWalletFeatureEnabled } from '../components/home/wallet/passkey-wallet-feature-switch';
 import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 
@@ -23,8 +23,8 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // from the chain, Receive, Send with the fee review and the wallet's standard payment confirmation, and its payments. It
 // replaces the separate page /wallet/waystone, its experiment and its offline demo, which the app no longer offers.
 //
-// Where it runs: only on DEV (build and page), never on LOC, STG or PRD, only while wallet-api's switch `waystoneRegtest`
-// reads exactly true, only while the wallet is unlocked (its key ring), and only while wallet-api's account answer names
+// Where it runs: on DEV, STG and PRD, each build only on its own host, never on LOC, only while wallet-api's switch
+// `waystoneRegtest` reads exactly true and it offers the network `Waystone`, only while the wallet is unlocked (its key ring), and only while wallet-api's account answer names
 // the shared mode (`mode: 'shared'`), the official public test network of waystone.info. The section decides the mode.
 //
 // Which rules: the published Waystone BIP drafts (their pinned commits: docs/passkey-wallet.md), rules generation 3, on
@@ -32,7 +32,7 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // wallet-api of that generation says so with `rulesVersion: 3` in its answers. An answer without it, of a wallet-api that
 // is not there yet, means that Waystone is not available: nothing is registered, prepared or signed, and no error shows
 // (`ofGeneration`, `waystone-generation-unavailable`). While wallet-api names its node as anything but `ok`, nothing is
-// signed either (`nodeWatch`).
+// signed either (`nodeWatch`). A call wallet-api leaves without an answer ends by itself (`WAYSTONE_CALL_TIMEOUT_MS`).
 //
 // Whose keys: the wallet's own, from its unlocked key ring, through `WaystoneTripleWallet` of @dfx.swiss/wallet: one
 // identity of three keys, secp256k1 + secp521r1 + SHRINCS (stateless), key type 0x43, in one P2MR leaf, and every payment
@@ -59,8 +59,13 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 /** wallet-api's switch of the Waystone network, in `features` of `GET /v1/wallet/config`. */
 export const WAYSTONE_FEATURE = 'waystoneRegtest';
 
-// The environments in which the Waystone wallet may open its regtest network: DEV only (waystoneEnvironmentAllowed).
-export const WAYSTONE_REGTEST_ENVS: readonly WalletEnv[] = Object.freeze(['dev'] as const);
+// The hosted environments in which the Waystone wallet may open its regtest network (waystoneEnvironmentAllowed). Only
+// the package's WaystoneTripleWallet takes STG and PRD from this list; every other regtest path refuses PRD whatever
+// list it gets.
+export const WAYSTONE_REGTEST_ENVS: readonly WalletEnv[] = Object.freeze(['dev', 'stg', 'prd'] as const);
+
+/** The longest a call to wallet-api's Waystone routes may stay without an answer before it counts as failed. */
+export const WAYSTONE_CALL_TIMEOUT_MS = 30_000;
 
 /** The rules generation this app speaks: the published BIP drafts on the DFX test network v3. */
 export const WAYSTONE_RULES_VERSION = 3;
@@ -173,15 +178,16 @@ function pageEnv(): WalletEnv {
 }
 
 /**
- * Whether this build and page may offer the Waystone network at all: DEV only, on the DEV host itself. The build is
- * the DEV build, or the test build the full-stack harness serves on that host against wallet-api of DEV (so a real
- * test reaches it); never LOC (also a local build whose page counts as DEV because it talks to the DEV API), STG or PRD.
+ * Whether this build and page may offer the Waystone network at all: the build of DEV, STG or PRD on exactly its own
+ * host, or the test build the full-stack harness serves on the DEV host against wallet-api of DEV (so a real test
+ * reaches it). Never LOC (also a local page that talks to a hosted API), a build on the host of another environment, or
+ * a host no environment names.
  */
 export function waystoneEnvironmentAllowed(): boolean {
   const build: string = FEATURE_ENVIRONMENT;
-  // The page's own host, without the mapping of a local page onto the API it talks to (an empty API URL): only the DEV
-  // host itself counts as DEV here.
-  return (build === 'dev' || build === 'test') && walletEnvForHost(window.location.hostname, '') === 'dev';
+  const host = hostedWalletEnv(window.location.hostname);
+  if (!host || !WAYSTONE_REGTEST_ENVS.includes(host)) return false;
+  return build === host || (build === 'test' && host === 'dev');
 }
 
 /** Whether the switch reads exactly `true` in wallet-api's config the wallet loaded, by the wallet's one switch reader. */
@@ -192,8 +198,24 @@ export function waystoneSwitchOn(config: unknown): boolean {
 // Named by CAUSE_CODES below: the package keeps the error of a call as the `cause` of its own.
 const GENERATION_MISSING = 'WaystoneGenerationMissing';
 const NODE_UNAVAILABLE = 'WaystoneNodeUnavailable';
+// Not in CAUSE_CODES: the package's own code of the call says what it means. A read, a registration or a prepare that got
+// no answer failed (`waystone-request-failed`, Try again), and a submit without one stays open
+// (`waystone-live-submit-unknown`), because the payment may have been queued.
+const NO_ANSWER = 'WaystoneNoAnswer';
 
 const refuse = (code: string) => Object.assign(new Error(code), { code });
+
+/**
+ * The answer of one wallet-api call, or a refusal once it stayed out for WAYSTONE_CALL_TIMEOUT_MS: a Waystone that
+ * stalls never keeps a view loading or a payment waiting without end. A later answer of the call is dropped.
+ */
+function answered<T>(call: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(refuse(NO_ANSWER)), WAYSTONE_CALL_TIMEOUT_MS);
+  });
+  return Promise.race([call, timeout]).finally(() => clearTimeout(timer));
+}
 
 /**
  * wallet-api's answer, only where it names this app's rules generation. Checked before the package reads the answer, so
@@ -244,19 +266,19 @@ function sharedCalls(api: unknown, node: NodeWatch): WaystoneTripleApi | undefin
     return undefined;
   }
   return {
-    waystoneLiveAddress: async (request) => ofGeneration(await waystoneLiveAddress.call(client, request)),
+    waystoneLiveAddress: async (request) => ofGeneration(await answered(waystoneLiveAddress.call(client, request))),
     waystoneLiveAccount: () => {
-      const read = (async () => ofGeneration(await waystoneLiveAccount.call(client)))();
+      const read = (async () => ofGeneration(await answered(waystoneLiveAccount.call(client))))();
       node.up = read.then(
         (account) => account.node?.status === 'ok',
         () => false,
       );
       return read;
     },
-    waystoneLivePrepare: async (request) => ofGeneration(await waystoneLivePrepare.call(client, request)),
+    waystoneLivePrepare: async (request) => ofGeneration(await answered(waystoneLivePrepare.call(client, request))),
     // Not checked here: the payment is already submitted. The package reads the answer: whatever does not show the
     // payment as queued under these rules leaves its outcome open (`waystone-live-submit-unknown`).
-    waystoneLiveSubmit: (request) => waystoneLiveSubmit.call(client, request),
+    waystoneLiveSubmit: (request) => answered(waystoneLiveSubmit.call(client, request)),
   };
 }
 
@@ -385,7 +407,8 @@ export function openWaystoneWallet(options: {
           keys,
           env: pageEnv(),
           // Waystone's own test network: the package admits regtest only on LOC by default (DFXswiss/packages#393), so the
-          // Waystone wallet alone names DEV. The wallet's onchain ring never gets this list (no hosted Regtest).
+          // Waystone wallet alone names the hosted environments. The wallet's onchain ring never gets this list (no
+          // hosted Regtest).
           regtestEnvs: WAYSTONE_REGTEST_ENVS,
           config: options.config,
           confirmPayment: confirm,

@@ -273,6 +273,7 @@ import { createRef, StrictMode, useLayoutEffect, useState, type JSX } from 'reac
 import ConnectPasskey, { RESTORE_CLAIM_TRIES, RESTORE_CLAIM_WAIT_MS } from '../components/home/wallet/connect-passkey';
 import { FeatureFlags } from '../config/feature-flags';
 import {
+  hostedWalletEnv,
   passkeyDismissed,
   passkeyMessage,
   passkeyNetworkRefused,
@@ -3260,6 +3261,23 @@ describe('passkey platform helpers', () => {
     expect(String(walletEnvForHost('stg-app.dfx.swiss'))).toBe('stg');
     expect(walletEnvForHost('app.dfx.swiss')).toBe('prd');
     expect(walletEnvForHost('example.test')).toBe('prd');
+  });
+
+  it('names a hosted environment only on its own host, without a fallback', () => {
+    expect(hostedWalletEnv('dev-app.dfx.swiss')).toBe('dev');
+    expect(String(hostedWalletEnv('stg-app.dfx.swiss'))).toBe('stg');
+    expect(hostedWalletEnv('app.dfx.swiss')).toBe('prd');
+    for (const host of ['localhost', '127.0.0.1', 'example.test', 'dev.app.dfx.swiss', 'app.dfx.swiss.example', '']) {
+      expect(hostedWalletEnv(host)).toBeUndefined();
+    }
+    const previous = process.env.REACT_APP_API_URL;
+    process.env.REACT_APP_API_URL = 'https://api.dfx.swiss';
+    try {
+      expect(hostedWalletEnv('localhost')).toBeUndefined();
+    } finally {
+      if (previous === undefined) delete process.env.REACT_APP_API_URL;
+      else process.env.REACT_APP_API_URL = previous;
+    }
   });
 
   it('takes the environment of the hosted API on localhost', () => {

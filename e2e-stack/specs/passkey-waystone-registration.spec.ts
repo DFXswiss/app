@@ -1,6 +1,6 @@
 /**
  * The registration of the passkey wallet's stable Waystone address, and its automatic repeat after a refusal, end to end
- * inside the harness: the DEV build of the app on https://dev-app.dfx.swiss (the only host where Waystone opens), a new
+ * inside the harness: the DEV build of the app on https://dev-app.dfx.swiss (its own host), a new
  * wallet, front-api-dev, wallet-link-dev and wallet-api in DEV in the shared Waystone mode (wallet-api-dev-waystone,
  * compose.yml) on its real database (wallet-db-dev).
  *
@@ -12,7 +12,7 @@
  * walletExpertMode of the switch set of the run (src/config/features/).
  *
  * The registration cases are declared only in a build whose environment the app allows Waystone in (WAYSTONE_ALLOWED;
- * waystoneEnvironmentAllowed of src/util/waystone-wallet.ts: DEV, or the build of the test switch set). Any other run
+ * waystoneEnvironmentAllowed of src/util/waystone-wallet.ts: on this host DEV, or the build of the test switch set). Any other run
  * declares one case per kind of wallet instead, which proves that Waystone is out of reach: the settings offer Expert
  * mode exactly while its switch is on (Testnet then names Waystone as unavailable), a link to Waystone says that it is
  * not available, the page asks wallet-api's live Waystone routes for nothing, and wallet-api holds no address and no
@@ -40,7 +40,7 @@
  * wallet-api keeps). The reload follows the app switch walletReload: while it is off nothing of the session is restored
  * and the visitor signs in again, the e-mail account with its address and password.
  *
- * The rules generation (docs/passkey-wallet.md, "Waystone (nur DEV)"): the app speaks generation 3, the published BIP
+ * The rules generation (docs/passkey-wallet.md, "Waystone"): the app speaks generation 3, the published BIP
  * drafts on the DFX test network v3, and follows the wallet-api of the run, recorded on the case (generationMissing).
  * Where wallet-api's account answer carries no `rulesVersion: 3`, both registration cases prove instead that Waystone is
  * unavailable without an error: no alert, no Try again, only the account was read, and wallet-api's rows are unchanged.

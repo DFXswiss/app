@@ -2603,7 +2603,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **Waystone registration in the harness: wallet-api in DEV in the shared mode, without a node.**
   `e2e-stack/specs/passkey-waystone-registration.spec.ts` opens a new wallet (a PRF passkey, a password account and an
   e-mail and password account, each not kept unlocked) on `https://dev-app.dfx.swiss` (the
-  DEV build, the only host where the app opens Waystone) against `wallet-api-dev-waystone`, the wallet-api image with
+  DEV build on its own host, as the app opens Waystone only there) against `wallet-api-dev-waystone`, the wallet-api image with
   `ENVIRONMENT=loc`, `WALLET_LOC_PROFILE=dev` and `WAYSTONE_REGTEST_MODE=shared` on `wallet-db-dev`, reached through the upstream `waystone` of
   `wallet-link-dev`. Waystone is a network of Testnet in Expert mode (DFXswiss/app#2315): each case turns on Settings ->
   Expert mode -> Testnet (switch `walletExpertMode` on, wallet-api's settings of DFXswiss/wallet-api#232) and reads

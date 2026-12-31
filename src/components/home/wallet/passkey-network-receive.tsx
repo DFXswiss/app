@@ -114,8 +114,16 @@ export function PasskeyNetworkChoice({
 // The one generic warning of Testnet: shown once on each screen of the wallet while Testnet is the mode (the home page,
 // the Receive and Send pages), never per network and never as a banner of a network of its own.
 export const TESTNET_NOTICE = 'Testnet: test coins have no value and cannot be exchanged for money.';
+// Its second sentence while Testnet offers Waystone (`waystone`), in the same notice.
+export const WAYSTONE_NOTICE = 'Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.';
 
-export function PasskeyTestnetNotice({ className }: { className: string }): JSX.Element {
+export function PasskeyTestnetNotice({
+  className,
+  waystone = false,
+}: {
+  className: string;
+  waystone?: boolean;
+}): JSX.Element {
   const t = useT();
   return (
     <p
@@ -123,7 +131,7 @@ export function PasskeyTestnetNotice({ className }: { className: string }): JSX.
       data-testid="passkey-testnet-notice"
       className={`shrink-0 text-center text-sm leading-[1.43] text-dfxGray-800 ${className}`}
     >
-      {t(TESTNET_NOTICE)}
+      {waystone ? `${t(TESTNET_NOTICE)} ${t(WAYSTONE_NOTICE)}` : t(TESTNET_NOTICE)}
     </p>
   );
 }
@@ -535,7 +543,7 @@ export function PasskeyNetworkReceive({
       data-mode={mode}
       data-network={chosen}
     >
-      {mode === 'testnet' && <PasskeyTestnetNotice className="px-5 pb-2" />}
+      {mode === 'testnet' && <PasskeyTestnetNotice className="px-5 pb-2" waystone={networks.includes('waystone')} />}
       <PasskeyNetworkChoice
         mode={mode}
         networks={networks}
@@ -660,7 +668,9 @@ export function PasskeyNetworkSend({
   }
   return (
     <div data-testid="passkey-send-networks" data-mode={mode} data-network={chosen} className="contents">
-      {mode === 'testnet' && !formShown && <PasskeyTestnetNotice className="px-5 pb-2" />}
+      {mode === 'testnet' && !formShown && (
+        <PasskeyTestnetNotice className="px-5 pb-2" waystone={networks.includes('waystone')} />
+      )}
       {/* Waystone's field takes only a Waystone address, so Testnet still names its network. */}
       {chosen === 'waystone' && <NetworkIdentity network={chosen} label={label(chosen)} top={barHidden} />}
       {body}

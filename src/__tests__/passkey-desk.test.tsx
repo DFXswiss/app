@@ -11120,6 +11120,41 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
     });
 
+    // The networks of Production. Waystone's 10'000 test sats would be 8 CHF at the price of these cases.
+    it('PRD: Mainnet counts, shows and reads nothing of Waystone', async () => {
+      offer('Bitcoin', 'Waystone');
+      await home(MAINNET);
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      expect(screen.queryByText(/Waystone/)).toBeNull();
+      await browse('/wallet/send');
+      expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+      await browse('/wallet/receive');
+      expect(screen.queryByText(/Waystone|bcrt1z/)).toBeNull();
+      expect(mockWaystoneNetwork).not.toHaveBeenCalled();
+      expect(mockWaystoneDeposit).not.toHaveBeenCalled();
+      expect(mockWaystoneSend).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['never answers', { status: 'loading' }],
+      ['is away', { status: 'error', text: 'The DFX server did not answer.', retry: () => undefined }],
+      ['is not available', { status: 'unavailable' }],
+    ])('PRD: a Waystone that %s leaves the rest of the wallet as it is', async (_case, waystone) => {
+      offer('Bitcoin', 'Waystone');
+      mockWaystoneNetwork.mockReturnValue(waystone);
+      await home(TESTNET);
+      expect(testnetRows()).toEqual(['waystone']);
+      expect(assetRow('waystone')).toHaveAttribute('data-state', waystone.status);
+      // The settings work beside it, and Mainnet opens with its own total and send panel.
+      await click('Settings');
+      mockSaveWalletMode.mockResolvedValueOnce(MAINNET);
+      await click('Mainnet', within(settingsDialog()).getByRole('group', { name: 'Network' }));
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+      await browse('/wallet/send');
+      expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    });
+
     it('DEV: from Mainnet to Testnet in the settings shows its one network, without Mutinynet', async () => {
       offer(...DEV);
       await home(MAINNET);

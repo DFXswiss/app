@@ -11,6 +11,7 @@ import {
   knownNetwork,
   MODE_OFF_ELSEWHERE,
   MODE_RATE_LIMITED,
+  MODE_READ_TIMEOUT_MS,
   modeReading,
   modeEpoch,
   modeLoaded,
@@ -292,6 +293,33 @@ describe('shownMode', () => {
     modeLoading('a');
     modeReadFailed('a', null);
     expect(getModeState()).toEqual({ token: 'a', status: 'failed' });
+  });
+});
+
+describe('a read of the mode that gets no answer', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('counts as failed after its time, so the wallet shows Mainnet, and a later answer still counts', () => {
+    modeLoading('a');
+    jest.advanceTimersByTime(MODE_READ_TIMEOUT_MS - 1);
+    expect(shownMode(getModeState(), 'a')).toBeUndefined();
+    jest.advanceTimersByTime(1);
+    expect(getModeState()).toEqual({ token: 'a', status: 'failed' });
+    expect(shownMode(getModeState(), 'a')).toBe('mainnet');
+    modeLoaded('a', { expertMode: true, networkMode: 'testnet' });
+    expect(shownMode(getModeState(), 'a')).toBe('testnet');
+  });
+
+  it('gives every session its own time and leaves an answered one alone', () => {
+    modeLoading('a');
+    jest.advanceTimersByTime(MODE_READ_TIMEOUT_MS - 1);
+    modeLoading('b');
+    jest.advanceTimersByTime(1);
+    expect(getModeState()).toEqual({ token: 'b', status: 'loading' });
+    modeLoaded('b', { expertMode: true, networkMode: 'testnet' });
+    jest.advanceTimersByTime(MODE_READ_TIMEOUT_MS);
+    expect(shownMode(getModeState(), 'b')).toBe('testnet');
   });
 });
 

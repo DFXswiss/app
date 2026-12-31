@@ -1165,7 +1165,7 @@ cover API data with and without the feature.
   `passkey-speed-up.tsx`, through the same `BitcoinSend` as Cancel payment). These are all the transactions the DFX Web
   Wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
   and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A Waystone
-  payment (`passkey-waystone.tsx`, a network of Testnet on DEV only, wallet-api's switch `waystoneRegtest`) has no
+  payment (`passkey-waystone.tsx`, a network of Testnet, wallet-api's switch `waystoneRegtest`) has no
   `BitcoinSend`: `WaystoneTripleWallet` of `@dfx.swiss/wallet` signs it, after the same confirmation of the session,
   and sends that confirmation to wallet-api with the payment. A new screen that signs value
   signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
@@ -2506,12 +2506,13 @@ the wallet session token in the `Authorization` header (never in the URL) and ha
 of the events. The wallet files may import only `openWalletEventStream` and `WalletStreamRefused` from it (the test's
 allowlist names them). It goes away once `WalletApi` offers the stream.
 
-Waystone (a network of Testnet, only on DEV: wallet-api's switch `waystoneRegtest`, its network entry `Waystone` and the
-DEV host) is no exception: it talks to wallet-api only. The one module `src/util/waystone-wallet.ts` imports the class
+Waystone (a network of Testnet on DEV, STG and PRD, while wallet-api's switch `waystoneRegtest` and its network entry
+`Waystone` are on) is no exception: it talks to wallet-api only. The one module `src/util/waystone-wallet.ts` imports the class
 `WaystoneTripleWallet` and its types from `@dfx.swiss/wallet` by name and hands it only the four wallet-api calls of the
 session: `waystoneLiveAddress`, `waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`. The wallet files
 may import only the names of that module that the test's allowlist names; the module uses no network global (the same
-test checks it) and keeps Waystone off LOC, STG and PRD. The keys come from the wallet's own key ring inside the package;
+test checks it), opens Waystone only for a build on its own environment's host (never on LOC) and ends every call that
+stays without an answer for 30 seconds. The keys come from the wallet's own key ring inside the package;
 the app sees none of them and computes no cryptography. Waystone follows the published BIP drafts pinned in
 `docs/passkey-wallet.md` on the DFX test network v3: the drafts are not active on any Bitcoin network, and the test coins
 have no value. Without `rulesVersion: 3` in wallet-api's answer, or while it reports its node as anything but `ok`,
@@ -2889,7 +2890,7 @@ and `/sell`, only while the switch `walletTradePages` is off (with it on, the ti
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
 exit guide on docs.dfx.swiss of "Open in another app", the DFX FAQ on docs.dfx.swiss of the settings'
 FAQ row and of the support list, an attachment of a support message as a `blob:` URL of the page, the `https://waystone.info/` explorer of the Waystone test network, which wallet-api
-names in its shared mode on DEV, and the `https://mutinynet.com/` explorer of Bitcoin Testnet (Mutinynet);
+names in its shared mode, and the `https://mutinynet.com/` explorer of Bitcoin Testnet (Mutinynet);
 and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
 have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
 operating system too old, a host that is not the passkey host, the login card with its notices: signed out,

@@ -84,6 +84,9 @@ describe('PasskeyTestnetAssets', () => {
     await act(async () => undefined);
     expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
     expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(
+      'Waystone is a test network. Its rules are drafts, not active Bitcoin consensus.',
+    );
     // No section, header or red label of a network of its own; nothing of Mainnet.
     expect(screen.queryByTestId('waystone')).toBeNull();
     expect(screen.queryByText('TEST NETWORK – no value')).toBeNull();
