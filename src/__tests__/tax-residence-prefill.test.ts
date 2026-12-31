@@ -4,8 +4,11 @@
 import { Country, MaxControllingPersons, MaxTaxResidences } from '@dfx.swiss/react';
 import {
   TaxPrefillSource,
+  hasResidenceCountry,
   hasTaxResidencePrefill,
   initialTaxResidenceForm,
+  isConfirmationRequired,
+  readResidenceCountry,
   readTaxResidencePrefill,
 } from '../util/tax-residence-prefill';
 import { emptyControllingPerson, emptyResidence, emptyTaxResidenceForm } from '../util/tax-residence';
@@ -78,6 +81,45 @@ describe('a form info without a usable prefill', () => {
 
   it('opens the empty form', () => {
     expect(initialTaxResidenceForm(undefined)).toEqual(emptyTaxResidenceForm());
+  });
+});
+
+describe('the confirmation', () => {
+  it.each([undefined, null, {}, info(), { confirmationRequired: true }, { confirmationRequired: 'false' }])(
+    'is required for the form info %j',
+    (value) => {
+      expect(isConfirmationRequired(value)).toBe(true);
+    },
+  );
+
+  it('is not required when the API says so', () => {
+    expect(isConfirmationRequired({ ...info(), confirmationRequired: false })).toBe(false);
+  });
+});
+
+describe('the residence country', () => {
+  it('is the country of the list with its id', () => {
+    const value = { ...info(), residenceCountry: ref(DE) };
+    expect(hasResidenceCountry(value)).toBe(true);
+    expect(readResidenceCountry(value, COUNTRIES)).toBe(DE);
+    expect(readResidenceCountry({ residenceCountry: { id: 999 } }, COUNTRIES)).toBeUndefined();
+  });
+
+  it.each([undefined, {}, { residenceCountry: null }, { residenceCountry: 'CH' }, { residenceCountry: {} }])(
+    'is unknown for the form info %j',
+    (value) => {
+      expect(hasResidenceCountry(value)).toBe(false);
+      expect(readResidenceCountry(value, COUNTRIES)).toBeUndefined();
+    },
+  );
+
+  it('opens the form as the first tax residence, unless an earlier self-certification names one', () => {
+    const selected = [{ country: DE, tin: '', noTin: false }];
+    expect(initialTaxResidenceForm(undefined, DE)).toEqual({ ...emptyTaxResidenceForm(), taxResidences: selected });
+    expect(initialTaxResidenceForm(onboarding({ entityType: 'ActiveEntity' }), DE).taxResidences).toEqual(selected);
+    expect(
+      initialTaxResidenceForm(declared({ taxResidences: [{ country: ref(CH) }] }), DE).taxResidences,
+    ).toEqual([{ country: CH, tin: '', noTin: false }]);
   });
 });
 
