@@ -30,9 +30,8 @@ const ring = () => ({ evm: () => ({ address: ADDRESS }), wipe: jest.fn() }) as u
 beforeEach(() => {
   mockSyncAddresses.mockReset();
   mockStoredAddresses.mockReset().mockResolvedValue(stored(ADDRESS));
-  mockCreateWalletClient
-    .mockReset()
-    .mockReturnValue({ syncAddresses: mockSyncAddresses, storedAddresses: mockStoredAddresses });
+  mockCreateWalletClient.mockReset();
+  mockCreateWalletClient.mockReturnValue({ syncAddresses: mockSyncAddresses, storedAddresses: mockStoredAddresses });
   setOpenPasskey(undefined);
 });
 
