@@ -2016,7 +2016,9 @@ einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sin
   Sitzung nennt noch immer die eigene Bitcoin-Adresse und ist noch nicht abgelaufen, deshalb merkt sich die Wallet genau
   dieses Token. Die Seite mit der Meldung bleibt stehen, auch mit einer schon gezeigten Überweisung. Erst die nächste Seite,
   die DFX braucht, meldet die Wallet neu an, und zwar ohne die alte Sitzung, wie die Support-Seiten nach einer
-  Zusammenführung. Hat inzwischen ein anderer Tab ein anderes DFX-Konto angemeldet, fragt sie vorher wie immer.
+  Zusammenführung. Hat inzwischen ein anderer Tab ein anderes DFX-Konto angemeldet, fragt sie vorher wie immer. Gemerkt
+  wird das Token nur, bis die App neu geladen wird; danach meldet erst die nächste Ablehnung die Sitzung wieder als
+  beendet.
 
 - **Eine DFX API ohne `canAddLoginAddress`:** Sie kennt `accountId` nicht, behandelt ein ungültiges Token bei
   `POST /v1/auth` wie keine Anmeldung und würde ein zweites Konto anlegen. Dort gilt der eigene Schutz der Wallet: Die
