@@ -1,4 +1,5 @@
 import { jwtDecode } from 'jwt-decode';
+import { isClosedInternalPage } from '../config/internal-pages';
 import { normalizeRoute } from './deleted-address';
 
 // The roles whose tokens count only after a hardware-key proof. SuperAdmin is not a session role of this app, but
@@ -31,14 +32,16 @@ export function isHardwareKeyPath(path: string): boolean {
 
 // A page to return to after the proof: a path of this app (with its query), never a page of the staff sign-in. A path
 // that starts with `//` or `/\` is none: the browser and relativeUrl read it as an address on another host
-// (protocol-relative), which would leave the app or fail.
+// (protocol-relative), which would leave the app or fail. A staff page the switch `internalPages` closed is none
+// either: it would end the sign-in on the error page.
 export function isProofTarget(target: unknown): target is string {
   return (
     typeof target === 'string' &&
     target.startsWith('/') &&
     !target.startsWith('//') &&
     !target.startsWith('/\\') &&
-    !isHardwareKeyPath(target)
+    !isHardwareKeyPath(target) &&
+    !isClosedInternalPage(target)
   );
 }
 

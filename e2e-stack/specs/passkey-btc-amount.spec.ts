@@ -50,6 +50,7 @@ import {
   chooseDeskAction,
   glassOn,
   openSendAmount,
+  openSettingsGroup,
   SEND_RECIPIENT_LABEL,
   sendAmountStep,
   sendContinue,
@@ -250,10 +251,9 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     test.setTimeout(480_000);
     const { accountId } = await fundedWallet(page, 'E2E amount German');
     if (!followAppSwitch('walletBtcAmount')) return expectNoBtcAmount(page, await receiverAddress());
-    // Settings › Display › Language: Deutsch. Display is no group that opens in place (walletSettingsGroups groups
-    // Security, Export, Help and the danger zone only), so the choice is on the open sheet; the sheet's own texts turn
-    // German once the language applies.
+    // Settings › Display › Language: Deutsch. The sheet's own texts turn German once the language applies.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Display');
     await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'Deutsch' }).click();
     const sheet = page.getByRole('dialog', { name: 'Einstellungen' });
     await expect(sheet).toBeVisible({ timeout: 30_000 });

@@ -27,6 +27,7 @@ import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './fixtures
 import { expectDesk, installPrfAuthenticator, openSettingsGroup, showChoice } from './fixtures/passkey-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
+import { SET_HEADING, WALLET_NAME } from './fixtures/wallet-texts';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
 // local API http://localhost:3015.
@@ -75,9 +76,9 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
     // A new wallet with a passkey without PRF: the password step follows.
     await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await page.getByLabel('Wallet name').fill('E2E password manager');
+    await page.getByLabel(WALLET_NAME).fill('E2E password manager');
     await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
 
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
