@@ -31,7 +31,7 @@ function jwt(claims: Record<string, unknown>): string {
 
 // 2100-01-01
 const EXP = 4102444800;
-const SESSION = jwt({ account: 7, address: 'bc1qlogin', exp: EXP });
+const SESSION = jwt({ account: 7, address: 'bc1qlogin', wallet: 12, exp: EXP });
 // A session of another account, as another tab may sign it in.
 const OTHER = jwt({ account: 9, address: 'bc1qother', exp: EXP });
 // The API answers the address in its own spelling.
@@ -89,7 +89,7 @@ describe('the EVM address in the DFX account of the wallet', () => {
       {
         url: 'auth',
         method: 'POST',
-        data: { address: ADDRESS, signature: '0xsignature', wallet: 'DFX Wallet', walletType: 'WebWallet' },
+        data: { address: ADDRESS, signature: '0xsignature', walletId: 12, walletType: 'WebWallet' },
         token: SESSION,
         skipAuthHandling: true,
       },
@@ -104,6 +104,23 @@ describe('the EVM address in the DFX account of the wallet', () => {
     expect(calls('auth')).toHaveLength(1);
     expect(calls('buy/paymentInfos/1/confirm')[0]).toMatchObject({ method: 'PUT', token: EVM_TOKEN });
     expect(calls('sell/paymentInfos')[0]).toMatchObject({ data: { amount: 5 }, token: EVM_TOKEN });
+  });
+
+  // The API finds a wallet by its id or its name, and gives an address with an unknown name to the default wallet.
+  it.each([
+    ['the web wallet', 31, 'WebWallet'],
+    ['an invitation wallet with a display name of its own', 44, 'Partner & Friends'],
+  ])('names the wallet of the login address by its id, never by its display name: %s', async (_name, id, shown) => {
+    mockToken = jwt({ account: 7, address: 'bc1qlogin', wallet: id, exp: EXP });
+    answers.user = () => ({ accountId: 7, activeAddress: { wallet: shown } });
+    const { result } = renderHook(() => useEvmTrade(evm()));
+    await result.current.receiveBuy({} as never);
+    expect(calls('auth')[0].data).toEqual({
+      address: ADDRESS,
+      signature: '0xsignature',
+      walletId: id,
+      walletType: 'WebWallet',
+    });
   });
 
   it('signs in once for two orders at the same time', async () => {

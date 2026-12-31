@@ -655,6 +655,23 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   ProofRequired: null,
   SecondProofRequired: null,
+  // Listed by @dfx.swiss/core 2.0.0-beta.56: the EVM payments, the asset prices, OpenCryptoPay links and the swap through
+  // DFX. The app calls none of these routes yet. Their own texts come with those changes; until then the general sentence
+  // shows and the code goes to the diagnostic.
+  AddressNotRegistered: null,
+  AssetNotFound: null,
+  AssetUnsupported: null,
+  AssetWithoutPrice: null,
+  EvmNetworkUnknown: null,
+  NonceTaken: null,
+  OpenCryptoPayExpired: null,
+  OpenCryptoPayMethodUnavailable: null,
+  OpenCryptoPayNotFound: null,
+  OpenCryptoPayNotReady: null,
+  OpenCryptoPayNotRecoverable: null,
+  OpenCryptoPayRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  OpenCryptoPayUnresolved: null,
+  SwapInvalid: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
