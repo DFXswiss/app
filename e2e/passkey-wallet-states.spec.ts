@@ -6574,6 +6574,8 @@ async function installReferral(page: Page, fixture: ReferralFixture = {}): Promi
       return fulfillJson(route, {
         ...dfxUser(address),
         kyc: { level: fixture.level ?? 50, status: 'Completed', hash: '' },
+        // as the DFX API derives it (customer-kyc-access.ts of DFXswiss/backend: recommendations from level 50)
+        capabilities: { canRecommend: (fixture.level ?? 50) >= 50 },
       });
     }
     if (method === 'GET' && path === '/v2/user/ref') {

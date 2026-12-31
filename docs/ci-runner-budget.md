@@ -74,8 +74,8 @@ A push to `develop` runs the light checks again, with Jest in the scope of what 
 whose `Build and test` passed. A push to `staging` runs no Jest. The deploy workflow of each lints and builds, then
 deploys.
 
-A push to `main` runs no Jest and no build. Its `Build and test` passes only when the release gate passed on its tree
-or a full run did, and otherwise fails with the command that starts one by hand.
+A push to `main` runs no Jest and no build. Its `Build and test` passes only when the release gate passed on its tree,
+and otherwise fails.
 
 ### The other events in seconds
 
@@ -102,9 +102,8 @@ These are estimates, not measured sums. Their basis is the durations in the comm
 A pull request that needs the whole Jest suite is about 10 s over the budget of 600 s when every part takes its maximum;
 the two status jobs are 20 s of it. They are kept, because GitHub counts no check run of a dispatch.
 
-The full run `PR CI full` is PR CI started by hand without `base`. It runs every light check, the whole Jest suite, both
-builds, the release gate tests and the PRD deploy test. Nothing starts it automatically, so it counts against no
-automatic budget.
+No heavy check runs in the CI, neither automatically nor by hand ([CI start rule](../CONTRIBUTING.md#ci-start-rule)),
+so none counts here.
 
 ## Reading the workflow table
 
@@ -134,12 +133,10 @@ automatic budget.
   of its head (see [Default CI budget](../CONTRIBUTING.md#default-ci-budget)). A push to `staging` also starts the
   `release gate` run of the release PR into `main`. Updating a release PR alone does not deploy its target branch.
 - The [release gate](../.github/workflows/release-gate-main.yml) judges `staging` → `main`. It runs when that
-  PR opens or gets a commit and when a person re-runs it, and is separate from the step
-  `Check the release gate` that the full PR CI run (`PR CI full`) runs in `Lint and Markdown format`.
-- A dash in a branch column means no automatic runner work for that branch. The six
-  [heavy workflows](../CONTRIBUTING.md#tests-on-demand) run on demand; two of them, CodeQL and the PR review bot, also
-  once a day on `develop` (`schedule`), less than 254 s together (of the bot only its audit), which belong to no push. PRD and handbook deployment are disabled
-  on GitHub. The seven cancellation workflows skip their only job and use no runner.
+  PR opens or gets a commit and when a person re-runs it, and is separate from the tests
+  of the gate, the heavy test run `tooling/release gate`, which runs outside the CI.
+- A dash in a branch column means no automatic runner work for that branch. PRD and handbook
+  deployment are disabled on GitHub. The cancellation workflow skips its only job and uses no runner.
 - `Ø mm:ss` is the [sample mean](../scripts/checks/ci-workflows.mjs) of active time per successful first attempt
   (up to 20 samples per workflow, cutoff 2026-12-17 19:39 UTC, before #2298). It counts overlapping successful job
   intervals once and omits gaps. Adding those means cannot establish budget compliance. Elapsed time includes waits

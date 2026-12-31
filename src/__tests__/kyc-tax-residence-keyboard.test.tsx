@@ -251,6 +251,87 @@ describe('the names of the controls', () => {
   });
 });
 
+describe('the known answers of an organization', () => {
+  it('stand in the real controls, also after another classification was chosen in between', async () => {
+    await openForm({
+      accountType: 'Organization',
+      birthdayRequired: false,
+      prefill: {
+        source: 'SelfCertification',
+        entityType: 'PassiveEntity',
+        taxResidences: [{ country: { id: 2, symbol: 'DE' }, tin: 'E-1' }],
+        controllingPersons: [
+          {
+            origin: 'BeneficialOwner',
+            firstName: 'Ada',
+            lastName: 'Lovelace',
+            address: { street: 'Main Street', zip: '8000', city: 'Zurich', country: { id: 1, symbol: 'CH' } },
+            roles: ['Ownership'],
+          },
+        ],
+      },
+    });
+
+    const expectPerson = () => {
+      expect(textbox('Controlling person 1: Last name')).toHaveValue('Lovelace');
+      expect(textbox('Controlling person 1: Country')).toHaveValue('Switzerland');
+      expect(button('Controlling person 1: Role: Controls the legal person by ownership')).toBeInTheDocument();
+    };
+    expect(button('Classification of the organisation: Passive entity')).toBeInTheDocument();
+    expect(textbox('Tax residence 1: Country of tax residence')).toHaveValue('Germany');
+    expect(textbox('Tax residence 1: Tax identification number (TIN)')).toHaveValue('E-1');
+    expectPerson();
+
+    await act(async () => {
+      userEvent.click(button('Classification of the organisation: Passive entity'));
+    });
+    await act(async () => {
+      userEvent.click(button(/^Active entity/));
+    });
+    expect(screen.queryByText('Controlling person 1')).not.toBeInTheDocument();
+    await act(async () => {
+      userEvent.click(button('Classification of the organisation: Active entity'));
+    });
+    await act(async () => {
+      userEvent.click(button(/^Passive entity/));
+    });
+    expectPerson();
+  });
+
+  it('lets a known criterion go with its classification and a known country be replaced', async () => {
+    await openForm({
+      accountType: 'Organization',
+      birthdayRequired: false,
+      prefill: {
+        source: 'SelfCertification',
+        entityType: 'ActiveEntity',
+        entityCriterion: 'StartUp',
+        taxResidences: [{ country: { id: 2, symbol: 'DE' }, tin: 'E-1' }],
+      },
+    });
+    expect(button(/^Criterion the organisation meets: Start-up/)).toHaveTextContent(/^Start-up/);
+
+    await act(async () => {
+      userEvent.click(button('Classification of the organisation: Active entity'));
+    });
+    await act(async () => {
+      userEvent.click(button(/^Excluded person/));
+    });
+    // the name and the text of the dropdown agree: nothing is chosen
+    expect(button('Criterion the organisation meets: Select...')).toHaveTextContent('Select...');
+
+    const residence = textbox('Tax residence 1: Country of tax residence');
+    await act(async () => {
+      userEvent.clear(residence);
+    });
+    expect(residence).toHaveValue('');
+    await act(async () => {
+      userEvent.type(residence, 'Switzerland');
+    });
+    expect(residence).toHaveValue('Switzerland');
+  });
+});
+
 describe('with the keyboard alone', () => {
   it('completes and sends the declaration of an individual', async () => {
     await openForm({ accountType: 'Personal', birthdayRequired: true });
