@@ -51,7 +51,7 @@ async function installRoutes(page: Page, language: Language, signal: object): Pr
     if (method === 'GET' && path === '/v1/language') {
       return json(
         route,
-        LANGUAGES.map(({ id, name, symbol }) => ({ id, name, symbol })),
+        LANGUAGES.map(({ id, name, symbol }) => ({ id, name, symbol, foreignName: name, enable: true })),
       );
     }
 
@@ -105,9 +105,14 @@ async function installRoutes(page: Page, language: Language, signal: object): Pr
   });
 }
 
-async function openTypes(page: Page, language: Language): Promise<void> {
+/** Opens the list of types and scrolls it to its last entry: the list is lower than its entries and scrolls. */
+async function openTypes(page: Page, language: Language, lastType: string): Promise<void> {
   await page.goto(`/support/issue?session=${encodeURIComponent(jwt())}&lang=${language.symbol.toLowerCase()}`);
   await page.getByRole('button', { name: language.placeholder }).click({ timeout: 15_000 });
+
+  const last = page.getByRole('button', { name: lastType, exact: true });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
 }
 
 test.describe('Support form: type Security', () => {
@@ -118,8 +123,7 @@ test.describe('Support form: type Security', () => {
 
     test(`offers the type in ${language.name}`, async ({ page }) => {
       await installRoutes(page, language, { canCreateSecurityIssue: true });
-      await openTypes(page, language);
-      await expect(page.getByRole('button', { name: language.security, exact: true })).toBeVisible();
+      await openTypes(page, language, language.security);
 
       await expect(page).toHaveScreenshot(`support-issue-security-type-0${index + 1}-${symbol}.png`, {
         fullPage: true,
@@ -130,8 +134,7 @@ test.describe('Support form: type Security', () => {
   test('does not offer the type when the API sends no signal', async ({ page }) => {
     const english = LANGUAGES[1];
     await installRoutes(page, english, {});
-    await openTypes(page, english);
-    await expect(page.getByRole('button', { name: 'Bug report', exact: true })).toBeVisible();
+    await openTypes(page, english, 'Bug report');
     await expect(page.getByText(english.security, { exact: true })).toHaveCount(0);
 
     await expect(page).toHaveScreenshot('support-issue-security-type-05-no-signal.png', { fullPage: true });

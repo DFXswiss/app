@@ -1,15 +1,15 @@
-const mockTypes: Record<string, string> = {};
+jest.mock('@dfx.swiss/react', () => ({ SupportIssueType: {} }));
 
-jest.mock('@dfx.swiss/react', () => ({ SupportIssueType: mockTypes }));
-
+import { SupportIssueType } from '@dfx.swiss/react';
 import { SECURITY_ISSUE, supportIssueTypes } from 'src/util/support-issue-type.util';
 
+const sdkTypes = SupportIssueType as unknown as Record<string, string>;
 const signalled = { capabilities: { canCreateSecurityIssue: true } };
 
 describe('supportIssueTypes', () => {
   beforeEach(() => {
-    Object.keys(mockTypes).forEach((key) => delete mockTypes[key]);
-    Object.assign(mockTypes, { GENERIC_ISSUE: 'GenericIssue', BUG_REPORT: 'BugReport' });
+    Object.keys(sdkTypes).forEach((key) => delete sdkTypes[key]);
+    Object.assign(sdkTypes, { GENERIC_ISSUE: 'GenericIssue', BUG_REPORT: 'BugReport' });
   });
 
   it('adds the security type when the API signals it', () => {
@@ -26,7 +26,7 @@ describe('supportIssueTypes', () => {
   });
 
   it('follows the signal also with an SDK that declares the type', () => {
-    mockTypes.SECURITY_ISSUE = 'SecurityIssue';
+    sdkTypes.SECURITY_ISSUE = 'SecurityIssue';
 
     expect(supportIssueTypes(signalled)).toEqual(['GenericIssue', 'BugReport', 'SecurityIssue']);
     expect(supportIssueTypes({ capabilities: {} })).toEqual(['GenericIssue', 'BugReport']);

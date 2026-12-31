@@ -304,7 +304,8 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
                   className="text-dfxGray-700 hover:text-dfxBlue-800"
                   onClick={() => {
                     setSelectedFile(undefined);
-                    if (fileInputRef.current) fileInputRef.current.value = '';
+                    // the input above is always mounted with this button
+                    (fileInputRef.current as HTMLInputElement).value = '';
                   }}
                 >
                   x
