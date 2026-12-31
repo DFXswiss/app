@@ -1624,7 +1624,7 @@ describe('PasskeyDesk offline', () => {
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('keeps no asset list where wallet-api answers no holdings', async () => {
+  it('says offline as online that the assets are not available where wallet-api answers no holdings', async () => {
     portfolioOnInWalletApi();
     mockGetPortfolio.mockImplementation((currency: string) =>
       Promise.resolve({ ...portfolioAnswer(currency), holdings: undefined }),
@@ -1635,6 +1635,13 @@ describe('PasskeyDesk offline', () => {
     const kept = getWalletDisplay()?.display as WalletDisplay;
     expect(kept.holdings).toBeUndefined();
     expect(kept.assets).toBeUndefined();
+    expect(kept.holdingsMissing).toBe(true);
+    expect(screen.getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+    setOnline(false);
+    const desk = within(screen.getByTestId('passkey-offline-desk'));
+    expect(desk.getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+    expect(desk.queryByTestId('passkey-asset-row')).not.toBeInTheDocument();
+    expect(desk.getByRole('button', { name: /Total balance/ })).toHaveTextContent('1,200');
   });
 
   it('keeps no total while the portfolio names none, and the Bitcoin row while wallet-api has no registry', async () => {
@@ -1648,6 +1655,10 @@ describe('PasskeyDesk offline', () => {
     expect(kept.total).toBeUndefined();
     expect(kept.holdings).toBeUndefined();
     expect(kept.bitcoin?.sats).toBe('15000');
+    // Without the list online there is none offline either, and nothing says that it is missing.
+    setOnline(false);
+    expect(screen.getByTestId('passkey-offline-desk')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-assets-error')).not.toBeInTheDocument();
   });
 
   // The history list the home page shows decides the history of the copy: the merged history of wallet-api while it

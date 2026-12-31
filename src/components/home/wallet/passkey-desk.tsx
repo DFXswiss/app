@@ -1639,6 +1639,8 @@ export default function PasskeyDesk({
       total: (portfolioOn ? portfolioData?.total : chartData?.total) ?? undefined,
       testValue: portfolioOn ? portfolioData?.testValue : chartData?.testValue,
       holdings: listShown && holdings && registry?.data ? displayHoldings(holdings) : undefined,
+      // The list then says that the assets are not available, offline as well.
+      ...(listShown && portfolioData && !holdings && { holdingsMissing: true }),
       bitcoin:
         !listShown && bitcoinShown && account
           ? { sats: String(account.balance.total), fiat: chartData?.total }
@@ -3450,8 +3452,9 @@ export function PasskeyOfflineDesk({
         </div>
       </div>
       <PasskeyWalletActions onAction={showNotice} />
-      {/* A copy of an earlier app has no holdings, only rows per network (`assets`), which never show. */}
-      {(display.holdings ?? display.assets) && (
+      {/* Without holdings the list says that it is not available: wallet-api named none (`holdingsMissing`), or the copy
+          is of an earlier app and has only rows per network (`assets`), which never show. */}
+      {(display.holdings ?? display.holdingsMissing ?? display.assets) && (
         <PasskeyAssetList
           rows={display.holdings?.map((holding) => ({ holding }))}
           failed={display.holdings === undefined}

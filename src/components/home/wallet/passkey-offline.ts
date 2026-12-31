@@ -14,13 +14,13 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 //
 // What a display copy holds, and nothing else: the wallet-api account id it belongs to, the time of the sync, the shown
 // currency and network, the total and its test-value mark, the holdings of the asset list as its rows read them (per
-// asset its key, symbol, name, decimals, balance, value and state; nothing about its networks) or the account's own
-// Bitcoin row (balance in sats and its fiat value), and the rows of the history list the desk showed, with the mark
-// that wallet-api cut the list: the Bitcoin history (confirmation, time, amount, direction) while that list shows, or
-// the merged history of wallet-api (switch `walletBusinessHistory`) as its rows read on the screen (icon kind, title,
-// ownTitle flag, date, amounts, direction, state labels and on-chain mark) while that list shows, never both. No txid
-// and no history entry id, since the offline view opens no transaction. No key, no words, no session token, no address,
-// nothing the user typed.
+// asset its key, symbol, name, decimals, balance, value and state; nothing about its networks), the mark that wallet-api
+// named no holdings, or the account's own Bitcoin row (balance in sats and its fiat value), and the rows of the history
+// list the desk showed, with the mark that wallet-api cut the list: the Bitcoin history (confirmation, time, amount,
+// direction) while that list shows, or the merged history of wallet-api (switch `walletBusinessHistory`) as its rows
+// read on the screen (icon kind, title, ownTitle flag, date, amounts, direction, state labels and on-chain mark) while
+// that list shows, never both. No txid and no history entry id, since the offline view opens no transaction. No key, no
+// words, no session token, no address, nothing the user typed.
 //
 // It lives in this tab's memory while the wallet is open, and passkey-reload.ts keeps one copy on the device for the
 // open wallet only, beside the reload entry (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`),
@@ -62,6 +62,8 @@ export interface WalletDisplay {
   testValue?: boolean;
   // The asset list (portfolio on), or the account's own Bitcoin row (portfolio off or no registry).
   holdings?: ShownHolding[];
+  // Set where the desk said that the assets are not available, because wallet-api's portfolio named no holdings.
+  holdingsMissing?: boolean;
   // Only in a copy of an earlier app: that its asset list was per network is all that is read of it.
   assets?: unknown[];
   bitcoin?: { sats: string; fiat?: number };

@@ -300,7 +300,7 @@ Bitcoin und auf Spark ist eine Zeile **Bitcoin**. Die Summe, den Wert, den Namen
 (`holdings` von `GET /v1/wallet/portfolio`, je Vermögenswert ein Eintrag mit seinen Netzwerken in `parts`); die App
 summiert, sortiert und filtert nichts. Ist ein Netzwerk des Vermögenswerts noch nicht synchronisiert, steht **Syncing…**
 statt eines Betrags. Testmünzen sind ein eigener Vermögenswert (**Test Bitcoin**). Nennt wallet-api keine `holdings`,
-steht **Assets not available**, Gesamtguthaben und Grafik bleiben.
+steht **Assets not available**, Gesamtguthaben und Grafik bleiben; die Offline-Ansicht sagt dann dasselbe.
 
 Einen eigenen Adressbereich gibt es nicht. Tippst du auf einen Vermögenswert, erscheinen darunter sein Guthaben auf
 jedem Netzwerk und die Adresse, die die Wallet dort hat, mit dem Kopiersymbol (**Copy address**); ein zweiter Tipp
@@ -891,8 +891,9 @@ steht der Wert des Guthabens in der Anzeigewährung der Wallet (CHF, EUR oder US
 wallet-api für diese Währung einen nennt, sonst nichts. Fehlt wallet-api der Kurs einer der drei Währungen (`stale`),
 steht unter dem Wert **Not every price is current.**
 
-Läuft die Sitzung nicht, sagt dieselbe Zeile, warum: **Connecting to Lightning…** beim Start, **Lightning is paused
-while this page is in the background or offline.**, **Lightning is not reachable right now. Trying again…**, und nach
+Läuft die Sitzung nicht, sagt **Lightning (Spark)**, warum: **Connecting to Lightning…** beim Start und **Lightning is
+paused while this page is in the background or offline.** (beide nicht neben der Liste der Vermögenswerte),
+**Lightning is not reachable right now. Trying again…**, und nach
 einem endgültigen Stopp **Lightning is switched off.** (wallet-api hat die Familie ausgeschaltet), **The wallet is
 locked. Open it again to use Lightning.**, **Your wallet session has ended. Open the wallet again to use Lightning.**,
 **Lightning of this wallet is open in another account. Close it there first.** oder, für jeden anderen Grund,
@@ -940,8 +941,11 @@ unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schl�
 Ohne `walletGlassDesign` steht über beiden die Zeile **Lightning (Spark)** mit dem Guthaben; mit ihm steht sie nur auf
 einer Startseite ohne Liste der Vermögenswerte. Die Wallet liest es alle 15 Sekunden neu: eine
 eingegangene Zahlung zeigt sich dort, sobald wallet-api sie im Guthaben führt; eine Zahlung an die Spark-Adresse
-zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Läuft die Sitzung nicht, zeigt die Wahl
-**Lightning** nur diese Zeile mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung und Lightning».
+zeigt sich dort und in der Liste der Lightning-Zahlungen (unten). Die Zeile **Bitcoin** der Vermögenswerte folgt nicht
+diesem Lesen, sondern dem Portfolio von wallet-api: Sie zeigt die Zahlung, sobald wallet-api sie dort eingerechnet hat
+und die Startseite das Portfolio neu lädt (mit `walletLiveUpdates` von selbst). Läuft die Sitzung nicht, zeigt die Wahl
+**Lightning** nur die Zeile **Lightning (Spark)** mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung
+und Lightning».
 
 ### Lightning-Zahlungen im Verlauf
 
@@ -970,8 +974,8 @@ wie er gerade ist: Aus **Pending** wird **Completed**, sobald wallet-api das mel
 Vor der ersten Antwort steht **Loading the Lightning payments…**, ohne Zahlungen **No Lightning payments yet.** Schlägt
 das Lesen fehl, steht **The Lightning payments could not be updated.** mit **Try again** über den zuletzt gelesenen
 Einträgen. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nächste Seite (**Loading…**, solange sie
-lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; die Zeile **Lightning
-(Spark)** nennt dann den Grund. Die Bilder heissen `passkey-spark-history-*`.
+lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; **Lightning (Spark)** nennt
+dann den Grund, neben der Liste der Vermögenswerte nicht beim Start und nicht während einer Pause. Die Bilder heissen `passkey-spark-history-*`.
 
 Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-receive-*` unter «DFX Web Wallet: alle Zustände»)
 entstehen mit einer festen Spark-Sitzung des Handbuchs, nicht mit einer Sitzung des Geräts.
@@ -1258,8 +1262,9 @@ Aktivität und, sobald dieses Gerät ein Paket signiert hat, wann und für welch
 never stores wallet data», Punkt 4). Nur mit diesem Datensatz lässt sich eine Zahlung hier fortsetzen. Er geht, wenn die
 Zahlung zu Ende, abgelehnt oder zurückgewiesen ist, beim Abmelden, bei «Use another passkey», wenn der Passkey gesperrt
 wird, und spätestens sieben Tage nach der letzten Aktivität. Nennt die Liste eine offene Zahlung,
-steht auf der Startseite unter der Zeile **Lightning (Spark)** und auf der Kameraseite von **Send** der Hinweis
-**A Lightning payment is unfinished** mit **Show**. **Show** öffnet **Unfinished Lightning payments** mit einer Karte
+steht auf der Startseite über dem Verlauf, unter den Vermögenswerten und, wo sie gerade steht, unter der Zeile
+**Lightning (Spark)**, und auf der Kameraseite von **Send** der Hinweis **A Lightning payment is unfinished** mit
+**Show**. **Show** öffnet **Unfinished Lightning payments** mit einer Karte
 je Zahlung (Ziel, Betrag wie eingegeben, Beginn) und genau dem, was das Wallet-Paket für diese Zeile vorsieht:
 
 - Eine signierte Zahlung: **This payment is on its way. It is only checked, never paid again.** mit **Check this
@@ -1293,7 +1298,8 @@ Formular geöffnet hast: zur Auswahl oder zur Kamera. **Continue to review** ble
 und eine erkannte Adresse da sind.
 
 Rechts vom Betrag steht seine Einheit, darunter der Gegenwert, soweit wallet-api ihn nennt, und **Available …**, das
-Guthaben, das auch die Startseite zeigt. Mit dem Schalter `walletFiatAmount` wählst du unter dem Betrag zwischen **BTC**
+verfügbare Guthaben auf dem Bitcoin-Netzwerk (die Zeile **Bitcoin** der Startseite zählt auch das Lightning-Guthaben
+mit). Mit dem Schalter `walletFiatAmount` wählst du unter dem Betrag zwischen **BTC**
 und der Anzeigewährung. Passt der Betrag nicht, steht der Grund neben **You send**:
 
 - **Enter an amount**, wenn im Feld kein gültiger Betrag oder 0 steht;
@@ -2078,8 +2084,8 @@ du es mit **Continue** oder **Back** verlassen hast.
 Hat sich die Gebühr einer Lightning-Zahlung nach deiner Bestätigung erhöht, wird nichts signiert: Es steht **The fee
 changed. Nothing was sent. Check the new offer.** mit **Show the new offer**. Ist ein Betrag für eine einzelne
 Lightning-Zahlung zu gross, steht **This amount is too large to send in one payment. Enter a smaller amount.**; kann
-eine eingehende Zahlung noch nicht gutgeschrieben werden, steht bei der Lightning-Zeile **An incoming payment is too
-large to be added to your balance right now.**, oder, solange wallet-api dem Gerät die Daten der Leaves noch nicht
+eine eingehende Zahlung noch nicht gutgeschrieben werden, steht auf der Startseite unter den Vermögenswerten, sonst unter der
+Zeile **Lightning (Spark)**, **An incoming payment is too large to be added to your balance right now.**, oder, solange wallet-api dem Gerät die Daten der Leaves noch nicht
 übergeben konnte (`claim-sign-context`), **An incoming payment could not be added to your balance yet. It is added
 with a later update.** Lehnt das Gerät ab, was es signieren soll, weil es die Anfrage nicht selbst nachbauen oder
 lesen kann, steht **Your wallet could not check what it was asked to sign. Nothing was signed. Please try again.**;
