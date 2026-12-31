@@ -430,7 +430,7 @@ export function SendDoneScreen({
   status,
   onDone,
 }: {
-  headingRef: RefObject<HTMLHeadingElement | null>;
+  headingRef: Ref<HTMLHeadingElement>;
   headingId?: string;
   // The translated heading of an incoming payment; absent: Payment sent.
   title?: string;

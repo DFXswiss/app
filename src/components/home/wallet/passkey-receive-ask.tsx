@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, type PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
 import type { SendFiat } from './passkey-fiat-value';
@@ -20,6 +20,9 @@ export interface AskView {
 
 export const PAYMENT_INCOMING = 'Payment on its way';
 
+// The heading takes the focus when it enters the page, which can be after the payment: the code of the screen loads late.
+const focusHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
+
 // The incoming payment in place of the code: its amount, the network it came over, the note and its state.
 function PasskeyReceiveDone({
   sats,
@@ -34,13 +37,9 @@ function PasskeyReceiveDone({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
   return (
     <SendDoneScreen
-      headingRef={heading}
+      headingRef={focusHeading}
       title={t(confirmed ? SPARK_RECEIVE_PAID : PAYMENT_INCOMING)}
       onItsWay={!confirmed}
       amount={`+${formatBtc(sats)}`}

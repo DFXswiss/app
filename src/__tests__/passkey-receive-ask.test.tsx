@@ -21,7 +21,7 @@ import { PasskeyNetworkReceive, type NetworkSources } from '../components/home/w
 import PasskeyQrMark, { type QrSign } from '../components/home/wallet/passkey-qr-mark';
 import { PAYMENT_INCOMING, type IncomingRow } from '../components/home/wallet/passkey-receive-ask';
 import { bitcoinPaymentLink } from '../components/home/wallet/passkey-receive-request';
-import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
+import { preloadSendGlass, sendGlassCode } from '../components/home/wallet/passkey-send-views';
 import { SPARK_RECEIVE_PAID } from '../components/home/wallet/passkey-spark-receive';
 import { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 import { markedCode, QrBasic } from '../components/payment/qr-code';
@@ -136,8 +136,6 @@ function readCode(box: HTMLElement): string | undefined {
 
 const code = () => readCode(screen.getByTestId('passkey-receive-qr'));
 
-beforeAll(preloadSendGlass);
-
 beforeEach(() => {
   mockReceive.mockReset();
   writeText.mockReset().mockResolvedValue(undefined);
@@ -146,6 +144,22 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'share', { configurable: true, value: share });
 });
 afterAll(() => Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }));
+
+// The first case of the file: the code of the screen is kept once it is there.
+it('focuses the heading of an incoming payment also when the code of its screen comes later', async () => {
+  const old: IncomingRow = { txid: 'old', netAmount: 1000, confirmed: true, direction: 'incoming' };
+  const glass = jest.requireActual('../components/home/wallet/passkey-send-glass');
+  let arrive: () => void = () => undefined;
+  const load = jest
+    .spyOn(sendGlassCode, 'load')
+    .mockImplementation(() => new Promise((resolve) => (arrive = () => resolve(glass))));
+  const { again } = await show('bitcoin', { history: [old] });
+  await again('bitcoin', { history: [{ ...old, txid: 'fresh', confirmed: false }, old] });
+  expect(screen.getByTestId('passkey-send-code-pending')).toBeInTheDocument();
+  await act(async () => arrive());
+  expect(within(await screen.findByTestId('passkey-send-done')).getByRole('heading')).toHaveFocus();
+  load.mockRestore();
+});
 
 describe('the payment link of an amount', () => {
   it.each([
@@ -310,6 +324,8 @@ describe('On-Chain with an amount', () => {
 });
 
 describe('a payment that comes in while Receive is open', () => {
+  beforeAll(preloadSendGlass);
+
   const old: IncomingRow = { txid: 'old', netAmount: 1000, confirmed: true, direction: 'incoming' };
   const sent: IncomingRow = { txid: 'sent', netAmount: -500, confirmed: false, direction: 'outgoing' };
   const fresh: IncomingRow = { txid: 'fresh', netAmount: 50000, confirmed: false, direction: 'incoming' };
