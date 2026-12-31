@@ -151,7 +151,16 @@ export interface SellPaymentRecord {
   progress?: never;
 }
 
-export type PasskeyPaymentRecord = DeskSendRecord | SellPaymentRecord;
+// A payment on an EVM network (passkey-evm-payment.ts, which keeps its outcome): it holds the same slot, so no Bitcoin
+// payment, lock, revoke or sign-in overlaps its submission.
+export interface EvmPaymentRecord {
+  kind: 'evm';
+  session: OpenPasskey;
+  operation: Promise<unknown>;
+  progress?: never;
+}
+
+export type PasskeyPaymentRecord = DeskSendRecord | SellPaymentRecord | EvmPaymentRecord;
 
 let deskSend: PasskeyPaymentRecord | undefined;
 // A revoke uses this instead of the desk busy ref: that ref also covers a bank sign-in, which may still
@@ -192,6 +201,10 @@ export function reserveSellPayment(session: OpenPasskey, operation: Promise<unkn
   return reservePayment({ kind: 'sell', session, operation });
 }
 
+export function reserveEvmPayment(session: OpenPasskey, operation: Promise<unknown>): boolean {
+  return reservePayment({ kind: 'evm', session, operation });
+}
+
 // The reserved promise is the only caller that may release the slot.
 // A session that is no longer open does not receive this outcome.
 export function settleDeskSend(session: OpenPasskey, operation: Promise<unknown>, progress: unknown): void {
@@ -201,7 +214,15 @@ export function settleDeskSend(session: OpenPasskey, operation: Promise<unknown>
 }
 
 export function settleSellPayment(session: OpenPasskey, operation: Promise<unknown>): void {
-  if (deskSend?.kind !== 'sell' || deskSend.operation !== operation || !sameSession(deskSend.session, session)) return;
+  settlePayment('sell', session, operation);
+}
+
+export function settleEvmPayment(session: OpenPasskey, operation: Promise<unknown>): void {
+  settlePayment('evm', session, operation);
+}
+
+function settlePayment(kind: 'sell' | 'evm', session: OpenPasskey, operation: Promise<unknown>): void {
+  if (deskSend?.kind !== kind || deskSend.operation !== operation || !sameSession(deskSend.session, session)) return;
   deskSend = undefined;
   publishDeskSend();
 }

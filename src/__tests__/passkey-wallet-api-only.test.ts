@@ -333,6 +333,10 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       // The confirmation of a Lightning send of such an account, the same way: spark/send/:id/confirm/begin of the
       // session, the password checked on the device, the challenge bound to the send signed there.
       'emailSparkSendConfirmer',
+      // The payments on the EVM networks on the same WalletApi: the device checks what wallet-api prepared, signs it and
+      // submits it to wallet-api; and their password confirmation in an e-mail account, as `emailPasswordConfirmer`.
+      'EvmSend',
+      'emailEvmConfirmer',
       // The Spark session of the device (spark family of wallet-api) on the same WalletApi: it only signs, and every request
       // of it goes to /v1/wallet/spark/* (the package keeps its own check of that). `sparkNetworkOf` reads and checks
       // the Spark network wallet-api's config names; it is pure and sends nothing.
@@ -376,6 +380,10 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   // are pure and send nothing.
   'passkey-spark-send.tsx': {
     '@dfx.swiss/core': new Set(['sparkSendSizeError', 'sparkSendSwapError']),
+  },
+  // Which ids of the config's `networks` are EVM networks: a constant list, and it sends nothing.
+  'passkey-evm-assets.ts': {
+    '@dfx.swiss/core': new Set(['WALLET_EVM_NETWORK_IDS']),
   },
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),
@@ -1852,6 +1860,16 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       "import { BitcoinSend } from '@dfx.swiss/wallet';",
       "passkey-desk.tsx:1: uses BitcoinSend of '@dfx.swiss/wallet', not wallet-api",
     ],
+    [
+      'passkey-evm-payment.ts',
+      "import { EvmSend } from '@dfx.swiss/wallet';",
+      "passkey-evm-payment.ts:1: uses EvmSend of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'passkey-evm-send.tsx',
+      "import { WALLET_EVM_NETWORK_IDS } from '@dfx.swiss/core';",
+      "passkey-evm-send.tsx:1: uses WALLET_EVM_NETWORK_IDS of '@dfx.swiss/core', not wallet-api",
+    ],
     // The Spark names stay in their files: the session is built in wallet-client.ts only, the hook is used in
     // passkey-spark.tsx only.
     [
@@ -1924,6 +1942,8 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "import { type EsploraClient } from '@dfx.swiss/wallet';"],
     ['a.ts', "import { RP_IDS, type KeyRing } from '@dfx.swiss/wallet';"],
     ['wallet-client.ts', "import { BitcoinSend, WalletApiAuth } from '@dfx.swiss/wallet';"],
+    ['wallet-client.ts', "import { EvmSend, emailEvmConfirmer } from '@dfx.swiss/wallet';"],
+    ['passkey-evm-assets.ts', "import { WALLET_EVM_NETWORK_IDS } from '@dfx.swiss/core';"],
     ['wallet-client.ts', "import { SparkDeviceSession, sparkNetworkOf } from '@dfx.swiss/wallet';"],
     ['passkey-spark.tsx', "import { useSparkWallet } from '@dfx.swiss/react';"],
     ['passkey-spark-open.tsx', "import { sparkSendResume } from '@dfx.swiss/core';"],

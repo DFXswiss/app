@@ -6,6 +6,7 @@ import {
   type WalletNetworkMode,
   type WalletSessionReloadSecret,
   type WalletSubmitConfirmation,
+  type WalletTransactionConfirmation,
 } from '@dfx.swiss/core';
 import {
   BitcoinSend,
@@ -13,8 +14,10 @@ import {
   CredentialCache,
   emailPasswordConfirmer,
   emailSparkSendConfirmer,
+  emailEvmConfirmer,
   EmailPasswordWallet,
   type EmailWalletSignIn,
+  EvmSend,
   fetchSparkLnurlInvoice,
   fetchSparkLnurlPayRequest,
   forgetSparkSendRecords,
@@ -36,6 +39,8 @@ import {
   type BeforeSignCheck,
   type BitcoinSendKeyOptions,
   type ConfirmableBitcoinPayment,
+  type ConfirmableEvmPayment,
+  type EvmTransactionConfirmer,
   type OpenedImportedWallet,
   type PreparedSparkConfirmation,
   type TransactionConfirmer,
@@ -66,8 +71,15 @@ import {
   type LightningAddressState,
 } from './passkey-lightning-address';
 import { forgetWalletCurrency } from './passkey-price';
-import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import {
+  getOpenPasskey,
+  sameSession,
+  subscribeOpenPasskey,
+  updateOpenPasskey,
+  type OpenPasskey,
+} from './passkey-session';
+import {
+  confirmEvmTransactionWithPasskey,
   confirmTransactionWithPasskey,
   forgetTransactionConfirmationState,
   transactionConfirmationOn,
@@ -148,6 +160,24 @@ export type WalletBitcoinSend = BitcoinSend<WalletSubmitConfirmation>;
 
 // The gate every send carries: the passkey ceremony of a passkey session, the password of an e-mail session.
 type SendGate = { confirmTransaction: TransactionConfirmer<WalletSubmitConfirmation> };
+
+// The payments on the EVM networks, in the same type of confirmation. Only the calls the app uses: each payment is
+// prepared, checked, reviewed, confirmed, signed and submitted inside one call of the package.
+export type WalletEvmSend = Pick<
+  EvmSend<WalletSubmitConfirmation>,
+  'account' | 'send' | 'speedUp' | 'cancelPayment' | 'submit' | 'outcome' | 'release'
+>;
+
+// What the package's password gates of an e-mail session take: the prompt is the app's.
+type PasswordGateInput = {
+  api: WalletApi;
+  wallet: PasswordWallet;
+  token: string;
+  askPassword: () => Promise<string>;
+};
+type PasswordConfirmerOf<P> = (
+  input: PasswordGateInput,
+) => (payment: P) => Promise<WalletSubmitConfirmation | undefined>;
 
 // The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
 export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
@@ -337,8 +367,16 @@ const MUTINYNET_UNAVAILABLE: readonly string[] = [
 // Whether the prepare itself expired or changed the package checks on its own (`prepare-expired`, `prepare-changed`), and
 // whether wallet-api still takes the payment wallet-api decides at submit.
 function openSessionCheck(session: OpenPasskey, keys: KeyRing): BeforeSignCheck {
-  return () => !keys.wiped && sameSession(getOpenPasskey(), session);
+  return () => isStillOpen(session, keys);
 }
+
+function isStillOpen(session: OpenPasskey, keys: KeyRing): boolean {
+  return !keys.wiped && sameSession(getOpenPasskey(), session);
+}
+
+// The EVM payments of an open wallet, one object per key ring: it has the prepared payment between the review and the
+// submit, so the lock and the sign-out can end it (WalletClient.evmSend).
+const evmSends = new WeakMap<KeyRing, WalletEvmSend>();
 
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
@@ -434,19 +472,93 @@ export function createWalletClient() {
   // how to open the wallet again. An e-mail session has no passkey (owner decision of 2026-12-15): it never reaches the
   // ceremony and confirms with its wallet password instead (emailTransactionGate), on the same feature state.
   function transactionGate(session: OpenPasskey): SendGate {
-    if (session.email) return { confirmTransaction: emailTransactionGate(session, session.email) };
+    if (session.email) {
+      return {
+        confirmTransaction: emailTransactionGate<ConfirmableBitcoinPayment>(session, session.email, (input) =>
+          emailPasswordConfirmer(input),
+        ),
+      };
+    }
+    const gateAuth = passkeyGate(session, (payment: ConfirmableBitcoinPayment, credentialId) =>
+      auth.transactionConfirmation(session.token, payment, credentialId),
+    );
+    return { confirmTransaction: (payment) => confirmTransactionWithPasskey(gateAuth, payment) };
+  }
+
+  // What the passkey gate needs of a session, with the ceremony of the payment's kind (Bitcoin or EVM).
+  function passkeyGate<P>(
+    session: OpenPasskey,
+    ceremony: (payment: P, credentialId: Uint8Array) => Promise<WalletTransactionConfirmation>,
+  ): TransactionGateAuth<P> {
     const credentialId = credentialBytesOf(session);
-    const gateAuth: TransactionGateAuth = {
+    return {
       featureOn: () => transactionConfirmationOn(session.token, () => api.config()),
       forgetFeature: () => forgetTransactionConfirmationState(session.token),
-      ...(credentialId
-        ? {
-            confirmTransaction: (payment: ConfirmableBitcoinPayment) =>
-              auth.transactionConfirmation(session.token, payment, credentialId),
-          }
-        : {}),
+      ...(credentialId ? { confirmTransaction: (payment: P) => ceremony(payment, credentialId) } : {}),
     };
-    return { confirmTransaction: (payment) => confirmTransactionWithPasskey(gateAuth, payment) };
+  }
+
+  // The same gate for a payment on an EVM network: the session's passkey, or the wallet password of an e-mail session, on
+  // the same feature state. The confirmation is bound to the signing hash of the transaction this device checked.
+  function evmTransactionGate(session: OpenPasskey): EvmTransactionConfirmer<WalletSubmitConfirmation> {
+    if (session.email) {
+      return emailTransactionGate<ConfirmableEvmPayment>(session, session.email, (input) => emailEvmConfirmer(input));
+    }
+    const gateAuth = passkeyGate(session, (payment: ConfirmableEvmPayment, credentialId) =>
+      auth.evmTransactionConfirmation(session.token, payment, credentialId),
+    );
+    return (payment) => confirmEvmTransactionWithPasskey(gateAuth, payment);
+  }
+
+  // After a failed payment. A submit wallet-api refuses with TransactionConfirmationRequired was signed while this tab
+  // took the feature for off: the state is forgotten, so the next payment reads the config again and confirms. An e-mail
+  // session has no passkey: wallet-api's refusals of the confirmation read without it (owner decision of 2026-12-15); a
+  // passkey session keeps their texts.
+  function notePaymentFailure(session: OpenPasskey, error: unknown): void {
+    const refusal = (error as { refusal?: { code?: unknown } | null } | null)?.refusal;
+    if (refusal?.code === 'TransactionConfirmationRequired') forgetTransactionConfirmationState(session.token);
+    if (session.email) markPasswordConfirmation(error);
+  }
+
+  // The EVM payments of an open wallet. EvmSend carries the gate like every BitcoinSend. It has no check before the
+  // signature of its own; instead it ends the calls that have not started their submit (`end`), at once and with their
+  // prepared payment released, when the session is no longer the open one of this tab or its keys are wiped (the lock, the
+  // sign-out, another sign-in): what openSessionCheck asks for a Bitcoin payment.
+  function openEvmSend(session: OpenPasskey, keys: KeyRing): WalletEvmSend {
+    const known = evmSends.get(keys);
+    if (known) return known;
+    const evm = new EvmSend<WalletSubmitConfirmation>({
+      api,
+      keys,
+      env,
+      token: session.token,
+      confirmTransaction: evmTransactionGate(session),
+    });
+    const noted = async <T>(payment: Promise<T>): Promise<T> => {
+      try {
+        return await payment;
+      } catch (error) {
+        notePaymentFailure(session, error);
+        throw error;
+      }
+    };
+    const unsubscribe = subscribeOpenPasskey(() => {
+      if (isStillOpen(session, keys)) return;
+      unsubscribe();
+      evmSends.delete(keys);
+      evm.end();
+    });
+    const send: WalletEvmSend = {
+      account: (network) => evm.account(network),
+      send: (params, confirm) => noted(evm.send(params, confirm)),
+      speedUp: (params, confirm) => noted(evm.speedUp(params, confirm)),
+      cancelPayment: (params, confirm) => noted(evm.cancelPayment(params, confirm)),
+      submit: (signed, options) => noted(evm.submit(signed, options)),
+      outcome: (params) => evm.outcome(params),
+      release: (network, prepareId) => evm.release(network, prepareId),
+    };
+    evmSends.set(keys, send);
+    return send;
   }
 
   // Every BitcoinSend of a session carries the gate. A submit wallet-api refuses with TransactionConfirmationRequired
@@ -468,11 +580,7 @@ export function createWalletClient() {
       try {
         return await submit(...args);
       } catch (error) {
-        const refusal = (error as { refusal?: { code?: unknown } } | null)?.refusal;
-        if (refusal?.code === 'TransactionConfirmationRequired') forgetTransactionConfirmationState(session.token);
-        // An e-mail session has no passkey: wallet-api's refusals of the confirmation read without it (owner decision
-        // of 2026-12-15); a passkey session keeps their texts.
-        if (session.email) markPasswordConfirmation(error);
+        notePaymentFailure(session, error);
         throw error;
       }
     }) as WalletBitcoinSend['submit'];
@@ -770,12 +878,14 @@ export function createWalletClient() {
   // password rejects the run (`slot-auth-failed`) with nothing signed, and the run starts again with a new challenge and a
   // prompt that shows the refusal. A cancelled prompt rejects (`send-cancelled`): BitcoinSend releases the prepared
   // payment. On 409 ConfirmationKeyMissing the account signs in again (signInForConfirmationKey), once per payment, and
-  // the run starts again with the password just entered.
-  function emailConfirmation(
+  // the run starts again with the password just entered. `confirmerOf` builds the package's confirmer of the payment's
+  // kind: `emailPasswordConfirmer` for Bitcoin, `emailEvmConfirmer` for an EVM network.
+  function emailConfirmation<P>(
     session: OpenPasskey,
     email: { address?: string },
     wallet: PasswordWallet,
-  ): BitcoinConfirmer {
+    confirmerOf: PasswordConfirmerOf<P>,
+  ): (payment: P) => Promise<WalletSubmitConfirmation | undefined> {
     return async (payment) => {
       let refusal: unknown;
       // A password entered for this payment already (the sign-in above), used once without asking again.
@@ -791,7 +901,7 @@ export function createWalletClient() {
       let signedInAgain = false;
       for (;;) {
         try {
-          return await emailPasswordConfirmer({ api, wallet, token: session.token, askPassword })(payment);
+          return await confirmerOf({ api, wallet, token: session.token, askPassword })(payment);
         } catch (error) {
           if (passkeyPasswordWrong(error)) {
             refusal = error;
@@ -868,7 +978,11 @@ export function createWalletClient() {
   // that cannot be read refuses the payment (`confirmation-unavailable`, fail closed) and BitcoinSend releases it. On, it
   // runs the password gate (emailConfirmation). A session without its password wallet cannot confirm and refuses too.
   // A refusal that says the switch is off now forgets the kept state, as the passkey gate does.
-  function emailTransactionGate(session: OpenPasskey, email: { address?: string }): SendGate['confirmTransaction'] {
+  function emailTransactionGate<P>(
+    session: OpenPasskey,
+    email: { address?: string },
+    confirmerOf: PasswordConfirmerOf<P>,
+  ): (payment: P) => Promise<WalletSubmitConfirmation | undefined> {
     return async (payment) => {
       let on: boolean;
       try {
@@ -879,7 +993,7 @@ export function createWalletClient() {
       if (!on) return undefined;
       if (!session.password) throw passwordConfirmationUnavailable();
       try {
-        return await emailConfirmation(session, email, session.password)(payment);
+        return await emailConfirmation(session, email, session.password, confirmerOf)(payment);
       } catch (error) {
         if (transactionGateFeatureOff(error)) forgetTransactionConfirmationState(session.token);
         markPasswordConfirmation(error);
@@ -1129,6 +1243,9 @@ export function createWalletClient() {
     // session's passkey, or the wallet password of an e-mail session.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing): WalletBitcoinSend =>
       gatedSend(session, { api, keys, token: session.token }),
+    // The same for the networks of Ethereum & EVM (openEvmSend): send, speed up and cancel, each in one call of the
+    // package, and the submit of a payment whose answer was lost.
+    evmSend: openEvmSend,
     // Mutinynet of the Testnet (switch walletExpertMode): registers the Bitcoin addresses of its ring once (no other
     // family), then reads the account on BitcoinMutinynet. Undefined where wallet-api does not offer it; any other
     // failure is thrown, for Try again.

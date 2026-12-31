@@ -1,5 +1,5 @@
 import type { WalletConfig, WalletTransactionConfirmation } from '@dfx.swiss/core';
-import type { ConfirmableBitcoinPayment } from '@dfx.swiss/wallet';
+import type { ConfirmableBitcoinPayment, ConfirmableEvmPayment } from '@dfx.swiss/wallet';
 import { passkeyErrorCode } from './passkey-error-text';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
@@ -63,12 +63,12 @@ export function transactionConfirmationOn(token: string, loadConfig: () => Promi
 
 // What the gate needs of the wallet client: the state of wallet-api's feature, and the ceremony wallet-api binds to the
 // prepared payment (`POST prepare/:prepareId/confirm/begin`, then the assertion of the session's passkey, refused unless
-// its challenge is bound to exactly this `prepareId` and `txid`), pinned to the passkey of the session; absent when the
-// session does not know that passkey.
-export interface TransactionGateAuth {
+// its challenge is bound to exactly this `prepareId` and `txid`, or signing hash for an EVM payment), pinned to the
+// passkey of the session; absent when the session does not know that passkey.
+export interface TransactionGateAuth<P = ConfirmableBitcoinPayment> {
   featureOn(): Promise<boolean>;
   forgetFeature(): void;
-  confirmTransaction?: (payment: ConfirmableBitcoinPayment) => Promise<WalletTransactionConfirmation>;
+  confirmTransaction?: (payment: P) => Promise<WalletTransactionConfirmation>;
 }
 
 const CANCELLED = new Set([
@@ -93,9 +93,27 @@ export function transactionGateFeatureOff(error: unknown): boolean {
 // answers the confirmation wallet-api checks at submit. A state that cannot be read, a session without its passkey, a
 // cancelled ceremony and every other failure end in a text of their own; BitcoinSend then releases the prepared payment
 // and signs nothing.
-export async function confirmTransactionWithPasskey(
+export function confirmTransactionWithPasskey(
   auth: TransactionGateAuth,
   payment: ConfirmableBitcoinPayment,
+): Promise<WalletTransactionConfirmation | undefined> {
+  const { blockchain, prepareId, txid } = payment;
+  return passGate(auth, { blockchain, prepareId, txid });
+}
+
+// The same gate for the payment EvmSend hands it: its network, prepareId and the signing hash this device computed from
+// the transaction it checked (an EVM transaction has its hash only once it is signed).
+export function confirmEvmTransactionWithPasskey(
+  auth: TransactionGateAuth<ConfirmableEvmPayment>,
+  payment: ConfirmableEvmPayment,
+): Promise<WalletTransactionConfirmation | undefined> {
+  const { network, prepareId, signingHash } = payment;
+  return passGate(auth, { network, prepareId, signingHash });
+}
+
+async function passGate<P>(
+  auth: TransactionGateAuth<P>,
+  payment: P,
 ): Promise<WalletTransactionConfirmation | undefined> {
   let on: boolean;
   try {
@@ -106,11 +124,7 @@ export async function confirmTransactionWithPasskey(
   if (!on) return undefined;
   if (!auth.confirmTransaction) throw new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
   try {
-    return await auth.confirmTransaction({
-      blockchain: payment.blockchain,
-      prepareId: payment.prepareId,
-      txid: payment.txid,
-    });
+    return await auth.confirmTransaction(payment);
   } catch (error) {
     if (transactionGateFeatureOff(error)) auth.forgetFeature();
     throw gateError(error);
