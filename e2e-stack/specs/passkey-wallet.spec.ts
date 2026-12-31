@@ -89,7 +89,7 @@ import type { BrowserContext, Page, Request } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { runSwitchSet } from './fixtures/feature-switches';
-import { followSwitch } from './fixtures/follow-switch';
+import { followAccountChoice, followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
@@ -3957,10 +3957,12 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await registerWallet(page, 'E2E cancel over a session');
 
-    // Bank purchase asks; Cancel leaves the customer on Receive, still signed in with the mail account
+    // Bank purchase asks; Cancel leaves the customer on Receive, still signed in with the mail account. DFX does not know
+    // this wallet yet, so the question follows what the DFX API allows that account.
+    const { question } = await followAccountChoice(mailSession);
     await chooseDeskAction(page, 'Receive');
     await openBankPurchase(page);
-    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    const replace = page.getByRole('dialog', { name: question });
     await expect(replace).toBeVisible({ timeout: 30_000 });
     await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(replace).toHaveCount(0);

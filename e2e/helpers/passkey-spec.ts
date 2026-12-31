@@ -509,19 +509,26 @@ const DFX_LOGIN_TEXT =
   '[loc]_By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
 
 // The DFX sign-in of the passkey's login address with synthetic answers: an unsigned token and a plain customer. It
-// proves no signature check of the real API.
-async function installDfxLogin(page: Page): Promise<void> {
+// proves no signature check of the real API. `openAccount`: the account of a session that is already open; until the
+// sign-in its user is one the DFX API lets take a further login address, and the wallet's address is not known.
+async function installDfxLogin(page: Page, openAccount?: number): Promise<void> {
   let address = '';
+  let account = openAccount ?? 7;
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  await page.route(/\/v[12]\/(auth(\/signMessage)?|user)(\?|$)/, async (route) => {
+  await page.route(/\/v[12]\/(auth(\/signMessage|\/addressStatus)?|user)(\?|$)/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (request.method() === 'POST' && url.pathname === '/v1/auth/addressStatus') {
+      return fulfillJson(route, { known: false }, 201);
+    }
     if (request.method() === 'GET' && url.pathname === '/v1/auth/signMessage') {
       address = url.searchParams.get('address') ?? '';
       return fulfillJson(route, { message: `${DFX_LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
     }
     if (request.method() === 'POST' && url.pathname === '/v1/auth') {
-      const token = { account: 7, user: 17, address, role: 'User', blockchains: ['BitcoinRegtest'], exp: 4102444800 };
+      // as the DFX API: with `accountId` the address joins that account, without it a new one opens
+      account = (request.postDataJSON() as { accountId?: number }).accountId ?? 7;
+      const token = { account, user: 17, address, role: 'User', blockchains: ['BitcoinRegtest'], exp: 4102444800 };
       const accessToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode(token)}.visual`;
       return fulfillJson(route, { accessToken }, 201);
     }
@@ -529,7 +536,8 @@ async function installDfxLogin(page: Page): Promise<void> {
       const active = { address, wallet: 'DFX', blockchains: ['BitcoinRegtest'], isCustody: false };
       return fulfillJson(route, {
         id: 17,
-        accountId: 7,
+        accountId: account,
+        ...(openAccount && { mail: 'user@example.com' }),
         activeAddress: active,
         addresses: [active],
         currency: { id: 1, name: 'CHF', buyable: true, sellable: true },
@@ -537,7 +545,7 @@ async function installDfxLogin(page: Page): Promise<void> {
         kyc: { level: 30, status: 'Completed', hash: '' },
         tradingLimit: { limit: 50000, period: 'Month' },
         disabledAddresses: [],
-        capabilities: {},
+        capabilities: openAccount ? { canAddLoginAddress: true } : {},
       });
     }
     return route.fallback();
@@ -546,9 +554,13 @@ async function installDfxLogin(page: Page): Promise<void> {
 
 // The two ways into /login/passkey: the Passkey tile of /login, and the address itself. After the passkey the page signs in
 // to DFX; the synthetic answers below let that sign-in end on /buy.
-async function installPasskeyLogin(page: Page, mode: 'unlocked' | 'held' | 'refused'): Promise<void> {
+async function installPasskeyLogin(
+  page: Page,
+  mode: 'unlocked' | 'held' | 'refused',
+  openAccount?: number,
+): Promise<void> {
   await installPromptedDesk(page, mode);
-  await installDfxLogin(page);
+  await installDfxLogin(page, openAccount);
 }
 
 export async function openPasskeyLoginFromTile(page: Page, mode: 'unlocked' | 'held' | 'refused'): Promise<void> {
@@ -558,13 +570,14 @@ export async function openPasskeyLoginFromTile(page: Page, mode: 'unlocked' | 'h
   await page.locator('[data-dfx-tile="login-with-passkey"]').click();
 }
 
-// `dfxFails`: the first DFX sign-in of the page is refused.
+// `dfxFails`: the first DFX sign-in of the page is refused. `openAccount`: see installDfxLogin.
 export async function openPasskeyLoginDirectly(
   page: Page,
   mode: 'unlocked' | 'held' | 'refused',
   dfxFails = false,
+  openAccount?: number,
 ): Promise<void> {
-  await installPasskeyLogin(page, mode);
+  await installPasskeyLogin(page, mode, openAccount);
   if (dfxFails) {
     await page.route(
       '**/v1/auth/signMessage*',
