@@ -22,7 +22,6 @@ import { expect, Page, Route, test } from './visual/fixtures';
  *   - POST /v1/log/clientError
  *   - GET  /v2/kyc, /v2/kyc/ContactData, /v2/kyc/PersonalData
  *   - GET  /v2/user   (one synthetic account without a mail address)
- *   - GET  https://geolocation-db.com/**   (the country of the IP, which the personal-data form uses)
  *
  * Synthetic fixtures: fake codes, names and addresses only — no production data.
  */
@@ -100,11 +99,6 @@ function query(params: Record<string, string>): string {
 type KycStep = 'ContactData' | 'PersonalData';
 
 async function installRoutes(page: Page, step: KycStep = 'ContactData'): Promise<void> {
-  // The personal-data form takes the country of the IP for an address without one.
-  await page.route('https://geolocation-db.com/**', (route) =>
-    json(route, { IPv4: '192.0.2.1', country_code: 'CH', country_name: 'Switzerland' }),
-  );
-
   await page.route('**/v1/**', async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -177,6 +171,8 @@ async function installRoutes(page: Page, step: KycStep = 'ContactData'): Promise
             type: 'API',
           },
         },
+        // the country of the connection, which the personal-data form takes for an address without one
+        connectionCountry: 'CH',
       });
     }
 
