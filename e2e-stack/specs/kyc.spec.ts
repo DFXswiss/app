@@ -152,7 +152,9 @@ async function connectFromSwitzerland(page: Page, step: string): Promise<() => P
   const answer = page
     .waitForResponse(
       (response) =>
-        response.request().method() === 'GET' && new URL(response.url()).pathname === `/v2/kyc/${step}` && response.ok(),
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v2/kyc/${step}` &&
+        response.ok(),
       { timeout: 60000 },
     )
     .then((response) => response.json() as Promise<{ connectionCountry?: string }>);
@@ -177,7 +179,7 @@ async function expectConnectionCountry(
   return country;
 }
 
-type VisibleKycForm ='contact' | 'contact-blocked' | 'personal' | 'personal-blocked' | 'gap';
+type VisibleKycForm = 'contact' | 'contact-blocked' | 'personal' | 'personal-blocked' | 'gap';
 
 const KYC_STEP_ERROR_TEXT =
   'Something went wrong. Please try again. If the issue persists please reach out to our support.';
