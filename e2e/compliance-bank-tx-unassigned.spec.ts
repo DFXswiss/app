@@ -1,5 +1,7 @@
 // Visual variants: admin list, expanded admin assign form, the list of a Support staff member with the customer
-// confirmation of each credit, and the confirmation dialog of the mail resend on the desktop and a mobile width.
+// confirmation of each credit, and the confirmation dialog of the mail resend on the desktop and a mobile width. With an
+// API that previews an assignment: the form with a suggestion, the check with and without warnings, refused and failed,
+// its confirmation on both widths, and the notices after a save the API refused because the assignment changed.
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 import { withStaffCapabilities } from './helpers/staff-capabilities';
@@ -26,6 +28,8 @@ type UnassignedBankTxFixture = {
   boundByStaff: boolean;
   mailSendDate?: string;
   mailResendAllowed: boolean;
+  buyCandidateId?: number;
+  buyCandidateReason?: string;
 };
 
 const UNASSIGNED_ROW_CREDIT: UnassignedBankTxFixture = {
@@ -77,6 +81,71 @@ const UNASSIGNED_ROW_MISSING_OPTIONALS: UnassignedBankTxFixture = {
   mailResendAllowed: true,
 };
 
+const UNASSIGNED_ROWS = [UNASSIGNED_ROW_CREDIT, UNASSIGNED_ROW_DEBIT, UNASSIGNED_ROW_MISSING_OPTIONALS];
+
+// The credit 501 with the buy route the API suggests for it.
+const ROWS_WITH_SUGGESTION: UnassignedBankTxFixture[] = [
+  { ...UNASSIGNED_ROW_CREDIT, buyCandidateId: 7101, buyCandidateReason: 'BankUsage' },
+  UNASSIGNED_ROW_DEBIT,
+];
+
+// The API's answer of GET bankTx/501/assignmentPreview for that route.
+const PREVIEW = {
+  type: 'BuyCrypto',
+  bankTx: {
+    id: 501,
+    amount: 250.5,
+    currency: 'EUR',
+    bookingDate: '2026-01-15T00:00:00.000Z',
+    name: 'Anna Gutschrift',
+    iban: 'CH9300762011623852957',
+    remittanceInfo: 'Invoice 2026-0501',
+    creditDebitIndicator: 'CRDT',
+    type: 'Unknown',
+    boundUserDataId: 8801,
+  },
+  buy: {
+    id: 7101,
+    active: true,
+    bankUsage: 'AAAA-1111-BBBB',
+    asset: { name: 'USDC', blockchain: 'Ethereum' },
+    targetAddress: '0x0000000000000000000000000000000000000002',
+  },
+  customer: {
+    id: 8801,
+    name: 'Anna Gutschrift',
+    accountType: 'Personal',
+    kycLevel: 50,
+    kycStatus: 'Completed',
+    status: 'Active',
+  },
+  effects: ['TransactionCreated', 'AmlCheck', 'CustomerMail'],
+  warnings: [] as string[],
+  refusals: [] as string[],
+  previewToken: 'synthetic-token',
+};
+
+const PREVIEW_WITH_WARNINGS = {
+  ...PREVIEW,
+  customer: { ...PREVIEW.customer, id: 8804, name: 'Clara Muster', status: 'Blocked' },
+  buy: { ...PREVIEW.buy, active: false },
+  warnings: ['SenderNameDiffers', 'SenderIbanUnknown', 'RouteInactive', 'AccountBlocked', 'BoundToOtherAccount'],
+};
+
+interface ApiAnswer {
+  status: number;
+  body: unknown;
+}
+
+// What the synthetic API answers beyond the list: `previews` one answer per check in order (the last one stays), and
+// whether it refuses the save because the assignment changed (409), with the list it returns from then on.
+interface ApiOptions {
+  capabilities?: Record<string, unknown>;
+  rows?: UnassignedBankTxFixture[];
+  previews?: ApiAnswer[];
+  rowsAfterRefusedSave?: UnassignedBankTxFixture[];
+}
+
 function jwt(role: StaffRole): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
@@ -88,16 +157,22 @@ function jwt(role: StaffRole): string {
   })}.synthetic`;
 }
 
-async function fulfillJson(route: Route, body: unknown): Promise<void> {
+async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
   await route.fulfill({
-    status: 200,
+    status,
     contentType: 'application/json',
     body: JSON.stringify(body),
   });
 }
 
-async function installSyntheticApi(page: Page, role: StaffRole): Promise<{ unexpectedRequests: string[] }> {
+async function installSyntheticApi(
+  page: Page,
+  role: StaffRole,
+  { capabilities, rows = UNASSIGNED_ROWS, previews = [], rowsAfterRefusedSave }: ApiOptions = {},
+): Promise<{ unexpectedRequests: string[] }> {
   const unexpectedRequests: string[] = [];
+  let listedRows = rows;
+  let checks = 0;
 
   await page.route('**/v1/**', async (route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
@@ -118,7 +193,20 @@ async function installSyntheticApi(page: Page, role: StaffRole): Promise<{ unexp
     }
 
     if (request.method() === 'GET' && path === '/v1/bankTx/unassigned') {
-      await fulfillJson(route, [UNASSIGNED_ROW_CREDIT, UNASSIGNED_ROW_DEBIT, UNASSIGNED_ROW_MISSING_OPTIONALS]);
+      await fulfillJson(route, listedRows);
+      return;
+    }
+
+    if (request.method() === 'GET' && path === '/v1/bankTx/501/assignmentPreview' && previews.length > 0) {
+      const { status, body } = previews[Math.min(checks, previews.length - 1)];
+      checks += 1;
+      await fulfillJson(route, body, status);
+      return;
+    }
+
+    if (request.method() === 'PUT' && path === '/v1/bankTx/501' && rowsAfterRefusedSave) {
+      listedRows = rowsAfterRefusedSave;
+      await fulfillJson(route, { statusCode: 409, message: 'Synthetic conflict' }, 409);
       return;
     }
 
@@ -147,6 +235,7 @@ async function installSyntheticApi(page: Page, role: StaffRole): Promise<{ unexp
             addresses: [],
             kyc: { level: 50, status: 'Completed' },
             language: { id: 1, name: 'German', symbol: 'DE' },
+            capabilities,
           },
           role,
         ),
@@ -199,9 +288,12 @@ test.describe('Compliance: unassigned bank transactions', () => {
     expect(unexpectedRequests).toEqual([]);
   });
 
+  // An API that previews no assignment: the form saves the type and the buy ID as typed.
   test('renders the assign form expanded for an admin', async ({ page }) => {
     await page.setViewportSize({ width: 2000, height: 1000 });
-    const { unexpectedRequests } = await installSyntheticApi(page, 'Admin');
+    const { unexpectedRequests } = await installSyntheticApi(page, 'Admin', {
+      capabilities: { canPreviewBankTxAssignment: false },
+    });
 
     await page.goto(`/compliance/bank-tx/unassigned?session=${jwt('Admin')}`);
     await page.waitForLoadState('networkidle');
@@ -264,4 +356,140 @@ test.describe('Compliance: unassigned bank transactions', () => {
       expect(unexpectedRequests).toEqual([]);
     });
   }
+
+  // The assignment an API with canPreviewBankTxAssignment checks before it is saved.
+  async function openFormWithSuggestion(page: Page, width: number, height: number): Promise<void> {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/compliance/bank-tx/unassigned?session=${jwt('Admin')}`);
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('button', { name: 'Assign' }).first().click();
+    await expect(page.getByTestId('buy-suggestion')).toBeVisible();
+  }
+
+  async function takeOverSuggestion(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Use this suggestion' }).click();
+  }
+
+  async function confirmSave(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Save this assignment?' });
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+
+  test('renders the suggestion in the assign form without choosing it', async ({ page }) => {
+    const { unexpectedRequests } = await installSyntheticApi(page, 'Admin', { rows: ROWS_WITH_SUGGESTION });
+    await openFormWithSuggestion(page, 2000, 1000);
+    await expect(page.getByRole('button', { name: 'Check assignment' })).toBeDisabled();
+    await resetHorizontalScroll(page);
+
+    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-06-suggestion.png', { fullPage: true });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  for (const [name, title, preview, marker] of [
+    ['07-check', 'the credit, the customer and the buy route', PREVIEW, 'assignment-preview'],
+    ['08-check-warnings', 'every warning', PREVIEW_WITH_WARNINGS, 'assignment-warnings'],
+    [
+      '09-check-refused',
+      'why the assignment cannot be saved',
+      { ...PREVIEW, refusals: ['AlreadyAssigned'], previewToken: undefined },
+      'assignment-refusals',
+    ],
+  ] as const) {
+    test(`renders the check of an assignment with ${title}`, async ({ page }) => {
+      const { unexpectedRequests } = await installSyntheticApi(page, 'Admin', {
+        rows: ROWS_WITH_SUGGESTION,
+        previews: [{ status: 200, body: preview }],
+      });
+      await openFormWithSuggestion(page, 2000, 1300);
+      await takeOverSuggestion(page);
+      await expect(page.getByTestId(marker)).toBeVisible();
+      await resetHorizontalScroll(page);
+
+      await expect(page).toHaveScreenshot(`compliance-bank-tx-unassigned-${name}.png`, { fullPage: true });
+
+      expect(unexpectedRequests).toEqual([]);
+    });
+  }
+
+  test('renders the failed check of an assignment', async ({ page }) => {
+    const { unexpectedRequests } = await installSyntheticApi(page, 'Admin', {
+      rows: ROWS_WITH_SUGGESTION,
+      previews: [{ status: 404, body: { statusCode: 404, message: 'BankTx not found' } }],
+    });
+    await openFormWithSuggestion(page, 2000, 1000);
+    await takeOverSuggestion(page);
+    await expect(page.getByTestId('assignment-check-failed')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+    await resetHorizontalScroll(page);
+
+    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-10-check-failed.png', { fullPage: true });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  // The confirmation of the assignment, open on both widths, with the warnings of the check.
+  for (const [name, width, height] of [
+    ['11-confirm-dialog', 2000, 1300],
+    ['12-confirm-dialog-mobile', 390, 844],
+  ] as const) {
+    test(`renders the confirmation of an assignment (${width} px)`, async ({ page }) => {
+      const { unexpectedRequests } = await installSyntheticApi(page, 'Admin', {
+        rows: ROWS_WITH_SUGGESTION,
+        previews: [{ status: 200, body: PREVIEW_WITH_WARNINGS }],
+      });
+      await openFormWithSuggestion(page, width, height);
+      await takeOverSuggestion(page);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Save this assignment?' });
+      await expect(dialog.getByTestId('assignment-warnings')).toBeVisible();
+      await resetHorizontalScroll(page);
+
+      await expect(page).toHaveScreenshot(`compliance-bank-tx-unassigned-${name}.png`, { fullPage: true });
+
+      expect(unexpectedRequests).toEqual([]);
+    });
+  }
+
+  test('renders the new check after a save the API refused because the assignment changed', async ({ page }) => {
+    const { unexpectedRequests } = await installSyntheticApi(page, 'Admin', {
+      rows: ROWS_WITH_SUGGESTION,
+      previews: [
+        { status: 200, body: PREVIEW },
+        { status: 200, body: PREVIEW_WITH_WARNINGS },
+      ],
+      rowsAfterRefusedSave: ROWS_WITH_SUGGESTION,
+    });
+    await openFormWithSuggestion(page, 2000, 1300);
+    await takeOverSuggestion(page);
+    await confirmSave(page);
+    await expect(page.getByTestId('assign-notice')).toBeVisible();
+    await expect(page.getByTestId('assignment-warnings')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await resetHorizontalScroll(page);
+
+    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-13-changed.png', { fullPage: true });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('renders the notice that the credit was assigned meanwhile', async ({ page }) => {
+    const { unexpectedRequests } = await installSyntheticApi(page, 'Admin', {
+      rows: ROWS_WITH_SUGGESTION,
+      previews: [{ status: 200, body: PREVIEW }],
+      rowsAfterRefusedSave: [UNASSIGNED_ROW_DEBIT],
+    });
+    await openFormWithSuggestion(page, 2000, 1000);
+    await takeOverSuggestion(page);
+    await confirmSave(page);
+    await expect(page.getByTestId('assign-notice')).toBeVisible();
+    await expect(page.getByText('Anna Gutschrift')).toHaveCount(0);
+    await resetHorizontalScroll(page);
+
+    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-14-assigned-meanwhile.png', { fullPage: true });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
 });
