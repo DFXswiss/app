@@ -69,6 +69,38 @@ describe('the view of a hardware wallet account', () => {
     expect(screen.getAllByText('Sent Bitcoin')).toHaveLength(2);
   });
 
+  it('never shows a payment that was only prepared, whichever session prepared it, and keeps the sent ones', () => {
+    // As wallet-api answers it (preparedView): the txid of the unsigned transaction, no history id, live until expiresAt.
+    const prepared = {
+      txid: 'aa'.repeat(32),
+      prepareId: 'p1',
+      status: 'prepared',
+      amount: 25_000,
+      fee: 141,
+      destination: 'bc1qrecipient',
+      createdAt: '2026-12-31T12:00:00.000Z',
+      expiresAt: '2026-12-31T12:10:00.000Z',
+      broadcastAt: null,
+      attempts: 0,
+      replacesTxid: null,
+      cancellable: false,
+      cancellation: null,
+    };
+    const account = { ...ACCOUNT, outgoing: [prepared], unresolvedPayment: null };
+    const { unmount } = show({ view: { account: account as never } });
+    // The one payment of the history of ACCOUNT, and nothing of the prepared one.
+    expect(screen.getAllByText('Sent Bitcoin')).toHaveLength(1);
+    expect(screen.queryByText(/0\.00025/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.002');
+    unmount();
+
+    const queued = { ...prepared, txid: 'ef'.repeat(32), prepareId: 'p2', status: 'queued', amount: 15_000 };
+    show({ view: { account: { ...account, outgoing: [prepared, queued], unresolvedPayment: queued } as never } });
+    expect(screen.getAllByText('Sent Bitcoin')).toHaveLength(2);
+    expect(screen.getByText(/0\.00015 BTC/)).toBeInTheDocument();
+    expect(screen.queryByText(/0\.00025/)).not.toBeInTheDocument();
+  });
+
   it('offers to confirm and to send only where the page does', () => {
     const onSend = jest.fn();
     const onConfirm = jest.fn();

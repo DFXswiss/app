@@ -88,6 +88,24 @@ describe('wallet-api payments in the history', () => {
     expect(shownOutgoing(undefined, [payment('c', 'confirmed')])).toEqual([]);
   });
 
+  it('leaves out a payment that was only prepared: nothing of it was sent', () => {
+    const prepared = { ...payment('p', 'queued'), status: 'prepared', expiresAt: '2026-12-08T00:10:00.000Z' };
+    expect(shownOutgoing(undefined, [prepared, payment('b', 'broadcast')] as never).map((row) => row.txid)).toEqual([
+      'b',
+    ]);
+    expect(shownOutgoing(prepared as never, [])).toEqual([]);
+    // Among the versions of the answer it names no row of the history either.
+    const merged = historyWithPayments(
+      [chainRow('old', false)],
+      [{ id: 'old', txids: ['old'] }],
+      shownOutgoing(undefined, [prepared] as never),
+      byTxid as never,
+      t,
+      [prepared] as never,
+    );
+    expect(merged).toEqual([chainRow('old', false)]);
+  });
+
   it("shows each payment the history does not hold as a row of its own with wallet-api's status, and opens its page", () => {
     const { onOpen } = renderHistory(
       [chainRow('old', false)],

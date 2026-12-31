@@ -25,6 +25,9 @@ export const OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], string> = 
   replaced: 'Cancelled',
 };
 export const CANCELLING_TITLE = 'Cancelling…';
+// wallet-api's status of a payment of a device account that was prepared, by any session of the account, and not
+// submitted: nothing was signed or sent. The statuses of @dfx.swiss/core do not name it yet.
+const PREPARED = 'prepared' as string;
 
 // The title of a payment: wallet-api's status, or the state of its cancellation while one is pending or done
 // (`cancellation` of the account answer, feature walletBitcoinCancel). A payment of a sale (`sale` of the outbox row,
@@ -70,12 +73,14 @@ function cancelled(row: WalletBitcoinOutgoing): boolean {
 // is in the history already and is left out here, and so is every replacement: a cancelled payment shows its state while
 // the cancellation waits for a block and leaves the list once it is cancelled, and a sped-up payment is listed once, by
 // itself (wallet-api's bitcoinSpeedUp; it leaves the list once a version is in a block). A child that pays for an
-// incoming payment is no payment to anyone: it shows as a transfer to the wallet itself in the history only.
+// incoming payment is no payment to anyone: it shows as a transfer to the wallet itself in the history only. A payment
+// that is only prepared was never sent (PREPARED), so it is not listed at all.
 export function shownOutgoing(
   unresolved: WalletBitcoinOutgoing | undefined,
   outgoing: WalletBitcoinOutgoing[],
 ): WalletBitcoinOutgoing[] {
-  const listed = (row: WalletBitcoinOutgoing) => !row.replacesTxid && !cancelled(row) && !isChildRow(row);
+  const listed = (row: WalletBitcoinOutgoing) =>
+    row.status !== PREPARED && !row.replacesTxid && !cancelled(row) && !isChildRow(row);
   const rows = outgoing.filter((row) => row.status !== 'confirmed' && listed(row));
   if (unresolved && listed(unresolved) && !rows.some((row) => row.txid === unresolved.txid)) {
     rows.unshift(unresolved);

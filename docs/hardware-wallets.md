@@ -44,7 +44,8 @@ The IDs are those `docs/own-key-wallets.md` refers to.
 - **HW-2 Overview.** The page lists the accounts from the wallet list alone. Opening an account loads its account view
   (`POST /v1/wallet/bitcoin/:blockchain/account` with the wallet's id as `importId`) and shows its balance, its history
   and its outgoing payments as that view answers them; a reload of an open account asks the list and that view side by
-  side. An account whose view answers 409 `TooManyAddresses` shows no balance and the sentence of the address cap. There
+  side. A payment with the status `prepared` was never sent, whichever session prepared it, and is not shown.
+  An account whose view answers 409 `TooManyAddresses` shows no balance and the sentence of the address cap. There
   is no Cancel and no Speed up on a payment of these accounts.
 - **HW-3 Receive.** RCV-1 to RCV-7: `@dfx.swiss/wallet` derives the address again and the page shows it only when it is
   the one wallet-api names. While the first scan of an account runs, the view says "This account has no address yet. Try
