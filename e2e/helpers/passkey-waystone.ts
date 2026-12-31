@@ -21,10 +21,10 @@ import { BITCOIN_ONLY, fulfillJson as fulfillPlainJson, type WalletConfigFixture
 // are answered here as everywhere in the gate.
 //
 // The Waystone routes of wallet-api are answered from the address the device registers, each answer with the rules
-// generation (`rulesVersion: 3`, the published BIP drafts on the DFX test network v3) or, for a wallet-api that does not
-// offer it yet, without it (`generation`): the device derives its triple key (secp256k1 + secp521r1 + SHRINCS, key type
-// 0x43) from the desk's fixed seed (WaystoneTripleWallet of @dfx.swiss/wallet), so the address is the same in every run,
-// and these fixtures build every answer from its 147-byte public key by the rules of the drafts. A prepared payment is a
+// generation (`rulesVersion: 3`) or, for a wallet-api that does not offer it yet, without it (`generation`): the device
+// derives its triple key from the desk's fixed seed (WaystoneTripleWallet of @dfx.swiss/wallet), so the address is the
+// same in every run, and these fixtures build every answer from its public key by the standard waystone.info alone
+// defines (https://waystone.info/standard/). A prepared payment is a
 // real unsigned transaction of the device's own coins, so the package's check passes, it signs on the device with all
 // three keys (the SHRINCS signature in the page's WASM) and checks every witness; the submit answers its txid. wallet-api's
 // payment confirmation (transactionPasskeyConfirmation) is off in this config, so the gate answers no confirmation
@@ -106,11 +106,13 @@ interface OwnOutput {
   controlBlock: string;
 }
 
-/** The leaf version of Wayscript, and the key type of the triple key: secp256k1 0x01, secp521r1 0x02, SHRINCS 0x40. */
+// Copies of values of harness/sources.json of waystoneinfo/waystone.info, which alone defines them: `leafVersion`,
+// `walletProfile` (key type, script size) and the sizes of that key type in `keyTypes`.
 const LEAF_VERSION = 0xc2;
 const TRIPLE_KEY_TYPE = 0x43;
-/** Key type (1), x-only secp256k1 (32), secp521r1 with its header byte (66), SHRINCS (48). */
 const TRIPLE_KEY_BYTES = 147;
+const TRIPLE_SIGNATURE_BYTES = 5973;
+const TRIPLE_SCRIPT_BYTES = 150;
 /** wallet-api's name of that key type, and the one hash type of its payments (SIGHASH_ALL). */
 const TRIPLE_KEY_NAME = 'secp256k1+secp521r1+shrincs';
 const SIGHASH_ALL = 1;
@@ -122,10 +124,9 @@ function sha256(...parts: Uint8Array[]): Uint8Array {
 }
 
 /**
- * The device's P2MR output of its triple key, from the 147 bytes it registers, by the published BIP drafts and not by the
- * package the device uses: the script `4c 93 || public key || ac`, the single leaf of version 0xc2, whose hash is the
- * merkle root, and the control block `c2`. Any other key, also one of an earlier generation, is refused, as wallet-api
- * refuses it.
+ * The device's output of its triple key, from the key it registers, by the wallet profile of
+ * https://waystone.info/standard/ and not by the package the device uses. Any other key, also one of an earlier
+ * generation, is refused, as wallet-api refuses it.
  */
 function ownOutput(publicKey: string): OwnOutput {
   const key = hexToBytes(publicKey);
@@ -145,14 +146,15 @@ function ownOutput(publicKey: string): OwnOutput {
 
 /**
  * The fee wallet-api sets for a payment of the triple key with `inputs` inputs: the exact virtual size of the signed
- * payment with two P2MR outputs at 1 sat/vB, every witness exactly [signature 5973, leaf script 150, control block 1],
- * at least 1000 sats. 1670 sats for one input.
+ * payment with two P2MR outputs at 1 sat/vB, every witness exactly signature, leaf script and control block, at least
+ * 1000 sats. 1670 sats for one input.
  */
 export function tripleFeeSats(inputs: number): number {
   const compactSize = (value: number) => (value < 0xfd ? 1 : 3);
   const outputs = 2;
   const base = 4 + compactSize(inputs) + inputs * 41 + compactSize(outputs) + outputs * (8 + 1 + 34) + 4;
-  const witnessPerInput = compactSize(3) + compactSize(5973) + 5973 + compactSize(150) + 150 + compactSize(1) + 1;
+  const element = (bytes: number) => compactSize(bytes) + bytes;
+  const witnessPerInput = compactSize(3) + element(TRIPLE_SIGNATURE_BYTES) + element(TRIPLE_SCRIPT_BYTES) + element(1);
   const vsize = Math.ceil((base * 4 + 2 + inputs * witnessPerInput) / 4);
   return Math.max(1000, vsize);
 }

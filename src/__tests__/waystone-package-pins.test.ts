@@ -5,8 +5,7 @@ import { join } from 'path';
 // and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet, @dfx.swiss/core and @dfx.swiss/react
 // 2.0.0-beta.51 and of @dfx.swiss/waystone 1.0.0-beta.0, one release (`gitHead` 86d5c6fd of all four,
 // DFXswiss/packages#459; wallet, core and react share one version since DFXswiss/packages#448). Wallet and react need
-// core ^2.0.0-beta.51. Waystone follows the published BIP drafts (`WAYSTONE_SPECS`) on the DFX test network v3: the
-// triple identity with the key type 0x43. The wallet asks wallet-api before the signature whether a prepared Bitcoin
+// core ^2.0.0-beta.51. Waystone follows https://waystone.info/standard/ (`WAYSTONE_SPECS`). The wallet asks wallet-api before the signature whether a prepared Bitcoin
 // payment can still be sent and no longer reads this device's clock (DFXswiss/packages#451), and its BitBox02 signer uses
 // @bitboxswiss/bitbox-api 0.4.0 (DFXswiss/packages#439).
 // Wallet 2.0.0-beta.14 before it was the release of DFXswiss/packages#410 (merge

@@ -52,8 +52,8 @@ import { useSendPageStep } from './passkey-wallet-page';
 import { createWalletClient } from './wallet-client';
 
 // Waystone, the official public test network of waystone.info, as one network of Testnet in Expert mode (switch
-// walletExpertMode, DFXswiss/app#2315): the protocol of #2314 - the wallet's own stable address (secp256k1 +
-// secp521r1 + SHRINCS, key type 0x43 of the published BIP drafts, the only identity), registered each time a view of Testnet with
+// walletExpertMode, DFXswiss/app#2315): the protocol of #2314 - the wallet's own stable address (the
+// triple key of the wallet profile of https://waystone.info/standard/, the only identity), registered each time a view of Testnet with
 // Waystone opens in an unlocked session (its asset row, its deposit view, its Send steps; wallet-api pays the welcome grant of a new account once, as a real payment on the chain; never again), its balance
 // from the coins wallet-api reports, the review of a payment the package checked with its fee, the wallet's standard
 // payment confirmation, and the explorer links of waystone.info - behind the wallet's shared screens only: an asset row

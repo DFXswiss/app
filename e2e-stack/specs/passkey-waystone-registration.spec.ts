@@ -40,14 +40,13 @@
  * wallet-api keeps). The reload follows the app switch walletReload: while it is off nothing of the session is restored
  * and the visitor signs in again, the e-mail account with its address and password.
  *
- * The rules generation (docs/passkey-wallet.md, "Waystone (nur DEV)"): the app speaks generation 3, the published BIP
- * drafts on the DFX test network v3, and follows the wallet-api of the run, recorded on the case (generationMissing).
+ * The rules generation (docs/passkey-wallet.md, "Waystone (nur DEV)"): the app speaks generation 3 of the standard
+ * waystone.info defines (https://waystone.info/standard/), and follows the wallet-api of the run, recorded on the case (generationMissing).
  * Where wallet-api's account answer carries no `rulesVersion: 3`, both registration cases prove instead that Waystone is
  * unavailable without an error: no alert, no Try again, only the account was read, and wallet-api's rows are unchanged.
  *
  * The change of the generation: an account whose stable address is still the triple address of generation 2, with its
- * grant paid there, opens the wallet. It registers the wallet's current address (secp256k1 + secp521r1 + SHRINCS, key type
- * 0x43), wallet-api archives the earlier address with its coins left behind and gives the account the welcome grant once
+ * grant paid there, opens the wallet. It registers the wallet's current address, wallet-api archives the earlier address with its coins left behind and gives the account the welcome grant once
  * on the new generation; Waystone's row shows a balance of 0 sats, the history nothing received and the new grant as
  * pending, and Receive the current address, also after a reload. Before the starting
  * state is written, the wallet is created on wallet-api-dev, which has Waystone switched on but no Waystone path: the

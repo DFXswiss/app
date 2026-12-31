@@ -27,18 +27,19 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // reads exactly true, only while the wallet is unlocked (its key ring), and only while wallet-api's account answer names
 // the shared mode (`mode: 'shared'`), the official public test network of waystone.info. The section decides the mode.
 //
-// Which rules: the published Waystone BIP drafts (their pinned commits: docs/passkey-wallet.md), rules generation 3, on
-// the chain "DFX test network v3". The drafts are not active on any Bitcoin network, and the test coins have no value.
-// wallet-api of that generation says so with `rulesVersion: 3` in its answers. An answer without it, of a wallet-api that
-// is not there yet, means that Waystone is not available: nothing is registered, prepared or signed, and no error shows
-// (`ofGeneration`, `waystone-generation-unavailable`). While wallet-api names its node as anything but `ok`, nothing is
+// Which rules: the standard waystone.info alone defines (https://waystone.info/standard/, harness/sources.json of
+// waystoneinfo/waystone.info), rules generation 3. This file only follows it: WAYSTONE_RULES_VERSION and the address
+// prefix in WAYSTONE_DESTINATION are copies of its values. Its rules are drafts, not active on any Bitcoin network, and
+// the test coins have no value. wallet-api of that generation says so with `rulesVersion: 3` in its answers. An answer
+// without it, of a wallet-api that is not there yet, means that Waystone is not available: nothing is registered,
+// prepared or signed, and no error shows (`ofGeneration`, `waystone-generation-unavailable`). While wallet-api names its node as anything but `ok`, nothing is
 // signed either (`nodeWatch`).
 //
 // Whose keys: the wallet's own, from its unlocked key ring, through `WaystoneTripleWallet` of @dfx.swiss/wallet: one
-// identity of three keys, secp256k1 + secp521r1 + SHRINCS (stateless), key type 0x43, in one P2MR leaf, and every payment
-// signed by all three. The package derives the keys from the ring's seed, may take its time for it
-// (`WaystoneTripleWallet.open`, cancelled when the session ends), and wipes them; the app never sees a key or a secret
-// and does no cryptography of its own.
+// identity, the triple key of the wallet profile of waystone.info, every payment signed by all three keys. The
+// package derives the keys from the ring's seed, may take its time for it (`WaystoneTripleWallet.open`,
+// cancelled when the session ends), and wipes them; the app never sees a key or a secret and does no cryptography of its
+// own.
 //
 // This is the only Waystone identity of the wallet. There is no other key type, no option and no fallback: not an
 // identity of an earlier generation, not the disposable keys of the package's live wallet, whatever address wallet-api
@@ -62,7 +63,9 @@ export const WAYSTONE_FEATURE = 'waystoneRegtest';
 // The environments in which the Waystone wallet may open its regtest network: DEV only (waystoneEnvironmentAllowed).
 export const WAYSTONE_REGTEST_ENVS: readonly WalletEnv[] = Object.freeze(['dev'] as const);
 
-/** The rules generation this app speaks: the published BIP drafts on the DFX test network v3. */
+/**
+ * The rules generation this app speaks: a copy of `rulesVersion` in harness/sources.json of waystoneinfo/waystone.info.
+ */
 export const WAYSTONE_RULES_VERSION = 3;
 
 // The package's own types of the triple wallet, under the names the wallet files use.
@@ -538,7 +541,10 @@ export function waystoneExplorerLink(
   return `${WAYSTONE_EXPLORER_URL}${kind}/${hash}`;
 }
 
-/** A P2MR test address as the form checks it before the package decodes it: the prefix bcrt1z and bech32 characters. */
+/**
+ * A Waystone address as the form checks it before the package decodes it: its prefix and bech32 characters. The prefix is
+ * a copy of `output.addressPrefix` in harness/sources.json of waystoneinfo/waystone.info.
+ */
 export const WAYSTONE_DESTINATION = /^bcrt1z[02-9ac-hj-np-z]{8,}$/;
 
 /** The smallest amount the package sends (contract v2). */

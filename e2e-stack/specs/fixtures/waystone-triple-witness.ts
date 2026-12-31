@@ -2,23 +2,17 @@ import { createHash } from 'node:crypto';
 
 /**
  * The check of the opt-in Waystone acceptance on DEV (waystone-dev.acceptance.ts) that a payment of the wallet is a
- * spend of its triple key on the DFX test network v3 (rules generation 3), read from the public explorer's own answer
- * (the esplora API of waystone.info, `GET /api/tx/<txid>`), not from the app. The rules are the published Waystone BIP
- * drafts at the commits docs/passkey-wallet.md pins; they are not active on any Bitcoin network:
- *
- * - The spent output is P2MR (`bcrt1z`, witness version 2): `OP_2 OP_PUSHBYTES_32 <program>`, the program the merkle
- *   root of exactly one leaf, the leaf hash `TaggedHash("TapLeaf", 0xc2 || compact_size(len) || script)`.
- * - Witness: exactly three elements, no annex and no other path:
- *   1. the signature, 5973 bytes: BIP 340 secp256k1 (64) || secp521r1 Schnorr (131, its header byte 0x18 to 0x1f)
- *      || BIP 363 SHRINCS stateless (5777) || SIGHASH_ALL 0x01;
- *   2. the leaf script, 150 bytes: `4c 93` (OP_PUSHDATA1 of 147 bytes) || the public key || `ac`; the public key is the
- *      key type 0x43 || x-only secp256k1 key (32) || secp521r1 key (66, its header byte 0x08 to 0x0b) || SHRINCS key (48);
- *   3. the control block, exactly `c2` (the leaf version, one leaf, no path).
+ * spend of its triple key, read from the public explorer's own answer (the esplora API of waystone.info,
+ * `GET /api/tx/<txid>`), not from the app. waystone.info alone defines the rules (https://waystone.info/standard/); they
+ * are drafts, not active on any Bitcoin network. What is checked is its wallet profile: one leaf, and a witness of
+ * exactly signature, leaf script and control block, without an annex or another path.
  *
  * The node checks the three signatures; this check proves what the chain carries: the type, its sizes and that the
  * script is the one the address commits to. It runs no cryptography of the wallet and holds no key.
  */
 
+// Copies of values of harness/sources.json of waystoneinfo/waystone.info: `walletProfile` (key type, control block, script
+// prefix and size, hash type), `leafVersion`, and the sizes in `components`, `shrincs` and `keyTypes`.
 export const TRIPLE_KEY_TYPE = 0x43;
 export const TRIPLE_LEAF_VERSION = 0xc2;
 export const TRIPLE_CONTROL_BLOCK = 'c2';

@@ -1,8 +1,7 @@
 /**
  * Unit test of the explorer check of the Waystone DEV acceptance (fixtures/waystone-triple-witness.ts), with which
  * waystone-dev.acceptance.ts proves from the public explorer's answers that each payment of the two wallets is a spend of
- * the triple key on the DFX test network v3 (secp256k1 + secp521r1 + SHRINCS stateless, key type 0x43 of the published
- * BIP drafts, 5973-byte signature). It needs no stack, no browser, no network and no live transaction, so it runs in the
+ * the triple key of the wallet profile of waystone.info (https://waystone.info/standard/). It needs no stack, no browser, no network and no live transaction, so it runs in the
  * project `coverage-gate` with the light checks (playwright.config.ts) as well as in a full run.
  *
  * Covered: an exact triple input passes, with one input and with up to eight; every component of a wrong size, another
