@@ -1346,7 +1346,7 @@
       "id": "send-prepare-expired",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-prepare-expired",
-      "description": "The device refused to sign a payment whose prepare expired after the review (prepare-expired of @dfx.swiss/wallet 2.0.0-beta.10): This payment has expired. Nothing was sent. Please start it again., no Try again"
+      "description": "The device refused to sign a payment that wallet-api can no longer send, asked right before the signature (prepare-expired of @dfx.swiss/wallet): This payment has expired. Nothing was sent. Please start it again., no Try again"
     },
     {
       "id": "send-prepare-changed",
@@ -4400,7 +4400,7 @@
       "id": "imports-prepare-expired",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-prepare-expired",
-      "description": "The device refused to sign a payment from an import whose prepare expired after the review (prepare-expired of @dfx.swiss/wallet 2.0.0-beta.10): This payment has expired. Nothing was sent. Please start it again., no Try again"
+      "description": "The device refused to sign a payment from an import that wallet-api can no longer send, asked right before the signature (prepare-expired of @dfx.swiss/wallet): This payment has expired. Nothing was sent. Please start it again., no Try again"
     },
     {
       "id": "imports-prepare-changed",
@@ -5351,6 +5351,12 @@
       "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled"
     },
     {
+      "id": "expert-desk-send-waystone-unknown",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-unknown",
+      "description": "/wallet/send on Testnet, Waystone: no clear answer to the submitted payment, so it may have been sent: the open payment with its transaction, not confirmed yet, no check mark and no repeat, the history settles it"
+    },
+    {
       "id": "expert-desk-testnet-history-grant-pending",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-pending",
@@ -5525,6 +5531,12 @@
       "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled (phone)"
     },
     {
+      "id": "expert-phone-send-waystone-unknown",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-unknown",
+      "description": "/wallet/send on Testnet, Waystone: no clear answer to the submitted payment, so it may have been sent: the open payment with its transaction, not confirmed yet, no check mark and no repeat, the history settles it (phone)"
+    },
+    {
       "id": "expert-phone-testnet-history-grant-pending",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-pending",
@@ -5677,13 +5689,13 @@
     {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.48 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.52 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.48 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.52 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {
@@ -6140,13 +6152,25 @@
       "id": "evm-outgoing-cancelling-desk",
       "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
       "baseline": "passkey-evm.spec.ts-passkey-evm-outgoing-cancelling-desk",
-      "description": "Payments on their way: one that is being cancelled, without Speed up (desktop)"
+      "description": "Payments on their way: one that is being cancelled, without Speed up, and that the original can still arrive until then (desktop)"
     },
     {
       "id": "evm-outgoing-cancelling-phone",
       "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
       "baseline": "passkey-evm.spec.ts-passkey-evm-outgoing-cancelling-phone",
-      "description": "Payments on their way: one that is being cancelled, without Speed up (phone)"
+      "description": "Payments on their way: one that is being cancelled, without Speed up, and that the original can still arrive until then (phone)"
+    },
+    {
+      "id": "evm-cancelled-desk",
+      "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-cancelled-desk",
+      "description": "Cancellations: a payment whose cancellation is confirmed, nothing of it arrives any more (desktop)"
+    },
+    {
+      "id": "evm-cancelled-phone",
+      "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-cancelled-phone",
+      "description": "Cancellations: a payment whose cancellation is confirmed, nothing of it arrives any more (phone)"
     },
     {
       "id": "evm-outgoing-refused-desk",
@@ -6225,6 +6249,12 @@
       "source": "src/components/home/wallet/passkey-evm-send.tsx",
       "baseline": "passkey-evm.spec.ts-passkey-evm-unknown-phone",
       "description": "Sending on the EVM networks: the submit got no answer, the payment may have been sent; Try again submits the same payment (phone)"
+    },
+    {
+      "id": "evm-unknown-reload",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-unknown-reload-phone",
+      "description": "Sending on the EVM networks after a reload during the submit: the confirmed payment stands in place of the form; Try again asks wallet-api what became of it (phone)"
     },
     {
       "id": "evm-classic-entry-desk",

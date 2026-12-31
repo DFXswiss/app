@@ -53,7 +53,7 @@ async function shoot(page: Page, name: string): Promise<void> {
 
 // The payments on their way stand below the form; the wallet scrolls in its own frame, so a full-page shot cuts them off.
 async function shootOutgoing(page: Page, name: string): Promise<void> {
-  await page.getByTestId('passkey-evm-outgoing').scrollIntoViewIfNeeded();
+  await page.getByTestId(/^passkey-evm-(?:outgoing|cancelled)$/).scrollIntoViewIfNeeded();
   await shoot(page, name);
 }
 
@@ -138,6 +138,12 @@ for (const [device, viewport] of Object.entries(SIZES)) {
       });
     }
 
+    test('says that a cancelled payment does not arrive any more', async ({ page }) => {
+      await openForm(page, { outgoing: 'cancelled' });
+      await expect(page.getByTestId('passkey-evm-cancelled')).toContainText('This payment was cancelled.');
+      await shootOutgoing(page, `passkey-evm-cancelled-${device}.png`);
+    });
+
     test('offers to load the assets again', async ({ page }) => {
       await openForm(page, { registryFails: true });
       await expect(page.getByTestId('passkey-evm-assets-failed')).toBeVisible();
@@ -155,6 +161,27 @@ test('keeps a payment whose submit got no answer', async ({ page }) => {
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(page.getByTestId('passkey-evm-unknown')).toBeVisible({ timeout: 45_000 });
   await shoot(page, 'passkey-evm-unknown-phone.png');
+});
+
+test('leads to a confirmed payment without an outcome after a reload, not to a new one', async ({ page }) => {
+  await page.setViewportSize(SIZES.phone);
+  await openForm(page, { submit: 'hold' });
+  await fill(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(page.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+  await page.reload();
+  // The reload locks the wallet, and the gate's authenticator dismisses the first prompt of every page.
+  const unknown = page.getByTestId('passkey-evm-unknown');
+  await expect(async () => {
+    await page
+      .getByRole('button', { name: /^Log in(?: with existing wallet)?$/ })
+      .first()
+      .click({ timeout: 3_000 });
+    await expect(unknown).toBeVisible({ timeout: 8_000 });
+  }).toPass({ timeout: 45_000 });
+  await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+  await shoot(page, 'passkey-evm-unknown-reload-phone.png');
 });
 
 test('says that sending is not available while the family evm is off', async ({ page }) => {

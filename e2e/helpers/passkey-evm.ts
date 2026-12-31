@@ -115,8 +115,11 @@ const PAID: Action = {
 };
 
 export interface EvmRouteOptions {
-  /** A payment that is in no block yet; `cancelling` once its cancellation was sent, `refused` when nothing helps it. */
-  outgoing?: 'open' | 'cancelling' | 'refused';
+  /**
+   * A payment that is in no block yet; `cancelling` once its cancellation was sent, `refused` when nothing helps it;
+   * `cancelled` once the cancellation is in a block.
+   */
+  outgoing?: 'open' | 'cancelling' | 'refused' | 'cancelled';
   /** wallet-api refuses to prepare: the coin of the network does not cover the fee. */
   feeMissing?: boolean;
   /** The submit: carried out (default), without an answer until the end, or its answer lost. */
@@ -178,6 +181,11 @@ export async function installEvmRoutes(page: Page, options: EvmRouteOptions = {}
   const outgoing = () => {
     if (options.outgoing === 'cancelling')
       return [payment('Ethereum', { prepareId: 'evm-2', kind: 'cancel', replaces: 'evm-1' }), payment('Ethereum')];
+    if (options.outgoing === 'cancelled')
+      return [
+        payment('Ethereum', { prepareId: 'evm-2', kind: 'cancel', replaces: 'evm-1', state: 'confirmed' }),
+        payment('Ethereum', { state: 'replaced' }),
+      ];
     if (options.outgoing === 'refused')
       return [
         payment('Ethereum', {
@@ -217,7 +225,8 @@ export async function installEvmRoutes(page: Page, options: EvmRouteOptions = {}
         complete: true,
         balances: balances[network],
         outgoing: network === 'Ethereum' ? outgoing() : [],
-        unresolved: false,
+        // wallet-api prepares nothing on a network while it still sends a payment there.
+        unresolved: network === 'Ethereum' && options.outgoing === 'refused',
       });
     }
     if (path === 'prepare') {

@@ -1616,29 +1616,41 @@ und sendet die Transaktion an wallet-api. Sperrt die Wallet vorher oder meldet s
 
 ![Prüfung einer Zahlung auf einem EVM-Netz auf dem Telefon](../screenshots/baseline/passkey-evm.spec.ts-passkey-evm-review-phone-chromium-linux.png)
 
-Bleibt die Antwort auf das Senden aus, behält der Tab die signierte Zahlung im Speicher und zeigt **The payment may have
-been sent.** **Try again** sendet dieselbe Zahlung noch einmal und fragt sonst wallet-api, was aus ihr wurde. Bis dahin
-beginnt keine neue Zahlung auf den EVM-Netzen. Auf dem Gerät wird nichts gespeichert.
+Bleibt die Antwort auf das Senden aus, zeigt die Seite **The payment may have been sent.** an der Stelle des Formulars.
+**Try again** sendet dieselbe signierte Zahlung noch einmal und fragt sonst wallet-api, was aus ihr wurde. Bis dahin
+beginnt keine neue Zahlung auf den EVM-Netzen. Damit das auch nach einem Neuladen und in einem anderen Tab gilt, hält das
+Gerät die bestätigte Zahlung fest, bis ihr Ausgang bekannt ist (CONTRIBUTING.md, «The device never stores wallet data»,
+Punkt 4). Endete die Seite, bevor das Senden zu Ende war, fragt **Try again** nur nach dem Ausgang. Antwortet wallet-api,
+dass nichts angekommen ist, gibt die Wallet die vorbereitete Zahlung zuerst frei; erst danach steht das Formular wieder
+da. Meldet wallet-api eine Zahlung des Kontos, die sie noch sendet (`unresolved`), auch eine von einem anderen Gerät, ist
+**Continue** gesperrt, und der Stand dieser Zahlung steht über dem Formular.
 
 Unter dem Formular stehen die Zahlungen, die noch in keinem Block sind. **Speed up** ersetzt eine Zahlung durch dieselbe
 mit der schnellen Gebühr, **Cancel payment** durch eine, die nichts bewegt. Beide erscheinen nur, wenn wallet-api sie als
 möglich meldet; sonst steht dort deren Grund. Das Gerät prüft die Zahlung, die ersetzt wird, vor der Signatur.
+
+Eine Stornierung bewegt nichts: Die Prüfung und die Liste zeigen die Zahlung, die gestoppt wird. Solange die Stornierung
+nicht bestätigt ist, kann die ursprüngliche Zahlung noch ankommen, und das steht dort. Das Gerät merkt nicht, wenn
+wallet-api eine frühere Stornierung verschweigt. Deshalb hält es fest, welche Zahlungen hier storniert wurden, und bietet
+für sie **Speed up** nicht mehr an, was immer wallet-api meldet. Unter **Cancellations** steht, welche der beiden
+Transaktionen bestätigt wurde: die Stornierung oder doch die Zahlung.
 
 ![Zahlung unterwegs mit Speed up und Cancel payment auf dem Telefon](../screenshots/baseline/passkey-evm.spec.ts-passkey-evm-outgoing-phone-chromium-linux.png)
 
 ### Prüfung vor der Signatur
 
 Zwischen deiner Bestätigung (der Prüfung und, mit `transactionPasskeyConfirmation`, dem Passkey oder dem Passwort) und
-der Signatur prüft das Gerät die vorbereitete Transaktion noch einmal (`@dfx.swiss/wallet` 2.0.0-beta.10,
-DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatur. Das gilt für jede Bitcoin-Transaktion
+der Signatur prüft das Gerät die vorbereitete Transaktion noch einmal (`@dfx.swiss/wallet`,
+DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatur. Ausserdem fragt das Paket direkt vor der
+Signatur wallet-api, ob die Transaktion noch gesendet werden kann (DFXswiss/packages#451). Das gilt für jede Bitcoin-Transaktion
 der Wallet: eine Zahlung vom Desk, einen Verkauf an DFX (auch auf der Seite **/sell-info**), eine Zahlung einer
 importierten Wallet, die Stornierung einer Zahlung und ihre Beschleunigung, für eine PRF- und eine Passwort-Wallet
 gleich. Signiert wird nichts, und die vorbereitete Transaktion wird
 bei wallet-api freigegeben oder läuft mit ihrer Gültigkeit ab, wenn
 
-- ihre Gültigkeit nach der Uhr des Geräts abgelaufen ist: **This payment has expired. Nothing was sent. Please start it
-  again.** Geht die Uhr des Geräts der von wallet-api um mehr als die Gültigkeit einer Vorbereitung voraus, endet so
-  jede Zahlung, bis die Uhr stimmt;
+- wallet-api antwortet, dass sie nicht mehr gesendet werden kann (410 `PrepareExpired`, 404 `PrepareNotFound`): **This
+  payment has expired. Nothing was sent. Please start it again.** Die Uhr des Geräts entscheidet darüber nichts, und
+  bleibt die Antwort aus, prüft wallet-api dasselbe beim Einreichen;
 - sie sich nach deiner Prüfung geändert hat: **The payment no longer matches what you confirmed. Nothing was sent.
   Please start the payment again.**;
 - die Prüfung der App ablehnt: Die App fragt nichts bei wallet-api nach und entscheidet nichts von wallet-api. Sie
@@ -1697,34 +1709,54 @@ Erst wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registrier
 und die Zeile ist bereit (Guthaben, aufklappbar zur Adresse mit Copy); in jedem anderen Modus, ohne Modus, gesperrt und
 ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waystone-Text.
 
+**Regeln:** Die Wallet folgt den vier veröffentlichten BIP-Entwürfen, genau in diesen Ständen (die einzige Stelle dieses
+Repositorys, die sie festhält). Die Entwürfe gelten auf keinem Bitcoin-Netz als Konsens, und die Test-Coins haben keinen
+Wert. Die Kette heisst «DFX test network v3», die Regeln haben die Generation 3.
+
+| Entwurf                          | Repository           | Commit                                     | Datei                      |
+| -------------------------------- | -------------------- | ------------------------------------------ | -------------------------- |
+| Wayscript                        | BitcoinWaystone/bips | `411ae09456b249a0410ce0a06d2600cd4137f228` | `bip-wayscript.md`         |
+| Waystone (P2MR)                  | BitcoinWaystone/bips | `e656aaba7c9838165a531de302e754f3c4307cac` | `bip-waystone.md`          |
+| Schnorr-Signaturen für secp521r1 | BitcoinWaystone/bips | `32ad551193791e36c4aad572d3f42951129798d9` | `bip-schnorr-secp521r1.md` |
+| SHRINCS (BIP 363)                | bitcoin/bips         | `19e39029f73ff8a1b096ec67798d8d9675955406` | `bip-0363.md`              |
+
+**Verfügbarkeit:** wallet-api nennt die Generation in jeder erfolgreichen Antwort des Live-Pfads (`rulesVersion: 3`,
+Vertrag in `docs/waystone-rules.md` von DFXswiss/wallet-api). Fehlt die Angabe oder ist sie eine andere, kennt diese
+wallet-api die Generation noch nicht: Waystone ist dann nicht verfügbar, ohne Fehlermeldung, und nichts wird registriert,
+vorbereitet oder signiert (`ofGeneration` in `src/util/waystone-wallet.ts`). Beim nächsten Öffnen liest die Wallet neu.
+App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen eigenen Schalter der App gibt es nicht.
+
 - **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneTripleWallet` von
-  `@dfx.swiss/wallet`, DFXswiss/packages#392): drei Schlüssel, secp256k1, P-521 und SHRINCS (zustandslos), in einem
-  einzigen P2MR-Blatt (Schlüsselversion 0xa7), und jede Zahlung trägt alle drei Signaturen (DFX-Testnetz v2). Das
+  `@dfx.swiss/wallet`): drei Schlüssel, secp256k1, secp521r1 und SHRINCS (nur zustandslos), in einem
+  einzigen P2MR-Blatt (Schlüsseltyp 0x43, Kontrollblock `c2`), und jede Zahlung trägt alle drei Signaturen. Einen
+  einzelnen secp256k1-Schlüssel kennen Knoten, Paket und Explorer; die Wallet verwendet ihn nie. Das
   Paket erzeugt die Schlüssel beim Öffnen, was einen Moment dauern kann; solange lädt die Zeile, und wer
   die Sitzung vorher verlässt oder sperrt, bricht die Erzeugung ab, ohne dass eine Adresse oder ein Guthaben einer
   anderen Sitzung erscheint. Die Adresse bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die App sieht
   keinen Schlüssel und rechnet keine Kryptografie selbst. Es gibt nur diese eine Identität: keine Schlüsselwahl, keine
   Einstellung, keinen Rückfall auf die frühere Ein-Schlüssel-Identität (`WaystoneSharedWallet`) oder auf
   Wegwerf-Schlüssel.
-- **Harter Schnitt (Owner-Entscheid vom 2026-12-20, nur DEV):** Für alle Konten, neue wie bestehende, gilt nur noch die
-  Dreifach-Identität. Coins auf einer früheren Adresse bleiben dort; die Wallet migriert und sammelt sie nicht ein und
-  zeigt sie nicht mehr an. Guthaben, Coins und Empfangenes gelten nur für die Dreifach-Adresse; die Zahlungsliste des
-  Kontos bleibt, wie wallet-api sie führt (DFXswiss/wallet-api#231, README „Triple key“). Ein früherer Schlüssel oder
-  eine frühere Empfangsadresse wird nie angeboten.
+- **Wechsel der Generation (nur DEV):** Mit der Generation 3 beginnt eine neue Kette, und die Adresse der Wallet ändert
+  sich einmal. Guthaben der früheren Kette gehen nicht über: Die Wallet migriert nichts und zeigt sie nicht mehr an.
+  Guthaben, Coins und Empfangenes gelten nur für die heutige Adresse. Zahlungen einer früheren Generation bleiben im
+  Verlauf, wie wallet-api sie führt (`rulesVersion` 2 am Eintrag): mit ihrem Tag und dem Satz, dass sie auf einem früheren
+  Testnetz liegen, ohne Block, nie als ausstehend und ohne Link, weil der Explorer die beendete Kette nicht zeigt. Ein
+  früherer Schlüssel oder eine frühere Empfangsadresse wird nie angeboten.
 - **Registrierung:** jedes Mal, wenn eine Ansicht von Testnet mit Waystone öffnet (die Startseite auf Testnet, die
   Einzahlungsansicht oder die Send-Schritte von Waystone), in einer entsperrten Sitzung, auch nach Anmeldung,
   Entsperrung und Neuladen. Ein neues Konto bekommt von
-  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224); ein Konto, das schon eine
-  Startgutschrift hatte, bekommt keine zweite. Die Wallet zeigt nur ihren Zustand (**Starting test coins**) und zählt
+  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224); auf der neuen Generation
+  bekommt ein berechtigtes Konto sie einmal neu, auch wenn es auf der früheren Kette schon eine hatte. Die Wallet zeigt nur ihren Zustand (**Starting test coins**) und zählt
   sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch eine frühere Adresse (eine Wegwerf-Adresse oder
-  die frühere feste Ein-Schlüssel-Adresse), wird zuerst die Dreifach-Adresse registriert, und wallet-api ersetzt die
-  frühere einmal damit (DFXswiss/wallet-api#231). Führt wallet-api für das Konto eine andere feste Adresse, die es nicht
+  die feste Adresse einer früheren Generation), wird zuerst die heutige Adresse registriert, und wallet-api ersetzt die
+  frühere einmal damit. Führt wallet-api für das Konto eine andere feste Adresse, die es nicht
   ersetzt (409 `WaystoneStableAddressLocked`), hört Waystone mit diesem Satz auf, statt endlos „Try again“ anzubieten.
   Lehnt das Paket den Schlüsseltyp ab oder lehnt wallet-api den Schlüssel der Wallet ab (`WaystoneKeyTypeRetired`,
   `WaystoneStableAddressRequired`), hört Waystone ebenfalls auf; eine andere Identität gibt es nicht. Eine
   Startgutschrift, die wallet-api als die einer früheren Adresse nennt (`welcomeGrant.retired`, unabhängig von ihrem
-  Status), zeigt der Verlauf nur als Zeile mit dem Satz, dass die einmalige Startgutschrift zu einer früheren Adresse gehört und es
-  keine neue gibt, ohne Status, Betrag und Link: Sie ist kein Eingang der Dreifach-Adresse und zählt nie zum Guthaben. Eine
+  Status), solange es keine neue gibt, zeigt der Verlauf nur als Zeile mit dem Satz, dass die einmalige Startgutschrift
+  zu einer früheren Adresse gehört und es keine neue gibt, ohne Status, Betrag und Link: Sie ist kein Eingang der
+  heutigen Adresse und zählt nie zum Guthaben. Eine
   Startgutschrift, die wallet-api nicht senden konnte (`failed`), hat nichts bezahlt: Der Verlauf zeigt sie als Fehler
   mit dem Fehlersymbol statt des Empfangssymbols und dem roten Satz, dass die Start-Test-Coins nicht gesendet werden
   konnten (als Meldung für Screenreader), ohne Betrag, ohne Vorzeichen, ohne Grün und ohne Link. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
@@ -1762,16 +1794,28 @@ ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waysto
   die offenen Schritte bleiben mit dem Hinweis stehen. Einmal angezeigt, bleiben die Schritte (Prüfung, laufende
   Bestätigung, Ergebnis) stehen, auch wenn ein Lesen dazwischen das Netz als nicht erreichbar meldet. Scheitert das Lesen, bleibt alles, wie es ist, und die nächste
   Zahlung fragt erneut. Die Zahlung wird nicht von selbst wiederholt, der Nutzer sendet sie erneut.
+- **Offener Ausgang:** Nur eine klare Ablehnung von wallet-api heisst, dass nichts gesendet wurde. Endet das Einreichen
+  der signierten Zahlung anders (keine Antwort, ein Fehler des Servers oder eine andere Transaktions-ID als die
+  signierte, `waystone-live-submit-unknown`), kann die Zahlung gesendet sein. Die Wallet zeigt sie dann als offene Zahlung:
+  **The payment may have been sent.** mit Betrag, Empfänger, dem Status **Not confirmed yet** und der Transaktions-ID,
+  ohne Haken, ohne **Try again** und ohne den Satz, dass nichts gesendet wurde. Sie liest das Konto sofort neu, und der
+  Verlauf klärt den Zustand; **Done** führt zurück.
+- **Knoten nicht bereit:** Meldet wallet-api den Knoten der Kette nicht als `ok` (`node.status` der Kontoantwort), ist
+  Waystone nicht erreichbar. Die Wallet prüft das vor der Bestätigung und noch einmal danach an der neuesten
+  Kontoantwort (`requireNode` in `src/util/waystone-wallet.ts`); in beiden Fällen wird nichts signiert und nichts
+  gesendet.
 - **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
   auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“). Sie liest jede
   Startgutschrift und jede Zahlung zusätzlich aus der API des öffentlichen Explorers und prüft dort, dass jeder Input in
   beide Richtungen und bei zwei Inputs genau den Dreifach-Witness trägt (Signatur 5973 Bytes mit SIGHASH_ALL, Skript mit
-  Schlüsselversion 0xa7, Kontrollblock `c3`, von der Adresse festgelegt), dass die Gebühr auf der Kette der geprüften
+  Schlüsseltyp 0x43, Kontrollblock `c2`, von der Adresse festgelegt), dass die Gebühr auf der Kette der geprüften
   Gebühr entspricht und dass jede Adresse genau eine Startgutschrift hat, auch nach dem Neuladen.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
-Die App pinnt die veröffentlichte Version von `@dfx.swiss/wallet` mit `WaystoneTripleWallet` (DFXswiss/packages#392,
-siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt die Klasse und ihre Typen über den benannten Import.
+Die App pinnt `@dfx.swiss/wallet` 2.0.0-beta.52 mit `WaystoneTripleWallet` und dessen Abhängigkeit
+`@dfx.swiss/waystone` 1.0.0-beta.0 (DFXswiss/packages#459, siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt
+die Klasse und ihre Typen über den benannten Import. Das Paket nennt die vier Stände der Entwürfe selbst
+(`WAYSTONE_SPECS`); `src/__tests__/waystone-hard-cut.test.ts` hält sie gegen die Tabelle oben.
 
 **Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
 nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-expert-mode.spec.ts` öffnet die Seite für
@@ -1779,23 +1823,15 @@ Waystone deshalb unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage 
 Dev-Server des Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem
 DEV-Hostnamen, die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten
 von wallet-api baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf
-dem Gerät. Dafür importiert der Test-Helper `@dfx.swiss/waystone` (Dreifach-Blatt, Adresse und Transaktion, wie
-wallet-api sie baut): eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in
+dem Gerät. Das Dreifach-Blatt rechnet der Test-Helper selbst nach den Regeln der Entwürfe; dafür, für Adresse und
+Transaktion, importiert er `@dfx.swiss/waystone` (Kodierung, wie wallet-api sie baut): eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in
 `package.json` führt. Sie gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket
 kommt als Abhängigkeit von `@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
 `e2e/visual/passkey-catalog.json` führt die Zustände des Expertenmodus (Startseite von Testnet mit der Waystone-Zeile,
-aufgeklappt, Verlauf, Wahl auf Receive, Einzahlungsansicht, Senden, Prüfung und Ergebnis) mit ihren Baselines, das
+aufgeklappt, Verlauf, Wahl auf Receive, Einzahlungsansicht, Senden, Prüfung, Ergebnis und offener Ausgang) mit ihren
+Baselines, das
 Handbuch die Gruppe «DFX Web Wallet: Expertenmodus mit Mainnet und Testnet». Die Abschnitt-, Fenster- und
 Netzwahl-Zustände der früheren `e2e/passkey-waystone.spec.ts` gibt es mit DFXswiss/app#2315 nicht mehr.
-
-CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
-Live-Wallet mit Wegwerf-Schlüsseln, den Absatz zu Waystone in der Wallet-Client-Regel (Seite, Demo, fünf Aufrufe mit
-Faucet, isolierter Modus) und den Explorer auf 127.0.0.1 bei den Wegen aus der Wallet. Eine vierte Stelle nennt
-`isWalletFeatureEnabled` „von `passkey-wallet-features.ts`“; der eine Leser der Schalter steht jetzt in
-`passkey-wallet-feature-switch.ts` (ohne Importe, damit der Waystone-Adapter ihn laden darf), und
-`passkey-wallet-features.ts` reicht ihn unverändert weiter. Der Owner hat untersagt,
-CONTRIBUTING.md in dieser Änderung anzupassen; massgeblich für Waystone ist der Stand hier und im Code
-(`src/util/waystone-wallet.ts`, `src/components/home/wallet/passkey-waystone.tsx`).
 
 ## Kaufen und Verkaufen in der Wallet
 
@@ -2275,7 +2311,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
 - **Welche Netze angeboten werden, entscheidet allein wallet-api:** `GET /v1/wallet/config` nennt in `networks` jedes
   Netz der Registry mit seinem Bezeichner (`Bitcoin`, `BitcoinMutinynet`, `BitcoinTestnet4`, `BitcoinRegtest`, `Spark`,
-  `Lightning`, `Ethereum`, `Waystone`) und seinem wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
+  `Lightning`, `Ethereum`, `BinanceSmartChain`, `Polygon`, `Arbitrum`, `Optimism`, `Base`, `Waystone`) und seinem
+  wirksamen Zustand; die App liest ihn nur mit den Prüfungen von
   `@dfx.swiss/core` (`walletNetworkAvailability`, `isWalletNetworkEnabled`, DFXswiss/packages#398), und
   `@dfx.swiss/wallet` meldet bei wallet-api Adressen nur für die Netze an, deren Eintrag `true` ist, sobald die Antwort
   `networks` enthält; ohne Tabelle (eine wallet-api vor DFXswiss/wallet-api#233) meldet das Paket wie zuvor nach

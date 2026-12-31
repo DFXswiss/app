@@ -10,7 +10,7 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { browserLanguages, typedSeparator } from './passkey-bitcoin';
-import { CANCEL_REVIEW_TITLE } from './passkey-cancel-payment';
+import { CANCEL_MAY_BE_SENT, CANCEL_REVIEW_TITLE } from './passkey-cancel-payment';
 import {
   evmAssetOf,
   evmAssets,
@@ -27,11 +27,14 @@ import {
   getEvmProgress,
   keptEvmPayment,
   payEvm,
+  restoreEvmPayments,
   retryEvmPayment,
   subscribeEvmPayment,
   type EvmProgress,
+  type EvmReplaced,
 } from './passkey-evm-payment';
-import { PASSKEY_ERROR_AMOUNT, PASSKEY_ERROR_DESTINATION } from './passkey-error-text';
+import type { EvmShown } from './passkey-evm-records';
+import { PASSKEY_ERROR_AMOUNT, PASSKEY_ERROR_DESTINATION, PASSKEY_ERROR_PAYMENT_IN_FLIGHT } from './passkey-error-text';
 import { formatFiatValue, PRICES_NOT_CURRENT } from './passkey-fiat-value';
 import { useLiveVersion } from './passkey-live';
 import { formatAssetBalance } from './passkey-portfolio';
@@ -62,6 +65,9 @@ export const EVM_SPEED_UP_BODY =
 export const EVM_CANCEL_BODY =
   'The wallet replaces this payment with one that moves nothing. Until that is confirmed, the original payment can still arrive.';
 export const EVM_CANCEL_SENT = 'The cancellation was sent.';
+// A payment whose page ended during the submit: this device has no signed transaction to submit again.
+export const EVM_ASK_HINT =
+  'Try again asks the wallet service what became of it. A new payment can start as soon as that is known.';
 export const EVM_NOT_CARRIED_OUT = 'The network did not carry out this payment.';
 
 const FEES: { choice: WalletEvmFeeChoice & FeeChoice; label: string }[] = [
@@ -135,11 +141,12 @@ export default function PasskeyEvmSend({
   const loadRef = useRef(loadRegistry);
   loadRef.current = loadRegistry;
 
+  // The form shows only once this device knows whether an earlier payment still has no outcome (restoreEvmPayments): then
+  // the page shows that payment instead.
   useEffect(() => {
     let alive = true;
-    loadRef
-      .current()
-      .then((value) => alive && setRegistry({ value }))
+    Promise.all([loadRef.current(), restoreEvmPayments()])
+      .then(([value]) => alive && setRegistry({ value }))
       .catch((error: unknown) => alive && setRegistry({ error }));
     return () => {
       alive = false;
@@ -188,7 +195,9 @@ export default function PasskeyEvmSend({
     return () => setBack?.(undefined);
   }, [setBack, canLeaveRun]);
 
-  async function pay(kind: Review['kind'], start: Parameters<typeof payEvm>[0]): Promise<void> {
+  async function pay(start: Parameters<typeof payEvm>[0], replaced?: EvmReplaced): Promise<void> {
+    // A second tap before the page changed starts nothing.
+    if (run.current.open) return;
     const own: Run = { open: true };
     run.current = own;
     setFailure(undefined);
@@ -207,11 +216,12 @@ export default function PasskeyEvmSend({
             setPreparing(false);
             setReview(shown);
           }),
+        replaced,
       );
       onChanged();
     } catch (error) {
       // The user went back: that is no failure.
-      if (own.open) setFailure(evmErrorText(error, assets, kind));
+      if (own.open) setFailure(evmErrorText(error, assets, replaced?.kind));
     } finally {
       if (run.current === own) {
         own.open = false;
@@ -232,7 +242,7 @@ export default function PasskeyEvmSend({
       <EvmReview review={shown} assets={assets} currency={currency} submitting={submitting} onConfirm={confirmReview} />
     );
   }
-  if (progress?.status === 'done' || progress?.status === 'unknown') {
+  if (progress !== undefined && progress.status !== 'submitting' && progress.status !== 'refused') {
     return (
       <EvmOutcome
         progress={progress}
@@ -296,8 +306,10 @@ export default function PasskeyEvmSend({
   function replace(payment: WalletEvmPayment, kind: 'speedUp' | 'cancel'): void {
     const { network, prepareId } = payment;
     const target = { network, prepareId, kept: keptEvmPayment(prepareId) };
-    void pay(kind, (send, confirm) =>
-      kind === 'speedUp' ? send.speedUp({ ...target, fee: 'fast' }, confirm) : send.cancelPayment(target, confirm),
+    void pay(
+      (send, confirm) =>
+        kind === 'speedUp' ? send.speedUp({ ...target, fee: 'fast' }, confirm) : send.cancelPayment(target, confirm),
+      { kind, prepareIds: payment.replaces ? [payment.replaces, prepareId] : [prepareId] },
     );
   }
 
@@ -315,6 +327,8 @@ export default function PasskeyEvmSend({
   const kinds = sendable.filter((asset, index) => sendable.findIndex((item) => item.key === asset.key) === index);
   const forms = sendable.filter((asset) => asset.key === selected.key);
   const account = accounts[selected.network];
+  // wallet-api still sends a payment of this network, also one from another device: it prepares no other one before that.
+  const unresolved = account?.value?.unresolved === true;
   const balance = account?.value?.balances.find((item) => item.assetId === selected.id)?.amount;
   const errorOf = (field: FieldError['field']) => (fieldError?.field === field ? fieldError.text : undefined);
 
@@ -330,14 +344,18 @@ export default function PasskeyEvmSend({
       return;
     }
     const { network, asset: contract } = asset;
-    void pay('payment', (send, confirm) =>
-      send.send({ network, asset: contract, recipient: to, amount: units, fee }, confirm),
-    );
+    void pay((send, confirm) => send.send({ network, asset: contract, recipient: to, amount: units, fee }, confirm));
   }
 
   return (
     <section className="mx-auto grid w-full max-w-[520px] gap-5 px-4 pb-6 pt-4" data-testid="passkey-evm-send">
       {shownFailure && <DangerNotice testId="passkey-evm-failure" title={t(shownFailure.text, shownFailure.values)} />}
+      {unresolved && (
+        <p role="status" className="text-base text-dfxGray-800" data-testid="passkey-evm-unresolved">
+          {t(PASSKEY_ERROR_PAYMENT_IN_FLIGHT)}
+        </p>
+      )}
+      {unresolved && list}
       <div className="grid gap-1">
         <label htmlFor={`${id}-asset`} className={LABEL}>
           {t('Asset')}
@@ -466,10 +484,10 @@ export default function PasskeyEvmSend({
           ))}
         </div>
       </div>
-      <button type="button" className={SEND_PRIMARY} onClick={() => submit(selected)}>
+      <button type="button" className={SEND_PRIMARY} disabled={unresolved} onClick={() => submit(selected)}>
         {t('Continue')}
       </button>
-      {list}
+      {!unresolved && list}
     </section>
   );
 }
@@ -503,13 +521,13 @@ const REVIEW_TEXTS: Record<Review['kind'], { title: string; body?: string; confi
 
 // The amount of the payment a review or a result is about: what the checked transaction moves, and for a cancellation,
 // whose transaction moves nothing, the payment it stops (undefined for an asset the registry no longer lists).
-function paymentAmount(review: Review, assets: readonly EvmAsset[]): string | undefined {
+function paymentAmount(review: EvmShown, assets: readonly EvmAsset[]): string | undefined {
   if (review.kind !== 'cancel') return reviewAmount(review);
   const asset = evmAssetOf(assets, review.network, review.payment.asset);
   return asset && formatAssetBalance(review.payment.amount, asset);
 }
 
-function networkName(review: Review, assets: readonly EvmAsset[]): string {
+function networkName(review: EvmShown, assets: readonly EvmAsset[]): string {
   return assets.find((asset) => asset.network === review.network)?.networkName ?? review.network;
 }
 
@@ -591,7 +609,7 @@ function EvmReview({
   );
 }
 
-function doneTitle(review: Review, payment: WalletEvmPayment): string {
+function doneTitle(review: EvmShown, payment: WalletEvmPayment): string {
   if (payment.state === 'reverted') return EVM_NOT_CARRIED_OUT;
   return review.kind === 'cancel' ? EVM_CANCEL_SENT : 'Payment sent';
 }
@@ -603,7 +621,7 @@ function EvmOutcome({
   onRetry,
   onDone,
 }: {
-  progress: Extract<EvmProgress, { status: 'done' | 'unknown' }>;
+  progress: Extract<EvmProgress, { status: 'done' | 'unknown' | 'checking' }>;
   assets: readonly EvmAsset[];
   failure?: EvmText;
   onRetry: () => void;
@@ -613,7 +631,8 @@ function EvmOutcome({
   const t: Translate = (key, values) => translate('screens/home', key, values);
   const [copied, setCopied] = useState(false);
   const { review } = progress;
-  const hash = progress.status === 'done' ? progress.payment.hash : progress.signed.hash;
+  const cancel = review.kind === 'cancel';
+  const hash = progress.status === 'done' ? progress.payment.hash : progress.signed?.hash;
   const amount = paymentAmount(review, assets);
   const copy = (text: string) => {
     Promise.resolve()
@@ -628,8 +647,8 @@ function EvmOutcome({
       ) : (
         <DangerNotice
           testId="passkey-evm-unknown"
-          title={t(PAYMENT_MAY_HAVE_BEEN_SENT)}
-          hint={t(PAYMENT_RESUBMIT_HINT)}
+          title={t(cancel && progress.signed ? CANCEL_MAY_BE_SENT : PAYMENT_MAY_HAVE_BEEN_SENT)}
+          hint={progress.signed ? (cancel ? undefined : t(PAYMENT_RESUBMIT_HINT)) : t(EVM_ASK_HINT)}
           extra={failure && t(failure.text, failure.values)}
         />
       )}
@@ -651,7 +670,12 @@ function EvmOutcome({
       <p role="status" className="sr-only">
         {copied ? t('Copied') : ''}
       </p>
-      <button type="button" className={SEND_PRIMARY} onClick={progress.status === 'done' ? onDone : onRetry}>
+      <button
+        type="button"
+        className={SEND_PRIMARY}
+        disabled={progress.status === 'checking'}
+        onClick={progress.status === 'done' ? onDone : onRetry}
+      >
         {t(progress.status === 'done' ? 'Done' : 'Try again')}
       </button>
     </section>

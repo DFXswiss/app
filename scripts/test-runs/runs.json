@@ -49,7 +49,7 @@
     "partner dashboard": ["src/wallet-partner-dashboard/", "partner-dashboard", "payment-summary-capability"],
     "passkey cancel": ["passkey-cancel"],
     "passkey email": ["passkey-email"],
-    "passkey evm": ["passkey-evm", "wallet-client-evm", "src/__fixtures__/evm-wallet"],
+    "passkey evm": ["passkey-evm", "wallet-client-evm", "src/__fixtures__/device-store", "src/__fixtures__/evm-wallet"],
     "passkey exit": ["passkey-exit"],
     "passkey imports": ["passkey-imports"],
     "passkey lock": ["passkey-lock"],

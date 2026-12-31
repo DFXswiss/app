@@ -1,6 +1,11 @@
-// The state of a payment on an EVM network from the user's yes on, in the memory of the tab. EvmSend of the package is
-// mocked (wallet-client.ts builds it); here are the slot of the session, the kept signed payment of a submit without an
-// answer, the retry, and that nothing outlives the session.
+// The state of a payment on an EVM network from the user's yes on. EvmSend of the package is mocked (wallet-client.ts
+// builds it); here are the slot of the session, the payment without a known outcome and its retry, also after a reload
+// and from another tab, the cancellations this device knows, and that no state of the tab outlives the session.
+const mockDevice: { store?: DeviceStore } = {};
+jest.mock('@dfx.swiss/wallet', () => ({
+  ...jest.requireActual('@dfx.swiss/wallet'),
+  createDefaultKeyValueStore: () => mockDevice.store,
+}));
 const mockSend = {
   account: jest.fn(),
   send: jest.fn(),
@@ -32,10 +37,13 @@ import {
   getEvmProgress,
   keptEvmPayment,
   payEvm,
+  restoreEvmPayments,
   retryEvmPayment,
   subscribeEvmPayment,
+  type EvmReplaced,
   type EvmResult,
 } from '../components/home/wallet/passkey-evm-payment';
+import { EVM_CANCELLED, EVM_PAYMENTS, forgetEvmRecords } from '../components/home/wallet/passkey-evm-records';
 import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT } from '../components/home/wallet/passkey-payment';
 import {
   getDeskSend,
@@ -44,10 +52,14 @@ import {
   settleSellPayment,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import { DeviceStore } from '../__fixtures__/device-store';
 import { evmPayment, evmReview, HASH, RECIPIENT } from '../__fixtures__/evm-wallet';
 
+const store = new DeviceStore();
+mockDevice.store = store;
 let count = 0;
 let session: OpenPasskey;
+const keptOf15 = evmReview().payment;
 const keptOf = { asset: 'native' as const, recipient: RECIPIENT, amount: '1', nonce: '7' };
 const signed = { network: 'Ethereum', prepareId: 'p-1', expiresAt: '', transaction: '0x', hash: HASH } as const;
 const yes = () => Promise.resolve(true);
@@ -69,10 +81,26 @@ beforeEach(() => {
   Object.values(mockSend).forEach((method) => method.mockReset());
   mockEvmSend.mockReturnValue(mockSend);
   count += 1;
-  session = { token: `evm-${count}`, bitcoinNetwork: 'mainnet', keys: {} as OpenPasskey['keys'] };
+  store.data.clear();
+  store.fails = false;
+  session = {
+    token: `evm-${count}`,
+    accountId: `account-${count}`,
+    bitcoinNetwork: 'mainnet',
+    keys: {} as OpenPasskey['keys'],
+  };
   setOpenPasskey(session);
 });
-afterEach(() => setOpenPasskey(undefined));
+// A submit that ends only with its test: a payment on its way keeps the slot of the wallet, also for the next test.
+const pending: ((error: Error) => void)[] = [];
+const never = () => new Promise<never>((_resolve, reject) => pending.push(reject));
+const later = () => new Promise((resolve) => setTimeout(resolve, 0));
+afterEach(async () => {
+  setOpenPasskey(undefined);
+  pending.splice(0).forEach((end) => end(new Error('the page is gone')));
+  await later();
+  expect(getDeskSend()?.operation).toBeUndefined();
+});
 
 describe('payEvm', () => {
   it('holds the wallet from the yes to the end of the submit, then keeps the result', async () => {
@@ -201,19 +229,6 @@ describe('payEvm', () => {
     expect(getEvmProgress()).toMatchObject({ status: 'refused', error });
   });
 
-  it('knows a payment that was cancelled here by its first version', async () => {
-    const cancel = evmReview({ kind: 'cancel' });
-    await payEvm(
-      run(async () => evmPayment({ prepareId: 'c-1', kind: 'cancel', replaces: 'p-1' }), cancel),
-      yes,
-    );
-    await payEvm(
-      run(async () => evmPayment({ prepareId: 'c-2', kind: 'cancel' }), cancel),
-      yes,
-    );
-    expect([cancelledHere('p-1'), cancelledHere('c-1'), cancelledHere('c-2')]).toEqual([true, false, true]);
-  });
-
   it('shows a late result on no other session, and forgets everything with the session', async () => {
     let finish: (payment: WalletEvmPayment) => void = () => undefined;
     const paying = payEvm(
@@ -319,6 +334,265 @@ describe('a submit without an answer', () => {
     expect(mockSend.submit).not.toHaveBeenCalled();
     expect(getEvmProgress()?.status).toBe('unknown');
     settleSellPayment(session, other as never);
+  });
+});
+
+// The page is gone and opened again: the memory of the tab is empty, the device's store is not.
+async function reload(): Promise<void> {
+  setOpenPasskey(undefined);
+  setOpenPasskey(session);
+  await restoreEvmPayments();
+}
+
+type Tab = typeof import('../components/home/wallet/passkey-evm-payment') & {
+  open: typeof setOpenPasskey;
+};
+// Another tab of the same browser: modules, and so memory, of its own; the device's store is the same one.
+function otherTab(): Tab {
+  const tabs: Tab[] = [];
+  jest.isolateModules(() => {
+    const { setOpenPasskey: open } = jest.requireActual('../components/home/wallet/passkey-session');
+    tabs.push({ ...jest.requireActual('../components/home/wallet/passkey-evm-payment'), open });
+  });
+  tabs[0].open(session);
+  return tabs[0];
+}
+const newPayment = () => jest.fn(run(async () => evmPayment({ prepareId: 'p-2' })));
+
+// README of @dfx.swiss/wallet, "EVM send flow": "No second payment after `submit-unknown`" is the duty of the app.
+describe('no second payment while the outcome of one is unknown', () => {
+  it('finds the payment after a reload with its signed transaction, and submits that one', async () => {
+    await payEvm(run(unknownSubmit), yes);
+    await reload();
+    expect(getEvmProgress()).toEqual({
+      status: 'unknown',
+      review: expect.objectContaining({ network: 'Ethereum', prepareId: 'p-1', kind: 'payment', payment: keptOf15 }),
+      cancels: [],
+      signed,
+    });
+    const second = newPayment();
+    await expect(payEvm(second, yes)).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+    expect(second).not.toHaveBeenCalled();
+    mockSend.submit.mockResolvedValue(evmPayment());
+    await retryEvmPayment();
+    expect(mockSend.submit).toHaveBeenCalledWith(signed, { outcomeUnknown: true });
+    expect(getEvmProgress()?.status).toBe('done');
+    // Its outcome is known: nothing is left on the device, and the next payment starts.
+    await reload();
+    expect(getEvmProgress()).toBeUndefined();
+    await payEvm(second, yes);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts nothing even when the page never asked for what the device kept', async () => {
+    await payEvm(run(unknownSubmit), yes);
+    setOpenPasskey(undefined);
+    setOpenPasskey(session);
+    const second = newPayment();
+    await expect(payEvm(second, yes)).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+    expect(second).not.toHaveBeenCalled();
+    expect(getEvmProgress()?.status).toBe('unknown');
+  });
+
+  it('finds a payment whose page was reloaded before the submit ended, and only asks wallet-api for it', async () => {
+    payEvm(run(never), yes).catch(() => undefined);
+    await later();
+    await reload();
+    // The slot of the wallet is that of the old page, which a real reload takes with it.
+    expect(getEvmProgress()?.status).toBe('unknown');
+    expect(getEvmProgress()).not.toHaveProperty('signed');
+    const tab = otherTab();
+    await tab.restoreEvmPayments();
+    mockSend.outcome.mockRejectedValue(failure('InternalServerError'));
+    await tab.retryEvmPayment();
+    expect(tab.getEvmProgress()).toMatchObject({ status: 'unknown', error: { code: 'InternalServerError' } });
+    mockSend.outcome.mockRejectedValue(failure('PaymentNotSubmitted'));
+    mockSend.release.mockResolvedValue(undefined);
+    await tab.retryEvmPayment();
+    expect(mockSend.submit).not.toHaveBeenCalled();
+    expect(mockSend.outcome).toHaveBeenLastCalledWith({ network: 'Ethereum', prepareId: 'p-1', hash: undefined });
+    // Released before anything says "nothing was sent": a submit still on its way finds no prepared payment any more.
+    expect(mockSend.release).toHaveBeenCalledWith('Ethereum', 'p-1');
+    expect(tab.getEvmProgress()?.status).toBe('refused');
+  });
+
+  it('leads another tab to the payment, whether it starts one or already shows a review', async () => {
+    const tab = otherTab();
+    const inReview = newPayment();
+    let answer: (yes: boolean) => void = () => undefined;
+    const reviewed = tab.payEvm(inReview, () => new Promise((resolve) => (answer = resolve)));
+    await later();
+    await payEvm(run(unknownSubmit), yes);
+    answer(true);
+    await expect(reviewed).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+    expect(tab.getEvmProgress()).toMatchObject({ status: 'unknown', signed });
+
+    const third = otherTab();
+    const started = newPayment();
+    await expect(third.payEvm(started, yes)).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+    expect(started).not.toHaveBeenCalled();
+    expect(third.getEvmProgress()).toMatchObject({ status: 'unknown', signed });
+  });
+
+  it('starts one payment for a repeated tap', async () => {
+    const first = jest.fn(run(never));
+    const second = newPayment();
+    const paying = [payEvm(first, yes), payEvm(second, yes)];
+    paying[0].catch(() => undefined);
+    // Both were prepared; the wallet confirms only one of them.
+    await expect(paying[1]).rejects.toMatchObject({ code: 'evm-payment-cancelled' });
+    expect(getEvmProgress()?.status).toBe('submitting');
+    await expect(payEvm(newPayment(), yes)).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+  });
+
+  it('keeps the payments of two accounts apart', async () => {
+    await payEvm(run(unknownSubmit), yes);
+    const own = session;
+    session = { ...session, token: 'other', accountId: 'other' };
+    await reload();
+    expect(getEvmProgress()).toBeUndefined();
+    session = own;
+    await reload();
+    expect(getEvmProgress()?.status).toBe('unknown');
+  });
+
+  it('keeps nothing of a payment that was declined, refused or failed before the signature', async () => {
+    await expect(payEvm(newPayment(), async () => false)).rejects.toBeDefined();
+    await expect(
+      payEvm(
+        run(() => Promise.reject(new Error('not confirmed'))),
+        yes,
+      ),
+    ).rejects.toThrow('not confirmed');
+    await payEvm(
+      run(() => Promise.reject(failure('submit-refused', { signed }))),
+      yes,
+    );
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
+  });
+
+  it('forgets it at the sign-out, and a submit that ends after that brings nothing back', async () => {
+    let end: (error: unknown) => void = () => undefined;
+    const paying = payEvm(
+      run(() => new Promise((_resolve, reject) => (end = reject))),
+      yes,
+    );
+    await later();
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([`${session.accountId}/p-1`]);
+    setOpenPasskey(undefined);
+    await forgetEvmRecords();
+    end(failure('submit-unknown', { signed }));
+    await paying;
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
+  });
+
+  it('still blocks in this tab where the browser refuses the storage', async () => {
+    store.fails = true;
+    await payEvm(run(unknownSubmit), yes);
+    await expect(payEvm(newPayment(), yes)).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+    mockSend.submit.mockResolvedValue(evmPayment());
+    await retryEvmPayment();
+    expect(getEvmProgress()?.status).toBe('done');
+    await expect(
+      payEvm(
+        run(() => Promise.reject(new Error('not confirmed'))),
+        yes,
+      ),
+    ).rejects.toThrow('not confirmed');
+    await expect(forgetEvmRecords()).resolves.toBeUndefined();
+  });
+
+  it('trusts the outcome it knows over a record that could not be removed', async () => {
+    const kept = jest.spyOn(store, 'delete').mockRejectedValue(new Error('storage refused'));
+    await payEvm(newPayment(), yes);
+    expect(await store.keys(EVM_PAYMENTS)).toHaveLength(1);
+    clearEvmProgress();
+    await restoreEvmPayments();
+    expect(getEvmProgress()).toBeUndefined();
+    kept.mockRestore();
+  });
+
+  it('restores nothing without an open wallet, nor for one that closed meanwhile', async () => {
+    await payEvm(run(unknownSubmit), yes);
+    setOpenPasskey(undefined);
+    await restoreEvmPayments();
+    expect(getEvmProgress()).toBeUndefined();
+    setOpenPasskey(session);
+    const restoring = restoreEvmPayments();
+    setOpenPasskey(undefined);
+    await restoring;
+    expect(getEvmProgress()).toBeUndefined();
+  });
+});
+
+// README of @dfx.swiss/wallet, "Limit of that proof": "An app that knows of a cancel does not offer the speed-up."
+describe('the cancellations this device knows', () => {
+  const cancels: EvmReplaced = { kind: 'cancel', prepareIds: ['p-1', 's-1'] };
+  const cancelled = (change: Partial<WalletEvmPayment> = {}) =>
+    run(
+      async () => evmPayment({ prepareId: 'c-1', kind: 'cancel', replaces: 'p-1', ...change }),
+      evmReview({ kind: 'cancel', prepareId: 'c-1' }),
+    );
+  const known = (tab: Pick<Tab, 'cancelledHere'> = { cancelledHere }) =>
+    ['p-1', 's-1', 'c-1'].map((id) => tab.cancelledHere(id));
+
+  it('are known by every version of the payment, after a reload and in another tab', async () => {
+    await payEvm(cancelled(), yes, cancels);
+    expect(known()).toEqual([true, true, false]);
+    await reload();
+    expect(known()).toEqual([true, true, false]);
+    const tab = otherTab();
+    await tab.restoreEvmPayments();
+    expect(known(tab)).toEqual([true, true, false]);
+  });
+
+  it('are taken from the answer too, and count nothing that was not sent', async () => {
+    await payEvm(cancelled({ state: 'rejected' }), yes, cancels);
+    expect(known()).toEqual([false, false, false]);
+    await payEvm(cancelled(), yes);
+    expect(known()).toEqual([true, false, false]);
+  });
+
+  it('are known when the answer to the submit came only after a reload', async () => {
+    await payEvm(run(unknownSubmit, evmReview({ kind: 'cancel', prepareId: 'c-1' })), yes, cancels);
+    await reload();
+    mockSend.submit.mockResolvedValue(evmPayment({ prepareId: 'c-1', kind: 'cancel', replaces: null }));
+    await retryEvmPayment();
+    expect(known()).toEqual([true, true, false]);
+  });
+
+  it('are not kept when the submit ends only after the sign-out', async () => {
+    let end: (payment: WalletEvmPayment) => void = () => undefined;
+    const cancel = run(() => new Promise((resolve) => (end = resolve)), evmReview({ kind: 'cancel', prepareId: 'c-1' }));
+    const paying = payEvm(cancel, yes, cancels);
+    await later();
+    setOpenPasskey(undefined);
+    await forgetEvmRecords();
+    end(evmPayment({ prepareId: 'c-1', kind: 'cancel', replaces: 'p-1' }));
+    await paying;
+    expect(await store.keys(EVM_CANCELLED)).toEqual([]);
+  });
+
+  it('stop a speed-up that a page still offers', async () => {
+    const tab = otherTab();
+    await payEvm(cancelled(), yes, cancels);
+    const speedUp = newPayment();
+    await expect(tab.payEvm(speedUp, yes, { kind: 'speedUp', prepareIds: ['p-1'] })).rejects.toMatchObject({
+      code: 'NonceTaken',
+    });
+    expect(speedUp).not.toHaveBeenCalled();
+    await tab.payEvm(speedUp, yes, { kind: 'speedUp', prepareIds: ['p-9'] });
+    expect(speedUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('are forgotten after 30 days', async () => {
+    await payEvm(cancelled(), yes, cancels);
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 31 * 24 * 60 * 60 * 1000);
+    await reload();
+    clock.mockRestore();
+    expect(known()).toEqual([false, false, false]);
+    expect(await store.keys(EVM_CANCELLED)).toEqual([]);
   });
 });
 

@@ -208,15 +208,17 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.
   'util/wallet-event-stream': new Set(['openWalletEventStream', 'WalletStreamRefused']),
   // The module of the Waystone network of the main wallet (wallet-api switch waystoneRegtest, DEV only): it opens the
-  // wallet's triple Waystone wallet of @dfx.swiss/wallet (WaystoneTripleWallet, the only identity since the hard cut)
+  // wallet's triple Waystone wallet of @dfx.swiss/wallet (WaystoneTripleWallet, the wallet's only Waystone identity)
   // with only the four wallet-api calls of the session the wallet passes (address, account, prepare, submit; no faucet),
   // keeps it off LOC, STG and PRD and never falls back to another key. No offline demo. It calls no service itself
-  // (checked below); `waystoneGrantRetired` only reads the account answer the wallet already has.
+  // (checked below); `waystoneGrantRetired` and `waystoneEarlierPayment` only read the account answer the wallet already
+  // has.
   'util/waystone-wallet': new Set([
     'WAYSTONE_FEATURE',
     'waystoneEnvironmentAllowed',
     'openWaystoneWallet',
     'waystoneBalance',
+    'waystoneEarlierPayment',
     'waystoneExplorerLink',
     'waystoneGrantRetired',
     'waystoneIncoming',
@@ -384,6 +386,11 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   // Which ids of the config's `networks` are EVM networks: a constant list, and it sends nothing.
   'passkey-evm-assets.ts': {
     '@dfx.swiss/core': new Set(['WALLET_EVM_NETWORK_IDS']),
+  },
+  // The device's record of an EVM payment without a known outcome and of the cancellations (CONTRIBUTING.md, "The device
+  // never stores wallet data", item 4) lies in the package's IndexedDB store; the function sends nothing.
+  'passkey-evm-records.ts': {
+    '@dfx.swiss/wallet': new Set(['createDefaultKeyValueStore']),
   },
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),

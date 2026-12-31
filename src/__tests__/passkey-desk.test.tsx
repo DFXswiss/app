@@ -145,6 +145,11 @@ jest.mock('../components/home/wallet/passkey-asset-list', () => {
   return { ...actual, __esModule: true, default: AssetList };
 });
 const mockForgetSparkPayments = jest.fn(async () => undefined);
+const mockForgetEvmRecords = jest.fn(async () => undefined);
+jest.mock('../components/home/wallet/passkey-evm-records', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-evm-records'),
+  forgetEvmRecords: () => mockForgetEvmRecords(),
+}));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
   forgetSparkPayments: () => mockForgetSparkPayments(),
@@ -382,6 +387,7 @@ beforeEach(() => {
   FeatureFlags.walletAssetIcons = true;
   FeatureFlags.walletSettingsGroups = false;
   mockForgetSparkPayments.mockClear();
+  mockForgetEvmRecords.mockClear();
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   // Expert mode (switch walletExpertMode) is off: the block "PasskeyDesk in Expert mode" switches it on.
@@ -6783,6 +6789,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Settings');
     expect(mockForgetSparkPayments).not.toHaveBeenCalled();
+    expect(mockForgetEvmRecords).not.toHaveBeenCalled();
     await click('Use another passkey');
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
@@ -6790,6 +6797,7 @@ describe('PasskeyDesk', () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     // The device's records of the Lightning payments go with it (A3).
     expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
+    expect(mockForgetEvmRecords).toHaveBeenCalledTimes(1);
   });
 
   // The end of the wallet-api session follows the closed session (passkey-guard.test.ts).
@@ -6803,6 +6811,7 @@ describe('PasskeyDesk', () => {
       'Locks the wallet. Your passkey opens it again.',
     );
     expect(mockForgetSparkPayments).not.toHaveBeenCalled();
+    expect(mockForgetEvmRecords).not.toHaveBeenCalled();
     await click('Sign out');
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
@@ -6810,6 +6819,7 @@ describe('PasskeyDesk', () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     // The device's records of the Lightning payments go with it (A3).
     expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
+    expect(mockForgetEvmRecords).toHaveBeenCalledTimes(1);
     setWalletLockReason(undefined);
   });
 
@@ -6856,6 +6866,7 @@ describe('PasskeyDesk', () => {
     // A revoked passkey's wallet does not stay unlocked on this device, nor its records of Lightning payments (A3).
     expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(session);
     expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
+    expect(mockForgetEvmRecords).toHaveBeenCalledTimes(1);
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(walletClosedInTab()).toBe(true);
