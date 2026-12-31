@@ -1137,12 +1137,6 @@
       "description": "The Bitcoin logo with the network's black sign in the middle of the code (phone)"
     },
     {
-      "id": "receive-asked-lightning",
-      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
-      "unreachable": "An amount over Lightning is asked for on the page of the Lightning address, and Staging and local runs have no Lightning address domain (LIGHTNING_ADDRESS_DOMAINS of the wallet package), so that page never shows here; passkey-receive-ask.test.tsx covers the invoice, its failure, its expiry and its payment.",
-      "description": "Receive over Lightning with an amount: the invoice of the wallet"
-    },
-    {
       "id": "receive-incoming",
       "source": "src/components/home/wallet/passkey-receive-ask.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-incoming",
