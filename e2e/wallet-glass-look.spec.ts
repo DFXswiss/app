@@ -2,13 +2,21 @@ import jsQR from 'jsqr';
 import { expect, test, type Locator, type Page } from './visual/fixtures';
 import { darkEdges, expectSystemEdge, outlines } from './helpers/glass-look';
 import {
+  DESK_CONFIG,
   fulfillJson,
   openDesk,
   openHistory,
   registerThroughGuidance,
   SEND_DESTINATION,
 } from './helpers/passkey-wallet';
-import { TO_REVIEW, enterSendAddress, openCameraFixture, openSelection, openSendForm } from './helpers/passkey-spec';
+import {
+  TO_REVIEW,
+  chooseDeskAction,
+  enterSendAddress,
+  openCameraFixture,
+  openSelection,
+  openSendForm,
+} from './helpers/passkey-spec';
 import { openWalletBuy } from './helpers/wallet-buy-fixtures';
 import { openWalletSell, SELL_PAYABLE } from './helpers/wallet-sell-fixtures';
 import { goTo, installDfx, WALLET_WALKS, walkBackButtons } from './helpers/wallet-walk';
@@ -512,6 +520,7 @@ test.describe('the red notices', () => {
   const HINT = 'Your wallet is fine. Try again in a moment.';
 
   async function expectNotice(page: Page, notice: Locator, hint = HINT, heading: string | null = HEADING) {
+    await expect(notice).toBeVisible({ timeout: 30_000 });
     for (const size of [
       { width: 390, height: 844 },
       { width: 1280, height: 800 },
@@ -573,6 +582,35 @@ test.describe('the red notices', () => {
     const send = await openSelection(page, 'Send');
     await send.getByRole('button', { name: /^Send Enter/ }).click();
     await expectNotice(page, page.getByTestId('passkey-send-code-failed').getByRole('alert'));
+  });
+
+  test('a scanned code that is refused, on the page of the camera', async ({ page }) => {
+    await openCameraFixture(page);
+    // The camera reads one code, once: the page starts it again after the refusal.
+    await page.addInitScript(() => {
+      type Detector = { prototype: { detect: () => Promise<{ rawValue: string }[]> } };
+      let codes = [{ rawValue: 'hello' }];
+      (window as unknown as { BarcodeDetector: Detector }).BarcodeDetector.prototype.detect = () => {
+        const found = codes;
+        codes = [];
+        return Promise.resolve(found);
+      };
+    });
+    const hint = 'This is neither a Bitcoin address nor a Lightning invoice.';
+    await openDesk(page, 'unlocked', true, {
+      config: { ...DESK_CONFIG, features: { ...DESK_CONFIG.features, destinationCheck: true } },
+      destination: {
+        statusCode: 400,
+        code: 'DestinationUnrecognized',
+        message: 'DestinationUnrecognized',
+        userMessage: hint,
+        retryable: false,
+      },
+    });
+    await registerThroughGuidance(page);
+    await chooseDeskAction(page, 'Send');
+    const notice = page.locator('.passkey-camera-surface').getByTestId('passkey-send-destination-error');
+    await expectNotice(page, notice, hint, 'This destination cannot be used');
   });
 
   test('recommendations that did not load', async ({ page }) => {

@@ -443,6 +443,7 @@
 
   .dfx-wallet-glass :is([role='dialog'], .dfx-modal-dialog-surface).text-dfxBlue-800,
   .dfx-wallet-glass .dfx-modal-header .text-dfxBlue-800,
+  .dfx-wallet-glass .passkey-danger-notice .text-dfxBlue-800,
   .dfx-wallet-glass [data-testid='wallet-support-messages'] p.text-dfxBlue-400 {
     color: var(--glass-ink);
   }
