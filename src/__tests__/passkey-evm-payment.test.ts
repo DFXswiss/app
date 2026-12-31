@@ -30,6 +30,7 @@ jest.mock('../components/home/wallet/passkey-guard', () => ({
 
 import type { WalletEvmPayment } from '@dfx.swiss/core';
 import type { EvmPaymentReview, EvmReviewer } from '@dfx.swiss/wallet';
+import { EVM_RECORDS_UNAVAILABLE } from '../components/home/wallet/passkey-evm-error-text';
 import {
   cancelledHere,
   clearEvmProgress,
@@ -218,6 +219,44 @@ describe('payEvm', () => {
     expect(getEvmProgress()).toMatchObject({ status: 'refused', error: { code: 'PaymentNotSubmitted' } });
     clearEvmProgress();
     expect(getEvmProgress()).toBeUndefined();
+  });
+
+  // WalletEvmPaymentState of @dfx.swiss/core. The type makes this list complete: a new state does not compile.
+  const STATES: Record<WalletEvmPayment['state'], 'done' | 'refused' | 'unknown'> = {
+    estimating: 'unknown',
+    prepared: 'unknown',
+    refused: 'refused',
+    queued: 'done',
+    broadcast: 'done',
+    confirmed: 'done',
+    rejected: 'refused',
+    reverted: 'done',
+    replaced: 'done',
+    expired: 'refused',
+  };
+  const states = [...Object.entries(STATES), ['a state of a later wallet-api', 'unknown'] as const];
+
+  it.each(states)('reads the answer %s to the submit as %s', async (state, status) => {
+    await payEvm(
+      run(async () => evmPayment({ state: state as WalletEvmPayment['state'] })),
+      yes,
+    );
+    expect(getEvmProgress()?.status).toBe(status);
+    // A payment without an outcome stays on the device with its signed transaction, and blocks a new one.
+    expect(await store.keys(EVM_PAYMENTS)).toHaveLength(status === 'unknown' ? 1 : 0);
+    if (status === 'unknown') expect(getEvmProgress()).toMatchObject({ signed });
+  });
+
+  it.each(states)('reads the answer %s to the question for the outcome as %s', async (state, status) => {
+    await payEvm(run(unknownSubmit), yes);
+    const payment = evmPayment({ state: state as WalletEvmPayment['state'] });
+    // Neither the repeated submit nor the outcome may count as sent while the state does not say so.
+    mockSend.submit.mockResolvedValue(evmPayment({ state: 'prepared' }));
+    mockSend.outcome.mockResolvedValue(payment);
+    await retryEvmPayment();
+    expect(mockSend.outcome).toHaveBeenCalledTimes(1);
+    expect(getEvmProgress()?.status).toBe(status);
+    expect(await store.keys(EVM_PAYMENTS)).toHaveLength(status === 'unknown' ? 1 : 0);
   });
 
   it('keeps the refusal of a submit', async () => {
@@ -486,20 +525,76 @@ describe('no second payment while the outcome of one is unknown', () => {
     expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
   });
 
-  it('still blocks in this tab where the browser refuses the storage', async () => {
-    store.fails = true;
+  // A storage that cannot be read is not an empty one.
+  const unavailable = { code: EVM_RECORDS_UNAVAILABLE };
+
+  it('starts nothing after a reload while the storage cannot be read, and finds the payment once it can', async () => {
     await payEvm(run(unknownSubmit), yes);
+    store.fails = true;
+    await expect(reload()).rejects.toMatchObject(unavailable);
+    expect(getEvmProgress()).toBeUndefined();
+    const second = newPayment();
+    await expect(payEvm(second, yes)).rejects.toMatchObject(unavailable);
+    expect(second).not.toHaveBeenCalled();
+    store.fails = false;
+    await expect(payEvm(second, yes)).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+    expect(getEvmProgress()).toMatchObject({ status: 'unknown', signed });
+  });
+
+  it('starts and signs nothing in another tab while the storage cannot be read', async () => {
+    const tab = otherTab();
+    let answer: (yes: boolean) => void = () => undefined;
+    const reviewed = tab.payEvm(newPayment(), () => new Promise((resolve) => (answer = resolve)));
+    await later();
+    await payEvm(run(unknownSubmit), yes);
+    store.fails = true;
+    answer(true);
+    await expect(reviewed).rejects.toMatchObject(unavailable);
+    expect(tab.getEvmProgress()).toBeUndefined();
+    const started = newPayment();
+    await expect(otherTab().payEvm(started, yes)).rejects.toMatchObject(unavailable);
+    expect(started).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledTimes(2);
+  });
+
+  it('signs nothing when the payment cannot be kept, or the cancellations cannot be read', async () => {
+    const sent = jest.fn(async () => evmPayment());
+    const write = jest.spyOn(store, 'set').mockRejectedValue(new Error('storage full'));
+    await expect(payEvm(run(sent), yes)).rejects.toMatchObject(unavailable);
+    write.mockRestore();
+    const keys = store.keys.bind(store);
+    const read = jest
+      .spyOn(store, 'keys')
+      .mockImplementation((name) => (name === EVM_CANCELLED ? Promise.reject(new Error('refused')) : keys(name)));
+    await expect(payEvm(run(sent), yes)).rejects.toMatchObject(unavailable);
+    read.mockRestore();
+    expect(sent).not.toHaveBeenCalled();
+    expect(getEvmProgress()).toBeUndefined();
+    expect(getDeskSend()?.operation).toBeUndefined();
+  });
+
+  it('still blocks in this tab, and settles there, when the storage fails after the signature', async () => {
+    const failing = () => {
+      store.fails = true;
+      return unknownSubmit();
+    };
+    await payEvm(run(failing), yes);
+    // What this tab knows needs no reading.
+    await expect(restoreEvmPayments()).resolves.toBeUndefined();
     await expect(payEvm(newPayment(), yes)).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
     mockSend.submit.mockResolvedValue(evmPayment());
     await retryEvmPayment();
     expect(getEvmProgress()?.status).toBe('done');
-    await expect(
-      payEvm(
-        run(() => Promise.reject(new Error('not confirmed'))),
-        yes,
-      ),
-    ).rejects.toThrow('not confirmed');
     await expect(forgetEvmRecords()).resolves.toBeUndefined();
+  });
+
+  it('starts nothing in a session that names no account: its records could be those of another wallet', async () => {
+    session = { ...session, accountId: undefined, token: 'no-account' };
+    await expect(reload()).rejects.toMatchObject({ code: 'SessionRequired' });
+    const payment = newPayment();
+    await expect(payEvm(payment, yes)).rejects.toMatchObject({ code: 'SessionRequired' });
+    expect(payment).not.toHaveBeenCalled();
+    expect(await store.keys(EVM_PAYMENTS)).toEqual([]);
   });
 
   it('trusts the outcome it knows over a record that could not be removed', async () => {
@@ -586,6 +681,22 @@ describe('the cancellations this device knows', () => {
     expect(speedUp).not.toHaveBeenCalled();
     await tab.payEvm(speedUp, yes, { kind: 'speedUp', prepareIds: ['p-9'] });
     expect(speedUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('stop a speed-up whose review was open while another tab cancelled the payment', async () => {
+    const tab = otherTab();
+    const sent = jest.fn(async () => evmPayment({ prepareId: 's-2' }));
+    let answer: (yes: boolean) => void = () => undefined;
+    const speedingUp = tab.payEvm(run(sent), () => new Promise((resolve) => (answer = resolve)), {
+      kind: 'speedUp',
+      prepareIds: ['p-1'],
+    });
+    await later();
+    await payEvm(cancelled(), yes, cancels);
+    answer(true);
+    await expect(speedingUp).rejects.toMatchObject({ code: 'NonceTaken' });
+    expect(sent).not.toHaveBeenCalled();
+    expect(tab.getEvmProgress()).toBeUndefined();
   });
 
   it('are forgotten after 30 days', async () => {

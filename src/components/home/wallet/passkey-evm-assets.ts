@@ -6,7 +6,8 @@ import {
   type WalletEvmNetworkId,
   type WalletRegistryAsset,
 } from '@dfx.swiss/core';
-import type { EvmKeptPayment, EvmPaymentReview } from '@dfx.swiss/wallet';
+import { evmNetworksOf, findEvmNetwork, type EvmKeptPayment, type EvmPaymentReview } from '@dfx.swiss/wallet';
+import { walletEnvForHost } from './passkey-host';
 import { formatAssetBalance } from './passkey-portfolio';
 
 // What the wallet can send on the EVM networks: the assets of wallet-api's registry (GET /v1/wallet/assets) on the
@@ -33,8 +34,12 @@ export interface EvmAsset {
   send: boolean;
 }
 
+/**
+ * The assets of the registry on `networks`. A network whose own coin the registry does not name is left out: every
+ * payment pays its fee in that coin, and without its entry the page could not say how much.
+ */
 export function evmAssets(registry: WalletAssetRegistry, networks: readonly WalletEvmNetworkId[]): EvmAsset[] {
-  return registry.assets.flatMap((entry) => {
+  const listed = registry.assets.flatMap((entry) => {
     const network = networks.find((id) => id === entry.network);
     const asset = registryAsset(entry);
     if (entry.family !== 'evm' || network === undefined || asset === undefined) return [];
@@ -42,6 +47,7 @@ export function evmAssets(registry: WalletAssetRegistry, networks: readonly Wall
     const { id, asset: key, symbol, name, decimals, send } = entry;
     return [{ id, key, symbol, name, decimals, network, networkName, asset, send }];
   });
+  return listed.filter(({ network }) => evmAssetOf(listed, network, 'native') !== undefined);
 }
 
 function registryAsset(entry: WalletRegistryAsset): EvmAsset['asset'] | undefined {
@@ -75,19 +81,46 @@ export function parseAssetAmount(input: string, decimals: number, separator = '.
   return digits === '' ? undefined : digits;
 }
 
-// Every network of the wallet package pays its fees in a coin of 18 decimals (EvmNetwork.nativeSymbol).
-const NATIVE_DECIMALS = 18;
-
-/** An amount of the network's own coin, for example the network fee of a review. */
-export function nativeAmount(value: bigint, review: Pick<EvmPaymentReview, 'summary'>): string {
-  return formatAssetBalance(value.toString(), {
-    symbol: review.summary.network.nativeSymbol,
-    decimals: NATIVE_DECIMALS,
-  });
+/**
+ * An amount of the network's own coin, for example the network fee of a review, with the decimals the registry gives that
+ * coin; undefined while the registry is not loaded.
+ */
+export function nativeAmount(
+  value: bigint,
+  network: WalletEvmNetworkId,
+  assets: readonly EvmAsset[],
+): string | undefined {
+  const coin = evmAssetOf(assets, network, 'native');
+  return coin && formatAssetBalance(value.toString(), coin);
 }
 
 /** What the transaction the device checked pays out; for a cancellation it is nothing. */
-export function reviewAmount(review: Pick<EvmPaymentReview, 'summary'>): string {
+export function reviewAmount(
+  review: Pick<EvmPaymentReview, 'network' | 'summary'>,
+  assets: readonly EvmAsset[],
+): string | undefined {
   const { amount, token } = review.summary;
-  return token ? formatAssetBalance(amount.toString(), token) : nativeAmount(amount, review);
+  return token ? formatAssetBalance(amount.toString(), token) : nativeAmount(amount, review.network, assets);
+}
+
+export const EVM_SIMULATED_NETWORK = '{{network}} (simulated)';
+
+/**
+ * Whether `network` is a simulated chain here. The package signs for the mainnets in Production only and for simulated
+ * chains with ids of their own everywhere else, and it refuses an account or a payment of any other chain; so its table
+ * for this environment says which one a payment goes to.
+ */
+export function evmSimulated(network: WalletEvmNetworkId): boolean {
+  const env = walletEnvForHost(window.location.hostname);
+  const own = evmNetworksOf(env).find(({ blockchain }) => blockchain === network);
+  return own !== undefined && findEvmNetwork(own.chainId) === undefined;
+}
+
+/** `name` of `network` as the pages show it: a simulated chain never reads like the real network. */
+export function evmNetworkLabel(
+  network: WalletEvmNetworkId,
+  name: string,
+  translate: (key: string, values: Record<string, string>) => string,
+): string {
+  return evmSimulated(network) ? translate(EVM_SIMULATED_NETWORK, { network: name }) : name;
 }

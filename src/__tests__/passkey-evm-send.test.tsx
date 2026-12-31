@@ -18,6 +18,11 @@ const mockSend = {
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ evmSend: () => mockSend }),
 }));
+let mockEnv = 'prd';
+jest.mock('../components/home/wallet/passkey-host', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-host'),
+  walletEnvForHost: () => mockEnv,
+}));
 let mockLocale = 'en-US';
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -30,16 +35,19 @@ jest.mock('../contexts/settings.context', () => ({
 import type { WalletEvmNetworkId, WalletEvmPayment } from '@dfx.swiss/core';
 import type { EvmPaymentReview, EvmReviewer } from '@dfx.swiss/wallet';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { CANCEL_MAY_BE_SENT } from '../components/home/wallet/passkey-cancel-payment';
+import { confirmationCancelled } from '../components/home/wallet/passkey-confirm-request';
 import {
   PASSKEY_ERROR_AMOUNT,
+  PASSKEY_ERROR_CANCELLED,
   PASSKEY_ERROR_DESTINATION,
   PASSKEY_ERROR_NOT_SENT,
   PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
+  PASSKEY_ERROR_SESSION,
 } from '../components/home/wallet/passkey-error-text';
 import EvmSendEntry from '../components/home/wallet/passkey-evm-entry';
 import {
   EVM_ERROR_FALLBACK,
+  EVM_ERROR_RECORDS,
   EVM_ERROR_REPLACEMENT_NOT_SENT,
   EVM_ERROR_REPLACEMENT_TAKEN,
 } from '../components/home/wallet/passkey-evm-error-text';
@@ -56,12 +64,17 @@ import PasskeyEvmSend, {
   EVM_ASK_HINT,
   EVM_ASSETS_FAILED,
   EVM_CANCEL_BODY,
+  EVM_CANCEL_MAY_BE_SENT,
+  EVM_CANCEL_RESUBMIT,
   EVM_CANCEL_SENT,
   EVM_MAXIMUM_HINT,
   EVM_NO_ASSETS,
   EVM_NOT_CARRIED_OUT,
+  EVM_RECORDS_UNREADABLE,
+  EVM_SIMULATED,
   EVM_SPEED_UP_BODY,
-  EVM_TEST_VALUE,
+  EVM_SPEED_UP_MAY_BE_SENT,
+  EVM_SPEED_UP_RESUBMIT,
 } from '../components/home/wallet/passkey-evm-send';
 import { PRICES_NOT_CURRENT } from '../components/home/wallet/passkey-fiat-value';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
@@ -91,6 +104,14 @@ const signed = { network: 'Ethereum', prepareId: 'p-1', expiresAt: '', transacti
 const flags = { ...FeatureFlags };
 let count = 0;
 let accounts: Partial<Record<WalletEvmNetworkId, unknown>>;
+
+const sessionOf = (change: Partial<OpenPasskey> = {}): OpenPasskey => ({
+  token: `evm-page-${count}`,
+  accountId: `account-${count}`,
+  bitcoinNetwork: 'mainnet',
+  keys: {} as OpenPasskey['keys'],
+  ...change,
+});
 
 // Long enough for a payment that reads the device's store before it starts.
 const tick = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
@@ -131,9 +152,8 @@ const press = async (name: string) => {
 // The page is gone and opened again in the same wallet: the memory of the tab is empty, the device's store is not.
 async function reload(page: { unmount: () => void }): Promise<void> {
   page.unmount();
-  const session = { token: `evm-page-${count}`, bitcoinNetwork: 'mainnet', keys: {} as OpenPasskey['keys'] } as const;
   await act(async () => setOpenPasskey(undefined));
-  await act(async () => setOpenPasskey(session));
+  await act(async () => setOpenPasskey(sessionOf()));
   await open();
 }
 const options = (name: string) =>
@@ -165,7 +185,9 @@ beforeEach(() => {
   loadRegistry.mockReset().mockResolvedValue(REGISTRY);
   count += 1;
   store.data.clear();
-  setOpenPasskey({ token: `evm-page-${count}`, bitcoinNetwork: 'mainnet', keys: {} as OpenPasskey['keys'] });
+  store.fails = false;
+  mockEnv = 'prd';
+  setOpenPasskey(sessionOf());
 });
 // A submit that ends only with its test: a payment on its way keeps the slot of the wallet, also for the next test.
 const pending: ((error: Error) => void)[] = [];
@@ -329,7 +351,8 @@ describe('the review', () => {
     expect(screen.getByTestId('passkey-evm-network')).toHaveTextContent('Ethereum');
     expect(screen.getByTestId('passkey-evm-fee')).toHaveTextContent(/^0.000042 ETH≈ .*0.12/);
     expect(screen.getByTestId('passkey-evm-l1-fee')).toHaveTextContent('0.000002 ETH');
-    expect(screen.getByText(EVM_TEST_VALUE)).toBeInTheDocument();
+    // wallet-api names the values as those of a test chain.
+    expect(screen.getByText(EVM_SIMULATED)).toBeInTheDocument();
     expect(screen.getByText(PRICES_NOT_CURRENT)).toBeInTheDocument();
     expect(getEvmProgress()).toBeUndefined();
     await press('Confirm and send');
@@ -349,7 +372,7 @@ describe('the review', () => {
     await review(evmReview({ fiat: { ...fiat, stale: false, testValue: false } as never }));
     expect(screen.getByTestId('passkey-evm-amount')).toHaveTextContent(/^1.5 ETH$/);
     expect(screen.queryByTestId('passkey-evm-l1-fee')).toBeNull();
-    expect(screen.queryByText(EVM_TEST_VALUE)).toBeNull();
+    expect(screen.queryByText(EVM_SIMULATED)).toBeNull();
     unmount();
     FeatureFlags.walletFiatValues = false;
     await open();
@@ -453,8 +476,7 @@ describe('the result', () => {
 
   it('says why the payment could not be submitted again', async () => {
     await send(() => Promise.reject(failure('submit-unknown', { signed })));
-    const session = { token: `evm-page-${count}`, bitcoinNetwork: 'mainnet' } as OpenPasskey;
-    await act(async () => setOpenPasskey(session));
+    await act(async () => setOpenPasskey(sessionOf({ keys: undefined })));
     await press('Try again');
     expect(screen.getByTestId('passkey-evm-unknown')).toHaveTextContent('Open your DFX Web Wallet first.');
   });
@@ -544,16 +566,59 @@ describe('a payment whose outcome is unknown', () => {
     expect(mockSend.send).toHaveBeenCalledTimes(1);
   });
 
-  it('says that a cancellation may have been sent', async () => {
-    accounts.Ethereum = evmAccountOf('Ethereum', { outgoing: [evmPayment()] });
-    const shown = evmReview({ kind: 'cancel', prepareId: 'c-1' });
-    mockSend.cancelPayment.mockImplementation(
-      payment(shown, () => Promise.reject(failure('submit-unknown', { signed }))),
-    );
+  it.each([
+    ['cancellation', 'cancel', 'Cancel payment', 'cancelPayment', EVM_CANCEL_MAY_BE_SENT, EVM_CANCEL_RESUBMIT],
+    ['speed-up', 'speedUp', 'Speed up', 'speedUp', EVM_SPEED_UP_MAY_BE_SENT, EVM_SPEED_UP_RESUBMIT],
+  ] as const)(
+    'names the %s that may have been sent, also when only wallet-api can say what became of it',
+    async (_name, kind, button, method, sentence, hint) => {
+      accounts.Ethereum = evmAccountOf('Ethereum', { outgoing: [evmPayment()] });
+      const shown = evmReview({ kind, prepareId: 'c-1' });
+      mockSend[method].mockImplementation(payment(shown, () => Promise.reject(failure('submit-unknown', { signed }))));
+      const page = await open();
+      await press(button);
+      await press(button);
+      expect(screen.getByTestId('passkey-evm-unknown')).toHaveTextContent(`${sentence}${hint}`);
+      // The page ended before the submit did: the device has no signed transaction.
+      const [key] = await store.keys(EVM_PAYMENTS);
+      const { signed: _signed, ...record } = (await store.get<Record<string, unknown>>(EVM_PAYMENTS, key)) ?? {};
+      await store.set(EVM_PAYMENTS, key, record);
+      await reload(page);
+      expect(screen.getByTestId('passkey-evm-unknown')).toHaveTextContent(`${sentence}${EVM_ASK_HINT}`);
+      expect(screen.getByTestId('passkey-evm-unknown')).not.toHaveTextContent('The payment may have been sent.');
+    },
+  );
+
+  it('blocks the form while the storage cannot be read, after a reload too, and Try again leads to the payment', async () => {
+    const page = await lost();
+    store.fails = true;
+    await reload(page);
+    expect(screen.getByTestId('passkey-evm-assets-failed')).toHaveTextContent(EVM_RECORDS_UNREADABLE);
+    expect(screen.queryByTestId('passkey-evm-send')).toBeNull();
+    await press('Try again');
+    expect(screen.getByTestId('passkey-evm-assets-failed')).toHaveTextContent(EVM_RECORDS_UNREADABLE);
+    store.fails = false;
+    await press('Try again');
+    expectLed();
+  });
+
+  it('signs nothing when the storage stops to respond during the review', async () => {
+    mockSend.send.mockImplementation(payment(evmReview()));
     await open();
-    await press('Cancel payment');
-    await press('Cancel payment');
-    expect(screen.getByTestId('passkey-evm-unknown')).toHaveTextContent(CANCEL_MAY_BE_SENT);
+    await fill();
+    await press('Continue');
+    store.fails = true;
+    await press('Confirm and send');
+    expect(screen.getByTestId('passkey-evm-failure')).toHaveTextContent(EVM_ERROR_RECORDS);
+    expect(getEvmProgress()).toBeUndefined();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('has no form in a session that names no account, whose records nothing could keep apart', async () => {
+    setOpenPasskey(sessionOf({ accountId: undefined, token: 'no-account' }));
+    await open();
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SESSION);
+    expect(screen.queryByTestId('passkey-evm-send')).toBeNull();
   });
 
   it('of another device blocks the form while wallet-api still sends it, and its state stands above', async () => {
@@ -568,6 +633,57 @@ describe('a payment whose outcome is unknown', () => {
     await act(async () => publishLiveVersion());
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
   });
+});
+
+// Every environment but Production signs for simulated chains (evmSimulated): they never read like the real networks.
+describe('on the simulated networks', () => {
+  beforeEach(() => {
+    mockEnv = 'dev';
+  });
+
+  it('says so in the form, in the review and in every name of a network', async () => {
+    accounts.Ethereum = evmAccountOf('Ethereum', { outgoing: [evmPayment()] });
+    mockSend.send.mockImplementation(payment(evmReview()));
+    await open();
+    expect(screen.getByTestId('passkey-evm-simulated')).toHaveTextContent(EVM_SIMULATED);
+    expect(options('Network')).toEqual(['Ethereum (simulated)']);
+    expect(screen.getByTestId('passkey-evm-outgoing')).toHaveTextContent('Ethereum (simulated)');
+    await fill();
+    await press('Continue');
+    expect(screen.getByTestId('passkey-evm-network')).toHaveTextContent('Ethereum (simulated)');
+    expect(screen.getByTestId('passkey-evm-simulated')).toHaveTextContent(EVM_SIMULATED);
+    await press('Confirm and send');
+    expect(screen.getByTestId('passkey-evm-outcome')).toHaveTextContent('Ethereum (simulated)');
+  });
+
+  it('names a network the registry does not describe as simulated too', async () => {
+    const gone = evmPayment({ network: 'Base', action: { ...evmPayment().action, assetId: 'Base/OLD' } });
+    accounts.Ethereum = evmAccountOf('Ethereum', { outgoing: [gone] });
+    mockSend.cancelPayment.mockImplementation(payment(evmReview({ kind: 'cancel', network: 'Base' })));
+    await open();
+    expect(screen.getByRole('listitem')).toHaveTextContent('Base (simulated)');
+    await press('Cancel payment');
+    expect(screen.getByTestId('passkey-evm-network')).toHaveTextContent('Base (simulated)');
+    // The registry does not say in which coin the fee is paid: there is nothing to confirm.
+    expect(screen.queryByTestId('passkey-evm-fee')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel payment' })).toBeDisabled();
+  });
+});
+
+it('is not marked in Production', async () => {
+  await open();
+  expect(screen.queryByTestId('passkey-evm-simulated')).toBeNull();
+});
+
+it('keeps the reason of a refused payment when the networks are switched off meanwhile', async () => {
+  mockSend.send.mockImplementation(payment(evmReview(), () => Promise.reject(failure('submit-refused', { signed }))));
+  const { offer } = await open();
+  await fill();
+  await press('Continue');
+  await press('Confirm and send');
+  await offer([]);
+  expect(screen.getByTestId('passkey-evm-no-assets')).toBeInTheDocument();
+  expect(screen.getByTestId('passkey-evm-failure')).toHaveTextContent(PASSKEY_ERROR_NOT_SENT);
 });
 
 it.each([
@@ -641,6 +757,30 @@ describe('the payments on their way', () => {
     await open();
     await press('Cancel payment');
     expect(screen.getByTestId('passkey-evm-failure')).toHaveTextContent(EVM_ERROR_REPLACEMENT_NOT_SENT);
+  });
+
+  it.each([
+    ['speedUp', 'Speed up'],
+    ['cancelPayment', 'Cancel payment'],
+  ] as const)('says nothing when the password prompt of %s is closed: the original payment goes on', async (method, button) => {
+    outgoing(evmPayment());
+    const kind = method === 'speedUp' ? 'speedUp' : 'cancel';
+    mockSend[method].mockImplementation(payment(evmReview({ kind }), () => Promise.reject(confirmationCancelled())));
+    await open();
+    await press(button);
+    await press(button);
+    expect(screen.getByTestId('passkey-evm-send')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-evm-failure')).toBeNull();
+    expect(screen.getByTestId('passkey-evm-outgoing-status')).toHaveTextContent('Sent, waiting for confirmation');
+  });
+
+  it('says that nothing was sent when the password prompt of a new payment is closed', async () => {
+    mockSend.send.mockImplementation(payment(evmReview(), () => Promise.reject(confirmationCancelled())));
+    await open();
+    await fill();
+    await press('Continue');
+    await press('Confirm and send');
+    expect(screen.getByTestId('passkey-evm-failure')).toHaveTextContent(PASSKEY_ERROR_CANCELLED);
   });
 
   it('cancels a payment, and then offers no speed-up of it', async () => {
@@ -734,11 +874,11 @@ describe('the payments on their way', () => {
   it('leaves out the amount of a cancelled payment whose asset the registry no longer lists', async () => {
     outgoing(evmPayment());
     const gone = { ...evmReview().payment, asset: { token: '0x9' } };
-    mockSend.cancelPayment.mockImplementation(payment(evmReview({ kind: 'cancel', network: 'Base', payment: gone })));
+    mockSend.cancelPayment.mockImplementation(payment(evmReview({ kind: 'cancel', payment: gone })));
     await open();
     await press('Cancel payment');
     expect(screen.queryByTestId('passkey-evm-amount')).toBeNull();
-    expect(screen.getByTestId('passkey-evm-network')).toHaveTextContent('Base');
+    expect(screen.getByTestId('passkey-evm-network')).toHaveTextContent('Ethereum');
     await press('Cancel payment');
     expect(screen.getByTestId('passkey-evm-outcome')).not.toHaveTextContent('Amount');
   });

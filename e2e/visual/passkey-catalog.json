@@ -6173,6 +6173,18 @@
       "description": "Sending on the EVM networks: the assets could not be loaded, with Try again (phone)"
     },
     {
+      "id": "evm-storage-desk",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-storage-desk",
+      "description": "Sending on the EVM networks: the storage of the browser does not respond, so no new payment starts, with Try again (desktop)"
+    },
+    {
+      "id": "evm-storage-phone",
+      "source": "src/components/home/wallet/passkey-evm-send.tsx",
+      "baseline": "passkey-evm.spec.ts-passkey-evm-storage-phone",
+      "description": "Sending on the EVM networks: the storage of the browser does not respond, so no new payment starts, with Try again (phone)"
+    },
+    {
       "id": "evm-outgoing-desk",
       "source": "src/components/home/wallet/passkey-evm-outgoing.tsx",
       "baseline": "passkey-evm.spec.ts-passkey-evm-outgoing-desk",

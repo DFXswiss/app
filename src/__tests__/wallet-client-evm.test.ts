@@ -17,6 +17,8 @@ const mockPasskeyConfirm = jest.fn();
 const mockEmailConfirmer = jest.fn();
 const mockEmailRun = jest.fn();
 const mockConfig = jest.fn();
+const mockFamilies = jest.fn();
+const mockSync = jest.fn();
 
 jest.mock('@dfx.swiss/wallet', () => ({
   KeyRing: { fromMnemonic: jest.fn() },
@@ -29,7 +31,11 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return {};
   },
   WalletApiAuth: function WalletApiAuth() {
-    return { evmTransactionConfirmation: (...args: unknown[]) => mockPasskeyConfirm(...args) };
+    return {
+      evmTransactionConfirmation: (...args: unknown[]) => mockPasskeyConfirm(...args),
+      families: (refresh: boolean) => mockFamilies(refresh),
+      syncAddresses: (...args: unknown[]) => mockSync(...args),
+    };
   },
   EvmSend: function EvmSend(options: unknown) {
     mockCreated(options);
@@ -86,6 +92,8 @@ const PAYMENT = {
   extra: 'never handed on',
 };
 const BOUND = { network: 'Ethereum', prepareId: 'p-1', signingHash: '0xabc' };
+const ADDRESS = '0xAbC0000000000000000000000000000000000001';
+const REGISTERED = [{ chain: 'ethereum', address: ADDRESS.toLowerCase() }];
 const flags = { ...FeatureFlags };
 
 type Options = {
@@ -104,6 +112,7 @@ function ring(): KeyRing {
     wipe: () => {
       wiped = true;
     },
+    evm: () => ({ address: ADDRESS }),
   } as unknown as KeyRing;
 }
 
@@ -130,6 +139,8 @@ beforeEach(async () => {
   Object.values(mockEvm).forEach((method) => method.mockReset().mockResolvedValue(undefined));
   mockPasskeyConfirm.mockReset();
   mockEmailRun.mockReset();
+  mockFamilies.mockReset().mockResolvedValue({ bitcoin: true, spark: false, evm: true });
+  mockSync.mockReset().mockResolvedValue(REGISTERED);
   Object.assign(FeatureFlags, flags, { passwordWallet: true });
   cancelConfirmationPassword();
   resetWalletFeatures();
@@ -182,6 +193,56 @@ describe('evmSend of the wallet client', () => {
     expect(mockEvm.submit).toHaveBeenCalledWith(signed, { outcomeUnknown: true });
     expect(mockEvm.outcome).toHaveBeenCalledWith(target);
     expect(mockEvm.release).toHaveBeenCalledWith('Ethereum', 'p-1');
+  });
+
+  // The address sync of the desk runs once per key ring: a wallet opened while the family was off is not registered.
+  it('confirms once per key ring that wallet-api holds the EVM address, before the first account or payment', async () => {
+    const keys = ring();
+    const session = emailSession(keys);
+    const send = createWalletClient().evmSend(session, keys);
+    expect(mockSync).not.toHaveBeenCalled();
+    let confirm: (addresses: unknown) => void = () => undefined;
+    mockSync.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
+    const reads = [send.account('Ethereum'), send.account('Polygon'), send.send({} as never, jest.fn())];
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The config is read again, so that a family switched on since the sign-in counts; Bitcoin and Spark stay as they are.
+    expect(mockFamilies).toHaveBeenCalledWith(true);
+    expect(mockSync).toHaveBeenCalledWith(
+      'email-token',
+      keys,
+      { bitcoin: false, spark: false, evm: true },
+      'account-1',
+    );
+    expect(mockEvm.account).not.toHaveBeenCalled();
+    expect(mockEvm.send).not.toHaveBeenCalled();
+    confirm(REGISTERED);
+    await Promise.all(reads);
+    expect(mockEvm.account).toHaveBeenCalledTimes(2);
+    expect(mockEvm.send).toHaveBeenCalledTimes(1);
+    expect(mockSync).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the config cannot be read', () => mockFamilies.mockRejectedValueOnce(new Error('network')), 'network'],
+    ['the registration fails', () => mockSync.mockRejectedValueOnce(new Error('refused')), 'refused'],
+    [
+      'wallet-api names no EVM address, as while the family is off',
+      () => mockSync.mockResolvedValueOnce([{ chain: 'bitcoin', address: 'bcrt1q' }]),
+      'wallet-api does not hold the EVM address',
+    ],
+    [
+      'wallet-api names another EVM address',
+      () => mockSync.mockResolvedValueOnce([{ chain: 'ethereum', address: '0x2' }]),
+      'wallet-api does not hold the EVM address',
+    ],
+  ])('uses the address for nothing when %s, and tries it again with the next call', async (_case, fail, message) => {
+    const keys = ring();
+    const send = createWalletClient().evmSend(passkeySession(keys), keys);
+    fail();
+    await expect(send.send({} as never, jest.fn())).rejects.toThrow(message);
+    expect(mockEvm.send).not.toHaveBeenCalled();
+    await send.account('Ethereum');
+    expect(mockEvm.account).toHaveBeenCalledTimes(1);
   });
 
   it('confirms a passkey session with its passkey, bound to the signing hash of exactly this payment', async () => {

@@ -1619,7 +1619,8 @@ DFX Web Wallet nicht bezahlt.
 
 Die Wallet bietet das Senden auf Ethereum und den weiteren EVM-Netzen auf Mainnet an, solange wallet-api in
 `GET /v1/wallet/config` die Familie `evm` (`families.evm`) und mindestens eines ihrer Netze (`networks`) als
-eingeschaltet meldet. Fehlt die Angabe oder lässt sich die Konfiguration nicht laden, gilt sie als ausgeschaltet. Die App
+eingeschaltet meldet. Fehlt die Angabe oder lässt sich die Konfiguration nicht laden, gilt sie als ausgeschaltet, auch
+wenn eine frühere Antwort sie eingeschaltet meldete: Die Seite sagt das und liest sie mit **Try again** neu. Die App
 hat dafür keinen eigenen Schalter. Mit `walletGlassDesign` steht die Zeile **Send on Ethereum & EVM** auf der
 Auswahlseite von **Send**, sonst der gleichnamige Knopf auf der Sendeseite.
 
@@ -1629,6 +1630,13 @@ Die Vermögenswerte und die Namen der Netze stammen aus `GET /v1/wallet/assets`;
 Formular nimmt den Vermögenswert, das Netzwerk, den Empfänger, den Betrag und die Netzwerkgebühr (**Slow**, **Normal**,
 **Fast**). **Maximum** überlässt den Betrag wallet-api; die Prüfung zeigt ihn. Deckt die Währung des Netzwerks die Gebühr
 nicht, nennt die Meldung diese Währung und den fehlenden Betrag.
+
+Ausserhalb der Produktion signiert `@dfx.swiss/wallet` für simulierte Netze mit eigenen Chain-IDs. Dort steht hinter
+jedem Netzwerk **(simulated)**, und das Formular und die Prüfung sagen, dass diese Coins keinen Wert haben. Die App liest
+das aus der Netztabelle des Pakets und führt keine eigene Liste.
+
+Vor der ersten Abfrage eines Kontos bestätigt die Wallet, dass wallet-api die EVM-Adresse dieser Wallet kennt, und
+registriert sie sonst. So geht es auch, wenn wallet-api die Familie `evm` erst nach dem Öffnen der Wallet einschaltet.
 
 `EvmSend` von `@dfx.swiss/wallet` führt jede Zahlung in einem Aufruf aus: wallet-api bereitet die Transaktion vor, das
 Gerät prüft sie gegen das Eingegebene, die Wallet zeigt sie zur Prüfung, die Bestätigung mit dem Passkey oder in einem
@@ -1641,14 +1649,18 @@ Bleibt die Antwort auf das Senden aus, zeigt die Seite **The payment may have be
 **Try again** sendet dieselbe signierte Zahlung noch einmal und fragt sonst wallet-api, was aus ihr wurde. Bis dahin
 beginnt keine neue Zahlung auf den EVM-Netzen. Damit das auch nach einem Neuladen und in einem anderen Tab gilt, hält das
 Gerät die bestätigte Zahlung fest, bis ihr Ausgang bekannt ist (CONTRIBUTING.md, «The device never stores wallet data»,
-Punkt 4). Endete die Seite, bevor das Senden zu Ende war, fragt **Try again** nur nach dem Ausgang. Antwortet wallet-api,
-dass nichts angekommen ist, gibt die Wallet die vorbereitete Zahlung zuerst frei; erst danach steht das Formular wieder
+Punkt 4). Antwortet der Speicher des Browsers nicht, weiss die Wallet nicht, ob eine frühere Zahlung noch offen ist: Die
+Seite sagt das anstelle des Formulars und bietet **Try again** an, und eine schon geprüfte Zahlung wird nicht signiert.
+Endete die Seite, bevor das Senden zu Ende war, fragt **Try again** nur nach dem Ausgang. Antwortet wallet-api, dass
+nichts angekommen ist, gibt die Wallet die vorbereitete Zahlung zuerst frei; erst danach steht das Formular wieder
 da. Meldet wallet-api eine Zahlung des Kontos, die sie noch sendet (`unresolved`), auch eine von einem anderen Gerät, ist
 **Continue** gesperrt, und der Stand dieser Zahlung steht über dem Formular.
 
 Unter dem Formular stehen die Zahlungen, die noch in keinem Block sind. **Speed up** ersetzt eine Zahlung durch dieselbe
 mit der schnellen Gebühr, **Cancel payment** durch eine, die nichts bewegt. Beide erscheinen nur, wenn wallet-api sie als
-möglich meldet; sonst steht dort deren Grund. Das Gerät prüft die Zahlung, die ersetzt wird, vor der Signatur.
+möglich meldet; sonst steht dort deren Grund. Das Gerät prüft die Zahlung, die ersetzt wird, vor der Signatur. Scheitert
+eine der beiden, sagt die Meldung, dass diese Änderung nicht gesendet wurde und die ursprüngliche Zahlung unterwegs ist
+und noch ankommen kann. Wer in einem E-Mail-Konto die Passwortabfrage schliesst, sieht wie bei Bitcoin keine Meldung.
 
 Eine Stornierung bewegt nichts: Die Prüfung und die Liste zeigen die Zahlung, die gestoppt wird. Solange die Stornierung
 nicht bestätigt ist, kann die ursprüngliche Zahlung noch ankommen, und das steht dort. Das Gerät merkt nicht, wenn

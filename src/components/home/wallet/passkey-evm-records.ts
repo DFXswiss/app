@@ -38,7 +38,14 @@ function records(): KeyValueStore {
   return store;
 }
 
-const prefixOf = (session: OpenPasskey): string => `${session.accountId ?? ''}/`;
+/**
+ * Where the records of the open wallet's account stand. A session that names no account has no place of its own, and
+ * records under a common one would mix those of different wallets: it keeps and finds none, and no payment starts.
+ */
+export function prefixOf(session: OpenPasskey): string {
+  if (!session.accountId) throw Object.assign(new Error('The session names no account'), { code: 'SessionRequired' });
+  return `${session.accountId}/`;
+}
 
 async function ownKeys(session: OpenPasskey, namespace: string): Promise<string[]> {
   const prefix = prefixOf(session);

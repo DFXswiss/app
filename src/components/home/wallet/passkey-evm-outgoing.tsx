@@ -1,7 +1,7 @@
 import type { WalletEvmPayment } from '@dfx.swiss/core';
 import { useId, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import type { EvmAsset } from './passkey-evm-assets';
+import { evmNetworkLabel, type EvmAsset } from './passkey-evm-assets';
 import { evmErrorText } from './passkey-evm-error-text';
 import { cancelledHere } from './passkey-evm-payment';
 import { formatAssetBalance } from './passkey-portfolio';
@@ -99,8 +99,10 @@ export default function EvmOutgoing({
           const { speedUp, cancel, prepareId, state } = payment;
           const faster = speedUp.possible && !cancelling;
           const reasons = [speedUp, cancel].flatMap((item) => (item.possible ? [] : [item.reason]));
-          // While one of the two is offered, the other one is simply not there.
-          const reason = faster || cancel.possible ? undefined : evmErrorText({ code: reasons.at(-1) }, assets).text;
+          // While one of the two is offered, the other one is simply not there. The payment is on its way, so the reason
+          // reads as that of a cancellation.
+          const reason =
+            faster || cancel.possible ? undefined : evmErrorText({ code: reasons.at(-1) }, assets, 'cancel').text;
           return (
             <li key={prepareId} className="grid gap-2 rounded-[16px] bg-dfxGray-300 px-4 py-3">
               {head(payment)}
@@ -153,6 +155,8 @@ export default function EvmOutgoing({
 
 // What the payment pays; of a cancellation wallet-api names the payment it stops.
 function PaymentHead({ payment, assets }: { payment: WalletEvmPayment; assets: readonly EvmAsset[] }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string, values: Record<string, string>) => translate('screens/home', key, values);
   const { action, network } = payment;
   const asset = assets.find((item) => item.id === action.assetId);
   return (
@@ -161,7 +165,7 @@ function PaymentHead({ payment, assets }: { payment: WalletEvmPayment; assets: r
         <span className="min-w-0 break-all font-semibold text-dfxBlue-800">
           {asset && action.amount !== null ? formatAssetBalance(action.amount, asset) : action.assetId}
         </span>
-        <span className="text-sm text-dfxGray-800">{asset?.networkName ?? network}</span>
+        <span className="text-sm text-dfxGray-800">{asset?.networkName ?? evmNetworkLabel(network, network, t)}</span>
       </div>
       <GroupedAddress address={action.recipient} />
     </>

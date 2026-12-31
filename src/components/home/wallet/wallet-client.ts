@@ -572,6 +572,19 @@ export function createWalletClient() {
     if (session.email) markPasswordConfirmation(error);
   }
 
+  // wallet-api answers for the EVM address of this wallet only once it is registered. The address sync of the desk runs
+  // once per key ring and registers what the config offered then: a wallet opened while the family `evm` was off is not
+  // registered when wallet-api switches it on. So the first EVM request of a key ring reads the config again, registers
+  // the address if wallet-api does not hold it, and goes on only when wallet-api's answer names it.
+  async function registerEvmAddress(session: OpenPasskey, keys: KeyRing): Promise<void> {
+    await auth.families(true);
+    const only = { bitcoin: false, spark: false, evm: true };
+    const stored = await auth.syncAddresses(session.token, keys, only, session.accountId);
+    const own = keys.evm(0).address.toLowerCase();
+    if (stored.some(({ chain, address }) => chain === 'ethereum' && address.toLowerCase() === own)) return;
+    throw Object.assign(new Error('wallet-api does not hold the EVM address'), { code: 'AddressNotRegistered' });
+  }
+
   // The EVM payments of an open wallet. EvmSend carries the gate like every BitcoinSend. It has no check before the
   // signature of its own; instead it ends the calls that have not started their submit (`end`), at once and with their
   // prepared payment released, when the session is no longer the open one of this tab or its keys are wiped (the lock, the
@@ -600,9 +613,18 @@ export function createWalletClient() {
       evmSends.delete(keys);
       evm.end();
     });
+    // The first account or payment confirms the registration; a failed one is tried again by the next call.
+    let registration: Promise<void> | undefined;
+    const registered = (): Promise<void> => {
+      registration ??= registerEvmAddress(session, keys).catch((error: unknown) => {
+        registration = undefined;
+        throw error;
+      });
+      return registration;
+    };
     const send: WalletEvmSend = {
-      account: (network) => evm.account(network),
-      send: (params, confirm) => noted(evm.send(params, confirm)),
+      account: (network) => registered().then(() => evm.account(network)),
+      send: (params, confirm) => noted(registered().then(() => evm.send(params, confirm))),
       speedUp: (params, confirm) => noted(evm.speedUp(params, confirm)),
       cancelPayment: (params, confirm) => noted(evm.cancelPayment(params, confirm)),
       submit: (signed, options) => noted(evm.submit(signed, options)),

@@ -10,16 +10,18 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { browserLanguages, typedSeparator } from './passkey-bitcoin';
-import { CANCEL_MAY_BE_SENT, CANCEL_REVIEW_TITLE } from './passkey-cancel-payment';
+import { CANCEL_REVIEW_TITLE } from './passkey-cancel-payment';
 import {
   evmAssetOf,
   evmAssets,
+  evmNetworkLabel,
+  evmSimulated,
   nativeAmount,
   parseAssetAmount,
   reviewAmount,
   type EvmAsset,
 } from './passkey-evm-assets';
-import { evmErrorText, type EvmText } from './passkey-evm-error-text';
+import { EVM_RECORDS_UNAVAILABLE, evmErrorText, type EvmText } from './passkey-evm-error-text';
 import EvmOutgoing from './passkey-evm-outgoing';
 import {
   clearEvmProgress,
@@ -34,7 +36,13 @@ import {
   type EvmReplaced,
 } from './passkey-evm-payment';
 import type { EvmShown } from './passkey-evm-records';
-import { PASSKEY_ERROR_AMOUNT, PASSKEY_ERROR_DESTINATION, PASSKEY_ERROR_PAYMENT_IN_FLIGHT } from './passkey-error-text';
+import {
+  PASSKEY_ERROR_AMOUNT,
+  PASSKEY_ERROR_DESTINATION,
+  PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
+  PASSKEY_ERROR_SESSION,
+  passkeyErrorCode,
+} from './passkey-error-text';
 import { formatFiatValue, PRICES_NOT_CURRENT } from './passkey-fiat-value';
 import { useLiveVersion } from './passkey-live';
 import { formatAssetBalance } from './passkey-portfolio';
@@ -56,7 +64,12 @@ import { useSendPageStep } from './passkey-wallet-page';
 export const EVM_NO_ASSETS = 'No asset can be sent on these networks right now.';
 export const EVM_ASSETS_FAILED = 'The assets could not be loaded. Please try again.';
 export const EVM_MAXIMUM_HINT = 'The highest amount that can be sent. You see it before you confirm.';
-export const EVM_TEST_VALUE = 'Test values: these coins are worth nothing.';
+// The storage of the device does not answer: whether an earlier payment has an outcome is not known (restoreEvmPayments).
+export const EVM_RECORDS_UNREADABLE =
+  'The storage of this browser does not respond, so the wallet cannot tell whether an earlier payment is still open. No new payment starts until it can, so that nothing is paid twice.';
+// Every environment but Production (evmSimulated).
+export const EVM_SIMULATED =
+  'This is a test environment: these networks are simulated, and their coins are worth nothing.';
 export const EVM_FEE_AT_MOST = 'Network fee (at most)';
 export const EVM_L1_FEE =
   'This includes an estimated {{fee}} that the network charges for its base layer. That part can still change.';
@@ -65,6 +78,10 @@ export const EVM_SPEED_UP_BODY =
 export const EVM_CANCEL_BODY =
   'The wallet replaces this payment with one that moves nothing. Until that is confirmed, the original payment can still arrive.';
 export const EVM_CANCEL_SENT = 'The cancellation was sent.';
+export const EVM_CANCEL_MAY_BE_SENT = 'The cancellation may have been sent.';
+export const EVM_CANCEL_RESUBMIT = 'Try again submits this same cancellation again.';
+export const EVM_SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent.';
+export const EVM_SPEED_UP_RESUBMIT = 'Try again submits this same speed-up again.';
 // A payment whose page ended during the submit: this device has no signed transaction to submit again.
 export const EVM_ASK_HINT =
   'Try again asks the wallet service what became of it. A new payment can start as soon as that is known.';
@@ -134,15 +151,19 @@ export default function PasskeyEvmSend({
   const networkList = networks.join(',');
 
   const assets = useMemo(
-    () => (registry?.value ? evmAssets(registry.value, networks) : []),
+    () =>
+      (registry?.value ? evmAssets(registry.value, networks) : []).map((asset) => ({
+        ...asset,
+        networkName: evmNetworkLabel(asset.network, asset.networkName, t),
+      })),
     // `networks` is new on every render of the desk; its content decides.
-    [registry, networkList],
+    [registry, networkList, translate],
   );
   const loadRef = useRef(loadRegistry);
   loadRef.current = loadRegistry;
 
   // The form shows only once this device knows whether an earlier payment still has no outcome (restoreEvmPayments): then
-  // the page shows that payment instead.
+  // the page shows that payment instead. While the device cannot say so, there is no form, and Try again asks it again.
   useEffect(() => {
     let alive = true;
     Promise.all([loadRef.current(), restoreEvmPayments()])
@@ -220,8 +241,10 @@ export default function PasskeyEvmSend({
       );
       onChanged();
     } catch (error) {
-      // The user went back: that is no failure.
-      if (own.open) setFailure(evmErrorText(error, assets, replaced?.kind));
+      // The user went back: that is no failure. Neither is a closed password prompt of a speed-up or a cancellation: the
+      // original payment goes on, and the page says nothing, as the cancellation of a Bitcoin payment does.
+      const declined = replaced !== undefined && passkeyErrorCode(error) === 'send-cancelled';
+      if (own.open && !declined) setFailure(evmErrorText(error, assets, replaced?.kind));
     } finally {
       if (run.current === own) {
         own.open = false;
@@ -250,7 +273,7 @@ export default function PasskeyEvmSend({
         onRetry={() => {
           retryEvmPayment()
             .then(onChanged)
-            .catch((error: unknown) => setFailure(evmErrorText(error, assets)));
+            .catch((error: unknown) => setFailure(evmErrorText(error, assets, progress.review.kind)));
         }}
         failure={failure}
         onDone={() => {
@@ -276,7 +299,7 @@ export default function PasskeyEvmSend({
     ) : (
       <div className="grid gap-4 px-4 pt-4" data-testid="passkey-evm-assets-failed">
         <p role="alert" className="text-base text-dfxGray-800">
-          {t(EVM_ASSETS_FAILED)}
+          {t(loadFailure(registry.error))}
         </p>
         <button type="button" className={SEND_PRIMARY} onClick={() => setAttempt((value) => value + 1)}>
           {t('Try again')}
@@ -294,6 +317,9 @@ export default function PasskeyEvmSend({
   const shownFailure =
     failure ??
     (progress?.status === 'refused' ? evmErrorText(progress.error, assets, progress.review.kind) : undefined);
+  const notice = shownFailure && (
+    <DangerNotice testId="passkey-evm-failure" title={t(shownFailure.text, shownFailure.values)} />
+  );
   const list = (
     <EvmOutgoing
       payments={outgoing}
@@ -316,6 +342,7 @@ export default function PasskeyEvmSend({
   if (selected === undefined) {
     return (
       <div className="grid gap-6 px-4 pt-4">
+        {notice}
         <p role="status" className="text-base text-dfxGray-800" data-testid="passkey-evm-no-assets">
           {t(EVM_NO_ASSETS)}
         </p>
@@ -349,7 +376,8 @@ export default function PasskeyEvmSend({
 
   return (
     <section className="mx-auto grid w-full max-w-[520px] gap-5 px-4 pb-6 pt-4" data-testid="passkey-evm-send">
-      {shownFailure && <DangerNotice testId="passkey-evm-failure" title={t(shownFailure.text, shownFailure.values)} />}
+      {notice}
+      {networks.some(evmSimulated) && <SimulatedNotice />}
       {unresolved && (
         <p role="status" className="text-base text-dfxGray-800" data-testid="passkey-evm-unresolved">
           {t(PASSKEY_ERROR_PAYMENT_IN_FLIGHT)}
@@ -494,6 +522,23 @@ export default function PasskeyEvmSend({
 
 type Translate = (key: string, values?: Record<string, string>) => string;
 
+// Why there is no form: this device cannot read what it kept of earlier payments, the session has ended, or the assets
+// are missing.
+function loadFailure(error: unknown): string {
+  const code = passkeyErrorCode(error);
+  if (code === EVM_RECORDS_UNAVAILABLE) return EVM_RECORDS_UNREADABLE;
+  return code === 'SessionRequired' ? PASSKEY_ERROR_SESSION : EVM_ASSETS_FAILED;
+}
+
+function SimulatedNotice(): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <p className="text-sm text-dfxGray-800" data-testid="passkey-evm-simulated">
+      {translate('screens/home', EVM_SIMULATED)}
+    </p>
+  );
+}
+
 function FieldErrorText({ id, text, t }: { id: string; text?: string; t: Translate }): JSX.Element | null {
   return text === undefined ? null : (
     <p id={id} role="alert" className="text-sm text-[#ae445f]">
@@ -522,13 +567,13 @@ const REVIEW_TEXTS: Record<Review['kind'], { title: string; body?: string; confi
 // The amount of the payment a review or a result is about: what the checked transaction moves, and for a cancellation,
 // whose transaction moves nothing, the payment it stops (undefined for an asset the registry no longer lists).
 function paymentAmount(review: EvmShown, assets: readonly EvmAsset[]): string | undefined {
-  if (review.kind !== 'cancel') return reviewAmount(review);
+  if (review.kind !== 'cancel') return reviewAmount(review, assets);
   const asset = evmAssetOf(assets, review.network, review.payment.asset);
   return asset && formatAssetBalance(review.payment.amount, asset);
 }
 
-function networkName(review: EvmShown, assets: readonly EvmAsset[]): string {
-  return assets.find((asset) => asset.network === review.network)?.networkName ?? review.network;
+function networkName({ network }: EvmShown, assets: readonly EvmAsset[], t: Translate): string {
+  return assets.find((asset) => asset.network === network)?.networkName ?? evmNetworkLabel(network, network, t);
 }
 
 // Every figure is the package's review of the transaction it will sign; the values in the display currency are
@@ -553,6 +598,8 @@ function EvmReview({
   const fiat = FeatureFlags.walletFiatValues ? review.fiat : undefined;
   const values = fiat?.[fiatKey(currency)];
   const amount = paymentAmount(review, assets);
+  const fee = nativeAmount(review.feeCeiling, review.network, assets);
+  const l1Fee = review.l1DataFee > BigInt(0) ? nativeAmount(review.l1DataFee, review.network, assets) : undefined;
   const withFiat = (text: string, value: string | null | undefined) => (
     <>
       <span className="break-all">{text}</span>
@@ -579,25 +626,24 @@ function EvmReview({
             value: <GroupedAddress address={review.payment.recipient} />,
             testId: 'passkey-evm-recipient',
           },
-          { label: t('Network'), value: networkName(review, assets), testId: 'passkey-evm-network' },
-          {
-            label: t(EVM_FEE_AT_MOST),
-            value: withFiat(nativeAmount(review.feeCeiling, review), values?.fee),
-            testId: 'passkey-evm-fee',
-          },
+          { label: t('Network'), value: networkName(review, assets, t), testId: 'passkey-evm-network' },
+          ...(fee === undefined
+            ? []
+            : [{ label: t(EVM_FEE_AT_MOST), value: withFiat(fee, values?.fee), testId: 'passkey-evm-fee' }]),
         ]}
       />
-      {review.l1DataFee > BigInt(0) && (
+      {l1Fee !== undefined && (
         <p className="text-sm text-dfxGray-800" data-testid="passkey-evm-l1-fee">
-          {t(EVM_L1_FEE, { fee: nativeAmount(review.l1DataFee, review) })}
+          {t(EVM_L1_FEE, { fee: l1Fee })}
         </p>
       )}
-      {values && fiat?.testValue && <p className="text-sm text-dfxGray-800">{t(EVM_TEST_VALUE)}</p>}
+      {(evmSimulated(review.network) || review.fiat?.testValue) && <SimulatedNotice />}
       {values && fiat?.stale && <p className="text-sm text-dfxGray-800">{t(PRICES_NOT_CURRENT)}</p>}
       <button
         type="button"
         className={SEND_PRIMARY}
-        disabled={submitting || confirmed}
+        // Nothing is confirmed while the review cannot say what it costs (the assets are not loaded).
+        disabled={submitting || confirmed || fee === undefined}
         onClick={() => {
           setConfirmed(true);
           onConfirm();
@@ -608,6 +654,18 @@ function EvmReview({
     </section>
   );
 }
+
+// What may have been sent when a submit got no answer, and what Try again does while this device has the signed bytes.
+const MAY_BE_SENT: Record<Review['kind'], string> = {
+  payment: PAYMENT_MAY_HAVE_BEEN_SENT,
+  speedUp: EVM_SPEED_UP_MAY_BE_SENT,
+  cancel: EVM_CANCEL_MAY_BE_SENT,
+};
+const RESUBMIT_HINT: Record<Review['kind'], string> = {
+  payment: PAYMENT_RESUBMIT_HINT,
+  speedUp: EVM_SPEED_UP_RESUBMIT,
+  cancel: EVM_CANCEL_RESUBMIT,
+};
 
 function doneTitle(review: EvmShown, payment: WalletEvmPayment): string {
   if (payment.state === 'reverted') return EVM_NOT_CARRIED_OUT;
@@ -631,7 +689,6 @@ function EvmOutcome({
   const t: Translate = (key, values) => translate('screens/home', key, values);
   const [copied, setCopied] = useState(false);
   const { review } = progress;
-  const cancel = review.kind === 'cancel';
   const hash = progress.status === 'done' ? progress.payment.hash : progress.signed?.hash;
   const amount = paymentAmount(review, assets);
   const copy = (text: string) => {
@@ -647,8 +704,8 @@ function EvmOutcome({
       ) : (
         <DangerNotice
           testId="passkey-evm-unknown"
-          title={t(cancel && progress.signed ? CANCEL_MAY_BE_SENT : PAYMENT_MAY_HAVE_BEEN_SENT)}
-          hint={progress.signed ? (cancel ? undefined : t(PAYMENT_RESUBMIT_HINT)) : t(EVM_ASK_HINT)}
+          title={t(MAY_BE_SENT[review.kind])}
+          hint={t(progress.signed ? RESUBMIT_HINT[review.kind] : EVM_ASK_HINT)}
           extra={failure && t(failure.text, failure.values)}
         />
       )}
@@ -656,7 +713,7 @@ function EvmOutcome({
         lines={[
           ...(amount === undefined ? [] : [{ label: t('Amount'), value: amount }]),
           { label: t('Recipient'), value: <GroupedAddress address={review.payment.recipient} /> },
-          { label: t('Network'), value: networkName(review, assets) },
+          { label: t('Network'), value: networkName(review, assets, t) },
           ...(hash
             ? [
                 {

@@ -1,7 +1,15 @@
+let mockEnv = 'prd';
+jest.mock('../components/home/wallet/passkey-host', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-host'),
+  walletEnvForHost: () => mockEnv,
+}));
+
 import {
   evmAssetOf,
   evmAssets,
+  evmNetworkLabel,
   evmNetworks,
+  evmSimulated,
   nativeAmount,
   parseAssetAmount,
   reviewAmount,
@@ -56,6 +64,14 @@ describe('evmAssets', () => {
       expect.objectContaining({ id: 'Ethereum/ETH', networkName: 'Ethereum' }),
     ]);
   });
+
+  it('leaves out a network whose own coin the registry does not name: its fee could not be shown', () => {
+    const assets = REGISTRY.assets.filter(({ id }) => id !== 'Polygon/POL');
+    expect(evmAssets({ ...REGISTRY, assets }, ['Ethereum', 'Polygon']).map(({ id }) => id)).toEqual([
+      'Ethereum/ETH',
+      'Ethereum/ZCHF',
+    ]);
+  });
 });
 
 it('finds the asset a payment moves by its network and contract, whatever the case of the address', () => {
@@ -92,9 +108,38 @@ it('takes the point as the separator when none is named', () => {
 });
 
 it('shows amounts in the asset the checked transaction moves', () => {
+  const assets = evmAssets(REGISTRY, ['Ethereum']);
   const review = evmReview();
-  expect(nativeAmount(BigInt('42000000000000'), review)).toBe('0.000042 ETH');
-  expect(reviewAmount(review)).toBe('1.5 ETH');
+  expect(nativeAmount(BigInt('42000000000000'), 'Ethereum', assets)).toBe('0.000042 ETH');
+  expect(reviewAmount(review, assets)).toBe('1.5 ETH');
   const token = { summary: { ...review.summary, amount: BigInt(2_500_000), token: { symbol: 'USDT', decimals: 6 } } };
-  expect(reviewAmount(token as never)).toBe('2.5 USDT');
+  expect(reviewAmount(token as never, assets)).toBe('2.5 USDT');
+});
+
+it('takes the decimals of a network’s own coin from the registry, and names no amount without them', () => {
+  const coin = registryAsset({ symbol: 'SIX', decimals: 6 });
+  const assets = evmAssets({ ...REGISTRY, assets: [coin] }, ['Ethereum']);
+  expect(nativeAmount(BigInt(2_500_000), 'Ethereum', assets)).toBe('2.5 SIX');
+  expect(nativeAmount(BigInt(1), 'Polygon', assets)).toBeUndefined();
+  expect(reviewAmount(evmReview(), [])).toBeUndefined();
+});
+
+// Outside Production the package signs for simulated chains with ids of their own.
+describe('the simulated networks', () => {
+  const label = (network: 'Ethereum') =>
+    evmNetworkLabel(network, 'Ethereum', (key, values) => key.replace('{{network}}', values.network));
+
+  it.each(['loc', 'dev', 'stg'])('are named as simulated on %s', (env) => {
+    mockEnv = env;
+    expect(evmSimulated('Ethereum')).toBe(true);
+    expect(label('Ethereum')).toBe('Ethereum (simulated)');
+  });
+
+  it('are the real ones in Production, and a network the package does not sign for is none', () => {
+    mockEnv = 'prd';
+    expect(evmSimulated('Ethereum')).toBe(false);
+    expect(label('Ethereum')).toBe('Ethereum');
+    mockEnv = 'dev';
+    expect(evmSimulated('Unknown' as never)).toBe(false);
+  });
 });

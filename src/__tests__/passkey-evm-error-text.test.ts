@@ -1,5 +1,7 @@
 import {
+  PASSKEY_APP_ERROR_TEXTS,
   PASSKEY_ERROR_NOT_SENT,
+  PASSKEY_ERROR_OUTCOME_UNKNOWN,
   passkeyErrorMessage,
   WALLET_API_ERROR_TEXTS,
   WALLET_PACKAGE_ERROR_TEXTS,
@@ -10,12 +12,18 @@ import {
   EVM_ERROR_FEE_FUNDS,
   EVM_ERROR_FUNDS,
   EVM_ERROR_NOT_REGISTERED,
+  EVM_ERROR_RECORDS,
   EVM_ERROR_REPLACEMENT_NOT_SENT,
   EVM_ERROR_REPLACEMENT_TAKEN,
   EVM_ERROR_UNREACHABLE,
   EVM_ERROR_WRONG_NETWORK,
+  EVM_RECORDS_UNAVAILABLE,
+  EVM_REPLACEMENT_TEXTS,
   evmErrorText,
 } from '../components/home/wallet/passkey-evm-error-text';
+import de from '../translations/languages/de.json';
+import fr from '../translations/languages/fr.json';
+import italian from '../translations/languages/it.json';
 import { REGISTRY } from '../__fixtures__/evm-wallet';
 
 const assets = evmAssets(REGISTRY, ['Ethereum', 'Polygon']);
@@ -58,6 +66,14 @@ it('shows the common texts without bitcoin', () => {
     expect(text).not.toMatch(/bitcoin/i);
 });
 
+const codes = [...new Set([...Object.keys(WALLET_API_ERROR_TEXTS), ...Object.keys(WALLET_PACKAGE_ERROR_TEXTS)])];
+const LANGUAGES: Record<string, { 'screens/home': Record<string, string> }> = { de, fr, it: italian };
+const FORBIDDEN: Record<string, RegExp> = {
+  de: /nichts gesendet|nichts bezahlt|wurde (?:abgebrochen|storniert)/i,
+  fr: /rien n’a été|a été annulé/i,
+  it: /non è stato (?:inviato|pagato) nulla|è stato annullato/i,
+};
+
 // The payment a speed-up or a cancellation replaces is already on its way.
 describe.each(['speedUp', 'cancel'] as const)('a refused %s', (kind) => {
   it.each([
@@ -76,6 +92,55 @@ describe.each(['speedUp', 'cancel'] as const)('a refused %s', (kind) => {
     },
   );
 
+  it.each([
+    ['InsufficientFunds', 'Ethereum/ZCHF', EVM_ERROR_FUNDS, '3 ZCHF'],
+    ['InsufficientFundsForFee', 'Ethereum/ETH', EVM_ERROR_FEE_FUNDS, '3 ETH'],
+  ])('keeps the coin and the amount after %s', (code, assetId, source, missing) => {
+    const text = evmErrorText(refused({ code, assetId, missing: '3000000000000000000' }), assets, kind);
+    expect(text).toEqual({
+      text: EVM_REPLACEMENT_TEXTS[source],
+      values: { network: 'Ethereum', coin: missing.slice(2), missing },
+    });
+    expect(text.text).toContain('{{missing}}');
+    expect(text.text).toContain(EVM_ERROR_REPLACEMENT_NOT_SENT);
+  });
+
+  it('says why this device sends nothing while its storage does not respond', () => {
+    const error = { code: EVM_RECORDS_UNAVAILABLE };
+    expect(evmErrorText(error, assets).text).toBe(EVM_ERROR_RECORDS);
+    expect(evmErrorText(error, assets, kind).text).toBe(EVM_REPLACEMENT_TEXTS[EVM_ERROR_RECORDS]);
+  });
+
+  // Every failure a speed-up or a cancellation can end with: the codes, the package's refusals with an amount, and the
+  // sentences of the confirmation gates, which carry no code.
+  it('never says of a payment that is on its way that nothing was sent or that it was cancelled, in any language', () => {
+    const errors: unknown[] = [
+      ...codes.flatMap((code) => [{ code }, { code: 'submit-refused', cause: { code } }, { code: 'confirmation-failed', cause: { code } }]),
+      ...codes.map((code) => ({ code, passwordConfirmation: true })),
+      ...PASSKEY_APP_ERROR_TEXTS.map((message) => new Error(message)),
+      ...['InsufficientFunds', 'InsufficientFundsForFee'].map((code) =>
+        refused({ code, assetId: 'Ethereum/ETH', missing: '1' }),
+      ),
+      { code: EVM_RECORDS_UNAVAILABLE },
+      undefined,
+    ];
+    for (const error of errors) {
+      const { text } = evmErrorText(error, assets, kind);
+      expect(text).not.toMatch(/nothing was (?:sent|paid)|was cancelled|start .*again/i);
+      for (const [language, forbidden] of Object.entries(FORBIDDEN)) {
+        const translated = LANGUAGES[language]['screens/home'][text];
+        expect([text, translated ?? 'missing']).not.toEqual([text, 'missing']);
+        expect(translated).not.toMatch(forbidden);
+      }
+    }
+  });
+
+  it('keeps an unknown outcome unknown', () => {
+    for (const code of codes.filter((code) => passkeyErrorMessage({ code }) === PASSKEY_ERROR_OUTCOME_UNKNOWN)) {
+      expect(evmErrorText({ code }, assets, kind).text).toBe(PASSKEY_ERROR_OUTCOME_UNKNOWN);
+    }
+  });
+
   it('keeps every other text, also without a code', () => {
     expect(evmErrorText({ code: 'evm-fee-too-high' }, assets, kind)).toEqual(
       evmErrorText({ code: 'evm-fee-too-high' }, assets),
@@ -92,7 +157,6 @@ describe.each(['speedUp', 'cancel'] as const)('a refused %s', (kind) => {
 });
 
 // A payment on an EVM network can end with any code of the two lists. None of their texts may send the user to Bitcoin.
-const codes = [...new Set([...Object.keys(WALLET_API_ERROR_TEXTS), ...Object.keys(WALLET_PACKAGE_ERROR_TEXTS)])];
 // The codes only a Bitcoin or a Lightning payment ends with.
 const isOther = (code: string) => code === 'ParentReplaced' || /^spark/i.test(code);
 it.each(codes.filter((code) => !isOther(code)))('the text of %s names neither bitcoin nor sats', (code) => {

@@ -2438,7 +2438,8 @@ export default function PasskeyDesk({
   );
   // The config read of this session failed: nothing loads by itself any more, so the page says so and offers Try again
   // (the reload of Reload data), instead of the loading state without end. Nothing of a network opens on a guess.
-  const configFailedNow = configFailed !== undefined && configFailed === open?.token && families === undefined;
+  const newestConfigFailed = configFailed !== undefined && configFailed === open?.token;
+  const configFailedNow = newestConfigFailed && families === undefined;
   // Set while this render frames the failed config read in the fitted bank purchase (subpage, framedFailure): the frame
   // is then the message, and no toast of the desk shows over it (the first load's, or that of a Try again that fails
   // again), which would cover its main button on a small window.
@@ -2497,14 +2498,16 @@ export default function PasskeyDesk({
     </div>
   );
   // Sending on the EVM networks: offered only on Mainnet and only while wallet-api's config reports the family `evm` and
-  // at least one of its networks as on. A payment of this session keeps its page until its outcome is known.
-  const evmOffered = mainnetShown ? evmNetworks(walletConfig) : [];
+  // at least one of its networks as on: a failed newest config read confirms neither, so nothing is offered on the answer
+  // before it. A payment of this session keeps its page until its outcome is known.
+  const evmOffered = mainnetShown && !newestConfigFailed ? evmNetworks(walletConfig) : [];
   const openEvmSend = (): void => {
     const session = getOpenPasskey();
     if (!getDeskSend()?.operation && session && canUseKeys(session)) openPage('send-evm', true);
   };
   const evmSendPage = (): JSX.Element => {
     if (evmOffered.length === 0 && evmProgress === undefined) {
+      if (newestConfigFailed) return configFailedView;
       return mode === undefined || walletConfig === undefined ? (
         waitingView
       ) : (

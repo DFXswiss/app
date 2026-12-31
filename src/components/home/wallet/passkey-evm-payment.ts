@@ -1,9 +1,11 @@
 import type { WalletEvmNetworkId, WalletEvmPayment, WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { EvmKeptPayment, EvmPaymentReview, EvmReviewer, EvmSendResult } from '@dfx.swiss/wallet';
 import { passkeyErrorCode } from './passkey-error-text';
+import { EVM_RECORDS_UNAVAILABLE } from './passkey-evm-error-text';
 import {
   dropEvmRecord,
   keepEvmRecord,
+  prefixOf,
   readEvmCancelled,
   readEvmRecord,
   settleEvmRecord,
@@ -124,35 +126,53 @@ const withoutOutcome = (progress: EvmProgress | undefined): boolean =>
 /**
  * Takes up what this device kept for the open wallet: a payment without a known outcome, from before a reload or from
  * another tab, becomes the state that shows, and the cancellations are known again. A device storage that cannot be read
- * leaves what this tab knows; wallet-api refuses a new payment while it still sends one (`PaymentUnresolved`).
+ * is not an empty one: the call fails (`evm-records-unavailable`), and no payment starts before it could be read. Only a
+ * payment without an outcome this tab knows of needs no reading: it blocks a new one by itself.
  */
 export async function restoreEvmPayments(): Promise<void> {
   const session = getOpenPasskey();
   if (!session) return;
-  const [record, cancelled] = await Promise.all([
-    readEvmRecord(session).catch(() => undefined),
-    readEvmCancelled(session).catch((): string[] => []),
-  ]);
+  // A session that names no account has no records of its own: it starts no payment (`SessionRequired`).
+  prefixOf(session);
+  const [record, cancelled] = await Promise.allSettled([readEvmRecord(session), readEvmCancelled(session)]);
   const state = stateOf(session);
   if (!state) return;
-  cancelled.forEach((prepareId) => state.cancelled.add(prepareId));
-  if (record && !withoutOutcome(state.progress) && !state.settled.has(record.review.prepareId)) {
-    state.progress = { ...record, status: 'unknown' };
+  if (cancelled.status === 'fulfilled') cancelled.value.forEach((prepareId) => state.cancelled.add(prepareId));
+  const open = record.status === 'fulfilled' ? record.value : undefined;
+  if (open && !withoutOutcome(state.progress) && !state.settled.has(open.review.prepareId)) {
+    state.progress = { ...open, status: 'unknown' };
   }
   publish();
+  if (withoutOutcome(state.progress)) return;
+  const failed = [record, cancelled].find((read) => read.status === 'rejected') as PromiseRejectedResult | undefined;
+  if (failed) throw recordsUnavailable(failed.reason);
 }
 
-// The states of a submitted payment that say that nothing was sent and nothing will be.
+function recordsUnavailable(cause: unknown): Error {
+  const error = new Error('The records of the EVM payments cannot be read or written on this device');
+  return Object.assign(error, { code: EVM_RECORDS_UNAVAILABLE, cause });
+}
+
+// The payment to speed up has another version by now, as wallet-api's `NonceTaken` says.
+function cancelledMeanwhile(): Error {
+  return Object.assign(new Error('The payment was cancelled on this device'), { code: 'NonceTaken' });
+}
+
+// The states of a payment whose signed transaction wallet-api took (WalletEvmPaymentState of @dfx.swiss/core): it still
+// sends it, or it was mined, or another version of it was. `estimating` and `prepared` come before the submit: they, and
+// every state neither list names, leave the outcome unknown.
+const SENT_STATES: readonly string[] = ['queued', 'broadcast', 'confirmed', 'reverted', 'replaced'];
+// The states that say that nothing was sent and nothing will be.
 const NOT_SENT_STATES: readonly string[] = ['rejected', 'expired', 'refused'];
 // wallet-api's answers to the question for the outcome that say the same: it never received the signed transaction, or
 // the prepared payment ended without it (a submitted payment is answered for as long as the account exists).
 const NOT_SENT_CODES: readonly string[] = ['PaymentNotSubmitted', 'PrepareExpired', 'PrepareNotFound'];
 const NOT_SENT = { code: 'PaymentNotSubmitted' };
 
-function ended(review: EvmShown, payment: WalletEvmPayment): EvmOutcome {
-  return NOT_SENT_STATES.includes(payment.state)
-    ? { status: 'refused', review, error: NOT_SENT }
-    : { status: 'done', review, payment };
+// What an answer of wallet-api about the payment says; undefined while it says nothing about the outcome.
+function ended(review: EvmShown, payment: WalletEvmPayment): EvmOutcome | undefined {
+  if (NOT_SENT_STATES.includes(payment.state)) return { status: 'refused', review, error: NOT_SENT };
+  return SENT_STATES.includes(payment.state) ? { status: 'done', review, payment } : undefined;
 }
 
 // The outcome of a payment is known: its record goes, and a cancellation that was sent is remembered.
@@ -199,33 +219,43 @@ export async function payEvm(
   await restoreEvmPayments();
   const { session, send } = openWallet();
   if (getDeskSend()?.operation || withoutOutcome(kept?.progress)) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+  const faster = replaced?.kind === 'speedUp' ? replaced.prepareIds : [];
   // Another tab cancelled the payment since the page offered to speed it up.
-  if (replaced?.kind === 'speedUp' && replaced.prepareIds.some(cancelledHere)) {
-    throw Object.assign(new Error('The payment was cancelled on this device'), { code: 'NonceTaken' });
-  }
+  if (faster.some(cancelledHere)) throw cancelledMeanwhile();
   clearEvmProgress();
   const cancels = replaced?.kind === 'cancel' ? replaced.prepareIds : [];
   const slot: { operation?: Promise<EvmResult> } = {};
   let held: { review: Review; release: () => void } | undefined;
   let other: EvmPaymentRecord | undefined;
+  let stopped: Error | undefined;
   const operation = run(send, async (review) => {
     if (!(await confirm(review))) return false;
     // The review always yields first, so the operation is stored before the reservation reads it.
     if (!reserveEvmPayment(session, slot.operation as Promise<EvmResult>)) return false;
     held = { review, release: holdWalletLock() };
     show(session, { status: 'submitting', review });
-    // Another tab confirmed a payment while this review was open.
-    other = await readEvmRecord(session).catch(() => undefined);
-    if (other) return false;
-    // From here on a reload finds the payment. Without device storage this tab still knows it.
-    await keepEvmRecord(session, { review, cancels }).catch(() => undefined);
-    return true;
+    try {
+      // Another tab confirmed a payment while this review was open.
+      other = await readEvmRecord(session);
+      if (other) return false;
+      // Or it cancelled the payment this one speeds up.
+      const cancelled = faster.length > 0 ? await readEvmCancelled(session) : [];
+      if (faster.some((prepareId) => cancelled.includes(prepareId))) stopped = cancelledMeanwhile();
+      // From here on a reload and another tab find the payment.
+      else await keepEvmRecord(session, { review, cancels });
+    } catch (error) {
+      // Nothing of this is certain without the device's storage: nothing is signed.
+      stopped = recordsUnavailable(error);
+    }
+    return stopped === undefined;
   });
   slot.operation = operation;
   try {
-    const { payment, review, kept: checked } = await operation;
+    const { payment, review, signed, kept: checked } = await operation;
     stateOf(session)?.payments.set(payment.prepareId, checked);
-    await settle(session, cancels, ended(review, payment));
+    const outcome = ended(review, payment);
+    if (outcome) await settle(session, cancels, outcome);
+    else await keepUnknown(session, { review, cancels, signed });
   } catch (error) {
     if (!held) throw error;
     const { review } = held;
@@ -237,19 +267,25 @@ export async function payEvm(
     if (!failure) {
       await dropEvmRecord(session, review.prepareId).catch(() => undefined);
       show(session, undefined);
-      throw error;
+      throw stopped ?? error;
     }
     const { code, signed } = failure;
-    if (code === 'submit-refused') {
-      await settle(session, cancels, { status: 'refused', review, error });
-    } else {
-      await signEvmRecord(session, review.prepareId, signed).catch(() => undefined);
-      show(session, { status: 'unknown', review, cancels, signed, error });
-    }
+    if (code === 'submit-refused') await settle(session, cancels, { status: 'refused', review, error });
+    else await keepUnknown(session, { review, cancels, signed }, error);
   } finally {
     settleEvmPayment(session, operation);
     held?.release();
   }
+}
+
+// The payment was submitted, and nothing says what became of it: it can be submitted again as it was signed.
+async function keepUnknown(
+  session: OpenPasskey,
+  record: EvmPaymentRecord & { signed: EvmSigned },
+  error?: unknown,
+): Promise<void> {
+  await signEvmRecord(session, record.review.prepareId, record.signed).catch(() => undefined);
+  show(session, { ...record, status: 'unknown', error });
 }
 
 /**
@@ -285,14 +321,16 @@ async function submitAgain(send: WalletEvmSend, record: EvmPaymentRecord): Promi
   let failed: unknown;
   if (signed) {
     try {
-      return ended(review, await send.submit(signed, { outcomeUnknown: true }));
+      const outcome = ended(review, await send.submit(signed, { outcomeUnknown: true }));
+      if (outcome) return outcome;
     } catch (error) {
       if (submitFailure(error)?.code === 'submit-refused') return { status: 'refused', review, error };
       failed = error;
     }
   }
   try {
-    return ended(review, await send.outcome({ network, prepareId, hash: signed?.hash }));
+    const answer = await send.outcome({ network, prepareId, hash: signed?.hash });
+    return ended(review, answer) ?? { ...record, status: 'unknown', error: failed };
   } catch (answer) {
     const unknown: EvmProgress = { ...record, status: 'unknown', error: failed ?? answer };
     const code = passkeyErrorCode(answer);

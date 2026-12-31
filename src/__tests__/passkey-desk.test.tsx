@@ -150,6 +150,10 @@ const mockForgetEvmRecords = jest.fn(async () => undefined);
 jest.mock('../components/home/wallet/passkey-evm-records', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-evm-records'),
   forgetEvmRecords: () => mockForgetEvmRecords(),
+  // The device's records of the EVM payments have their own tests (passkey-evm-payment.test.ts); here they are empty.
+  readEvmRecord: async () => undefined,
+  readEvmCancelled: async () => [],
+  keepEvmRecord: async () => undefined,
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
@@ -11673,7 +11677,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         });
       async function openOn(path: string, glass: boolean, settings: unknown = MAINNET) {
         mockGetWalletSettings.mockResolvedValue(settings);
-        open(ring(), { bitcoinNetwork: 'mainnet' });
+        open(ring(), { bitcoinNetwork: 'mainnet', accountId: 'account-1' });
         return renderDesk({}, path, glass);
       }
 
@@ -11722,6 +11726,26 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await openOn('/wallet/send/evm', false);
         expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument();
         expect(mockEvmPage).not.toHaveBeenCalled();
+      });
+
+      it('offers nothing any more when a later config read fails, until one answers again', async () => {
+        evmConfig(true, 'Ethereum');
+        await openOn('/wallet/send/evm', false);
+        expect(screen.getByTestId('evm-page')).toBeInTheDocument();
+        const { onChanged } = mockEvmPage.mock.calls.at(-1)?.[0] as { onChanged: () => void };
+        mockGetConfig.mockRejectedValue(new Error('server error'));
+        // The wallet is read again after a payment; the answer before still says that the family is on.
+        await act(async () => onChanged());
+        await waitFor(() => expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument());
+        expect(screen.queryByTestId('evm-page')).toBeNull();
+        await browse('/wallet/send');
+        expect(screen.queryByRole('button', { name: ENTRY })).toBeNull();
+        await browse('/wallet/send/evm');
+        evmConfig(true, 'Ethereum');
+        await act(async () => {
+          fireEvent.click(within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }));
+        });
+        await waitFor(() => expect(screen.getByTestId('evm-page')).toBeInTheDocument());
       });
 
       it('waits while another payment of the wallet is being submitted', async () => {

@@ -149,6 +149,19 @@ for (const [device, viewport] of Object.entries(SIZES)) {
       await expect(page.getByTestId('passkey-evm-assets-failed')).toBeVisible();
       await shoot(page, `passkey-evm-assets-failed-${device}.png`);
     });
+
+    test('starts no payment while the storage of the browser does not respond', async ({ page }) => {
+      // Only the records of the EVM payments are listed by their keys (passkey-evm-records.ts).
+      await page.addInitScript(() => {
+        IDBObjectStore.prototype.getAllKeys = () => {
+          throw new Error('storage refused');
+        };
+      });
+      await openForm(page);
+      await expect(page.getByTestId('passkey-evm-assets-failed')).toContainText('The storage of this browser');
+      await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+      await shoot(page, `passkey-evm-storage-${device}.png`);
+    });
   });
 }
 
