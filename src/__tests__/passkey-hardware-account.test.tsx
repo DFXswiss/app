@@ -69,6 +69,23 @@ describe('the view of a hardware wallet account', () => {
     expect(screen.getAllByText('Sent Bitcoin')).toHaveLength(2);
   });
 
+  it('never shows the queued payment of another wallet of the account, and keeps its own', () => {
+    // wallet-api names the oldest queued payment of the whole account in the view of every wallet.
+    const other = { txid: 'aa'.repeat(32), status: 'queued', amount: 25_000, fee: 141 };
+    const { unmount } = show({ view: { account: { ...ACCOUNT, outgoing: [], unresolvedPayment: other } as never } });
+    expect(screen.getAllByText('Sent Bitcoin')).toHaveLength(1);
+    expect(screen.queryByText(/0\.00025/)).not.toBeInTheDocument();
+    unmount();
+
+    // Its own queued payment is among `outgoing`, also while the older one of the other wallet is the unresolved one.
+    const own = { ...other, txid: 'ef'.repeat(32), amount: 15_000 };
+    show({ view: { account: { ...ACCOUNT, outgoing: [own], unresolvedPayment: other } as never } });
+    expect(screen.getAllByText('Sent Bitcoin')).toHaveLength(2);
+    expect(screen.getByText(/0\.00015 BTC/)).toBeInTheDocument();
+    expect(screen.getByText('Being sent')).toBeInTheDocument();
+    expect(screen.queryByText(/0\.00025/)).not.toBeInTheDocument();
+  });
+
   it('never shows a payment that was only prepared, whichever session prepared it, and keeps the sent ones', () => {
     // As wallet-api answers it (preparedView): the txid of the unsigned transaction, no history id, live until expiresAt.
     const prepared = {

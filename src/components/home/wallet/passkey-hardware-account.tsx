@@ -47,7 +47,9 @@ export default function PasskeyHardwareAccount({
     items: historyWithPayments(
       historyItems(account.history, t, locale),
       account.history.map(({ txid }) => ({ id: txid, txids: [txid] })),
-      shownOutgoing(account.unresolvedPayment ?? undefined, account.outgoing ?? []),
+      // `outgoing` holds every payment of this wallet, a queued one too. `unresolvedPayment` is the oldest queued one of
+      // any wallet of the account, so it is no payment of this history.
+      shownOutgoing(undefined, account.outgoing ?? []),
       ({ txid }) => txid,
       t,
       account.outgoing,
