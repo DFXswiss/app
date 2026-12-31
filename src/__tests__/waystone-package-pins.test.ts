@@ -22,9 +22,11 @@ import { join } from 'path';
 // request of a device), the next receive address of a wallet (`WalletReceive`) and a long poll of a Spark send that an
 // `AbortSignal` ends; a failed asset list of react's asset context is logged and keeps the list loaded before, so it is
 // no uncaught error; and `useSparkWallet` cancels a Lightning send whose view closes before the user's yes
-// (`cancelSend`). Wallet 2.0.0-beta.25, whose Spark code (`dist/spark`) has the bytes of 2.0.0-beta.14, does not read the
-// `cancelled` callback of that cancel: it asks for the confirmation once the send is prepared, react answers no for a
-// cancelled send, and the wallet then closes it as declined (`user-declined`).
+// (`cancelSend`). Wallet 2.0.0-beta.25 does not read the `cancelled` callback of that cancel, as 2.0.0-beta.14 did not:
+// it asks for the confirmation once the send is prepared, react answers no for a cancelled send, and the wallet then
+// closes it as declined (`user-declined`). The Spark code of 2.0.0-beta.25 differs from 2.0.0-beta.14 in the direct check
+// of a scanned link: it runs from the confirming click on, beside the passkey step, and is still required before a leaf
+// swap is confirmed and before the signature.
 // Core 2.0.0-beta.13 and react 2.0.0-beta.15 (core ^2.0.0-beta.13) before them were the release of DFXswiss/packages#423
 // (their `gitHead` d50e51a1): the calls of the key pair login (`getInviteConfig`, `requestKeyPairChallenge`,
 // `signInWithKeyPair`) with their types, and `AccountMergePreview.loginKey`. Against core 2.0.0-beta.9 and react
