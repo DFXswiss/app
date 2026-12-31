@@ -94,8 +94,8 @@ export function useWeb3(): Web3Interface {
           chainId,
           chainName: 'Polygon Mainnet',
           nativeCurrency: {
-            name: 'Matic Token',
-            symbol: 'MATIC',
+            name: 'POL',
+            symbol: 'POL',
             decimals: 18,
           },
           rpcUrls: ['https://polygon-rpc.com/'],
