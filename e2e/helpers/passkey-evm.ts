@@ -1,6 +1,6 @@
 import { hkdfSync } from 'node:crypto';
 import { entropyToMnemonic } from '@scure/bip39';
-import { wordlist } from '@scure/bip39/wordlists/english';
+import { wordlist } from '@scure/bip39/wordlists/english.js';
 import type { Page, Route } from '@playwright/test';
 import { HDNodeWallet, Interface, Transaction, type TransactionLike } from 'ethers';
 import { DESK_PRF_BYTES } from '../passkey-desk-authenticator';
