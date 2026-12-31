@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * The outlines of the wallet's surfaces in the glass design, read from the computed styles. A surface is any painted,
@@ -64,6 +64,13 @@ export async function darkEdges(page: Page): Promise<string[]> {
     }
     return Array.from(new Set(found));
   });
+}
+
+/** An enabled main button has an edge in the system's ButtonText (black in the gate) where colours are forced. */
+export async function expectSystemEdge(button: Locator): Promise<void> {
+  await expect
+    .poll(() => button.evaluate((node) => getComputedStyle(node, '::after').boxShadow))
+    .toContain('rgb(0, 0, 0) 0px 0px 0px 1px');
 }
 
 /** The outline of the first element of every selector, as `<selector> <width> <style>`; `none` where it has none. */

@@ -9,7 +9,8 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { createRef, useState, type JSX, type RefObject } from 'react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { PASSKEY_CARD_BACKGROUND } from '../components/home/wallet/passkey-wallet-card';
 import PasskeyWelcome, { PasskeyCreating } from '../components/home/wallet/passkey-welcome';
 
@@ -207,6 +208,43 @@ describe('PasskeyWelcome', () => {
     render(<Harness initial="DFX Wallet 2026-11-28 09:05" />);
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
+// Owner decision of 2026-12-30: the glass design asks for the name only.
+describe('PasskeyWelcome in the glass design', () => {
+  function Glass({ initial }: { initial: string }): JSX.Element {
+    return (
+      <GlassDesignContext.Provider value={createRef<Set<string>>() as RefObject<Set<string>>}>
+        <Harness initial={initial} />
+      </GlassDesignContext.Provider>
+    );
+  }
+
+  it('greets and asks for the name, without the sentences on the passkey, self-custody and the 12 words', () => {
+    render(<Glass initial="DFX Wallet" />);
+    expect(screen.getByRole('heading', { name: 'Welcome to DFX' })).toHaveFocus();
+    const name = screen.getByLabelText('Give your wallet a name');
+    expect(name).toHaveValue('DFX Wallet');
+    expect(name).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByTestId('passkey-welcome-custody')).toBeNull();
+    expect(screen.queryByText(/passkey/i)).toBeNull();
+    expect(screen.queryByText('1 to 64 characters.')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create wallet' }));
+    expect(onCreate).toHaveBeenCalledWith('DFX Wallet');
+  });
+
+  it('still names the rule a wrong name breaks, tied to the field', () => {
+    onCreate.mockClear();
+    render(<Glass initial="" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create wallet' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Please enter a wallet name.');
+    expect(screen.getByLabelText('Give your wallet a name')).toHaveAttribute(
+      'aria-describedby',
+      'passkey-wallet-name-error',
+    );
     expect(onCreate).not.toHaveBeenCalled();
   });
 });

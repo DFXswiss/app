@@ -50,34 +50,9 @@
       "reason": "Sets the commit statuses of the light checks on the head of a dispatch into develop to the results of the two light jobs, and heavy test rows, no light check, to the verdict of the job lint on the rows of the touched test runs. Checks out nothing; not a code or test suite."
     },
     {
-      "workflow": ".github/workflows/visual-update.yml",
-      "job": "resolve",
-      "reason": "Resolves the branch and commit of a baseline update from the event and checks the spec files of a partial run. Housekeeping, not a code or test suite."
-    },
-    {
-      "workflow": ".github/workflows/visual-update.yml",
-      "job": "render",
-      "reason": "Renders the visual baselines of a same-repository branch in the pinned image on an explicit manual start (workflow_dispatch only). Baseline maintenance, not author CI."
-    },
-    {
-      "workflow": ".github/workflows/visual-update.yml",
-      "job": "partial",
-      "reason": "Renders the visual baselines of the named spec files only (input specs) in the pinned image on an explicit manual start (workflow_dispatch only). Baseline maintenance, not author CI."
-    },
-    {
-      "workflow": ".github/workflows/visual-update.yml",
-      "job": "commit",
-      "reason": "Commits the rendered baselines through the GraphQL API. Baseline maintenance, not a code or test suite."
-    },
-    {
       "workflow": ".github/workflows/light-cancel-pr-ci.yml",
       "job": "cancel",
       "reason": "Canceller of the CI start rule: its run enters the concurrency group of the light checks of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
-    },
-    {
-      "workflow": ".github/workflows/heavy-cancel-visual-update.yml",
-      "job": "cancel",
-      "reason": "Canceller of the CI start rule for the visual baselines update: its run enters the concurrency group of a pushed branch or a closed pull request and cancels the older run; the job itself is always skipped and runs nothing. Not a code or test suite."
     },
     {
       "workflow": ".github/workflows/release-source-branch.yml",

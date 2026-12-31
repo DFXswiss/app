@@ -82,9 +82,9 @@ afterEach(() => {
   delete window.__dfxWalletSellFlowOff;
 });
 
-// The code of the wallet's own bank purchase loads as soon as /wallet/buy with it is the page (REVIEW.md, 100 ms: no
-// page requests its code after its data), not when the desk renders the page after its gates; on any other page, with
-// the switch off, or outside a router, it does not.
+// The code of the wallet's own bank purchase loads as soon as /wallet/buy with it is the page (REVIEW.md, response
+// times: no page requests its code after its data), not when the desk renders the page after its gates; on any other
+// page, with the switch off, or outside a router, it does not.
 describe('WalletBuyPreload', () => {
   function renderAt(path: string) {
     return render(
@@ -503,6 +503,39 @@ describe('WalletTrade', () => {
     expect(mockSellProps).not.toHaveBeenCalled();
     expect(mockBuyProps).not.toHaveBeenCalled();
     expect(mockFlowProps).not.toHaveBeenCalled();
+  });
+
+  it("hands the EVM side to the wallet's own flows only, never to the forms of the app", async () => {
+    const evm = { address: '0xe0', networks: ['Ethereum'], signLogin: jest.fn() };
+    const handlers = { onDone: jest.fn(), onBusy: jest.fn(), onHolding: jest.fn() };
+    const trade = (kind: 'buy' | 'sell') => (
+      <WalletTrade kind={kind} blockchain="Bitcoin" {...handlers} evm={evm as never} />
+    );
+    setSwitches(true, true, true);
+    const own = render(
+      <>
+        {trade('buy')}
+        {trade('sell')}
+      </>,
+    );
+    expect(await screen.findByTestId('wallet-buy-flow')).toBeInTheDocument();
+    expect(await screen.findByTestId('wallet-sell-flow')).toBeInTheDocument();
+    expect(mockFlowProps).toHaveBeenLastCalledWith(expect.objectContaining({ evm }));
+    expect(mockSellFlowProps).toHaveBeenLastCalledWith(expect.objectContaining({ evm }));
+    own.unmount();
+
+    setSwitches(false);
+    render(
+      <>
+        {trade('buy')}
+        {trade('sell')}
+      </>,
+    );
+    expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
+    expect(await screen.findByTestId('sell-screen')).toBeInTheDocument();
+    for (const props of [mockBuyProps, mockSellProps]) {
+      expect(JSON.stringify(props.mock.calls)).not.toContain('0xe0');
+    }
   });
 
   it('shows the app buy form with both switches on while the runtime override switches walletBuyFlow off', async () => {

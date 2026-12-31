@@ -34,6 +34,7 @@ let mockSessionKey: string | undefined = 's7';
 jest.mock('@dfx.swiss/react', () => ({
   ...jest.requireActual('../test-utils/personal-iban-sdk-mock').personalIbanSdkMock,
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   FiatPaymentMethod: { BANK: 'Bank' },
   PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
   TransactionError: {
@@ -99,6 +100,8 @@ import {
   SESSION_USER_TIMEOUT_MS,
   useWalletBuyQuote,
 } from '../components/home/wallet-buy/wallet-buy-quote.hook';
+import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
+import { EVM_CONFIRM_FAILED } from '../components/home/wallet-trade-kit/evm-trade';
 
 // As GET /v1/fiat answers them: CHF and EUR offer a personal IBAN (personalIbanAvailable), USD does not.
 const CHF = { name: 'CHF', sellable: true, personalIbanAvailable: true };
@@ -274,6 +277,100 @@ describe('classifyBuy', () => {
     [{ provisionalApproval: true, isValid: false, error: 'KycRequired' }, { kind: 'offer' }],
   ])('reads %p', (answer, read) => {
     expect(classifyBuy(answer as never)).toEqual(read);
+  });
+});
+
+describe('useWalletBuyQuote with the EVM side of the wallet', () => {
+  const COIN = { id: 1, name: 'BTC', uniqueName: 'Bitcoin/BTC', category: 'Public', blockchain: 'Bitcoin' };
+  const USDC = { id: 2, name: 'USDC', uniqueName: 'Ethereum/USDC', category: 'Public', blockchain: 'Ethereum' };
+  const HIDDEN = { ...USDC, id: 3, uniqueName: 'Ethereum/P', category: 'Private' };
+  const receiveBuy = jest.fn();
+  const confirmBuy = jest.fn();
+  const evm = { networks: ['Ethereum'], receiveBuy, confirmBuy } as never;
+  const off = { networks: [], receiveBuy, confirmBuy } as never;
+  const show = (side = evm) => renderHook(() => useWalletBuyQuote('Bitcoin' as never, side));
+
+  beforeEach(() => {
+    receiveBuy.mockReset();
+    confirmBuy.mockReset();
+    mockGetAssets.mockImplementation((chains: string[]) => (chains[0] === 'Bitcoin' ? [COIN] : [USDC, HIDDEN]));
+    receiveBuy.mockImplementation((data: { exactPrice?: boolean; amount: number }) =>
+      Promise.resolve(quoteOf({ asset: USDC, amount: data.amount, exactPrice: data.exactPrice === true })),
+    );
+  });
+
+  it('offers Bitcoin first and then the assets of the networks, and quotes each on its own way', async () => {
+    const { result } = show();
+    expect(result.current.assets).toEqual([COIN, USDC]);
+    expect(result.current.asset).toBe(COIN);
+    await settle();
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+    expect(receiveBuy).not.toHaveBeenCalled();
+
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+    expect(receiveBuy).toHaveBeenCalledWith(expect.objectContaining({ asset: USDC }));
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, buy: { asset: USDC } });
+
+    confirmBuy.mockResolvedValue(undefined);
+    await act(async () => {
+      await expect(result.current.confirm(quoteOf({ asset: USDC }) as never)).resolves.toBe('confirmed');
+    });
+    expect(confirmBuy).toHaveBeenCalledWith(1);
+    expect(mockConfirmFor).not.toHaveBeenCalled();
+  });
+
+  it('is the purchase of Bitcoin alone while the wallet names no EVM network', () => {
+    const { result } = show(off);
+    expect(result.current.assets).toEqual([COIN]);
+    expect(mockGetAssets.mock.calls.every(([chains]) => chains.length === 1 && chains[0] === 'Bitcoin')).toBe(true);
+  });
+
+  it('takes no answer for another asset or network as an offer', async () => {
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    for (const asset of [COIN, { ...USDC, blockchain: 'Base' }]) {
+      receiveBuy.mockResolvedValue(quoteOf({ asset, exactPrice: true }));
+      act(() => result.current.retry());
+      await settle();
+      expect(result.current.state).toEqual({ kind: 'error', message: INVALID_OFFER, unreachable: false });
+    }
+  });
+
+  it.each(['taken', 'failed', 'refused'] as const)(
+    'says when the EVM address could not be used (%s)',
+    async (fault) => {
+      receiveBuy.mockRejectedValue(new EvmLoginError(fault));
+      const { result } = show();
+      act(() => result.current.setAsset('Ethereum/USDC'));
+      await settle();
+      expect(result.current.state).toEqual({ kind: 'evmLogin', fault });
+    },
+  );
+
+  it('calls a confirmation whose sign-in failed not carried out, never unknown', async () => {
+    const { result } = show();
+    await settle();
+    confirmBuy.mockRejectedValue(new EvmLoginError('failed'));
+    await act(async () => {
+      await expect(result.current.confirm(quoteOf({ asset: USDC }) as never)).resolves.toBe('failed');
+    });
+    expect(result.current.confirmError).toBe(EVM_CONFIRM_FAILED);
+  });
+
+  it('asks for the lists of all its networks again', async () => {
+    mockAssetsLoading = true;
+    mockFetchAssets.mockResolvedValue([
+      { ...USDC, buyable: true },
+      { ...COIN, buyable: true },
+      { ...HIDDEN, buyable: true },
+    ]);
+    const { result } = show();
+    await act(async () => result.current.retryCatalog());
+    expect(mockFetchAssets).toHaveBeenCalledWith(['Bitcoin', 'Ethereum']);
+    expect(result.current.assets.map((item) => item.uniqueName)).toEqual(['Bitcoin/BTC', 'Ethereum/USDC']);
+    await settle();
   });
 });
 
@@ -495,8 +592,8 @@ describe('useWalletBuyQuote', () => {
     expect(mockReceiveFor.mock.calls.every(([data]) => data.amount === 100)).toBe(true);
   });
 
-  // REVIEW.md, 100 ms: the first quote, of the prefilled amount, waits for nothing; only a change by the customer
-  // settles first (QUOTE_DEBOUNCE_MS).
+  // REVIEW.md, response times: the first quote, of the prefilled amount, waits for nothing; only a change by the
+  // customer settles first (QUOTE_DEBOUNCE_MS).
   it('asks for the first quote at once and waits only for typed changes to settle', async () => {
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     expect(mockReceiveFor).toHaveBeenCalledTimes(2);
@@ -1079,8 +1176,8 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toEqual({ kind: 'error', message: 'Odd', unreachable: false });
   });
 
-  // The quote does not wait for the account's user and personal IBAN rows (REVIEW.md, 100 ms): it goes out with them,
-  // without a provider, and no quote is payable while the automatic Bank Frick default may still apply.
+  // The quote does not wait for the account's user and personal IBAN rows (REVIEW.md, response times): it goes out with
+  // them, without a provider, and no quote is payable while the automatic Bank Frick default may still apply.
   function pendingAccount() {
     mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
     mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };

@@ -78,6 +78,12 @@ jest.mock('@dfx.swiss/react', () => ({
   useUserContext: () => ({ addSpecialCode: () => undefined, reloadUser: () => undefined }),
 }));
 
+// The user the app has loaded for its DFX session (customer-user.hook.ts has its own test); here only what the wallet gets.
+let mockCustomerUser: { kyc: { level: number } } | undefined;
+jest.mock('../hooks/customer-user.hook', () => ({
+  useCustomerUser: () => ({ user: mockCustomerUser, isSettled: true }),
+}));
+
 jest.mock('../hooks/wallets/metamask.hook', () => ({
   WalletType: { META_MASK: 'MetaMask', RABBY: 'Rabby', IN_APP_BROWSER: 'InAppBrowser' },
   useMetaMask: () => ({ getWalletType: () => undefined }),
@@ -277,6 +283,7 @@ beforeEach(() => {
   mockIsEmbedded = false;
   mockInvite = undefined;
   mockInvitePending = false;
+  mockCustomerUser = undefined;
   localStorage.removeItem('dfx.srv.deliveredInvite');
   // the device keeps the invite itself unless a test switches the DFX API's pendingInvite on
   setInviteSwitches({ invitation: true, pendingInvite: false });
@@ -394,6 +401,17 @@ require(path);`,
     expect(screen.queryByRole('link', { name: 'Open in its own tab' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['the KYC level of the user the app holds', { kyc: { level: 0 } }, 0],
+    ['no KYC level without a user', undefined, undefined],
+  ])('hands the passkey connector %s', async (_name, user, kycLevel) => {
+    mockCustomerUser = user;
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ kycLevel }));
+  });
+
   it('tells the passkey connector that an invitation link is pending', async () => {
     mockInvite = 'Partner';
     renderConnect(WalletType.PASSKEY);
@@ -482,6 +500,9 @@ require(path);`,
     const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
     expect(form.type).toBe(WalletTrade);
     expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
+    const evm = { address: '0xe0', networks: ['Ethereum'], signLogin: jest.fn() };
+    const withEvm = walletTrade('buy', { blockchain: 'Bitcoin', onDone, onBusy, onHolding, evm });
+    expect(withEvm.props).toMatchObject({ evm });
   });
 
   it('hands the support pages to the passkey connector for /wallet/support and below', async () => {
@@ -495,9 +516,9 @@ require(path);`,
     expect(pages.props).toEqual({ page: 'support-new', actions });
   });
 
-  // The wallet requests the code of the support pages on their arrival, beside its DFX sign-in (docs/100-ms-rule.md).
-  // An unhandled chunk error would reach installChunkErrorHandling (src/util/client-error.ts), which reports it and
-  // reloads the page; the slot requests the code again instead.
+  // The wallet requests the code of the support pages on their arrival, beside its DFX sign-in
+  // (docs/response-time-rule.md). An unhandled chunk error would reach installChunkErrorHandling
+  // (src/util/client-error.ts), which reports it and reloads the page; the slot requests the code again instead.
   it('hands the request of the support code to the passkey connector, which handles a failed chunk request so no unhandled rejection fires', async () => {
     renderConnect(WalletType.PASSKEY);
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
@@ -544,7 +565,8 @@ require(path);`,
   });
 
   // The wallet requests the code of the KYC flow on the arrival of its page, beside its DFX sign-in
-  // (docs/100-ms-rule.md); a failed chunk request is handled, so no unhandled rejection reaches installChunkErrorHandling.
+  // (docs/response-time-rule.md); a failed chunk request is handled, so no unhandled rejection reaches
+  // installChunkErrorHandling.
   it('hands the request of the KYC code to the passkey connector, which handles a failed chunk request', async () => {
     renderConnect(WalletType.PASSKEY);
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();

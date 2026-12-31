@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { parse } from 'yaml';
 import { bashSyntaxOf, checkWorkflows, isBash, main, runEntry } from './container-shell.mjs';
 
 test('each Bash-only syntax is found', () => {
@@ -62,21 +61,6 @@ test('the shell comes from the step, the job, the workflow or sh', () => {
   assert.deepEqual(checkWorkflows(workflows), [
     'step.yml: job a, step "step 2" uses [[ ]] but runs in sh',
     'wrong.yml: job a, step "S" uses [[ ]] but runs in sh',
-  ]);
-});
-
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
-
-test('the job partial as merged with #2474 (no defaults) fails', () => {
-  const doc = parse(fs.readFileSync(path.join(ROOT, '.github/workflows/visual-update.yml'), 'utf8'));
-  assert.deepEqual(checkWorkflows({ 'visual-update.yml': doc }), []);
-  delete doc.jobs.partial.defaults;
-  const finding = (step) => (syntax) => `visual-update.yml: job partial, step "${step}" uses ${syntax} but runs in sh`;
-  const render = ['set -o pipefail', '[[ ]]', '<<< here-string', 'array assignment', 'array element', 'read -a'];
-  const collect = ['set -o pipefail', '<<< here-string', 'array element', 'read -a'];
-  assert.deepEqual(checkWorkflows({ 'visual-update.yml': doc }), [
-    ...[...render, '${var/...} substitution'].map(finding('Render every screenshot of the named specs')),
-    ...collect.map(finding('Collect the rendered files')),
   ]);
 });
 
