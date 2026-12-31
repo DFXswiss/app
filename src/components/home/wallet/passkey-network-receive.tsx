@@ -135,7 +135,7 @@ export function PasskeyTestnetNotice({ className }: { className: string }): JSX.
 // The line under the choice that names the network the deposit view is for.
 // `top`: the label is the first line of the screen (the result of a Send, whose page shows no bar), so it keeps the
 // distance to the top the page bar would give.
-function NetworkIdentity({ network, label, top = false }: { network: ReceiveNetwork; label: string; top?: boolean }) {
+export function NetworkIdentity({ network, label, top = false }: { network: string; label: string; top?: boolean }) {
   return (
     <p
       data-testid="passkey-deposit-network"
@@ -494,8 +494,7 @@ export function PasskeyNetworkReceive({
   );
   const unavailable = (network: WalletNetwork) => view(network)({ status: 'unavailable' });
 
-  function deposit(network: ReceiveNetwork): JSX.Element {
-    if (network === 'evm') return <>{evm}</>;
+  function deposit(network: WalletNetwork): JSX.Element {
     if (network === 'bitcoin') {
       return sources.bitcoin ? (
         <DerivedDeposit
@@ -563,10 +562,12 @@ export function PasskeyNetworkReceive({
         label={glass ? (network) => (network === 'bitcoin' ? t('On-Chain') : label(network)) : label}
         onChoose={setChosen}
       />
-      {chosen ? (
+      {/* The EVM view names its network itself. */}
+      {chosen === 'evm' ? (
+        evm
+      ) : chosen ? (
         <>
-          {/* The EVM view names its network itself. */}
-          {chosen === 'evm' || (glass && mode === 'mainnet' && choices.length > 1) ? null : (
+          {glass && mode === 'mainnet' && choices.length > 1 ? null : (
             <NetworkIdentity network={chosen} label={label(chosen)} />
           )}
           {/* A new network is a new view: nothing of the address before stays on the screen or the clipboard line. */}
