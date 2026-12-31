@@ -1299,7 +1299,9 @@ describe('ComplianceBankTxUnassignedScreen with the preview of an assignment', (
 
   it.each<[string, unknown]>([
     ['nothing', undefined],
-    ['another bank transaction', buyPreview({ bankTx: { id: 43 } })],
+    ['another bank transaction', buyPreview({ bankTx: { id: 43, amount: 100.5, currency: 'EUR' } })],
+    ['no amount', buyPreview({ bankTx: { id: 42, currency: 'EUR' } })],
+    ['no currency', buyPreview({ bankTx: { id: 42, amount: 100.5 } })],
     ['another type', typePreview()],
     [
       'another buy route',
@@ -1396,7 +1398,7 @@ describe('ComplianceBankTxUnassignedScreen with the preview of an assignment', (
     fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
     await waitFor(() => expectNothingToSave());
 
-    mockGetAssignmentPreview.mockResolvedValue(buyPreview({ bankTx: { id: 43 } }));
+    mockGetAssignmentPreview.mockResolvedValue(buyPreview({ bankTx: { id: 43, amount: 100.5, currency: 'EUR' } }));
     await checkBuyId('7');
     expect(await screen.findByTestId('assignment-preview')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

@@ -13,6 +13,8 @@ let mockSessionUser: { kyc: { level: number }; mail?: string; capabilities?: unk
 
 jest.mock('@dfx.swiss/react', () => ({
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
+  AssetType: { COIN: 'Coin', TOKEN: 'Token' },
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   TransactionError: {
     AMOUNT_TOO_LOW: 'AmountTooLow',
     AMOUNT_TOO_HIGH: 'AmountTooHigh',
@@ -64,6 +66,7 @@ import {
   SELL_QUOTE_TIMEOUT_MS,
   useWalletSellQuote,
 } from '../components/home/wallet-sell/wallet-sell-quote.hook';
+import { EvmLoginError } from '../components/home/wallet-trade-kit/evm-orders.hook';
 
 const CHF = { name: 'CHF', sellable: true };
 const EUR = { name: 'EUR', sellable: true };
@@ -160,6 +163,143 @@ describe('judgeSellAnswer', () => {
       unreachable: false,
     });
     expect(judgeSellAnswer(sale() as never, 0.001)).toBeUndefined();
+  });
+});
+
+describe('useWalletSellQuote with the EVM side of the wallet', () => {
+  const CONTRACT = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+  const DEPOSIT = '0x1111111111111111111111111111111111111111';
+  const COIN = { ...BTC, blockchain: 'Bitcoin', uniqueName: 'Bitcoin/BTC' };
+  const USDC = {
+    id: 2,
+    name: 'USDC',
+    uniqueName: 'Ethereum/USDC',
+    category: 'Public',
+    blockchain: 'Ethereum',
+    type: 'Token',
+    chainId: CONTRACT,
+    decimals: 6,
+  };
+  const BROKEN = { ...USDC, id: 3, uniqueName: 'Ethereum/X', name: 'X', chainId: undefined };
+  const receiveSell = jest.fn();
+  const spendable = jest.fn();
+  const evm = { networks: ['Ethereum'], address: '0xown', payments: { spendable }, receiveSell };
+  const show = (side: unknown = evm) => renderHook(() => useWalletSellQuote('Bitcoin' as never, false, side as never));
+  const answer = (overrides: Record<string, unknown> = {}) =>
+    sale({ asset: USDC, blockchain: 'Ethereum', depositAddress: DEPOSIT, maxVolume: 10000, ...overrides });
+
+  beforeEach(() => {
+    receiveSell.mockReset();
+    spendable.mockReset();
+    spendable.mockResolvedValue({ amount: '500.25', feeCoinMissing: false });
+    mockGetAssets.mockImplementation((chains: string[]) => (chains[0] === 'Bitcoin' ? [COIN] : [USDC, BROKEN]));
+    receiveSell.mockImplementation((data: { amount: number }) => Promise.resolve(answer({ amount: data.amount })));
+  });
+
+  it('offers the assets the wallet can pay, with their own balance, decimals and way of the quote', async () => {
+    const { result } = show();
+    expect(result.current.assets).toEqual([COIN, USDC]);
+    await settle();
+    expect(receiveSell).not.toHaveBeenCalled();
+    act(() => result.current.setAmount('0.002'));
+    mockReceiveFor.mockClear();
+
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    // The amount typed for Bitcoin is none of this asset, and neither is its balance.
+    expect(result.current.amount).toBe('300');
+    expect(result.current.balanceLoading).toBe(true);
+    expect(result.current.balance).toBeUndefined();
+    await settle();
+    expect(spendable).toHaveBeenCalledWith({ network: 'Ethereum', contract: CONTRACT });
+    expect(result.current).toMatchObject({ balance: 500.25, balanceLoading: false, feeCoinMissing: false });
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+    expect(receiveSell).toHaveBeenCalledTimes(2);
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, sell: { asset: USDC } });
+
+    act(() => result.current.setAmount('1.1234567'));
+    expect(result.current.amount).toBe('300');
+    act(() => result.current.setAmount('1.123456'));
+    expect(result.current.amount).toBe('1.123456');
+  });
+
+  it.each([
+    ['the family is off', { ...evm, networks: [], payments: undefined }],
+    ['the wallet cannot pay on it yet', { ...evm, payments: undefined }],
+  ])('is the sale of Bitcoin alone while %s', (_name, side) => {
+    const { result } = show(side);
+    expect(result.current.assets).toEqual([COIN]);
+    expect(mockGetAssets.mock.calls.every(([chains]) => chains[0] === 'Bitcoin')).toBe(true);
+  });
+
+  it('says when the coin for the network fee is missing, and knows no balance without an answer', async () => {
+    spendable.mockResolvedValue({ amount: '500', feeCoinMissing: true });
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    expect(result.current.feeCoinMissing).toBe(true);
+    act(() => result.current.setAsset('Bitcoin/BTC'));
+    expect(result.current.feeCoinMissing).toBe(false);
+    await settle();
+
+    for (const none of [() => Promise.resolve(undefined), () => Promise.reject(new Error('down'))]) {
+      spendable.mockImplementation(none);
+      act(() => result.current.setAsset('Ethereum/USDC'));
+      await settle();
+      expect(result.current).toMatchObject({ balance: undefined, balanceLoading: false, feeCoinMissing: false });
+      act(() => result.current.setAsset('Bitcoin/BTC'));
+      await settle();
+    }
+  });
+
+  it('offers the amount DFX rounded to, and refuses an order the wallet must not pay', async () => {
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    act(() => result.current.setAmount('123.4567'));
+    receiveSell.mockResolvedValue(answer({ amount: 123.45 }));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'rounded', amount: '123.45' });
+
+    receiveSell.mockResolvedValue(answer({ amount: 124 }));
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'error', message: SELL_OFFER_MISMATCH });
+
+    receiveSell.mockResolvedValue(answer({ amount: 123.4567, depositAddress: 'bc1qdeposit' }));
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'error', message: SELL_OFFER_INVALID });
+  });
+
+  it.each(['taken', 'failed', 'refused'] as const)(
+    'says when the EVM address could not be used (%s)',
+    async (fault) => {
+      receiveSell.mockRejectedValue(new EvmLoginError(fault));
+      const { result } = show();
+      act(() => result.current.setAsset('Ethereum/USDC'));
+      await settle();
+      expect(result.current.state).toEqual({ kind: 'evmLogin', fault });
+    },
+  );
+
+  it('knows the network fee of an EVM sale only once the wallet answered, and asks it again', async () => {
+    const answered = deferred<{ amount: string; feeCoinMissing: boolean } | undefined>();
+    spendable.mockReturnValue(answered.promise);
+    const { result } = show();
+    // Bitcoin pays its fee from itself.
+    expect(result.current.feeCheck).toBe('known');
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+    expect(result.current.feeCheck).toBe('pending');
+    await act(async () => answered.resolve(undefined));
+    expect(result.current.feeCheck).toBe('unknown');
+
+    const again = deferred<{ amount: string; feeCoinMissing: boolean }>();
+    spendable.mockReturnValue(again.promise);
+    act(() => result.current.retryFeeCheck());
+    expect(result.current.feeCheck).toBe('pending');
+    await act(async () => again.resolve({ amount: '500', feeCoinMissing: true }));
+    expect(result.current).toMatchObject({ feeCheck: 'known', feeCoinMissing: true, balance: 500 });
   });
 });
 
