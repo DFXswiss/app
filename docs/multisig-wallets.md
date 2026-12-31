@@ -31,13 +31,23 @@ Every newer answer counts for the views that are open as well:
   prepared in between is refused before any key signs.
 - The upper bound of the send form is the `spendable` of the newest answer.
 - A payment that is being sent, or whose outcome is still to be seen, keeps its view (MS-15).
+- A payment whose submit failed counts as sent as soon as its key set lists it as on its way or in the history.
+- A key set another device has bound meanwhile needs no proof here: a setup goes on to its wallet sheet, a take-over opens
+  the wallet.
+- A setup whose key set the account no longer lists after "Done" returns to the page.
 
 The own-key views follow the live updates of the open session. The overview, Receive and the view of a wallet that could
 not be loaded have the control "Reload data": until wallet-api has answered or failed the button is off and "Reloading…"
-shows below it, also in the view opened meanwhile; a failure then shows its sentence. No view loads anything by a timer
-of its own: the end of a first scan reaches Receive as an event of wallet-api (RCV-4). Without internet they show "Your
-own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of the desk
-takes the place of the page.
+shows below it, also in the view opened meanwhile; a failure then shows its sentence. No view asks for news by a timer:
+the end of a first scan reaches Receive as an event of wallet-api (RCV-4). The one timer of these views waits for the end
+of a lifetime wallet-api named, of a prepared payment (MS-9, MS-16) or of a proof request (MS-6). Without internet they
+show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
+the desk takes the place of the page.
+
+wallet-api sends no event when a payment of a key set is prepared or released, when a key set is added, bound, moved or
+removed, or when its first scan ends without a change of an address. What another tab or device did of these shows with
+the next answer: after another event of the account, when the page is shown again or the internet is back, or with
+"Reload data".
 
 ## Set up and take over
 
@@ -67,9 +77,10 @@ takes the place of the page.
   key and stores the key set as MS-4 says. With the wallet key in the set it binds at once, otherwise the user connects
   a BitBox02 of the set, which registers the account where it does not hold it yet and signs the proof. For a key set
   another account has bound wallet-api asks for a second key (`SecondProofRequired`): another BitBox02 of the set, or
-  the wallet key; a device that gave the first proof is refused for the second. When the challenge has expired before
-  that (`ProofInvalid`), both keys sign again. A BitBox02 whose key is not in the set reads "This BitBox02 is not part
-  of this wallet."
+  the wallet key; a device that gave the first proof is refused for the second. The view follows the lifetime of the
+  challenge: when it ends before that, or while a BitBox02 is asked, the first proof is dropped at once with the sentence
+  of `ProofInvalid`, the device is closed, and both keys sign again. A BitBox02 whose key is not in the set reads "This
+  BitBox02 is not part of this wallet."
 - **MS-7 A key of another maker** in a taken-over set is accepted: the wallet works with every two keys that are a
   BitBox02 or the wallet key.
 - **MS-8 Limits.** wallet-api holds at most five key sets per account and blockchain; the page shows its refusal.
@@ -100,9 +111,12 @@ takes the place of the page.
 - **MS-15 Submit.** With two signatures the page submits. A confirmation that has expired by then is asked for once
   more; one that is declined or fails releases nothing: the page shows its sentence with "Confirm again" and "Cancel",
   and Cancel releases the payment. From the start of the submit until its outcome was seen the payment keeps its view, also without internet, as the desk keeps its send page.
-- **MS-16 Lifetime.** A prepared payment can be signed as long as wallet-api keeps it (60 minutes by default), and the
-  view ends with the sentence for an expired payment. A payment wallet-api still lists for the key set, after a reload
-  for example, is shown with "Discard", and no second one is prepared beside it. The idle lock stays as it is, and the
+- **MS-16 Lifetime.** A prepared payment can be signed as long as wallet-api keeps it (60 minutes by default). At that
+  moment the review, the signing and "Confirm again" end with the sentence for an expired payment. A payment wallet-api
+  still lists for the key set, after a reload for example, is shown with "Discard", and no second one is prepared beside
+  it. When its time ends the overview shows it no longer and reads the account once; Send is offered as that answer says.
+  A read that fails is not repeated by itself, the data shown is marked as older. On a device whose clock is ahead a
+  payment can end early on the page; what its coins do is wallet-api's answer. The idle lock stays as it is, and the
   signing view says so beside the time.
 - **MS-17 Remove.** "Remove from this account" deletes the registration at wallet-api, which refuses it while a payment
   of the wallet is prepared or queued. The coins stay where they are; adding the wallet again finds them.

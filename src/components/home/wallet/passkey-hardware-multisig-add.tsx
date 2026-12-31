@@ -1,5 +1,5 @@
 import { MultisigWallet } from '@dfx.swiss/wallet';
-import { useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import PasskeyHardwareMultisigProof from './passkey-hardware-multisig-proof';
@@ -77,11 +77,16 @@ export default function PasskeyHardwareMultisigAdd({
   const [wallet, setWallet] = useState<MultisigWallet>();
   const [proof, setProof] = useState(false);
   const stored = useRef<string | undefined>(undefined);
+  // Another device of this account can confirm the wallet too: the newest answer then says so, and the wallet opens.
+  const listed = wallets.find(({ descriptor }) => descriptor === wallet?.descriptor);
+  const confirmed = proof && listed?.bound ? listed.id : undefined;
+  useEffect(() => {
+    if (confirmed !== undefined) onDone(confirmed);
+  }, [confirmed]);
 
   const store = (added: MultisigWallet) =>
     run(async (check) => {
-      const known = wallets.find(({ descriptor }) => descriptor === added.descriptor);
-      if (known?.bound) return onDone(known.id);
+      if (listed?.bound) return onDone(listed.id);
       try {
         stored.current = (await createWalletClient().ultraRegister(session, added.descriptor)).id;
       } catch (error) {

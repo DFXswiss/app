@@ -37,6 +37,29 @@ export function coded(code: string): Error {
   return Object.assign(new Error(code), { code });
 }
 
+// The longest wait of setTimeout, about 24 days: a longer one overflows and would end at once.
+const LONGEST_TIMER = 2 ** 31 - 1;
+
+/** Whether the end of a lifetime wallet-api named has passed on this device; a time that cannot be read has none. */
+export function isOver(end: string): boolean {
+  return Date.parse(end) <= Date.now();
+}
+
+/**
+ * Runs `then` once, at the end of a lifetime wallet-api named, and answers what stops the wait. A time that cannot be read
+ * has no end. This is the one timer of these views: it waits for a moment the view knows, and asks nobody for news.
+ */
+export function atEnd(end: string, then: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const wait = () => {
+    const left = Date.parse(end) - Date.now();
+    if (left <= 0) then();
+    else if (left > 0) timer = setTimeout(wait, Math.min(LONGEST_TIMER, left));
+  };
+  timer = setTimeout(wait, 0);
+  return () => clearTimeout(timer);
+}
+
 /** What the Receive view shows of a key set: its address, or the line that says why there is none. */
 export type NamedReceive = { address: string; index: number } | { line: string };
 

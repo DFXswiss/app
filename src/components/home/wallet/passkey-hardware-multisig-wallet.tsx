@@ -1,6 +1,6 @@
 import type { WalletUltraPreparedPayment } from '@dfx.swiss/core';
 import type { MultisigWallet } from '@dfx.swiss/wallet';
-import { useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc } from './passkey-bitcoin';
 import { formatTime } from './passkey-business';
@@ -14,7 +14,9 @@ import { createWalletClient } from './wallet-client';
 import { deviceError } from '../../../hardware/device-transport';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
 import {
+  atEnd,
   errorCode,
+  isOver,
   type KeySet,
   multisigErrorText,
   namedReceive,
@@ -98,6 +100,29 @@ function PreparedPayment({
   );
 }
 
+// The prepared payments that still hold coins. wallet-api names the end of each and sends no event for it, so the view
+// follows it by itself: at that moment the payment is shown no longer, and the account is read once for what its coins do
+// now. Each payment that is over is read for once only, whatever the answer says; one that failed is not repeated.
+function useHeldPayments({ prepared = [] }: KeySet, load: OwnKeys['load']): WalletUltraPreparedPayment[] {
+  const [, setPassed] = useState(0);
+  const asked = useRef(new Set<string>());
+  const held = prepared.filter(({ expiresAt }) => !isOver(expiresAt));
+  // The next end; a time that cannot be read is none.
+  const ends = held.map(({ expiresAt }) => Date.parse(expiresAt)).filter((end) => end > 0);
+  const next = ends.length > 0 ? new Date(Math.min(...ends)).toISOString() : undefined;
+  const over = prepared.filter((payment) => !held.includes(payment)).map(({ preparedId }) => preparedId);
+
+  useEffect(() => (next === undefined ? undefined : atEnd(next, () => setPassed((count) => count + 1))), [next]);
+  useEffect(() => {
+    if (over.every((id) => asked.current.has(id))) return;
+    over.forEach((id) => asked.current.add(id));
+    // Whether it failed says `keys.failed`.
+    load().catch(() => undefined);
+  }, [over.join()]);
+
+  return held;
+}
+
 function Overview({
   session,
   wallet,
@@ -112,7 +137,8 @@ function Overview({
 }: KeySetProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
-  const { prepared = [], spendable = 0, bound } = wallet;
+  const { spendable = 0, bound } = wallet;
+  const prepared = useHeldPayments(wallet, keys.load);
   const blocked = wallet.balance.total > 0 && spendable === 0;
   const history = accountHistory(wallet, t, locale);
 

@@ -122,6 +122,15 @@ export interface KeySetSubmitFailure {
   confirmation?: NonNullable<Parameters<WalletMultisigSend['submit']>[2]>['confirmation'];
 }
 
+// An outgoing payment with one of these states did not reach the chain.
+const NOT_SENT: readonly KeySet['outgoing'][number]['status'][] = ['rejected', 'failed', 'replaced'];
+
+/** Whether the account view lists the payment `txid` of this wallet as sent: on its way, or in the history. */
+export function listsPayment({ outgoing, history }: KeySet, txid: string): boolean {
+  const sent = outgoing.filter(({ status }) => !NOT_SENT.includes(status));
+  return [...sent, ...history].some((row) => row.txid === txid);
+}
+
 /**
  * Try again of a payment whose submit failed: the same signed payment on the same send, never a new one. A lost submit may
  * have used its confirmation up, and wallet-api then refuses the confirmation and not the payment. The account view says
@@ -138,9 +147,7 @@ export async function resubmitKeySet(
   if (outcomeUnknown && String(refusal?.code).startsWith('TransactionConfirmation')) {
     const { wallets } = await load().catch(() => ({ wallets: [] as KeySet[] }));
     const { txid, preparedId } = prepared.prepare;
-    if (wallets.some(({ outgoing, history }) => [...outgoing, ...history].some((row) => row.txid === txid))) {
-      return { txid, alreadySubmitted: true };
-    }
+    if (wallets.some((wallet) => listsPayment(wallet, txid))) return { txid, alreadySubmitted: true };
     if (!wallets.some(({ prepared: open }) => open?.some((row) => row.preparedId === preparedId))) throw failure;
     return sender.confirmAndSubmit(prepared, signed);
   }

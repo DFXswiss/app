@@ -185,6 +185,13 @@ describe('Try again of a payment whose submit failed', () => {
 
     it.each([
       ['the account lists it nowhere', () => load.mockResolvedValue(accountView([listed(THREE_DEVICES)]))],
+      ...['rejected', 'failed', 'replaced'].map((status): [string, () => void] => [
+        `the account lists it as ${status}`,
+        () => {
+          const outgoing = [{ txid: TXID, status }] as never;
+          load.mockResolvedValue(accountView([listed(THREE_DEVICES, { outgoing })]));
+        },
+      ]),
       [
         'an older answer names no prepared one',
         () => load.mockResolvedValue(accountView([{ ...SET, prepared: undefined }])),

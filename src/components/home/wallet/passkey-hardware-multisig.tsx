@@ -65,7 +65,9 @@ export default function PasskeyHardwareMultisig({
   // A wallet the account listed and lists no longer, against one of a setup that no answer lists yet.
   const known = useRef<string | undefined>(undefined);
   if (listed) known.current = listed.id;
-  const gone = !wallet && opened !== undefined && known.current === opened;
+  // The answer asked for after a setup is there: a wallet it does not list has left the account meanwhile.
+  const [answered, setAnswered] = useState<string>();
+  const gone = !wallet && opened !== undefined && [known.current, answered].includes(opened);
   // A wallet that is no longer confirmed for this account cannot send: its overview offers the proof in place of the form.
   if (view === 'send' && !held && wallet && !wallet.bound) setView('overview');
 
@@ -119,7 +121,7 @@ export default function PasskeyHardwareMultisig({
   const onStored = () => void load();
   const onDone = (id: string | undefined) => {
     if (id === undefined) return onLeave();
-    onStored();
+    void load().then((account) => account && setAnswered(id));
     setOpened(id);
   };
 
@@ -143,6 +145,7 @@ export default function PasskeyHardwareMultisig({
         ) : (
           <PasskeyHardwareMultisigSetup
             {...common}
+            wallets={keys.wallets}
             walletKey={start === 'two-devices-and-wallet' ? walletKey : undefined}
             onStored={onStored}
             onDone={onDone}

@@ -26,7 +26,7 @@ import { useWalletFeature } from './passkey-wallet-features';
 import { SendPageStepContext, useSendPageStep } from './passkey-wallet-page';
 import { createWalletClient } from './wallet-client';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
-import { coded, errorCode, type KeySet, secondSignerText } from './passkey-hardware-multisig-api';
+import { atEnd, coded, errorCode, type KeySet, secondSignerText } from './passkey-hardware-multisig-api';
 import { type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
@@ -42,6 +42,7 @@ import {
   type KeySetSend,
   type KeySetSigners,
   type KeySetSubmitFailure,
+  listsPayment,
   resubmitKeySet,
   sendFromKeySet,
 } from './passkey-hardware-multisig-payment';
@@ -83,9 +84,6 @@ interface Signing {
   waiting: boolean;
   failure?: string;
 }
-
-// The longest wait of setTimeout, about 24 days: a longer one overflows and would end at once.
-const LONGEST_TIMER = 2 ** 31 - 1;
 
 type Signer = Awaited<ReturnType<KeySetSigners>>;
 
@@ -139,6 +137,10 @@ export default function PasskeyHardwareMultisigSend({
   const waiter = useRef<Waiter | undefined>(undefined);
   // The payments this view prepared and did not submit: the next one releases them, where wallet-api lists them still.
   const mine = useRef(new Set<string>());
+  // The payment whose submit failed here. Its outcome follows the account view: once that lists it, it was sent.
+  const [failed, setFailed] = useState<string>();
+  const sent = failed !== undefined && listsPayment(wallet, failed);
+  const settled = sent ? { txid: failed, alreadySubmitted: true } : undefined;
 
   // The display currency the account keeps at wallet-api, as the desk reads it; CHF until it answers.
   useEffect(() => {
@@ -195,6 +197,7 @@ export default function PasskeyHardwareMultisigSend({
     // Nothing of an earlier payment reaches this one: no connect on its way, no sentence and no choice of its signers.
     forget();
     setWithWallet(holdsWalletKey);
+    setFailed(undefined);
     const stay = () => {
       if (!current()) throw coded('sign-check-refused');
     };
@@ -211,7 +214,7 @@ export default function PasskeyHardwareMultisigSend({
     let expired = false;
     let ended: string | undefined;
     let refuseAgain: ((error: unknown) => void) | undefined;
-    let expiry: ReturnType<typeof setTimeout> | undefined;
+    let stopExpiry: (() => void) | undefined;
     const update = (next: Partial<Signing>) => {
       if (current()) setSigning((now) => now && { ...now, ...next });
     };
@@ -241,17 +244,17 @@ export default function PasskeyHardwareMultisigSend({
           const review = keySetReview(prepared);
           const { feeRate, change } = review;
           setSigning({ preparedId, expiresAt, feeRate, change, signatures: 0, confirmed: false, waiting: false });
-          // No key can sign after this time: the wait for a BitBox02, and a request on one, end with it.
-          expiry = setTimeout(
-            () => {
+          // No key can sign after this time: the review, the wait for a BitBox02 and a request on one end with it.
+          const over = new Promise<false>((resolve) => {
+            stopExpiry = atEnd(expiresAt, () => {
               expired = true;
+              resolve(false);
               waiter.current?.reject(coded('prepare-expired'));
               refuseAgain?.(coded('prepare-expired'));
               void device.close();
-            },
-            Math.min(LONGEST_TIMER, Math.max(0, Date.parse(expiresAt) - Date.now())),
-          );
-          const yes = await confirm(review);
+            });
+          });
+          const yes = await Promise.race([confirm(review), over]);
           askWallet = walletSigns.current;
           if (yes && current()) {
             busySend.current = true;
@@ -275,10 +278,12 @@ export default function PasskeyHardwareMultisigSend({
       );
     } catch (error) {
       const failure = expired && submitFailureCode(error) === undefined ? coded('prepare-expired') : error;
-      // A payment that may have been sent is not released by the next one.
-      if (submitFailureCode(error)) mine.current.delete((error as KeySetSubmitFailure).prepared.prepare.preparedId);
-      // Without a submit there is no outcome to keep.
-      else if (current()) onHeld(false);
+      // A payment that may have been sent is not released by the next one; without a submit there is no outcome to keep.
+      if (submitFailureCode(error)) {
+        const { preparedId, txid } = (error as KeySetSubmitFailure).prepared.prepare;
+        mine.current.delete(preparedId);
+        if (current()) setFailed(txid);
+      } else if (current()) onHeld(false);
       if (send.closed && errorCode(failure) === 'sign-check-refused') {
         // After a lock the page is gone with the session: the login says how the payment ended. Without internet the page
         // says it, once the device is closed.
@@ -287,7 +292,7 @@ export default function PasskeyHardwareMultisigSend({
       }
       throw failure;
     } finally {
-      clearTimeout(expiry);
+      stopExpiry?.();
       if (current()) {
         forget();
         void load().catch(() => undefined);
@@ -433,6 +438,7 @@ export default function PasskeyHardwareMultisigSend({
       loadFees={() => walletApi.getBitcoinFees(blockchain)}
       send={payment}
       resubmit={resubmit}
+      settled={settled}
       onDone={onDone}
       sellDisabled
       network={network}

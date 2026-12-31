@@ -41,6 +41,12 @@ export function OwnKeysPage(props: ViewProps): JSX.Element {
   );
 }
 
+/** How many fake timers still wait. Jest counts a microtask React's `act` leaves behind as one, so those run first. */
+export function waitingTimers(): number {
+  jest.advanceTimersByTime(0);
+  return jest.getTimerCount();
+}
+
 /** Clicks a button and waits for what it started. */
 export async function click(name: string | RegExp): Promise<void> {
   await act(async () => {

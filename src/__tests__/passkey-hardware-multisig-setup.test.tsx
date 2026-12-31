@@ -33,6 +33,7 @@ import {
   PASSKEY_ERROR_MULTISIG_LIMIT,
   PASSKEY_ERROR_MULTISIG_ONLY,
   PASSKEY_ERROR_NOT_IN_WALLET,
+  PASSKEY_ERROR_PROOF_INVALID,
   PASSKEY_ERROR_SECOND_PROOF,
 } from '../components/home/wallet/passkey-error-text';
 import type { OwnKeysStart } from '../components/home/wallet/passkey-hardware-multisig';
@@ -57,7 +58,7 @@ import {
   listed,
   walletRing,
 } from '../test-utils/multisig';
-import { OwnKeysPage, click, openSession, ownKeys } from '../test-utils/multisig-view';
+import { OwnKeysPage, click, openSession, ownKeys, waitingTimers } from '../test-utils/multisig-view';
 import { SECOND_DECLINED, originKey } from '../components/home/wallet/passkey-hardware-multisig-api';
 import { CHECK_WALLET_KEY, SHEET_WHY } from '../components/home/wallet/passkey-hardware-multisig-parts';
 import { DEVICE_ERROR_TEXT } from '../hardware/device-transport';
@@ -307,6 +308,161 @@ describe('a new wallet of three BitBox02', () => {
     expect(screen.getByRole('heading', { name: 'Your wallet sheet' })).toBeInTheDocument();
   });
 
+  // The request of wallet-api has a lifetime the view knows: with it a first signature ends, whatever is open then.
+  describe('a proof whose request ends', () => {
+    const LIFETIME = 5 * 60 * 1000;
+    const pass = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      mockClient.ultraChallenge.mockImplementation(async (_session, descriptor: string) => ({
+        ...challenge(`c${mockClient.ultraChallenge.mock.calls.length}`, descriptor.slice(-8)),
+        expiresAt: new Date(Date.now() + LIFETIME).toISOString(),
+      }));
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    // The first BitBox02 has signed, and wallet-api asks for a second key.
+    async function firstSigned(): Promise<ReturnType<typeof open>> {
+      mockClient.ultraRegister
+        .mockRejectedValueOnce(coded('DescriptorRegisteredElsewhere', { statusCode: 409 }))
+        .mockRejectedValueOnce(coded('SecondProofRequired', { statusCode: 409 }));
+      const page = open('three-devices');
+      await readAll();
+      await registerAll();
+      return page;
+    }
+
+    it('drops the first signature at that moment, says so, and asks both keys for a new request', async () => {
+      await firstSigned();
+      await pass(LIFETIME - 1);
+      expect(screen.getByText(PASSKEY_ERROR_SECOND_PROOF)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await pass(1);
+      expect(screen.queryByText(PASSKEY_ERROR_SECOND_PROOF)).not.toBeInTheDocument();
+      expect(alert()).toHaveTextContent(PASSKEY_ERROR_PROOF_INVALID);
+      expect(screen.getByText(PROOF_WHY)).toBeInTheDocument();
+
+      // The key that signed first may sign first again.
+      mockClient.ultraRegister.mockRejectedValueOnce(coded('SecondProofRequired', { statusCode: 409 }));
+      await plug(1, PROOF_WITH_BITBOX);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockClient.ultraRegister.mock.calls[2][2]).toMatchObject({ challengeId: 'c2', proofs: [{}] });
+      await plug(0, PROOF_WITH_BITBOX);
+      expect(mockClient.ultraRegister.mock.calls[3][2]).toMatchObject({ challengeId: 'c2', proofs: [{}, {}] });
+      expect(screen.getByRole('heading', { name: 'Your wallet sheet' })).toBeInTheDocument();
+      expect(waitingTimers()).toBe(0);
+    });
+
+    it('ends the request on the second BitBox02 with it, and closes the device', async () => {
+      await firstSigned();
+      const second = bitbox(0);
+      second.signKeyProof.mockReturnValueOnce(new Promise(() => undefined));
+      mockOpen.mockResolvedValueOnce(second);
+      await click(PROOF_WITH_BITBOX);
+      expect(screen.getByText('Follow the steps on your BitBox02.')).toBeInTheDocument();
+      await pass(LIFETIME);
+      expect(mockClose).toHaveBeenLastCalledWith(second);
+      expect(alert()).toHaveTextContent(PASSKEY_ERROR_PROOF_INVALID);
+      expect(screen.getByRole('button', { name: PROOF_WITH_BITBOX })).toBeEnabled();
+      expect(mockClient.ultraRegister).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps no first signature wallet-api takes only after that moment', async () => {
+      let refuse!: (error: unknown) => void;
+      mockClient.ultraRegister
+        .mockRejectedValueOnce(coded('DescriptorRegisteredElsewhere', { statusCode: 409 }))
+        .mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+      open('three-devices');
+      await readAll();
+      await registerAll();
+      await pass(LIFETIME);
+      await act(async () => refuse(coded('SecondProofRequired', { statusCode: 409 })));
+      expect(alert()).toHaveTextContent(PASSKEY_ERROR_PROOF_INVALID);
+      expect(screen.getByText(PROOF_WHY)).toBeInTheDocument();
+    });
+
+    it('says nothing where no key has signed: the next proof takes a new request', async () => {
+      open('three-devices');
+      await readAll();
+      await click(REGISTER_BITBOX);
+      await plug(0);
+      const last = bitbox(1);
+      last.signKeyProof.mockRejectedValueOnce(coded('hardware-device-error'));
+      mockOpen.mockResolvedValueOnce(last);
+      await click(CONNECT);
+      expect(alert()).toHaveTextContent(DEVICE_ERROR_TEXT.failed);
+      await pass(LIFETIME);
+      expect(alert()).toHaveTextContent(DEVICE_ERROR_TEXT.failed);
+      await plug(0, PROOF_WITH_BITBOX);
+      expect(mockClient.ultraRegister.mock.calls[1][2]).toMatchObject({ challengeId: 'c2' });
+    });
+
+    it('is followed no longer once the view was left', async () => {
+      const { view } = await firstSigned();
+      expect(waitingTimers()).toBe(1);
+      view.unmount();
+      expect(waitingTimers()).toBe(0);
+    });
+  });
+
+  describe('confirmed on another device of the account meanwhile', () => {
+    async function unconfirmed(): Promise<ReturnType<typeof open>> {
+      const page = open('three-devices');
+      await readAll();
+      await click(REGISTER_BITBOX);
+      await plug(0);
+      const last = bitbox(1);
+      last.signKeyProof.mockRejectedValueOnce(coded('hardware-device-error'));
+      mockOpen.mockResolvedValueOnce(last);
+      await click(CONNECT);
+      return page;
+    }
+
+    it('goes on to the sheet with the answer that says so', async () => {
+      const { show } = await unconfirmed();
+      show(ownKeys([listed(THREE_DEVICES, { bound: false })]));
+      expect(screen.getByTestId('multisig-setup-proof')).toBeInTheDocument();
+      show(ownKeys([listed(THREE_DEVICES)]));
+      expect(screen.getByRole('heading', { name: 'Your wallet sheet' })).toBeInTheDocument();
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      await click('Done');
+      expect(screen.getByTestId('multisig-wallet')).toHaveAttribute('data-key-set', 'set-1');
+    });
+
+    it('says on the sheet no longer that it is not confirmed', async () => {
+      const { show } = await unconfirmed();
+      await click('Not now');
+      expect(screen.getByRole('note')).toHaveTextContent(NOT_CONFIRMED);
+      show(ownKeys([listed(THREE_DEVICES)]));
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    });
+  });
+
+  it('returns to the list after Done when the answer no longer has the wallet', async () => {
+    open('three-devices');
+    await readAll();
+    await registerAll();
+    expect(onLeave).not.toHaveBeenCalled();
+    await click('Done');
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays after Done with a way to ask again when the account cannot be read', async () => {
+    const { keys } = open('three-devices');
+    await readAll();
+    await registerAll();
+    (keys.load as jest.Mock).mockRejectedValueOnce(coded('x'));
+    await click('Done');
+    expect(screen.getByRole('button', { name: 'Reload data' })).toBeInTheDocument();
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+
   it('goes back to the page without storing anything', async () => {
     open('three-devices');
     await plug(0);
@@ -503,6 +659,18 @@ describe('an existing wallet', () => {
     await click('Not now');
     show(ownKeys([listed(THREE_DEVICES, { bound: false })]));
     expect(screen.getByTestId('multisig-proof')).toBeInTheDocument();
+  });
+
+  it('opens at the proof once another device of the account has confirmed it', async () => {
+    const { show } = open('existing');
+    await paste(THREE_DEVICES.descriptor);
+    await click('Add wallet');
+    show(ownKeys([listed(THREE_DEVICES, { bound: false })]));
+    expect(screen.getByTestId('multisig-add-proof')).toBeInTheDocument();
+    show(ownKeys([listed(THREE_DEVICES)]));
+    await act(async () => undefined);
+    expect(screen.getByTestId('multisig-wallet')).toHaveAttribute('data-key-set', 'set-1');
+    expect(screen.queryByTestId('multisig-proof')).not.toBeInTheDocument();
   });
 
   it('says why wallet-api did not take it, and brings one of another account here only with the proof', async () => {

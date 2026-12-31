@@ -78,7 +78,7 @@ import {
   listed,
   walletRing,
 } from '../test-utils/multisig';
-import { click, openSession } from '../test-utils/multisig-view';
+import { click, openSession, waitingTimers } from '../test-utils/multisig-view';
 import { type KeySet, readKeySet, SECOND_DECLINED } from '../components/home/wallet/passkey-hardware-multisig-api';
 import { useMultisigDevice } from '../components/home/wallet/passkey-hardware-multisig-device';
 
@@ -111,6 +111,7 @@ function standIn(session: OpenPasskey) {
   const prepared = {
     prepare: {
       preparedId,
+      txid: SENT.txid,
       expiresAt: new Date(Date.now() + lifetime).toISOString(),
       destination: 'bc1qto',
       amount: 15000,
@@ -213,7 +214,10 @@ async function open(set: typeof THREE_DEVICES, patch: Partial<KeySet> = {}) {
   load.mockResolvedValue(accountView([wallet]));
   const view = render(<Harness session={session} wallet={wallet} />);
   await act(async () => undefined);
-  return { view, wallet };
+  // The wallet as a later answer of wallet-api lists it.
+  const answer = (next: Partial<KeySet>) =>
+    view.rerender(<Harness session={session} wallet={{ ...wallet, ...next }} />);
+  return { view, wallet, answer };
 }
 
 const step = () => mockPanel.step as SendPageStep;
@@ -561,6 +565,30 @@ describe('a payment that ends before both keys signed', () => {
     await act(async () => pageBack());
     await act(async () => sent(SENT));
     expect(await done()).toBe(SENT);
+  });
+
+  it('is over with its time while its review is open, and a late yes signs nothing', async () => {
+    jest.useFakeTimers();
+    lifetime = 1000;
+    await open(WITH_WALLET);
+    const { decide, done } = await pay('open');
+    await act(async () => {
+      jest.advanceTimersByTime(999);
+    });
+    expect(screen.getByTestId('multisig-send-details')).toHaveTextContent('Can be signed until');
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    const failure = (await done()) as Failure;
+    expect(failure.code).toBe('prepare-expired');
+    expect(paymentErrorText(failure)).toBe('This payment has expired. Nothing was sent. Please start it again.');
+    expect(screen.queryByTestId('multisig-send-details')).not.toBeInTheDocument();
+    await decide(true);
+    expect(mockWalletSigner).not.toHaveBeenCalled();
+    expect(onHeld).not.toHaveBeenCalledWith(true);
+    // The account is read before the payment and once after its end.
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(waitingTimers()).toBe(0);
   });
 
   it('is over with its time, while it waits for a device', async () => {
@@ -915,6 +943,44 @@ describe('Try again of a payment whose submit failed', () => {
       expect.objectContaining({ outcomeUnknown: true }),
     );
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  // Hard rule on events: the outcome follows the account view, also when another way than Try again settled it.
+  it('is settled once the account lists the payment as sent, and by no other payment', async () => {
+    submit = async () => Promise.reject(coded('submit-unknown', { prepared: lastSend().prepared, signed: SIGNED }));
+    const { answer } = await open(THREE_DEVICES, { history: [{ ...SENT } as never] });
+    // Nothing failed here yet: what the account lists is no outcome of this view.
+    expect(mockPanel.settled).toBeUndefined();
+    answer({});
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    answer({ history: [] });
+    await done();
+    answer({ history: [], outgoing: [{ txid: 'c'.repeat(64), status: 'queued' } as never] });
+    expect(mockPanel.settled).toBeUndefined();
+    answer({ history: [], outgoing: [{ ...SENT, status: 'failed' } as never] });
+    expect(mockPanel.settled).toBeUndefined();
+    answer({ history: [], outgoing: [{ ...SENT, status: 'queued' } as never] });
+    expect(mockPanel.settled).toEqual({ ...SENT, alreadySubmitted: true });
+    // The next payment has an outcome of its own.
+    await pay('open');
+    expect(mockPanel.settled).toBeUndefined();
+  });
+
+  it('keeps nothing of a payment whose submit fails after the next one started', async () => {
+    let refuse!: (error: unknown) => void;
+    submit = () => new Promise((_, reject) => (refuse = reject));
+    const { answer } = await open(THREE_DEVICES);
+    const { done } = await pay();
+    await plug(0);
+    await plug(1);
+    const { prepared } = lastSend();
+    await pay('open');
+    await act(async () => refuse(coded('submit-unknown', { prepared, signed: SIGNED })));
+    await done();
+    answer({ outgoing: [{ ...SENT, status: 'queued' } as never] });
+    expect(mockPanel.settled).toBeUndefined();
   });
 
   it('is not stopped by Back while it is on its way', async () => {

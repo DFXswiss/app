@@ -107,7 +107,14 @@ async function renderSend(
   onDone: () => void = jest.fn(),
   extra?: Pick<
     Parameters<typeof PasskeySendPanel>[0],
-    'onSell' | 'sellDisabled' | 'resubmit' | 'availableSats' | 'availableOnly' | 'reviewStatus' | 'reviewDetails'
+    | 'onSell'
+    | 'sellDisabled'
+    | 'resubmit'
+    | 'availableSats'
+    | 'availableOnly'
+    | 'reviewStatus'
+    | 'reviewDetails'
+    | 'settled'
   >,
 ) {
   const view = render(
@@ -3053,6 +3060,33 @@ describe('PasskeySendPanel after a failed submit', () => {
     expect(resubmit).toHaveBeenCalledTimes(1);
     expect(resubmit).toHaveBeenCalledWith(failure, INPUT, REVIEW);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the outcome in place of the failure once the caller knows that the payment was sent', async () => {
+    const settled = { txid: 'b'.repeat(64), alreadySubmitted: true };
+    const { send, view } = await failAfterConfirm(submitError('submit-unknown'), jest.fn());
+    const panel = (outcome?: typeof settled) => (
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        resubmit={jest.fn()}
+        settled={outcome}
+      />
+    );
+    view.rerender(panel());
+    expect(screen.getByTestId('passkey-send-confirmed-error')).toBeInTheDocument();
+    view.rerender(panel(settled));
+    expect(await screen.findByText('This payment was already submitted.')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the form alone where a settled payment is named before any submit failed', async () => {
+    await renderSend(jest.fn(), undefined, undefined, { settled: { txid: 'b'.repeat(64), alreadySubmitted: true } });
+    expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
+    expect(screen.queryByText('This payment was already submitted.')).not.toBeInTheDocument();
   });
 
   it("shows wallet-api's refusal and offers Try again only while wallet-api says it can succeed", async () => {

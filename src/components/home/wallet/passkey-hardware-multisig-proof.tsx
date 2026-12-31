@@ -2,11 +2,11 @@ import type { WalletUltraDescriptorChallenge, WalletUltraDescriptorProof } from 
 import { signMultisigKeyProof, type KeyRing, type MultisigWallet } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { PASSKEY_ERROR_SECOND_PROOF } from './passkey-error-text';
+import { PASSKEY_ERROR_PROOF_INVALID, PASSKEY_ERROR_SECOND_PROOF } from './passkey-error-text';
 import type { OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
-import { coded, errorCode, secondSignerText } from './passkey-hardware-multisig-api';
+import { atEnd, coded, errorCode, isOver, secondSignerText } from './passkey-hardware-multisig-api';
 import { type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
@@ -51,54 +51,99 @@ export default function PasskeyHardwareMultisigProof({
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const network = session.bitcoinNetwork;
-  // An account holds at most five open requests: one a key did not sign yet is used again.
+  // An account holds at most five open requests: one a key did not sign yet is used again, until its lifetime is over.
   const challenge = useRef<WalletUltraDescriptorChallenge | undefined>(undefined);
   const [first, setFirst] = useState<WalletUltraDescriptorProof>();
+  // The first proof as it stands now: its request can end while a second key is asked.
+  const kept = useRef<WalletUltraDescriptorProof | undefined>(undefined);
+  // The request ended while a key was asked for it or a first proof waited for the second one: both keys sign again.
+  const [ended, setEnded] = useState(false);
+  const signing = useRef(false);
+  const stopWait = useRef<(() => void) | undefined>(undefined);
   const { busy, alert, run } = useMultisigRun(network, first && secondSignerText);
   // A fresh account view can end this proof too: the wallet is confirmed, or gone from the account.
   useViewDevice(device);
+  useEffect(() => () => stopWait.current?.(), []);
   const holdsWalletKey = walletKey !== undefined && wallet.position(walletKey) >= 0;
   const withWallet = holdsWalletKey && first?.fingerprint !== walletKey.fingerprint;
 
+  function keep(proof: WalletUltraDescriptorProof | undefined): void {
+    kept.current = proof;
+    setFirst(proof);
+  }
+
+  // The next key signs a new request, and is the first one again.
+  function startOver(): void {
+    stopWait.current?.();
+    challenge.current = undefined;
+    keep(undefined);
+  }
+
+  // Follows the lifetime wallet-api named for the request. One that is over on arrival says that the clock of this device
+  // is ahead: then only wallet-api can tell.
+  function follow({ expiresAt }: WalletUltraDescriptorChallenge): void {
+    if (isOver(expiresAt)) return;
+    stopWait.current = atEnd(expiresAt, () => {
+      if (kept.current || signing.current) setEnded(true);
+      startOver();
+      // What the device still shows is of no use any more.
+      if (signing.current) void device.close();
+    });
+  }
+
   async function bind(
     check: () => void,
-    sign: (message: string) => WalletUltraDescriptorProof | Promise<WalletUltraDescriptorProof>,
+    sign: (message: string) => Promise<WalletUltraDescriptorProof>,
   ): Promise<void> {
     const client = createWalletClient();
-    challenge.current ??= await client.ultraChallenge(session, wallet.descriptor);
+    if (!challenge.current) {
+      const asked = await client.ultraChallenge(session, wallet.descriptor);
+      check();
+      challenge.current = asked;
+      follow(asked);
+    }
+    const request = challenge.current;
+    signing.current = true;
+    const proof = await sign(request.message).finally(() => (signing.current = false));
     check();
-    const { challengeId, message } = challenge.current;
-    const proof = await sign(message);
-    check();
+    // From here the answer of wallet-api says whether the request still counted.
+    const { current: earlier } = kept;
     try {
       const { id } = await client.ultraRegister(session, wallet.descriptor, {
-        challengeId,
-        proofs: first ? [first, proof] : [proof],
+        challengeId: request.challengeId,
+        proofs: earlier ? [earlier, proof] : [proof],
       });
+      stopWait.current?.();
       onStored(id);
       check();
       onBound?.(id);
     } catch (error) {
       const code = errorCode(error);
-      if (code === 'SecondProofRequired') setFirst(proof);
-      if (code === 'ProofInvalid') {
-        challenge.current = undefined;
-        setFirst(undefined);
-      }
+      if (code === 'ProofInvalid') startOver();
+      if (code !== 'SecondProofRequired') throw error;
+      // Its request ended while wallet-api answered: this proof counts no longer.
+      if (challenge.current !== request) throw coded('ProofInvalid');
+      keep(proof);
       throw error;
     }
   }
 
+  // Each action of the visitor takes the sentence of the ended request away.
+  const start = (action: Parameters<typeof run>[0]) => {
+    setEnded(false);
+    return run(action);
+  };
+
   const askWallet = () =>
-    run((check) => bind(check, (message) => signMultisigKeyProof(session.keys as KeyRing, wallet, message)));
+    start((check) => bind(check, async (message) => signMultisigKeyProof(session.keys as KeyRing, wallet, message)));
 
   const askDevice = () =>
-    run(async (check) => {
+    start(async (check) => {
       // Connected first, by the click that asked for it: the browser opens its device window only then.
       await device.connect(network);
       check();
       const { fingerprint } = await device.member(wallet);
-      if (fingerprint === first?.fingerprint) {
+      if (fingerprint === kept.current?.fingerprint) {
         await device.close();
         throw coded('multisig-already-signed');
       }
@@ -120,7 +165,9 @@ export default function PasskeyHardwareMultisigProof({
   return (
     <section aria-label={t('Confirm this wallet')} className="mt-4" data-testid="multisig-proof">
       <p className={HARDWARE_TEXT}>{t(first ? PASSKEY_ERROR_SECOND_PROOF : PROOF_WHY)}</p>
-      <AlertLine text={alert === PASSKEY_ERROR_SECOND_PROOF ? undefined : alert} />
+      <AlertLine
+        text={ended ? PASSKEY_ERROR_PROOF_INVALID : alert === PASSKEY_ERROR_SECOND_PROOF ? undefined : alert}
+      />
       <DeviceLine device={device} />
       {withWallet && (
         <button type="button" className={`${HARDWARE_PRIMARY} mt-4`} disabled={busy} onClick={() => void askWallet()}>

@@ -9,6 +9,8 @@ import {
 } from '../components/home/wallet/passkey-error-text';
 import { DEVICE_KEYS, THREE_DEVICES, WALLET_KEY, WITH_WALLET, coded, listed } from '../test-utils/multisig';
 import {
+  atEnd,
+  isOver,
   multisigErrorText,
   namedReceive,
   originKey,
@@ -71,5 +73,52 @@ describe('what the own-key views share', () => {
     expect(secondSignerText(coded('hardware-invalid-message'), 'mainnet')).toBe(SECOND_FAILED);
     expect(secondSignerText(coded('invalid-signature'), 'mainnet')).not.toContain('Nothing was signed');
     expect(secondSignerText(coded('multisig-signer-unknown'), 'mainnet')).toBe(PASSKEY_ERROR_NOT_IN_WALLET);
+  });
+});
+
+describe('the end of a lifetime wallet-api named', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const inFuture = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it.each([
+    ['a minute', 60_000],
+    ['longer than one timer can wait', 60 * DAY],
+  ])('comes once, at its moment, after %s', (_name, lifetime) => {
+    const then = jest.fn();
+    const end = inFuture(lifetime);
+    atEnd(end, then);
+    jest.advanceTimersByTime(lifetime - 1);
+    expect(isOver(end)).toBe(false);
+    expect(then).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(isOver(end)).toBe(true);
+    expect(then).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('comes no more once the wait is stopped', () => {
+    const then = jest.fn();
+    const stop = atEnd(inFuture(60_000), then);
+    jest.advanceTimersByTime(30_000);
+    stop();
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(60_000);
+    expect(then).not.toHaveBeenCalled();
+  });
+
+  it('is never for a time that cannot be read', () => {
+    const then = jest.fn();
+    atEnd('', then);
+    jest.advanceTimersByTime(DAY);
+    expect(isOver('')).toBe(false);
+    expect(then).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

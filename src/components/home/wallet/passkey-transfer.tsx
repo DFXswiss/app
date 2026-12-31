@@ -2080,6 +2080,7 @@ export function PasskeySendPanel({
   availableOnly = false,
   reviewStatus,
   reviewDetails,
+  settled,
   dfxUnreachable = false,
   fiat,
   checkDestination,
@@ -2123,6 +2124,8 @@ export function PasskeySendPanel({
   // A payment that is signed step by step on the review: what the review says of it, above the payment and below it.
   reviewStatus?: ReactNode;
   reviewDetails?: ReactNode;
+  // The payment whose submit failed here, once wallet-api lists it as sent: its outcome takes the place of the failure.
+  settled?: SendResult;
   dfxUnreachable?: boolean;
   // Switch walletFiatValues: the display currency and wallet-api's value route. Without it no fiat value shows.
   fiat?: SendFiat;
@@ -2281,6 +2284,14 @@ export function PasskeySendPanel({
     }
     progressStatusRef.current = progress?.status;
   }, [progress]);
+
+  useEffect(() => {
+    if (settled === undefined || stage !== 'send-failed') return;
+    setSendError(undefined);
+    setSubmitFailure(undefined);
+    setResult(settled);
+    setStage('done');
+  }, [settled?.txid, stage]);
 
   useEffect(() => {
     let alive = true;

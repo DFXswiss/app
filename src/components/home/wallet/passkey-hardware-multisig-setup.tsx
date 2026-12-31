@@ -6,7 +6,7 @@ import PasskeyHardwareMultisigProof from './passkey-hardware-multisig-proof';
 import type { OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 import { multisigAccountKey, type MultisigDeviceKey } from '../../../hardware/multisig-transport';
-import { coded, errorCode } from './passkey-hardware-multisig-api';
+import { coded, errorCode, type KeySet } from './passkey-hardware-multisig-api';
 import { type MultisigDevice, useMultisigRun, useViewDevice } from './passkey-hardware-multisig-device';
 import {
   AlertLine,
@@ -34,6 +34,8 @@ interface MultisigSetupProps {
   session: OpenPasskey;
   // The key of the open wallet, which is one of the three (configuration B); absent, three BitBox02 hold them (C).
   walletKey: MultisigDeviceKey | undefined;
+  // The key sets of this account, from the newest answer.
+  wallets: KeySet[];
   device: MultisigDevice;
   unsupported: string | undefined;
   // The key set was stored at wallet-api or bound.
@@ -47,6 +49,7 @@ interface MultisigSetupProps {
 export default function PasskeyHardwareMultisigSetup({
   session,
   walletKey,
+  wallets,
   device,
   unsupported,
   onStored,
@@ -64,6 +67,13 @@ export default function PasskeyHardwareMultisigSetup({
   const [step, setStep] = useState<'devices' | 'store' | 'proof' | 'sheet'>('devices');
   const stored = useRef<string | undefined>(undefined);
   const [bound, setBound] = useState(false);
+  // Another device of this account can confirm the wallet too: the newest answer then says so, and nothing is asked here.
+  const confirmed = wallets.find((listed) => listed.bound && listed.descriptor === wallet?.descriptor);
+  if (confirmed && (!bound || step === 'proof')) {
+    stored.current = confirmed.id;
+    setBound(true);
+    if (step === 'proof') setStep('sheet');
+  }
 
   async function repeated(): Promise<never> {
     await device.close();
