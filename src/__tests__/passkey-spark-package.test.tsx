@@ -114,7 +114,7 @@ beforeEach(() => {
 
   const keys = wallet.KeyRing.fromMnemonic(WORDS, { bitcoinNetwork: 'mainnet' });
   const identity = { bytes: Array.from(keys.sparkIdentity().publicKey) };
-  const signers = { spark: { getIdentityPublicKey: async () => identity }, breez: {}, all: {} };
+  const signers = { sparkSigner: { getIdentityPublicKey: async () => identity }, breezSigner: {} };
   session = new wallet.SparkDeviceSession({
     enabled: true,
     api: api as never,
