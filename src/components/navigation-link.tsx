@@ -1,5 +1,6 @@
 import { DfxIcon, IconColor, IconVariant, StyledLink } from '@dfx.swiss/react-components';
 import { HTMLAttributeAnchorTarget } from 'react';
+import { isClosedInternalPage } from '../config/internal-pages';
 import { useNavigation } from '../hooks/navigation.hook';
 import { isAbsoluteUrl } from '../util/utils';
 
@@ -18,6 +19,9 @@ export function NavigationLink({ icon, label, url, target, onClose }: Navigation
     if (url && !isAbsoluteUrl(url)) navigate(url, { clearParams: ['lightning', 'key'] });
     onClose();
   };
+
+  // the entry of a staff page the switch `internalPages` closed: no link to an address that answers 404
+  if (url && isClosedInternalPage(url)) return <></>;
 
   const actionProp = url && (isAbsoluteUrl(url) ? { url, onClick: onClose } : { onClick: handleClick });
 
