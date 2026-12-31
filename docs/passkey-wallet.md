@@ -917,9 +917,9 @@ Unter der Adresse nennt ein Hinweis alle EVM-Netze, die wallet-api als an meldet
 Netzen und Assets, die DFX nicht führt, in dieser Wallet nicht erscheinen. Ist `Ethereum` aus, zeigt die Wallet nichts von
 EVM: `@dfx.swiss/wallet` meldet die Adresse nur mit diesem Netz bei wallet-api an.
 
-Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**. Mit dem Schalter
-`walletExpertMode` (auf
-DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
+Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**, solange
+wallet-api die EVM-Adresse nicht anbietet. Bietet wallet-api sie an, ist **Receive** auch dort die Wahl der Netze: jedes
+angebotene Netz von Mainnet einzeln, danach **EVM**. Mit dem Schalter `walletExpertMode` (auf DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
 unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schlüsselbund ab. Diese Ansicht bietet
 **Lightning invoice** und **Spark address**:
 
@@ -2270,7 +2270,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   anderes Netz an seiner Stelle. Der Schalter `walletExpertMode` entscheidet nur, ob das Konto in den Einstellungen
   einen Modus wählen kann: auch ohne ihn zeigt die Wallet ein einziges angebotenes Netz sofort und ohne Wahl (etwa nur
   Waystone, nur Lightning ohne Spark), und Receive und Send sind die Netzseiten, sobald wallet-api dem gezeigten Modus
-  höchstens ein Netz lässt oder Testnet zeigt. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
+  höchstens ein Netz lässt oder Testnet zeigt; Receive ist es mit `walletGlassDesign` oder mit der EVM-Adresse auch bei
+  mehreren Netzen. Wird Bitcoin Onchain nicht (mehr) angeboten, auch bei einem Neuladen
   oder einem Live-Ereignis, verschwinden das Bitcoin-Konto, seine Zahlungen, sein Saldo-Diagramm und der Verlauf; die
   Seiten für Kaufen und Verkaufen mit der Bank sagen, dass Bitcoin Onchain nicht verfügbar ist. Summe und Diagramm des
   Portfolios bleiben, wie wallet-api sie für seine wirksamen Netze antwortet (DFXswiss/wallet-api#233: nur deren
@@ -2326,7 +2327,7 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   zuerst. Die Startseite zeigt Receive und Send für jedes Netz, mit `walletGlassDesign` auch Scan.
 
 Ist der Schalter aus, gibt es keine Wahl in den Einstellungen. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
-die Empfangsseite die verfügbaren Familien. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
+die Empfangsseite ohne `walletGlassDesign` und ohne EVM-Adresse die verfügbaren Familien, sonst die Wahl der Netze. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
 Auf Receive entscheidet die Anzahl der dort aktiven Netze über die Anzeige: bei mehreren gibt es eine Auswahl, bei
 einem öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit. Send zeigt keine
 Auswahl, sondern das Netz, das im Modus sendet (Mainnet Bitcoin Onchain, Testnet Waystone), oder den Hinweis, dass es
