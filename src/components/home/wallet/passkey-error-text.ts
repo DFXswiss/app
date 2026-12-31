@@ -602,13 +602,6 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core 2.0.0-beta.20. An asset key wallet-api does not list: the page of an asset
   // (passkey-asset-details.tsx) reads the code itself and shows its own sentence.
   AssetNotFound: null,
-  // The key proofs of a 2-of-3 wallet of own keys: the app does not offer these yet; their own texts come with that
-  // change. Until then the general sentence shows and the code goes to the diagnostic.
-  KeyFingerprintRepeated: null,
-  ProofInvalid: null,
-  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  ProofRequired: null,
-  SecondProofRequired: null,
   // The Waystone routes (wallet-api switch waystoneRegtest, @dfx.swiss/core 1.2.0-beta.4): only the Waystone network of
   // the wallet (passkey-waystone.tsx) calls them, through the package, and it reads the package's own codes
   // (src/util/waystone-wallet.ts) and shows its own sentences. Should one reach the general text, the general sentence
@@ -657,6 +650,14 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
+  // Listed by @dfx.swiss/core 2.0.0-beta.19: the key proofs of a wallet of own keys (docs/own-key-wallets.md), which the
+  // app does not offer yet. Their own texts come with it; until then the general sentence shows and the code goes to the
+  // diagnostic.
+  KeyFingerprintRepeated: null,
+  ProofInvalid: null,
+  ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  ProofRequired: null,
+  SecondProofRequired: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
