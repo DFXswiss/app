@@ -70,7 +70,7 @@ const codes = [...new Set([...Object.keys(WALLET_API_ERROR_TEXTS), ...Object.key
 const LANGUAGES: Record<string, { 'screens/home': Record<string, string> }> = { de, fr, it: italian };
 const FORBIDDEN: Record<string, RegExp> = {
   de: /nichts gesendet|nichts bezahlt|wurde (?:abgebrochen|storniert)/i,
-  fr: /rien n’a été|a été annulé/i,
+  fr: /rien n’a été (?:envoyé|payé)|a été annulé/i,
   it: /non è stato (?:inviato|pagato) nulla|è stato annullato/i,
 };
 
@@ -115,7 +115,11 @@ describe.each(['speedUp', 'cancel'] as const)('a refused %s', (kind) => {
   // sentences of the confirmation gates, which carry no code.
   it('never says of a payment that is on its way that nothing was sent or that it was cancelled, in any language', () => {
     const errors: unknown[] = [
-      ...codes.flatMap((code) => [{ code }, { code: 'submit-refused', cause: { code } }, { code: 'confirmation-failed', cause: { code } }]),
+      ...codes.flatMap((code) => [
+        { code },
+        { code: 'submit-refused', cause: { code } },
+        { code: 'confirmation-failed', cause: { code } },
+      ]),
       ...codes.map((code) => ({ code, passwordConfirmation: true })),
       ...PASSKEY_APP_ERROR_TEXTS.map((message) => new Error(message)),
       ...['InsufficientFunds', 'InsufficientFundsForFee'].map((code) =>

@@ -23,7 +23,8 @@ test.afterEach(async ({ page }) => {
 });
 
 async function openHome(page: Page, options: EvmRouteOptions): Promise<void> {
-  await openDesk(page, 'unlocked', true, { config: EVM_CONFIG });
+  // The session names its wallet account, as wallet-api does: the device keeps its payments under that id.
+  await openDesk(page, 'unlocked', true, { config: EVM_CONFIG, sparkAccount: true });
   await installEvmRoutes(page, options);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();

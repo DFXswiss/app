@@ -11743,7 +11743,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await browse('/wallet/send/evm');
         evmConfig(true, 'Ethereum');
         await act(async () => {
-          fireEvent.click(within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }));
+          fireEvent.click(
+            within(screen.getByTestId('passkey-config-failed')).getByRole('button', { name: 'Try again' }),
+          );
         });
         await waitFor(() => expect(screen.getByTestId('evm-page')).toBeInTheDocument());
       });

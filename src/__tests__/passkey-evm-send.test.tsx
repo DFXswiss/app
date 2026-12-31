@@ -762,17 +762,20 @@ describe('the payments on their way', () => {
   it.each([
     ['speedUp', 'Speed up'],
     ['cancelPayment', 'Cancel payment'],
-  ] as const)('says nothing when the password prompt of %s is closed: the original payment goes on', async (method, button) => {
-    outgoing(evmPayment());
-    const kind = method === 'speedUp' ? 'speedUp' : 'cancel';
-    mockSend[method].mockImplementation(payment(evmReview({ kind }), () => Promise.reject(confirmationCancelled())));
-    await open();
-    await press(button);
-    await press(button);
-    expect(screen.getByTestId('passkey-evm-send')).toBeInTheDocument();
-    expect(screen.queryByTestId('passkey-evm-failure')).toBeNull();
-    expect(screen.getByTestId('passkey-evm-outgoing-status')).toHaveTextContent('Sent, waiting for confirmation');
-  });
+  ] as const)(
+    'says nothing when the password prompt of %s is closed: the original payment goes on',
+    async (method, button) => {
+      outgoing(evmPayment());
+      const kind = method === 'speedUp' ? 'speedUp' : 'cancel';
+      mockSend[method].mockImplementation(payment(evmReview({ kind }), () => Promise.reject(confirmationCancelled())));
+      await open();
+      await press(button);
+      await press(button);
+      expect(screen.getByTestId('passkey-evm-send')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-evm-failure')).toBeNull();
+      expect(screen.getByTestId('passkey-evm-outgoing-status')).toHaveTextContent('Sent, waiting for confirmation');
+    },
+  );
 
   it('says that nothing was sent when the password prompt of a new payment is closed', async () => {
     mockSend.send.mockImplementation(payment(evmReview(), () => Promise.reject(confirmationCancelled())));
