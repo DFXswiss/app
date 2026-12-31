@@ -310,7 +310,8 @@ describe.each([
       return onChoose;
     }
     const overtaken = () => screen.queryByTestId('passkey-contact-overtaken');
-    const sent = () => change.mock.calls.map(([request]) => [request.url, request.data]);
+    // Array.from: `mock.calls` and what its map answers are arrays of Jest's own realm, which toStrictEqual refuses.
+    const sent = () => Array.from(change.mock.calls, ([request]) => [request.url, request.data]);
 
     it.each(['before', 'after'])('keeps the newer address when only the name is changed %s it arrives', async (when) => {
       const rename = () => type('Name', 'Benno');
@@ -790,7 +791,7 @@ describe.each([
       await press('Save');
       type('Address', BTC);
       await press('Save');
-      expect(change.mock.calls.map(([request]) => request.data)).toStrictEqual([
+      expect(Array.from(change.mock.calls, ([request]) => request.data)).toStrictEqual([
         { addresses: [{ address: 'bc1qnew' }] },
         { addresses: [{ address: BTC }] },
       ]);
