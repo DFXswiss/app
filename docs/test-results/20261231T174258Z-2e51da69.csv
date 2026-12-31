@@ -1,0 +1,12 @@
+2e51da69,2026-12-31T17:27:53Z,163.547,8,pass,,e2e/compliance
+2e51da69,2026-12-31T17:30:37Z,131.545,8,pass,,e2e/navigation
+2e51da69,2026-12-31T17:04:30Z,1436.154,8,pass,,e2e/stack setup
+2e51da69,2026-12-31T17:32:50Z,459.429,8,pass,,e2e/staff hardware key
+2e51da69,2026-12-31T16:20:58Z,46.500,4,pass,,handbook image
+2e51da69,2026-12-31T16:22:13Z,6.678,4,pass,,jest/app shell
+2e51da69,2026-12-31T16:22:47Z,8.015,4,pass,,jest/buy
+2e51da69,2026-12-31T16:23:21Z,5.182,4,pass,,jest/navigation and layout
+2e51da69,2026-12-31T16:23:53Z,5.424,4,pass,,jest/staff hardware key
+2e51da69,2026-12-31T16:24:25Z,8.295,4,pass,,jest/tooling
+2e51da69,2026-12-31T16:57:18Z,173.815,8,pass,,visual/layout
+2e51da69,2026-12-31T17:00:12Z,257.701,8,pass,,visual/staff hardware key
