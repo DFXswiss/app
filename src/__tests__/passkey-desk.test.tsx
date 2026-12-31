@@ -1268,6 +1268,12 @@ describe('PasskeyDesk', () => {
       'bitcoin',
     ]);
     expect(enabledFamilies(config(on, { ...all, Ethereum: false }), 'mainnet')).toEqual(['bitcoin', 'spark']);
+    // The EVM address is offered for Ethereum only: the other EVM networks of the packages do not turn the family on.
+    const others = { BinanceSmartChain: true, Polygon: true, Arbitrum: true, Optimism: true, Base: true };
+    expect(enabledFamilies(config(on, { ...all, ...others, Ethereum: false }), 'mainnet')).toEqual([
+      'bitcoin',
+      'spark',
+    ]);
     // Bitcoin by the chain the session runs on: a regtest session needs BitcoinRegtest, not Bitcoin.
     expect(enabledFamilies(config(on, { ...all, BitcoinRegtest: false }), 'regtest')).toEqual(['evm', 'spark']);
     expect(enabledFamilies(config(on, { ...all, Bitcoin: false }), 'regtest')).toEqual(['evm', 'bitcoin', 'spark']);
@@ -9305,6 +9311,37 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(within(panel).getByTitle('0x00000000000000000000000000000000000000e0')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Copy address Ethereum & EVM' })).toBeInTheDocument();
     expect(within(panel).queryByTestId('passkey-address-reuse')).not.toBeInTheDocument();
+  });
+
+  // @dfx.swiss/core knows the EVM networks beside Ethereum, on which this wallet offers neither receive nor send.
+  it('lists no row of an EVM network beside Ethereum, also while wallet-api offers it', async () => {
+    const others = ['BinanceSmartChain', 'Polygon', 'Arbitrum', 'Optimism', 'Base'];
+    const evm = ['Ethereum', ...others];
+    mockGetConfig.mockResolvedValue({
+      networks: { ...NETWORKS_ALL, ...Object.fromEntries(others.map((id) => [id, true])) },
+      families: { bitcoin: true, evm: true, spark: false },
+      features: PORTFOLIO_ON,
+    });
+    mockGetAssets.mockResolvedValue({
+      ...REGISTRY,
+      networks: [...REGISTRY.networks, ...evm.map((id) => ({ id, name: id, family: 'evm', testnet: false }))],
+      assets: [
+        ...REGISTRY.assets,
+        ...evm.map((id) => ({ ...REGISTRY.assets[0], id: `${id}:ETH`, network: id, family: 'evm', symbol: 'ETH' })),
+      ],
+    });
+    mockGetPortfolio.mockImplementation((currency: string) => {
+      const answer = portfolioAnswer(currency);
+      const holdings = evm.map((id) => ({ ...answer.assets[0], assetId: `${id}:ETH` }));
+      return Promise.resolve({ ...answer, assets: [...answer.assets, ...holdings] });
+    });
+    open();
+    await renderDesk();
+    const list = screen.getByRole('region', { name: 'Your assets' });
+    await waitFor(() => expect(within(list).getAllByTestId('passkey-asset-row')).toHaveLength(2));
+    const [bitcoin, ethereum] = within(list).getAllByTestId('passkey-asset-row');
+    expect(bitcoin).toHaveTextContent('Bitcoin Regtest');
+    expect(ethereum).toHaveTextContent('Ethereum');
   });
 
   it('says why the address of a family cannot be shown, without a copy button', async () => {

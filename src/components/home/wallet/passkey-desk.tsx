@@ -531,10 +531,23 @@ export function lightningOffered(config: WalletConfig): boolean {
   return isWalletFeatureEnabled(config, 'lightningAddress') && isWalletNetworkEnabled(config, 'Lightning');
 }
 
-// Whether wallet-api offers the registry network of a portfolio or registry row (its `network` text): never one the
-// packages do not know.
+// The networks whose assets the list shows. @dfx.swiss/core knows more (the EVM networks beside Ethereum): this wallet
+// offers neither receive nor send on them, so a raised package alone never adds their rows.
+const ASSET_NETWORKS: ReadonlySet<WalletNetworkId> = new Set<WalletNetworkId>([
+  'Bitcoin',
+  'BitcoinMutinynet',
+  'BitcoinTestnet4',
+  'BitcoinRegtest',
+  'Spark',
+  'Lightning',
+  'Ethereum',
+  'Waystone',
+]);
+
+// Whether the list shows the registry network of a portfolio or registry row (its `network` text): one of
+// ASSET_NETWORKS that wallet-api offers.
 function registryNetworkOffered(availability: WalletNetworkAvailability, network: string): boolean {
-  return isWalletNetworkId(network) && availability[network];
+  return isWalletNetworkId(network) && ASSET_NETWORKS.has(network) && availability[network];
 }
 
 // Spark has no address of this device: wallet-api answers it (see passkey-spark-receive.tsx).

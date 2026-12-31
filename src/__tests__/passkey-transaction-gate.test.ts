@@ -167,7 +167,7 @@ describe('confirmTransactionWithPasskey', () => {
   it.each<[number, string, boolean, string]>([
     [409, 'AccountSyncPending', true, 'Your wallet is still being synchronised. Please try again in a few seconds.'],
     [409, 'TooManyAddresses', false, 'This wallet has asked for too many addresses. Please try again in a few days.'],
-    [503, 'SpendLockBusy', true, 'Another payment of your wallet is being prepared. Please try again in a moment.'],
+    [503, 'SpendLockBusy', true, 'The service is busy. Please try again in a few seconds.'],
   ])(
     "hands on wallet-api's refusal of the begin that is no failure of the passkey: %s %s",
     async (statusCode, code, retryable, userMessage) => {
