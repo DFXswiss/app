@@ -28,7 +28,7 @@ import type { Page } from '@playwright/test';
 import { ethers } from 'ethers';
 import { apiGet, apiPut, expect, normPath, queryOne, test, testWallet, waitForRow, type TestWallet } from './fixtures';
 import { cleanupCreatedData, createBankAccount, createUser, TEST_IBAN } from './fixtures/factories';
-import { recordAuthAndErrorReports, type WalletAnswer } from './fixtures/injected-wallet';
+import { recordAuthAndErrorReports, recordLoginReports, type WalletAnswer } from './fixtures/injected-wallet';
 import {
   answerChainRequests,
   decodeTokenTransfer,
@@ -306,7 +306,7 @@ test.describe('WalletConnect e2e', () => {
     test.setTimeout(120000);
     const wallet = testWallet(nextWalletIndex());
     const connection = await connectWalletConnect(page, wallet, { chains: [ETHEREUM, POLYGON] });
-    const sent = recordAuthAndErrorReports(page);
+    const sent = recordLoginReports(page);
     const issued: string[] = [];
     page.on('response', async (response) => {
       if (new URL(response.url()).pathname.endsWith('/v1/auth/signMessage') && response.ok()) {
