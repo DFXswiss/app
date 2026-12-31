@@ -1584,6 +1584,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   prove that the API returns merchant info for a route or answers `404` and `400` as assumed, that the
   payment endpoints return those payloads, that a real MetaMask signs and sends the transaction, or that it
   rejects a pending request with that text.
+  Known defect: the page learns of a pending payment and of its outcome by asking the API again after a pause of 2 to 3
+  seconds between requests the API holds open (`src/hooks/polling.ts`, `src/contexts/payment-link.context.tsx`), which
+  breaks the [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The rejected address switch visual spec answers the user and the switch itself.**
   `e2e/connect-address-switch.spec.ts` authenticates with a synthetic unsigned JWT without an address, fulfils
   `GET /v2/user` with one synthetic address (and with none in the custody case) and the bootstrap GETs,
@@ -3955,6 +3958,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   treats their answers. It does not prove that a real wallet answers like that object, the chain mapping, the
   SDK's enum values, the real poll timing, the detection of a wallet app by its user agent, or that a page
   reload happens.
+  Known defect: `waitForCallsStatus` asks the wallet for the status of the calls every second for up to two minutes, so
+  the confirmation reaches the user through a timer, which breaks the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The injected wallet request test replaces the injected provider.**
   `src/hooks/wallets/__tests__/injected-rpc.test.ts` runs the requests of `injected-rpc.ts` with the real viem
   against in-memory EIP-1193 and legacy `sendAsync`/`send` providers with fixed answers and failures, and a
@@ -3962,6 +3968,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   parameters the wallet receives (the ones web3 1.x sent), how results are formatted and how failures are passed
   on. It does not prove that a real wallet answers like those objects, that a transaction reaches a chain, or the
   real poll timing.
+  Known defect: `waitForReceipt` asks the wallet for the receipt every second until the transaction is mined, which
+  breaks the same [hard rule](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The Solana wallet hook test replaces the wallet adapters and the Solana hook.**
   `src/hooks/wallets/__tests__/solana-wallets.hook.test.ts` runs `usePhantom` and `useTrustSol` against
   hand-written Phantom and Trust adapter objects that answer or reject `connect`, `signMessage` and
@@ -4150,6 +4158,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   tab has none, and the one path that takes the stored token into a running tab, `src/contexts/wallet.context.tsx` after
   a failed passkey wallet sign-in, is started where no gate is mounted). It does not prove the API's answers, the
   helper's behaviour or the browser's access to the loopback port.
+  Known defect: while a key waits for the approval of an admin, the gate asks the API again every 15 seconds
+  (`HARDWARE_KEY_POLL_MS`), so the approval reaches the waiting person through a timer, which breaks the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
   The outdated helper is a stubbed status without `namespaces` and a stubbed refusal with the code `namespace_refused`;
   a green run proves which path and which screens follow from those answers, not that a real outdated helper gives
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
@@ -4281,7 +4292,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     of the gate the page shows ("Checking your YubiKey" never); after another admin approved the key, the next re-check
     by itself shows the confirmation with the hint, still without a request to the helper. The page is visible without
     focus, so its prompt waits; once the spec gives the page the focus, the prompt starts by itself and the touch signs
-    in (one login row, the role token names the key);
+    in (one login row, the role token names the key). Known defect, here and in every case below in which a re-check by
+    itself shows the approval or the revocation: that news waits up to 15 seconds for a timer, which breaks the
+    [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
   - the same wait of an outdated helper after the browser registration, but the helper is quit (the stand-in helper's
     mode `down`) and "Check again" is pressed: its status read answers and the waiting screen stays; that check
     forgets the outdated helper, so after another admin approved the key the next re-check by itself shows the
