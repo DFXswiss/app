@@ -912,27 +912,19 @@ build with the switch off has it.
   show the DFX Web Wallet tile in either position; every other wallet selection whose tile list holds `dfx-passkey-wallet` shows it as this switch says
   (`src/__tests__/home-screen.test.tsx`).
 - `walletLiveUpdates` (live updates of the open DFX Web Wallet): when it is off, the wallet sends no request to
-  `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
-  loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
-  when the window gets the focus or the tab becomes visible, and, while wallet-api's `GET /v1/wallet/config` answers
-  `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
-  and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
+  `GET /v1/wallet/events`, and no event, no focus and no return of the tab starts the shared loads of the wallet (the
+  account with its outgoing payments, the history, the portfolio and the transaction pages). When it is on, the open
+  wallet runs these loads again in the background when the window gets the focus or the tab becomes visible, and, while
+  wallet-api's `GET /v1/wallet/config` answers `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads
+  wallet-api's event stream while the tab is visible and runs them on every event (`ready`, `changed`) except a `changed`
+  that names only the kind `spark`, with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
-  [Wallet client rule](#wallet-client-rule)). A `changed` event that names only the kind `spark` reads only the Spark
-  data, at once and without the debounce of the other kinds (`passkey-spark-live.ts`); while the stream is open and
-  wallet-api answers `features.sparkRefresh: true`, no timer reads the Spark wallet, and without either it is read every
-  15 seconds as before. The same holds, whatever the config said before, once the route of the comparison is missing
-  (404) or the state names no `refresh` (wallet-api was rolled back). A failed background read of the Spark wallet is
-  repeated and not said, and one without an answer counts as failed after 15 seconds; only a first read that failed and a failed action of the visitor are. A stream that worked for more than 30 seconds is opened again at once when it ends. The
-  comparison with the Spark network (`POST /v1/wallet/spark/refresh`, `passkey-spark-refresh.ts`) does not depend on this
-  switch: it is there whenever the spark family is on and wallet-api offers it. One the visitor asks for
-  shares the comparison that runs or is already being asked for, and is sent otherwise, however recent the last one is;
-  one that starts by itself (when the Spark session starts to run, and when the tab becomes visible or online) is sent at most every 10 seconds per account and page, and not while one runs or has just
-  ended and the stream is open, so it does not use up the limit of the account. A background load keeps what the
-  screens show until its answer is in and shows no failure: one that cannot reach wallet-api does not start the offline
-  view of `walletOfflineView` either, so a sheet open on the desk stays (a load the visitor starts, such as Reload data,
-  does), and one that succeeds ends it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
-  closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  [Wallet client rule](#wallet-client-rule)). A stream that worked for more than 30 seconds is opened again at once when
+  it ends. A shared background load keeps what the screens show until its answer is in and shows no failure: one that
+  cannot reach wallet-api does not start the offline view of `walletOfflineView` either, so a sheet open on the desk
+  stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends it. While the browser is
+  offline the stream is closed and this switch starts no retry, poll or shared load; back online the stream opens again
+  and the screens load once. The switch has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads, `src/__tests__/passkey-spark-live.test.tsx`, `src/__tests__/passkey-spark-package.test.tsx` and
@@ -942,7 +934,34 @@ build with the switch off has it.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
   that runs without the stream is a defect. The load every 60 seconds does not yet meet point 6 of that rule and is a
   defect under point 8: it runs in place of the stream while the stream is down, so the user depends on it, and no event
-  it finds is logged. The same holds for the reading of the Spark wallet every 15 seconds without the stream.
+  it finds is logged. The timed reads of the Spark wallet that stand in for events are the same defect: the wallet every
+  15 seconds, an open invoice every 5 seconds, and the state every second while a comparison runs.
+  The Spark wallet (`passkey-spark-live.ts`, `passkey-spark-refresh.ts`) follows the stream where there is one, and works
+  without it, so also with this switch off:
+  - Events: one that names the kind `spark` reads the Spark data without the debounce of the other kinds; so do `ready`
+    and a `changed` whose kinds cannot be read. One that names only `spark` reads nothing else.
+  - Periodic fallback: without an open stream (this switch off included), or with a wallet-api that does not answer
+    `features.sparkRefresh: true`, the wallet is read every 15 seconds while its Spark session runs, and an open invoice
+    every 5 seconds. The same holds, whatever the config said before, once the route of the comparison is missing (404)
+    or the state names no `refresh` (wallet-api was rolled back). With an open stream and a wallet-api that offers the
+    comparison, neither of these periodic reads runs.
+  - Timed reads that remain with an open stream: while the Spark session runs, a failed read of the wallet is repeated
+    after 1 second, then after twice the time before, up to 15 seconds, until one succeeds; the read of an open invoice
+    that did not arrive is repeated after 5 seconds; and an open invoice is read by the clock after its end, which no
+    event announces.
+  - Failures: a read without an answer counts as failed after 15 seconds. A failed background read is not said; a first
+    read that failed and a failed action of the visitor are.
+  - Comparison with the Spark network (`POST /v1/wallet/spark/refresh`): it is there in both positions of this switch,
+    whenever the wallet has its Spark session and wallet-api offers it. It starts by itself when the Spark session starts
+    to run, and when the tab becomes visible or online while the session runs. Without an open stream the state alone is
+    read every second while the session runs, until the comparison has ended or is given up, except while the page is
+    hidden or offline; what the comparison brought is then read.
+  - Starts of a comparison: one the visitor asks for shares the comparison that runs or is already being asked for, and
+    is sent otherwise, however recent the last one is. Automatic starts are at least 10 seconds apart per account and
+    page, and with an open stream there is none while a comparison runs or within 10 seconds of the end of one the page
+    followed. This floor counts starts, not requests: a request answered with 409 is sent once more after 1 second. It
+    does not by itself keep the account within the limit wallet-api sets for all its devices, since every page has a
+    floor of its own and a comparison the visitor asks for has none.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
