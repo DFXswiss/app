@@ -311,7 +311,8 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
       if (state.submit === 'network-refused') {
         const final = {
           ...refusal(422, 'BroadcastRejected'),
-          userMessage: 'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
+          userMessage:
+            'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
           retryable: false,
         };
         return fulfillJson(route, final, 422);
