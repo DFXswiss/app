@@ -242,7 +242,8 @@ export function PasskeySendForm({
                     if (event.key === 'Enter') enter(entry);
                   }}
                   onBlur={() => {
-                    if (entry !== asked) enter(entry);
+                    // Leaving the empty field keeps what the clipboard button said.
+                    if (entry !== '' && entry !== asked) enter(entry);
                   }}
                 />
                 {/* A press on these buttons leaves the focus in the field: leaving it starts the check of its text, which

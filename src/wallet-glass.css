@@ -942,6 +942,7 @@
       .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white,
       button[class~='bg-[#1e6ef7]' i]:not([aria-pressed], [aria-checked], [aria-busy='true']),
       button.border.border-dfxGray-500:not([aria-pressed], .text-white),
+      .passkey-quiet,
       .wtk-primary
     ):disabled {
     --glass-fill: #e3e3e9;
@@ -2605,6 +2606,37 @@
           block-size: 20px;
         }
       }
+    }
+  }
+
+  /* The warning of a high fee is as wide inside as the cards around it. */
+  .dfx-wallet-glass [data-testid='passkey-send-high-fee'] {
+    padding-inline: var(--glass-gutter);
+  }
+
+  /* A form of the app in a dialog of the wallet (the new bank account of Sell): the button and the names of its fields
+     are those of the wallet. */
+  .dfx-wallet-glass [role='dialog'] form {
+    & button.uppercase {
+      align-items: center;
+      min-block-size: 52px;
+      border-radius: var(--glass-pill);
+      font-size: 17px;
+      font-weight: 600;
+      text-transform: none;
+
+      &:disabled {
+        background: #e3e3e9;
+        box-shadow: none;
+        color: var(--glass-secondary);
+      }
+    }
+
+    & label.text-start {
+      padding: 0;
+      color: var(--glass-secondary) !important;
+      font-size: 14px;
+      line-height: 1.43;
     }
   }
 
