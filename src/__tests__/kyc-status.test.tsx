@@ -48,8 +48,8 @@ jest.mock('@dfx.swiss/react-components', () => {
         'div',
         { 'data-testid': `row-${label}` },
         children,
-        expansionItems.map((item: any) =>
-          React.createElement('span', { key: item.label, 'data-testid': 'step', 'data-icon': item.icon ?? '' }, [
+        expansionItems.map((item: any, index: number) =>
+          React.createElement('span', { key: index, 'data-testid': 'step', 'data-icon': item.icon ?? '' }, [
             `${item.label}: ${item.text}`,
           ]),
         ),
@@ -147,6 +147,19 @@ describe('KycStatusTable', () => {
     expect(screen.getByTestId('row-KYC level')).toHaveTextContent('level 20');
     fireEvent.click(screen.getByRole('button', { name: 'raise limit' }));
     expect(onLimitIncrease).toHaveBeenCalled();
+  });
+
+  it('shows a step of a status without an icon with an empty text', () => {
+    render(
+      <KycStatusTable
+        kycInfo={{ kycLevel: 20, kycSteps: [step('Unknown'), step('OnHold')] } as never}
+        tradingLimit={TRADING_LIMIT as never}
+      />,
+    );
+    expect(screen.getAllByTestId('step').map((s) => [s.textContent, s.getAttribute('data-icon')])).toEqual([
+      ['Ident: ', ''],
+      ['Ident: ', 'checkbox-empty'],
+    ]);
   });
 
   it('shows no label, no steps and no limit button when all steps are done below level 50', () => {

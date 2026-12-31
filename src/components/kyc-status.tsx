@@ -174,11 +174,7 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
         <StyledDataTableRow label={translate('screens/kyc', 'Trading limit')}>
           <div className="flex flex-row gap-1 items-center">
             <p>{limitToString(user.tradingLimit)}</p>
-            <StyledIconButton
-              icon={IconVariant.ARROW_UP}
-              onClick={onFallbackLimitIncrease}
-              isLoading={isLoading}
-            />
+            <StyledIconButton icon={IconVariant.ARROW_UP} onClick={onFallbackLimitIncrease} isLoading={isLoading} />
           </div>
         </StyledDataTableRow>
       </StyledDataTable>
