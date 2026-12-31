@@ -11004,7 +11004,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         fireEvent.click(within(testnetRows()[0]).getByRole('button', { name: /^Copy address/ }));
       });
       expect(writeText).toHaveBeenCalledWith('bcrt1zwaystoneaddressofthiswallet0000');
-      expect(screen.getByRole('status')).toHaveTextContent('Address copied');
+      // The network without an account says so in a status of its own beside the message of the copy.
+      const messages = screen.getAllByRole('status').map((status) => status.textContent ?? '');
+      expect(messages.filter((message) => message.includes('Address copied'))).toHaveLength(1);
     } finally {
       if (previous) Object.defineProperty(navigator, 'clipboard', previous);
       else delete (navigator as { clipboard?: unknown }).clipboard;
