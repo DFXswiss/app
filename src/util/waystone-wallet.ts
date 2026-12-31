@@ -59,10 +59,10 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 /** wallet-api's switch of the Waystone network, in `features` of `GET /v1/wallet/config`. */
 export const WAYSTONE_FEATURE = 'waystoneRegtest';
 
-// The hosted environments in which the Waystone wallet may open its regtest network (waystoneEnvironmentAllowed). Only
-// the package's WaystoneTripleWallet takes STG and PRD from this list; every other regtest path refuses PRD whatever
-// list it gets.
-export const WAYSTONE_REGTEST_ENVS: readonly WalletEnv[] = Object.freeze(['dev', 'stg', 'prd'] as const);
+// The hosted environments in which the Waystone wallet may open its regtest network (waystoneEnvironmentAllowed). It goes
+// to the package's WaystoneTripleWallet and to nothing else, so it is not exported: another consumer of the package (key
+// ring, Esplora, Spark) would open Bitcoin or Spark regtest on DEV and STG with it (waystone-hard-cut.test.ts checks it).
+const WAYSTONE_REGTEST_ENVS: readonly WalletEnv[] = Object.freeze(['dev', 'stg', 'prd'] as const);
 
 /** The longest a call to wallet-api's Waystone routes may stay without an answer before it counts as failed. */
 export const WAYSTONE_CALL_TIMEOUT_MS = 30_000;

@@ -57,6 +57,21 @@ describe('the hard cut of Waystone in the app', () => {
     expect(adapter).not.toMatch(/\bkeyType\s*:/);
   });
 
+  // A list that names a hosted environment opens Bitcoin and Spark regtest there for every consumer of the package that
+  // gets it, on DEV and STG. So the app names such a list once, for the Waystone wallet alone: no key ring, Esplora
+  // client, Spark session, imported or password wallet or wallet-api sign-in has one.
+  it('only the triple wallet gets the list of environments that admit regtest', () => {
+    const listed = /\bregtestEnvs\b|\bWAYSTONE_REGTEST_ENVS\b|\bDEFAULT_REGTEST_ENVS\b|\bisRegtestAllowed\b/;
+    const users = files.filter((file) => listed.test(readFileSync(file, 'utf8'))).map((file) => relative(SRC, file));
+    expect(users).toEqual(['util/waystone-wallet.ts']);
+    const adapter = readFileSync(join(SRC, 'util', 'waystone-wallet.ts'), 'utf8');
+    expect(adapter).toMatch(/WaystoneTripleWallet\.open\(\s*\{[^{}]*\bregtestEnvs: WAYSTONE_REGTEST_ENVS,[^{}]*\}/);
+    expect(adapter.match(/\bregtestEnvs\b/g)).toHaveLength(1);
+    // The list itself: its declaration, the check of the page's environment and that one option; no other file gets it.
+    expect(adapter.match(/\bWAYSTONE_REGTEST_ENVS\b/g)).toHaveLength(3);
+    expect(adapter).toMatch(/^const WAYSTONE_REGTEST_ENVS\b/m);
+  });
+
   it('the adapter speaks the rules generation 3, and only it', () => {
     const adapter = readFileSync(join(SRC, 'util', 'waystone-wallet.ts'), 'utf8');
     expect(adapter.match(/WAYSTONE_RULES_VERSION = \d+/g)).toEqual(['WAYSTONE_RULES_VERSION = 3']);
