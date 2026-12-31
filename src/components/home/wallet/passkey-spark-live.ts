@@ -83,7 +83,8 @@ async function bounded<T>(read: Promise<T>): Promise<T> {
 /**
  * Wraps the device's session: every read of the state is kept with its extras, and an invoice is followed by events
  * while `eventDriven()` and wallet-api is no older one, else every SPARK_FALLBACK_RECEIVE_MS. Every read has a deadline
- * (`bounded`), so one that never ends holds up no other. Everything else goes to the session as it is; each read of an invoice is the session's own, with its check of the payment request.
+ * (`bounded`), so one that never ends holds up no other. Everything else goes to the session as it is; each read of an
+ * invoice is the session's own, with its check of the payment request.
  */
 export function linkSparkSession(session: SparkWalletSession, eventDriven: () => boolean): SparkLink {
   let extras: SparkStateExtras = {};
@@ -328,8 +329,8 @@ export interface SparkLive {
 
 /**
  * Keeps the Spark wallet of `link` current: reads it on every event, and runs the comparison with the Spark network when
- * the session starts to run, when the page shows or is online again and when the user asks for it. `named`: wallet-api's config says that it has the route and
- * sends the events. `account`: the account of the open wallet.
+ * the session starts to run, when the page shows or is online again and when the user asks for it. `named`: wallet-api's
+ * config says that it has the route and sends the events. `account`: the account of the open wallet.
  */
 export function useSparkLive(
   link: SparkLink | undefined,
@@ -405,7 +406,7 @@ export function useSparkLive(
         : extras.incoming,
     );
     comparison?.seen(extras.refresh, 'wallet');
-  },[link, balance, comparison]);
+  }, [link, balance, comparison]);
 
   // The next read, where no event brings it.
   useEffect(() => {
@@ -420,8 +421,8 @@ export function useSparkLive(
   }, [balance, running, streamOpen, offered, read]);
 
   // Without the stream, the end of a comparison is asked for: the state alone, once a second. What it brought to the
-  // wallet is then read once, with the payments and the sends (`onEnded`, whichever answer told the end). A hidden or offline page asks nothing, and asks at once
-  // when it may read again.
+  // wallet is then read once, with the payments and the sends (`onEnded`, whichever answer told the end). A hidden or
+  // offline page asks nothing, and asks at once when it may read again.
   const asks = comparing && running && !streamOpen;
   useEffect(() => {
     if (!link || !comparison || !asks) return undefined;
