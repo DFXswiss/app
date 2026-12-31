@@ -1,18 +1,26 @@
 import { expect, test } from './visual/fixtures';
 import { openDesk, walletNetworks } from './helpers/passkey-wallet';
-import { chooseDeskAction, registerThroughGuidance, waitForGlassRest, walletPage } from './helpers/passkey-spec';
+import {
+  chooseDeskAction,
+  expectWholeInViewport,
+  registerThroughGuidance,
+  waitForGlassRest,
+  walletPage,
+} from './helpers/passkey-spec';
 
 // Baselines of the EVM address on the Receive page (src/components/home/wallet/passkey-evm-receive.tsx): the page with
 // EVM as a further choice, the choice of the EVM network, and the address with the warning that names the networks it
 // receives on, on a phone and on a desktop. Every state is listed in e2e/visual/passkey-catalog.json. The wallet-api
 // answers are fixtures (see helpers/passkey-wallet.ts): they show no payment on any of the networks.
 
+const MOBILE = { width: 390, height: 844 };
+
 test('shows the EVM address of the receive page: network choice, address and warning', async ({ page }) => {
   const shot = async (name: string): Promise<void> => {
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot(name, { fullPage: true });
   };
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(MOBILE);
   await openDesk(page, 'unlocked', true, {
     config: {
       networks: {
@@ -47,6 +55,11 @@ test('shows the EVM address of the receive page: network choice, address and war
     'Base',
   ]);
   await expect(address).toHaveCount(0);
+  // The rows wrap: no network leaves the page, also not on the narrowest phone.
+  for (const viewport of [{ width: 320, height: 568 }, MOBILE]) {
+    await page.setViewportSize(viewport);
+    for (const network of await networks.getByRole('button').all()) await expectWholeInViewport(network);
+  }
   await shot('passkey-receive-evm-choose.png');
 
   await networks.getByRole('button', { name: 'Base', exact: true }).click();

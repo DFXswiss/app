@@ -28,7 +28,9 @@ export function evmNetworksOf(policy: WalletNetworkAvailability): readonly Walle
 
 // `networks`: at least one (the desk hands the view over only then). One network shows its address at once, several wait
 // for the choice. The choice gives its place to the address once made, so the QR code keeps its size on a small phone;
-// Change network brings it back. The focus follows the visitor between the two.
+// Change network brings it back. The focus follows the visitor between the two. Its rows wrap and are centred with
+// place-content-center: a direct child of the stage with justify-center is a one-line segment of the glass design
+// (wallet-glass.css), which six networks do not fit.
 export function PasskeyEvmReceive({
   networks,
   read,
@@ -52,7 +54,7 @@ export function PasskeyEvmReceive({
           role="group"
           aria-label={translate('screens/home', 'EVM network')}
           data-testid="passkey-evm-network-choice"
-          className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-5 pb-3"
+          className="flex shrink-0 flex-wrap place-content-center items-center gap-2 px-5 pb-3"
         >
           {networks.map((network) => (
             <button
@@ -75,7 +77,7 @@ export function PasskeyEvmReceive({
   }
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 px-5 pb-2">
+      <div className="flex shrink-0 flex-wrap place-content-center items-center gap-x-3 px-5 pb-2">
         <NetworkIdentity network={chosen} label={EVM_NETWORK_NAMES[chosen]} />
         {several && (
           <button type="button" autoFocus className={`mb-2 ${CHOICE_OFF}`} onClick={() => setChoosing(true)}>
