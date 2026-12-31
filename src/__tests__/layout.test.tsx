@@ -567,8 +567,8 @@ describe('Layout', () => {
     const history = screen.getByRole('region', { name: 'History' });
     const empty = screen.getByText('Not available yet');
     if (glass) {
-      // The card lies in the panel that folds.
-      expect(empty.closest('.passkey-history-card')?.closest('section')).toBe(history);
+      // The glass design folds the history, so its card lies deeper in the region.
+      expect(history).toContainElement(empty.closest<HTMLElement>('.passkey-history-card'));
       expect(close).toHaveAttribute('data-glass', 'close');
       expect(close.parentElement).toHaveAttribute('data-glass', 'sheet-head');
       expect(back).toHaveAttribute('data-glass', 'back');
