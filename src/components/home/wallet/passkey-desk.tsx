@@ -2498,18 +2498,19 @@ export default function PasskeyDesk({
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
     // Nothing of a network before wallet-api named the networks it offers.
     if (mode === undefined || networkPolicy === undefined) return waitingView;
-    // Without Expert mode's pages the glass design shows Receive here too (receivePages): its choice then names Spark and
-    // Lightning only where this wallet has them, as the receive panel of the families does.
+    // Without Expert mode's pages the glass design and a wallet with an EVM address show Receive here too (receivePages):
+    // its choice then names Spark and Lightning only where this wallet has them, as the receive panel of the families
+    // does. Without the glass design the Lightning page also has the invoice of the Spark session (`invoice`).
     const receiving = current === 'receive' || current === 'receive-address';
     const linked = linkedNetwork(current);
     const networks = modeNetworks(mode).filter(
       (item) =>
-        !glass ||
         networkPages ||
         !receiving ||
         (item !== 'spark' && item !== 'lightning') ||
         item === linked ||
-        networkSources[item] !== undefined,
+        networkSources[item] !== undefined ||
+        (item === 'lightning' && !glass && networkSources.invoice !== undefined),
     );
     // A new page for each mode, each set of offered networks (EVM's too) and each linked network: nothing of another
     // mode or network stays, and a link that changes on the same page (`?network=`) starts the page again: Receive

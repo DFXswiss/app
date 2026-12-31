@@ -11177,6 +11177,88 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', evmAddress());
     });
 
+    // Receive without Expert mode names Spark and Lightning only where this wallet has something to show there.
+    describe('Spark and Lightning on Receive without Expert mode', () => {
+      const ALL = ['Bitcoin', 'Spark', 'Lightning', 'Ethereum'];
+      const NO_SPARK = ['Bitcoin', 'Lightning', 'Ethereum'];
+      const receive = async (
+        ids: string[],
+        families: { evm?: boolean; spark: boolean },
+        { glass, address, path = '/wallet/receive' }: { glass: boolean; address: boolean; path?: string },
+      ) => {
+        FeatureFlags.walletExpertMode = false;
+        offer(...ids);
+        const config = await mockGetConfig();
+        mockGetConfig.mockResolvedValue({
+          ...config,
+          features: { lightningAddress: address },
+          families: { bitcoin: true, ...families },
+        });
+        open(ring(), { bitcoinNetwork: 'mainnet' });
+        await renderDesk({}, path, glass);
+      };
+      const bitcoin = (glass: boolean) => (glass ? 'On-Chain' : 'Bitcoin Onchain');
+
+      it.each([
+        { glass: false, address: true, names: ['Spark', 'Lightning', 'EVM'] },
+        { glass: false, address: false, names: ['Spark', 'EVM'] },
+        { glass: true, address: true, names: ['Spark', 'Lightning', 'EVM'] },
+        { glass: true, address: false, names: ['Spark', 'EVM'] },
+      ])('EVM on, glass $glass, lightningAddress $address: $names', async ({ glass, address, names }) => {
+        await receive(ALL, { evm: true, spark: true }, { glass, address });
+        expect(networkButtons()).toEqual([bitcoin(glass), ...names]);
+      });
+
+      it.each([
+        { evm: false, address: true, names: ['Spark', 'Lightning'] },
+        { evm: false, address: false, names: ['Spark'] },
+        { evm: undefined, address: true, names: ['Spark', 'Lightning'] },
+        { evm: undefined, address: false, names: ['Spark'] },
+      ])('EVM $evm in glass, lightningAddress $address: $names', async ({ evm, address, names }) => {
+        await receive(ALL, { evm, spark: true }, { glass: true, address });
+        expect(networkButtons()).toEqual([bitcoin(true), ...names]);
+      });
+
+      it.each([
+        { evm: false, address: true },
+        { evm: false, address: false },
+        { evm: undefined, address: true },
+        { evm: undefined, address: false },
+      ])(
+        'EVM $evm in the classic design, lightningAddress $address: the panel of the families',
+        async ({ evm, address }) => {
+          await receive(ALL, { evm, spark: true }, { glass: false, address });
+          expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
+          const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { readLightningAddress?: unknown };
+          expect(props.readLightningAddress !== undefined).toBe(address);
+        },
+      );
+
+      it('keeps Lightning in the classic design for its invoice where the network Spark is off', async () => {
+        await receive(NO_SPARK, { evm: true, spark: true }, { glass: false, address: false });
+        expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Lightning', 'EVM']);
+        await click('Lightning');
+        expect(screen.getByTestId('spark-receive')).toHaveAttribute('data-methods', 'bolt11');
+      });
+
+      it('leaves that Lightning out in the glass design, which has no invoice', async () => {
+        await receive(NO_SPARK, { evm: true, spark: true }, { glass: true, address: false });
+        expect(networkButtons()).toEqual(['On-Chain', 'EVM']);
+      });
+
+      it.each([true, false])('names neither while the Spark family is off (glass %s)', async (glass) => {
+        await receive(ALL, { evm: true, spark: false }, { glass, address: true });
+        expect(networkButtons()).toEqual([bitcoin(glass), 'EVM']);
+      });
+
+      it.each([true, false])('keeps Lightning for a link that names it (glass %s)', async (glass) => {
+        const path = '/wallet/receive?network=lightning';
+        await receive(ALL, { evm: true, spark: true }, { glass, address: false, path });
+        expect(networkButtons()).toEqual([bitcoin(glass), 'Spark', 'Lightning', 'EVM']);
+        expect(screen.getByRole('button', { name: 'Lightning' })).toHaveAttribute('aria-pressed', 'true');
+      });
+    });
+
     it.each([true, false])('asks for the EVM network and names all that are on (Expert mode %s)', async (expert) => {
       FeatureFlags.walletExpertMode = expert;
       offer('Bitcoin', 'Ethereum', 'BinanceSmartChain', 'Base');

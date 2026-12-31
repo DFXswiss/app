@@ -919,7 +919,10 @@ EVM: `@dfx.swiss/wallet` meldet die Adresse nur mit diesem Netz bei wallet-api a
 
 Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**, solange
 wallet-api die EVM-Adresse nicht anbietet. Bietet wallet-api sie an, ist **Receive** auch dort die Wahl der Netze: jedes
-angebotene Netz von Mainnet einzeln, danach **EVM**. Mit dem Schalter `walletExpertMode` (auf DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
+angebotene Netz von Mainnet einzeln, danach **EVM**. Ohne Expertenmodus nennt diese Wahl in beiden Designs **Spark** und
+**Lightning** nur, wo die Wallet dort etwas zeigen kann: **Lightning** mit der Funktion `lightningAddress` von
+wallet-api, ohne `walletGlassDesign` auch ohne sie, solange das Netz `Spark` aus ist, denn dann steht die
+Lightning-Rechnung auf dieser Seite. Mit dem Schalter `walletExpertMode` (auf DEV an) ist **Receive** für jedes Konto die Wahl der Netze (Abschnitt Expertenmodus), und dieselbe Ansicht steht dort
 unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schlüsselbund ab. Diese Ansicht bietet
 **Lightning invoice** und **Spark address**:
 

@@ -8,10 +8,10 @@
  * This file: the networks of each mode, as wallet-api's DEV profile in the harness offers them (at most Bitcoin, Spark
  * and Lightning on Mainnet, Bitcoin Testnet (Mutinynet) and Waystone on Testnet). What it proves: Receive shows the
  * standard choice of exactly the offered networks of the shown mode; the glass design (switch walletGlassDesign) opens
- * the first of them at once, and without Expert mode it leaves out Spark and Lightning where wallet-api's family `spark`
- * or, for Lightning, its feature lightningAddress is off. The account's stored mode decides which mode shows while both offer networks; a link to a
- * network of the other mode says that it is not available and opens no other
- * network. The case of one network per mode is passkey-wallet-networks.spec.ts.
+ * the first of them at once. Without Expert mode the choice leaves out Spark and Lightning where this wallet has nothing
+ * to show there. The account's stored mode decides which mode shows while both offer networks; a link to a network of the
+ * other mode says that it is not available and opens no other network. The case of one network per mode is
+ * passkey-wallet-networks.spec.ts.
  *
  * While wallet-api offers the EVM family with Ethereum, the choice of Mainnet ends with EVM, whose view names its networks
  * itself (src/components/home/wallet/passkey-evm-receive.tsx).
@@ -243,13 +243,15 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
     }
     const glass = switchOn('walletGlassDesign');
     if (expertMode || glass || evm || mainnet.length < 2) {
-      // Without Expert mode the glass design names Spark and Lightning beside other choices only where this wallet has
-      // them (networkPage of passkey-desk.tsx): with the family `spark`, Lightning also with the feature lightningAddress.
+      // Without Expert mode Receive names Spark and Lightning beside other choices only where this wallet has them
+      // (networkPage of passkey-desk.tsx): with the family `spark`, Lightning also with the feature lightningAddress or,
+      // without the glass design and the network Spark, for the invoice its page then has.
       const lightningAddress = followWalletApiFeature(features, 'lightningAddress');
-      const isFiltered = glass && !expertMode && (evm || mainnet.length > 1);
+      const hasLightning = lightningAddress || (!glass && networks.Spark !== true);
+      const isFiltered = !expertMode && (evm || mainnet.length > 1);
       const received = mainnet.filter(
         (name) =>
-          !isFiltered || name === BITCOIN || (families.spark === true && (name !== 'Lightning' || lightningAddress)),
+          !isFiltered || name === BITCOIN || (families.spark === true && (name !== 'Lightning' || hasLightning)),
       );
       await expectMainnetReceive(page, received, { evm, networks });
     } else {
