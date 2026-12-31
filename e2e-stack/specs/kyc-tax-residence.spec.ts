@@ -890,10 +890,13 @@ test.describe('KYC step TaxResidence', () => {
     await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence`, staff.jwt);
     await expect(page.getByText('Selbstauskunft')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(AUSTRIAN_TIN)).toBeVisible();
-    // countries by name and code, the confirmation time in the format of the compliance screens
+    // countries by name and code; a confirmation shows its time in the format of the compliance screens
     await expect(page.getByRole('cell', { name: 'Schweiz (CH)', exact: true }).first()).toBeVisible();
     await expect(page.getByRole('cell', { name: 'Österreich (AT)', exact: true })).toBeVisible();
-    await expect(page.getByText(/^Ja \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/)).toBeVisible();
+    const confirmation = page.getByRole('row', { name: /^Bestätigt / });
+    await expect(confirmation).toHaveText(
+      isConfirmed ? /^BestätigtJa \(\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}\)$/ : 'BestätigtNein',
+    );
   });
 
   test('staff see no tab Steuerlicher Wohnsitz for an account without the step, also when the URL names it', async ({
