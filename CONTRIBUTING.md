@@ -2462,12 +2462,13 @@ or a test network that is not reachable) has a notice without an amount. The ful
 [README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md#balances-by-asset-never-by-blockchain) of
 DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
 
-Known gap: the test coins on Waystone (Testnet of Expert mode) are in no balance by asset yet, because wallet-api answers
-no portfolio source for Waystone. The row of the test Bitcoin therefore lacks them, and the overview says so without an
-amount: "Some of your test coins are not in this list yet.", or "Assets not available" where the wallet holds test coins
-on Waystone alone. Until then Send names the confirmed balance on Waystone. The gap closes in wallet-api, with no change
-here: as soon as `holdings` counts these coins, the row shows them and the sentence is gone. The app never adds them
-itself.
+Known gap: the test coins on Waystone (Testnet of Expert mode) are in no balance by asset yet. The asset registry of
+wallet-api states them as the test Bitcoin (`Waystone:BTC` is `test:BTC`), but wallet-api has no portfolio source for
+Waystone: it stores no balance of it as a holding, so `holdings` lacks it. The row of the test Bitcoin therefore lacks
+these coins, and the overview says so without an amount: "Some of your test coins are not in this list yet.", or "Assets
+not available" where the wallet holds test coins on Waystone alone. Until then Send names the confirmed balance on
+Waystone. The gap closes in wallet-api, with no change here: as soon as `holdings` counts these coins, the row shows them
+and the sentence is gone. The app never adds them itself.
 
 ### Wallet client rule
 

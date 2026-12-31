@@ -1706,12 +1706,13 @@ Vermögenswert und nie je Netz: Testnet zeigt genau die `holdings` von wallet-ap
 eine Zeile **Test Bitcoin** mit dem Bitcoin-Symbol, dem Guthaben über alle Testnetze und ohne Wert in Franken. Welche
 Netze dahinter stehen, sagt nur die aufgeklappte Zeile, mit dem Guthaben und der Adresse je Netz.
 
-Noch nennt wallet-api die Münzen auf Waystone nicht in `holdings`. Bis dahin erscheint kein Betrag von Waystone in der
-Liste: Hält die Wallet nur dort Testmünzen, steht **Assets not available**; stehen andere Testmünzen in der Liste, sagt
-eine Zeile darunter **Some of your test coins are not in this list yet.** Das bestätigte Guthaben auf Waystone nennt der
-Betragsschritt von **Send**. Sobald wallet-api die Münzen in `holdings` nennt, stehen sie ohne Änderung der App in der
-Zeile. Solange ein Testnetz nicht verfügbar ist oder sein Lesen fehlschlägt, steht unter der Liste ein Hinweis mit seinem
-Namen, ohne Betrag, nach einem Fehler mit **Try again**.
+Noch nennt wallet-api die Münzen auf Waystone nicht in `holdings`: Ihr Verzeichnis führt sie als Test-Bitcoin
+(`Waystone:BTC` ist `test:BTC`), doch das Portfolio hat für Waystone noch keine Quelle, die das Guthaben speichert. Bis
+dahin erscheint kein Betrag von Waystone in der Liste: Hält die Wallet nur dort Testmünzen, steht **Assets not
+available**; stehen andere Testmünzen in der Liste, sagt eine Zeile darunter **Some of your test coins are not in this
+list yet.** Das bestätigte Guthaben auf Waystone nennt der Betragsschritt von **Send**. Sobald wallet-api die Münzen in
+`holdings` nennt, stehen sie ohne Änderung der App in der Zeile. Solange ein Testnetz nicht verfügbar ist oder sein Lesen
+fehlschlägt, steht unter der Liste ein Hinweis mit seinem Namen, ohne Betrag, nach einem Fehler mit **Try again**.
 
 Im gemeinsamen Verlauf steht vor dem Datum jeder Waystone-Zeile **Bitcoin (Waystone)**, so wie dort **Bitcoin
 Testnet (Mutinynet)** steht. Nur wo die Wallet ein Netz nennt (Netzwahl und Netzname von **Receive** und **Send**, die
