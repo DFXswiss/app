@@ -113,6 +113,8 @@ interface OwnOutput {
 const STANDARD = JSON.parse(
   readFileSync(path.join(__dirname, '../../src/__fixtures__/waystone-standard/sources.json'), 'utf8'),
 ) as {
+  rulesVersion: number;
+  merkle: { leafTag: string };
   leafVersion: string;
   keyTypes: { id: string; publicKeyBytes: number; signatureBytes: number }[];
   walletProfile: {
@@ -121,6 +123,7 @@ const STANDARD = JSON.parse(
     scriptSuffix: string;
     scriptBytes: number;
     hashType: string;
+    witness: string[];
   };
 };
 const PROFILE = STANDARD.walletProfile;
@@ -153,7 +156,7 @@ function ownOutput(publicKey: string): OwnOutput {
     throw new Error(`the device registered a key of ${key.length} bytes and type ${key[0]}, not the triple key`);
   }
   const script = new Uint8Array([...hexToBytes(PROFILE.scriptPrefix), ...key, ...hexToBytes(PROFILE.scriptSuffix)]);
-  const tag = sha256(new TextEncoder().encode('TapLeaf'));
+  const tag = sha256(new TextEncoder().encode(STANDARD.merkle.leafTag));
   const merkleRoot = sha256(tag, tag, new Uint8Array([LEAF_VERSION, script.length]), script);
   return {
     address: p2mrAddress(merkleRoot, 'regtest'),
@@ -173,7 +176,15 @@ export function tripleFeeSats(inputs: number): number {
   const outputs = 2;
   const base = 4 + compactSize(inputs) + inputs * 41 + compactSize(outputs) + outputs * (8 + 1 + 34) + 4;
   const element = (bytes: number) => compactSize(bytes) + bytes;
-  const witnessPerInput = compactSize(3) + element(TRIPLE_SIGNATURE_BYTES) + element(TRIPLE_SCRIPT_BYTES) + element(1);
+  const elements: Record<string, number> = {
+    signature: TRIPLE_SIGNATURE_BYTES,
+    script: TRIPLE_SCRIPT_BYTES,
+    controlBlock: 1,
+  };
+  const witnessPerInput = PROFILE.witness.reduce(
+    (sum, name) => sum + element(elements[name]),
+    compactSize(PROFILE.witness.length),
+  );
   const vsize = Math.ceil((base * 4 + 2 + inputs * witnessPerInput) / 4);
   return Math.max(1000, vsize);
 }
@@ -193,8 +204,9 @@ const EARLIER_ADDRESS = p2mrAddress(hexToBytes('33'.repeat(32)), 'regtest');
 export interface WaystoneFixture {
   // `shared` (default) or another mode of wallet-api's account answer.
   mode: 'shared' | 'isolated';
-  // The rules generation wallet-api names in its answers (default 3), or none: a wallet-api that does not offer it yet.
-  generation: 3 | undefined;
+  // The rules generation wallet-api names in its answers (default: `rulesVersion` of the standard), or none: a wallet-api
+  // that does not offer it yet.
+  generation: number | undefined;
   // The welcome grant of the account: confirmed with two coins and a history (default), pending (a new wallet without
   // coins), failed, or retired (paid to an earlier address of the account: the current address has no coins and nothing
   // received).
@@ -232,7 +244,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
   const requests: string[] = [];
   const fixture: WaystoneFixture = {
     mode: 'shared',
-    generation: 3,
+    generation: STANDARD.rulesVersion,
     grant: 'confirmed',
     node: 'ok',
     account: 'ok',

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Client } from 'pg';
+import { waystoneStandard } from './waystone-standard';
 
 /**
  * wallet-api in the harness (compose.yml): the service, its own database, its sync service, front-api that
@@ -425,9 +426,6 @@ type WaystoneNodeStateRow = {
   rules_checked_at?: Date | null;
 };
 
-/** The rules generation the sync service of a wallet-api with generations writes (its docs/waystone-rules.md). */
-const WAYSTONE_NETWORK_RULES = 3;
-
 /** How often withWaystoneNetworkUp writes the row again: well within wallet-api's 60 s (NODE_STATE_MAX_AGE_SECONDS). */
 const WAYSTONE_NETWORK_REFRESH_MS = 15_000;
 
@@ -441,8 +439,8 @@ const WAYSTONE_NETWORK_REFRESH_MS = 15_000;
  * never an outcome: the address, the grant and everything else the registration writes come from wallet-api. The timer
  * ends and the row as it was before (or its absence) is put back in a `finally`.
  *
- * A wallet-api with rules generations counts only a check of its own generation: `rules_version` 3 and
- * `rules_checked_at` equal to `checked_at`. The row carries them where the table has the columns; a wallet-api without
+ * A wallet-api with rules generations counts only a check of its own generation: `rules_version` of the standard
+ * (`rulesVersion`, read from its pinned copy) and `rules_checked_at` equal to `checked_at`. The row carries them where the table has the columns; a wallet-api without
  * them reads the row as before.
  */
 export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T> {
@@ -474,7 +472,7 @@ export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T
         : `INSERT INTO "waystone_node_state" ("id", "status", "height", "reason", "checked_at")
            VALUES (1, 'ok', $1, NULL, now())
            ON CONFLICT ("id") DO UPDATE SET "status" = 'ok', "height" = $1, "reason" = NULL, "checked_at" = now()`,
-      ruled ? [WAYSTONE_NETWORK_HEIGHT, WAYSTONE_NETWORK_RULES] : [WAYSTONE_NETWORK_HEIGHT],
+      ruled ? [WAYSTONE_NETWORK_HEIGHT, waystoneStandard().rulesVersion] : [WAYSTONE_NETWORK_HEIGHT],
       'dev',
     );
   };
@@ -591,14 +589,16 @@ function randomHex(n: number): string {
  * signed for them.
  */
 export async function withEarlierWaystoneAddress(walletAccountId: string): Promise<EarlierWaystoneAddress> {
+  // The prefixes of an output are the same in both generations.
+  const { addressPrefix, scriptPubKeyPrefix } = waystoneStandard().output;
   const program = randomHex(32);
   // The three x-only keys of generation 2: secp256k1 (32), secp521r1 (66) and SHRINCS (48).
   const publicKey = randomHex(32 + 66 + 48);
   const earlier: EarlierWaystoneAddress = {
     // A regtest P2MR address in form only (bech32 characters): wallet-api stores the address it was given and never
     // decodes a stored one.
-    address: `bcrt1z${[...randomBytes(56)].map((byte) => BECH32_CHARSET[byte % 32]).join('')}`,
-    scriptPubKey: `5220${program}`,
+    address: `${addressPrefix}${[...randomBytes(56)].map((byte) => BECH32_CHARSET[byte % 32]).join('')}`,
+    scriptPubKey: `${scriptPubKeyPrefix}${program}`,
     grantTxid: randomHex(32),
   };
   await walletDb(

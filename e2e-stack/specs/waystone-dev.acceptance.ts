@@ -8,6 +8,7 @@ import {
   registerWallet,
   SIGN_IN,
 } from './fixtures/passkey-wallet';
+import { waystoneAddress } from './fixtures/waystone-standard';
 import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixtures/waystone-triple-witness';
 
 /**
@@ -292,7 +293,7 @@ async function txidOf(link: Locator): Promise<string> {
 async function checkDeposit(page: Page): Promise<string> {
   await expect(page.getByTestId('passkey-deposit-network')).toHaveText(/^Waystone/, { timeout: 120_000 });
   const card = page.getByTestId('passkey-receive-address');
-  await expect(card).toHaveAttribute('aria-label', /^bcrt1z[02-9ac-hj-np-z]+$/, { timeout: 120_000 });
+  await expect(card).toHaveAttribute('aria-label', waystoneAddress(), { timeout: 120_000 });
   const address = (await card.getAttribute('aria-label')) ?? '';
   await expect(page.getByTestId('passkey-receive-qr').locator('svg, canvas, img').first()).toBeVisible();
   await page.getByRole('button', { name: 'Copy', exact: true }).click();

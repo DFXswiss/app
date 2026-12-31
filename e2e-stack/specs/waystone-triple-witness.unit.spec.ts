@@ -16,13 +16,16 @@ import { expect, test } from '@playwright/test';
 import { waystoneStandard } from './fixtures/waystone-standard';
 import {
   grantProblems,
+  P2MR_SCRIPT_PUBKEY_PREFIX,
   TRIPLE_CONTROL_BLOCK,
   TRIPLE_KEY_TYPE,
+  TRIPLE_LEAF_TAG,
   TRIPLE_LEAF_VERSION,
   TRIPLE_PUBLIC_KEY_BYTES,
   TRIPLE_SCRIPT_BYTES,
   TRIPLE_SCRIPT_PREFIX,
   TRIPLE_SIGNATURE_BYTES,
+  TRIPLE_WITNESS,
   tripleInputProblems,
   tripleProgram,
   triplePaymentProblems,
@@ -79,7 +82,11 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
   });
 
   test('the values of the check are those of the pinned waystone.info standard', () => {
-    const { output, leafVersion, components, shrincs, keyTypes, walletProfile } = waystoneStandard();
+    const { output, merkle, leafVersion, components, shrincs, keyTypes, walletProfile } = waystoneStandard();
+    expect(P2MR_SCRIPT_PUBKEY_PREFIX).toBe(output.scriptPubKeyPrefix);
+    expect(TRIPLE_LEAF_TAG).toBe(merkle.leafTag);
+    expect(TRIPLE_WITNESS).toEqual(walletProfile.witness);
+    expect(walletProfile.annex).toBe('none');
     expect(TRIPLE_KEY_TYPE).toBe(Number(walletProfile.keyType));
     expect(TRIPLE_LEAF_VERSION).toBe(Number(leafVersion));
     expect(TRIPLE_CONTROL_BLOCK).toBe(walletProfile.controlBlock);

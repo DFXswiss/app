@@ -137,6 +137,7 @@ import {
   withWaystoneNetworkUp,
 } from './fixtures/wallet-api';
 import { generationMissing, LIVE, recordLive } from './fixtures/waystone-live';
+import { waystoneAddress } from './fixtures/waystone-standard';
 
 // The DEV build calls dev.api.dfx.swiss and is served on dev-app.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -587,7 +588,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           const [stored, ...moreAddresses] = await waystoneAddresses(accountId);
           expect(moreAddresses).toEqual([]);
           expect(stored).toEqual({
-            address: expect.stringMatching(/^bcrt1z/),
+            address: expect.stringMatching(waystoneAddress()),
             stable: true,
             key_type: TRIPLE_KEY_TYPE,
           });

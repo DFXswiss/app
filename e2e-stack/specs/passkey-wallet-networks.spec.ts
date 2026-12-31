@@ -68,6 +68,7 @@ import {
   withWaystoneNetworkUp,
 } from './fixtures/wallet-api';
 import { generationMissing, recordLive } from './fixtures/waystone-live';
+import { waystoneAddress } from './fixtures/waystone-standard';
 
 /** The registry identifiers `networks` names (DFXswiss/wallet-api#233), every one of them in every answer. */
 const NETWORK_IDS = [
@@ -279,7 +280,7 @@ if (profile === 'none' || profile === 'waystone') {
             await expect(page.getByTestId('passkey-asset-row')).toHaveCount(1);
             const addresses = await waystoneAddresses(account!.wallet_account_id);
             expect(addresses).toHaveLength(1);
-            expect(addresses[0].address).toMatch(/^bcrt1z/);
+            expect(addresses[0].address).toMatch(waystoneAddress());
 
             await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
             await chooseDeskAction(page, 'Receive');

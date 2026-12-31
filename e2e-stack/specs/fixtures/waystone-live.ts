@@ -1,11 +1,9 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { testnetRow } from './expert-mode';
+import { waystoneStandard } from './waystone-standard';
 
 /** wallet-api's live Waystone routes. */
 export const LIVE = '/v1/wallet/waystone/regtest/live/';
-
-/** The rules generation of the app (WAYSTONE_RULES_VERSION of src/util/waystone-wallet.ts). */
-const RULES_VERSION = 3;
 
 /** A request of the page to a live Waystone route, the status of its answer, and the body of an answer 200 once read. */
 export interface LiveCall {
@@ -51,7 +49,8 @@ export async function generationMissing(page: Page, live: LiveCall[]): Promise<b
   await expect.poll(() => read() !== undefined, { timeout: 60_000 }).toBe(true);
   const generation = read()?.answer()?.rulesVersion;
   test.info().annotations.push({ type: 'wallet-api rulesVersion', description: String(generation ?? 'none') });
-  if (generation === RULES_VERSION) return false;
+  // The app's own generation (WAYSTONE_RULES_VERSION) is held to the same copy by src/__tests__/waystone-standard.test.ts.
+  if (generation === waystoneStandard().rulesVersion) return false;
   const row = testnetRow(page, 'waystone');
   await expect(row).toHaveAttribute('data-state', 'unavailable', { timeout: 60_000 });
   await expect(row.getByRole('alert')).toHaveCount(0);
