@@ -106,19 +106,17 @@ export default function PasskeyHardwareMultisig({
     if (leaves) onLeave();
   }, [leaves]);
 
-  // "Reload data" of any view. While it runs, its progress takes the place of an earlier failure; whether this one failed
-  // says `keys.failed`.
+  // Whether it failed says `keys.failed`.
+  const load = () => keys.load().catch(() => undefined);
+  // "Reload data" of any view. While it runs, its progress takes the place of an earlier failure.
   const reload = {
     running: reloading,
     start: () => {
       setReloading(true);
-      keys
-        .load()
-        .catch(() => undefined)
-        .finally(() => setReloading(false));
+      void load().finally(() => setReloading(false));
     },
   };
-  const onStored = () => void keys.load().catch(() => undefined);
+  const onStored = () => void load();
   const onDone = (id: string | undefined) => {
     if (id === undefined) return onLeave();
     onStored();
@@ -205,6 +203,7 @@ export default function PasskeyHardwareMultisig({
         keySet={keySet}
         keys={keys}
         reload={reload}
+        onStored={onStored}
         onShow={show}
         onRemoved={onLeave}
       />

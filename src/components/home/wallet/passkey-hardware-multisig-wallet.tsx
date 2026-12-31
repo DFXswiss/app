@@ -54,6 +54,8 @@ interface KeySetProps {
   unsupported: string | undefined;
   keys: OwnKeys;
   reload: Reload;
+  // The proof of a key is stored: the list is read again.
+  onStored: () => void;
   onShow: (view: KeySetView) => void;
   // The key set is no longer in this account.
   onRemoved: () => void;
@@ -105,6 +107,7 @@ function Overview({
   unsupported,
   keys,
   reload,
+  onStored,
   onShow,
 }: KeySetProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
@@ -148,7 +151,7 @@ function Overview({
           walletKey={walletKey}
           device={device}
           unsupported={unsupported}
-          onStored={() => void keys.load().catch(() => undefined)}
+          onStored={onStored}
         />
       )}
       <div className="mt-3 grid gap-2">

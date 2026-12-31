@@ -385,7 +385,7 @@ test.describe('A BitBox02 firmware simulator', () => {
   }
 });
 
-test("limit of bitbox-api 0.13.0, not proof 11: the older library cannot close the connection while a request waits", async ({
+test('limit of bitbox-api 0.13.0, not proof 11: the older library cannot close the connection while a request waits', async ({
   page,
 }) => {
   test.setTimeout(180_000);
