@@ -222,7 +222,8 @@ describe('the passkey wallet after DFX refused its session for the EVM address',
     mockUseWalletApi.mockImplementation(() => ({
       getConfig: mockGetConfig,
       getBitcoinAccount: mockGetAccount,
-      getBitcoinFees: jest.fn(),
+      // Asked by the Send page, where Cancel leads back to from a sale.
+      getBitcoinFees: () => new Promise(() => undefined),
       getBitcoinBalanceHistory: () => new Promise(() => undefined),
       getBtcPriceHistory: () => new Promise(() => undefined),
       getFiatBalances: () =>

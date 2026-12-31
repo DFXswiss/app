@@ -349,16 +349,13 @@ describe('useWalletBuyQuote with the EVM side of the wallet', () => {
     'blocked',
     'failed',
     'refused',
-  ] as const)(
-    'says when the EVM address could not be used (%s)',
-    async (fault) => {
-      receiveBuy.mockRejectedValue(new EvmLoginError(fault));
-      const { result } = show();
-      act(() => result.current.setAsset('Ethereum/USDC'));
-      await settle();
-      expect(result.current.state).toEqual({ kind: 'evmLogin', fault });
-    },
-  );
+  ] as const)('says when the EVM address could not be used (%s)', async (fault) => {
+    receiveBuy.mockRejectedValue(new EvmLoginError(fault));
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'evmLogin', fault });
+  });
 
   it('calls a confirmation whose sign-in failed not carried out, never unknown', async () => {
     const { result } = show();

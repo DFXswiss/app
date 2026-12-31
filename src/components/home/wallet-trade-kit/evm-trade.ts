@@ -19,16 +19,7 @@ import type { WalletEvmAsset, WalletEvmPayment } from '../wallet/passkey-desk';
 // - `failed`: it was not signed in to the wallet's own account for any other reason;
 // - `refused`: DFX refused the order's new token of it.
 export type EvmLoginFault =
-  | 'taken'
-  | 'denied'
-  | 'session'
-  | 'merged'
-  | 'busy'
-  | 'signature'
-  | 'country'
-  | 'blocked'
-  | 'failed'
-  | 'refused';
+  'taken' | 'denied' | 'session' | 'merged' | 'busy' | 'signature' | 'country' | 'blocked' | 'failed' | 'refused';
 
 // What the page offers then: the same order once more, the way back into the wallet, which signs in again at its next
 // use of DFX (WalletTradeEvm.sessionEnded), or nothing, where the same request cannot succeed.

@@ -294,16 +294,13 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
     'blocked',
     'failed',
     'refused',
-  ] as const)(
-    'says when the EVM address could not be used (%s)',
-    async (fault) => {
-      receiveSell.mockRejectedValue(new EvmLoginError(fault));
-      const { result } = show();
-      act(() => result.current.setAsset('Ethereum/USDC'));
-      await settle();
-      expect(result.current.state).toEqual({ kind: 'evmLogin', fault });
-    },
-  );
+  ] as const)('says when the EVM address could not be used (%s)', async (fault) => {
+    receiveSell.mockRejectedValue(new EvmLoginError(fault));
+    const { result } = show();
+    act(() => result.current.setAsset('Ethereum/USDC'));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'evmLogin', fault });
+  });
 
   it('knows the network fee of an EVM sale only once the wallet answered, and asks it again', async () => {
     const answered = deferred<{ amount: string; feeCoinMissing: boolean } | undefined>();
@@ -390,7 +387,15 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
     // The first integer a number cannot hold, and the last one before it.
     ['9007199254740993', '9007199254740992', 9007199254740992],
   ])('quotes no amount a number would change (%s), and the one beside it', async (lossy, exact, rounded) => {
-    const ETH = { ...USDC, id: 4, name: 'ETH', uniqueName: 'Ethereum/ETH', type: 'Coin', chainId: undefined, decimals: 18 };
+    const ETH = {
+      ...USDC,
+      id: 4,
+      name: 'ETH',
+      uniqueName: 'Ethereum/ETH',
+      type: 'Coin',
+      chainId: undefined,
+      decimals: 18,
+    };
     mockGetAssets.mockImplementation((chains: string[]) => (chains[0] === 'Bitcoin' ? [COIN] : [ETH]));
     expect(Number(lossy)).toBe(rounded);
     spendable.mockResolvedValue(undefined);
