@@ -83,6 +83,9 @@ const CANCELLED = new Set([
 // refusal from a package that passes it on).
 const FEATURE_OFF = new Set(['confirmation-unavailable', 'WalletFeatureDisabled']);
 
+// wallet-api refused the begin because of an earlier payment, not because of the passkey.
+const EARLIER_PAYMENT = new Set(['PaymentUnresolved', 'OpenCryptoPayUnresolved', 'OpenCryptoPayNotRecoverable']);
+
 /** Whether a failed confirmation says wallet-api's feature is off now; the kept state is then forgotten. */
 export function transactionGateFeatureOff(error: unknown): boolean {
   return FEATURE_OFF.has(passkeyErrorCode(error) ?? '');
@@ -132,9 +135,10 @@ function gateError(error: unknown): Error {
       ...(typeof reason === 'string' ? { reason } : {}),
     });
   }
-  // Another payment of the account is still being sent: wallet-api's refusal goes on as it is, so the page names that
-  // payment as it does when the check before the signature answers it, and the wallet client releases this one.
-  if (code === 'PaymentUnresolved') return error as Error;
+  // An earlier payment is not decided yet: another one of the account, or one of the same payment request. wallet-api's
+  // refusal goes on as it is, so the page shows its sentence as it does when the check before the signature answers it,
+  // and this payment is released.
+  if (typeof code === 'string' && EARLIER_PAYMENT.has(code)) return error as Error;
   // The payment was submitted already, so the text of a failed confirmation ("Nothing was sent") would be wrong.
   if (code === 'PrepareAlreadySubmitted') return Object.assign(new Error(PASSKEY_ERROR_OUTCOME_UNKNOWN), { code });
   return new Error(

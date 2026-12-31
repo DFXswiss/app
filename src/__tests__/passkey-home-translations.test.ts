@@ -65,6 +65,8 @@ const addedHomeKeys = [
   // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
   'Not copied',
   'EVM',
+  // A change of a balance without a transaction that explains it (passkey-business.ts).
+  'Balance adjustment',
   'Bitcoin',
   'Spark',
   'Paste',
@@ -756,6 +758,10 @@ it('translates the STG/DEV simulation texts in German, French and Italian', () =
 const walletApiRefusalKeys = [
   'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
   'This payment was already submitted and can no longer be cancelled.',
+  'This payment was already submitted. Please check its status before you pay again.',
+  'You already paid this request or its payment is still being processed. It is not paid a second time; please wait for the result.',
+  'The coins of this payment cannot be taken back now.',
+  'This payment request has expired. Nothing left your wallet. Please request it again.',
   'A payment can only spend the coins of one wallet. Please send from one wallet at a time.',
   'This imported wallet is not known. Please reload the wallet.',
   'This wallet cannot be shown this way. Please reload the wallet.',

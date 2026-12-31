@@ -5,7 +5,12 @@ import {
   PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   passkeyErrorText,
 } from '../components/home/wallet/passkey-error-text';
-import { ENDED_SUPERSEDED_NOTE, endedNote, prepareEnded } from '../components/home/wallet/passkey-submit';
+import {
+  ENDED_SUPERSEDED_NOTE,
+  endedNote,
+  prepareEnded,
+  sendFailureText,
+} from '../components/home/wallet/passkey-submit';
 import {
   PASSKEY_CONFIRMATION_CANCELLED,
   PASSKEY_CONFIRMATION_FAILED,
@@ -138,6 +143,24 @@ describe('confirmTransactionWithPasskey', () => {
     expect(passkeyErrorText(failure)).toBe(
       'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
     );
+  });
+
+  it.each([
+    [
+      'OpenCryptoPayUnresolved',
+      'You already paid this request or its payment is still being processed. It is not paid a second time; please wait for the result.',
+    ],
+    ['OpenCryptoPayNotRecoverable', 'The coins of this payment cannot be taken back now.'],
+  ])("hands on wallet-api's refusal of a payment request that is not decided: %s", async (code, userMessage) => {
+    const refusal = Object.assign(new Error(code), { statusCode: 409, code, userMessage, retryable: false });
+    const auth = gateAuth(
+      true,
+      jest.fn(async () => Promise.reject(refusal)),
+    );
+    const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
+    expect(failure).toBe(refusal);
+    expect(prepareEnded(failure)).toBe(false);
+    expect(sendFailureText(failure)).toBe(userMessage);
   });
 
   it('never says that nothing was sent, nor prepares again, for a payment that was submitted already', async () => {

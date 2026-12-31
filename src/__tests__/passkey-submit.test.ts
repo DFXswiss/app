@@ -145,16 +145,16 @@ describe('passkey submit failure', () => {
     }
   });
 
-  it('reads the refusal of the fee by the node as the end of a payment only for its first submit', () => {
+  it.each(['feeTooLow', 'inputsSpent'])('reads the refusal %s as the end only for the first submit', (ended) => {
     const rejected = (code: string, reason?: string) =>
       submitError(code, { code: 'BroadcastRejected', userMessage: 'x', retryable: false, reason });
-    expect(sendEnded(rejected('submit-refused', 'feeTooLow'))).toBe(true);
+    expect(sendEnded(rejected('submit-refused', ended))).toBe(true);
     // Try again reads prepareEnded: the network may have had the payment before.
-    expect(prepareEnded(rejected('submit-refused', 'feeTooLow'))).toBe(false);
+    expect(prepareEnded(rejected('submit-refused', ended))).toBe(false);
     // Any other refusal of the node, and an unknown outcome.
     expect(sendEnded(rejected('submit-refused'))).toBe(false);
-    expect(sendEnded(rejected('submit-refused', 'inputsSpent'))).toBe(false);
-    expect(sendEnded(rejected('submit-unknown', 'feeTooLow'))).toBe(false);
+    expect(sendEnded(rejected('submit-refused', 'something-new'))).toBe(false);
+    expect(sendEnded(rejected('submit-unknown', ended))).toBe(false);
     expect(sendEnded(apiAnswer({ statusCode: 410, code: 'PrepareExpired' }))).toBe(true);
   });
 

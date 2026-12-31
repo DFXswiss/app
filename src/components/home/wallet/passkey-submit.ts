@@ -90,8 +90,8 @@ export function endedNote(error: unknown): string | undefined {
 }
 
 // The code that ended a payment: the error's own, that of the refusal of a submit, or that of the cause of a
-// confirmation that failed after the signature (`confirmation-failed`). None for an unknown outcome. From
-// DFXswiss/packages#451 on, the package's `prepare-expired` carries wallet-api's refusal, whose code decides then: the
+// confirmation that failed after the signature (`confirmation-failed`). None for an unknown outcome. The
+// package's `prepare-expired` carries wallet-api's refusal (DFXswiss/packages#451), whose code decides then: the
 // end of the quote of a payment request (410 `OpenCryptoPayExpired`) comes as `prepare-expired` too, and the same
 // payment prepared again would only meet the ended quote. That payment is shown as failed and starts anew.
 function endCode(error: unknown): unknown {
@@ -112,12 +112,16 @@ export function prepareEnded(error: unknown): boolean {
   return typeof code === 'string' && PREPARE_ENDED.has(code);
 }
 
-// The same for the first submit of a payment, where the node's refusal of the fee (422 BroadcastRejected with the reason
-// `feeTooLow`) also means that nothing was sent. Never for Try again of a kept payment: wallet-api sends a payment that
-// dropped out of the mempool again and gives the same answer when the node refuses it then, although the network had it
-// before and may still confirm it. Preparing that one again could pay twice.
+// The node's refusals at the submit (422 BroadcastRejected) that end the prepared payment: its fee is too low, or another
+// transaction already spends its coins.
+const REJECTED_ENDED = new Set<unknown>(['feeTooLow', 'inputsSpent']);
+
+// The same for the first submit of a payment, where these refusals of the node also mean that nothing was sent. Never for
+// Try again of a kept payment: wallet-api sends a payment that dropped out of the mempool again and gives the same answer
+// when the node refuses it then, although the network had it before and may still confirm it. Preparing that one again
+// could pay twice.
 export function sendEnded(error: unknown): boolean {
-  return prepareEnded(error) || (endCode(error) === 'BroadcastRejected' && endReason(error) === 'feeTooLow');
+  return prepareEnded(error) || (endCode(error) === 'BroadcastRejected' && REJECTED_ENDED.has(endReason(error)));
 }
 
 // What the wallet shows for a failed payment request and whether it offers to send the same request again. wallet-api

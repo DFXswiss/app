@@ -3138,6 +3138,16 @@ describe('PasskeySendPanel after a failed submit', () => {
         }),
         'The Bitcoin network no longer accepts the previous network fee.',
       ],
+      [
+        'spent Bitcoin the node refused at the first submit',
+        submitError('submit-refused', {
+          code: 'BroadcastRejected',
+          userMessage: 'x',
+          retryable: false,
+          reason: 'inputsSpent',
+        }),
+        'Another payment already used the Bitcoin chosen for it.',
+      ],
     ])('names the cause beside the new fee: %s', async (_cause, end, sentence) => {
       const { send, confirmed } = await startRuns([{ review: REVIEW, end }, { review: { ...REVIEW, fee: 300 } }]);
       confirmReview();
@@ -3148,12 +3158,12 @@ describe('PasskeySendPanel after a failed submit', () => {
       expect(confirmed).toEqual([REVIEW]);
     });
 
-    it('is not prepared again when the node refuses the fee of a payment that was submitted again', async () => {
+    it.each(['feeTooLow', 'inputsSpent'])('is not prepared again when Try again is refused: %s', async (reason) => {
       const refused = submitError('submit-refused', {
         code: 'BroadcastRejected',
         userMessage: 'The Bitcoin network refused this payment.',
         retryable: false,
-        reason: 'feeTooLow',
+        reason,
       });
       const resubmit: Resubmit = jest.fn().mockRejectedValueOnce(refused);
       const { send } = await startRuns([{ review: REVIEW, end: submitError('submit-unknown') }], '15000', resubmit);
@@ -3180,13 +3190,17 @@ describe('PasskeySendPanel after a failed submit', () => {
       expect(screen.queryByTestId('passkey-send-prepared-again')).not.toBeInTheDocument();
     });
 
-    it('is not prepared again while an earlier payment is still being sent', async () => {
-      const { send } = await startRuns([{ review: REVIEW, end: coded('PaymentUnresolved', 409) }]);
-      confirmReview();
-      await screen.findByTestId('passkey-send-confirmed-error');
-      await settled();
-      expect(send).toHaveBeenCalledTimes(1);
-    });
+    // Another payment of the account, or another payment of the same payment request.
+    it.each(['PaymentUnresolved', 'OpenCryptoPayUnresolved', 'OpenCryptoPayNotRecoverable'])(
+      'is not prepared again while an earlier payment is not decided (%s)',
+      async (code) => {
+        const { send } = await startRuns([{ review: REVIEW, end: coded(code, 409) }]);
+        confirmReview();
+        await screen.findByTestId('passkey-send-confirmed-error');
+        await settled();
+        expect(send).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it('names the changed amount of a payment that sends everything', async () => {
       const less = { ...REVIEW, amount: 14_800, fee: 341 };
