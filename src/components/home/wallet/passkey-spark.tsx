@@ -16,6 +16,7 @@ import {
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { bitcoinBlockchain } from './passkey-bitcoin';
 import { PASSKEY_ERROR_CLAIM_PENDING, PASSKEY_ERROR_CLAIM_TOO_LARGE } from './passkey-error-text';
+import { useLiveVersion } from './passkey-live';
 import { currencySymbol, fiatKey, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
 import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
@@ -135,6 +136,78 @@ interface WaitingCheck {
   reject: (failure: unknown) => void;
 }
 
+// What one refresh() of the package reads together; each part names the failure of its last load in `errorCode`.
+const LOADED_PARTS = ['balance', 'payments', 'sends'] as const;
+type LoadedPart = (typeof LOADED_PARTS)[number];
+
+// The load a live event starts is a background load: when it fails, the screens keep what they show and name no failure
+// (CONTRIBUTING.md, `walletLiveUpdates`). The package keeps the values and names the code whoever asked, so `shown()`
+// leaves out the code of a load marked with `start()`. A failure that already shows stays, and the failure of any other
+// load (the 15 s timer, Try again, Show more) shows as before. A load that overtakes a marked one takes the mark away, as
+// the package drops the answer of the overtaken one.
+// The package names a failed decline in `sends` as well, and the next read of the list clears it. After a decline
+// (`declined()`) a live load leaves that failure standing, so the visitor reads it until another load succeeds, as
+// without live events.
+function quietLiveLoads(): {
+  start: () => void;
+  declined: () => void;
+  shown: (wallet: SparkWalletInterface) => SparkWalletInterface;
+} {
+  const seen = new Map<LoadedPart, { errorCode?: string }>();
+  const quiet = new Set<LoadedPart>();
+  let live = false;
+  let declined = false;
+  let kept: string | undefined;
+  // The marked load is under way: the next one that starts overtakes it.
+  let reading = false;
+  return {
+    declined: () => {
+      declined = true;
+    },
+    start: () => {
+      live = true;
+      reading = false;
+    },
+    shown: (wallet) => {
+      let ended = false;
+      for (const name of LOADED_PARTS) {
+        const part = wallet[name];
+        const before = seen.get(name);
+        // The same object: nothing of this part changed since the last look.
+        if (part === before) continue;
+        seen.set(name, part);
+        if (part.loading) {
+          // Every load reads the unfinished payments, so they count the loads.
+          if (name === 'sends') {
+            if (reading) live = false;
+            reading = live;
+            // A load that starts without a failure on show has none of a decline to keep: that decline went through.
+            if (part.errorCode === undefined) declined = false;
+          }
+          continue;
+        }
+        ended = true;
+        const shownCode = quiet.has(name) ? undefined : before?.errorCode;
+        if (name === 'sends') {
+          if (live) kept = kept ?? (declined ? shownCode : undefined);
+          else {
+            kept = undefined;
+            if (part.errorCode === undefined) declined = false;
+          }
+        }
+        if (live && part.errorCode !== undefined && shownCode === undefined) quiet.add(name);
+        else quiet.delete(name);
+      }
+      if (ended) live = false;
+      if (quiet.size === 0 && kept === undefined) return wallet;
+      const calm = { ...wallet };
+      quiet.forEach((name) => Object.assign(calm, { [name]: { ...wallet[name], errorCode: undefined } }));
+      if (kept !== undefined) calm.sends = { ...wallet.sends, errorCode: kept };
+      return calm;
+    },
+  };
+}
+
 // Opens the Spark session of the unlocked wallet and closes it when the wallet locks, signs out or the desk unmounts
 // (each of them unmounts this component). It renders nothing; the state goes to the scope below.
 function SparkLink({
@@ -223,20 +296,62 @@ function SparkLink({
   const { createLnurlLookup, getLnurlLookup, renewLnurlLookup } = useWalletApi(token);
   const confirmation = sparkConfirmationOf(open);
 
+  const [liveLoads] = useState(quietLiveLoads);
+  // The package ignores loadMorePayments() while it reads the list. "Show more" is kept until that read ended (the
+  // effect of the live events below) and shows as loading meanwhile, so a live event costs the visitor no click.
+  const [moreAsked, setMoreAsked] = useState(false);
+  // A decline reads the list again and then names its own failure: live events wait until none is under way.
+  const [declines, setDeclines] = useState(0);
+  const withActions = (shown: SparkWalletInterface): SparkWalletInterface => ({
+    ...shown,
+    ...(moreAsked ? { payments: { ...shown.payments, loadingMore: true } } : {}),
+    loadMorePayments: async () => setMoreAsked(true),
+    declineOpenSend: (sendId) => {
+      setDeclines((count) => count + 1);
+      return wallet.declineOpenSend(sendId).finally(() => {
+        liveLoads.declined();
+        setDeclines((count) => count - 1);
+      });
+    },
+  });
   useEffect(() => {
     onChange(
       unavailable
         ? { status: 'unavailable' }
         : {
             status: 'open',
-            wallet,
+            wallet: withActions(liveLoads.shown(wallet)),
             lookups: { createLnurlLookup, getLnurlLookup, renewLnurlLookup },
             ...(deviceLnurl ? { deviceLnurl } : {}),
             confirmation,
           },
     );
-  }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);
+  }, [wallet, moreAsked, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);
   useEffect(() => () => onChange(undefined), []);
+
+  // A live event of wallet-api (passkey-live.ts) reads balance, payments and sends again together with the desk; the
+  // wallet's own timer (15 s) stays the fallback, and what is shown stays until the answer is in. Only while the session
+  // runs, as that timer: a session that runs again reads by itself, so an event it missed is not kept for later, also
+  // when a read is still under way. After the effect that shows the wallet, so an answer that came with the event is not
+  // taken for the answer of this load. refresh() drops the answer of every load under way, so events that arrive during a
+  // load are read together, once it ended; a page "Show more" asked for meanwhile goes first.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+  const running = wallet.session.status === 'running';
+  useEffect(() => {
+    if (!running) liveSeen.current = live;
+    if (!moreAsked && liveSeen.current === live) return;
+    if (wallet.payments.loading || wallet.payments.loadingMore) return;
+    if (moreAsked) {
+      setMoreAsked(false);
+      void wallet.loadMorePayments();
+      return;
+    }
+    if (declines > 0) return;
+    liveSeen.current = live;
+    liveLoads.start();
+    void wallet.refresh();
+  }, [live, wallet.payments, moreAsked, running, declines]);
 
   return null;
 }
