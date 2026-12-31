@@ -6,6 +6,7 @@ import {
   openCameraFixture,
   openSendForm,
   openSettingsAtRest,
+  receiveCode,
   waitForGlassRest,
   walletPage,
 } from './helpers/passkey-spec';
@@ -359,7 +360,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
 
       await chooseNetwork(page, 'On-Chain');
       await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bcrt1/);
-      await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
+      await expect(receiveCode(page)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Copy' })).toBeEnabled();
       await shot(page, `passkey-expert-${size}-receive-bitcoin.png`);
       // Spark shows the Spark address of wallet-api's receive answer (passkey-spark-receive.tsx), without an invoice
@@ -393,7 +394,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await chooseNetwork(page, 'Bitcoin Testnet (Mutinynet)');
       await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Bitcoin Testnet (Mutinynet)');
       await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^tb1q/);
-      await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
+      await expect(receiveCode(page)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Bank purchase' })).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-receive-mutinynet.png`);
 
@@ -483,7 +484,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await chooseNetwork(page, 'Waystone');
       await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Waystone');
       await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', routes.own() ?? '');
-      await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
+      await expect(receiveCode(page)).toBeVisible();
       await shot(page, `passkey-expert-${size}-receive-waystone.png`);
 
       // The wallet's one Send: Waystone's steps on the page itself, without a network choice, up to the review.
@@ -806,7 +807,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByTestId('passkey-deposit-network')).toHaveText(GATE_BITCOIN);
       await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bcrt1/);
-      await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
+      await expect(receiveCode(page)).toBeVisible();
       await shot(page, `passkey-expert-${size}-receive-bitcoin-only.png`);
 
       // Back to the selection behind Receive, then home.
@@ -847,7 +848,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Waystone');
       await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', routes.own() ?? '');
-      await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
+      await expect(receiveCode(page)).toBeVisible();
       await shot(page, `passkey-expert-${size}-receive-waystone-only.png`);
 
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();

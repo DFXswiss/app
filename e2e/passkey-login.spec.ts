@@ -1008,15 +1008,20 @@ test.describe('Passkey login', () => {
       await sheet.getByRole('button', { name: 'Change password' }).click();
     };
 
-    // What the form checks on this device: an empty current password, a short new one, a confirmation that differs.
+    // What the form checks on this device: an empty current password, a short new one, a confirmation that differs. The
+    // refused field has a red border.
+    const refused = '2px solid rgb(174, 68, 95)';
     await fillChange('', 'another long password 7');
     await expect(sheet.getByText('Please enter the password.')).toBeVisible();
+    await expect(sheet.getByLabel('Current password')).toHaveCSS('border', refused);
     await expect(page).toHaveScreenshot('passkey-login-password-change-empty.png', { fullPage: true });
     await fillChange('correct horse battery', 'short');
     await expect(sheet.getByText('The password needs at least 10 characters.')).toBeVisible();
+    await expect(sheet.getByLabel('New password')).toHaveCSS('border', refused);
     await expect(page).toHaveScreenshot('passkey-login-password-change-short.png', { fullPage: true });
     await fillChange('correct horse battery', 'another long password 7', 'another long password 8');
     await expect(sheet.getByText('The passwords do not match.')).toBeVisible();
+    await expect(sheet.getByLabel('Confirm password')).toHaveCSS('border', refused);
     await expect(page).toHaveScreenshot('passkey-login-password-change-mismatch.png', { fullPage: true });
 
     // A wrong current password fails on this device before the passkey is asked.

@@ -27,6 +27,7 @@ import {
   type WalletNetworkFixtureId,
 } from './helpers/passkey-wallet';
 import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
+import { expectSystemEdge } from './helpers/glass-look';
 import {
   ADD_WALLET_PAGE,
   TO_REVIEW,
@@ -796,7 +797,8 @@ test.describe('Passkey receive and send states', () => {
 
   test('asks for an amount on Receive, above the code of its payment link', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await openLoadedWallet(page, { fiat: true });
+    // The price at which 0.0005 BTC is worth SEND_FIAT_VALUE, as on the pages of Send.
+    await openLoadedWallet(page, { fiat: true, bitcoinPrice: '217540.00' });
     await chooseDeskAction(page, 'Receive');
     const receive = region(page, 'Receive');
     const address = await receive.getByTestId('passkey-receive-address').getAttribute('aria-label');
@@ -804,15 +806,16 @@ test.describe('Passkey receive and send states', () => {
     await expect(row).toHaveAttribute('aria-expanded', 'false');
     await row.click();
     const field = receive.getByRole('textbox', { name: 'Amount', exact: true });
-    await field.fill('0.5');
+    await field.fill('0.0005');
     await receive.getByRole('textbox', { name: /^Note for the payer/ }).fill('Dinner');
     await expect(receive.getByRole('button', { name: 'CHF', exact: true })).toBeVisible();
-    await expect(receive.getByTestId('passkey-receive-counter')).toContainText('CHF');
+    await expect(receive.getByTestId('passkey-receive-counter')).toContainText(`CHF ${SEND_FIAT_VALUE}`);
     await shot(page, 'passkey-receive-amount.png');
 
     await receive.getByRole('button', { name: 'Apply', exact: true }).click();
     const asked = receive.getByTestId('passkey-receive-asked');
-    await expect(asked).toContainText('0.5 BTC');
+    await expect(asked).toContainText('0.0005 BTC');
+    await expect(asked).toContainText(`CHF ${SEND_FIAT_VALUE}`);
     await expect(asked).toContainText('Dinner');
     await expect(receive.getByRole('button', { name: 'Change amount', exact: true })).toHaveAttribute(
       'aria-expanded',
@@ -822,7 +825,7 @@ test.describe('Passkey receive and send states', () => {
     await receive.getByRole('button', { name: 'Copy', exact: true }).click();
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-      .toBe(`bitcoin:${address}?amount=0.5&label=Dinner`);
+      .toBe(`bitcoin:${address}?amount=0.0005&label=Dinner`);
   });
 
   test('shows a payment that comes in while Receive is open, then its confirmation', async ({ page }) => {
@@ -1274,7 +1277,9 @@ test.describe('Passkey sheet states', () => {
     await page.setViewportSize(MOBILE);
     await sheet.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(sheet).not.toBeAttached();
-    await expect(page.getByRole('button', { name: 'Scan' })).toBeVisible();
+    const scan = page.getByRole('button', { name: 'Scan' });
+    await expect(scan).toBeVisible();
+    await expectSystemEdge(scan);
     await shot(page, 'passkey-glass-home-forced.png');
     await page.setViewportSize(DESKTOP);
     await shot(page, 'passkey-glass-home-forced-desk.png');
@@ -3492,6 +3497,13 @@ async function hardwareShot(page: Page, name: string): Promise<void> {
   await shot(page, name);
 }
 
+// The row of the account of HARDWARE_WALLETS as the customer reads it: its name and, on a line of its own, its state.
+async function expectHardwareAccount(page: Page): Promise<void> {
+  const row = page.locator('[data-hardware-account]').getByRole('button').first();
+  await expect(row).toBeVisible();
+  await expect(row).toHaveText('Bitcoin account f23a9c01 Up to date', { useInnerText: true });
+}
+
 test.describe('Hardware wallets', () => {
   test('shows the device selection before the wallet is open', async ({ page }) => {
     await page.setViewportSize(MOBILE);
@@ -3514,12 +3526,12 @@ test.describe('Hardware wallets', () => {
     await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(page.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeVisible();
-    await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
+    await expectHardwareAccount(page);
     await expect(page.getByRole('group', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
     await hardwareShot(page, 'passkey-hardware-open.png');
 
     await page.setViewportSize(DESKTOP);
-    await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
+    await expectHardwareAccount(page);
     await hardwareShot(page, 'passkey-hardware-open-desktop.png');
     await page.setViewportSize(MOBILE);
 
@@ -3542,7 +3554,7 @@ test.describe('Hardware wallets', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
-    await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
+    await expectHardwareAccount(page);
 
     for (const [device, file] of [
       ['Ledger', 'passkey-hardware-guide-ledger.png'],
@@ -6484,7 +6496,12 @@ test.describe('Passkey unfinished Lightning payment states', () => {
     await expect(entry).toHaveAttribute('data-refused', 'Lightning');
     await expect(entry).toContainText('Lightning is not available for this wallet right now.');
     await expect(entry.getByRole('button', { name: 'Continue this payment', exact: true })).toHaveCount(0);
-    await expect(entry.getByRole('button', { name: 'Decline this payment', exact: true })).toBeVisible();
+    // The secondary buttons have the glass surface, on the layer below their text.
+    for (const name of ['Decline this payment', 'Back']) {
+      const button = list.getByRole('button', { name, exact: true });
+      await expect(button).toBeVisible();
+      expect(await button.evaluate((node) => getComputedStyle(node, '::after').backgroundImage)).toContain('gradient');
+    }
     await shot(page, 'passkey-lightning-open-refused-desktop.png');
   });
 
@@ -6887,6 +6904,9 @@ for (const [suffix, size] of [
       await invitation.getByLabel('Email').fill('not-an-address');
       await invitation.getByLabel('Email').blur();
       await expect(invitation.getByRole('alert')).toHaveCount(2);
+      for (const field of ['Name', 'Email']) {
+        await expect(invitation.getByLabel(field)).toHaveCSS('border', '2px solid rgb(174, 68, 95)');
+      }
       await shot(page, `passkey-referral-invite-fields${suffix}.png`);
     });
 

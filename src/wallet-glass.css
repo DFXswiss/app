@@ -188,6 +188,7 @@
     & .dfx-wallet-auth-header {
       --dfx-auth-title-line: 26px;
       --dfx-auth-header-inset: 0px;
+      padding-inline: 0;
 
       & h1 {
         font-size: 20px;
@@ -327,7 +328,8 @@
 
   .dfx-wallet-glass
     :is(.bg-dfxGray-300, .passkey-history-card, .dfx-wallet-auth, [data-glass='sheet-head'] + div, .passkey-step-main)
-    .text-dfxBlue-400 {
+    .text-dfxBlue-400,
+  .dfx-wallet-glass .bg-dfxGray-300.text-dfxBlue-400 {
     color: var(--glass-secondary);
   }
 
@@ -383,7 +385,7 @@
     }
   }
 
-  .dfx-wallet-glass .dfx-wallet-content :is(input, textarea, select)[aria-invalid='true'] {
+  .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) :is(input, textarea, select)[aria-invalid='true'] {
     border: 2px solid var(--glass-danger);
   }
 
@@ -1719,7 +1721,6 @@
   }
 
   .dfx-wallet-glass .passkey-step-card :is(input:not([type='checkbox']), textarea) {
-    border-color: transparent;
     background: var(--glass-ground);
   }
 
@@ -1992,6 +1993,7 @@
 
   .dfx-wallet-glass :is(main.passkey-step-main, .dfx-wallet-auth, [role='dialog']) input[type='checkbox'] {
     appearance: none;
+    flex-shrink: 0;
     inline-size: 24px;
     block-size: 24px;
     min-block-size: 24px;
@@ -3507,7 +3509,7 @@
       .wtk-copy,
       .wtk-status,
       .wsf-account
-    ):not(:disabled, .wtk-danger) {
+    ):not(:disabled, .wtk-danger, .wtk-amount-empty) {
     color: var(--glass-ink);
   }
 
@@ -4106,9 +4108,9 @@
           .passkey-step-card,
           .passkey-row-card,
           .passkey-word,
-          .passkey-kyc-code,
-          .passkey-kyc div:has(> .border-x.text-sm)
-        ) {
+          .passkey-kyc-code
+        ),
+      & .passkey-kyc div:has(> .border-x.text-sm) {
         outline: 1px solid currentColor;
         outline-offset: -1px;
       }
@@ -4164,6 +4166,7 @@
       --glass-dark: ButtonFace;
       --glass-dark-ink: ButtonText;
       --glass-edge: 0 0 0 1px ButtonText;
+      --glass-depth: var(--glass-edge);
       --glass-dark-edge: var(--glass-edge);
       --glass-ink: ButtonText;
       --glass-track: ButtonFace;

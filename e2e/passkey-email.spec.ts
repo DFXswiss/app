@@ -491,6 +491,9 @@ test.describe('Wallet with e-mail and password', () => {
     await sheetButton(page, 'Log in').click();
     await expect(page.getByText('Please enter a valid e-mail address.')).toBeVisible();
     await expect(page.getByText('Please enter the password.')).toBeVisible();
+    for (const field of ['E-mail address', 'Password']) {
+      await expect(page.getByLabel(field, { exact: true })).toHaveCSS('border', '2px solid rgb(174, 68, 95)');
+    }
     await expect(page).toHaveScreenshot('passkey-email-login-invalid.png', { fullPage: true });
     // Closing the sheet is the way back to the passkey; the choice stood behind it.
     const sheet = page.getByRole('dialog', { name: 'Log in with e-mail and password' });
@@ -512,7 +515,9 @@ test.describe('Wallet with e-mail and password', () => {
     expect(state.seed).not.toBeNull();
     // The settings of an e-mail account: Change password and Sign out, no passkey entry.
     await openSettings(page);
-    await expect(page.getByText('E-mail and password', { exact: true })).toBeVisible();
+    const account = page.getByTestId('passkey-settings-account');
+    await expect(account.getByText('Your account', { exact: true })).toBeVisible();
+    await expect(account.locator('.passkey-settings-badge')).toHaveText('E-mail and password: Unlocked');
     await expect(page.getByRole('button', { name: 'Use another passkey' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Check passkey status' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Danger zone' })).toHaveCount(0);

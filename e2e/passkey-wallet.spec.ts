@@ -45,6 +45,7 @@ import {
   openSettingsAtRest,
   openWordsPage,
   pageControls,
+  receiveCode,
   registerThroughGuidance,
   registerUnlockedDesk,
   repaintVisibleStage,
@@ -241,7 +242,7 @@ test.describe('Passkey wallet', () => {
       const buttons = await expectReceiveButtons(receive, share ? ['Copy', 'Share'] : ['Copy']);
       await expect(receive.getByRole('button', { name: 'Bank purchase' })).toHaveCount(0);
       const qr = receive.getByTestId('passkey-receive-qr');
-      await expect(qr.locator('svg')).toBeVisible();
+      await expect(receiveCode(receive)).toBeVisible();
       const code = await qr.boundingBox();
       if (!code) throw new Error('Missing Receive code');
       expect(Math.abs(code.width - code.height)).toBeLessThan(2);
@@ -1728,7 +1729,7 @@ test.describe('Passkey wallet design', () => {
     });
     await openWallet(page);
     await expect(page.getByText('Bitcoin purchase')).toHaveClass('sr-only');
-    await expect(page.getByText('Payout pending')).toHaveCount(0);
+    await expect(page.getByText('Payout pending')).toBeHidden();
     // The whole history lies behind one line: nothing of it shows, and the keyboard passes it by.
     const line = page.getByRole('region', { name: 'History' }).getByRole('button', { name: 'History', exact: true });
     const historyCard = page.locator('.passkey-history-card');
@@ -1943,10 +1944,8 @@ test.describe('Passkey wallet design', () => {
     await expect(multipath).toContainText('/<0;1>/*)#');
     // No QR code before one is asked for.
     await expect(exit.getByTestId('passkey-exit-qr')).toHaveCount(0);
-    await exit
-      .getByRole('button', { name: /^Only view the balance/ })
-      .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-    await expect(multipath).toBeInViewport();
+    await multipath.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expect(multipath).toBeInViewport({ ratio: 1 });
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-exit-watch.png');
 
@@ -2075,12 +2074,13 @@ test('wallet shows the wallet-api error when the Bitcoin account cannot be loade
     page.getByText('The receive address is not known yet. Please try again in a few seconds.').first(),
   ).toBeVisible();
   await expect(page.locator('li [title]')).toHaveCount(0);
+  await openHistory(page);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 10000);
   releaseAccount();
   // wallet-api's sentence, never its code.
   await expect(page.getByRole('status')).toHaveText(
     'Your wallet was refreshed too often. Please try again in a minute.',
   );
-  await expect(page.getByText('Not available yet').first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'History' }).getByText('Not available yet')).toBeVisible();
   await expect(page).toHaveScreenshot('passkey-wallet-bitcoin-offline.png');
 });

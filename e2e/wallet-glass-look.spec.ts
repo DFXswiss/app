@@ -1,6 +1,6 @@
 import jsQR from 'jsqr';
 import { expect, test, type Locator, type Page } from './visual/fixtures';
-import { darkEdges, outlines } from './helpers/glass-look';
+import { darkEdges, expectSystemEdge, outlines } from './helpers/glass-look';
 import { openDesk, openHistory, registerThroughGuidance, SEND_DESTINATION } from './helpers/passkey-wallet';
 import { TO_REVIEW, enterSendAddress, openCameraFixture, openSelection, openSendForm } from './helpers/passkey-spec';
 import { openWalletBuy } from './helpers/wallet-buy-fixtures';
@@ -161,6 +161,8 @@ test.describe('where more contrast is asked for', () => {
       await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 30_000 });
       const trade = ['.wtk-card', '.wtk-ratebox', '.wtk-seg', '[data-glass="back"]'];
       expect(await outlines(page, trade)).toEqual(trade.map((selector) => `${selector} 1px solid`));
+      // Forced colours take the blue of the main button away, so it has an edge of its own.
+      if (name === 'forced colours') await expectSystemEdge(page.getByTestId('wallet-buy-primary'));
       await page.evaluate(() => document.fonts.ready);
       await expect(page).toHaveScreenshot(`wallet-glass-${name.replace(' ', '-')}-buy.png`);
       await page.getByTestId('wallet-buy-primary').click();

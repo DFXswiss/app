@@ -302,6 +302,7 @@ test.describe('Passkey wallet support', () => {
     await openWallet(page, { mail: 'name@example.com', tickets: [] });
     const support = await openSupport(page);
     await expect(support.getByText(/No tickets yet/)).toBeVisible();
+    await expect(support.getByText(/No tickets yet/)).toHaveCSS('color', 'rgb(86, 98, 120)');
     await shot(page, 'passkey-support-empty.png');
   });
 

@@ -685,6 +685,11 @@ export async function openFold(panel: Locator, title: string): Promise<void> {
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await fold.click();
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  // Until the panel has its full height the page is too short to scroll to what it holds.
+  await panel.evaluate(async (node) => {
+    const moving = node.getAnimations({ subtree: true }).filter((animation) => animation instanceof CSSTransition);
+    await Promise.allSettled(moving.map((animation) => animation.finished));
+  });
 }
 
 // Back through the steps of a settings page to the settings it was opened from.
@@ -712,6 +717,11 @@ export const RECEIVE_PAGE = 'Receive';
 // A wallet subpage: its own route, a heading with the page title and a Back button.
 export function walletPage(page: Page, title: string | RegExp): Locator {
   return page.getByRole('region', { name: title });
+}
+
+// The code of Receive itself, without the signs in its middle, which are drawings of their own.
+export function receiveCode(within: Page | Locator): Locator {
+  return within.getByTestId('passkey-receive-qr').locator('svg:not([data-testid="passkey-qr-mark"] svg)');
 }
 
 export async function pageControls(page: Page, title: string): Promise<Locator[]> {

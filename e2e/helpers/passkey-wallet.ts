@@ -781,6 +781,8 @@ export interface DeskRouteOptions {
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
   fiat?: boolean;
+  // With `fiat`: what the value route answers instead of SEND_FIAT_VALUE, for a page that asks for one whole bitcoin.
+  bitcoinPrice?: string;
   // With `fiat`: wallet-api's stored price is older than its freshness limit, so the value route and prepare's `fiat`
   // answer `stale: true` (DFXswiss/app#2106).
   fiatStale?: boolean;
@@ -1212,7 +1214,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return fulfillJson(route, {
         sats: url.searchParams.get('sats'),
         currency: url.searchParams.get('currency'),
-        value: SEND_FIAT_VALUE,
+        value: options.bitcoinPrice ?? SEND_FIAT_VALUE,
         sourceTime: SEND_PREPARE_FIAT.sourceTime,
         stale: options.fiatStale === true,
         // As wallet-api: a test network named in `blockchain` is a test value.
