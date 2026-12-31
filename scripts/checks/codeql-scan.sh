@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The heavy test run `security/code scanning` (scripts/test-runs/runs.json): CodeQL over the workflows and the code of
 # this repository with its default queries and .github/codeql/codeql-config.yml. Findings are printed as
-# `<rule> <file>:<line>` and never fail the run; a scan that does not end is red. It uploads nothing. It needs a test VM
-# of 4 cores with 8 GiB.
+# `<rule> <file>:<line>` and never fail the run; a scan that does not end is red, and so is a language without a list of
+# results (codeql-scan-report.mjs). It uploads nothing. It needs a test VM of 4 cores with 8 GiB.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -39,13 +39,5 @@ for language in actions javascript-typescript; do
     --source-root=. --codescanning-config=.github/codeql/codeql-config.yml --ram=4096 --threads=4
   "$WORK/codeql/codeql" database analyze --quiet "$WORK/$language" --format=sarif-latest \
     --output="$WORK/$language.sarif" --ram=4096 --threads=4
-  node -e '
-    const { runs } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-    const results = runs.flatMap((run) => run.results);
-    for (const { ruleId, locations } of results) {
-      const place = locations?.[0]?.physicalLocation;
-      console.log(place ? `${ruleId} ${place.artifactLocation.uri}:${place.region?.startLine ?? 1}` : ruleId);
-    }
-    console.log(`CodeQL ${process.argv[2]}: ${results.length} findings`);
-  ' "$WORK/$language.sarif" "$language"
+  node scripts/checks/codeql-scan-report.mjs "$WORK/$language.sarif" "$language"
 done

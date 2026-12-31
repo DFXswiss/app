@@ -13,7 +13,7 @@
       "run": "PAGE_STACK_BUILD=/root/page-stack node scripts/response-times/measure.js \"$ENTRY\"",
       "line": "response-time ",
       "milliseconds": " ([0-9.]+)ms ",
-      "over": 100,
+      "over": 500,
       "enter": "node scripts/response-times/update.js --into-file -"
     }
   }

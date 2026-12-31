@@ -25,7 +25,8 @@ let kycCode: Promise<KycScreenModule> | undefined;
 
 // Requests the code of the KYC flow once; every later call answers the same request. The wallet starts it as soon as its
 // KYC page is shown (walletKycCode of connect-wrapper.tsx), beside the page's DFX sign-in, so the flow does not wait for
-// its code after the sign-in (docs/100-ms-rule.md). A failed request is forgotten, so the next call requests it again.
+// its code after the sign-in (docs/response-time-rule.md). A failed request is forgotten, so the next call requests it
+// again.
 export function preloadWalletKyc(): Promise<KycScreenModule> {
   kycCode ??= import('../../screens/kyc.screen').catch((error: unknown) => {
     kycCode = undefined;

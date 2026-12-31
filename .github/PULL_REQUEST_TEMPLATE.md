@@ -8,6 +8,7 @@
 
 - **User flows and screens:** <!-- which flows and screens change -->
 - **Customers and partners notice:** <!-- what end users, integrators or widget partners will see or have to adapt -->
+- **Events:** <!-- for each piece of news this change touches: which source pushes it and which stream brings it to the screen within a second, or "none – …"; nothing on a schedule (first section of CONTRIBUTING.md) -->
 - **Requires:** <!-- package release this change needs; never a backend pull request or API version: the app follows what the API signals (CONTRIBUTING.md, "No app pull request waits for the backend") -->
 - **Deploy concerns:** <!-- config, feature flags, rollback; never an order relative to the backend -->
 - **Action after merge:** <!-- who has to act, e.g. text approval by the product owner -->
