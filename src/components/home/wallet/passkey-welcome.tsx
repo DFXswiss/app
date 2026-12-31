@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_EXISTING } from './passkey-host';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyMiniCard } from './passkey-login-frame';
@@ -16,6 +17,10 @@ export const PASSKEY_WELCOME_WORDS = 'You can find your 12 recovery words at any
 // The M-04 guide answers how to reach the funds with the 12 words; the help per loss case ("What happens if …") is
 // M-17 and does not exist yet, so the link says what its page is.
 export const PASSKEY_WELCOME_EXIT_LINK = 'How to open your wallet with your 12 words, without DFX';
+// The glass design asks for the name only: the sentences above stay out of it (owner decision of 2026-12-30). The
+// recovery words and the guide are in the settings, under Export.
+export const PASSKEY_WELCOME_SHORT_HEADING = 'Welcome to DFX';
+export const PASSKEY_WALLET_NAME_ASK = 'Give your wallet a name';
 export const PASSKEY_WALLET_NAME_LABEL = 'Wallet name';
 export const PASSKEY_WALLET_NAME_HINT = '1 to {{max}} characters.';
 export const PASSKEY_CREATE_WALLET = 'Create wallet';
@@ -59,7 +64,11 @@ export default function PasskeyWelcome({
   const error = passkeyWalletNameError(name) ?? nameError;
   const shownError = touched || nameError !== undefined ? error : undefined;
   const showError = shownError !== undefined;
-  const describedBy = showError ? 'passkey-wallet-name-hint passkey-wallet-name-error' : 'passkey-wallet-name-hint';
+  const glass = useContext(GlassDesignContext) !== null;
+  const describedBy =
+    [glass ? undefined : 'passkey-wallet-name-hint', showError ? 'passkey-wallet-name-error' : undefined]
+      .filter(Boolean)
+      .join(' ') || undefined;
   const max = String(PASSKEY_WALLET_NAME_MAX);
   const preview = normalizePasskeyWalletName(name);
 
@@ -99,30 +108,37 @@ export default function PasskeyWelcome({
         tabIndex={-1}
         className="text-center text-lg font-bold leading-[1.3] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2"
       >
-        {t(PASSKEY_WELCOME_HEADING)}
+        {t(glass ? PASSKEY_WELCOME_SHORT_HEADING : PASSKEY_WELCOME_HEADING)}
       </h2>
-      <p className="text-left text-base font-normal leading-[1.5]">
-        <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_INTRO)}</span>{' '}
-        <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_WHAT)}</span>{' '}
-        <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_SECURE)}</span>
-      </p>
+      {glass ? null : (
+        <>
+          <p className="text-left text-base font-normal leading-[1.5]">
+            <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_INTRO)}</span>{' '}
+            <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_WHAT)}</span>{' '}
+            <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_SECURE)}</span>
+          </p>
 
-      <div data-testid="passkey-welcome-custody" className="grid gap-2 text-left text-base leading-[1.5]">
-        <p className="text-dfxGray-800">{t(PASSKEY_WELCOME_CUSTODY)}</p>
-        <p className="text-dfxGray-800">{t(PASSKEY_WELCOME_WORDS)}</p>
-        <a
-          href={passkeyExitGuideUrl(language?.symbol)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="justify-self-start text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2"
-        >
-          {t(PASSKEY_WELCOME_EXIT_LINK)}
-        </a>
-      </div>
+          <div data-testid="passkey-welcome-custody" className="grid gap-2 text-left text-base leading-[1.5]">
+            <p className="text-dfxGray-800">{t(PASSKEY_WELCOME_CUSTODY)}</p>
+            <p className="text-dfxGray-800">{t(PASSKEY_WELCOME_WORDS)}</p>
+            <a
+              href={passkeyExitGuideUrl(language?.symbol)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="justify-self-start text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2"
+            >
+              {t(PASSKEY_WELCOME_EXIT_LINK)}
+            </a>
+          </div>
+        </>
+      )}
 
       <div className="grid gap-2 text-left">
-        <label htmlFor="passkey-wallet-name" className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
-          {t(PASSKEY_WALLET_NAME_LABEL)}
+        <label
+          htmlFor="passkey-wallet-name"
+          className={`text-sm font-semibold leading-[1.43] ${glass ? 'text-dfxGray-800' : 'text-dfxBlue-800'}`}
+        >
+          {t(glass ? PASSKEY_WALLET_NAME_ASK : PASSKEY_WALLET_NAME_LABEL)}
         </label>
         <input
           ref={inputRef}
@@ -143,13 +159,15 @@ export default function PasskeyWelcome({
               submit();
             }
           }}
-          className={`h-[52px] rounded-[12px] border bg-white px-4 text-base leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800 ${
+          className={`h-[52px] w-full rounded-[12px] border bg-white px-4 text-base leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800 ${
             showError ? 'border-dfxRedBlue-400' : 'border-dfxGray-500 focus-visible:border-dfxBlue-800'
           }`}
         />
-        <p id="passkey-wallet-name-hint" className="text-sm leading-[1.43] text-dfxGray-800">
-          {t(PASSKEY_WALLET_NAME_HINT, { max })}
-        </p>
+        {glass ? null : (
+          <p id="passkey-wallet-name-hint" className="text-sm leading-[1.43] text-dfxGray-800">
+            {t(PASSKEY_WALLET_NAME_HINT, { max })}
+          </p>
+        )}
         {shownError !== undefined ? (
           <p id="passkey-wallet-name-error" role="alert" className="text-sm leading-[1.43] text-dfxRedBlue-400">
             {t(shownError, { max })}

@@ -19,7 +19,11 @@ jest.mock('@dfx.swiss/react', () => ({
     getAuthToken: () => mockAuthToken,
   }),
   useSessionContext: () => ({ isLoggedIn: mockLoggedIn, logout: mockLogout }),
+  useUserContext: () => ({ user: mockUser, isUserLoading: mockUserLoading }),
 }));
+let mockUserLoading = false;
+// The signed-in DFX account as the DFX API describes it (GET /v2/user).
+let mockUser: Record<string, unknown> | undefined;
 
 jest.mock('@dfx.swiss/wallet', () => {
   class LoginMessageMismatchError extends Error {
@@ -61,10 +65,13 @@ const mockReplacesStored = jest.fn();
 
 import { LoginMessageMismatchError } from '@dfx.swiss/wallet';
 import { renderHook } from '@testing-library/react';
+import { AddToAccountRefused, type AddToAccountRefusal } from '../util/login-address.util';
+import { forgetFailedAdd } from '../components/home/wallet/passkey-account-question';
 import {
   DFX_LOGIN_INDEX,
   DFX_LOGIN_MISMATCH,
   DFX_SESSION_MISMATCH,
+  DfxAddRefused,
   DfxReplaceNotConfirmed,
   dfxLoginAddress,
   dfxSparkAddress,
@@ -123,6 +130,10 @@ describe('usePasskeyDfxAccount', () => {
     mockLoggedIn = false;
     mockSessionAddress = undefined;
     mockAuthToken = DFX_TOKEN;
+    mockUser = undefined;
+    mockUserLoading = false;
+    forgetFailedAdd(LOGIN_ADDRESS);
+    localStorage.clear();
     mockReplacesStored.mockReset();
     mockReplacesStored.mockReturnValue(false);
   });
@@ -587,6 +598,188 @@ describe('usePasskeyDfxAccount', () => {
     mockSessionAddress = LOGIN_ADDRESS;
     rerender();
     expect(result.current.replacesSession(keys)).toBe(false);
+  });
+
+  // A wallet DFX does not know, over the live session of another account that may take its address.
+  describe('adding the wallet to the signed-in account', () => {
+    // An unsigned JWT that names account 7.
+    const MAIL_SESSION = `x.${Buffer.from(JSON.stringify({ account: 7 })).toString('base64url')}.x`;
+
+    function mailSession(): void {
+      mockLoggedIn = true;
+      mockActiveWallet = 'Mail';
+      mockAuthToken = MAIL_SESSION;
+      localStorage.setItem('dfx.authenticationToken', MAIL_SESSION);
+      mockUser = { accountId: 7, mail: 'jane@example.com', capabilities: { canAddLoginAddress: true } };
+    }
+
+    it('offers the signed-in account only where the sign-in would replace its session', () => {
+      mailSession();
+      const { result, rerender } = renderHook(() => usePasskeyDfxAccount());
+      expect(result.current.accountToAddTo(keys)).toMatchObject({
+        accountId: 7,
+        token: MAIL_SESSION,
+        hint: 'j***@example.com',
+      });
+
+      // the wallet's own session: nothing is replaced, so nothing is asked
+      mockActiveWallet = 'Passkey';
+      mockSessionAddress = LOGIN_ADDRESS;
+      rerender();
+      expect(result.current.accountToAddTo(keys)).toBeUndefined();
+    });
+
+    // The invitation opens the wallet's own account, as before.
+    it('offers no account while an invitation is due', () => {
+      mailSession();
+      const { result } = renderHook(() => usePasskeyDfxAccount(true));
+      expect(result.current.replacesSession(keys)).toBe(true);
+      expect(result.current.accountToAddTo(keys)).toBeUndefined();
+    });
+
+    it('offers no account without the permission of the DFX API', () => {
+      mailSession();
+      mockUser = { accountId: 7, mail: 'jane@example.com' };
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      expect(result.current.accountToAddTo(keys)).toBeUndefined();
+    });
+
+    it('asks DFX for the address with the login text signed on the device and signs nothing in', async () => {
+      mailSession();
+      mockSign.mockResolvedValue('bip137-signature');
+      mockCall.mockResolvedValueOnce({ message: LOGIN_TEXT }).mockResolvedValueOnce({ known: false });
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+
+      await expect(result.current.isAddressKnown(keys)).resolves.toBe(false);
+
+      expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, LOGIN_TEXT);
+      expect(mockCall).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { address: LOGIN_ADDRESS, signature: 'bip137-signature' }, token: false }),
+      );
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it('signs in with exactly the account shown and only the own link of this page load', async () => {
+      mailSession();
+      mockSign.mockResolvedValue('bip137-signature');
+      loginSigning(LOGIN_TEXT);
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+
+      await result.current.addToAccount(keys, account);
+
+      expect(mockLogin.mock.calls).toEqual([
+        [
+          'Passkey',
+          LOGIN_ADDRESS,
+          'Bitcoin',
+          expect.any(Function),
+          undefined,
+          undefined,
+          true,
+          undefined,
+          false,
+          account,
+        ],
+      ]);
+      expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, LOGIN_TEXT);
+    });
+
+    it.each<[AddToAccountRefusal, boolean, RegExp]>([
+      ['session-changed', false, /login changed or ended/],
+      ['session-changed', true, /login changed or ended/],
+      ['account-merged', true, /merged with another one/],
+      ['address-linked', true, /already belongs to another DFX account/],
+      ['not-allowed', true, /cannot be added/],
+    ])('says why the account did not take the wallet: %s (by the API: %s)', async (reason, byApi, text) => {
+      mailSession();
+      mockLogin.mockRejectedValue(new AddToAccountRefused(reason, byApi));
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+
+      const refused = await result.current.addToAccount(keys, account).catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(DfxAddRefused);
+      expect((refused as DfxAddRefused).notice).toMatch(text);
+      // one sign-in, never a second one for a separate account
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      // a session the API refused is not offered again; one that only changed here may be
+      expect(result.current.accountToAddTo(keys) === undefined).toBe(byApi);
+
+      // remembered for this page load, also by another page of the wallet, until the customer cancels or it signs in
+      const { result: page } = renderHook(() => usePasskeyDfxAccount());
+      expect(page.current.failedAdd(keys)?.notice).toMatch(text);
+      page.current.forgetFailedAdd(keys);
+      expect(result.current.failedAdd(keys)).toBeUndefined();
+    });
+
+    it.each(['connect', 'addToAccount'] as const)('forgets a refusal once %s signed in', async (signIn) => {
+      mailSession();
+      mockLogin.mockRejectedValueOnce(new AddToAccountRefused('session-changed', false));
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+      await expect(result.current.addToAccount(keys, account)).rejects.toBeInstanceOf(DfxAddRefused);
+
+      // a failure in between keeps it
+      mockLogin.mockRejectedValueOnce(new Error('down'));
+      await expect(result.current.connect(keys, true)).rejects.toThrow('down');
+      expect(result.current.failedAdd(keys)).toBeDefined();
+
+      await (signIn === 'connect' ? result.current.connect(keys, true) : result.current.addToAccount(keys, account));
+      expect(result.current.failedAdd(keys)).toBeUndefined();
+    });
+
+    it.each([
+      ['an account that is being changed', { statusCode: 409, code: 'ACCOUNT_UPDATE_IN_PROGRESS' }],
+      ['too many requests', { statusCode: 429 }],
+      ['no connection', { statusCode: 0 }],
+      ['a failed request', { statusCode: 503 }],
+    ])('remembers the chosen account without a reason after %s, and offers it again', async (_name, failure) => {
+      mailSession();
+      mockLogin.mockRejectedValueOnce(failure);
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+      await expect(result.current.addToAccount(keys, account)).rejects.toBe(failure);
+
+      expect(result.current.failedAdd(keys)).toEqual({ notice: undefined });
+      expect(result.current.accountToAddTo(keys)).toMatchObject({ accountId: 7 });
+      await result.current.addToAccount(keys, account);
+      expect(result.current.failedAdd(keys)).toBeUndefined();
+    });
+
+    it('waits for the user of the open session, but not while an invitation is due', async () => {
+      mailSession();
+      mockUser = undefined;
+      mockUserLoading = true;
+      const invited = renderHook(() => usePasskeyDfxAccount(true));
+      await invited.result.current.accountLoaded();
+
+      const { result, rerender } = renderHook(() => usePasskeyDfxAccount());
+      const loaded = jest.fn();
+      const waiting = result.current.accountLoaded().then(loaded);
+      await Promise.resolve();
+      expect(loaded).not.toHaveBeenCalled();
+      mockUserLoading = false;
+      rerender();
+      await waiting;
+      expect(loaded).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes a failure that says nothing about the account through', async () => {
+      mailSession();
+      const down = { statusCode: 503 };
+      mockLogin.mockRejectedValue(down);
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const account = result.current.accountToAddTo(keys);
+      if (!account) throw new Error('no account offered');
+
+      await expect(result.current.addToAccount(keys, account)).rejects.toBe(down);
+      expect(result.current.accountToAddTo(keys)).toBeDefined();
+    });
   });
 
   describe('sessionHistoryGrant', () => {

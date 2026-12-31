@@ -1,6 +1,15 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type RefObject } from 'react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+  type RefObject,
+} from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -24,6 +33,7 @@ import {
   useOnline,
   useWalletDisplay,
 } from './passkey-offline';
+import { GlassDesignContext } from './passkey-glass/context';
 import PasskeyLoginAccount from './passkey-login-account';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import {
@@ -319,7 +329,7 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
 // `supportCode`, which requests their code (see PasskeyDeskProps).
 // `kyc`: the KYC flow of /wallet/kyc, handed on the same way (see WalletKycSlot), and `kycCode`, which requests its code
-// (see PasskeyDeskProps).
+// (see PasskeyDeskProps). `kycLevel`: the KYC level the app already holds, only shown in the settings.
 export default function ConnectPasskey(
   props: ConnectProps & {
     invitation?: boolean;
@@ -335,6 +345,7 @@ export default function ConnectPasskey(
     supportCode?: () => void;
     kyc?: WalletKycSlot;
     kycCode?: () => void;
+    kycLevel?: number;
   },
 ): JSX.Element {
   const {
@@ -353,9 +364,11 @@ export default function ConnectPasskey(
     supportCode,
     kyc,
     kycCode,
+    kycLevel,
     loginReturn,
   } = props;
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
   const { navigate } = useNavigation();
   const { txid } = useParams();
   const location = useLocation();
@@ -1455,6 +1468,99 @@ export default function ConnectPasskey(
     );
   }
 
+  // The choice between an existing and a new wallet: after a dismissed passkey prompt, and the resting view of /wallet
+  // once its prompt opened by itself (promptedRef). As the resting view it leads back to DFX, as the login card does, and
+  // offers the e-mail sign-in that card offers, since the card does not show then.
+  function choiceCard(): JSX.Element {
+    const resting = promptedRef.current;
+    return (
+      <PasskeyFlowFrame
+        variant="start"
+        back={resting ? backToDfx() : signInBack()}
+        actions={
+          <>
+            <PasskeyFlowButton
+              tone="primary"
+              label={translate('screens/home', PASSKEY_EXISTING)}
+              onClick={() => startAuthenticate()}
+            />
+            <PasskeyFlowButton
+              tone="secondary"
+              label={translate('screens/home', PASSKEY_CREATE)}
+              onClick={() => openWelcome('choice')}
+            />
+            {resting && emailOffered ? (
+              <PasskeyFlowButton
+                tone="secondary"
+                label={translate('screens/home', PASSKEY_EMAIL_USE)}
+                onClick={() => openEmail('email-login')}
+              />
+            ) : null}
+          </>
+        }
+      >
+        <PasskeyMiniCard
+          testId="passkey-choice-card"
+          idPrefix="dfxchoice"
+          walletLabel={translate('screens/home', 'Wallet')}
+          name=""
+        />
+        <p className={FLOW_TITLE}>{translate('screens/home', PASSKEY_CHOICE_HEADING)}</p>
+      </PasskeyFlowFrame>
+    );
+  }
+
+  // The login card shows only where no prompt opens by itself (loginStart). Its Log in opens the prompt at once; a new
+  // wallet is offered by the choice after a dismissed prompt and by /wallet/new. Behind the e-mail sheet of the glass
+  // design it leaves its notices to the sheet (`notices` false).
+  function loginCard(notices = true): JSX.Element {
+    return (
+      <PasskeyFlowFrame
+        variant="start"
+        back={backToDfx()}
+        actions={
+          <>
+            <PasskeyFlowButton
+              tone="primary"
+              icon
+              label={translate(
+                'screens/home',
+                lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in',
+              )}
+              onClick={() => startLogin()}
+            />
+            {/* wallet-api feature emailPasswordLogin (with the app's passwordWallet), read from its config: the wallet of an e-mail address and a password, no passkey.
+                Off, nothing of it shows and no request goes to wallet-api's e-mail routes. */}
+            {emailOffered ? (
+              <PasskeyFlowButton
+                tone="secondary"
+                label={translate('screens/home', PASSKEY_EMAIL_USE)}
+                onClick={() => openEmail('email-login')}
+              />
+            ) : null}
+          </>
+        }
+      >
+        <PasskeyMiniCard
+          testId="passkey-login-card"
+          idPrefix="dfxlogin"
+          walletLabel={translate('screens/home', 'Wallet')}
+          name=""
+        />
+        {notices && sheetError ? (
+          <PasskeyFlowNotice tone="danger" body={translate('screens/home', sheetError)} />
+        ) : null}
+        {notices && lockReason ? (
+          <PasskeyFlowNotice
+            body={translate('screens/home', LOCK_NOTICE[lockReason], { minutes: WALLET_IDLE_MINUTES })}
+          />
+        ) : null}
+        <h2 className={FLOW_TITLE}>{translate('screens/home', PASSKEY_LOGIN_HEADING)}</h2>
+        {notices && notice ? <p className={FLOW_COPY}>{translate('screens/home', notice)}</p> : null}
+      </PasskeyFlowFrame>
+    );
+  }
+
   // /wallet/tx/:txid: after a reload the kept session (or the login above) opens first, then the same URL shows the
   // entry. With the merged history (walletBusinessHistory) the id is wallet-api's history entry id; otherwise it is the
   // Bitcoin page id (txPageId): wallet-api's opaque historyId with opaque links, else the txid. A payment of Outgoing
@@ -1546,6 +1652,7 @@ export default function ConnectPasskey(
           supportCode={supportCode}
           kyc={kyc}
           kycCode={kycCode}
+          kycLevel={kycLevel}
           onOpenTransaction={(id, known) => setOpened({ token: open.token, id, known })}
           onCancel={onCancel}
           onRevoked={() => setNotice('The DFX Web Wallet was revoked.')}
@@ -1597,7 +1704,7 @@ export default function ConnectPasskey(
       ? 'email-login'
       : undefined;
   if (emailView !== undefined && emailOffered && !restoring && (!busy || entry === emailView)) {
-    return (
+    const step = (
       <PasskeyEmailStep
         key={emailView}
         mode={emailView === 'email-login' ? 'login' : 'create'}
@@ -1621,6 +1728,16 @@ export default function ConnectPasskey(
         backAtTopLeft={onWalletPage}
       />
     );
+    // The glass design logs in on a sheet; behind it stands the choice or, everywhere else, the login card.
+    if (glass && emailView === 'email-login') {
+      return (
+        <>
+          {restView() === 'choice' ? choiceCard() : loginCard(false)}
+          {step}
+        </>
+      );
+    }
+    return step;
   }
 
   // A new wallet shows the create screen. Login, authenticate and the platform check stay on preparing().
@@ -1779,47 +1896,7 @@ export default function ConnectPasskey(
     );
   }
 
-  // The choice between an existing and a new wallet: after a dismissed passkey prompt, and the resting view of /wallet
-  // once its prompt opened by itself (promptedRef). As the resting view it leads back to DFX, as the login card does, and
-  // offers the e-mail sign-in that card offers, since the card does not show then.
-  if (view === 'choice') {
-    const resting = promptedRef.current;
-    return (
-      <PasskeyFlowFrame
-        variant="start"
-        back={resting ? backToDfx() : signInBack()}
-        actions={
-          <>
-            <PasskeyFlowButton
-              tone="primary"
-              label={translate('screens/home', PASSKEY_EXISTING)}
-              onClick={() => startAuthenticate()}
-            />
-            <PasskeyFlowButton
-              tone="secondary"
-              label={translate('screens/home', PASSKEY_CREATE)}
-              onClick={() => openWelcome('choice')}
-            />
-            {resting && emailOffered ? (
-              <PasskeyFlowButton
-                tone="secondary"
-                label={translate('screens/home', PASSKEY_EMAIL_USE)}
-                onClick={() => openEmail('email-login')}
-              />
-            ) : null}
-          </>
-        }
-      >
-        <PasskeyMiniCard
-          testId="passkey-choice-card"
-          idPrefix="dfxchoice"
-          walletLabel={translate('screens/home', 'Wallet')}
-          name=""
-        />
-        <p className={FLOW_TITLE}>{translate('screens/home', PASSKEY_CHOICE_HEADING)}</p>
-      </PasskeyFlowFrame>
-    );
-  }
+  if (view === 'choice') return choiceCard();
 
   if (view === 'welcome') {
     return (
@@ -1907,46 +1984,5 @@ export default function ConnectPasskey(
   // of this render: `if (busy)` returns above, before this line is reached.
   if (loginStart) return preparing(true, loginCardStart);
 
-  // The login card shows only where no prompt opens by itself (loginStart above). Its Log in opens the prompt at once; a
-  // new wallet is offered by the choice after a dismissed prompt and by /wallet/new.
-  return (
-    <PasskeyFlowFrame
-      variant="start"
-      back={backToDfx()}
-      actions={
-        <>
-          <PasskeyFlowButton
-            tone="primary"
-            icon
-            label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
-            onClick={() => startLogin()}
-          />
-          {/* wallet-api feature emailPasswordLogin (with the app's passwordWallet), read from its config: the wallet of an e-mail address and a password, no passkey.
-              Off, nothing of it shows and no request goes to wallet-api's e-mail routes. */}
-          {emailOffered ? (
-            <PasskeyFlowButton
-              tone="secondary"
-              label={translate('screens/home', PASSKEY_EMAIL_USE)}
-              onClick={() => openEmail('email-login')}
-            />
-          ) : null}
-        </>
-      }
-    >
-      <PasskeyMiniCard
-        testId="passkey-login-card"
-        idPrefix="dfxlogin"
-        walletLabel={translate('screens/home', 'Wallet')}
-        name=""
-      />
-      {sheetError ? <PasskeyFlowNotice tone="danger" body={translate('screens/home', sheetError)} /> : null}
-      {lockReason ? (
-        <PasskeyFlowNotice
-          body={translate('screens/home', LOCK_NOTICE[lockReason], { minutes: WALLET_IDLE_MINUTES })}
-        />
-      ) : null}
-      <h2 className={FLOW_TITLE}>{translate('screens/home', PASSKEY_LOGIN_HEADING)}</h2>
-      {notice ? <p className={FLOW_COPY}>{translate('screens/home', notice)}</p> : null}
-    </PasskeyFlowFrame>
-  );
+  return loginCard();
 }

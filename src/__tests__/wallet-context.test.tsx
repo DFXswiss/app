@@ -1175,6 +1175,53 @@ describe('WalletContextProvider public API', () => {
     expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
   });
 
+  // The passkey wallet joins the account the customer chose: the app's call carries that account.
+  describe('with the account to add the address to', () => {
+    const addTo = { accountId: 7, token: 'mail-session', isCurrent: () => true };
+    const add = (login: ReturnType<typeof useWalletContext>['login']) =>
+      login(
+        WalletType.PASSKEY,
+        'bc1q-login',
+        Blockchain.BITCOIN,
+        jest.fn().mockResolvedValue('passkey-signature'),
+        undefined,
+        undefined,
+        true,
+        undefined,
+        false,
+        addTo,
+      );
+
+    it('signs in through the app call with that account', async () => {
+      mockLoggedIn = true;
+      const { result } = await ready();
+
+      await act(async () => add(result.current.login));
+
+      expect(mockAuthenticate).not.toHaveBeenCalled();
+      expect(mockAuthenticateWithChallenge).toHaveBeenCalledTimes(1);
+      expect(mockAuthenticateWithChallenge.mock.calls[0].slice(11)).toEqual([false, addTo]);
+      expect(mockUpdateSession.mock.calls).toEqual([['challenge-session']]);
+      expect(result.current.activeWallet).toBe(WalletType.PASSKEY);
+    });
+
+    // It may have failed because the customer changed the session: the state now is the one that counts.
+    it('restores no session after a refusal', async () => {
+      mockLoggedIn = true;
+      localStorage.setItem('dfx.authenticationToken', 'mail-session');
+      mockAuthenticateWithChallenge.mockRejectedValueOnce(new Error('refused'));
+      const { result } = await ready();
+
+      await act(async () => {
+        await expect(add(result.current.login)).rejects.toThrow('refused');
+      });
+
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      localStorage.removeItem('dfx.authenticationToken');
+    });
+  });
+
   // Every other sign-in that replaces a session keeps the SDK's request, with the session and its 409 repeat.
   it('keeps the SDK sign-in with the current session for a replacing sign-in that does not ask otherwise', async () => {
     mockLoggedIn = true;

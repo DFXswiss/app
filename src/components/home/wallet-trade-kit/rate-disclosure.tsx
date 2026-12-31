@@ -1,4 +1,6 @@
-import { useId, useState, type JSX } from 'react';
+import { useContext, useId, useState, type JSX } from 'react';
+import { GlassDesignContext } from '../wallet/passkey-glass/context';
+import { GlassReveal } from '../wallet/passkey-glass/reveal';
 import { ChevronDownIcon } from './trade-icons';
 import { Placeholder } from './trade-parts';
 
@@ -38,6 +40,29 @@ export function RateDisclosure({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  // The wallet's glass design unfolds it like every other row; elsewhere it opens at once.
+  const glass = useContext(GlassDesignContext) !== null;
+  const panel = (
+    <div className="wtk-rate-panel" id={glass ? undefined : panelId} data-testid="wallet-trade-fees">
+      {quote ? (
+        <>
+          <dl className="wtk-fees">
+            {quote.rows.map((row) => (
+              <div key={row.label} style={{ display: 'contents' }}>
+                <dt className={row.total ? 'wtk-fees-total' : undefined}>{row.label}</dt>
+                <dd className={row.total ? 'wtk-fees-total' : undefined}>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {quote.hint ? <p className="wtk-disclaimer wtk-optional">{quote.hint}</p> : null}
+          <p className="wtk-disclaimer wtk-long">{quote.disclaimer}</p>
+          <p className="wtk-disclaimer wtk-short">{quote.disclaimerShort}</p>
+        </>
+      ) : (
+        <p className="wtk-disclaimer">{pending.details}</p>
+      )}
+    </div>
+  );
 
   return (
     <div className="wtk-ratebox" data-testid={testId}>
@@ -60,26 +85,12 @@ export function RateDisclosure({
           <ChevronDownIcon />
         </span>
       </button>
-      {open ? (
-        <div className="wtk-rate-panel" id={panelId} data-testid="wallet-trade-fees">
-          {quote ? (
-            <>
-              <dl className="wtk-fees">
-                {quote.rows.map((row) => (
-                  <div key={row.label} style={{ display: 'contents' }}>
-                    <dt className={row.total ? 'wtk-fees-total' : undefined}>{row.label}</dt>
-                    <dd className={row.total ? 'wtk-fees-total' : undefined}>{row.value}</dd>
-                  </div>
-                ))}
-              </dl>
-              {quote.hint ? <p className="wtk-disclaimer wtk-optional">{quote.hint}</p> : null}
-              <p className="wtk-disclaimer wtk-long">{quote.disclaimer}</p>
-              <p className="wtk-disclaimer wtk-short">{quote.disclaimerShort}</p>
-            </>
-          ) : (
-            <p className="wtk-disclaimer">{pending.details}</p>
-          )}
-        </div>
+      {glass ? (
+        <GlassReveal id={panelId} open={open} late>
+          {panel}
+        </GlassReveal>
+      ) : open ? (
+        panel
       ) : null}
     </div>
   );

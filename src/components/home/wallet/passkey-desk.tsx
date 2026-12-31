@@ -57,7 +57,15 @@ import {
   type WalletChart,
   type WalletPeriod,
 } from './passkey-chart';
-import { DfxReplaceNotConfirmed, evmLogin, usePasskeyDfxAccount, type EvmLogin } from './passkey-dfx-account';
+import { accountQuestion, needsAccountQuestion, type AccountQuestion } from './passkey-account-question';
+import PasskeyAccountQuestionSheet from './passkey-account-question-sheet';
+import {
+  DfxAddRefused,
+  DfxReplaceNotConfirmed,
+  evmLogin,
+  usePasskeyDfxAccount,
+  type EvmLogin,
+} from './passkey-dfx-account';
 import { walletEmpty } from './passkey-empty-wallet';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
 import { exitDetails, type ExitDetails } from './passkey-exit';
@@ -106,7 +114,6 @@ import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
 import { markWalletClosed } from './passkey-lock';
 import { forgetWalletDisplay, keepWalletDisplay } from './passkey-reload';
-import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import type { PasskeySale } from './passkey-sale';
 import {
@@ -178,6 +185,7 @@ import {
   subscribeFiatAfterLink,
   takeFiatAfterLink,
 } from './passkey-login-link';
+import type { HistoryFold } from './passkey-history-fold';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
@@ -436,6 +444,10 @@ type WalletConfig = Awaited<ReturnType<WalletApiHook['getConfig']>>;
 type DiagnosticPayload = Parameters<WalletClient['diagnostics']>[1];
 type NoteKind = 'message' | 'refresh' | 'status' | 'diagnostics' | 'receive' | 'dfx';
 
+// The answer to the question about the DFX account of the wallet's sign-in: the account shown, one of the wallet's own,
+// or the customer's own Cancel.
+type AccountAnswer = 'add' | 'own' | 'cancel';
+
 interface ShownAsset {
   name: string;
   amount: string;
@@ -557,6 +569,9 @@ export interface PasskeyDeskProps {
   // Requests the code of the KYC flow (connect-wrapper.tsx). The desk calls it as soon as the KYC page is shown, beside
   // the page's DFX sign-in, so the code is not requested only after the sign-in (docs/response-time-rule.md).
   kycCode?: () => void;
+  // The KYC level of the DFX account the app holds at this moment (connect-wrapper.tsx), only to show it in the
+  // settings. Nothing is requested for it, and the desk shows it only while that session is this wallet's own.
+  kycLevel?: number;
   // A history row opens the page of `id`: what the row shows of it (none where the page may show other figures).
   onOpenTransaction?: (id: string, known?: KnownTransaction) => void;
   onCancel: () => void;
@@ -635,6 +650,10 @@ function failureRecord(errorCode: string): DiagnosticPayload {
 // remounts the desk.
 let supportFromSettings: string | undefined;
 
+// The wallet session whose history row opened a transaction page, in page memory only: the desk leaves the page for it,
+// and the next one, on the way back, finds the history unfolded. Every other arrival at the home page finds it closed.
+let historyLeftOpen: string | undefined;
+
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
 export default function PasskeyDesk({
   onCancel,
@@ -657,6 +676,7 @@ export default function PasskeyDesk({
   supportCode,
   kyc,
   kycCode,
+  kycLevel,
   onOpenTransaction,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
@@ -767,6 +787,13 @@ export default function PasskeyDesk({
   useEffect(() => {
     if (page === 'home') askSparkOpenSends(false);
   }, [page]);
+  // Glass design: the history folds behind one line (historyLeftOpen).
+  const [historyOpen, setHistoryOpen] = useState(() => open !== undefined && historyLeftOpen === open.token);
+  const historyFold: HistoryFold = { open: historyOpen, onToggle: () => setHistoryOpen(!historyOpen) };
+  useEffect(() => {
+    historyLeftOpen = undefined;
+    if (page !== 'home') setHistoryOpen(false);
+  }, [page]);
   // The destination check of the Spark wallet, set by the Spark scope while Lightning is on.
   const sparkCheckRef = useRef<SparkDestinationCheck | undefined>(undefined);
   const [account, setAccount] = useState<BitcoinAccount>();
@@ -817,9 +844,12 @@ export default function PasskeyDesk({
   const invitationAttempt = useRef<string | undefined>(undefined);
   // The question before the wallet's DFX sign-in replaces the live DFX session of another account (connectDfx,
   // renewDfx): shown while it waits for its answer, which is asked again for every action (nothing remembers a yes).
-  const [replaceAsked, setReplaceAsked] = useState(false);
-  const replaceAnswer = useRef<((yes: boolean) => void) | undefined>(undefined);
-  const replaceFor = useRef<OpenPasskey | undefined>(undefined);
+  const [accountAsked, setAccountAsked] = useState<AccountQuestion>();
+  const accountAnswer = useRef<((answer?: AccountAnswer) => void) | undefined>(undefined);
+  const accountFor = useRef<OpenPasskey | undefined>(undefined);
+  // The newest DFX session, for a question asked again after its answer could not be carried out.
+  const dfxAccountRef = useRef(dfxAccount);
+  dfxAccountRef.current = dfxAccount;
   const walletApiRef = useRef(walletApi);
   walletApiRef.current = walletApi;
   currentPage.current = page;
@@ -883,35 +913,61 @@ export default function PasskeyDesk({
     setNote(undefined);
   }
 
-  // Asks before the wallet's DFX sign-in replaces the live DFX session of another account; resolves with the answer.
-  function askReplace(session: OpenPasskey): Promise<boolean> {
+  // Asks before the wallet's DFX sign-in replaces the live DFX session of another account or opens a separate one after
+  // a failed add; resolves with the answer, none when the question was left without one.
+  function askAccount(session: OpenPasskey, question: AccountQuestion): Promise<AccountAnswer | undefined> {
     return new Promise((resolve) => {
-      replaceAnswer.current = resolve;
-      replaceFor.current = session;
-      setReplaceAsked(true);
+      accountAnswer.current = resolve;
+      accountFor.current = session;
+      setAccountAsked(question);
     });
   }
 
-  // The answer to that question. Leaving the page and another passkey answer no: the action they left signs nothing in
-  // and opens nothing. An unmounted desk takes its question with it: nothing can answer it any more, so its action
-  // never signs in.
-  function answerReplace(yes: boolean): void {
-    const resolve = replaceAnswer.current;
-    replaceAnswer.current = undefined;
-    replaceFor.current = undefined;
-    setReplaceAsked(false);
-    resolve?.(yes);
+  // The answer to that question. Leaving the page and another passkey leave it without one: the action they left signs
+  // nothing in and opens nothing, as after Cancel. An unmounted desk takes its question with it: nothing can answer it any more, so its
+  // action never signs in.
+  function answerAccount(answer?: AccountAnswer): void {
+    const resolve = accountAnswer.current;
+    accountAnswer.current = undefined;
+    accountFor.current = undefined;
+    setAccountAsked(undefined);
+    resolve?.(answer);
   }
 
   // The wallet's DFX sign-in, the only one of the desk besides the support's renewal (renewDfx, which asks the same
   // way). Over the live DFX session of another account it asks first and signs in only after Continue (SEC-275: that
   // sign-in replaces the session and carries only this page load's own link). Cancel resolves false: no logout, no
   // sign-in, no invitation or partner value consumed, and the other account stays signed in as before.
-  async function connectDfx(session: OpenPasskey & { keys: KeyRing }): Promise<boolean> {
-    const replaces = dfxAccount.replacesSession(session.keys);
-    if (replaces && !(await askReplace(session))) return false;
+  // A wallet DFX does not know yet may join that account instead, where DFX allows it: the question is then the choice
+  // between the two. A choice that could not be carried out is asked again as things stand now, with the reason; it
+  // never turns into the other one, also not at a later action (passkey-account-question.ts). `isCurrent`: the page and
+  // the passkey that asked are still there.
+  async function connectDfx(session: OpenPasskey & { keys: KeyRing }, isCurrent: () => boolean): Promise<boolean> {
+    let replaces = false;
+    if (needsAccountQuestion(dfxAccountRef.current, session.keys)) {
+      const { question, notice } = await accountQuestion(() => dfxAccountRef.current, session.keys);
+      if (!isCurrent()) return false;
+      if (question) {
+        const answer = await askAccount(session, question);
+        if (answer === 'cancel') dfxAccountRef.current.forgetFailedAdd(session.keys);
+        if (!answer || answer === 'cancel') return false;
+        if (question.account && answer === 'add') {
+          try {
+            await dfxAccountRef.current.addToAccount(session.keys, question.account);
+            return true;
+          } catch (caught) {
+            if (!(caught instanceof DfxAddRefused)) throw caught;
+            return isCurrent() && connectDfx(session, isCurrent);
+          }
+        }
+        replaces = question.replaces;
+      } else if (notice) {
+        displayToast(translate('screens/home', notice));
+        return false;
+      }
+    }
     try {
-      await dfxAccount.connect(session.keys, replaces);
+      await dfxAccountRef.current.connect(session.keys, replaces);
     } catch (caught) {
       // connect found another account's session it was not allowed to replace (one signed in after the check above):
       // it signed nothing in, so nothing opens, as after Cancel, and nothing is shown.
@@ -927,14 +983,14 @@ export default function PasskeyDesk({
   // in.
   async function renewDfx(session: OpenPasskey & { keys: KeyRing }): Promise<void> {
     const replaces = dfxAccount.replacesSession(session.keys, true);
-    if (replaces && !(await askReplace(session))) throw new DfxReplaceNotConfirmed();
+    if (replaces && (await askAccount(session, { replaces })) !== 'own') throw new DfxReplaceNotConfirmed();
     await dfxAccount.connect(session.keys, replaces, true);
   }
 
   useEffect(() => {
     mounted.current = true;
     const unsubscribe = subscribeOpenPasskey(() => {
-      if (replaceFor.current && !sameSession(getOpenPasskey(), replaceFor.current)) answerReplace(false);
+      if (accountFor.current && !sameSession(getOpenPasskey(), accountFor.current)) answerAccount();
       if (sheetRef.current && sheetSession.current && !sameSession(getOpenPasskey(), sheetSession.current)) {
         closeSheet();
         return;
@@ -969,7 +1025,7 @@ export default function PasskeyDesk({
     shownPage.current = page;
     // Leaving a page ends what it was doing: an open sheet, its note, the question it asked and the result of a run it
     // started.
-    answerReplace(false);
+    answerAccount();
     closeSheet();
     setTradeRun(undefined);
     if (!isSupportPage(page)) supportFromSettings = undefined;
@@ -1277,7 +1333,7 @@ export default function PasskeyDesk({
         if (!canUseKeys(session)) return;
         // this sign-in carries a pending invitation too: a failed one is not followed by a second for the invitation
         invitationAttempt.current = session.token;
-        if (!(await connectDfx(session))) {
+        if (!(await connectDfx(session, isCurrent))) {
           // Cancel opens nothing. A DFX page that signs in on its own (only a trade, support, the referral or the KYC
           // page has the origin page) leads back to its parent instead of waiting for a sign-in that does not come; a support
           // page leads to the wallet home, since every support page would ask again. A page left meanwhile is not left
@@ -1560,13 +1616,13 @@ export default function PasskeyDesk({
     if (isTradePage(page) && families === undefined) return;
     // The swap page the same way, once its pairs are known.
     if (page === 'swap' && swapPairs === undefined) return;
-    void run(async (_client, session) => {
+    void run(async (_client, session, isCurrent) => {
       invitationAttempt.current = session.token;
       if (!canUseKeys(session)) return;
       try {
         // Over another account's live DFX session this asks too; Cancel leaves the invitation due for the next
         // sign-in of this wallet and does not ask again for this passkey.
-        await connectDfx(session);
+        await connectDfx(session, isCurrent);
       } catch (caught) {
         // A passkey closed or replaced meanwhile has nothing left to tell about its sign-in.
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
@@ -2305,6 +2361,9 @@ export default function PasskeyDesk({
     read: (family) => readAddress(sessionKeys, family as DerivedReceiveFamily),
     note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : null),
     onCopy: (address) => void copyAddress(address),
+    // Only Bitcoin has a Receive page of this very address.
+    onShowCode: (family) =>
+      glass && family === 'bitcoin' && networkSources.bitcoin ? () => openPage('receive', true) : undefined,
   };
   const toastView = toast && (
     <div
@@ -2316,8 +2375,13 @@ export default function PasskeyDesk({
     </div>
   );
   // On every view of the open wallet (home, a page, the offline view): the action that asked waits for the answer.
-  const replaceView = replaceAsked && (
-    <PasskeyReplaceSessionSheet onContinue={() => answerReplace(true)} onCancel={() => answerReplace(false)} />
+  const accountView = accountAsked && (
+    <PasskeyAccountQuestionSheet
+      question={accountAsked}
+      onAdd={() => answerAccount('add')}
+      onOwn={() => answerAccount('own')}
+      onCancel={() => answerAccount('cancel')}
+    />
   );
 
   function pageAlert(): JSX.Element | null {
@@ -2385,17 +2449,18 @@ export default function PasskeyDesk({
     if (ownDfx && open && canUseKeys(open) && isSupportPage(current)) return supportContent(current, open);
     // A support page reaches the screen edges (wallet-transfer.css) and keeps its content 20px from them, as the design;
     // buy and sell stay inside the page padding with 16px.
-    // In the glass design the column of the referral page has the gutter itself.
-    const inset = glass ? (current === 'referral' ? '' : 'px-4') : isSupportPage(current) ? 'px-5' : 'px-4';
+    // In the glass design the column of the referral page and of the KYC page has the gutter itself.
+    const ownGutter = glass && (current === 'referral' || current === 'kyc');
+    const inset = ownGutter ? '' : !glass && isSupportPage(current) ? 'px-5' : 'px-4';
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
-    if (ownDfx && open && isTradePage(current) && FeatureFlags.walletTradePages) {
+    if (ownDfx && open && canUseKeys(open) && isTradePage(current) && FeatureFlags.walletTradePages) {
       return trade ? (
         trade(current, {
           blockchain: bitcoinBlockchain(open.bitcoinNetwork),
           onDone: () => navigate(WALLET_PATHS.home),
           onBusy: setTradeBusy,
           onHolding: setTradeHolding,
-          evm: canUseKeys(open) ? tradeEvm(open) : undefined,
+          evm: tradeEvm(open),
         })
       ) : (
         <></>
@@ -2466,15 +2531,33 @@ export default function PasskeyDesk({
   const localChain = build === 'loc' || build === 'test';
   // What the Spark session receives: a Lightning invoice where wallet-api offers the network Lightning, the Spark
   // address where it offers the network Spark.
-  // The glass design creates no invoice: Lightning is the wallet's Lightning address there.
+  // The glass design shows no invoice form here: its Lightning page has the wallet's Lightning address.
   const sparkMethods = sparkReceiveMethods(!glass && networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
   // The glass design names the kinds On-Chain, Spark and Lightning only on Receive.
   const bitcoinName = glass && page !== 'receive' && page !== 'receive-address' ? 'Bitcoin' : 'Bitcoin Onchain';
+  // Values in the display currency for the send flows and an asked amount (switch walletFiatValues), from wallet-api's
+  // value route.
+  const sendFiat = FeatureFlags.walletFiatValues
+    ? {
+        currency: currentSymbol,
+        load: walletApi.getBtcValue,
+        // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
+        blockchain: bitcoinBlockchain(network),
+      }
+    : undefined;
   const networkSources: NetworkSources = {
+    fiat: sendFiat,
     bitcoinLabel: network === 'mainnet' || !localChain ? bitcoinName : bitcoinLabel(network),
     bitcoin:
       bitcoinEnabled && (network === 'mainnet' || localChain)
-        ? { read: () => readReceive('bitcoin'), receiveIndex, reading: accountReading }
+        ? {
+            read: () => readReceive('bitcoin'),
+            receiveIndex,
+            reading: accountReading,
+            history: account?.history,
+            complete: account?.complete,
+            historyComplete: account && 'historyComplete' in account ? account.historyComplete : undefined,
+          }
         : undefined,
     // The device derives no Spark address (DerivedReceiveFamily): the page of the network Spark shows wallet-api's
     // receive of the Spark session, its Spark address and, where the network Lightning is offered too, its invoice.
@@ -2647,6 +2730,7 @@ export default function PasskeyDesk({
         buyDisabled={busy || submissionPending}
         dfxUnreachable={noteKind === 'dfx'}
         bitcoinNote={reuseHint('passkey-receive-reuse')}
+        onDone={() => navigate(WALLET_PATHS.home)}
       />
     ) : (
       <PasskeyNetworkSend
@@ -2879,15 +2963,6 @@ export default function PasskeyDesk({
   }
 
   function bitcoinSendPanel(): JSX.Element {
-    // Values in the display currency for the send flows (switch walletFiatValues), from wallet-api's value route.
-    const sendFiat = FeatureFlags.walletFiatValues
-      ? {
-          currency: currentSymbol,
-          load: walletApi.getBtcValue,
-          // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
-          blockchain: bitcoinBlockchain(network),
-        }
-      : undefined;
     return (
       <PasskeySendPanel
         form={page === 'send-address'}
@@ -2979,7 +3054,7 @@ export default function PasskeyDesk({
           onSignOut={signOut}
         />
         {toastView}
-        {replaceView}
+        {accountView}
       </>
     );
   }
@@ -3008,7 +3083,7 @@ export default function PasskeyDesk({
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const choice = current === 'receive-choice' || current === 'send-choice';
-    const step = isSettingsPage(current) || (glass !== null && current === 'referral');
+    const step = isSettingsPage(current) || (glass !== null && (current === 'referral' || current === 'kyc'));
     const pageFont = `${current === 'referral' && !glass ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
       step ? ' passkey-step-main' : ''
     }${current === 'referral' || choice || step ? ' [font-family:var(--passkey-font)]' : ''}`;
@@ -3039,7 +3114,7 @@ export default function PasskeyDesk({
           {content}
         </PasskeyWalletPage>
         {configFailureFramed ? null : toastView}
-        {replaceView}
+        {accountView}
       </main>,
     );
   }
@@ -3128,6 +3203,7 @@ export default function PasskeyDesk({
       entry && !page
         ? knownEntry(entry, translateHome, locale)
         : account && knownBitcoinTx(account, target, opaqueIds, translateHome, locale);
+    historyLeftOpen = token;
     onOpenTransaction?.(target, glass ? known() : undefined);
     if (page) openPayment(page);
     else navigate(walletTxPath(id));
@@ -3357,8 +3433,10 @@ export default function PasskeyDesk({
               onShown={setHistoryShown}
               payments={paymentsShown}
               hidden={welcome}
+              fold={historyFold}
               fallback={
                 <PasskeyWalletHistory
+                  fold={historyFold}
                   history={
                     shownHistory && {
                       ...shownHistory,
@@ -3387,11 +3465,12 @@ export default function PasskeyDesk({
         </>
       )}
       {toastView}
-      {replaceView}
+      {accountView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy || submissionPending || importSending}
           emailAccount={open.email !== undefined}
+          kycLevel={ownDfx ? kycLevel : undefined}
           expert={
             expertModeOn()
               ? {

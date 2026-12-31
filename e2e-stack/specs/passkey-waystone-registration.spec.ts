@@ -117,6 +117,7 @@ import {
   switchOn,
   UNLOCK_HEADING,
 } from './fixtures/password-wallet';
+import { WALLET_NAME } from './fixtures/wallet-texts';
 import { expectWalletFeatureDisabled } from './fixtures/switch-off';
 import {
   resetWalletLink,
@@ -207,7 +208,7 @@ async function createWallet(
   await page.getByLabel('E-mail address').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
-  await page.getByLabel('Wallet name').fill(name);
+  await page.getByLabel(WALLET_NAME).fill(name);
   // The e-mail create step offers the same choice (PASSKEY_EMAIL_REMEMBER), checked at first; the case declines it.
   const keep = page.getByLabel(KEEP_UNLOCKED);
   await keep.uncheck();
