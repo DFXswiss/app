@@ -33,8 +33,12 @@ jest.mock('@dfx.swiss/react-components', () => ({
     </button>
   ),
   StyledButtonWidth: { MIN: 'min', FULL: 'full' },
-  StyledInput: ({ forceError, forceErrorMessage }: any) =>
-    forceError ? <div data-testid="token-error">{forceErrorMessage}</div> : null,
+  StyledInput: ({ forceError, forceErrorMessage, placeholder }: any) => (
+    <>
+      <input placeholder={placeholder} />
+      {forceError && <div data-testid="token-error">{forceErrorMessage}</div>}
+    </>
+  ),
   StyledLoadingSpinner: () => <div role="progressbar" />,
   StyledVerticalStack: ({ children }: any) => <div>{children}</div>,
 }));
@@ -96,6 +100,7 @@ jest.mock('react-hook-form', () => ({
 }));
 
 import { act, render, screen } from '@testing-library/react';
+import { GlassDesignContext } from 'src/components/home/wallet/passkey-glass/context';
 import TfaScreen from 'src/screens/tfa.screen';
 import { WALLET_TFA_APP_HINT } from 'src/screens/tfa.screen';
 import { AccountErrorCode } from 'src/util/account-error-code';
@@ -191,6 +196,30 @@ describe('TfaScreen in the wallet', () => {
 
     expect(await screen.findByTestId('wallet-tfa-app')).toHaveTextContent(WALLET_TFA_APP_HINT);
     expect(screen.queryByText('Next')).not.toBeInTheDocument();
+  });
+
+  it('names the code above the field in the glass design, and in the field without it', async () => {
+    const view = render(<TfaScreen wallet={wallet} />);
+    expect(await screen.findByPlaceholderText('Email code')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Email code')).not.toBeInTheDocument();
+    view.unmount();
+
+    const glass = { current: new Set<string>() };
+    render(
+      <GlassDesignContext.Provider value={glass}>
+        <TfaScreen wallet={wallet} />
+      </GlassDesignContext.Provider>,
+    );
+    expect(await screen.findByLabelText('Email code')).toHaveAttribute('placeholder', '000-000');
+  });
+
+  it('keeps the field of the app page also where the glass design is on', async () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <TfaScreen />
+      </GlassDesignContext.Provider>,
+    );
+    expect(await screen.findByPlaceholderText('Email code')).toBeInTheDocument();
   });
 
   it('keeps the app page as before', async () => {

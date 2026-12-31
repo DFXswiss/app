@@ -1,4 +1,4 @@
-import { storedSessionReplacedBy } from '../util/stored-session';
+import { storedSessionReplacedBy, storedSessionToken } from '../util/stored-session';
 
 const SESSION_KEY = 'dfx.authenticationToken';
 const ACTIVE_WALLET_KEY = 'dfx.srv.activeWallet';
@@ -11,6 +11,15 @@ function jwt(claims: Record<string, unknown>): string {
 }
 
 const IN_AN_HOUR = Math.floor(Date.now() / 1000) + 3600;
+
+describe('storedSessionToken', () => {
+  it('reads the session stored now, none without one', () => {
+    localStorage.clear();
+    expect(storedSessionToken()).toBeUndefined();
+    localStorage.setItem(SESSION_KEY, 'session');
+    expect(storedSessionToken()).toBe('session');
+  });
+});
 
 describe('storedSessionReplacedBy', () => {
   beforeEach(() => {

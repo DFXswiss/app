@@ -1,5 +1,6 @@
 import { useContext } from 'react';
 import { Location, matchRoutes, RouteObject, UNSAFE_DataRouterContext, useLocation } from 'react-router-dom';
+import { isClosedInternalPage } from '../config/internal-pages';
 import { useNavigation } from './navigation.hook';
 
 // The way back of a page (CONTRIBUTING.md, "Navigation: the way back"). With a page of the app before it, it returns
@@ -72,9 +73,10 @@ export function isOwnPage(routes: RouteObject[], pathname: string): boolean {
 }
 
 // The parent page of a path: the nearest candidate the route table answers with a page of its own, else the start
-// page. Without a route table (a test with a plain MemoryRouter) every candidate counts.
+// page. Without a route table (a test with a plain MemoryRouter) every candidate counts. A staff page the switch
+// `internalPages` closed is none: the way back of the error page at such an address leads past it.
 export function parentPage(pathname: string, routes?: RouteObject[]): string {
-  const candidates = parentPaths(pathname);
+  const candidates = parentPaths(pathname).filter((candidate) => !isClosedInternalPage(candidate));
   return candidates.find((candidate) => !routes || isOwnPage(routes, candidate)) ?? '/';
 }
 

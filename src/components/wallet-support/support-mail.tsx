@@ -11,6 +11,7 @@ import {
   SUPPORT_CARD,
   SUPPORT_DANGER,
   SUPPORT_ERROR,
+  SUPPORT_FIELD,
   SUPPORT_ICONS,
   SUPPORT_INPUT,
   SUPPORT_LABEL,
@@ -227,7 +228,9 @@ export default function SupportMail({
           </>
         }
       >
-        <p className="mb-4 text-dfxBlue-400">{translate('screens/kyc', 'Is this email address correct?')}</p>
+        <p className="passkey-support-lead mb-4 text-dfxBlue-400">
+          {translate('screens/kyc', 'Is this email address correct?')}
+        </p>
         {address}
       </SupportFrame>
     );
@@ -251,7 +254,7 @@ export default function SupportMail({
         }
       >
         {address}
-        <p className="mt-4 text-dfxBlue-400">
+        <p className="passkey-support-lead mt-4 text-dfxBlue-400">
           {t(
             'There is already a DFX account for this address. We have just sent you an e-mail. Click the link in it and then come back here.',
           )}
@@ -268,31 +271,33 @@ export default function SupportMail({
         </button>
       }
     >
-      <p className="mb-5 text-dfxBlue-400">
+      <p className="passkey-support-lead text-dfxBlue-400">
         {t('For a ticket we need your e-mail address. We will write to you there as soon as we have answered.')}
       </p>
-      <label htmlFor="wallet-support-mail" className={SUPPORT_LABEL}>
-        {t('E-mail address')}
-      </label>
-      <input
-        id="wallet-support-mail"
-        type="email"
-        autoComplete="email"
-        className={`${SUPPORT_INPUT} min-h-[52px]`}
-        placeholder={t('name@example.com')}
-        value={mail}
-        aria-invalid={invalid}
-        aria-describedby={invalid ? 'wallet-support-mail-error' : undefined}
-        onChange={(event) => setMail(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && mail.trim().length > 0) next();
-        }}
-      />
-      {invalid && (
-        <p id="wallet-support-mail-error" role="alert" className={SUPPORT_ERROR}>
-          {t('Please enter a valid e-mail address.')}
-        </p>
-      )}
+      <div className={SUPPORT_FIELD}>
+        <label htmlFor="wallet-support-mail" className={SUPPORT_LABEL}>
+          {t('E-mail address')}
+        </label>
+        <input
+          id="wallet-support-mail"
+          type="email"
+          autoComplete="email"
+          className={`${SUPPORT_INPUT} min-h-[52px]`}
+          placeholder={t('name@example.com')}
+          value={mail}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? 'wallet-support-mail-error' : undefined}
+          onChange={(event) => setMail(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && mail.trim().length > 0) next();
+          }}
+        />
+        {invalid && (
+          <p id="wallet-support-mail-error" role="alert" className={SUPPORT_ERROR}>
+            {t('Please enter a valid e-mail address.')}
+          </p>
+        )}
+      </div>
     </SupportFrame>
   );
 }

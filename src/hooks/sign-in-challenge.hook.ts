@@ -1,6 +1,16 @@
 import { ApiError, CallConfig, useApi } from '@dfx.swiss/react';
 import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { useCallback, useMemo } from 'react';
+import {
+  ADDRESS_STATUS_PATH,
+  AddToAccount,
+  AddToAccountField,
+  AddToAccountRefused,
+  AddressStatusRequest,
+  addToAccountRefusal,
+  readAddressKnown,
+  sessionAccount,
+} from '../util/login-address.util';
 
 /**
  * The answer of `GET auth/signMessage`: the static sign message and, from an API that issues one, the single-use
@@ -22,7 +32,7 @@ export function signsStaticMessage(address: string): boolean {
   return /^(LNURL|LNDHUB)/i.test(address) || /^\S+@\S+\.\S+$/.test(address);
 }
 
-interface SignInRequest {
+interface SignInRequest extends AddToAccountField {
   address: string;
   signature: string;
   key?: string;
@@ -38,7 +48,13 @@ interface SignInRequest {
 }
 
 export interface SignInChallengeInterface {
-  getSignInfo: (address: string) => Promise<SignInfo>;
+  /** `withoutSession` leaves the open session out of the request. */
+  getSignInfo: (address: string, withoutSession?: boolean) => Promise<SignInfo>;
+  /**
+   * Whether the DFX API knows the address, proven by the signature over its login message. It leaves the open session out,
+   * opens none, and rejects when the API gives no clear answer.
+   */
+  addressKnown: (address: string, signature: string) => Promise<boolean>;
   authenticate: (
     address: string,
     signature: string,
@@ -52,20 +68,68 @@ export interface SignInChallengeInterface {
     challenge: string | undefined,
     inviteKey?: string,
     withoutSession?: boolean,
+    addTo?: AddToAccount,
   ) => Promise<string>;
 }
 
-// The released @dfx.swiss/react (1.11.0) returns only the static message of `auth/signMessage` and cannot send a
-// challenge with the sign-in. Until the release of DFXswiss/packages#294 (`useAuth().getSignInfo` and the trailing
-// `challenge` of `authenticate`), these two calls go through the SDK's own `call` with the request of that SDK change;
-// with that release, `useAuth` replaces this hook. The SDK cannot send the key of a pending invite (`inviteKey`,
-// DFXswiss/backend#6886) either, so a sign-in that carries one goes through this call too, with or without a challenge.
+type ApiCall = ReturnType<typeof useApi>['call'];
+
+async function addToAccount(call: ApiCall, data: SignInRequest, addTo: AddToAccount): Promise<string> {
+  const { accountId, token, isCurrent } = addTo;
+  // The last moment before the request: another tab, a logout or another sign-in may have changed the session.
+  if (!isCurrent()) throw new AddToAccountRefused('session-changed', false);
+
+  const answer = await call<{ accessToken: string }>({
+    url: 'auth',
+    method: 'POST',
+    data: { ...data, accountId },
+    token,
+    // a 401 neither clears the session nor sends the request again with another one
+    skipAuthHandling: true,
+  }).catch((e: ApiError) => {
+    const reason = addToAccountRefusal(e);
+    throw reason ? new AddToAccountRefused(reason, true) : e;
+  });
+
+  // An API that does not know the field could answer for another account: that session is not taken over.
+  if (sessionAccount(answer.accessToken) !== accountId) throw new AddToAccountRefused('session-changed', true);
+  // The customer signed in elsewhere or out meanwhile: the newer state stays.
+  if (!isCurrent()) throw new AddToAccountRefused('session-changed', false);
+  return answer.accessToken;
+}
+
+// Leaves the open session out; a 401 neither clears nor repeats it (the wallet locks when the DFX session ends).
+const WITHOUT_SESSION = { token: false, skipAuthHandling: true } as const;
+
+// The one bridge for the sign-in calls the released @dfx.swiss/react (1.11.0) lacks: they go through the SDK's own
+// `call` with the request of the SDK change that adds them. Each call leaves with the release of its change:
+// - DFXswiss/packages#294 (merged, not released): `GET auth/signMessage` with its challenge, and `POST auth` with the
+//   challenge (`useAuth().getSignInfo` and the trailing `challenge` of `useAuth().authenticate`);
+// - the SDK change for the account of a new login address (DFXswiss/packages, after this one): `POST auth/addressStatus`
+//   of `addressKnown` (`useAuth().addressStatus`), and `POST auth` with `accountId` and the token of that account in
+//   `addToAccount` (the trailing `accountId` and `token` of `useAuth().authenticate`).
+// No SDK change exists yet for the requests without the open session (`withoutSession`) and for the key of a pending
+// invite (`inviteKey`, DFXswiss/backend#6886): those stay here.
 export function useSignInChallenge(): SignInChallengeInterface {
   const { call } = useApi();
 
   const getSignInfo = useCallback(
-    (address: string): Promise<SignInfo> =>
-      call<SignInfo>({ url: `auth/signMessage?address=${encodeURIComponent(address)}`, method: 'GET' }),
+    (address: string, withoutSession?: boolean): Promise<SignInfo> =>
+      call<SignInfo>({
+        url: `auth/signMessage?address=${encodeURIComponent(address)}`,
+        method: 'GET',
+        ...(withoutSession && WITHOUT_SESSION),
+      }),
+    [call],
+  );
+
+  const addressKnown = useCallback(
+    async (address: string, signature: string): Promise<boolean> => {
+      const data: AddressStatusRequest = { address, signature };
+      return readAddressKnown(
+        await call<unknown>({ url: ADDRESS_STATUS_PATH, method: 'POST', data, ...WITHOUT_SESSION }),
+      );
+    },
     [call],
   );
 
@@ -73,6 +137,9 @@ export function useSignInChallenge(): SignInChallengeInterface {
   // access token. `withoutSession` sends it without the current session from the start (the request of the 409 repeat):
   // the DFX API would otherwise add a new address to the account of that session (the passkey wallet's sign-in that
   // replaces another account's session or renews its own after a merge, passkey-dfx-account.ts).
+  // `addTo` adds the address to exactly the account the customer was shown, or fails (AddToAccountRefused): it goes with
+  // that account's own token and id, only while that session is still open, and is never repeated without the session,
+  // which would open a separate account.
   const authenticate = useCallback(
     (
       address: string,
@@ -87,6 +154,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
       challenge: string | undefined,
       inviteKey?: string,
       withoutSession?: boolean,
+      addTo?: AddToAccount,
     ): Promise<string> => {
       const data: SignInRequest = {
         address,
@@ -108,6 +176,8 @@ export function useSignInChallenge(): SignInChallengeInterface {
         else data.walletId = walletId;
       }
 
+      if (addTo) return addToAccount(call, data, addTo);
+
       const config: CallConfig = withoutSession
         ? { url: 'auth', method: 'POST', data, token: false }
         : { url: 'auth', method: 'POST', data };
@@ -123,5 +193,5 @@ export function useSignInChallenge(): SignInChallengeInterface {
     [call],
   );
 
-  return useMemo(() => ({ getSignInfo, authenticate }), [getSignInfo, authenticate]);
+  return useMemo(() => ({ getSignInfo, addressKnown, authenticate }), [getSignInfo, addressKnown, authenticate]);
 }

@@ -1,6 +1,7 @@
 import { checkNewPassword, normalizeEmail, PASSWORD_MIN_LENGTH } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX, type ReactNode, type Ref } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { GlassDesignContext } from './passkey-glass/context';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import { PASSKEY_ERROR_FALLBACK, passkeyPasswordWrong } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
@@ -15,6 +16,10 @@ export const PASSKEY_PASSWORD_SET_INTRO =
   'Your passkey cannot hold the wallet key on this device. A personal password protects your wallet instead. DFX never sees this password.';
 export const PASSKEY_PASSWORD_NO_RECOVERY =
   'Nobody can reset a lost password, not even DFX. Write it down and keep it in a safe place.';
+// The glass design says the same in fewer words, under a heading of its own.
+export const PASSKEY_PASSWORD_SET_SHORT_HEADING = 'Set your password';
+export const PASSKEY_PASSWORD_SET_SHORT = 'Write it down. Nobody can reset it.';
+export const PASSKEY_REMEMBER_SHORT = 'Keep unlocked for {{days}} days';
 export const PASSKEY_PASSWORD_UNLOCK_HEADING = 'Unlock your wallet';
 export const PASSKEY_PASSWORD_UNLOCK_INTRO = 'Enter the password of this wallet.';
 export const PASSKEY_PASSWORD_LABEL = 'Password';
@@ -167,10 +172,14 @@ export function PasskeyPasswordField({
   type = 'password',
   disabled = false,
 }: FieldProps): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const describedBy = [hint ? `${id}-hint` : undefined, error ? `${id}-error` : undefined].filter(Boolean).join(' ');
   return (
     <div className="grid gap-2 text-left">
-      <label htmlFor={id} className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+      <label
+        htmlFor={id}
+        className={`text-sm font-semibold leading-[1.43] ${glass ? 'text-dfxGray-800' : 'text-dfxBlue-800'}`}
+      >
         {label}
       </label>
       <input
@@ -229,6 +238,38 @@ export interface PasskeyPasswordFormProps {
   // An e-mail account names its address as the username (the login form of passkey-email.tsx saves it so); `null`: the
   // screen shows a field for the address itself; absent: the hidden username of the wallet account.
   username?: string | null;
+  // Stands between the fields and the button (the glass design's checkbox of the device unlock).
+  extra?: ReactNode;
+}
+
+// The checkbox of the glass design that keeps the wallet unlocked on this device, in one short line.
+export function PasskeyRememberShort({
+  id,
+  days,
+  checked,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  days: number;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <label htmlFor={id} className="flex min-h-11 items-center gap-3 text-left text-base leading-[1.5]">
+      <input
+        id={id}
+        type="checkbox"
+        className="shrink-0"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>{translate('screens/home', PASSKEY_REMEMBER_SHORT, { days: String(days) })}</span>
+    </label>
+  );
 }
 
 // The fields and checks of one password step. Only what the user typed is checked here: the package's length rule
@@ -243,8 +284,10 @@ export function PasskeyPasswordForm({
   accountId,
   stepUp = PASSKEY_PASSWORD_CHANGE_STEP_UP,
   username,
+  extra,
 }: PasskeyPasswordFormProps): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
   const min = String(PASSWORD_MIN_LENGTH);
   const t = (key: string) => translate('screens/home', key, { min });
   const [current, setCurrent] = useState('');
@@ -284,9 +327,8 @@ export function PasskeyPasswordForm({
   const submitLabel =
     mode === 'set' ? PASSKEY_PASSWORD_SET : mode === 'unlock' ? PASSKEY_PASSWORD_UNLOCK : PASSKEY_PASSWORD_CHANGE;
 
-  return (
-    <div className="grid w-full gap-4" data-testid={`passkey-password-${mode}`}>
-      {username === null ? null : <PasskeyPasswordUsername accountId={accountId} value={username} />}
+  const fields = (
+    <>
       {mode === 'change' ? (
         <PasskeyPasswordField
           id="passkey-password-current"
@@ -327,6 +369,15 @@ export function PasskeyPasswordForm({
           error={touched && lengthError === undefined && mismatch ? t(PASSKEY_PASSWORD_MISMATCH) : undefined}
         />
       ) : null}
+    </>
+  );
+
+  return (
+    <div className="grid w-full gap-4" data-testid={`passkey-password-${mode}`}>
+      {username === null ? null : <PasskeyPasswordUsername accountId={accountId} value={username} />}
+      {/* The sheet of the glass design groups the fields in one white card; the sign-in card is one already. */}
+      {glass && mode === 'change' ? <div className="passkey-step-card grid gap-4 p-4">{fields}</div> : fields}
+      {extra}
       {mode === 'change' ? <p className="text-sm leading-[1.43] text-dfxGray-800">{t(stepUp)}</p> : null}
       {busy ? (
         <p role="status" className="text-center text-base leading-[1.5] text-dfxGray-800">
@@ -377,6 +428,7 @@ export function PasskeyPasswordSheet({
   email?: { address?: string };
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [typedAddress, setTypedAddress] = useState('');
@@ -490,7 +542,7 @@ export function PasskeyPasswordSheet({
         </p>
       ) : null}
       {askAddress ? (
-        <div className="mb-4">
+        <div className={glass ? 'passkey-step-card mb-4 p-4' : 'mb-4'}>
           <PasskeyPasswordField
             id="passkey-password-email"
             type="email"
@@ -557,8 +609,10 @@ export default function PasskeyPassword({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
-  const intro =
-    mode === 'set' ? PASSKEY_PASSWORD_SET_INTRO : email ? PASSKEY_EMAIL_UNLOCK_INTRO : PASSKEY_PASSWORD_UNLOCK_INTRO;
+  const glass = useContext(GlassDesignContext) !== null;
+  const setIntro = glass ? PASSKEY_PASSWORD_SET_SHORT : PASSKEY_PASSWORD_SET_INTRO;
+  const intro = mode === 'set' ? setIntro : email ? PASSKEY_EMAIL_UNLOCK_INTRO : PASSKEY_PASSWORD_UNLOCK_INTRO;
+  const setHeading = glass ? PASSKEY_PASSWORD_SET_SHORT_HEADING : PASSKEY_PASSWORD_SET_HEADING;
 
   return (
     <PasskeyFlowFrame
@@ -569,30 +623,51 @@ export default function PasskeyPassword({
     >
       <PasskeyMiniCard testId="passkey-password-card" idPrefix="dfxpassword" walletLabel={t('Wallet')} name="" />
       <h2 className="text-center text-lg font-bold leading-[1.3] text-dfxBlue-800">
-        {t(mode === 'set' ? PASSKEY_PASSWORD_SET_HEADING : PASSKEY_PASSWORD_UNLOCK_HEADING)}
+        {t(mode === 'set' ? setHeading : PASSKEY_PASSWORD_UNLOCK_HEADING)}
       </h2>
-      <p className="text-left text-base leading-[1.5] text-dfxGray-800">{t(intro)}</p>
-      {mode === 'set' ? <PasskeyFlowNotice tone="info" body={t(PASSKEY_PASSWORD_NO_RECOVERY)} /> : null}
-      {notice !== undefined ? <PasskeyFlowNotice tone="info" body={t(notice)} /> : null}
-      <label
-        htmlFor="passkey-password-remember"
-        className="flex items-start gap-3 text-left text-sm leading-[1.43] text-dfxBlue-800"
+      <p
+        className={
+          glass
+            ? '-mt-3 text-center text-sm leading-[1.43] text-dfxGray-800'
+            : 'text-left text-base leading-[1.5] text-dfxGray-800'
+        }
       >
-        <input
-          id="passkey-password-remember"
-          type="checkbox"
-          className="mt-0.5 h-4 w-4 shrink-0 accent-dfxBlue-800"
-          checked={remember}
-          disabled={busy}
-          onChange={(event) => onRememberChange(event.target.checked)}
-        />
-        <span>
-          {translate('screens/home', email ? PASSKEY_EMAIL_REMEMBER : PASSKEY_PASSWORD_REMEMBER, {
-            days: String(rememberDays),
-          })}
-        </span>
-      </label>
+        {t(intro)}
+      </p>
+      {mode === 'set' && !glass ? <PasskeyFlowNotice tone="info" body={t(PASSKEY_PASSWORD_NO_RECOVERY)} /> : null}
+      {notice !== undefined ? <PasskeyFlowNotice tone="info" body={t(notice)} /> : null}
+      {glass ? null : (
+        <label
+          htmlFor="passkey-password-remember"
+          className="flex items-start gap-3 text-left text-sm leading-[1.43] text-dfxBlue-800"
+        >
+          <input
+            id="passkey-password-remember"
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-dfxBlue-800"
+            checked={remember}
+            disabled={busy}
+            onChange={(event) => onRememberChange(event.target.checked)}
+          />
+          <span>
+            {translate('screens/home', email ? PASSKEY_EMAIL_REMEMBER : PASSKEY_PASSWORD_REMEMBER, {
+              days: String(rememberDays),
+            })}
+          </span>
+        </label>
+      )}
       <PasskeyPasswordForm
+        extra={
+          glass ? (
+            <PasskeyRememberShort
+              id="passkey-password-remember"
+              days={rememberDays}
+              checked={remember}
+              disabled={busy}
+              onChange={onRememberChange}
+            />
+          ) : undefined
+        }
         mode={mode}
         busy={busy}
         error={error}
