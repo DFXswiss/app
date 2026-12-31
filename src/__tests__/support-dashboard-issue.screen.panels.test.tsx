@@ -424,11 +424,17 @@ describe('SupportDashboardIssueScreen panels', () => {
     expect(screen.getAllByRole('img', { name: 'VIP customer' })).toHaveLength(1);
   });
 
-  it.each([false, undefined])('shows no star when the API answers %s', async (isVipCustomer) => {
+  it.each([false, undefined])('drops the star on the next ticket when the API answers %s', async (isVipCustomer) => {
     const account = { id: 8, status: 'Active', kycLevel: '50', annualVolume: 1000, kycHash: 'h' };
-    mockGetIssueData.mockResolvedValue(issue(1, { account: { ...account, isVipCustomer } }));
-    await renderLoaded();
+    mockGetIssueData.mockImplementation((id: number) =>
+      Promise.resolve(issue(id, { account: { ...account, isVipCustomer: id === 1 || isVipCustomer } })),
+    );
+    const { rerender } = await renderLoaded();
+    expect(screen.getByRole('img', { name: 'VIP customer' })).toBeInTheDocument();
 
+    mockParams.id = '2';
+    rerender(<SupportDashboardIssueScreen />);
+    expect(await screen.findByText('Ticket 2')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'VIP customer' })).not.toBeInTheDocument();
   });
 
