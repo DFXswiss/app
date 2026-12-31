@@ -243,7 +243,8 @@ describe('/wallet/new keeps the invitation of its link up to the DFX API', () =>
     expect(mockProbe.invitation).toBe(true);
     await signInNewWallet();
 
-    expect(sentByNewWallet()).toEqual({ wallet: undefined, inviteKey: KEY });
+    // the DFX API replaces the web wallet's name with the invitation's wallet
+    expect(sentByNewWallet()).toEqual({ wallet: 'WebWallet', inviteKey: KEY });
   });
 
   // No invitation is needed: /wallet/new without one creates a wallet like every other, and its sign-in sends none.
@@ -254,7 +255,7 @@ describe('/wallet/new keeps the invitation of its link up to the DFX API', () =>
     expect(mockProbe.invitation).toBe(false);
     await signInNewWallet();
 
-    expect(sentByNewWallet().wallet).toBeUndefined();
+    expect(sentByNewWallet().wallet).toBe('WebWallet');
     expect(sentByNewWallet().inviteKey).toBeUndefined();
   });
 

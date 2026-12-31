@@ -15,6 +15,7 @@ import {
   User,
   UserUrl,
 } from '@dfx.swiss/react';
+import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { jwtDecode } from 'jwt-decode';
 import { useMemo, useRef } from 'react';
 import type { WalletEvmPayments, WalletTradeEvm } from '../wallet/passkey-desk';
@@ -119,8 +120,9 @@ export function useEvmTrade(evm: WalletTradeEvm | undefined): EvmTrade {
     const answer = await call<{ accessToken?: string } | undefined>({
       url: AuthUrl.auth,
       method: 'POST',
-      // The address gets the wallet (partner) of the address it joins, so both have the same terms.
-      data: { address, signature, wallet: user.activeAddress?.wallet },
+      // The address gets the wallet (partner) of the address it joins, so both have the same terms, and the type of the
+      // passkey wallet, as that wallet's own sign-in sends it (wallet.context.tsx).
+      data: { address, signature, wallet: user.activeAddress?.wallet, walletType: AuthWalletType.WEB_WALLET },
       token: session,
       skipAuthHandling: true,
     }).catch((error: ApiError) => {

@@ -89,7 +89,7 @@ describe('the EVM address in the DFX account of the wallet', () => {
       {
         url: 'auth',
         method: 'POST',
-        data: { address: ADDRESS, signature: '0xsignature', wallet: 'DFX Wallet' },
+        data: { address: ADDRESS, signature: '0xsignature', wallet: 'DFX Wallet', walletType: 'WebWallet' },
         token: SESSION,
         skipAuthHandling: true,
       },

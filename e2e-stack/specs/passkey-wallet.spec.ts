@@ -2979,8 +2979,15 @@ test.describe('Passkey wallet through an invitation link', () => {
     // no buy or sell: the open wallet signs in on its own
     const response = await signIn;
     expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
-    const body = response.request().postDataJSON() as { address: string; wallet?: unknown; inviteKey?: unknown };
+    const body = response.request().postDataJSON() as {
+      address: string;
+      wallet?: unknown;
+      walletType?: unknown;
+      inviteKey?: unknown;
+    };
     expect(body.wallet).toBe(walletName);
+    // the invitation names the wallet, and the wallet type still says that the user came with the web wallet
+    expect(body.walletType).toBe('WebWallet');
     expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
     // the sign-in has redeemed the invite: the device deletes the key and never kept the invite
     await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
@@ -3517,10 +3524,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // (expectBuyOpen), and the case ends there.
     const ownPages = switchOn('walletTradePages');
     const device = await installPrfAuthenticator(page);
-    const signIns: string[] = [];
+    const signIns: { address: string; wallet?: unknown; walletType?: unknown }[] = [];
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
-        signIns.push((request.postDataJSON() as { address: string }).address);
+        signIns.push(request.postDataJSON() as { address: string; wallet?: unknown; walletType?: unknown });
     });
     await openWallet(page);
     await registerWallet(page, 'E2E trade wallet');
@@ -3532,7 +3539,16 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await openBankPurchase(page);
     await expectBuyOpen(page, ownPages);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
-    expect(signIns[0]).toBe(address);
+    // Without a link the sign-in names the web wallet, and the DFX API stores it with the new address.
+    expect(signIns[0]).toMatchObject({ address, wallet: 'WebWallet', walletType: 'WebWallet' });
+    const signedIn = await waitForRow<{ userDataId: number; walletType: string | null; wallet: string | null }>(
+      `SELECT u."userDataId" AS "userDataId", u."walletType" AS "walletType", w.name AS wallet
+         FROM "user" u LEFT JOIN wallet w ON w.id = u."walletId" WHERE u.address = $1`,
+      [address],
+      20_000,
+    );
+    trackRow('user_data', signedIn.userDataId);
+    expect(signedIn).toMatchObject({ walletType: 'WebWallet', wallet: 'WebWallet' });
     if (!ownPages) return;
     const buy = walletPage(page, 'Buy');
     await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });

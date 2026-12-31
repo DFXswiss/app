@@ -173,8 +173,11 @@ const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.MONERO]: undefined,
   [WalletType.MAIL]: undefined,
   [WalletType.ADDRESS]: undefined,
-  [WalletType.PASSKEY]: undefined,
+  [WalletType.PASSKEY]: AuthWalletType.WEB_WALLET,
 };
+
+// The wallet a new address of the passkey wallet belongs to on the DFX API, unless its link names another one.
+const WEB_WALLET_NAME = 'WebWallet';
 
 /**
  * How the browser wallet screen bounds and guards the steps of its login (switch walletLoginResilience): each step runs
@@ -498,7 +501,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // render before a logout that ended them; a sign-in that replaces a live session sends only what this page load's
     // own link or widget brought.
     const sent = signInParams(replacesSession);
-    const sentWallet = walletParam(sent);
+    // Next to the key of a pending invite the name of the web wallet is only the fallback: the API replaces it with the
+    // invitation's wallet, and uses it when the invite can no longer be redeemed.
+    const sentWallet = walletParam(sent) || (wallet === WalletType.PASSKEY ? WEB_WALLET_NAME : undefined);
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
