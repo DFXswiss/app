@@ -147,7 +147,7 @@ type LoadedPart = (typeof LOADED_PARTS)[number];
 // it overtakes a marked one; Try again takes the mark away with `end()`, as its answer replaces that of the live load.
 // The package names a failed decline in `sends` as well, and the next read of the list clears it. After a decline
 // (`declined()`) a live load leaves that failure standing, so the visitor reads it until another load succeeds, as
-// without live events.
+// without live events. The load that overtakes a marked one is such another load: once it read the list, the notice goes.
 function quietLiveLoads(): {
   start: () => void;
   end: () => void;
@@ -159,12 +159,15 @@ function quietLiveLoads(): {
   let live = false;
   let declined = false;
   let kept: string | undefined;
+  // The loads of the list since the last mark: from the second on, the marked one was overtaken.
+  let loads = 0;
   return {
     declined: () => {
       declined = true;
     },
     start: () => {
       live = true;
+      loads = 0;
     },
     end: () => {
       live = false;
@@ -180,12 +183,13 @@ function quietLiveLoads(): {
         if (part.loading) {
           // A load that starts without a failure on show has none of a decline to keep: that decline went through.
           if (name === 'sends' && part.errorCode === undefined) declined = false;
+          if (name === 'sends') loads += 1;
           continue;
         }
         ended = true;
         const shownCode = quiet.has(name) ? undefined : before?.errorCode;
         if (name === 'sends') {
-          if (live) kept = kept ?? (declined ? shownCode : undefined);
+          if (live && (loads < 2 || part.errorCode !== undefined)) kept = kept ?? (declined ? shownCode : undefined);
           else {
             kept = undefined;
             if (part.errorCode === undefined) declined = false;

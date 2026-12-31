@@ -379,6 +379,22 @@ describe('the Lightning card and the live version', () => {
     expect(wallet().sends.errorCode).toBeUndefined();
   });
 
+  it('drops the notice of a failed decline when the timer overtakes a live load and reads the list', async () => {
+    const spark = await mount();
+    act(() => void wallet().declineOpenSend('send-1'));
+    await settle();
+    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
+
+    spark.hold();
+    await liveEvent();
+    await timerTick();
+    // The decline's own read, the live load and the timer's load.
+    expect(spark.reads.sends).toBe(4);
+    act(() => spark.release());
+    await settle();
+    expect(wallet().sends.errorCode).toBeUndefined();
+  });
+
   it('reads for a live event only once a decline has ended', async () => {
     const spark = await mount();
     let refuse: (failure: unknown) => void = () => undefined;

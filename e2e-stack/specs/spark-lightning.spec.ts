@@ -866,7 +866,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expect(payments).toHaveCount(20);
     await read.release();
     await expect(payments).toHaveCount(21, { timeout: 30_000 });
-    await expect(more).toHaveCount(0);
+    // A refresh that reads exactly these 21 payments offers "Show more" again, so only the loading must have ended.
+    await expect(more.filter({ hasText: 'Loading…' })).toHaveCount(0);
   }
 
   /**
