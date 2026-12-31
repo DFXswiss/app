@@ -34,7 +34,7 @@ export const CANCELLING_TITLE = 'Cancelling…';
 // cancellation waits or is done, that decides. A replacement (a cancellation or a faster version) and a child are no
 // payment of their own: they spend an input of the transaction they replace, or pay the wallet itself, so a refusal of
 // one never leads to a second payment, and it stays named as refused.
-export function outcomeOpen(row: WalletBitcoinOutgoing | undefined): row is WalletBitcoinOutgoing {
+export function outcomeOpen(row: WalletBitcoinOutgoing | undefined): boolean {
   const cancel = row?.cancellation?.state;
   return (
     row !== undefined &&
@@ -98,7 +98,7 @@ function cancelled(row: WalletBitcoinOutgoing): boolean {
   return row.status === 'replaced' || row.cancellation?.state === 'cancelled';
 }
 
-// The payments wallet-api still sends, or whose outcome has been open since the last days (outcomeOpen). A confirmed payment
+// The payments wallet-api still sends, or whose outcome is open (outcomeOpen). A confirmed payment
 // is in the history already and is left out here, and so is every replacement: a cancelled payment shows its state while
 // the cancellation waits for a block and leaves the list once it is cancelled, and a sped-up payment is listed once, by
 // itself (wallet-api's bitcoinSpeedUp; it leaves the list once a version is in a block). A child that pays for an

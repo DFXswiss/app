@@ -744,7 +744,7 @@ export default function PasskeyTxDetail({
   // A payment with an open outcome may never be in a block, so the page reads it as the page after the send does
   // (passkey-payment-status.ts): once a minute, for at most an hour after its last change. A live event, or opening the
   // page again, reads it later as well.
-  const openState = !speedUp && outcomeOpen(payment) ? `${payment.txid} ${payment.status}` : undefined;
+  const openState = payment && !speedUp && outcomeOpen(payment) ? `${payment.txid} ${payment.status}` : undefined;
   const openSince = useRef<{ state: string; at: number } | undefined>(undefined);
   useEffect(() => {
     if (openState !== openSince.current?.state) {
