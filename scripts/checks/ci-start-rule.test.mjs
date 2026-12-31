@@ -1188,9 +1188,7 @@ export const runsBrowser = (run, options) =>
 
 // An npm command that installs packages asks for a dependency audit, the heavy test run `security/npm audit`, unless its
 // last `--audit` or `--no-audit` keeps it from that.
-const NPM_INSTALL = new RegExp(
-  String.raw`(?<![\w./-])npm\s+(?:-\S+(?:\s+[^\s-]\S*)??\s+)*(?:${INSTALLS})(?![\w:.-])`,
-);
+const NPM_INSTALL = new RegExp(String.raw`(?<![\w./-])npm\s+(?:-\S+(?:\s+[^\s-]\S*)??\s+)*(?:${INSTALLS})(?![\w:.-])`);
 export const installsWithAudit = (run, options) =>
   commandsOf(run, options).some((command) => NPM_INSTALL.test(command) && optionOf(command, 'audit') !== false);
 
@@ -3824,8 +3822,7 @@ for (const [label, file, body, rules] of NEW_WORKFLOWS) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The rules that check job contents, on small workflows.
 // A light part job; each carries its timeout-minutes, because a pull request run must stay within 9 minutes (i).
-const lightConcurrency = (id) =>
-  `    concurrency:\n      group: ${lightRunner(id).group}\n      queue: max\n`;
+const lightConcurrency = (id) => `    concurrency:\n      group: ${lightRunner(id).group}\n      queue: max\n`;
 const lightJob = (id) =>
   `  ${id}:\n    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n${lightConcurrency(id)}    steps:\n${STALE_YAML}      - run: npm test\n`;
 const lightGood = [
@@ -4136,12 +4133,9 @@ test('commandsOf follows the aliases of npm and its lifecycle hooks unless --ign
 test('a hook added to package.json that starts a heavy run is found in the step of PR CI that runs its script', () => {
   const { scripts } = JSON.parse(readRepoFile('/package.json'));
   const { steps } = parse(readWorkflow('pr.yml')).jobs.lint;
-  const heavySteps = (added) =>
-    steps
-      .filter(({ run }) =>
-        commandsOf(run ?? '', { scripts: { ...scripts, ...added } }).some((command) => HEAVY_COMMAND.test(command)),
-      )
-      .map(({ name }) => name);
+  const isHeavy = (run, added) =>
+    commandsOf(run, { scripts: { ...scripts, ...added } }).some((command) => HEAVY_COMMAND.test(command));
+  const heavySteps = (added) => steps.filter(({ run }) => isHeavy(run ?? '', added)).map(({ name }) => name);
   assert.deepEqual(heavySteps({}), []);
   for (const hook of ['prelint', 'postlint']) {
     assert.deepEqual(heavySteps({ [hook]: 'npm run e2e:waystone-dev' }), ['Run linter'], hook);
@@ -4153,7 +4147,10 @@ test('the patterns of the start rule come to an end on many options', () => {
   for (const run of ['bash -o', 'npm -x run', 'timeout -k 5', 'node -x y']) {
     const [program, ...options] = run.split(' ');
     const command = `${program} ${`${options.join(' ')} `.repeat(1000)}!`;
-    assert.ok(commandsOf(command).every((found) => !HEAVY_COMMAND.test(found) && !BUILD_COMMAND.test(found)), run);
+    assert.ok(
+      commandsOf(command).every((found) => !HEAVY_COMMAND.test(found) && !BUILD_COMMAND.test(found)),
+      run,
+    );
   }
 });
 
