@@ -35,7 +35,7 @@ import {
   createUser,
   trackRow,
 } from './fixtures/factories';
-import { followSwitch } from './fixtures/follow-switch';
+import { followSecurityIssue, followSwitch } from './fixtures/follow-switch';
 import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 const STAFF_ROUTES = [
@@ -497,6 +497,53 @@ test.describe('Support dashboard (staff)', () => {
       15000,
     );
     expect(msg.message).toBe(issueMessage);
+  });
+
+  // The staff screens offer the ticket type SecurityIssue exactly when the API signals it, as the customer form does.
+  test('staff creates a SecurityIssue and filters by it exactly when the API signals the type', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const isOffered = await followSecurityIssue(jwt);
+    const customer = await createUser({ tag: 'supdash-security', language: 'EN' });
+    const title = `E2E staff security issue ${customer.userDataId}`;
+    const otherTitle = `E2E staff other issue ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'GenericIssue', name: otherTitle });
+    const typeSelect = page.locator('select').filter({ has: page.locator('option[value="GenericIssue"]') });
+    const option = typeSelect.locator('option[value="SecurityIssue"]');
+
+    await openScreen(page, '/support/dashboard/create', jwt);
+    await expect(typeSelect).toBeVisible();
+    await expect(option).toHaveCount(isOffered ? 1 : 0);
+    if (isOffered) {
+      await page
+        .getByPlaceholder('Search by name, email, ID, IBAN...')
+        .fill(required(customer.mail, 'created customer must have a mail address'));
+      await page
+        .getByRole('button')
+        .filter({ hasText: `ID: ${customer.userDataId}` })
+        .first()
+        .click({ timeout: 15000 });
+      await typeSelect.selectOption({ label: 'Security' });
+      await page.getByPlaceholder('Issue title').fill(title);
+      await page.getByPlaceholder('Describe the issue...').fill('Created by staff as a security issue');
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await waitForPath(page, '/support/dashboard', 'create should navigate to dashboard overview', 20000);
+
+      const row = await waitForRow<{ type: string }>(
+        `SELECT type FROM support_issue WHERE name = $1 AND "userDataId" = $2 ORDER BY id DESC LIMIT 1`,
+        [title, customer.userDataId],
+        20000,
+      );
+      expect(row.type).toBe('SecurityIssue');
+    }
+
+    await openScreen(page, '/support/dashboard/all', jwt);
+    await expect(typeSelect).toBeVisible();
+    await expect(option).toHaveCount(isOffered ? 1 : 0);
+    if (isOffered) {
+      await typeSelect.selectOption({ label: 'Security' });
+      await expect(page.getByText(title, { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(otherTitle, { exact: true })).toHaveCount(0);
+    }
   });
 
   test('/support/dashboard/issue/:id updates state and sends a staff reply', async ({ page }) => {

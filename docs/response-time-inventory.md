@@ -272,9 +272,13 @@ The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the D
 - **The first EVM offer on `/wallet/buy` and `/wallet/sell`.** It waits for a chain of requests, one after another:
   `GET /v1/auth/signMessage`, `GET /v2/user`, `POST /v1/auth`, then `PUT /v1/buy/paymentInfos` or
   `PUT /v1/sell/paymentInfos` twice (the offer and its exact price; on `/wallet/buy` the two run at the same time). The
-  first three run once per visit of the page. Their order is a security rule and cannot run in parallel: the API reads
-  `POST /v1/auth` with a session it no longer accepts as one without a session and would open a second account, so the
-  session is proven after the signature, with the last request before it. Reason: these offers show only while
+  first three run once per visit of the page. Their order cannot run in parallel: `POST /v1/auth` needs the signature of
+  the first answer and, from the second, whether the API adds an address to a named account
+  (`capabilities.canAddLoginAddress`). An API without it reads `POST /v1/auth` with a session it no longer accepts as one
+  without a session and would open a second account, so there the session is proven with the last request before it.
+  With it the wallet adds `accountId` to `POST /v1/auth` (DFXswiss/app#2733) and makes no further request; the API's own
+  single measurements of that call are 203.9, 320.7 and 340.3 ms on its test database (DFXswiss/backend#7437), which is no
+  figure at production volume. Reason: these offers show only while
   wallet-api's family `evm` is on, and it is off in the stack of `scripts/response-times/measure.js` and in the
   full-stack harness, so no run reaches them; the time of `/wallet/buy` in
   [response-times.csv](response-times.csv) is of the Bitcoin offer alone. Run that delivers the figure: the full-stack
