@@ -66,7 +66,8 @@ export function newerSparkRefresh(known: SparkRefresh | undefined, next: SparkRe
   return Date.parse(next.requestedAt) >= Date.parse(known.requestedAt) ? next : known;
 }
 
-// wallet-api ends every comparison after 90 seconds. Should its end never reach this device, the wait ends here.
+// wallet-api ends every comparison after 90 seconds. Should its end never reach this device, the wait ends here. A
+// request without an answer is given up after the same time, counted from its own start.
 export const SPARK_REFRESH_DEADLINE_MS = 95_000;
 /** wallet-api did not know the device session yet (409): the package announces it again, and the request goes once more. */
 export const SPARK_REFRESH_RETRY_MS = 1_000;
@@ -131,15 +132,16 @@ export class SparkComparison {
   private unsupported = false;
   private disposed = false;
   private session: SparkWalletSessionStatus = 'idle';
+  // A comparison runs or is waited for: the wallet shows it, and the deadline counts.
   private running = false;
-  // A comparison runs, is waited for or is being asked for: the deadline counts.
-  private open = false;
   // The comparison whose end the wallet was read for last.
   private read?: string;
   private endedAt?: number;
   private deadline?: ReturnType<typeof setTimeout>;
   // The comparison the deadline counts for.
   private timed?: string;
+  // The time of the request on its way, apart from the deadline: no comparison the state names changes it.
+  private requestDeadline?: ReturnType<typeof setTimeout>;
   private retry?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly options: SparkComparisonOptions) {}
@@ -205,6 +207,7 @@ export class SparkComparison {
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.retry);
+    clearTimeout(this.requestDeadline);
     this.settle({ kind: 'none' });
     this.changed();
   }
@@ -227,21 +230,36 @@ export class SparkComparison {
     this.asking = true;
     this.ends.clear();
     const request = ++this.requests;
+    // The time of the request counts from here, also when nobody waits for it.
+    this.requestDeadline = setTimeout(() => this.unanswered(), SPARK_REFRESH_DEADLINE_MS);
     this.options.request().then(
       (answer) => {
         if (request !== this.requests) return;
-        this.asking = false;
+        this.answered();
         const refresh = readSparkRefresh((answer as { refresh?: unknown } | null)?.refresh);
         if (refresh) this.seen(refresh, 'request');
         else this.refused(undefined, again);
       },
       (error: unknown) => {
         if (request !== this.requests) return;
-        this.asking = false;
+        this.answered();
         this.refused(error, again);
       },
     );
-    // The time of the request counts from here, also when nobody waits for it.
+    this.changed();
+  }
+
+  private answered(): void {
+    this.asking = false;
+    clearTimeout(this.requestDeadline);
+  }
+
+  // The request got no answer in its time: it is given up, and its late answer counts no more. Who waits for it is told;
+  // a comparison the state names, and who shares that one, keep the deadline of their own.
+  private unanswered(): void {
+    this.asking = false;
+    this.requests += 1;
+    this.settle({ kind: 'failed', code: 'timeout' }, unnamed);
     this.changed();
   }
 
@@ -299,26 +317,21 @@ export class SparkComparison {
 
   private changed(): void {
     const running = !this.disposed && (this.compares() || this.waiting.length > 0);
-    const open = running || (!this.disposed && this.asking);
     // Another comparison than the one the deadline counts for has the whole time again. It counts from the moment this
     // device learns of it, not from `requestedAt`: a device clock that is wrong would end it at once.
     const id = this.newest?.status === 'running' ? this.newest.id : this.timed;
-    if (open !== this.open || (open && id !== this.timed)) {
+    if (running !== this.running || (running && id !== this.timed)) {
       this.timed = id;
       clearTimeout(this.deadline);
-      if (open) this.deadline = setTimeout(() => this.expired(), SPARK_REFRESH_DEADLINE_MS);
+      if (running) this.deadline = setTimeout(() => this.expired(), SPARK_REFRESH_DEADLINE_MS);
     }
-    this.open = open;
     if (running === this.running) return;
     this.running = running;
     this.options.onRunning(running);
   }
 
-  // The time is over: for the comparison, and for a request without an answer, whose late answer counts no more.
+  // The time of the comparison, or of the wait for one, is over. A request sent later keeps its own time.
   private expired(): void {
-    this.asking = false;
-    this.requests += 1;
-    clearTimeout(this.retry);
     if (this.newest?.status === 'running') this.newest = { ...this.newest, status: 'failed', errorCode: 'timeout' };
     this.settle({ kind: 'failed', code: 'timeout' });
     this.changed();

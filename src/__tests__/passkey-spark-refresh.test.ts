@@ -281,6 +281,45 @@ describe('SparkComparison', () => {
       seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }));
       await expect(again).resolves.toEqual({ kind: 'done' });
     });
+
+    it('gives the request up 95 s after it was sent, also when the state names a running one meanwhile', async () => {
+      const settled = jest.fn();
+      void asked?.then(settled);
+      jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS - 1);
+      seen(refresh({ id: 'r2', requestedAt: LATER }));
+      await flush();
+      expect(settled).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      await flush();
+      expect(settled).toHaveBeenCalledWith({ kind: 'failed', code: 'timeout' });
+      // The one the state named goes on, and its end is told to who shares it; the late answer counts no more.
+      expect(onRunning.mock.calls).toEqual([[true]]);
+      const shared = comparison.ask();
+      answer({ refresh: refresh({ id: 'r3', requestedAt: LATER, status: 'done' }), joined: false });
+      await flush();
+      expect(onRunning.mock.calls).toEqual([[true]]);
+      seen(refresh({ id: 'r2', requestedAt: LATER, status: 'done' }));
+      await expect(shared).resolves.toEqual({ kind: 'done' });
+      expect(request).toHaveBeenCalledTimes(1);
+      void comparison.ask();
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('leaves a request its 95 s when the wait of who asked before it was sent is over', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    request.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    comparison.follow('starting');
+    const early = comparison.ask();
+    jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS - 1);
+    comparison.follow('running');
+    jest.advanceTimersByTime(1);
+    await expect(early).resolves.toEqual({ kind: 'failed', code: 'timeout' });
+    const asked = comparison.ask();
+    jest.advanceTimersByTime(SPARK_REFRESH_DEADLINE_MS - 2);
+    answer({ refresh: refresh({ status: 'done' }), joined: false });
+    await expect(asked).resolves.toEqual({ kind: 'done' });
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it('gives a request nobody waits for up at the deadline too, and ignores its late refusal', async () => {
