@@ -366,6 +366,7 @@ jest.mock('src/util/open-crypto-pay', () => ({
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PaymentLinkMode, PaymentLinkPaymentStatus, PaymentStandardType } from '@dfx.swiss/react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { NoPaymentLinkPaymentStatus } from 'src/dto/payment-link.dto';
 import PaymentLinkScreen from 'src/screens/payment-link.screen';
 import { BadgeType } from 'src/util/app-store-badges';
@@ -540,10 +541,13 @@ function clickCopyInRow(label: string): void {
 
 const originalOpen = window.open;
 const originalScrollIntoView = Element.prototype.scrollIntoView;
+const configuredQrByDevice = FeatureFlags.paymentPageQrByDevice;
 
 describe('PaymentLinkScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // "QR code by device" below switches it on
+    FeatureFlags.paymentPageQrByDevice = false;
     mockSearchParams = new URLSearchParams();
     mockFormData = { amount: 10 };
     mockWatchValues = {};
@@ -565,6 +569,7 @@ describe('PaymentLinkScreen', () => {
   });
 
   afterEach(() => {
+    FeatureFlags.paymentPageQrByDevice = configuredQrByDevice;
     window.open = originalOpen;
     Element.prototype.scrollIntoView = originalScrollIntoView;
     jest.useRealTimers();
@@ -1782,6 +1787,217 @@ describe('PaymentLinkScreen', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Learn more about OpenCryptoPay' }));
       expect(mockOpen).toHaveBeenCalledWith('https://opencryptopay.io', '_blank');
+    });
+  });
+
+  describe('QR code by device (paymentPageQrByDevice on)', () => {
+    const SCAN = 'Scan the QR-Code with a compatible app to complete the payment.';
+    const CHOOSE = 'Choose your wallet to open the payment.';
+    const CASHIER = 'Tell the cashier that you want to pay with crypto to start the payment.';
+    const originalMatchMedia = window.matchMedia;
+
+    function onDevice(device: string): void {
+      window.matchMedia = ((query: string) => ({
+        matches: query === '(pointer: coarse)' && device === 'phone',
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })) as unknown as typeof window.matchMedia;
+    }
+
+    function expectLargeQr(): void {
+      expect(screen.getByText(SCAN)).toBeInTheDocument();
+      expect(screen.getByTestId('qr-basic')).toHaveTextContent('ocp:pl-1');
+      expect(screen.queryByTestId('expand-QR Code')).not.toBeInTheDocument();
+      expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+    }
+
+    // the only QR code of the page is the one in the payment details, and no text asks to scan one
+    function expectQrInDetails(): void {
+      expect(screen.getAllByTestId('qr-basic')).toHaveLength(1);
+      expect(within(screen.getByTestId('expand-QR Code')).getByTestId('qr-basic')).toHaveTextContent('ocp:pl-1');
+      expect(screen.queryByText(SCAN)).not.toBeInTheDocument();
+    }
+
+    function expectNoQr(): void {
+      expect(screen.queryByTestId('qr-basic')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('expand-QR Code')).not.toBeInTheDocument();
+      expect(screen.queryByText(SCAN)).not.toBeInTheDocument();
+      expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+    }
+
+    beforeEach(() => {
+      FeatureFlags.paymentPageQrByDevice = true;
+      onDevice('desktop');
+    });
+
+    afterEach(() => {
+      window.matchMedia = originalMatchMedia;
+    });
+
+    it.each([
+      ['desktop', true],
+      ['desktop', false],
+      ['desktop', undefined],
+      ['phone', true],
+    ])('shows the large QR code and the scan sentence on a %s with displayQr %s', (device, displayQr) => {
+      onDevice(device);
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr });
+
+      renderScreen();
+
+      expectLargeQr();
+      expect(screen.getByText('RECOMMENDED APPS')).toBeInTheDocument();
+    });
+
+    it.each([[false], [undefined]])('leads to the wallet choice on a phone with displayQr %s', (displayQr) => {
+      onDevice('phone');
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr });
+
+      renderScreen();
+
+      expectQrInDetails();
+      expect(screen.getByText(CHOOSE)).toBeInTheDocument();
+      expect(screen.getByText('RECOMMENDED APPS')).toBeInTheDocument();
+    });
+
+    it.each([['otherWallets'], ['semiCompatibleWallets']] as const)(
+      'leads to the wallet choice on a phone when only %s has a wallet',
+      (list) => {
+        onDevice('phone');
+        mockWalletsHook.recommendedWallets = [];
+        mockWalletsHook[list] = [wallet()];
+
+        renderScreen();
+
+        expect(screen.getByText(CHOOSE)).toBeInTheDocument();
+      },
+    );
+
+    it('asks for no wallet choice on a phone when no wallet is listed', () => {
+      onDevice('phone');
+      mockWalletsHook.recommendedWallets = [];
+
+      renderScreen();
+
+      expectQrInDetails();
+      expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+    });
+
+    it('asks for no wallet choice on a phone once a wallet is chosen', async () => {
+      onDevice('phone');
+      mockWalletsHook.recommendedWallets = [wallet({ id: 7 })];
+      mockSearchParams = new URLSearchParams('wallet-id=7');
+
+      renderScreen();
+
+      await waitFor(() => expect(screen.getByTestId('dfx-icon-back')).toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
+      expectQrInDetails();
+      expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['desktop', lightningStandard],
+      ['phone', lightningStandard],
+      ['desktop', payToAddressStandard],
+      ['phone', payToAddressStandard],
+    ])('shows no OpenCryptoPay QR code on a %s for another selected standard', (device, paymentStandard) => {
+      onDevice(device);
+      mockWatchValues = { paymentStandard };
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
+
+      renderScreen();
+
+      expectNoQr();
+      expect(screen.queryByText('RECOMMENDED APPS')).not.toBeInTheDocument();
+    });
+
+    it.each([['desktop'], ['phone']])(
+      'takes the standard of the quote on a %s while the form has none, for example when the standards do not load',
+      (device) => {
+        onDevice(device);
+        mockPaymentLinkContext.payRequest = quotedPayRequest({
+          displayQr: true,
+          standard: PaymentStandardType.PAY_TO_ADDRESS,
+        });
+
+        renderScreen();
+
+        expectNoQr();
+        expect(screen.queryByText('RECOMMENDED APPS')).not.toBeInTheDocument();
+      },
+    );
+
+    it('follows the standard the payer selected over the one of the quote', () => {
+      mockWatchValues = { paymentStandard: openCryptoPayStandard };
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ standard: PaymentStandardType.PAY_TO_ADDRESS });
+
+      renderScreen();
+
+      expectLargeQr();
+    });
+
+    it.each([
+      ['a payable wallet', { metaMaskPayment: { state: 'Payable', amount: 3, asset: 'USDC', blockchain: 'Ethereum' } }],
+      ['a wallet error', { metaMaskError: 'Please connect MetaMask' }],
+      ['a held report', { isMetaMaskReportHeld: true }],
+    ])('keeps the QR code in the payment details on a desktop with %s', (_case, state) => {
+      Object.assign(mockPaymentLinkContext, state);
+
+      renderScreen();
+
+      expectQrInDetails();
+      expect(screen.queryByText('RECOMMENDED APPS')).not.toBeInTheDocument();
+    });
+
+    it.each([['desktop'], ['phone']])('names no QR code at the counter without a quote on a %s', (device) => {
+      onDevice(device);
+      mockPaymentLinkContext.payRequest = terminalPayRequest({
+        mode: PaymentLinkMode.SINGLE,
+        standard: PaymentStandardType.PAY_TO_ADDRESS,
+      });
+      mockPaymentLinkContext.paymentStatus = PaymentLinkPaymentStatus.PENDING;
+
+      renderScreen();
+
+      expectNoQr();
+      expect(screen.getByText(CASHIER)).toBeInTheDocument();
+      expect(screen.queryByText(/scan the QR-Code/i)).not.toBeInTheDocument();
+      expect(screen.getByText('RECOMMENDED APPS')).toBeInTheDocument();
+    });
+
+    it('names no QR code on the merchant page', () => {
+      showMerchantPage();
+
+      renderScreen();
+
+      expectNoQr();
+      expect(screen.getByText(CASHIER)).toBeInTheDocument();
+      expect(screen.queryByText(/scan the QR-Code/i)).not.toBeInTheDocument();
+    });
+
+    it.each([['desktop'], ['phone']])('changes nothing on a %s with the switch off', (device) => {
+      FeatureFlags.paymentPageQrByDevice = false;
+      onDevice(device);
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ standard: PaymentStandardType.PAY_TO_ADDRESS });
+
+      renderScreen();
+
+      expect(within(screen.getByTestId('expand-QR Code')).getByTestId('qr-basic')).toHaveTextContent('ocp:pl-1');
+      expect(screen.getAllByTestId('qr-basic')).toHaveLength(1);
+      expect(screen.getByText(SCAN)).toBeInTheDocument();
+      expect(screen.queryByText(CHOOSE)).not.toBeInTheDocument();
+      expect(screen.getByText('RECOMMENDED APPS')).toBeInTheDocument();
+    });
+
+    it('keeps the QR code in the payment details for another standard with the switch off', () => {
+      FeatureFlags.paymentPageQrByDevice = false;
+      mockWatchValues = { paymentStandard: lightningStandard };
+
+      renderScreen();
+
+      expect(screen.getByTestId('expand-QR Code')).toBeInTheDocument();
+      expect(screen.queryByText(SCAN)).not.toBeInTheDocument();
     });
   });
 

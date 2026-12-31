@@ -67,6 +67,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletGlassDesign', // standalone passkey wallet: the glass design of /wallet with its own pages (selections, wallets, recovery words, other app, block passkey); off keeps the existing design, 404 for those pages
   'walletKyc', // passkey wallet: identity verification on the wallet's own page /wallet/kyc (the app's KYC flow); off means no route
   'sparPlaceDetails', // SPAR map on /pl: places by shopType with address and description; off means places by shopName with name and category only
+  'paymentPageQrByDevice', // payment page /pl: large QR code on a desktop, wallet choice on a phone or tablet, displayQr forces the QR code; off means displayQr alone decides
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

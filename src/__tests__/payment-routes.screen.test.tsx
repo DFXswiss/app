@@ -90,10 +90,10 @@ jest.mock('@dfx.swiss/react-components', () => {
     );
   };
 
-  const StyledDropdown = ({ name, control, rules, items, labelFunc, descriptionFunc }: any) => {
+  const StyledDropdown = ({ name, label, control, rules, items, labelFunc, descriptionFunc }: any) => {
     const { field, fieldState } = useController({ name, control, rules });
     return (
-      <div data-testid={`dropdown-${name}`} data-value={JSON.stringify(field.value)}>
+      <div data-testid={`dropdown-${name}`} data-label={label} data-value={JSON.stringify(field.value)}>
         {/* like the real dropdown button, leaving it marks the field as touched and validates it */}
         <button type="button" data-testid={`${name}-button`} onBlur={field.onBlur} />
         {fieldState.error && <span data-testid={`${name}-error`}>{fieldState.error.message}</span>}
@@ -348,6 +348,7 @@ jest.mock('src/hooks/navigation.hook', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import PaymentRoutesScreen from 'src/screens/payment-routes.screen';
 
 // --- fixtures --- //
@@ -538,14 +539,18 @@ async function settlePosLinks() {
 }
 
 const originalPublicUrl = process.env.REACT_APP_PUBLIC_URL;
+const configuredQrByDevice = FeatureFlags.paymentPageQrByDevice;
 
 afterAll(() => {
+  FeatureFlags.paymentPageQrByDevice = configuredQrByDevice;
   if (originalPublicUrl === undefined) delete process.env.REACT_APP_PUBLIC_URL;
   else process.env.REACT_APP_PUBLIC_URL = originalPublicUrl;
 });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // "QR code setting" below tests both positions
+  FeatureFlags.paymentPageQrByDevice = false;
   process.env.REACT_APP_PUBLIC_URL = 'https://app.example.com';
   mockWidth = 1000;
   mockIsInitialized = true;
@@ -1472,6 +1477,38 @@ describe('PaymentRoutesScreen create payment link', () => {
 
     expect(lastLayout().title).toBe('Payment routes');
     expect(mockCreatePaymentLink).not.toHaveBeenCalled();
+  });
+});
+
+describe('PaymentRoutesScreen QR code setting', () => {
+  it.each([
+    [true, 'Always show QR code', 'Display QR code'],
+    [false, 'Display QR code', 'Always show QR code'],
+  ])('with paymentPageQrByDevice %s is called "%s" in every place', async (isOn, label, otherLabel) => {
+    FeatureFlags.paymentPageQrByDevice = isOn;
+    renderScreen();
+
+    expect(screen.getByTestId(`item-Default configuration-${label}`)).toHaveTextContent('Yes');
+    expect(screen.queryByTestId(`item-Default configuration-${otherLabel}`)).not.toBeInTheDocument();
+    expect(within(linkCard('Shop')).getByTestId(`item-Configuration-${label}`)).toHaveTextContent('Yes');
+    expect(within(linkCard('Shop')).queryByTestId(`item-Configuration-${otherLabel}`)).not.toBeInTheDocument();
+
+    click(screen.getByText('Create Payment Link'));
+    await press('Next');
+    click(screen.getByText('Skip'));
+    click(screen.getByText('Skip'));
+    expect(screen.getByTestId('dropdown-configDisplayQr')).toHaveAttribute('data-label', label);
+    click(screen.getByTestId('configDisplayQr-1'));
+    await press('Next');
+
+    expect(screen.getByTestId(`item-Configuration-${label}`)).toHaveTextContent('No');
+    expect(screen.queryByTestId(`item-Configuration-${otherLabel}`)).not.toBeInTheDocument();
+
+    // the field of the API keeps its name and its values
+    await press('Create');
+    expect(mockCreatePaymentLink).toHaveBeenCalledWith(
+      expect.objectContaining({ config: expect.objectContaining({ displayQr: false }) }),
+    );
   });
 });
 
