@@ -369,9 +369,7 @@ describe('SellInfoScreen', () => {
     ])('signs nothing when the quote %s at the confirmation and shows the new order first', async (_case, change) => {
       mockSendTransaction.mockResolvedValue('txid-3');
       await renderRunningQuote();
-      mockReceiveFor
-        .mockResolvedValueOnce(quote(2, change))
-        .mockResolvedValueOnce(quote(3, { estimatedAmount: 249 }));
+      mockReceiveFor.mockResolvedValueOnce(quote(2, change)).mockResolvedValueOnce(quote(3, { estimatedAmount: 249 }));
       await clickButton(confirmLabel);
       expect(mockSendTransaction).not.toHaveBeenCalled();
       expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);

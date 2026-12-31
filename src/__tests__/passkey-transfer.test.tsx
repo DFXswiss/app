@@ -3225,22 +3225,25 @@ describe('PasskeySendPanel after a failed submit', () => {
     it.each<[string, unknown]>([
       ['before the signature', coded('PrepareExpired', 410)],
       ["at the submit, with wallet-api's own sentence", submitError('submit-refused', expired)],
-    ])('is not prepared a third time by itself: a second end %s shows the message and Try again', async (_when, end) => {
-      const { send } = await startRuns([{ review: REVIEW, end }, { review: REVIEW, end }, { review: REVIEW }]);
-      confirmReview();
-      await screen.findByTestId('passkey-send-prepared-again');
-      confirmReview();
-      const failed = await screen.findByTestId('passkey-send-review-error');
-      // One message with one instruction, and nothing of a payment that could not be prepared.
-      expect(failed.textContent).toBe('This payment can no longer be sent. Nothing was sent. Please start it again.');
-      await settled();
-      expect(send).toHaveBeenCalledTimes(2);
+    ])(
+      'is not prepared a third time by itself: a second end %s shows the message and Try again',
+      async (_when, end) => {
+        const { send } = await startRuns([{ review: REVIEW, end }, { review: REVIEW, end }, { review: REVIEW }]);
+        confirmReview();
+        await screen.findByTestId('passkey-send-prepared-again');
+        confirmReview();
+        const failed = await screen.findByTestId('passkey-send-review-error');
+        // One message with one instruction, and nothing of a payment that could not be prepared.
+        expect(failed.textContent).toBe('This payment can no longer be sent. Nothing was sent. Please start it again.');
+        await settled();
+        expect(send).toHaveBeenCalledTimes(2);
 
-      // Try again is the person's own choice and shows a new review.
-      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-      await screen.findByTestId('passkey-send-review');
-      expect(send).toHaveBeenCalledTimes(3);
-    });
+        // Try again is the person's own choice and shows a new review.
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+        await screen.findByTestId('passkey-send-review');
+        expect(send).toHaveBeenCalledTimes(3);
+      },
+    );
 
     it('shows why the payment cannot be prepared again when its input was spent elsewhere', async () => {
       const send = jest
