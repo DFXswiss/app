@@ -843,7 +843,9 @@ test.describe('Passkey receive and send states', () => {
     await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.00025 BTC');
     await expect(page.getByText('Waiting for confirmation', { exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-receive-qr')).toHaveCount(0);
+    // The payment stands alone, also where the session has one network, whose name then stands above the deposit view.
     await expect(page.getByTestId('passkey-network-choice')).toBeHidden();
+    await expect(page.getByTestId('passkey-deposit-network')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
     await shot(page, 'passkey-receive-incoming.png');
 

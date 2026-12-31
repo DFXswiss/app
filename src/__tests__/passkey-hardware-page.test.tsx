@@ -534,7 +534,7 @@ describe('PasskeyHardwarePage', () => {
       const shown = within(panel()).getByTestId('hardware-receive-address');
       expect(shown).toBeVisible();
       // In full, in groups of four.
-      expect(shown).toHaveAttribute('aria-label', ADDRESS);
+      expect(within(panel()).getByRole('group', { name: ADDRESS })).toBe(shown);
       expect(shown.textContent?.split(' ').join('')).toBe(ADDRESS);
       expect(shown.textContent?.split(' ')[0]).toBe(ADDRESS.slice(0, 4));
       const checking = deferred<string>();

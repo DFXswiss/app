@@ -56,23 +56,43 @@ function PasskeyReceiveDone({
 
 export type IncomingRow = Pick<PasskeyBitcoinHistoryRow, 'txid' | 'netAmount' | 'confirmed' | 'direction'>;
 
-// The first incoming payment that was not in the first complete history the page got. While wallet-api still syncs the
-// account (`complete` false) older payments come in one by one: such an answer announces nothing, and only a payment
-// already announced stays on screen. A history wallet-api cut (`whole` false) can gain an older payment when a newer one
-// leaves it, so there only a payment that still waits for its block counts as new. The desk reads the history itself,
-// also after wallet-api's events; nothing is asked here.
+// The payments the page knows, none of them news: those of the first complete history it got, and their replacements.
+interface KnownPayments {
+  txids: Set<string>;
+  // That first history was not cut, so every payment outside it is a later one.
+  whole: boolean;
+  // The known incoming payments that still wait for their block, as the last complete history had them.
+  waiting: IncomingRow[];
+}
+
+// The first incoming payment the page does not know. While wallet-api still syncs the account (`complete` false) older
+// payments come in one by one: such an answer announces nothing, and only a payment already announced stays on screen.
+// Where wallet-api cut the first history (`whole` false), an older payment can move into a later one, so there only a
+// payment that still waits for its block counts as new. A sender who raises the fee of a known payment gives it a new
+// txid: wallet-api drops the old row and names no link between the two, so a payment of the same amount that comes in the
+// answer without the old row is taken as its replacement. The desk reads the history itself, also after wallet-api's
+// events; nothing is asked here.
 function useNewIncoming(
   history: readonly IncomingRow[] | undefined,
   complete: boolean,
   whole: boolean,
 ): IncomingRow | undefined {
-  const known = useRef<ReadonlySet<string> | undefined>(undefined);
+  const known = useRef<KnownPayments | undefined>(undefined);
   const announced = useRef<string | undefined>(undefined);
   if (history && complete) {
-    const before = (known.current ??= new Set(history.map((row) => row.txid)));
-    const isNew = (row: IncomingRow) => whole || !row.confirmed || row.txid === announced.current;
-    announced.current = history.find(
-      (row) => row.direction === 'incoming' && !before.has(row.txid) && isNew(row),
+    const before = (known.current ??= { txids: new Set(history.map((row) => row.txid)), whole, waiting: [] });
+    const incoming = history.filter((row) => row.direction === 'incoming');
+    const isUnknown = (row: IncomingRow) => !before.txids.has(row.txid);
+    for (const old of before.waiting) {
+      if (history.some((row) => row.txid === old.txid)) continue;
+      const replacement = incoming.find(
+        (row) => isUnknown(row) && row.txid !== announced.current && Number(row.netAmount) === Number(old.netAmount),
+      );
+      if (replacement) before.txids.add(replacement.txid);
+    }
+    before.waiting = incoming.filter((row) => !row.confirmed && !isUnknown(row));
+    announced.current = incoming.find(
+      (row) => isUnknown(row) && (before.whole || !row.confirmed || row.txid === announced.current),
     )?.txid;
   }
   return history?.find((row) => row.txid === announced.current);

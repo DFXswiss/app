@@ -35,12 +35,12 @@ export default function PasskeyHistoryFold({
       if (performance.now() - start < FOLLOW_MS) frame = requestAnimationFrame(follow);
     });
     const stop = () => cancelAnimationFrame(frame);
-    window.addEventListener('wheel', stop, { passive: true });
-    window.addEventListener('touchstart', stop, { passive: true });
+    // Every way to scroll: the wheel, a finger or the scrollbar, the keyboard.
+    const ways = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    ways.forEach((way) => window.addEventListener(way, stop, { passive: true }));
     return () => {
       stop();
-      window.removeEventListener('wheel', stop);
-      window.removeEventListener('touchstart', stop);
+      ways.forEach((way) => window.removeEventListener(way, stop));
     };
   }, [open]);
 

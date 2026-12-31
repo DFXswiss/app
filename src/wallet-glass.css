@@ -941,7 +941,7 @@
   .dfx-wallet-glass
     :is(
       :is(button, a[href]).border.border-dfxGray-500:not([aria-pressed], .text-white),
-      button.bg-white.text-dfxBlue-800.font-semibold:not([aria-pressed]),
+      button:is(.bg-white, .passkey-quiet).text-dfxBlue-800.font-semibold:not([aria-pressed]),
       section[aria-labelledby='passkey-fiat-title'] button.bg-white
     ):not(.passkey-receive-tile, .passkey-send-tile, .passkey-camera-surface *, :disabled) {
     --glass-fill: var(--glass-button-glaze), var(--glass-button-fill);
@@ -977,7 +977,7 @@
   .dfx-wallet-glass
     :is(
       :is(button, a[href]).border.border-dfxGray-500:not([aria-pressed], .text-white),
-      button.bg-white.text-dfxBlue-800.font-semibold:not([aria-pressed]),
+      button:is(.bg-white, .passkey-quiet).text-dfxBlue-800.font-semibold:not([aria-pressed]),
       main button.-ml-2.items-center.gap-1,
       .dfx-wallet-trade-stack button.flex.h-full.rounded[aria-label],
       [data-testid='passkey-send-camera-off'] button.bg-white,
@@ -1032,7 +1032,7 @@
       button.bg-dfxBlue-800.text-white:not([aria-pressed]),
       button.bg-dfxRedBlue-400.text-white,
       :is(button, a[href]).border.border-dfxGray-500:not([aria-pressed], .text-white),
-      button.bg-white.text-dfxBlue-800.font-semibold:not([aria-pressed]),
+      button:is(.bg-white, .passkey-quiet).text-dfxBlue-800.font-semibold:not([aria-pressed]),
       main button.-ml-2.items-center.gap-1,
       [data-testid='passkey-send-camera-off'] button.bg-white,
       section[aria-labelledby='passkey-fiat-title'] button.bg-white,
@@ -2746,7 +2746,7 @@
   #app-root.dfx-wallet-glass
     .passkey-receive-stage:has(
       .passkey-reveal:not([hidden]) > .passkey-receive-form,
-      .passkey-receive-card > .passkey-receive-asked
+      .passkey-receive-card .passkey-receive-asked
     ) {
     overflow: hidden auto;
 
@@ -2767,7 +2767,12 @@
   /* A payment that came in stands alone, as a sent one does; Done leads back to the wallet. */
   .dfx-wallet-glass
     .passkey-page:has(.passkey-receive-stage [data-testid='passkey-send-done'])
-    :is(.passkey-page-head, [data-testid='passkey-network-choice']) {
+    :is(
+      .passkey-page-head,
+      [data-testid='passkey-network-choice'],
+      [data-testid='passkey-deposit-network'],
+      [data-testid='passkey-receive-reuse']
+    ) {
     display: none;
   }
 

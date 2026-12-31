@@ -401,6 +401,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
               <div className="passkey-hardware-address">
                 <p className="text-sm font-semibold leading-[1.43]">{t('Address')}</p>
                 <p
+                  role="group"
                   className="break-words font-mono text-sm leading-[1.43] [font-feature-settings:'calt'_0]"
                   aria-label={receive.address}
                   data-testid="hardware-receive-address"

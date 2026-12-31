@@ -203,7 +203,10 @@ describe('On-Chain with an amount', () => {
     expect(code()).toBe(BITCOIN);
     const row = screen.getByRole('button', { name: 'Set an amount' });
     expect(row).toHaveAttribute('aria-expanded', 'false');
+    const live = screen.getByTestId('passkey-receive-card').querySelector<HTMLElement>('[aria-live="polite"]');
+    expect(live).toBeEmptyDOMElement();
     await ask('0.0005', '  Tea  ');
+    expect(live).toContainElement(screen.getByTestId('passkey-receive-asked'));
 
     const link = `bitcoin:${BITCOIN}?amount=0.0005&label=Tea`;
     expect(code()).toBe(link);
@@ -400,6 +403,44 @@ describe('a payment that comes in while Receive is open', () => {
     // Once announced it stays, also when its block is there.
     await again('bitcoin', { history: [{ ...fresh, confirmed: true }, old], ...cut });
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
+  });
+
+  it('announces no older payment when a history wallet-api cut becomes whole', async () => {
+    const older: IncomingRow = { ...old, txid: 'older' };
+    const { again } = await show('bitcoin', { history: [sent, old], historyComplete: false });
+    await again('bitcoin', { history: [old, older], historyComplete: true });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, old, older], historyComplete: true });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
+  it('announces a payment whose block came at once, also when the history is cut later', async () => {
+    const { again } = await show('bitcoin', { history: [old] });
+    await again('bitcoin', { history: [{ ...fresh, confirmed: true }, old], historyComplete: false });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
+  });
+
+  it('takes a known payment with a raised fee as the known one, and only a payment of its amount', async () => {
+    const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+    const { again } = await show('bitcoin', { history: [waiting, old] });
+    await again('bitcoin', { history: [{ ...waiting, txid: 'raised' }, old] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    // Raised once more, and its block is there at once.
+    await again('bitcoin', { history: [{ ...waiting, txid: 'raised again', confirmed: true }, old] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    // Nothing waits any more, so a payment of the same amount is a new one.
+    await again('bitcoin', { history: [fresh, { ...waiting, txid: 'raised again', confirmed: true }, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
+  it('keeps a new payment announced when a known one leaves the history', async () => {
+    const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+    const other: IncomingRow = { ...waiting, txid: 'other', netAmount: 7000 };
+    const { again } = await show('bitcoin', { history: [waiting, other, old] });
+    await again('bitcoin', { history: [fresh, waiting, other, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    await again('bitcoin', { history: [fresh, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
   });
 
   it('shows the note of the request only with a payment of the asked amount', async () => {
