@@ -101,6 +101,23 @@ it.each([
   expect(container).toBeEmptyDOMElement();
 });
 
+// The API asks new customers; an account from before its cut-off date is not asked before the deadline, and can open the
+// step and read this FAQ all the same.
+it('says that new customers are asked, never that everyone is', () => {
+  const [reason, scope] = TaxResidenceFaqs[0].answer;
+  const sentences = {
+    EN: 'Since 1 January 2027, we have been asking new customers for it.',
+    DE: 'Seit dem 1. Januar 2027 fragen wir neue Kundinnen und Kunden danach.',
+    FR: 'Depuis le 1er janvier 2027, nous la demandons aux nouveaux clients.',
+    IT: 'Dal 1° gennaio 2027 la chiediamo ai nuovi clienti.',
+  };
+  for (const [language, sentence] of Object.entries(sentences)) {
+    const texts = [reason, scope].map((key) => (language === 'EN' ? key : catalogs[language]['screens/kyc'][key]));
+    expect(texts[0]).toContain(sentence);
+    expect(texts.join(' ')).not.toMatch(/everyone|all (their|our) customers|\ballen?\b|tout le monde|tous|tutti/i);
+  }
+});
+
 it.each(Object.keys(catalogs))('has every text in the %s catalog', (language) => {
   const texts = catalogs[language]['screens/kyc'];
   const keys = [

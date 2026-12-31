@@ -172,10 +172,19 @@ interface FormInfo {
   birthdayRequired: boolean;
   confirmationRequired?: boolean;
   residenceCountry?: { symbol: string };
+  // absent from an API that does not take the declaration "no tax residence"
+  noTaxResidenceAllowed?: boolean;
   prefill?: Prefill;
 }
 
 const formInfos = new WeakMap<Page, FormInfo>();
+
+/** Whether the API of the open step takes the declaration "no tax residence"; noted as an annotation of the case. */
+function takesNoTaxResidence(page: Page): boolean {
+  const allowed = required(formInfos.get(page), 'the form info of the open step').noTaxResidenceAllowed === true;
+  test.info().annotations.push({ type: 'switch', description: `dfx-api:noTaxResidence=${allowed ? 'on' : 'off'}` });
+  return allowed;
+}
 
 function asksConfirmation(page: Page): boolean {
   return required(formInfos.get(page), 'the form info of the open step').confirmationRequired !== false;
@@ -948,24 +957,37 @@ test.describe('KYC step TaxResidence', () => {
     expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'NL' }), tin: DUTCH_TIN }]);
   });
 
-  // Both follow the position the API is in: the tick shows only where the form info says that the API takes the
+  // These follow the position the API is in: the tick shows only where the form info says that the API takes the
   // declaration (`noTaxResidenceAllowed`), and the FAQ only where the country list names states that receive data.
+  test('an individual declares no tax residence in the place of the preselected country', async ({ page }) => {
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-individual-none' });
+    await setPersonalAccount(user.userDataId, '1980-01-31');
+    const { kycStepId } = await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+    await openStep(page, user.jwt);
+    const none = page.getByRole('checkbox', { name: 'I have no tax residence', exact: true });
+    if (!takesNoTaxResidence(page)) {
+      await expect(none).toHaveCount(0);
+      return;
+    }
+
+    // the country of the address the API names stands in the first row; the tick takes the row away
+    await expect(countryField(page, 1)).toHaveValue('Switzerland');
+    await none.check();
+    await expect(countryField(page, 1)).toHaveCount(0);
+    await confirmAndSubmit(page);
+
+    const result = await submittedResult(kycStepId);
+    expect(result).toEqual(
+      expect.objectContaining({ accountType: 'Personal', taxResidences: [], noTaxResidence: true }),
+    );
+  });
+
   test('a passive entity and its controlling person declare no tax residence, and staff see it', async ({ page }) => {
     const customer = await createOrganizationCustomer('tax-residence-declared-none');
     const { kycStepId } = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
-    const formInfo = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'GET' && new URL(response.url()).pathname === `/v2/kyc/data/tax/${kycStepId}`,
-      { timeout: 60000 },
-    );
     await openStep(page, customer.jwt);
-    const { noTaxResidenceAllowed } = (await (await formInfo).json()) as { noTaxResidenceAllowed?: boolean };
     const none = page.getByRole('checkbox', { name: 'The organisation has no tax residence', exact: true });
-    test.info().annotations.push({
-      type: 'switch',
-      description: `dfx-api:noTaxResidence=${noTaxResidenceAllowed ? 'on' : 'off'}`,
-    });
-    if (!noTaxResidenceAllowed) {
+    if (!takesNoTaxResidence(page)) {
       await expect(none).toHaveCount(0);
       return;
     }

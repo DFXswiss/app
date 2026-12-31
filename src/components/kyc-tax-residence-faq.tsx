@@ -16,8 +16,8 @@ export const TaxResidenceFaqs: TaxResidenceFaqEntry[] = [
   {
     question: 'Why does DFX ask for my tax residence?',
     answer: [
-      'The automatic exchange of information on crypto-assets applies in Switzerland from 1 January 2027. Providers of crypto services such as DFX must therefore obtain a tax self-certification from all their customers.',
-      'We ask everyone, regardless of the country in which they are liable to tax. The question alone does not mean that your data is transmitted to another country.',
+      'The automatic exchange of information on crypto-assets applies in Switzerland from 1 January 2027. Providers of crypto services such as DFX must therefore obtain a tax self-certification. Since 1 January 2027, we have been asking new customers for it.',
+      'The question does not depend on the country in which you are liable to tax. On its own, it does not mean that your data is transmitted to another country.',
     ],
   },
   {
