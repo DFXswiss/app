@@ -22,6 +22,7 @@
     "account settings": ["settings."],
     "app build": ["scripts/build.sh"],
     "buy": ["asset-input", "buy.", "payment-info", "provisional-approval"],
+    "code scanning": [".github/codeql/", "scripts/checks/codeql-scan"],
     "compliance": ["collapsible", "detail-tabs", "mros", "src/components/compliance/"],
     "download": ["download."],
     "e2e stack": [
@@ -43,6 +44,7 @@
     "link": ["link.screen"],
     "navigation and layout": ["error.screen"],
     "notes": ["notes."],
+    "npm audit": [".github/npm-audit-exceptions", "scripts/checks/npm-audit"],
     "partner": ["src/components/partner/"],
     "partner dashboard": ["src/wallet-partner-dashboard/", "partner-dashboard", "payment-summary-capability"],
     "passkey cancel": ["passkey-cancel"],
@@ -108,21 +110,17 @@
     },
 
     {
-      "name": "codeql",
-      "workflow": ".github/workflows/codeql.yml",
-      "command": "gh workflow run codeql.yml --repo DFXswiss/app --ref <branch>"
-    },
-    {
       "name": "handbook image",
       "topics": ["handbook image"],
-      "workflow": ".github/workflows/handbook-check.yaml",
       "command": "bash scripts/handbook/image-smoke.sh"
     },
+
     {
-      "name": "pr review bot",
-      "workflow": ".github/workflows/pr-review-bot.yml",
-      "command": "gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <branch> -f pr_number=<number> -f base_ref=<base>"
+      "name": "security/code scanning",
+      "topics": ["code scanning"],
+      "command": "bash scripts/checks/codeql-scan.sh"
     },
+    { "name": "security/npm audit", "topics": ["npm audit"], "command": "bash scripts/checks/npm-audit.sh" },
 
     {
       "name": "jest/account",

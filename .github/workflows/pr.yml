@@ -1,5 +1,5 @@
 # PR CI: the light checks of this repository - lint, format, type and catalog checks, Jest unit
-# tests (no service, database or browser) and the two builds.
+# tests (no service, database or browser).
 #
 # The CI start rule is in the A38 method
 # (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks). How this
@@ -26,42 +26,34 @@
 #   whether each test run the pull request touches has a newer row that passed or is ignored.
 # - A push of develop that a newer one replaces ends as cancelled; the newer run judges the head that then stands. How
 #   to give the head of develop a result again: CONTRIBUTING.md, "Default CI budget".
-# - Two modes (scripts/checks/light-mode.sh), the same in both jobs:
-#   - light: the dispatch of the Hub after Review 1 (with base) and a push of develop: lint and the cheap checks, the
-#     type check (scripts/checks/type-check.sh) and Jest in its scope, no build and no long CI tooling test;
-#   - full (run name `PR CI full`): only a dispatch without base, started by hand: every check, the whole
-#     Jest suite, both builds, the release gate tests and the PRD deploy test. Nothing starts it
-#     automatically. It is heavy, so its two jobs are in the group `heavy-runner-<branch>` of the heavy
-#     workflows and take one runner at a time (CONTRIBUTING.md, "CI start rule"). In every other run each
-#     job has a group of its own, so both run side by side.
-#   A push of main tests and builds nothing again. Build and test passes only with evidence
-#   (scripts/checks/release-evidence.sh: a release merge whose tree is the tree of a staging commit whose
-#   release gate passed or that has a successful `PR CI full` run, or a successful `PR CI full` run on the
-#   pushed commit itself); without it, it fails with the command of the full run by hand. Its lint job
+# - The dispatch of the Hub after Review 1 and a push of develop run lint and the cheap checks, the type check
+#   (scripts/checks/type-check.sh) and Jest in its scope: no build and no long CI tooling test. The input base is
+#   required; there is no full run in the CI, neither automatically nor by hand (CONTRIBUTING.md, "CI start rule").
+#   A push of main tests nothing again (scripts/checks/light-mode.sh). Build and test passes only with evidence
+#   (scripts/checks/release-evidence.sh: a release merge whose tree is the tree of a staging commit whose release
+#   gate passed, and that gate reads the result rows of every heavy test run); without it, it fails. Its lint job
 #   still runs the cheap checks.
 # - A newer commit cancels the run of the older one at once: dispatch runs share one concurrency
 #   group per head branch, and light-cancel-pr-ci.yml, on every push of another branch, enters that
 #   same group with cancel-in-progress and a job that is skipped (no runner).
-# Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
-# here; they start only by hand (workflow_dispatch).
+# Heavy test runs (full-stack E2E, visual regression, the builds, the handbook image, ...) run nowhere in the CI. The
+# job lint only judges whether their result rows meet the criteria (scripts/test-runs/touched.js and check.js).
 #
 # In Build and test, a dispatch with the input base (the Hub's gate passes the base of
 # the pull request) runs only Jest `--findRelatedTests` on changed files under `src/**` and
-# `functions/**`. The whole Jest suite (up to 222 s) runs for the full run (a dispatch without
-# base), an empty change list, test/build infrastructure changes, unsafe path
+# `functions/**`. The whole Jest suite (up to 222 s) runs for an empty change list, test/build infrastructure changes, unsafe path
 # characters, any deleted (or renamed-as-deleted) source file under `src/` or
 # `functions/`, and any changed path that no rule maps (fail closed, A38 test and
 # review protocol, stage 1). Only changes to paths no Jest test reads (Markdown
 # files at the root, `docs/`, `e2e/`, `e2e-stack/`) run no Jest test, when the
 # PR changes nothing under `src/` or `functions/`. No label changes the scope.
-# Lint and the Markdown format check always run in full; `build:dev` and `widget:dev` only in the full run.
+# Lint and the Markdown format check always run in full.
 # A reduced run also runs every test of scripts/checks/jest-fs-tests.txt: the tests that read
 # files through fs, which --findRelatedTests cannot find for a change of a file they read.
 # scripts/checks/jest-scope.test.mjs runs the scope step below on real git
 # histories.
 
 name: PR CI
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.base == '' && 'PR CI full' || 'PR CI' }}
 
 on:
   # No pull_request trigger: a pull request into develop gets its light checks from the Hub's gate
@@ -79,8 +71,8 @@ on:
         required: true
         type: string
       base:
-        description: Base branch of the pull request (empty = the full run, PR CI full)
-        required: false
+        description: Base branch of the pull request
+        required: true
         type: string
 
 permissions:
@@ -108,7 +100,7 @@ jobs:
     # started by a pull request may take 10 minutes or more.
     timeout-minutes: 9
     concurrency:
-      group: ${{ github.event_name == 'workflow_dispatch' && inputs.base == '' && format('heavy-runner-{0}', github.ref_name) || format('light-{0}-lint', github.run_id) }}
+      group: light-${{ github.run_id }}-lint
       queue: max
     outputs:
       rows: ${{ steps.rows.outputs.verdict }}
@@ -144,18 +136,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 2
-
-      # The mode of this run (scripts/checks/light-mode.sh): the long CI tooling tests below run only in the full run.
-      - name: Decide the mode
-        id: mode
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE: ${{ inputs.base }}
-          REF: ${{ github.ref }}
-          SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: bash scripts/checks/light-mode.sh
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
         uses: actions/setup-node@v7
@@ -199,15 +179,20 @@ jobs:
             node scripts/checks/frontend-authority.mjs
           fi
 
-      # The review bot (pr-review-bot.yml) builds its comment with pr-review-bot-comment.mjs and
-      # reports high and critical npm audit findings with npm-audit-report.mjs, minus the accepted
-      # exceptions of .github/npm-audit-exceptions.json. See CONTRIBUTING.md, "npm audit findings".
-      - name: Check the npm audit report of the review bot
+      # The heavy test run `security/npm audit` (scripts/checks/npm-audit.sh) reports high and critical findings with
+      # npm-audit-report.mjs, minus the accepted exceptions of .github/npm-audit-exceptions.json. Here only its report and
+      # the exceptions file are tested; no audit runs. See CONTRIBUTING.md, "npm audit findings".
+      - name: Check the npm audit report
         run: |
-          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/npm-audit-report.mjs' --test-coverage-include='scripts/checks/pr-review-bot-comment.mjs' scripts/checks/npm-audit-report.test.mjs scripts/checks/pr-review-bot-comment.test.mjs
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/npm-audit-report.mjs' scripts/checks/npm-audit-report.test.mjs
           node scripts/checks/npm-audit-report.mjs --check-exceptions .github/npm-audit-exceptions.json
 
-      # The visual gate (visual.yml) compares in one pinned Playwright image, and every passkey wallet
+      # The heavy test run `security/code scanning` (scripts/checks/codeql-scan.sh) reads its results with
+      # codeql-scan-report.mjs, which fails on a file without a list of results. Tested on fixtures; no scan runs here.
+      - name: Check the code scan report
+        run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/codeql-scan-report.mjs' scripts/checks/codeql-scan-report.test.mjs
+
+      # The visual runs compare in one pinned Playwright image, and every passkey wallet
       # state of e2e/visual/passkey-catalog.json has its committed baseline. See CONTRIBUTING.md,
       # "Visual regression tests (Playwright)".
       - name: Check the visual baselines setup
@@ -226,24 +211,13 @@ jobs:
       - name: Check the deploy environments
         run: node --test scripts/checks/deploy-environments.test.mjs
 
-      - name: Test the PRD deploy by hand
-        if: steps.mode.outputs.full == 'true'
-        run: bash scripts/deploy-prd-by-hand.test.sh
-
-      # The tests of the release gate into main (release-gate-main.yml): its scripts run in bash against a stub of the
-      # GitHub API, with a mutation proof of every condition. No service, browser or Docker.
-      - name: Check the release gate
-        if: steps.mode.outputs.full == 'true'
-        run: node --test scripts/checks/release-gate.test.mjs
-
       # The ancestry check of the release path (release-source-branch.yml, auto-release-pr.yaml).
       - name: Test the release ancestry check
         run: bash scripts/release-ancestry.test.sh
 
       # Every handbook screenshot group and screenshot spec has its metadata.json entry, and no
-      # entry is orphaned. Here and not in handbook-check.yaml: that workflow does not run for a
-      # pull request that only adds a spec under e2e/. The links between rendered markdown documents
-      # (doc-links.js) are tested here for the same reason.
+      # entry is orphaned. The links between rendered markdown documents
+      # (doc-links.js) are tested here too.
       - name: Check handbook metadata
         run: |
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/groups.js' --test-coverage-include='scripts/handbook/metadata-check.js' --test-coverage-include='scripts/handbook/doc-links.js' scripts/handbook/groups.node-test.cjs scripts/handbook/metadata-check.node-test.cjs scripts/handbook/doc-links.node-test.cjs
@@ -255,7 +229,7 @@ jobs:
       # The ownership half of the route-coverage gate (e2e-stack/specs/route-coverage.spec.ts):
       # every route in src/App.tsx is claimed by exactly one entry in e2e-stack/specs/registry/
       # and every claim names an existing suite. It needs no stack and no browser, so it runs with
-      # the light checks (CI start rule); a full-stack run adds the check that each claimed route was opened.
+      # the light checks (CI start rule); a full-stack run outside the CI adds the check that each claimed route was opened.
       - name: Check route ownership
         working-directory: e2e-stack
         env:
@@ -265,8 +239,7 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright test --project=coverage-gate --no-deps --reporter=list
 
-      # The unit tests of the handbook deep links; they ran in handbook-check.yaml, which is a heavy
-      # suite (Docker image build) and starts only by hand now.
+      # The unit tests of the handbook deep links; they need no image.
       - name: Handbook deep-link unit tests
         run: node --test scripts/handbook/deep-link.node-test.cjs
 
@@ -278,8 +251,8 @@ jobs:
           NODE_PATH=./_handbook-deps/node_modules node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/build.js' scripts/handbook/build.node-test.cjs
 
       # The CI start rule (CONTRIBUTING.md, "CI start rule"): every workflow under .github/workflows
-      # is parsed and checked, so a run on a pull request before Review 1 or a heavy suite on an
-      # automatic trigger fails here.
+      # is parsed and checked, so a run on a pull request before Review 1 or a heavy check in the CI,
+      # started automatically or by hand, fails here.
       - name: Check the CI start rule
         run: node --test scripts/checks/ci-start-rule.test.mjs
 
@@ -305,7 +278,7 @@ jobs:
 
       # The rows of the test runs this pull request touches or brings (CONTRIBUTING.md, "Heavy tests and response
       # times"). A run without a base and a release have no such step. The base was fetched for the frontend authority
-      # boundary above. A heavy run starts only after green light checks, so a missing or red row is no red light check:
+      # boundary above. A heavy run takes place outside the CI and only after green light checks, so a missing or red row is no red light check:
       # the verdict is the output of this job, and the job report sets it as the commit status `heavy test rows`. A list
       # that cannot be judged fails the step.
       - name: Judge the rows of the touched test runs
@@ -359,12 +332,10 @@ jobs:
           node scripts/response-times/check.js "${options[@]}" || code=1
           exit "$code"
 
-  # Build and test, the required check: the type check and Jest in its scope (light), or the whole Jest suite and
-  # build:dev and widget:dev in the same job (full), so the packages are installed once. Measured on GitHub-hosted runners (25 successful PR CI runs and 10 DEV CI/CD runs of
-  # 2026-12-18/19, job pages of each run): checkout up to 19 s, npm ci up to 87 s, Jest up to 222 s for the whole suite,
-  # build:dev up to 129 s, widget:dev up to 115 s. The limit is a guard, not a target: 9 minutes for the light checks and
-  # the push of main (each well under 5 minutes), 15 for the full run by hand, whose parts in sequence reach about 590 s
-  # at those maxima. The full run is started by hand only and counts against no automatic budget.
+  # Build and test, the required check: the type check and Jest in its scope. It builds nothing; the builds are test
+  # runs outside the CI (scripts/test-runs/runs.json) and part of the deploy workflows. Measured on GitHub-hosted
+  # runners (25 successful PR CI runs and 10 DEV CI/CD runs of 2026-12-18/19, job pages of each run): checkout up to
+  # 19 s, npm ci up to 87 s, Jest up to 222 s for the whole suite. The limit is a guard, not a target.
   build:
     name: Build and test
     # CI start rule (CONTRIBUTING.md): the gate of the job lint.
@@ -373,11 +344,10 @@ jobs:
     permissions:
       contents: read
       statuses: read
-      actions: read
       checks: read
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.base == '' && 15 || 9 }}
+    timeout-minutes: 9
     concurrency:
-      group: ${{ github.event_name == 'workflow_dispatch' && inputs.base == '' && format('heavy-runner-{0}', github.ref_name) || format('light-{0}-build', github.run_id) }}
+      group: light-${{ github.run_id }}-build
       queue: max
     steps:
       # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
@@ -415,9 +385,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Decides, inside the job, whether this run needs the full Jest suite or only the tests
-      # related to the PR's changed files. Never a `paths:` filter: a skipped required
-      # check counts as passing. This step is not a skip.
+      # Whether a push of main carries the evidence that its tree was tested (scripts/checks/light-mode.sh).
       - name: Decide the mode
         id: mode
         env:
@@ -429,12 +397,12 @@ jobs:
           REPO: ${{ github.repository }}
         run: bash scripts/checks/light-mode.sh
 
-      # A push of main without evidence that its tree was tested in full fails here, before any install: no
-      # automatic heavy work and no green without evidence. A person starts the full run on that commit by hand.
-      - name: Require the evidence of a full run
+      # A push of main without evidence that its tree was tested fails here, before any install: no heavy work in the CI
+      # and no green without evidence.
+      - name: Require the evidence of the release gate
         if: steps.mode.outputs.evidence == 'missing'
         run: |
-          echo '::error::No evidence that this commit was tested in full (no passing release gate and no successful PR CI full run on its tree). The step Decide the mode names the command of the full run by hand; once it passed, re-run this job.'
+          echo '::error::No evidence that this commit was tested (no release merge of a staging commit with the same tree whose release gate passed). No run in the CI can make up for it, and the release gate judges no merged pull request: merge the next release pull request into main with a green release gate, whose push carries the evidence.'
           exit 1
 
       # A push of develop compares itself with the newest earlier commit of develop that passed, so the changes of a run
@@ -447,6 +415,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: bash scripts/checks/last-tested.sh
 
+      # Decides, inside the job, whether this run needs the full Jest suite or only the tests
+      # related to the PR's changed files. Never a `paths:` filter: a skipped required
+      # check counts as passing. This step is not a skip.
       - name: Determine test scope
         id: scope
         env:
@@ -467,8 +438,7 @@ jobs:
           }
 
           # workflow_dispatch with a non-empty base (the gate passes the pull
-          # request's base) maps to pull-request scope. A dispatch without base
-          # has empty BASE and stays full.
+          # request's base) maps to pull-request scope.
           if [ "$EVENT_NAME" = 'workflow_dispatch' ] && [ -n "${BASE:-}" ]; then
             EVENT_NAME=pull_request
           fi
@@ -624,21 +594,21 @@ jobs:
 
       - name: Install packages
         if: steps.mode.outputs.evidence == 'false'
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       # The light checks build nothing; the type check of the app build, without the build. On a push of develop the app
       # build itself runs (dev.yml) and reports the same errors.
       - name: Check types
-        if: steps.mode.outputs.full != 'true' && steps.mode.outputs.evidence == 'false' && github.event_name != 'push'
+        if: steps.mode.outputs.evidence == 'false' && github.event_name != 'push'
         run: bash scripts/checks/type-check.sh
 
       # One step for every mode: the step always runs so the check cannot be defeated by a
-      # skip. Full suite for the full run and for empty/infra/unsafe/deleted/unmapped changes;
+      # skip. Full suite for empty/infra/unsafe/deleted/unmapped changes;
       # related tests for develop PRs with changed src/ or functions/ files; none when the PR
       # changes only paths that no Jest test reads, and on a push of main with evidence.
       - name: Run tests
         env:
-          MODE: ${{ steps.mode.outputs.full == 'true' && 'full' || steps.mode.outputs.evidence != 'false' && 'none' || steps.scope.outputs.mode }}
+          MODE: ${{ steps.mode.outputs.evidence != 'false' && 'none' || steps.scope.outputs.mode }}
           FILES: ${{ steps.scope.outputs.files }}
         run: |
           set -euo pipefail
@@ -658,16 +628,6 @@ jobs:
               exit 1
               ;;
           esac
-
-      - name: Build code
-        if: steps.mode.outputs.full == 'true'
-        env:
-          REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
-        run: npm run build:dev
-
-      - name: Build widget
-        if: steps.mode.outputs.full == 'true'
-        run: npm run widget:dev
 
   # The commit statuses of a dispatch into develop, because GitHub counts no check run of a dispatch: announce sets
   # them to pending, report to the result of the two jobs above, whatever it is. Both check out nothing and run nothing

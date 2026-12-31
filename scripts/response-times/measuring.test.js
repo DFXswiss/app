@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { describe, test } = require('node:test');
 const { FILE, HEADER, main: update } = require('./update');
+const { DEFAULT_MAX_MS } = require('../test-runs/entries');
 const { LIST, ROOT } = require('../test-runs/list');
 
 const { lists, setup } = JSON.parse(fs.readFileSync(path.join(ROOT, '.agent', 'measuring.json'), 'utf8'));
@@ -39,21 +40,22 @@ describe('.agent/measuring.json', () => {
     }
   });
 
-  test('reads the time of a page as update.js enters it, with the bound of the rule', () => {
+  test('reads the time of a page as update.js enters it, with the default maximum of the rule', () => {
     const { line, milliseconds, over } = lists['response-times'];
-    const record = `response-time ${TIME} 100.040ms 200 /buy/{id}`;
+    const record = `response-time ${TIME} 500.040ms 200 /buy/{id}`;
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'measuring-')), 'list.csv');
     fs.writeFileSync(`${file}.log`, `${record}\n`);
     fs.writeFileSync(file, `${HEADER}\n`);
     try {
       assert.equal(update(['--into-file', `${file}.log`], { file, endpoints: ['/buy/{id}'], log: () => undefined }), 0);
-      assert.equal(fs.readFileSync(file, 'utf8'), `${HEADER}\n/buy/{id},100.1,${TIME},\n`);
+      assert.equal(fs.readFileSync(file, 'utf8'), `${HEADER}\n/buy/{id},500.1,${TIME},,500,\n`);
     } finally {
       fs.rmSync(path.dirname(file), { recursive: true, force: true });
     }
 
     assert.match(record, new RegExp(`^(?:${line})`));
-    assert.equal(new RegExp(milliseconds).exec(record)[1], '100.040');
-    assert.equal(over, 100);
+    assert.equal(new RegExp(milliseconds).exec(record)[1], '500.040');
+    // That file has one number per list, so it holds the default, and no maximum of a row.
+    assert.equal(over, DEFAULT_MAX_MS);
   });
 });

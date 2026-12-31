@@ -127,7 +127,7 @@ jobs:
           sed -i "s|main-widget.css|https://stg-app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
 
       - name: Install Wrangler
-        run: npm install -g wrangler@4
+        run: npm install -g --no-audit --no-fund wrangler@4
 
       # Marker file the verify step polls before checking the 404 response. Seeing this
       # deploy's marker at least once shows the new version is live somewhere at the edge --
