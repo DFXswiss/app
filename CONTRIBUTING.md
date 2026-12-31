@@ -2539,10 +2539,11 @@ operators and Breez. The wallet reaches no other host but for the device's own r
 
 A fourth named exception, the device's own requests of scan to pay, was decided by the owner on 2026-12-17 (D1 and
 D2; the second exception of wallet-api's architecture rule and of rule 8 of its REVIEW.md; wallet-api
-`docs/spark-scan-to-pay.md`, section 3). D1: "after the user's yes the device fetches the invoice from the DFX API
-itself, host from its own fixed list, host and link id from the scanned text, signs only on exact match". D2:
-"Lightning addresses/LNURL-pay of any host: the device fetches pay request and invoice from the scanned host and pays
-exactly that invoice". For D1, after the user's yes and before it signs, the device asks the DFX API itself for the
+`docs/spark-scan-to-pay.md`, section 3). D1 is the direct check: once the user has confirmed, the device itself
+fetches the invoice from the DFX API, with the host from its own fixed list and the host and link id from the scanned
+text, and it signs only when the invoice matches exactly. D2 covers a Lightning address or an LNURL-pay of any host:
+the device itself fetches the pay request and the invoice from the scanned host and pays exactly that invoice. For D1,
+after the user's yes and before it signs, the device asks the DFX API itself for the
 invoice of the scanned payment link and signs only exactly the invoice of the package. `@dfx.swiss/wallet` chooses the URL (its own host list per environment, host and link id from
 the scanned text, never from a server answer) and checks the answer; the app only sends that one GET:
 `passkey-lnurl-direct.ts` is the only wallet file that may use `fetch` (by its bare name), without cookie, login,
@@ -2993,9 +2994,9 @@ requests once this page is merged.
 ## Password wallets are equal to PRF wallets
 
 **A password wallet is a full DFX Web Wallet.** This is binding, decided by the owner on 2026-12-11, and every review
-checks it: "Password-protected wallets must be absolutely equal to passkey wallets. With a passkey that has PRF, the PRF
-module signs (unlocks the key material); with a passkey without PRF, the password signs." The same rule is in the
-CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
+checks it: a password-protected wallet is equal in every respect to a passkey wallet. The two differ only in what
+signs: the PRF module, which unlocks the key material, where the passkey has PRF, and the password where it has none.
+The same rule is in the CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
 
 1. An account of the DFX Web Wallet keeps its seed in one of two ways (wallet-api `seedProtection`): `prf`, derived from
    the PRF output of the passkey, or `password`, a ciphertext opened with the personal password (switch
