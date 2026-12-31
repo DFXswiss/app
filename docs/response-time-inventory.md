@@ -243,6 +243,15 @@ The pages of DFXswiss/app#2447 (the glass design of the DFX Web Wallet) stand in
 | Pages `/wallet`, `/wallet/receive`, `/wallet/receive/choice`, `/wallet/receive/address`, `/wallet/send`, `/wallet/send/choice`, `/wallet/send/address`, `/wallet/buy`, `/wallet/sell`, `/wallet/ultra`, `/wallet/referral`, `/wallet/fiat-balance`, `/wallet/hardware`, `/wallet/new`, `/wallet/support`, `/wallet/support/new`, `/wallet/support/ticket`, `/wallet/kyc`, `/wallet/wallets`, `/wallet/words`, `/wallet/other-app`, `/wallet/block-passkey` and `/wallet/tx/:txid` with the glass design (switch `walletGlassDesign`: the shared wallet surfaces, the dock and the choice pages) | the change adds no backend route and changes none; Send everything also asks the existing value route for the balance; the timing cases of the full-stack harness need a stack with production-like row counts, and the stack `node scripts/response-times/measure.js` starts today holds too few rows to supply that figure | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2447 |        500 |
 | Pages `/connect`, `/login`, `/login/key-pair`, `/login/mail` and `/login/wallet`, which import the list of the wallet's routes (`passkey-wallet-routes.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                     | the change adds names of wallet pages to that list and changes neither a view nor a request of these pages; the stack holds too few rows as above                                                                                                                                                                            | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2532 |        500 |
 
+Not measured either for DFXswiss/app#2704 (the new default of the glass design), each page with the maximum of 500 ms:
+
+- Pages: `/connect`, `/login`, `/login/mail`, `/login/wallet`, `/login/key-pair`, `/wallet/kyc`, `/wallet/support`,
+  `/wallet/support/new`, `/wallet/support/ticket`, `/wallet/receive/choice`, `/wallet/send/choice`, `/wallet/wallets`,
+  `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey`.
+- Reason: the change adds no backend route and changes none; `node scripts/response-times/measure.js` needs the DFX API
+  beside the app, and the environment that built the change could not check that repository out.
+- Run that will deliver the figures: a heavy run with the page measurement of DFXswiss/app#2363.
+
 The page of DFXswiss/app#2607 (the steady payment screen of a Lightning or Spark payment) stands in a table of its own:
 
 | Page or call                                                                                                                                                                                                                                                                                                               | Reason it is not measured                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Run that will deliver the figure                                                                                                                                                                       | Pull request      | Maximum ms |
@@ -325,6 +334,21 @@ it does, those entries stay here, and DFXswiss/app#2601 names them as gaps.
   like production's can only come from a full-stack E2E run with such a volume, and those runs are held. Run that
   delivers the figure: the full-stack E2E with a volume like production's, through the wallet's confirmation of a
   purchase, once the owner releases the heavy runs. Entered by DFXswiss/app#2174.
+- **`POST /v1/auth/addressStatus`, with the `GET /v1/auth/signMessage` before it (whether DFX knows the login address of
+  a new passkey wallet; asked over the DFX session of an account with `capabilities.canAddLoginAddress`, and again after
+  an add that failed).** Maximum 500 ms. Reason: only an action of the visitor sends it (Buy, Sell and the other DFX
+  sign-ins of the wallet, the passkey on `/login/passkey`), so no page measurement reaches it, and its figure at
+  front-api at a volume like production's can only come from a heavy run. The DFX API alone took 19.0 and 26.7 ms, one
+  request each, on its test database (`docs/response-times/` of DFXswiss/backend, 2026-12-30 and 2026-12-31), which is
+  no proof for production's volume. Run that delivers the figure: a full-stack run at a volume like production's that
+  records the times of single calls; the question of the account in `e2e-stack/specs/wallet-entry-points.spec.ts` sends
+  the request. Entered by DFXswiss/app#2701.
+- **`POST /v1/auth` with `accountId` (the choice "Add to this account" of the same question).** Maximum 500 ms. Reason:
+  as above; only the click sends it. The DFX API alone took 203.9, 320.7 and 340.3 ms, single requests on its test
+  database (`docs/response-time-inventory.md` of DFXswiss/backend, DFXswiss/backend#7437, test run tr-ea859a713553,
+  2026-12-31), within the maximum and no proof for production's volume. Run that delivers the figure: as above; the case
+  "/login/passkey adds a new wallet to the signed-in mail account where the DFX API allows it" of the same spec sends the
+  request. Entered by DFXswiss/app#2701.
 
 | Page or call                                                                                                 | Waited for by | Why not measured                                                                          | Run that delivers the figure                                                                                                                  | Entered by        | Maximum ms |
 | ------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
