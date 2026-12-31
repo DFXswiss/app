@@ -97,12 +97,18 @@ const mockIsOwnSession = jest.fn();
 const mockReplacesSession = jest.fn();
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   DfxReplaceNotConfirmed: class DfxReplaceNotConfirmed extends Error {},
+  DfxAddRefused: class DfxAddRefused extends Error {},
   evmLogin: () => ({ address: 'evm login of the ring' }),
   usePasskeyDfxAccount: (invitation?: boolean) => {
     mockDfxAccountInvitation(invitation);
     return {
       connect: mockConnect,
       replacesSession: (keys: unknown, renew?: boolean) => mockReplacesSession(keys, renew) === true,
+      // passkey-replace-session.test.tsx covers the choice of the account with the real hook
+      accountToAddTo: () => undefined,
+      accountLoaded: () => Promise.resolve(),
+      failedAdd: () => undefined,
+      forgetFailedAdd: () => undefined,
       disconnect: mockDisconnect,
       isOwnSession: (keys: unknown) => mockIsOwnSession(keys),
       invitationPending: mockInvitationPending,

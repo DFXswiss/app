@@ -6,6 +6,11 @@ import { storageGet } from './safe-storage';
 const SESSION_KEY = 'dfx.authenticationToken';
 const ACTIVE_WALLET_KEY = 'dfx.srv.activeWallet';
 
+/** The DFX session stored on this device now: another tab may have signed in or out since this one loaded. */
+export function storedSessionToken(): string | undefined {
+  return storageGet('localStorage', SESSION_KEY) || undefined;
+}
+
 /**
  * Whether a sign-in of `wallet` with `address` would replace the DFX session stored on this device. The SDK reads the
  * stored token only once, when the page loads, and tabs do not tell each other about a sign-in, so the in-memory state
@@ -15,7 +20,7 @@ const ACTIVE_WALLET_KEY = 'dfx.srv.activeWallet';
  * `address` and the stored wallet type is `wallet`.
  */
 export function storedSessionReplacedBy(wallet: string, address: string): boolean {
-  const token = storageGet('localStorage', SESSION_KEY);
+  const token = storedSessionToken();
   if (!token) return false;
   let claims: { address?: unknown; exp?: unknown };
   try {
