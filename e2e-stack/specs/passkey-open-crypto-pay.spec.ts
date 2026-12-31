@@ -95,8 +95,9 @@ type Payment = {
 /**
  * A pending payment of AMOUNT_CHF of a new payment link, its code as the merchant's screen shows it for the DEV build,
  * and what the DFX API of the DEV pair answers to that code. Both wallet-api processes on DEV's profile read it there.
+ * `device` is the environment of the build that scans it, which decides the name of the DFX API in the link.
  */
-async function newPaymentLink(tag: string): Promise<PaymentLink> {
+async function newPaymentLink(tag: string, device: 'dev' | 'loc'): Promise<PaymentLink> {
   const owner = await createUser({ tag, language: 'EN', kycLevel: 30, completePersonalData: true });
   const link = await createPaymentLink(owner.jwt, { tag, amount: AMOUNT_CHF, label: `e2e-${tag}` });
   if (link.paymentId === undefined) throw new Error('createPaymentLink created no pending payment');
@@ -104,9 +105,10 @@ async function newPaymentLink(tag: string): Promise<PaymentLink> {
   const answer = await fetch(`${HOSTED[SPARK_ENV].frontApi}${path}`);
   if (answer.status !== 200) throw new Error(`GET ${path} of the DFX API: HTTP ${answer.status}`);
   const offer = (await answer.json()) as DfxOffer;
-  // The link names the DFX API as that API names itself in its callback: `http://localhost:3000` on `loc`. wallet-api
-  // refuses a callback on another origin than the link's; compose.yml gives it that origin in LNURL_LOCAL_ORIGINS.
-  const { origin } = new URL(offer.callback);
+  // The device reads a link of the DFX API of its own environment only: https://dev.api.dfx.swiss for the DEV build, for
+  // a loc build the name that API gives itself in its callback, http://localhost:3000. wallet-api refuses a callback on
+  // another origin than the link's, so it reads each name where the callback has it too (LNURL_LOCAL_ORIGINS, compose.yml).
+  const origin = device === 'dev' ? `https://${HOSTED[SPARK_ENV].apiHost}` : new URL(offer.callback).origin;
   return {
     id: link.uniqueId,
     paymentId: link.paymentId,
@@ -185,7 +187,7 @@ test.describe('OpenCryptoPay of the passkey wallet on the DEV pair', () => {
     test.setTimeout(300_000);
     const on = followWalletApiFeature(features, FEATURE);
     const { page, accountId, requests } = wallet;
-    const link = await newPaymentLink('ocp-offer');
+    const link = await newPaymentLink('ocp-offer', 'dev');
     const payment = followPayment(page);
     const since = requests.length;
     const answers = (path: string) =>
@@ -241,7 +243,7 @@ test.describe('OpenCryptoPay of the passkey wallet on the DEV pair', () => {
   test('2. a scanned payment link paid over Lightning', async () => {
     test.setTimeout(600_000);
     test.skip(!followWalletApiFeature(features, FEATURE), `wallet-api in ${SPARK_ENV} has ${FEATURE} off`);
-    const link = await newPaymentLink('ocp-lightning');
+    const link = await newPaymentLink('ocp-lightning', 'dev');
     test.skip(!canPay(link, 'Lightning'), 'the DFX API of the harness offers no Lightning for a payment link');
     const { page, accountId } = wallet;
     await receiveFromFaucet(wallet, 50_000);
@@ -266,7 +268,7 @@ test.describe('OpenCryptoPay of the passkey wallet on the regtest chain', () => 
   test('3. a scanned payment link paid on the Bitcoin network', async ({ page }) => {
     test.setTimeout(600_000);
     test.skip(!followWalletApiFeature(await walletApiFeatures('locdev'), FEATURE), `wallet-api has ${FEATURE} off`);
-    const link = await newPaymentLink('ocp-bitcoin');
+    const link = await newPaymentLink('ocp-bitcoin', 'loc');
     test.skip(!canPay(link, 'Bitcoin'), 'the DFX API of the harness offers no Bitcoin for a payment link');
     await fundedWallet(page, 'OpenCryptoPay on-chain');
     const payment = followPayment(page);
@@ -328,7 +330,7 @@ test.describe('OpenCryptoPay of the passkey wallet on the regtest chain', () => 
       await mineBlocks(1);
       await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }), 180_000);
 
-      const link = await newPaymentLink('ocp-off');
+      const link = await newPaymentLink('ocp-off', 'loc');
       const asked = recordRequests(page, [ROUTES]);
       await showOnCamera(link.code);
       await scan(page);

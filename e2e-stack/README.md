@@ -546,7 +546,10 @@ leaves out is in the reality declaration of `docs/test-architecture.md`.
 `specs/passkey-open-crypto-pay.spec.ts` scans a real pending payment link of the harness's DFX API. Its first two cases
 run on the DEV pair with the helpers above, the Bitcoin case on `frontend-locdev`, the case with the feature off on
 `frontend-locstg`. wallet-api reads a link at the DFX API its `LNURL_LOCAL_ORIGINS` names (`wallet-api-dev` and
-`wallet-api-locdev`: `front-api-dev`). The two paying cases are skipped with their reason until the services offer a
+`wallet-api-locdev`: `front-api-dev`). The DEV build scans a link of `https://dev.api.dfx.swiss`, which its device reads
+alone; `tls-edge` (port 8081) passes `front-api-dev` on under that name, because the harness's DFX API writes
+`http://localhost:3000` into the callback and wallet-api takes a callback only on the origin of the link. The loc builds
+scan a link of `http://localhost:3000`. The two paying cases are skipped with their reason until the services offer a
 method: the DFX API offers a payment link neither Lightning nor Bitcoin in its `loc` environment, and wallet-api serves
 the Bitcoin method on mainnet only. The head of the spec names the files. Alone:
 `npm run e2e:stack -- specs/passkey-open-crypto-pay.spec.ts`.

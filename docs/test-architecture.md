@@ -2165,7 +2165,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   proves today: with the feature on, wallet-api reads the link at the DFX API, finds no method the wallet serves, keeps
   that result, and the page says that the link has no way to pay, without a new offer and without a payment; with it
   off, wallet-api refuses the routes, the scanned link opens no OpenCryptoPay view and asks for no payment, and a
-  scanned Bitcoin address is paid on the regtest chain as before. It does not prove the offer with merchant, amount,
+  scanned Bitcoin address is paid on the regtest chain as before. One value is replaced on the way: the DFX API of the
+  harness runs as `loc` and names itself `http://localhost:3000` in the callback of a link, where the deployed one names
+  `https://dev.api.dfx.swiss`; for the DEV build `tls-edge` writes the deployed name into those answers
+  (`e2e-stack/images/tls-edge/nginx.conf`), so a green run does not prove which name the deployed DFX API writes. It does
+  not prove the offer with merchant, amount,
   time left and methods, nor a payment by either method: case 1 asserts the offer and cases 2 and 3 pay only once the
   services offer a method, and until then cases 2 and 3 are skipped with that reason. The DFX API's `loc` environment
   offers a payment link neither Bitcoin (no fee for it on `loc`) nor Lightning (no payout over Lightning and no stand-in
