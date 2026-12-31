@@ -1184,10 +1184,16 @@ describe('WalletSellFlow for an EVM asset', () => {
     expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent('already belongs to another DFX account');
     expect(primary()).toBeDisabled();
     view.unmount();
-    const denied = show(evmQuote({ state: { kind: 'evmLogin', fault: 'denied' } }));
-    expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent('cannot be added to your DFX account');
-    expect(primary()).toBeDisabled();
-    denied.unmount();
+    for (const [fault, text] of [
+      ['denied', 'cannot be added to your DFX account'],
+      ['country', 'from the country of your internet connection'],
+      ['blocked', 'DFX does not allow a sign-in with the EVM address of this wallet.'],
+    ]) {
+      const refused = show(evmQuote({ state: { kind: 'evmLogin', fault } }));
+      expect(screen.getByTestId('wallet-sell-evm-login')).toHaveTextContent(text);
+      expect(primary()).toBeDisabled();
+      refused.unmount();
+    }
     for (const [fault, text] of [
       ['failed', 'could not be added to your DFX account'],
       ['refused', 'DFX did not accept the EVM address of this wallet for this order.'],

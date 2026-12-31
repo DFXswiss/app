@@ -49,8 +49,16 @@ const calls = (url: string): Config[] =>
   mockCall.mock.calls.map(([config]) => config as Config).filter((config) => config.url === url);
 
 const signLogin = jest.fn();
+const sessionEnded = jest.fn();
 const evm = (overrides: Record<string, unknown> = {}) =>
-  ({ address: ADDRESS, loginAddress: 'bc1qlogin', networks: ['Ethereum'], signLogin, ...overrides }) as never;
+  ({
+    address: ADDRESS,
+    loginAddress: 'bc1qlogin',
+    networks: ['Ethereum'],
+    signLogin,
+    sessionEnded,
+    ...overrides,
+  }) as never;
 
 const refuse = (statusCode: number, code?: string) => () => {
   throw Object.assign(new Error('refused'), { statusCode, code });
@@ -61,6 +69,7 @@ beforeEach(() => {
   mockSessionUser = undefined;
   signLogin.mockReset();
   signLogin.mockReturnValue('0xsignature');
+  sessionEnded.mockReset();
   answers = {
     user: () => ({ accountId: 7, activeAddress: { wallet: 'DFX Wallet' } }),
     [`auth/signMessage?address=${ADDRESS}`]: () => ({ message: 'login text' }),
@@ -440,6 +449,8 @@ describe('the EVM address with a DFX API that adds it to a named account', () =>
     [409, 'ACCOUNT_UPDATE_IN_PROGRESS', 'busy'],
     [400, 'INVALID_SIGNATURE', 'signature'],
     [401, 'INVALID_CREDENTIALS', 'signature'],
+    [403, 'IP_COUNTRY_NOT_ALLOWED', 'country'],
+    [403, 'LOGIN_DENIED', 'blocked'],
     [403, 'TFA_REQUIRED', 'failed'],
     [401, undefined, 'failed'],
     [409, undefined, 'failed'],
@@ -449,6 +460,8 @@ describe('the EVM address with a DFX API that adds it to a named account', () =>
     await expect(buy()).rejects.toMatchObject({ name: 'EvmLoginError', fault });
     expect(calls('auth').map((config) => config.token)).toEqual([SESSION]);
     expect(calls('buy/paymentInfos')).toHaveLength(0);
+    // Only the two that say so of the wallet's own session end it, and exactly that one.
+    expect(sessionEnded.mock.calls).toEqual(fault === 'session' || fault === 'merged' ? [[SESSION]] : []);
   });
 
   it('passes on that DFX could not be reached', async () => {

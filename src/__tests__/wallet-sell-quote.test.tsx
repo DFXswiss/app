@@ -283,7 +283,18 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
     expect(result.current.state).toMatchObject({ kind: 'error', message: SELL_OFFER_INVALID });
   });
 
-  it.each(['taken', 'denied', 'session', 'merged', 'busy', 'signature', 'failed', 'refused'] as const)(
+  it.each([
+    'taken',
+    'denied',
+    'session',
+    'merged',
+    'busy',
+    'signature',
+    'country',
+    'blocked',
+    'failed',
+    'refused',
+  ] as const)(
     'says when the EVM address could not be used (%s)',
     async (fault) => {
       receiveSell.mockRejectedValue(new EvmLoginError(fault));
@@ -373,17 +384,29 @@ describe('useWalletSellQuote with the EVM side of the wallet', () => {
     expect(spendable).toHaveBeenCalledTimes(2);
   });
 
-  it('quotes no amount a number would change', async () => {
+  // An asset of 18 decimals: only the precision of a number can refuse these amounts, never the asset's own limit.
+  it.each([
+    ['999999999.99999999', '999999999.9999999', 1000000000],
+    // The first integer a number cannot hold, and the last one before it.
+    ['9007199254740993', '9007199254740992', 9007199254740992],
+  ])('quotes no amount a number would change (%s), and the one beside it', async (lossy, exact, rounded) => {
+    const ETH = { ...USDC, id: 4, name: 'ETH', uniqueName: 'Ethereum/ETH', type: 'Coin', chainId: undefined, decimals: 18 };
+    mockGetAssets.mockImplementation((chains: string[]) => (chains[0] === 'Bitcoin' ? [COIN] : [ETH]));
+    expect(Number(lossy)).toBe(rounded);
     spendable.mockResolvedValue(undefined);
     const { result } = show();
-    act(() => result.current.setAsset('Ethereum/USDC'));
-    act(() => result.current.setAmount('999999999.999999'));
-    expect(result.current.amount).toBe('999999999.999999');
-    act(() => result.current.setAmount('999999999.99999999'));
-    expect(result.current.amount).toBe('999999999.999999');
+    act(() => result.current.setAsset('Ethereum/ETH'));
+    act(() => result.current.setAmount('1'));
+    act(() => result.current.setAmount(lossy));
+    expect(result.current.amount).toBe('1');
     await settle();
-    expect(receiveSell).toHaveBeenCalledWith(expect.objectContaining({ amount: 999999999.999999 }));
-    expect(receiveSell).not.toHaveBeenCalledWith(expect.objectContaining({ amount: 1000000000 }));
+    expect(receiveSell).toHaveBeenCalledWith(expect.objectContaining({ amount: 1 }));
+    expect(receiveSell).not.toHaveBeenCalledWith(expect.objectContaining({ amount: rounded }));
+
+    act(() => result.current.setAmount(exact));
+    expect(result.current.amount).toBe(exact);
+    await settle();
+    expect(receiveSell).toHaveBeenCalledWith(expect.objectContaining({ amount: Number(exact) }));
   });
 });
 

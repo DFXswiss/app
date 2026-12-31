@@ -338,7 +338,18 @@ describe('useWalletBuyQuote with the EVM side of the wallet', () => {
     }
   });
 
-  it.each(['taken', 'denied', 'session', 'merged', 'busy', 'signature', 'failed', 'refused'] as const)(
+  it.each([
+    'taken',
+    'denied',
+    'session',
+    'merged',
+    'busy',
+    'signature',
+    'country',
+    'blocked',
+    'failed',
+    'refused',
+  ] as const)(
     'says when the EVM address could not be used (%s)',
     async (fault) => {
       receiveBuy.mockRejectedValue(new EvmLoginError(fault));

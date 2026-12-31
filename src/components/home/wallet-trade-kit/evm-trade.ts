@@ -1,6 +1,7 @@
 import { Asset, AssetType, Blockchain, Sell } from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
 import { Evm } from '../../../util/evm';
+import { SIGN_IN_CODES } from '../../../util/login-address.util';
 import type { WalletEvmAsset, WalletEvmPayment } from '../wallet/passkey-desk';
 
 // The EVM side of the wallet's purchase and sale as plain functions: which asset on which network is chosen, and
@@ -13,15 +14,29 @@ import type { WalletEvmAsset, WalletEvmPayment } from '../wallet/passkey-desk';
 // - `merged`: that account was merged into another one;
 // - `busy`: that account is being changed, the same request can succeed a moment later;
 // - `signature`: the DFX API did not accept the signature of the address;
+// - `country`: the DFX API takes no sign-in from the country of the connection;
+// - `blocked`: the DFX API gives this address or its account no sign-in;
 // - `failed`: it was not signed in to the wallet's own account for any other reason;
 // - `refused`: DFX refused the order's new token of it.
-export type EvmLoginFault = 'taken' | 'denied' | 'session' | 'merged' | 'busy' | 'signature' | 'failed' | 'refused';
+export type EvmLoginFault =
+  | 'taken'
+  | 'denied'
+  | 'session'
+  | 'merged'
+  | 'busy'
+  | 'signature'
+  | 'country'
+  | 'blocked'
+  | 'failed'
+  | 'refused';
 
-// What the page offers then: the same order once more, the way back into the wallet, which signs in again, or nothing,
-// where asking again changes nothing and another asset does.
+// What the page offers then: the same order once more, the way back into the wallet, which signs in again at its next
+// use of DFX (WalletTradeEvm.sessionEnded), or nothing, where the same request cannot succeed.
 export const EVM_LOGIN_WAYS: Record<EvmLoginFault, 'retry' | 'leave' | 'none'> = {
   taken: 'none',
   denied: 'none',
+  country: 'none',
+  blocked: 'none',
   session: 'leave',
   merged: 'leave',
   busy: 'retry',
@@ -30,17 +45,24 @@ export const EVM_LOGIN_WAYS: Record<EvmLoginFault, 'retry' | 'leave' | 'none'> =
   refused: 'retry',
 };
 
-// The codes POST /v1/auth answers with `accountId` (sign-in-error.ts of DFXswiss/backend). INVALID_CREDENTIALS is the
-// refused signature of an address the account has already; the API sends that code only while its service switch
-// signInErrorCodes is on.
+// The refusals of every sign-in, with and without `accountId`. The app's normal sign-in offers no retry after these two
+// either (FINAL_API_CODES of wallet-login-error.ts).
+const SIGN_IN_FAULTS: Readonly<Record<string, EvmLoginFault>> = {
+  [SIGN_IN_CODES.countryNotAllowed]: 'country',
+  [SIGN_IN_CODES.loginDenied]: 'blocked',
+};
+
+// The codes POST /v1/auth answers with `accountId`. INVALID_CREDENTIALS is the refused signature of an address the
+// account has already; the API sends that code and the two above only while its service switch signInErrorCodes is on.
 const LINK_FAULTS: Readonly<Record<string, EvmLoginFault>> = {
-  SESSION_ACCOUNT_MISMATCH: 'session',
-  ACCOUNT_MERGED: 'merged',
-  ACCOUNT_CANNOT_ADD_ADDRESS: 'denied',
-  ADDRESS_LINKED_TO_OTHER_ACCOUNT: 'taken',
-  ACCOUNT_UPDATE_IN_PROGRESS: 'busy',
-  INVALID_SIGNATURE: 'signature',
-  INVALID_CREDENTIALS: 'signature',
+  ...SIGN_IN_FAULTS,
+  [SIGN_IN_CODES.sessionMismatch]: 'session',
+  [SIGN_IN_CODES.accountMerged]: 'merged',
+  [SIGN_IN_CODES.cannotAddAddress]: 'denied',
+  [SIGN_IN_CODES.linkedToOther]: 'taken',
+  [SIGN_IN_CODES.updateInProgress]: 'busy',
+  [SIGN_IN_CODES.invalidSignature]: 'signature',
+  [SIGN_IN_CODES.invalidCredentials]: 'signature',
 };
 
 // What a refusal of POST /v1/auth says of the EVM address, or undefined where the API did not answer (no connection, a
@@ -52,10 +74,9 @@ export function evmLinkFault(
 ): EvmLoginFault | undefined {
   const { statusCode = 0, code } = error;
   if (statusCode < 400 || statusCode >= 500) return undefined;
-  if (!named) return statusCode === 409 ? 'taken' : 'failed';
-  return typeof code === 'string' && Object.prototype.hasOwnProperty.call(LINK_FAULTS, code)
-    ? LINK_FAULTS[code]
-    : 'failed';
+  const faults = named ? LINK_FAULTS : SIGN_IN_FAULTS;
+  if (typeof code === 'string' && Object.prototype.hasOwnProperty.call(faults, code)) return faults[code];
+  return !named && statusCode === 409 ? 'taken' : 'failed';
 }
 
 // The texts of these, in screens/buy.
@@ -70,6 +91,10 @@ export const EVM_LOGIN_TEXTS: Record<EvmLoginFault, string> = {
   busy: 'Your DFX account is being updated, so the EVM address of this wallet was not added yet. Nothing was ordered. Please try again.',
   signature:
     'DFX did not accept the signature of the EVM address of this wallet. Nothing was ordered. Please try again.',
+  country:
+    'DFX does not allow a sign-in from the country of your internet connection, so the EVM address of this wallet cannot be used. Nothing was ordered. If you have questions, contact DFX support.',
+  blocked:
+    'DFX does not allow a sign-in with the EVM address of this wallet. Nothing was ordered. Choose Bitcoin, or contact DFX support.',
   failed:
     'The EVM address of this wallet could not be added to your DFX account. Nothing was ordered. Please try again.',
   refused: 'DFX did not accept the EVM address of this wallet for this order. Nothing was ordered. Please try again.',

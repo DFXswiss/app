@@ -269,6 +269,58 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockLogin.mock.calls[0][8]).toBe(true);
   });
 
+  describe('after DFX refused a session of the wallet as ended', () => {
+    const ENDED = 'dfx-session-refused';
+
+    function refused() {
+      mockLoggedIn = true;
+      mockActiveWallet = 'Passkey';
+      mockSessionAddress = LOGIN_ADDRESS;
+      mockAuthToken = ENDED;
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      result.current.sessionEnded(ENDED);
+      return result;
+    }
+
+    it('counts it as its own only for the page that says so, and renews it without it', async () => {
+      const result = refused();
+      expect(result.current.isOwnSession(keys)).toBe(false);
+      expect(result.current.isOwnSession(keys, true)).toBe(true);
+      expect(result.current.replacesSession(keys)).toBe(false);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+
+      await result.current.connect(keys, false);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockLogin.mock.calls[0][6]).toBe(false);
+      expect(mockLogin.mock.calls[0][8]).toBe(true);
+
+      // The new session is another token.
+      mockAuthToken = 'dfx-session-renewed';
+      expect(result.current.isOwnSession(keys)).toBe(true);
+      await result.current.connect(keys, false);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks before the renewal replaces the session another tab stored, and offers no account to add to', async () => {
+      mockReplacesStored.mockReturnValue(true);
+      mockUser = { accountId: 7, capabilities: { canAddLoginAddress: true } };
+      const result = refused();
+      expect(result.current.replacesSession(keys)).toBe(true);
+      expect(result.current.accountToAddTo(keys)).toBeUndefined();
+      await expect(result.current.connect(keys, false)).rejects.toBeInstanceOf(DfxReplaceNotConfirmed);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('leaves the session of another account alone', () => {
+      const result = refused();
+      mockAuthToken = 'dfx-session-of-another-account';
+      expect(result.current.isOwnSession(keys)).toBe(true);
+      expect(result.current.replacesSession(keys)).toBe(false);
+    });
+  });
+
   // SEC-275: over the live session of another account the sign-in replaces it, so the wallet context sends only what
   // this page load's own link brought; without a live session it replaces nothing. Replacing needs the customer's yes.
   it.each([
