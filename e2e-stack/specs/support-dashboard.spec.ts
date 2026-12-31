@@ -396,6 +396,18 @@ test.describe('Support dashboard (staff)', () => {
       const nameRow = page.getByRole('row').filter({ has: page.getByText('DFX Name:', { exact: true }) });
       await expect(nameRow).toBeVisible({ timeout: 15000 });
       await expect(nameRow.getByRole('img', { name: 'VIP customer', exact: true })).toHaveCount(stars);
+
+      // A ticket opened a moment ago stands in the overview's list of the wait tier New.
+      await openScreen(page, '/support/dashboard', jwt);
+      await page
+        .getByText('Waiting longer than', { exact: true })
+        .locator('xpath=following-sibling::div[1]')
+        .getByRole('button')
+        .filter({ has: page.locator('span', { hasText: /^New$/ }) })
+        .click();
+      const item = page.locator('#waiting').getByRole('listitem').filter({ hasText: name });
+      await expect(item).toBeVisible({ timeout: 15000 });
+      await expect(item.getByRole('img', { name: 'VIP customer', exact: true })).toHaveCount(stars);
     }
 
     expect(position.size, 'the API answers the field for both tickets or for none').toBe(1);

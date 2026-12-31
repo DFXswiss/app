@@ -159,6 +159,7 @@ test.describe('Staff support - VIP customer', () => {
     await expect(mine.getByText(VIP_NAME)).toBeVisible();
 
     await expect(star(mine)).toHaveCount(2);
+    await expect(star(page.locator('#waiting'))).toHaveCount(1);
     await expect(page).toHaveScreenshot('support-vip-customer-03-overview.png', { fullPage: true });
   });
 

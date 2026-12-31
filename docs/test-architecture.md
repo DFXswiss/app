@@ -181,7 +181,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   the name the API looks for.
 - **The VIP customer visuals and the full-stack case supply the volume's result and the volume.**
   `e2e/support-vip-customer.spec.ts` answers the ticket list and the ticket data itself, with `isVipCustomer` as fixed
-  values, so a green run proves how the screens show those answers, not who is a VIP customer. The VIP customer case of
+  values, so a green run proves how the screens show those answers, not who is a VIP customer. It also builds the staff
+  session and answers `GET /v2/user` with the staff capabilities, so it does not prove who may open these screens. The
+  VIP customer case of
   `e2e-stack/specs/support-dashboard.spec.ts` writes `user_data.buyVolume` by SQL, because the payment chain does not
   run in the harness, and reads the answer of the real API. A green run does not prove that a transaction raises that
   volume, and while the API leaves the field out it proves only that the screens show no star.
