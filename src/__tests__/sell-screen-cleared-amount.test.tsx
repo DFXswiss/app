@@ -2649,6 +2649,19 @@ describe('SellScreen', () => {
         expect(mockSendTransaction).not.toHaveBeenCalled();
       });
 
+      it.each([
+        ['in another currency', { currency: eur, estimatedAmount: 300 }],
+        ['to another account', { beneficiary: { iban: bankAccountAlt.iban } }],
+      ])('asks again for an offer that pays out %s than the one chosen', async (_case, change) => {
+        mockReceiveFor.mockImplementationOnce((req: any) => Promise.resolve(answer(req, change)));
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(answer(req, { estimatedAmount: 239 })));
+        await confirm();
+        await flushQuote();
+        expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(1);
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('239');
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      });
+
       it('keeps an amount entered while that offer was asked for', async () => {
         let resolve: (value: unknown) => void = () => undefined;
         mockReceiveFor.mockImplementationOnce(() => new Promise((done) => (resolve = done)));

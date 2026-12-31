@@ -62,6 +62,8 @@ export interface FiatBalanceSell {
   asset: FiatBalanceSellAsset;
   amount: number;
   currency: FiatBalanceSellCurrency;
+  /** Named only where the API pays out to a bank account; the confirmation compares it (`saleQuoteHolds`). */
+  beneficiary?: { iban?: string };
   estimatedAmount: number;
   exchangeRate?: number;
   minVolume?: number;

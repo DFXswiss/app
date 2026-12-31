@@ -750,6 +750,29 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
     });
 
+    // A higher number in another currency is no higher payout; it is never credited to the balance of this page.
+    it('pays no sale the DFX API credits in another currency, and shows that currency', async () => {
+      await quotedSale();
+      mockSell.mockResolvedValue({ ...SELL, id: 10, currency: { id: 2, name: 'EUR' }, estimatedAmount: 95 });
+      for (let click = 0; click < 2; click += 1) {
+        await press('Pay from wallet');
+        expect(screen.getByTestId('fiat-sell-details')).toHaveTextContent(fiat(95, 'EUR'));
+        expect(screen.getByRole('status')).toHaveTextContent('The offer for this sale changed. Nothing was sent.');
+      }
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another account', { beneficiary: { iban: 'DE02' } }],
+      ['another network', { asset: { ...SELL.asset, blockchain: 'Lightning' } }],
+    ])('sends nothing before a new confirmation when the new quote names %s', async (_case, change) => {
+      await quotedSale();
+      mockSell.mockResolvedValue({ ...SELL, id: 10, ...change });
+      await press('Pay from wallet');
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent('The offer for this sale changed. Nothing was sent.');
+    });
+
     it('asks again by the amount as entered, not by the rounded one of the quote', async () => {
       mockSell.mockResolvedValue({ ...SELL, amount: 0.0012345 });
       mockSendTransaction.mockResolvedValue('txid');
@@ -845,6 +868,7 @@ describe('FiatBalanceScreen', () => {
 
       expect(screen.getByText(KEPT_PAYMENT_WAITS)).toBeInTheDocument();
       expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
+      expect(screen.getByTestId('fiat-sell-details')).not.toHaveTextContent('bcrt1qdeposit');
       expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     });
@@ -891,6 +915,7 @@ describe('FiatBalanceScreen', () => {
       expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
       expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
+      expect(screen.getByTestId('fiat-sell-details')).not.toHaveTextContent('bcrt1qdeposit');
       expect(keptSellPayment(WALLET)).toBeUndefined();
     });
 

@@ -22,7 +22,7 @@ import {
   type KeptSellPayment,
   type SellPayment,
 } from '../../../hooks/sell-shared.hook';
-import { SALE_QUOTE_CHANGED } from '../../../util/sell-failure';
+import { SALE_QUOTE_CHANGED, salePaysTo } from '../../../util/sell-failure';
 import { Modal } from '../../modal';
 import { AddBankAccount } from '../../payment/add-bank-account';
 import { walletFeeRows } from '../../exchange-rate';
@@ -97,12 +97,6 @@ export function saleQuoteErrorAction(error: TransactionError): QuoteErrorAction 
   return error === TransactionError.LIMIT_EXCEEDED ? 'limit' : quoteErrorAction(error, false);
 }
 
-// Two spellings of one IBAN: spaces and case do not count.
-export function sameIban(a: string, b: string): boolean {
-  const plain = (iban: string) => iban.replace(/\s+/g, '').toUpperCase();
-  return plain(a) === plain(b);
-}
-
 type Step = 'form' | 'review';
 
 export interface WalletSellFlowProps {
@@ -161,7 +155,8 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
   const busy = payment.isProcessing;
 
   // The title bar names the step; Back of the review returns to the amount (not while the payment runs), Back of the
-  // confirmation leaves the page. One way back only, at the top left.
+  // confirmation leaves the page. One way back only, at the top left. The sentence of a payment that is out already goes
+  // back with the person.
   useEffect(() => {
     const reviewing = step === 'review' && !done && !payment.keptPayment;
     pageStep?.report(reviewing ? 'Check the sale' : undefined);
@@ -172,11 +167,17 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
           ? () => {
               setStep('form');
               setPayError(undefined);
-              payment.setWalletError(undefined);
+              if (!payment.alreadyOut) payment.setWalletError(undefined);
             }
           : undefined,
     );
-  }, [step, done, busy, payment.keptPayment]);
+  }, [step, done, busy, payment.keptPayment, payment.alreadyOut]);
+  // A sale whose payment is out already leaves the form without its amount: Continue would take the same sale to the
+  // review again, by its offer or a new one of the same amount. A new amount is a new sale and takes the sentence away.
+  const soldAlready = step === 'form' && payment.alreadyOut;
+  useEffect(() => {
+    if (soldAlready) quote.setAmount('');
+  }, [soldAlready]);
   useEffect(
     () => () => {
       pageStep?.report(undefined);
@@ -194,8 +195,13 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
       reviewed?.asset && isEvmAsset(reviewed.asset)
         ? judgeEvmSellAnswer(order, reviewed.amount as number, reviewed.asset, trade.address as string)
         : judgeSellAnswer(order, order.amount);
-    // The review stays with the asset it was opened for (saleQuoteHolds compares it too).
-    if (problem === undefined && order.asset.id === reviewed?.asset?.id) {
+    // The review stays with the asset, the payout currency and the account it was opened for (saleQuoteHolds and pay()
+    // compare them too): it shows that account, never the one an order names.
+    if (
+      problem === undefined &&
+      order.asset.id === reviewed?.asset?.id &&
+      salePaysTo(order, reviewed.currency?.name, reviewed.account?.iban)
+    ) {
       setPayError(translate('screens/sell', SALE_QUOTE_CHANGED));
     } else {
       setStep('form');
@@ -417,15 +423,14 @@ function SellForm({
     state.final &&
     state.sell.amount === quotableAmount(quote.amount) &&
     currency !== undefined &&
-    state.sell.currency.name === currency.name &&
+    account !== undefined &&
+    salePaysTo(state.sell, currency.name, account.iban) &&
     !quote.overBalance &&
     // Whether the wallet can pay the network fee is known, and it can: a sale never fails for that after the review.
     quote.feeCheck === 'known' &&
     !quote.feeCoinMissing &&
     // The asset was changed and its own offer is still to come.
-    (state.sell.asset.id === asset?.id || !(isEvmAsset(state.sell.asset) || isEvmAsset(asset))) &&
-    account !== undefined &&
-    (state.sell.beneficiary?.iban === undefined || sameIban(state.sell.beneficiary.iban, account.iban));
+    (state.sell.asset.id === asset?.id || !(isEvmAsset(state.sell.asset) || isEvmAsset(asset)));
   const noAccount = (quote.accounts as BankAccount[]).length === 0;
 
   let side: ReactNode;

@@ -36,6 +36,7 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext, WalletType } from '../contexts/wallet.context';
 import {
   type SaleAsked,
+  salePaysTo,
   salePrepareEnded,
   saleQuoteHolds,
   SELL_FAILED_MANUAL,
@@ -285,7 +286,7 @@ export interface SellPayment {
   walletError?: string;
   setWalletError: (error: string | undefined) => void;
   // While walletError says that the payment of this order is out already (paymentAlreadyOut): the page offers neither a
-  // second payment of it nor a transfer by hand.
+  // second payment of it nor a transfer by hand. pay() refuses that order also after the page cleared walletError.
   alreadyOut: boolean;
   // The sell went through: the order it paid and the payment's transaction.
   isTxDone: boolean;
@@ -361,7 +362,16 @@ export function useSellPayment({
   const [walletError, setWalletError] = useState<string>();
   // The sentence of a payment that is out already; it counts only while the page shows it.
   const [outSentence, setOutSentence] = useState<string>();
+  // The orders of the sale paid last: the confirmed one and each newer quote asked for at its confirmations. Once its
+  // payment is out, all of them are kept with the sentence for as long as the page is open: pay() refuses them, also when
+  // the page cleared the sentence meanwhile (Back and Continue with the same offer).
+  const saleOrders = useRef(new Set<number>());
+  const outOrders = useRef(new Map<number, string>());
   const resubmitting = useRef(false);
+
+  function followSale(orderId: number): void {
+    if (!saleOrders.current.has(orderId)) saleOrders.current = new Set([orderId]);
+  }
 
   // The wallet holds its Back while a payment runs, from the click on, and while a payment that may already be on its
   // way waits to be submitted again: leaving would drop it.
@@ -380,8 +390,20 @@ export function useSellPayment({
   // The payment of this order is out already (paymentAlreadyOut): the sentence on every page, never a manual transfer.
   function showAlreadyOut(error: unknown): void {
     const sentence = translate('screens/home', paymentFailure(error).text);
+    saleOrders.current.forEach((id) => outOrders.current.set(id, sentence));
+    showOutSentence(sentence);
+  }
+
+  function showOutSentence(sentence: string): void {
     setOutSentence(sentence);
     setWalletError(sentence);
+  }
+
+  // Whether the payment of this order is out already; then its sentence shows again and nothing may be sent.
+  function refusedAsOut(order: Sell): boolean {
+    const sentence = outOrders.current.get(order.id);
+    if (sentence !== undefined) showOutSentence(sentence);
+    return sentence !== undefined;
   }
 
   // A payment wallet-api refused for good: its sentence on the wallet's page (walletError), the manual transfer on the
@@ -424,6 +446,7 @@ export function useSellPayment({
     resubmitting.current = true;
     setIsProcessing(true);
     setKeptError(undefined);
+    followSale(kept.paymentInfo.id);
     try {
       const txId = await (evmOrder(kept.paymentInfo) ? evmRoute().resubmit : resubmitTransaction)(kept.failure);
       setKeptPayment(undefined);
@@ -460,8 +483,10 @@ export function useSellPayment({
   ): Promise<SellPaymentResult> {
     // The order that is paid: the confirmed one, or for the passkey wallet the DFX API's newest quote of the same sale.
     let paymentInfo = confirmed;
-    setIsProcessing(true);
     setErrorMessage(undefined);
+    if (refusedAsOut(confirmed)) return 'failed';
+    followSale(confirmed.id);
+    setIsProcessing(true);
     setWalletError(undefined);
 
     try {
@@ -499,7 +524,10 @@ export function useSellPayment({
           onQuoteFailed(error as ApiError);
           return 'failed';
         }
-        if (!saleQuoteHolds(newest, confirmed)) {
+        if (refusedAsOut(newest)) return 'failed';
+        saleOrders.current.add(newest.id);
+        // Both: the same as the confirmed one, and paid out as chosen on the page.
+        if (!saleQuoteHolds(newest, confirmed) || !salePaysTo(newest, currency?.name, iban)) {
           onRequote(newest);
           return 'requoted';
         }

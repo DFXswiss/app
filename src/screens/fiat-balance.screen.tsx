@@ -678,7 +678,8 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
         const amount = parsed ?? sale.amount;
         const newest = await sell({ assetId: sale.asset.id, currency: saleCurrency, amount });
         await order.submit(async () => newest);
-        if (!saleQuoteHolds(newest, sale)) {
+        // The same as the confirmed one, and credited to the balance of this page.
+        if (!saleQuoteHolds(newest, sale) || newest.currency.name !== saleCurrency) {
           setPaymentError(undefined);
           setQuoteChanged(true);
           return;
@@ -764,13 +765,16 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
             label={translate(SCREEN, 'You send')}
             value={`${formatAssetAmount(info.amount, locale)} ${info.asset.name}`}
           />
-          {/* The API answers the target currency as an object (FiatDto); the sale is in the currency of this page, or of
-              the restored sale. */}
+          {/* The payout in the currency the API answered (FiatDto), never the number of one currency with the name of
+              another; pay() pays only one in the currency of this page, or of the restored sale. */}
           <Row
             label={translate(SCREEN, 'You receive about')}
-            value={formatFiat(info.estimatedAmount, saleCurrency, locale)}
+            value={formatFiat(info.estimatedAmount, info.currency.name as FiatBalanceCurrency, locale)}
           />
-          {info.depositAddress && <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />}
+          {/* No address next to a payment that is out already, or a kept one that may be: a transfer would pay twice. */}
+          {info.depositAddress && !kept && !paymentAlreadyOut(shownError) && (
+            <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />
+          )}
         </div>
         {quoteChanged && (
           <p role="status" className="text-dfxGray-800">

@@ -59,6 +59,7 @@ const mockOrder = {
   asset: { id: 1 },
   amount: 0.001,
   estimatedAmount: 80,
+  currency: { name: 'CHF' },
   depositAddress: 'bcrt1qd',
   isValid: true,
 } as never;

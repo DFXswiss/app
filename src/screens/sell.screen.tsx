@@ -80,7 +80,7 @@ import {
 } from '../hooks/sell-shared.hook';
 import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { displayWalletAddress } from '../util/lnurl';
-import { SALE_QUOTE_CHANGED, type SaleAsked } from '../util/sell-failure';
+import { SALE_QUOTE_CHANGED, type SaleAsked, salePaysTo } from '../util/sell-failure';
 
 // The texts of the wallet's sell page and of a form that could not load, shared with the wallet's own sale.
 export { SELL_FORM_LOAD_FAILED, WALLET_SELL_FAILED, WALLET_SELL_UNAVAILABLE } from '../hooks/sell-shared.hook';
@@ -576,11 +576,15 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   }
 
   // The confirmed quote no longer holds and nothing was sent: the form shows exactly the quote it was compared with.
-  // Asking once more could answer yet another price. Only a form edited meanwhile, or an answer for another asset than
-  // the form's, asks for its quote again.
+  // Asking once more could answer yet another price. Only a form edited meanwhile, or an answer for another asset,
+  // payout currency or account than the form's, asks for its quote again.
   function showRequote(newest: Sell): void {
     setQuoteChanged(true);
-    if (confirmedGeneration.current !== quoteGeneration.current || newest.asset.id !== validatedData?.asset.id) {
+    if (
+      confirmedGeneration.current !== quoteGeneration.current ||
+      newest.asset.id !== validatedData?.asset.id ||
+      !salePaysTo(newest, validatedData.currency.name, validatedData.iban)
+    ) {
       setRetryToken((token) => token + 1);
       return;
     }

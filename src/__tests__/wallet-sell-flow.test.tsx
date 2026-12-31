@@ -137,8 +137,10 @@ const mockUseEvmTrade = jest.fn();
 const mockJudgeEvm = jest.fn();
 jest.mock('../components/home/wallet-trade-kit/evm-orders.hook', () => ({
   EvmLoginError: class extends Error {
-    constructor(readonly fault: string) {
-      super(fault);
+    fault: string;
+    constructor(mockFault: string) {
+      super(mockFault);
+      this.fault = mockFault;
     }
   },
   useEvmTrade: (evm: unknown) => {
@@ -150,7 +152,6 @@ jest.mock('../components/home/wallet-trade-kit/evm-orders.hook', () => ({
 import WalletSellFlow, {
   ibanFit,
   saleQuoteErrorAction,
-  sameIban,
   textWidth,
   TradeSignInFrame,
   WALLET_SALE_KYC_TEXTS,
@@ -769,8 +770,6 @@ describe('WalletSellFlow', () => {
   });
 
   it('opens the review for an offer whose IBAN is the chosen account in another spelling, or that names none', () => {
-    expect(sameIban('ch00 0000 0000 0000 0000 1', 'CH0000000000000000001')).toBe(true);
-    expect(sameIban('CH0000000000000000001', 'DE00000000000000000002')).toBe(false);
     const spelled = sale({ beneficiary: { iban: 'ch00 0000 0000 0000 0000 1', name: 'Test' } });
     const first = show(quote({ state: { kind: 'quote', sell: spelled, final: true } }));
     expect(primary()).toBeEnabled();
@@ -821,6 +820,34 @@ describe('WalletSellFlow', () => {
     rerender(flow());
     expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(walletError);
     expect(screen.getByTestId('wallet-sell-confirm')).toBeDisabled();
+  });
+
+  it('keeps the sale that is out already unpayable after Back: the sentence stays and the amount goes', () => {
+    const pay = payment();
+    const value = quote();
+    mockQuote.mockReturnValue(value);
+    mockPayment.mockReturnValue(pay);
+    const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />;
+    const { rerender } = render(flow());
+    fireEvent.click(primary());
+    const walletError = 'Another version of this payment takes its place.';
+    mockPayment.mockReturnValue({ ...pay, walletError, alreadyOut: true });
+    rerender(flow());
+    pay.setWalletError.mockClear();
+    expect(value.setAmount).not.toHaveBeenCalled();
+
+    act(() => lastBack()?.());
+    expect(pay.setWalletError).not.toHaveBeenCalled();
+    expect(value.setAmount).toHaveBeenCalledTimes(1);
+    expect(value.setAmount).toHaveBeenCalledWith('');
+    mockQuote.mockReturnValue({ ...value, amount: '', state: { kind: 'idle' } });
+    rerender(flow());
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(walletError);
+    expect(primary()).toBeDisabled();
+
+    // A new amount is a new sale.
+    fireEvent.change(screen.getByRole('textbox', { name: 'You sell' }), { target: { value: '0.002' } });
+    expect(pay.setWalletError).toHaveBeenCalledWith(undefined);
   });
 
   it('keeps the quote unpayable after a kept payment went through on Try again', async () => {
@@ -971,6 +998,8 @@ describe('WalletSellFlow', () => {
   it.each([
     ['may not be sold', { isValid: false, error: 'KycRequired' }],
     ['is for another asset', { asset: { ...BTC, id: 335, name: 'OTHER' } }],
+    ['pays out in another currency', { currency: EUR, estimatedAmount: 90 }],
+    ['pays out to another account', { beneficiary: { iban: SECOND.iban, name: 'Test' } }],
   ])('leads back to the form, which asks again, when the new offer %s', async (_case, change) => {
     const value = quote();
     mockQuote.mockReturnValue(value);

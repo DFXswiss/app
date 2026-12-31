@@ -384,6 +384,23 @@ describe('SellInfoScreen', () => {
       expect(screen.getByText(completionText)).toBeInTheDocument();
     });
 
+    it.each([
+      ['in another currency', { currency: { name: 'EUR' }, estimatedAmount: 300 }, '300.00 EUR'],
+      ['to another account', { beneficiary: { iban: 'DE89370400440532013000' } }, 'DE89370400440532013000'],
+    ])('signs no order that pays out %s before a new confirmation shows it', async (_case, change, shown) => {
+      mockSendTransaction.mockResolvedValue('txid-3');
+      await renderRunningQuote();
+      mockReceiveFor.mockResolvedValueOnce(quote(2, change)).mockResolvedValueOnce(quote(3, change));
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(SALE_QUOTE_CHANGED);
+      expect(screen.getByText(new RegExp(shown.replace('.', '\\.')))).toBeInTheDocument();
+
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ uid: 'uid-3', ...change }));
+    });
+
     it('signs no smaller amount than the confirmed one for the same payout before a new confirmation', async () => {
       mockSendTransaction.mockResolvedValue('txid-3');
       await renderRunningQuote();
@@ -469,6 +486,8 @@ describe('SellInfoScreen', () => {
 
       expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(userMessage);
       expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+      // Neither the deposit address nor the instructions of a transfer by hand.
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     });
 
@@ -490,6 +509,7 @@ describe('SellInfoScreen', () => {
 
       expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(PAYMENT_MAY_HAVE_BEEN_SENT);
       expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(completionText)).not.toBeInTheDocument();
 

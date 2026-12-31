@@ -296,8 +296,8 @@ export default function SellInfoScreen(): JSX.Element {
   // order and its rate: wallet-api's sentence or the text of the error's code (the device's refusals before the
   // signature included), else the general failure; nothing was signed or sent, and the next click prepares a new
   // payment. A signed payment whose submit got no answer (submit-unknown) may be on its way, and one that wallet-api says
-  // is out already is (paymentAlreadyOut): the sentence stays and the button goes, so that no second payment follows; the
-  // polling above shows the completion once it arrives. Another
+  // is out already is (paymentAlreadyOut): the sentence stays, and the button goes with the deposit address and its
+  // instructions, so that no second payment follows; the polling above shows the completion once it arrives. Another
   // wallet shows the manual transfer, whose Retry loads the order again.
   function showPaymentFailure(error: unknown): void {
     if (hasUserRejectedCode(error)) return;
@@ -415,12 +415,15 @@ export default function SellInfoScreen(): JSX.Element {
                 </StyledInfoText>
               </StyledVerticalStack>
 
+              {/* No address and no transfer by hand next to a payment that is out already or may be: it would pay twice. */}
               {!isLoading ? (
-                <PaymentInformationContent
-                  info={paymentInfo}
-                  infoText={getPaymentInfoString(paymentInfo, bankAccount)}
-                  showAmount={true}
-                />
+                !paymentMayBeSent && (
+                  <PaymentInformationContent
+                    info={paymentInfo}
+                    infoText={getPaymentInfoString(paymentInfo, bankAccount)}
+                    showAmount={true}
+                  />
+                )
               ) : (
                 <div className="flex w-full items-center justify-center">
                   <StyledLoadingSpinner size={SpinnerSize.LG} variant={SpinnerVariant.LIGHT_MODE} />

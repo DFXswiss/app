@@ -380,8 +380,11 @@ describe('useSellPayment', () => {
     ['is not valid', { isValid: false }],
     ['names another address', { depositAddress: 'bcrt1qother' }],
     ['names another asset', { asset: ETH }],
+    ['names another network', { asset: { ...BTC, blockchain: 'Lightning' } }],
     ['sells more', { amount: 0.002 }],
     ['sells less for the same payout', { amount: 0.0009 }],
+    ['pays out in another currency', { currency: { name: 'EUR' }, estimatedAmount: 90 }],
+    ['pays out to another account', { beneficiary: { iban: 'DE02' }, estimatedAmount: 90 }],
   ])('signs nothing and hands over the new quote when it %s', async (_case, change) => {
     const newest = { ...QUOTE, id: 816, ...change };
     mockReceiveFor.mockResolvedValue(newest);
@@ -398,6 +401,33 @@ describe('useSellPayment', () => {
       expect(
         await result.current.pay({ ...QUOTE, estimatedAmount: 79.99 } as never, ACCOUNT as never, CHF as never),
       ).toBe('done'),
+    );
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  // Confirming twice changes nothing: an order that pays out otherwise than chosen on the page is never paid.
+  it.each([
+    ['in another currency', { currency: { name: 'EUR' } }],
+    ['to another account', { beneficiary: { iban: 'DE02' } }],
+  ])('never pays an order that pays out %s than the one chosen, also when it is confirmed', async (_case, change) => {
+    const order = { ...QUOTE, ...change };
+    mockReceiveFor.mockResolvedValue(order);
+    const { result, onRequote } = pay();
+    for (let click = 0; click < 2; click += 1) {
+      await act(async () =>
+        expect(await result.current.pay(order as never, ACCOUNT as never, CHF as never)).toBe('requoted'),
+      );
+    }
+    expect(onRequote).toHaveBeenCalledTimes(2);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('takes another spelling of the chosen IBAN for the same account', async () => {
+    const order = { ...QUOTE, beneficiary: { iban: 'CH01' } };
+    mockReceiveFor.mockResolvedValue({ ...order, beneficiary: { iban: 'ch 01' } });
+    const { result } = pay();
+    await act(async () =>
+      expect(await result.current.pay(order as never, ACCOUNT as never, CHF as never)).toBe('done'),
     );
     expect(mockSend).toHaveBeenCalledTimes(1);
   });
@@ -503,6 +533,9 @@ describe('useSellPayment', () => {
       ['names another asset at the same address', { asset: { ...ETH, id: 4, blockchain: 'Ethereum' } }],
       ['names another address', { depositAddress: '0xother' }],
       ['sells another amount', { amount: 0.002 }],
+      ['names the asset on another network', { asset: { ...ETH, blockchain: 'Bitcoin' } }],
+      ['pays out in another currency', { currency: { name: 'EUR' }, estimatedAmount: 90 }],
+      ['pays out to another account', { beneficiary: { iban: 'DE02' }, estimatedAmount: 90 }],
     ])('sends nothing when that quote %s', async (_case, change) => {
       const newest = { ...(EVM_ORDER as object), ...change };
       evmReceive.mockResolvedValue(newest);
@@ -647,6 +680,57 @@ describe('useSellPayment', () => {
     // A new quote or amount clears the sentence, and with it the state.
     act(() => result.current.setWalletError(undefined));
     expect(result.current.alreadyOut).toBe(false);
+  });
+
+  // Back clears the sentence and Continue takes the same offer to the review again: it must not pay twice.
+  it('pays no order again whose payment is out already, by none of its quotes, and still pays a new sale', async () => {
+    const newest = { ...QUOTE, id: 816 };
+    mockReceiveFor.mockResolvedValue(newest);
+    mockSend.mockRejectedValueOnce({ out: true, text: 'already submitted' });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    mockReceiveFor.mockClear();
+
+    // The confirmed quote and the one that was paid.
+    for (const order of [ORDER, newest]) {
+      act(() => result.current.setWalletError(undefined));
+      expect(result.current.alreadyOut).toBe(false);
+      await act(async () =>
+        expect(await result.current.pay(order as never, ACCOUNT as never, CHF as never)).toBe('failed'),
+      );
+      expect(result.current.walletError).toBe('screens/home:already submitted');
+      expect(result.current.alreadyOut).toBe(true);
+      expect(result.current.isProcessing).toBe(false);
+    }
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+
+    // The DFX API answers a new offer with the order that is out.
+    const next = { ...QUOTE, id: 900 };
+    mockReceiveFor.mockResolvedValueOnce(newest);
+    await act(async () =>
+      expect(await result.current.pay(next as never, ACCOUNT as never, CHF as never)).toBe('failed'),
+    );
+    expect(result.current.alreadyOut).toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+
+    mockReceiveFor.mockResolvedValueOnce({ ...QUOTE, id: 901 });
+    await act(async () => expect(await result.current.pay(next as never, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('pays no order again whose kept payment turned out to be out already', async () => {
+    mockReceiveFor.mockResolvedValue({ ...QUOTE, id: 816 });
+    mockSend.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
+    mockResubmit.mockRejectedValueOnce({ code: 'submit-refused', out: true, text: 'sped up' });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+    const kept = result.current.keptPayment as never;
+    await act(async () => expect(await result.current.resubmitKept(kept)).toBe('failed'));
+    act(() => result.current.setWalletError(undefined));
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(result.current.walletError).toBe('screens/home:sped up');
+    expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
   it("names wallet-api's sentence, the code's text or the general failure of a payment that sent nothing", async () => {
