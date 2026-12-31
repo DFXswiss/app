@@ -589,11 +589,14 @@ export default function PasskeyTxDetail({
     );
     (async () => {
       const api = walletApiRef.current;
-      // wallet-api's switch bitcoinSpeedUp decides what is offered: a failed read of this run switches the offer off, as
-      // without the feature. A run that was cancelled meanwhile (a newer one started) leaves it as it is. No read changes
-      // how a shown answer is read (passkey-speed-up-state.ts).
+      // wallet-api's switches bitcoinSpeedUp and openCryptoPay decide what is offered: a failed read of this run switches
+      // both offers off, as without the features. A run that was cancelled meanwhile (a newer one started) leaves them as
+      // they are. No read changes how a shown answer is read (passkey-speed-up-state.ts).
       const config = await api.getConfig().catch((error: unknown) => {
-        if (!cancelled) followWalletConfig(undefined);
+        if (!cancelled) {
+          followWalletConfig(undefined);
+          setOpenCryptoPayOn(false);
+        }
         throw error;
       });
       // The gate of a cancellation or a speed-up from this page follows this answer (passkey-transaction-gate.ts).

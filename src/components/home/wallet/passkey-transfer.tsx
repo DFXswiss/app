@@ -2098,7 +2098,7 @@ export function PasskeySendPanel({
   // destination. Whether there is one is the hint's own reading of wallet-api's list.
   lightningOpen?: (show: () => void) => ReactNode;
   // The view that pays an OpenCryptoPay link with every method it offers. Absent (wallet-api's feature openCryptoPay is
-  // off), such a link is paid over Lightning as any payment link.
+  // off), such a link goes where the destination check sends it.
   openCryptoPay?: (link: OpenCryptoPayLink, back: () => void) => ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   loadFees: () => Promise<SendFees>;

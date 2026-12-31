@@ -259,6 +259,21 @@ describe('PasskeyTxDetail', () => {
       expect(screen.getByRole('button', REOPEN)).toBeInTheDocument();
     });
 
+    // The page stays as it is; only what wallet-api's switch decides is not offered from an older answer.
+    it('offers nothing after a failed read of the config, until one succeeds again', async () => {
+      await show(paying());
+      expect(screen.getByRole('button', REOPEN)).toBeInTheDocument();
+      const title = screen.getByRole('heading', { level: 1 }).textContent as string;
+      const config = await mockGetConfig();
+      mockGetConfig.mockRejectedValue(new Error('offline'));
+      await act(async () => publishLiveVersion());
+      expect(screen.queryByRole('button', REOPEN)).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title);
+      mockGetConfig.mockResolvedValue(config);
+      await act(async () => publishLiveVersion());
+      expect(screen.getByRole('button', REOPEN)).toBeInTheDocument();
+    });
+
     it('says that the coins are already on their way back', async () => {
       const cancellation = { txid: 'r1', state: 'pending', fee: 300, refund: 4841, reason: null };
       await show(paying({ status: 'broadcast', cancellation }));

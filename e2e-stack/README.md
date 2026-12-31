@@ -353,11 +353,12 @@ so:
   case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
   `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
+  the Bitcoin case of `specs/passkey-open-crypto-pay.spec.ts`,
   `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
   `-incoming` and `-history` and the on position of `specs/passkey-speed-up-switch.spec.ts`;
-- the two onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
-  `specs/passkey-transaction-confirmation.spec.ts`, and `bitcoinSpeedUp` off, in
-  `specs/passkey-speed-up-switch.spec.ts`) run on the isolated loc build of STG's profile (`frontend-locstg`
+- the three onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
+  `specs/passkey-transaction-confirmation.spec.ts`, `bitcoinSpeedUp` off, in
+  `specs/passkey-speed-up-switch.spec.ts`, and `openCryptoPay` off, in `specs/passkey-open-crypto-pay.spec.ts`) run on the isolated loc build of STG's profile (`frontend-locstg`
   on `http://localhost:3006`, API `http://localhost:3016`, `wallet-api-locstg` on STG's database).
 
 | Service                                  | What it is                                                                                                                                                                         |
@@ -536,8 +537,18 @@ route of the browser (`specs/fixtures/third-party.ts`), as the harness answers e
 the default project, so every run of the suite runs it; alone:
 `npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV and is skipped with
 the reason while one it needs is off (`destinationCheck` for every payment started from a scan, the LNURL lookup for a
-Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of the lookup. What it leaves
-out is in the reality declaration of `docs/test-architecture.md`.
+Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of `openCryptoPay`. What it
+leaves out is in the reality declaration of `docs/test-architecture.md`.
+
+### OpenCryptoPay in the DFX Web Wallet
+
+`specs/passkey-open-crypto-pay.spec.ts` scans a real pending payment link of the harness's DFX API. Its first two cases
+run on the DEV pair with the helpers above, the Bitcoin case on `frontend-locdev`, the case with the feature off on
+`frontend-locstg`. wallet-api reads a link at the DFX API its `LNURL_LOCAL_ORIGINS` names (`wallet-api-dev` and
+`wallet-api-locdev`: `front-api-dev`). The two paying cases are skipped with their reason until the services offer a
+method: the DFX API offers a payment link neither Lightning nor Bitcoin in its `loc` environment, and wallet-api serves
+the Bitcoin method on mainnet only. The head of the spec names the files. Alone:
+`npm run e2e:stack -- specs/passkey-open-crypto-pay.spec.ts`.
 
 ### The Waystone acceptance on DEV (opt-in only)
 

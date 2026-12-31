@@ -552,11 +552,11 @@ export async function backToDesk(page: Page): Promise<void> {
 
 /**
  * The first view the scan ended on that is no offer: a refusal of the destination check on the send page (an alert),
- * or a Lightning view that ends without an offer, with its test id, text and code.
+ * or a Lightning or OpenCryptoPay view that ends without an offer, with its test id, text and code.
  */
 export async function scanEnd(page: Page, timeout = 120_000): Promise<{ view: string; text: string; code?: string }> {
   const ends = page.getByTestId(
-    /^passkey-spark-(lookup-failed|lookup-error|device-error|send-off|send-failed|send-not-scanned)$|^passkey-send-(fallback|on-chain)$/,
+    /^passkey-spark-(lookup-failed|lookup-error|device-error|send-off|send-failed|send-not-scanned)$|^passkey-ocp-(failed|error|slow)$|^passkey-send-(fallback|on-chain)$/,
   );
   const refused = page.getByRole('alert');
   await expect(ends.or(refused).first()).toBeVisible({ timeout });

@@ -3783,6 +3783,42 @@
       "description": "OpenCryptoPay: the review of a Bitcoin on-chain payment with merchant, amount, fee, total, address and time left"
     },
     {
+      "id": "ocp-review-expired",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-review-expired",
+      "description": "OpenCryptoPay: the review of a Bitcoin on-chain payment whose offer ran out, with Get a new offer in place of Confirm and send"
+    },
+    {
+      "id": "ocp-error-other",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-error-other",
+      "description": "OpenCryptoPay: the Bitcoin payment could not be prepared, with wallet-api's sentence, Try again and Choose another way to pay"
+    },
+    {
+      "id": "ocp-unsent",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-unsent",
+      "description": "OpenCryptoPay: the signed payment that wallet-api did not take for now; Try again submits this same payment again"
+    },
+    {
+      "id": "ocp-recover-review",
+      "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-recover-review",
+      "description": "OpenCryptoPay: the review of taking the bitcoin of a payment back to an address of the own wallet"
+    },
+    {
+      "id": "tx-ocp-reopen",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reopen",
+      "description": "Transaction page of an OpenCryptoPay payment on its way, with Show the state of this payment"
+    },
+    {
+      "id": "tx-ocp-reopened",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-ocp-reopened",
+      "description": "The OpenCryptoPay payment opened again from its transaction page, while the merchant's provider sends it"
+    },
+    {
       "id": "ocp-refused",
       "source": "src/components/home/wallet/passkey-open-crypto-pay.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-ocp-refused",

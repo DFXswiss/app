@@ -14,6 +14,7 @@ import {
   installLoginRoutes,
   openDesk,
   openSettingsGroup,
+  preparedCancel,
   preparedPayment,
   registerThroughGuidance,
   waitForPlatform,
@@ -6277,8 +6278,12 @@ test.describe('Passkey OpenCryptoPay states', () => {
     ocpPayment({ status, selectedMethodId: 'bitcoin', bitcoin: { ...ON_CHAIN, ...patch } });
 
   // The view of the link, whose payment wallet-api answers on every route; 'hold' answers nothing. The page's clock
-  // stands still, so the time left does not move.
-  async function openOcp(page: Page, payment: Record<string, unknown> | 'hold'): Promise<Locator> {
+  // stands still, so the time left does not move. `refusal` is wallet-api's refusal of the prepare.
+  async function openOcp(
+    page: Page,
+    payment: Record<string, unknown> | 'hold',
+    refusal?: Record<string, unknown>,
+  ): Promise<Locator> {
     await page.clock.setFixedTime(new Date('2026-12-01T10:05:55.000Z'));
     await openSparkWallet(page, SPARK_RUNNING, {
       config: { ...SPARK_CHECK_ON, features: { destinationCheck: true, openCryptoPay: true } },
@@ -6289,16 +6294,18 @@ test.describe('Passkey OpenCryptoPay states', () => {
       return fulfillJson(route, payment, Number(payment.statusCode ?? 200));
     });
     await page.route('**/v1/wallet/open-crypto-pay/payments/*/prepare', (route) =>
-      fulfillJson(
-        route,
-        {
-          ...preparedPayment(JSON.stringify({ ...route.request().postDataJSON(), destination: SEND_DESTINATION })),
-          paymentId: OCP_ID,
-          // The payment of a link cannot be replaced; the package refuses any other answer.
-          rbf: false,
-        },
-        201,
-      ),
+      refusal
+        ? fulfillJson(route, refusal, Number(refusal.statusCode))
+        : fulfillJson(
+            route,
+            {
+              ...preparedPayment(JSON.stringify({ ...route.request().postDataJSON(), destination: SEND_DESTINATION })),
+              paymentId: OCP_ID,
+              // The payment of a link cannot be replaced; the package refuses any other answer.
+              rbf: false,
+            },
+            201,
+          ),
     );
     await enterDestination(page, SCAN_LINK);
     const view = page.getByTestId('passkey-send-ocp');
@@ -6348,6 +6355,87 @@ test.describe('Passkey OpenCryptoPay states', () => {
     await expect(view.getByTestId('passkey-ocp-review')).toContainText(SEND_DESTINATION);
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
     await shot(page, 'passkey-ocp-review.png');
+  });
+
+  test('offers only a new offer once it ran out during the review', async ({ page }) => {
+    const view = await openOcp(page, onChain('ready'));
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
+    await page.clock.setFixedTime(new Date('2026-12-01T10:10:01.000Z'));
+    await expect(view.getByRole('button', { name: 'Get a new offer', exact: true })).toBeVisible();
+    await expect(view.getByTestId('passkey-ocp-expired')).toBeVisible();
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-ocp-review-expired.png');
+  });
+
+  test('offers another way to pay when the payment cannot be prepared', async ({ page }) => {
+    const view = await openOcp(page, onChain('ready'), {
+      statusCode: 422,
+      code: 'InsufficientFunds',
+      message: 'InsufficientFunds',
+      userMessage: 'Your balance is not enough for this payment and its network fee.',
+      retryable: false,
+    });
+    await expect(view.getByRole('alert')).toContainText('Your balance is not enough for this payment');
+    await expect(view.getByRole('button', { name: 'Choose another way to pay', exact: true })).toBeVisible();
+    await shot(page, 'passkey-ocp-error-other.png');
+  });
+
+  // The device really signs the fixture's transaction; wallet-api's fixture then refuses to take it for now.
+  test('offers to hand the same signed payment in again while wallet-api did not take it', async ({ page }) => {
+    const view = await openOcp(page, onChain('ready'));
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/submit', (route) =>
+      fulfillJson(
+        route,
+        {
+          statusCode: 409,
+          code: 'PaymentUnresolved',
+          message: 'PaymentUnresolved',
+          userMessage: 'Another payment is still being sent.',
+          retryable: true,
+        },
+        409,
+      ),
+    );
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(view.getByTestId('passkey-ocp-unsent')).toContainText('Try again submits this same payment again.');
+    await shot(page, 'passkey-ocp-unsent.png');
+  });
+
+  test('shows the review of taking the bitcoin back', async ({ page }) => {
+    const txid = 'ab'.repeat(32);
+    const payment = onChain('submitted', { txid, outcomeUnknown: true, recoverableAt: '2026-12-01T10:00:00.000Z' });
+    const view = await openOcp(page, payment);
+    await page.route('**/v1/wallet/open-crypto-pay/payments/*/recover/prepare', (route) => {
+      const prepared = preparedCancel(txid, String(route.request().postDataJSON().changeAddress));
+      return fulfillJson(route, { ...prepared, paymentId: OCP_ID, amount: prepared.refund }, 201);
+    });
+    await view.getByRole('button', { name: 'Take the bitcoin back', exact: true }).click();
+    await expect(view.getByTestId('passkey-ocp-review')).toContainText(
+      'Your bitcoin goes back to an address of your own wallet.',
+    );
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-ocp-recover-review.png');
+  });
+
+  // After a reload the text of the link is gone: the page of the transaction leads back to its payment.
+  test('leads from the page of a transaction to the state of its payment', async ({ page }) => {
+    const txid = 'ab'.repeat(32);
+    const sent = { ...deskOutgoing(txid, 'broadcast'), openCryptoPayId: OCP_ID };
+    await openLoadedWallet(page, {
+      config: { ...DESK_CONFIG, features: { openCryptoPay: true } },
+      account: { outgoing: [sent] },
+    });
+    await page.route('**/v1/wallet/open-crypto-pay/payments/**', (route) =>
+      fulfillJson(route, onChain('submitted', { txid })),
+    );
+    await navigateInApp(page, `/wallet/tx/${txid}?feature=Passkey`);
+    const reopen = page.getByRole('button', { name: 'Show the state of this payment', exact: true });
+    await reopen.scrollIntoViewIfNeeded();
+    await expect(reopen).toBeInViewport();
+    await shot(page, 'passkey-tx-ocp-reopen.png');
+    await reopen.click();
+    await expect(page.getByTestId('passkey-ocp-sending')).toContainText('Your payment is being sent…');
+    await shot(page, 'passkey-tx-ocp-reopened.png');
   });
 
   test("shows wallet-api's sentence when the link cannot be read", async ({ page }) => {
