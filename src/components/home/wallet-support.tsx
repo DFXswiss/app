@@ -30,8 +30,8 @@ let supportCode: Promise<SupportScreenModule> | undefined;
 // as a support page is shown (walletSupportCode of connect-wrapper.tsx), beside the page's DFX sign-in. The slot below
 // renders once the wallet's DFX session is there (at once when it exists already: after a reload that kept it, or
 // after another page of the wallet on the DFX API) and starts the page's reads itself, outside this code, so the data
-// never waits for the code, also on a first support page whose code was not loaded yet (docs/100-ms-rule.md). A failed
-// request is forgotten here, so the next call requests the code again.
+// never waits for the code, also on a first support page whose code was not loaded yet (docs/response-time-rule.md). A
+// failed request is forgotten here, so the next call requests the code again.
 export function preloadWalletSupport(): Promise<SupportScreenModule> {
   supportCode ??= import('../wallet-support/wallet-support').catch((error: unknown) => {
     supportCode = undefined;
