@@ -179,6 +179,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   SQL, the scope of `GET /v1/realunit/support/list`. A green run does not prove that the RealUnit app sends that
   header, how the account of a real RealUnit customer gets its service provider, or that production's wallet carries
   the name the API looks for.
+- **The VIP customer visuals and the full-stack case supply the volume's result and the volume.**
+  `e2e/support-vip-customer.spec.ts` answers the ticket list and the ticket data itself, with `isVipCustomer` as fixed
+  values, so a green run proves how the screens show those answers, not who is a VIP customer. The VIP customer case of
+  `e2e-stack/specs/support-dashboard.spec.ts` writes `user_data.buyVolume` by SQL, because the payment chain does not
+  run in the harness, and reads the answer of the real API. A green run does not prove that a transaction raises that
+  volume, and while the API leaves the field out it proves only that the screens show no star.
 - **The full-stack debug-query case switches the endpoint off through a planted setting.**
   `e2e-stack/specs/support-debug.spec.ts` adds `SupportDebug` to the list in the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's

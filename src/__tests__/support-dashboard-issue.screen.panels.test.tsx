@@ -411,6 +411,27 @@ describe('SupportDashboardIssueScreen panels', () => {
     expect(screen.getAllByRole('option', { name: '-' })).toHaveLength(2);
   });
 
+  it.each([
+    { completeName: 'Alice M.', shown: 'Alice M.' },
+    { completeName: undefined, shown: '-' },
+  ])('puts a star before the DFX name $shown of a VIP customer', async ({ completeName, shown }) => {
+    const account = { id: 8, status: 'Active', kycLevel: '50', annualVolume: 1000, kycHash: 'h' };
+    mockGetIssueData.mockResolvedValue(issue(1, { account: { ...account, completeName, isVipCustomer: true } }));
+    await renderLoaded();
+
+    const star = within(screen.getByTestId('row-DFX Name')).getByRole('img', { name: 'VIP customer' });
+    expect(star.nextSibling?.textContent).toBe(shown);
+    expect(screen.getAllByRole('img', { name: 'VIP customer' })).toHaveLength(1);
+  });
+
+  it.each([false, undefined])('shows no star when the API answers %s', async (isVipCustomer) => {
+    const account = { id: 8, status: 'Active', kycLevel: '50', annualVolume: 1000, kycHash: 'h' };
+    mockGetIssueData.mockResolvedValue(issue(1, { account: { ...account, isVipCustomer } }));
+    await renderLoaded();
+
+    expect(screen.queryByRole('img', { name: 'VIP customer' })).not.toBeInTheDocument();
+  });
+
   it('shows a dash for an account without language', async () => {
     await renderLoaded();
 

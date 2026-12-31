@@ -30,6 +30,7 @@ export interface SupportIssueListItem {
   clerk?: string;
   department?: string;
   source?: SupportIssueSource; // missing from an API that predates the field
+  isVipCustomer?: boolean; // missing from the RealUnit routes and from an API that predates the field
   created: string;
   updated?: string;
   messageCount: number;
@@ -58,6 +59,7 @@ export interface SupportIssueInternalAccountData {
   kycLevel: string;
   depositLimit?: number;
   annualVolume: number;
+  isVipCustomer?: boolean; // missing from the RealUnit routes and from an API that predates the field
   kycHash: string;
   country?: { name: string };
   language?: { name?: string; symbol?: string };

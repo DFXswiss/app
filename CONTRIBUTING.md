@@ -4365,6 +4365,10 @@ dashboard stays the API's decision, read from its capabilities (`canManagePartne
 `canViewPartnerCustomerOverview`); the app grants nothing by role. A role check in the app may only narrow what is shown
 (for example, customer names only for exactly `VipPartner`), never open a page or an operation.
 
+A **VIP customer** is a customer whose lifetime volume at DFX is above the API's threshold. Support staff see a yellow
+star before the name (`src/components/support/vip-star.tsx`). The API decides it (`isVipCustomer`); the app neither
+knows the threshold nor computes it. It is neither the role `VIP` of a wallet nor a VipPartner, and depends on no role.
+
 ### Compatibility constraints
 
 Names that other systems or released clients read stay as they are until a pull request of their own, agreed with
