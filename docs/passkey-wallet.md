@@ -2048,6 +2048,7 @@ verbinden, steht dort **Not available in this browser**. Ein Konto unter **Your 
 Übersicht mit Guthaben und Verlauf. **Receive** zeigt die nächste Empfangsadresse; **Check the address on the device**
 (beim BitBox02 **Check on BitBox02**) zeigt sie auf dem Gerät zum Vergleich. Solange ein schon benutztes Konto noch
 gelesen wird, steht dort **This account has no address yet. Try again in a moment.**; **Reload data** fragt erneut.
+Bis die Antwort da ist, steht auf dem Knopf **Reloading…**; scheitert das Laden, steht der Grund darüber.
 **Send** gibt es für ein BitBox02-Konto, dessen Schlüssel für diese Wallet bestätigt ist: Mit `walletGlassDesign` stehen Betrag und Adresse auf einem Formular, und das
 Gerät zeigt Empfänger, Betrag und Gebühr vor der Signatur. **Remove wallet** entfernt nur die Ansicht. **Back** führt von
 der Geräteauswahl zu den Einstellungen, wenn eine Wallet offen ist.

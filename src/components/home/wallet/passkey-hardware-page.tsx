@@ -619,9 +619,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
             {connectingLine && <div className="px-4 pb-3">{connectingLine}</div>}
             <PasskeyHardwareSend
               session={open}
-              availableSats={
-                ownAccount?.account && String(ownAccount.account.balance.total)
-              }
+              availableSats={ownAccount?.account && String(ownAccount.account.balance.total)}
               devices={devices}
               offered={sends && offered === 'on'}
               accountDevice={() =>
