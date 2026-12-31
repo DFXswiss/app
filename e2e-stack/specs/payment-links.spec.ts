@@ -483,12 +483,45 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
     expect(payTo.endsWith(shownEnd)).toBe(true);
     await expect(page.getByText('Ethereum', { exact: true }).first()).toBeVisible();
 
+    // the QR code holds the OpenCryptoPay link, so with the switch on the page shows none for this standard
+    const qrRows = followSwitch('paymentPageQrByDevice') ? 0 : 1;
+    await expect(page.getByText('QR Code', { exact: true })).toHaveCount(qrRows);
+    await expect(page.getByText(/scan the QR-Code/i)).toHaveCount(0);
+
     // no other quote holds it
     const holders = await queryRows<{ quoteId: number }>(
       `SELECT "quoteId" FROM payment_evm_address WHERE lower(address) = lower($1)`,
       [payTo],
     );
     expect(holders).toHaveLength(1);
+  });
+
+  // Here and not with the other cases of the QR code, which need a wallet: the stack seeds no wallet app.
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test('without a listed wallet the pay page leads to the QR code in the payment details', async ({ page }) => {
+      test.setTimeout(420_000);
+      const byDevice = followSwitch('paymentPageQrByDevice');
+      // the API lists the wallet of an earlier run of this file for up to five minutes
+      await expect
+        .poll(async () => (await apiGet<unknown[]>('paymentLink/walletApp')).length, {
+          message: 'the API lists no wallet',
+          timeout: 330_000,
+          intervals: [5_000],
+        })
+        .toBe(0);
+      const link = await payableLink('pl-qr-no-wallet');
+
+      await page.goto(`/pl?lightning=${encodeURIComponent(link.lightning)}`);
+
+      const inDetails = page.getByText('The QR code of this payment is in the payment details.', { exact: true });
+      const scan = page.getByText('Scan the QR-Code with a compatible app to complete the payment.', { exact: true });
+      await expect(byDevice ? inDetails : scan).toBeVisible({ timeout: 30_000 });
+      await expect(byDevice ? scan : inDetails).toHaveCount(0);
+      await page.getByText('Payment details', { exact: true }).click();
+      await expect(page.getByText('QR Code', { exact: true })).toBeVisible();
+    });
   });
 
   // The payment expires after a day, so the API ends the first wait after about 110 s with `Pending`
@@ -1562,6 +1595,21 @@ test.describe('Payment links / routes / invoice', () => {
       await expect(page.getByText(CHOOSE_WALLET, { exact: true })).toHaveCount(0);
       if (byDevice) await expectLargeQr(page);
       else await expectQrOnlyInDetails(page);
+    });
+
+    test('at the counter without a payment the sentence names no QR code', async ({ page }) => {
+      const byDevice = followSwitch('paymentPageQrByDevice');
+      const link = await payableLink('pl-qr-counter');
+      await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+
+      await page.goto(`/pl?lightning=${encodeURIComponent(link.lightning)}`);
+
+      const counter = byDevice
+        ? 'Tell the cashier that you want to pay with crypto to start the payment.'
+        : 'Tell the cashier that you want to pay with crypto and then scan the QR-Code with a compatible app to complete the payment.';
+      await expect(page.getByText(counter, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/scan the QR-Code/i)).toHaveCount(byDevice ? 0 : 1);
+      await expect(qrCode(page)).toHaveCount(0);
     });
 
     test.describe('on a phone', () => {
