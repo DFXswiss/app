@@ -437,7 +437,7 @@
   /* Text and icons are black; dark blue is left for the wallet card, the camera and the logo. */
   .dfx-wallet-glass
     :is(.dfx-wallet-content, [role='dialog'])
-    .text-dfxBlue-800:not(:disabled, header *, .passkey-camera-surface *, [role='alert'] *) {
+    .text-dfxBlue-800:not(:disabled, header *, .passkey-camera-surface *) {
     color: var(--glass-ink);
   }
 
