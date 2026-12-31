@@ -456,6 +456,8 @@ test.describe('Comparison of the Spark wallet with the Spark network', () => {
     comparison.answer = 'running';
     const settings = await reloadData(page);
     await expect(settings.getByText('Comparing with the Spark network…')).toBeVisible();
+    // The click scrolls only as far as the button needs; the picture is to show the whole line below it.
+    await settings.getByText('Comparing with the Spark network…').scrollIntoViewIfNeeded();
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-settings-comparing.png');
     await page.getByRole('button', { name: 'Reload data' }).click();
