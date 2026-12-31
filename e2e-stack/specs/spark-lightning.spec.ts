@@ -49,10 +49,7 @@
  *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed total and fee stay without a
  *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
  *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
- *    prepared send and of the signature reach the page only after the visitor waited;
- * 12. an amount asked on Receive -> Lightning in the glass design (needs the wallet's Lightning address, as 9): Copy
- *    hands over the invoice wallet-api answered, the faucet pays it, and the open page shows Payment received with the
- *    amount; the balance grows by it. The page learns of the payment by the package's repeated read, not by an event.
+ *    prepared send and of the signature reach the page only after the visitor waited.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -70,10 +67,8 @@ import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './
 import { allowHostedNames, HOSTED, pageApiFetch } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import {
-  askForAmount,
   chooseDeskAction,
   expectDesk,
-  expectIncomingPayment,
   glassOn,
   loginWallet,
   reloadUntilShown,
@@ -771,28 +766,6 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
     const sends = await sparkSendsSince(a.accountId, sendsBefore);
     expect(sends.map((send) => [send.status, send.amount_sat])).toEqual([['published', '1200']]);
-  });
-
-  test('12. an amount asked over Lightning in the glass design: Receive hands over the invoice and shows it paid', async () => {
-    test.setTimeout(600_000);
-    test.skip(!glassOn(), 'only Receive of the glass design asks for an amount beside the Lightning address');
-    await followFeature('lightningAddress');
-    const page = a.page;
-    const before = await sparkBalance(page);
-    await openOwnLightningAddress(page);
-    // The visitor names the invoice `faucet`, so the simulator's external payer pays it at the wallet's next sync.
-    await askForAmount(page, '0.000021', FAUCET);
-    await page
-      .getByRole('region', { name: 'Receive' })
-      .getByRole('button', { name: /^(Copy|Copied)$/ })
-      .click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^lnbc21000n1/);
-    await expectIncomingPayment(page, 'Payment received', 180_000);
-    await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.000021 BTC');
-    await page.getByRole('button', { name: 'Done', exact: true }).click();
-    await expectSparkBalance(page, before + 2_100);
-    const stored = await sparkPayments(a.accountId);
-    expect(stored.filter((row) => row.direction === 'receive').map((row) => row.amount_sats)).toContain('2100');
   });
 });
 

@@ -2115,8 +2115,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   play-money ledger of its own with the shapes of mainnet (`spark1…`, `lnbc…`), signs as three simulated operators,
   pays a Spark address or a BOLT11 invoice of another of its wallets inside that ledger, any other BOLT11 invoice at
   once to a simulated external sink, and an invoice the visitor describes `faucet` from a simulated external payer at
-  the wallet's next sync. The glass design (switch `walletGlassDesign`) makes an invoice only for an
-  amount asked beside the wallet's Lightning address, and the simulator pays neither a Spark address nor a Lightning address from outside. There the wallet whose invoices are paid and a wallet
+  the wallet's next sync. The glass design (switch `walletGlassDesign`) has no invoice form, and the simulator pays
+  neither a Spark address nor a Lightning address from outside. There the wallet whose invoices are paid and a wallet
   that the faucet pays and that pays the wallets under test at their Spark address show the same build with that one
   switch off: a route of their page changes its value in the served scripts and nothing else (`serveWithoutGlass` of
   `fixtures/spark.ts`). That rewriting is a stand-in for a build with the switch off: a green run does not prove that such
@@ -2130,9 +2130,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `GET /v1/wallet/config` does not name and the case reads from the refusal of the lookup route,
   `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history (in the glass design instead: two
-  payments to the wallet's Spark address, with balance and history, and an amount asked over Lightning, whose invoice the
-  faucet pays and the open Receive page shows paid with the amount; known defect: the page learns that by the repeated read
-  of `@dfx.swiss/wallet` every five seconds, not by an event); payments started from a QR image
+  payments to the wallet's Spark address, with balance and history, and no invoice form on Receive); payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
   itself; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
