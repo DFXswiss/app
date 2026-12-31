@@ -4,8 +4,9 @@ import { getOpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
 // Whether wallet-api has stored the EVM address of the open wallet. wallet-api shows only payments to an address it has
-// stored, so the wallet shows its EVM address only once `syncAddresses` of @dfx.swiss/wallet has returned exactly this
-// address in this session. Until then it waits, and after a failure it says so and offers Try again.
+// stored, so the wallet shows its EVM address only once wallet-api's own list of the stored addresses, read after the
+// registration in this session, holds exactly this address. Until then it waits, and after a failure it says so and
+// offers Try again.
 export type EvmRegistration = 'waiting' | 'confirmed' | 'failed';
 
 interface RingRegistration {
@@ -31,8 +32,8 @@ function registrationOf(keys: KeyRing): RingRegistration {
   return registration;
 }
 
-// Whether the stored addresses `syncAddresses` returned hold the EVM address this ring derives. Upper and lower case are
-// only the checksum of an EVM address.
+// Whether a list of addresses holds the EVM address this ring derives. Upper and lower case are only the checksum of an
+// EVM address.
 function holdsOwnAddress(keys: KeyRing, stored: unknown): boolean {
   const own = keys.evm(0).address.toLowerCase();
   return (
@@ -43,7 +44,7 @@ function holdsOwnAddress(keys: KeyRing, stored: unknown): boolean {
   );
 }
 
-// The registration of the sign-in: its answer confirms the address too, where wallet-api had EVM on at that time.
+// The registration of the sign-in: where wallet-api had EVM on at that time, it needs only the readback.
 export function noteSignInSync(keys: KeyRing, signIn: Promise<unknown>): void {
   registrationOf(keys).signIn = signIn;
 }
@@ -64,8 +65,13 @@ export function confirmEvmAddress(): void {
     listeners.forEach((listener) => listener());
   };
   const confirm = async (): Promise<boolean> => {
-    if (signIn && holdsOwnAddress(keys, await signIn.catch(() => undefined))) return true;
-    return holdsOwnAddress(keys, await createWalletClient().syncAddresses(session, keys, EVM_ONLY));
+    const client = createWalletClient();
+    // The result of `syncAddresses` alone proves nothing: where wallet-api's answer to the registration names no address,
+    // the package fills in the one it asked for. Only what wallet-api then lists counts.
+    const isStored = async (synced: unknown): Promise<boolean> =>
+      holdsOwnAddress(keys, synced) && holdsOwnAddress(keys, await client.storedAddresses(session));
+    if (signIn && (await isStored(await signIn.catch(() => undefined)))) return true;
+    return isStored(await client.syncAddresses(session, keys, EVM_ONLY));
   };
   settle('waiting');
   void confirm()

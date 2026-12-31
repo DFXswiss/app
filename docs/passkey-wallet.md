@@ -960,10 +960,12 @@ QR-Code und Hinweis verschwinden, bis eine spätere Antwort EVM wieder anbietet.
 oder mit einem `networks`, das kein Objekt ist, zählt wie eine fehlgeschlagene Anfrage. Bitcoin, Spark und Lightning
 behalten dabei wie bisher die letzte Antwort.
 
-Die EVM-Adresse erscheint auf **Receive** und auf der Startseite erst, wenn `syncAddresses` von `@dfx.swiss/wallet` in
-dieser Sitzung genau diese Adresse als bei wallet-api gespeichert geliefert hat; wallet-api zeigt nur Zahlungen an
-Adressen, die es gespeichert hat. Schaltet wallet-api EVM erst nach der Anmeldung ein, meldet die Wallet die Adresse dann
-an. Bis zur Bestätigung steht **Loading address …**, nach einem Fehler oder bei einer abweichenden Adresse **Your EVM
+Die EVM-Adresse erscheint auf **Receive** und auf der Startseite erst, wenn die Wallet sie in dieser Sitzung bei
+wallet-api angemeldet, danach die gespeicherten Adressen mit `GET /v1/wallet/addresses` gelesen und darin genau diese
+Adresse gefunden hat; wallet-api zeigt nur Zahlungen an Adressen, die es gespeichert hat. Das Ergebnis von
+`syncAddresses` aus `@dfx.swiss/wallet` genügt dafür nicht: Nennt die Antwort auf die Anmeldung keine Adresse, setzt das
+Paket die angefragte ein. Schaltet wallet-api EVM erst nach der Anmeldung in der Wallet ein, meldet die Wallet die
+Adresse dann an und liest sie ebenso zurück. Bis zur Bestätigung steht **Loading address …**, nach einem Fehler oder bei einer abweichenden Adresse **Your EVM
 address could not be confirmed. It shows here once DFX has registered it.** mit **Try again**, nie die Adresse.
 
 Ausserhalb der Produktion sind die EVM-Netze simuliert (DFXswiss/wallet-api, `docs/evm-foundation.md`, Abschnitt 2),

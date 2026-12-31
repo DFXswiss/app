@@ -84,12 +84,15 @@ test('shows no EVM address until its registration is confirmed: the refusal, the
       families: { bitcoin: true, evm: true, spark: false },
     },
   });
-  // wallet-api stores the Bitcoin address and refuses the EVM address. The route comes after the ones of the desk, so it
-  // answers first.
-  let refused = true;
+  // wallet-api first refuses the EVM address, then takes it without storing it (200 `{}`, and its list stays empty), then
+  // stores it. The route comes after the ones of the desk, so it answers first.
+  let evmAnswer: 'refused' | 'not stored' | 'stored' = 'refused';
+  const asked: string[] = [];
   await page.route('**/v1/wallet/addresses', (route) => {
+    asked.push(route.request().method());
     const evm = route.request().postData()?.includes('"ethereum"') === true;
-    if (!evm || !refused) return route.fallback();
+    if (!evm || evmAnswer === 'stored') return route.fallback();
+    if (evmAnswer === 'not stored') return fulfillJson(route, {});
     return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
   });
   await registerThroughGuidance(page);
@@ -105,7 +108,16 @@ test('shows no EVM address until its registration is confirmed: the refusal, the
   await waitForGlassRest(page);
   await expect(page).toHaveScreenshot('passkey-receive-evm-unconfirmed.png', { fullPage: true });
 
-  refused = false;
+  // A registration that succeeds is no confirmation while wallet-api's own list does not hold the address.
+  evmAnswer = 'not stored';
+  asked.length = 0;
+  await receive.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect.poll(() => asked).toEqual(['GET', 'PUT', 'GET']);
+  await expect(page.getByTestId('passkey-deposit-error')).toContainText('Your EVM address could not be confirmed.');
+  await expect(address).toHaveCount(0);
+  await expect(page.getByTestId('passkey-evm-warning')).toHaveCount(0);
+
+  evmAnswer = 'stored';
   await receive.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(address).toHaveAttribute('aria-label', /^0x[0-9a-fA-F]{40}$/);
   await expect(page.getByTestId('passkey-evm-warning')).toContainText('simulated networks: Ethereum');

@@ -24,6 +24,7 @@ const mockChains: Record<string, string> = {
 const mockClient = {
   bitcoinSend: jest.fn((_session: unknown, _keys?: unknown) => ({ receiveAccount: () => Promise.resolve({}) })),
   syncAddresses: jest.fn(),
+  storedAddresses: jest.fn(),
   revoke: jest.fn(),
   credentials: jest.fn(),
   exportMnemonic: jest.fn(),
@@ -420,7 +421,7 @@ async function browse(to: string | number): Promise<void> {
 }
 
 const EVM_ADDRESS = '0x00000000000000000000000000000000000000e0';
-// The stored addresses wallet-api answers to the registration: the EVM address of `ring()` is among them.
+// The addresses the registration returns and wallet-api then lists: the EVM address of `ring()` is among them.
 const STORED = [
   { chain: 'bitcoin', address: 'bcrt1qreceiveaddress0' },
   { chain: 'ethereum', address: EVM_ADDRESS },
@@ -723,6 +724,7 @@ describe('PasskeyDesk', () => {
         mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
     }));
     mockClient.syncAddresses.mockResolvedValue(STORED);
+    mockClient.storedAddresses.mockResolvedValue(STORED);
     // The tests set the switch of the last-passkey warning themselves instead of reading loc.json; the default is on.
     FeatureFlags.lastPasskeyWarning = true;
     // The block sheet lists the account's passkeys when it opens. By default it gets wallet-api's answer for an
@@ -9105,6 +9107,7 @@ describe('PasskeyDesk with the portfolio', () => {
         mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
     }));
     mockClient.syncAddresses.mockResolvedValue(STORED);
+    mockClient.storedAddresses.mockResolvedValue(STORED);
     // no invitation of an earlier test may make these cases sign in to DFX
     mockConnect.mockResolvedValue(undefined);
     mockInvitationPending = false;
@@ -9959,6 +9962,7 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
         mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
     }));
     mockClient.syncAddresses.mockResolvedValue(STORED);
+    mockClient.storedAddresses.mockResolvedValue(STORED);
     mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
     mockOwnSession = false;
     mockIsOwnSession.mockImplementation(() => mockOwnSession);
@@ -10293,6 +10297,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
     }));
     mockClient.syncAddresses.mockResolvedValue(STORED);
+    mockClient.storedAddresses.mockResolvedValue(STORED);
     mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
     mockOwnSession = false;
     mockIsOwnSession.mockImplementation(() => mockOwnSession);
@@ -11601,6 +11606,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       ['without anything', {}],
       ['that is null', null],
       ['that is a list', []],
+      ['that is a text', 'evm'],
+      ['that is a number', 200],
       ['whose families are null', { families: null, networks: { Ethereum: true } }],
       ['whose families are a list', { families: ['evm'], networks: { Ethereum: true } }],
       ['whose networks are null', { families: { evm: true }, networks: null }],
@@ -11652,6 +11659,26 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await refresh();
       expect(networkButtons()).toContain('EVM');
     });
+
+    it.each(MALFORMED)(
+      'shows nothing of EVM when the first config after the sign-in is one %s, until a valid one offers it',
+      async (_name, malformed) => {
+        offer(...EVM_IDS);
+        mockGetConfig.mockResolvedValueOnce(malformed);
+        await home(MAINNET);
+        expectNoEvmAddress();
+        await browse('/wallet/receive');
+        expect(screen.getByTestId('passkey-config-failed')).toBeInTheDocument();
+        expect(screen.queryByText(/EVM|Ethereum/)).toBeNull();
+        expectNoEvmAddress();
+        expect(mockClient.storedAddresses).not.toHaveBeenCalled();
+
+        await refresh();
+        expect(networkButtons()).toContain('EVM');
+        await click('EVM');
+        expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+      },
+    );
 
     it('offers no network and no EVM on a config without networks, or whose entries are not true', async () => {
       offer(...EVM_IDS);
@@ -11722,6 +11749,24 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await click('Try again');
         expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
         expect(screen.queryByTestId('passkey-deposit-error')).toBeNull();
+      });
+
+      it('never shows an address the registration returned but wallet-api does not list, until it lists it', async () => {
+        offer(...EVM_IDS);
+        mockClient.storedAddresses.mockResolvedValue([]);
+        await home(MAINNET);
+        expect(document.body.innerHTML).not.toContain(EVM_ADDRESS);
+        await openEvm();
+        expect(screen.getByTestId('passkey-deposit-error')).toHaveTextContent(EVM_REGISTRATION_FAILED);
+        expectNoEvmAddress();
+        await click('Try again');
+        expect(screen.getByTestId('passkey-deposit-error')).toBeInTheDocument();
+        expectNoEvmAddress();
+
+        mockClient.storedAddresses.mockResolvedValue(STORED);
+        await click('Try again');
+        expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+        expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
       });
 
       it('never shows an address wallet-api did not return, neither on Receive nor on the home page', async () => {
