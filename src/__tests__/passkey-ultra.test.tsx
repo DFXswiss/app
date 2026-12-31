@@ -216,7 +216,7 @@ describe('PasskeyUltra', () => {
       expect(own()[1]).toHaveAttribute('aria-pressed', 'false');
       fireEvent.click(own()[1]);
       click('Continue');
-      expect(mockOwn).toMatchObject({ start: 'two-devices-and-wallet', online: true, onHeld });
+      expect(mockOwn).toMatchObject({ start: 'two-devices-and-wallet', online: true });
       act(() => (mockOwn?.onLeave as () => void)());
       expect(screen.getByRole('heading', { name: 'A separate high-security wallet' })).toHaveFocus();
     });

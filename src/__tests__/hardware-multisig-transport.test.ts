@@ -89,7 +89,9 @@ describe('a BitBox02 as one key of a 2-of-3 wallet', () => {
 
     it('stays connected when the signal comes after its connect: whoever holds it closes it', async () => {
       const abort = new AbortController();
-      await expect(openMultisigTransport({ bitcoinNetwork: 'mainnet', signal: abort.signal })).resolves.toBe(mockSigner);
+      await expect(openMultisigTransport({ bitcoinNetwork: 'mainnet', signal: abort.signal })).resolves.toBe(
+        mockSigner,
+      );
       abort.abort();
       expect(mockSigner.disconnect).not.toHaveBeenCalled();
     });
