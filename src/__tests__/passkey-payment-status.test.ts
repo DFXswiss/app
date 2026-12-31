@@ -192,6 +192,110 @@ describe('useSubmittedPayment', () => {
     expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
   });
 
+  // The version of an older safety poll says nothing about a read the returned connection asked for.
+  it('logs no change it reads because the browser is online again', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockLoad.mockResolvedValue(row('broadcast', SENT_AT));
+    const { result } = follow('txid');
+    await advance(0);
+    await act(async () => publishLiveVersion(true));
+    await advance(0);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    await setOnline(false);
+    mockLoad.mockResolvedValue(row('rejected', SENT_AT));
+    await setOnline(true);
+    expect(result.current).toEqual(row('rejected', SENT_AT));
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  describe('when the read of an announced change fails', () => {
+    const down = new TypeError('Failed to fetch');
+    // Follows a payment the network took, and lets the read of the next event fail with `error`.
+    const failedRead = async (error: unknown = down) => {
+      mockLoad.mockResolvedValueOnce(row('broadcast', SENT_AT)).mockRejectedValueOnce(error);
+      const view = follow('txid');
+      await advance(0);
+      await announce();
+      expect(mockLoad).toHaveBeenCalledTimes(2);
+      expect(view.result.current).toEqual(row('broadcast', SENT_AT));
+      mockLoad.mockResolvedValue(row('rejected', SENT_AT));
+      return view;
+    };
+
+    it('repeats it with a growing delay until it succeeds, without another event', async () => {
+      const { result } = await failedRead();
+      mockLoad.mockRejectedValueOnce(down);
+      await advance(499);
+      expect(mockLoad).toHaveBeenCalledTimes(2);
+      await advance(1);
+      expect(mockLoad).toHaveBeenCalledTimes(3);
+      await advance(999);
+      expect(mockLoad).toHaveBeenCalledTimes(3);
+      await advance(1);
+      expect(sentNotFinal(result.current)).toBe(true);
+      await advance(30_000);
+      expect(mockLoad).toHaveBeenCalledTimes(4);
+    });
+
+    it.each([401, 403])('does not repeat a read wallet-api refuses with %s', async (statusCode) => {
+      await failedRead(Object.assign(new Error('refused'), { statusCode }));
+      await advance(30_000);
+      expect(mockLoad).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops after the page was left', async () => {
+      const { unmount } = await failedRead();
+      unmount();
+      await advance(30_000);
+      expect(mockLoad).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops with a newer read', async () => {
+      const { result } = await failedRead();
+      await announce();
+      expect(result.current).toEqual(row('rejected', SENT_AT));
+      await advance(30_000);
+      expect(mockLoad).toHaveBeenCalledTimes(3);
+    });
+
+    it('waits while the browser is offline, and reads at once when it is online again', async () => {
+      const { result } = await failedRead();
+      await setOnline(false);
+      await advance(30_000);
+      expect(mockLoad).toHaveBeenCalledTimes(2);
+      await setOnline(true);
+      expect(mockLoad).toHaveBeenCalledTimes(3);
+      expect(result.current).toEqual(row('rejected', SENT_AT));
+    });
+
+    it('does not repeat it for a payment that is settled', async () => {
+      mockLoad.mockResolvedValueOnce(row('confirmed', SENT_AT)).mockRejectedValue(down);
+      follow('txid');
+      await advance(0);
+      await act(async () => publishLiveVersion());
+      await advance(30_000);
+      expect(mockLoad).toHaveBeenCalledTimes(2);
+    });
+
+    it('logs no lost event when the safety poll reads the announced change first', async () => {
+      const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { result } = await failedRead();
+      await act(async () => publishLiveVersion(true));
+      await advance(0);
+      expect(result.current).toEqual(row('rejected', SENT_AT));
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('does not repeat a failed read of the safety poll, which announced nothing', async () => {
+      mockLoad.mockResolvedValueOnce(row('broadcast', SENT_AT)).mockRejectedValue(down);
+      follow('txid');
+      await advance(0);
+      await act(async () => publishLiveVersion(true));
+      await advance(30_000);
+      expect(mockLoad).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('keeps the last known row while an answer does not name the payment', async () => {
     mockLoad.mockResolvedValueOnce(row('broadcast', SENT_AT)).mockResolvedValue(undefined);
     const { result } = follow('txid');

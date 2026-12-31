@@ -39,13 +39,9 @@ export function outgoingPaymentOf(
 }
 
 // wallet-api's row of a payment the open wallet submitted (`txid`), from the same account answer. Undefined while no
-// wallet is open, when wallet-api gives no answer or names no such payment: a screen then names no state.
+// wallet is open or when wallet-api names no such payment: a screen then names no state. Rejects without an answer.
 export async function loadPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
   const session = getOpenPasskey();
   if (!session?.keys) return undefined;
-  try {
-    return outgoingPaymentOf(await createWalletClient().bitcoinSend(session, session.keys).receiveAccount(), txid);
-  } catch {
-    return undefined;
-  }
+  return outgoingPaymentOf(await createWalletClient().bitcoinSend(session, session.keys).receiveAccount(), txid);
 }

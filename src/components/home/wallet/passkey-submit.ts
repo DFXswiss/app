@@ -161,8 +161,8 @@ const TAKEN_PAYMENT_CODES = new Set(['BroadcastRejected', 'BroadcastFailed', 'Pa
 
 // The outcome of a submit, with wallet-api's refusals of a payment it had taken (TAKEN_PAYMENT_CODES) read as what they
 // are: "Nothing left your wallet" of the first two is not proven (above), and a sped-up payment reached its destination.
-// The payment was sent, and the page follows its row (passkey-payment-status.ts). Without a row nothing is known, and
-// the signed payment stays kept (`submit-unknown`). `load` never rejects.
+// The payment was sent, and the page follows its row (passkey-payment-status.ts). Without a row, also when `load`
+// rejects, nothing is known, and the signed payment stays kept (`submit-unknown`).
 export async function checkedSubmit(
   attempt: Promise<{ txid: string; alreadySubmitted?: boolean }>,
   load: (txid: string) => Promise<WalletBitcoinOutgoing | undefined>,
@@ -174,7 +174,7 @@ export async function checkedSubmit(
       throw error;
     }
     const { prepared, signed, confirmation } = error as BitcoinSubmitFailure;
-    const payment = await load(prepared.prepare.txid);
+    const payment = await load(prepared.prepare.txid).catch(() => undefined);
     if (payment) return { txid: payment.txid, alreadySubmitted: true };
     throw Object.assign(new Error(PAYMENT_MAY_HAVE_BEEN_SENT), {
       code: 'submit-unknown' as const,

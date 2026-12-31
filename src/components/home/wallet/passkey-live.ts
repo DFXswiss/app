@@ -99,6 +99,21 @@ export function liveUpdatesOffered(config: object): boolean {
   return isWalletFeatureEnabled(config, 'liveUpdates');
 }
 
+/**
+ * The delay before the next try after `failures` earlier ones: 1 s, 2 s, 4 s ... up to 30 s, with jitter. For the stream
+ * and for the failed read of a change an event announced, which is repeated until it succeeds.
+ */
+export function liveRetryDelay(failures: number): number {
+  const delay = Math.min(LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS * 2 ** failures);
+  return delay / 2 + (Math.random() * delay) / 2;
+}
+
+/** Whether a read failed for good, as the stream ends: the session ended (401) or wallet-api refuses the read (403). */
+export function liveReadRefused(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
+  return status === 401 || status === 403;
+}
+
 type Timer = ReturnType<typeof setTimeout>;
 
 /**
@@ -160,15 +175,11 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   }
 
   function scheduleRetry(): void {
-    const delay = Math.min(LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS * 2 ** failures);
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      connect();
+    }, liveRetryDelay(failures));
     failures += 1;
-    retryTimer = setTimeout(
-      () => {
-        retryTimer = undefined;
-        connect();
-      },
-      delay / 2 + (Math.random() * delay) / 2,
-    );
   }
 
   function ended(current: AbortController, openedAt: number | undefined, error: unknown): void {

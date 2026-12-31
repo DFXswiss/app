@@ -1577,8 +1577,9 @@ der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** f
 wallet-api nimmt eine Zahlung an, bevor das Bitcoin-Netz sie annimmt. Solange **Payment sent** offen ist, folgt die Seite
 deshalb dem Stand der Zahlung: wallet-api meldet jede Änderung über seinen Ereignisstrom, und die Seite liest den neuen
 Stand sofort. Ein Lesen nach Zeitplan gibt es nicht. Bricht der Strom ab, öffnet ihn die App von selbst wieder und holt
-nach, was sie verpasst hat, ebenso wenn das Gerät wieder online ist oder der Tab wieder sichtbar wird. Ist die Zahlung
-bestätigt oder ersetzt, steht unter **Status** ihr Stand wie im Verlauf, zum Beispiel **Confirmed**. Genauso folgen der
+nach, was sie verpasst hat, ebenso wenn das Gerät wieder online ist oder der Tab wieder sichtbar wird. Schlägt das Lesen
+einer gemeldeten Änderung fehl, wiederholt die Seite es, bis es gelingt. Ist die Zahlung bestätigt oder ersetzt, steht
+unter **Status** ihr Stand wie im Verlauf, zum Beispiel **Confirmed**. Genauso folgen der
 Verkauf (auch ausserhalb der Wallet unter `/sell` und `/sell/info`), der Verkauf auf das Guthaben und die Zahlung aus
 einer importierten Wallet. Bietet wallet-api den Ereignisstrom nicht an, lesen die Seiten nur beim Öffnen und bei einer
 Rückkehr zum Fenster.

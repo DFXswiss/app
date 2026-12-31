@@ -910,13 +910,7 @@ function ImportDetail(props: {
   };
 
   // wallet-api names an import's payment in the account answer of that import.
-  const loadPayment: LoadPayment = async (txid) => {
-    try {
-      return outgoingPaymentOf(await imports.account(props.id), txid);
-    } catch {
-      return undefined;
-    }
-  };
+  const loadPayment: LoadPayment = async (txid) => outgoingPaymentOf(await imports.account(props.id), txid);
 
   const send = () =>
     act(async () => {

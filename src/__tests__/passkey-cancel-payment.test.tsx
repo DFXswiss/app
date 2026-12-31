@@ -1163,6 +1163,87 @@ describe('the transaction page follows wallet-api while the payment waits for a 
     expectConfirmed();
   });
 
+  describe('when the read of a live event fails', () => {
+    const wait = async (ms: number) => {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+      await settle();
+    };
+    const failedRead = async (error: unknown = new Error('unreachable')) => {
+      const view = await renderPage();
+      mockReceiveAccount.mockRejectedValueOnce(error);
+      await announce();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+      return view;
+    };
+
+    it('repeats it until it succeeds, without another event', async () => {
+      await failedRead();
+      mockReceiveAccount.mockRejectedValueOnce(new Error('unreachable'));
+      await wait(1_000);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+      expect(fact('Status')).toHaveTextContent('Unconfirmed');
+      mockReceiveAccount.mockResolvedValue(confirmedAccount());
+      await wait(2_000);
+      expectConfirmed();
+      await quietHour();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not repeat a read wallet-api refuses because the session ended', async () => {
+      await failedRead(Object.assign(new Error('refused'), { statusCode: 401 }));
+      await quietHour();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops after the page was left, with a newer read, and offline', async () => {
+      const first = await failedRead();
+      first.unmount();
+      await quietHour();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+
+      mockReceiveAccount.mockClear();
+      const second = await failedRead();
+      await announce();
+      await quietHour();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+      second.unmount();
+
+      mockReceiveAccount.mockClear();
+      await failedRead();
+      onLine.mockReturnValue(false);
+      await quietHour();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not repeat it for a transaction in a block', async () => {
+      mockReceiveAccount.mockResolvedValue(confirmedAccount());
+      await failedRead();
+      await quietHour();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('logs no lost event when the safety poll reads the announced change first', async () => {
+      const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      await failedRead();
+      mockReceiveAccount.mockResolvedValue(confirmedAccount());
+      await act(async () => publishLiveVersion(true));
+      await settle();
+      expectConfirmed();
+      expect(log).not.toHaveBeenCalled();
+      log.mockRestore();
+    });
+
+    it('does not repeat a failed read of the safety poll, which announced nothing', async () => {
+      await renderPage();
+      mockReceiveAccount.mockRejectedValueOnce(new Error('unreachable'));
+      await act(async () => publishLiveVersion(true));
+      await quietHour();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    });
+  });
+
   // Point 6 of the hard rule on events (CONTRIBUTING.md): a change only the safety poll found is a lost event.
   it('logs a change only the safety poll found, and nothing while it finds none', async () => {
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);

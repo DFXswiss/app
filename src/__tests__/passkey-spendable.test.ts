@@ -65,13 +65,13 @@ describe.each<[string, OpenPasskey]>([
     await expect(loadPasskeyPayment('a')).resolves.toBeUndefined();
   });
 
-  it('names no payment while no wallet is open, without keys, or without an account answer', async () => {
+  it('names no payment while no wallet is open or without keys, and rejects without an account answer', async () => {
     await expect(loadPasskeyPayment('a')).resolves.toBeUndefined();
     setOpenPasskey({ ...wallet, keys: undefined });
     await expect(loadPasskeyPayment('a')).resolves.toBeUndefined();
     expect(mockBitcoinSend).not.toHaveBeenCalled();
     setOpenPasskey(wallet);
     mockReceiveAccount.mockRejectedValue(new Error('down'));
-    await expect(loadPasskeyPayment('a')).resolves.toBeUndefined();
+    await expect(loadPasskeyPayment('a')).rejects.toThrow('down');
   });
 });

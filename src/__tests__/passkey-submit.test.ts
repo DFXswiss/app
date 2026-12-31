@@ -269,10 +269,13 @@ describe('passkey submit failure', () => {
 
       const confirmation = { challengeId: 'c' };
       const confirmed = refused('BroadcastRejected', { confirmation });
-      await expect(checkedSubmit(Promise.reject(confirmed), none)).rejects.toMatchObject({
-        code: 'submit-unknown',
-        confirmation,
-      });
+      const down = () => Promise.reject(new Error('offline'));
+      for (const load of [none, down]) {
+        await expect(checkedSubmit(Promise.reject(confirmed), load)).rejects.toMatchObject({
+          code: 'submit-unknown',
+          confirmation,
+        });
+      }
     });
   });
 

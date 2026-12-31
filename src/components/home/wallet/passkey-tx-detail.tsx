@@ -34,8 +34,15 @@ import { COPY_FEEDBACK_MS } from './passkey-copy';
 import { GlassDesignContext } from './passkey-glass/context';
 import { CopyGlyph } from './passkey-glass/copy-glyph';
 import { CopyIconButton } from './passkey-glass/page-parts';
-import { accountNews, liveVersionPolled, noteNews, useLiveVersion } from './passkey-live';
-import { useOnline } from './passkey-offline';
+import {
+  accountNews,
+  liveReadRefused,
+  liveRetryDelay,
+  liveVersionPolled,
+  noteNews,
+  useLiveVersion,
+} from './passkey-live';
+import { isOnline, useOnline } from './passkey-offline';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import {
   CANCEL_PAYMENT,
@@ -489,8 +496,8 @@ export default function PasskeyTxDetail({
   walletApiRef.current = walletApi;
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  // A read of wallet-api's answer in the background (the poll while the transaction waits for a block, or a refusal of
-  // the cancellation that speaks of the payment's state): it keeps the shown page, also when it fails.
+  // A read of wallet-api's answer in the background (the repeated read of a live event, or a refusal of the cancellation
+  // that speaks of the payment's state): it keeps the shown page, also when it fails.
   const [refresh, setRefresh] = useState(0);
   const background = useRef(false);
   const online = useOnline();
@@ -542,10 +549,13 @@ export default function PasskeyTxDetail({
   const onUnknownRef = useRef(onUnknown);
   onUnknownRef.current = onUnknown;
   // A live event of wallet-api (passkey-live.ts) reads the transaction again in the background: confirmation, a
-  // replacement or the state of the payment change on the open page, and a failed read keeps what it shows.
+  // replacement or the state of the payment change on the open page, and a failed read keeps what it shows and is
+  // repeated until one succeeds.
   const live = useLiveVersion();
   const liveSeen = useRef(live);
   const news = useRef<string | undefined>(undefined);
+  // The failed reads since the last live event, until a read succeeds (undefined: every event is delivered).
+  const undelivered = useRef<number | undefined>(undefined);
   // wallet-api's bitcoinSpeedUp as the last read config says: the page renders again when it changes.
   const speedUpOn = useSpeedUpEnabled();
   // Whether the shown answer counts as read after the last close or send, the condition of every button. With the
@@ -571,15 +581,19 @@ export default function PasskeyTxDetail({
     if (!session) return;
     const liveRun = liveSeen.current !== live;
     liveSeen.current = live;
-    const polled = liveRun && liveVersionPolled();
     // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const started = ++readStarts.current;
     // Cancelled, or older than the review's opening answer the page took meanwhile: this read sets nothing.
     const stale = () => cancelled || started <= supersededUpTo.current;
     // A refresh the page asks for itself (refreshView) and a live event read in the background.
     const sameId = viewId.current === id;
     viewId.current = id;
+    if (!sameId) undelivered.current = undefined;
+    // The safety poll announced nothing, unless a read an event asked for is still to be repeated.
+    const polled = liveRun && liveVersionPolled() && undelivered.current === undefined;
+    if (liveRun && !polled) undelivered.current = 0;
     const quiet = (background.current || liveRun) && sameId;
     background.current = false;
     // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer, and
@@ -625,20 +639,29 @@ export default function PasskeyTxDetail({
     })()
       // Whether this attempt's read succeeded is kept with it (`readAfterClose` above decides what that offers).
       .then(() => {
-        if (!stale()) setLoaded({ attempt, read: true });
+        if (stale()) return;
+        undelivered.current = undefined;
+        setLoaded({ attempt, read: true });
       })
-      .catch(() => {
-        // A failed read in the background keeps a shown page; the next one tries again. A page without a shown
-        // transaction reports the failure.
-        if (!stale()) {
-          setView((current) =>
-            quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
-          );
-          setLoaded({ attempt, read: false });
-        }
+      .catch((error: unknown) => {
+        // A failed read in the background keeps a shown page. A page without a shown transaction reports the failure.
+        if (stale()) return;
+        setView((current) =>
+          quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
+        );
+        setLoaded({ attempt, read: false });
+        // The change a live event announced is still to be shown: the read is repeated, unless the transaction is in a
+        // block already. Offline nothing is sent; the live updates read again when the browser is online.
+        const failures = undelivered.current;
+        if (failures === undefined || (view.status === 'found' && view.row.confirmed) || liveReadRefused(error)) return;
+        undelivered.current = failures + 1;
+        retry = setTimeout(() => {
+          if (isOnline()) refreshView();
+        }, liveRetryDelay(failures));
       });
     return () => {
       cancelled = true;
+      clearTimeout(retry);
     };
   }, [token, keys, id, attempt, refresh, live]);
 
