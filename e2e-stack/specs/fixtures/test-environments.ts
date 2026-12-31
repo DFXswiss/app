@@ -344,7 +344,8 @@ export const ALLOWED_LOCAL_MODULES = [
   // one field of a form it never submits. No request of its own, no route.
   'specs/fixtures/master-data.ts',
   // The dedicated test customer: reads its key from the environment's variable, signs it in with the spec's own guarded
-  // request fixture (the one write of the prd list), and reads pages of the app and their answers. No route.
+  // request fixture (the one write of the prd list), and reads pages of the app, the entries of their selections and their
+  // answers; it chooses and saves nothing. No route.
   'specs/fixtures/test-customer.ts',
 ];
 

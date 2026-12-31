@@ -13,8 +13,8 @@
  * - countries (support-issue.screen.tsx): the sender IBAN of a ticket about an order is taken only from a country of the
  *   list that is open for KYC;
  * - currencies and assets (FiatContextProvider, AssetContextProvider): loaded at the start, but every page that shows
- *   them is behind the sign-in. Their checks stop at the answer; the display is a gap named in
- *   docs/test-environments.md.
+ *   them is behind the sign-in. Their checks stop at the answer, which alone is no full coverage; that the app shows the
+ *   entries is checked signed in (checkBuySelections of test-customer.ts).
  *
  * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it opens pages of the app, reads answers, chooses a
  * reason and fills one field of a form it never submits; it sends no request of its own and routes nothing.
@@ -32,7 +32,7 @@ const SHOWN_MS = 15_000;
 const ANSWERED_BY_FRONT_API = ['hit', 'db'];
 
 /** The languages of the app (settings.context.tsx, appLanguages). */
-const APP_LANGUAGES = ['DE', 'EN', 'FR', 'IT'];
+export const APP_LANGUAGES = ['DE', 'EN', 'FR', 'IT'];
 
 /** The UID of an order that does not exist: the DFX API answers 404 and changes nothing (allowed-requests.json). */
 export const UNKNOWN_ORDER = 'Q0000000000000000';

@@ -9,7 +9,8 @@
  *
  * The languages and the countries are also checked on the page: the login in German, and the IBAN check of a ticket
  * about an order (a quote link; the form is never submitted, the order does not exist). No page shows the currencies or
- * the assets without a session (docs/test-environments.md, "What counts as live coverage of an endpoint").
+ * the assets without a session, so for these two this file checks the answer only, which is no full coverage; the signed-in
+ * half is in test-customer.spec.ts (docs/test-environments.md, "What counts as live coverage of an endpoint").
  *
  * The checks are functions of fixtures/master-data.ts, because master-data-proof.spec.ts (ci only) proves on the same
  * functions that a 503, an empty list and a missing header fail them.

@@ -59,7 +59,9 @@ prd. A live test counts as coverage of an endpoint when it checks all of this:
 2. **The status** of that answer.
 3. **The content:** a filled list or object with the fields the app uses, and at least one entry that must be there. An
    HTTP 503 or an empty list of this endpoint alone turns the test red.
-4. **What the app does with it:** the page shows the answer, or behaves by it.
+4. **What the app does with it:** the page shows the answer, or behaves by it. A test that checks the answer alone is no
+   full coverage. Where no page shows a list to a visitor without a session, the signed-in [test
+   customer](#the-dedicated-test-customer) checks the display, and the endpoint counts only where both tests hold.
 5. **After the endpoint moved, the header** `x-front-api`: `hit` from front-api's cache, `db` from its database. An
    answer without it came from the DFX API. Before the move the test must not demand it.
 
@@ -69,20 +71,45 @@ answers is missing.
 The checks of such a test are functions of a module in `e2e-stack/specs/fixtures/`, and a ci-only spec proves on the
 same functions that a 503 and an answer without content fail them: `master-data-proof.spec.ts` for
 `shared/master-data.spec.ts` (`fixtures/master-data.ts`) and `test-customer-proof.spec.ts` for
-`shared/test-customer.spec.ts` (`fixtures/test-customer.ts`). Only the ci-only spec may change an answer.
+`shared/test-customer.spec.ts` (`fixtures/test-customer.ts`). For a list that is never empty an empty one must fail too,
+and the display of the currencies and the assets is proven to fail on its own. Only the ci-only spec may change an answer.
 
 ### Endpoints and their live tests
 
-| Endpoint                                            | Answered by                              | Live test                                                                                                      | dev     | prd     |
-| --------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------- | ------- |
-| `GET /v1/language`                                  | front-api                                | `shared/master-data.spec.ts`: a link with `lang=de` opens the login in German                                  | yes     | yes     |
-| `GET /v1/country`                                   | front-api                                | `shared/master-data.spec.ts`: a ticket about an order takes a Swiss IBAN and refuses one of an unknown country | yes     | yes     |
-| `GET /v1/fiat`                                      | front-api                                | `shared/master-data.spec.ts`: Buy loads the currencies (points 1, 2, 3 and 5; point 4 is a gap)                | in part | in part |
-| `GET /v1/asset?includePrivate=true`                 | the DFX API, forwarded: no header        | `shared/master-data.spec.ts`: Sell loads the assets (points 1, 2 and 3; point 4 is a gap)                      | in part | in part |
-| `GET /version`                                      | front-api (`x-front-api: local`)         | `shared/front-api-version.spec.ts`: the page of front-api itself, no page of the app                           | yes     | yes     |
-| `GET /v1/asset` without `includePrivate=true`       | front-api                                | none: no page sends it without a session                                                                       | no      | no      |
-| `GET /v1/setting/infoBanner`                        | the DFX API, forwarded: no header        | none                                                                                                           | no      | no      |
-| `GET /v1/statistic`, `GET /v1/coin`, `GET /v1/bank` | front-api (`/v1/coin`: 503 `not served`) | none: the app does not call them                                                                               | no      | no      |
+"Answer checked" is points 1, 2, 3 and 5, "display checked" is point 4. `master-data` and `test-customer` are
+`shared/master-data.spec.ts`, without a session, and `shared/test-customer.spec.ts`, signed in.
+
+| Endpoint                                            | Answered by, without a session           | Answer checked, dev and prd              | Display checked                                                                                            | Full coverage on dev | Full coverage on prd |
+| --------------------------------------------------- | ---------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------- | -------------------- |
+| `GET /v1/language`                                  | front-api                                | yes, with header (`master-data`)         | yes, dev and prd: a link with `lang=de` opens the login in German (`master-data`)                          | yes                  | yes                  |
+| `GET /v1/country`                                   | front-api                                | yes, with header (`master-data`)         | yes, dev and prd: the ticket form takes a Swiss IBAN and refuses one of an unknown country (`master-data`) | yes                  | yes                  |
+| `GET /v1/fiat`                                      | front-api                                | yes, with header (`master-data`)         | signed in only, once the key is set: the currency selection of `/buy` (`test-customer`)                    | once its key is set  | once its key is set  |
+| `GET /v1/asset?includePrivate=true`                 | the DFX API, forwarded: no header        | yes (`master-data`)                      | signed in only, once the key is set: the asset selection of `/buy` (`test-customer`)                       | once its key is set  | once its key is set  |
+| `GET /version`                                      | front-api (`x-front-api: local`)         | yes (`shared/front-api-version.spec.ts`) | the page of front-api itself, no page of the app                                                           | yes                  | yes                  |
+| `GET /v1/asset` without `includePrivate=true`       | front-api                                | no: no page sends it without a session   | no                                                                                                         | no                   | no                   |
+| `GET /v1/setting/infoBanner`                        | the DFX API, forwarded: no header        | no                                       | no                                                                                                         | no                   | no                   |
+| `GET /v1/statistic`, `GET /v1/coin`, `GET /v1/bank` | front-api (`/v1/coin`: 503 `not served`) | no: the app does not call them           | no                                                                                                         | no                   | no                   |
+
+The key is `E2E_TEST_CUSTOMER_KEY_DEV` on dev and `E2E_TEST_CUSTOMER_KEY_PRD` on prd. While it is unset,
+`test-customer` is skipped there, and `GET /v1/fiat` and `GET /v1/asset` have their answers checked and nothing more:
+no full coverage.
+
+What each display check proves:
+
+- **Languages.** Without a session no page lists the languages; the login follows the list, because the app shows a page
+  in a language only when the list offers it. With a 503 or an empty list the German login does not appear. The list as a
+  selection is on `/settings`, where `test-customer` compares it with the answer as well.
+- **Countries.** No page lists the countries without a session, and none that the test customer can open without a write:
+  the selections of countries stand in KYC steps, refunds and the forms of payment links. The ticket form follows the
+  list: it takes an IBAN only from a country that is open for KYC. With a 503 or an empty list it refuses the Swiss IBAN.
+- **Currencies and assets.** `/buy` is opened signed in with `amount-in=0&blockchain=Ethereum`. Its currency selection
+  must show exactly the sellable currencies of the answer the page received, its asset selection exactly the public,
+  buyable assets of that blockchain that are not only announced: the page's own rule (`src/screens/buy.screen.tsx`). A 503,
+  an empty list or a missing entry fails the test.
+- **Which answer is shown.** The signed-in app asks for the currencies and the languages with an `Authorization` header,
+  and for the assets with `includePrivate=true`. front-api forwards all three, so the signed-in checks prove that the app
+  shows the lists of a forwarded answer. The answer front-api gives itself, with its header, is checked without a session
+  only. No test sees both in one page, because no page shows the currencies without a session.
 
 The signed-in reads, all by `shared/test-customer.spec.ts` as [the dedicated test
 customer](#the-dedicated-test-customer). The DFX API answers every one of them today, so the test demands no
@@ -109,10 +136,9 @@ and refuses an answer without the header.
 
 ### Remaining gaps
 
-- **Currencies and assets on the page.** Without a session no page shows them: Buy, Sell, Swap and the settings lead to
-  the login, and a payment link needs a pending payment. The signed-in test customer sees its currency on `/settings` and
-  `/buy`, but the app then asks for the currencies with an `Authorization` header, which front-api forwards: the shown
-  list is the DFX API's, not front-api's own answer.
+- **Currencies and assets while the customer's key is unset.** Without a session no page shows them: Buy, Sell, Swap and
+  the settings lead to the login, and a payment link needs a pending payment. So on dev and on prd their display is
+  checked only once the key of that environment is set; until then only the answer is.
 - **An empty list in place of a filled one.** No transaction, no bank account and no personal IBAN is a correct answer
   for the test customer, which is to have none. So a list wrongly empty is not noticed there; a 503 and an answer that is
   no list are.
@@ -381,7 +407,9 @@ status, the settings and the buy form.
   `POST /v1/auth/signUp`, which do open one, are not on the list of prd.
   `ALLOWED_WRITES` in `e2e-stack/specs/fixtures/test-environments.ts` names the one write, loading the lists refuses every
   other one, and `specs/test-environments.unit.spec.ts` pins it with examples that must stay blocked.
-- Every test proves that its page sent nothing but reads. Nothing is pressed, filled in or saved.
+- Every test proves that its page sent nothing but reads. The only thing pressed is a selection, to open it, read its
+  entries and close it: the languages on `/settings`, the currencies and the assets on `/buy`. That sends no request. No
+  entry is chosen, because `/settings` saves a choice (`PUT /v2/user`), and nothing is filled in or saved.
 
 **What the pages must show.** Each test compares the page with the answers the page received. It demands no fixed level,
 volume or empty list, only that the account is the customer's own.

@@ -5,10 +5,14 @@
  * with them. Nothing is demanded of the account but that it is the test customer's own: a level, a list or a volume is
  * whatever the DFX API answers, and the page must show the same.
  *
+ * No page shows the currencies or the assets without a session, so master-data.spec.ts can only check their answers. Here
+ * the buy form is opened with the amount 0 and must offer the answered entries in its two selections, and the settings
+ * must offer the answered languages. The selections are opened and read; nothing is chosen.
+ *
  * The key comes from the variable of the environment the run tests (E2E_TEST_CUSTOMER_KEY_DEV or
  * E2E_TEST_CUSTOMER_KEY_PRD). While it is not set the tests are skipped and say what they need. They are always skipped
  * in `ci`, which has no such customer: test-customer-proof.spec.ts runs the same checks there with an account of its own
- * and proves that a 503 and an answer without content fail them.
+ * and proves that a 503, an answer without content and an empty list of languages, currencies or assets fail them.
  *
  * The reads are the ground for moving signed-in endpoints to front-api later. Today the DFX API answers all of them, so
  * no test here demands the header `x-front-api` (fixtures/test-customer.ts).
@@ -32,6 +36,7 @@ import { trackRequests, waitForNetworkQuiet } from '../fixtures/network-quiet';
 import {
   checkAccount,
   checkBuyForm,
+  checkBuySelections,
   checkKyc,
   checkSettings,
   checkTransactions,
@@ -113,6 +118,19 @@ test.describe('The signed-in test customer', () => {
     },
     async ({ page, request }) => {
       await checkBuyForm(page, await testCustomer(request, testCustomerKey()));
+    },
+  );
+
+  test(
+    'the buy form offers the currencies and the assets of the DFX API',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'Account / Test customer' },
+        { type: 'topic-label', description: 'Buy form offers the currencies and the assets' },
+      ],
+    },
+    async ({ page, request }) => {
+      await checkBuySelections(page, await testCustomer(request, testCustomerKey()));
     },
   );
 });

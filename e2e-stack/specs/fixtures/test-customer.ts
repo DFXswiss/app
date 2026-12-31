@@ -16,16 +16,20 @@
  * (`kyc.hash`) stand in no step, no message and no comparison an `expect` could print; those compare booleans.
  *
  * Every read of a signed-in page is answered by the DFX API behind front-api: a request with an Authorization header is
- * forwarded, and GET /v2/kyc, which carries the KYC code instead, is a path front-api does not serve. So no check here
- * demands the header `x-front-api`.
+ * forwarded, also one for the languages or the currencies; GET /v1/asset, sent without that header, is forwarded for its
+ * query `includePrivate=true`; and GET /v2/kyc, which carries the KYC code instead, is a path front-api does not serve.
+ * So no check here demands the header `x-front-api`. What the pages show of the lists is shown from the forwarded
+ * answers; the answers front-api gives itself are checked without a session (master-data.ts).
  *
  * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): its own requests are the two of the sign-in, through
- * the guarded `request` fixture; on the pages it opens it presses nothing and fills nothing.
+ * the guarded `request` fixture; on the pages it opens it only opens and closes selections to read their entries. It
+ * chooses nothing, fills nothing and saves nothing.
  */
 
-import type { APIRequestContext, Page, Response } from '@playwright/test';
+import type { APIRequestContext, Locator, Page, Response } from '@playwright/test';
 import { expect, featureSwitch, runEnvironment } from './environment';
 import { evmSigner, type EvmSigner } from './evm-signer';
+import { APP_LANGUAGES } from './master-data';
 import { waitForNetworkQuiet } from './network-quiet';
 
 /** How long the app may take to get an answer; below the 60 s of a test, so a wait that runs out names its step. */
@@ -136,7 +140,7 @@ export async function testCustomer(request: APIRequestContext, key: string): Pro
 /** Where the app keeps its session (store.hook.js of @dfx.swiss/react); it reads it when a page loads. */
 const SESSION_STORAGE_KEY = 'dfx.authenticationToken';
 
-type Fields = Record<string, unknown>;
+export type Fields = Record<string, unknown>;
 
 function isFields(value: unknown): value is Fields {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -216,6 +220,13 @@ async function readList(opened: OpenedPage, path: string, fields: readonly strin
   );
   expect(incomplete.length, `GET ${path}: entries without their fields`).toBe(0);
   return entries as Fields[];
+}
+
+/** A list that is never empty: the master data, which do not depend on the account. */
+async function readFilledList(opened: OpenedPage, path: string, fields: readonly string[]): Promise<Fields[]> {
+  const entries = await readList(opened, path, fields);
+  expect(entries.length, `GET ${path}: number of entries`).toBeGreaterThan(0);
+  return entries;
 }
 
 interface CustomerAnswer {
@@ -307,6 +318,52 @@ async function expectAddressShown(page: Page, customer: TestCustomer): Promise<v
     page.getByText(new RegExp(`^${customer.address}$`, 'i')).first(),
     "the test customer's address on the page",
   ).toBeVisible({ timeout: SHOWN_MS });
+}
+
+/** The names of these entries, in one order for both sides of a comparison: a page sorts its entries by its own rule. */
+function sortedNames(entries: Fields[]): string[] {
+  return entries.map((entry) => String(entry.name).trim()).sort();
+}
+
+/**
+ * A list without a single entry the page would offer is a failure of the answer. Its message names no selection, so the
+ * proof can tell it from a page that shows none.
+ */
+function expectSomethingToOffer(offered: Fields[]): void {
+  expect(offered.length, 'the answered list: entries the page offers').toBeGreaterThan(0);
+}
+
+/** Demands that the open selection shows exactly `offered`, by name, the first line of each entry. */
+async function expectEntriesShown(entries: Locator, offered: Fields[], selection: string): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        entries.evaluateAll((buttons) =>
+          buttons.map((button) => (button as HTMLElement).innerText.trim().split('\n')[0].trim()).sort(),
+        ),
+      { message: `the entries of ${selection}`, timeout: SHOWN_MS },
+    )
+    .toEqual(sortedNames(offered));
+}
+
+/**
+ * Opens the selection behind `button` (StyledDropdown of @dfx.swiss/react-components), compares its entries and closes it
+ * by the same button, because an open one covers what is below it. Opening and closing only changes the page; choosing an
+ * entry could save it (/settings), so none is chosen. With a single entry the app disables the button and shows the entry
+ * on it.
+ */
+async function expectOffered(button: Locator, offered: Fields[], selection: string): Promise<void> {
+  expectSomethingToOffer(offered);
+  await expect(button, selection).toBeVisible({ timeout: SHOWN_MS });
+  if (offered.length === 1) {
+    await expect(button, selection).toBeDisabled({ timeout: SHOWN_MS });
+    await expect(button, selection).toContainText(sortedNames(offered)[0], { timeout: SHOWN_MS });
+    return;
+  }
+  await expect(button, selection).toBeEnabled({ timeout: SHOWN_MS });
+  await button.click();
+  await expectEntriesShown(button.locator('xpath=following-sibling::div[1]').getByRole('button'), offered, selection);
+  await button.click();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -404,16 +461,21 @@ export async function checkKyc(page: Page, customer: TestCustomer): Promise<void
   await opened.onlyReads();
 }
 
-/** /settings shows the account's currency, bank accounts and addresses. No value is changed, so nothing is saved. */
+/**
+ * /settings shows the account's currency, bank accounts and addresses, and offers the app's languages out of the answered
+ * list. No value is changed, so nothing is saved.
+ */
 export async function checkSettings(page: Page, customer: TestCustomer): Promise<void> {
   // The page asks for the mail preference only where its section is built in (settings.screen.tsx).
   const mails = featureSwitch('optionalMails');
   const opened = await openSignedIn(page, customer, '/settings?lang=en', [
     '/v2/user',
+    '/v1/language',
     '/v1/bankAccount',
     ...(mails ? ['/v1/mailPreference'] : []),
   ]);
   const { currency } = await readCustomer(opened, customer);
+  const languages = await readFilledList(opened, '/v1/language', ['id', 'symbol', 'name']);
   const accounts = await readList(opened, '/v1/bankAccount', ['id', 'iban']);
   if (mails) {
     const preference = await readFields(opened, '/v1/mailPreference');
@@ -428,6 +490,11 @@ export async function checkSettings(page: Page, customer: TestCustomer): Promise
   const none = page.getByText('No entries yet', { exact: true });
   if (accounts.length === 0) await expect(none, 'no bank account on the page').toBeVisible({ timeout: SHOWN_MS });
   else await expect(none, 'bank accounts on the page').toHaveCount(0, { timeout: SHOWN_MS });
+  await expectOffered(
+    page.getByText('Language', { exact: true }).first().locator('xpath=following::button[1]'),
+    languages.filter((language) => language.enable === true && APP_LANGUAGES.includes(String(language.symbol))),
+    'the language selection',
+  );
   await opened.onlyReads();
 }
 
@@ -448,5 +515,65 @@ export async function checkBuyForm(page: Page, customer: TestCustomer): Promise<
     'the currency of the account in the buy form',
   ).toContainText(currency, { timeout: SHOWN_MS });
   await expectAddressShown(page, customer);
+  await opened.onlyReads();
+}
+
+/** The blockchain the buy form is opened for: its assets are the ones the asset selection shows. */
+const BUY_BLOCKCHAIN = 'Ethereum';
+
+/** Opens the buy form with the amount 0 and a fixed blockchain, following the two lists its selections show. */
+export function openBuySelections(page: Page, customer: TestCustomer): Promise<OpenedPage> {
+  const address = `/buy?amount-in=0&blockchain=${BUY_BLOCKCHAIN}&lang=en`;
+  return openSignedIn(page, customer, address, ['/v1/fiat', '/v1/asset']);
+}
+
+/** The block of the buy form below one of its headings. */
+function buySection(page: Page, heading: RegExp): Locator {
+  return page.getByRole('heading', { name: heading }).locator('xpath=..');
+}
+
+/** The currency selection of the buy form offers exactly the sellable currencies of the list (buy.screen.tsx). */
+export async function expectCurrenciesOffered(page: Page, currencies: Fields[]): Promise<void> {
+  await expectOffered(
+    buySection(page, /^You spend$/).locator('button#dropDownButton'),
+    currencies.filter((currency) => currency.sellable === true),
+    'the currency selection',
+  );
+}
+
+/**
+ * The asset selection of the buy form offers exactly the assets of the list the page lets a customer buy on the form's
+ * blockchain: buyable, not announced only, and public (offeredAssets of buy.screen.tsx). The selection is a search field
+ * (StyledSearchDropdown); nothing is typed, so it shows all of them.
+ */
+export async function expectAssetsOffered(page: Page, assets: Fields[]): Promise<void> {
+  const selection = 'the asset selection';
+  const offered = assets.filter(
+    (asset) =>
+      asset.blockchain === BUY_BLOCKCHAIN &&
+      asset.buyable === true &&
+      asset.comingSoon === false &&
+      asset.category === 'Public',
+  );
+  expectSomethingToOffer(offered);
+  const section = buySection(page, /^You get/);
+  const field = section.locator('input[name="asset"]');
+  // The app disables the field while it has no assets, or a single one.
+  await expect(field, selection).toBeEnabled({ timeout: SHOWN_MS });
+  await field.click();
+  // The one button with that ID is the address selection of the same block.
+  await expectEntriesShown(section.locator('button:not(#dropDownButton)'), offered, selection);
+}
+
+/**
+ * The buy form shows the answered currencies and assets in its selections. Opening them sends nothing, and none of their
+ * entries is chosen; onlyReads proves for the whole page that no quote and no payment information was requested.
+ */
+export async function checkBuySelections(page: Page, customer: TestCustomer): Promise<void> {
+  const opened = await openBuySelections(page, customer);
+  const currencies = await readFilledList(opened, '/v1/fiat', ['id', 'name']);
+  const assets = await readFilledList(opened, '/v1/asset', ['id', 'name', 'uniqueName', 'blockchain']);
+  await expectCurrenciesOffered(page, currencies);
+  await expectAssetsOffered(page, assets);
   await opened.onlyReads();
 }
