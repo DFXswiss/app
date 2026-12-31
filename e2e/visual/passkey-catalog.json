@@ -1085,9 +1085,9 @@
     },
     {
       "id": "history-populated",
-      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "source": "src/components/home/wallet/passkey-history-fold.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-populated",
-      "description": "The first two transactions and Show all"
+      "description": "The history folded behind its one line"
     },
     {
       "id": "history-expanded",
@@ -1136,6 +1136,36 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-reuse",
       "description": "Reused-address hint on the receive page"
+    },
+    {
+      "id": "receive-amount",
+      "source": "src/components/home/wallet/passkey-receive-amount.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-amount",
+      "description": "Receive: the row Set an amount unfolded with amount, currency and note"
+    },
+    {
+      "id": "receive-asked",
+      "source": "src/components/home/wallet/passkey-receive-code.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-asked",
+      "description": "Receive with an amount: amount, value and note above the code of the payment link"
+    },
+    {
+      "id": "receive-code-mark",
+      "source": "src/components/home/wallet/passkey-qr-mark.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share",
+      "description": "The Bitcoin logo with the network's black sign in the middle of the code (phone)"
+    },
+    {
+      "id": "receive-incoming",
+      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-incoming",
+      "description": "An incoming payment in place of the code: Payment on its way"
+    },
+    {
+      "id": "receive-incoming-confirmed",
+      "source": "src/components/home/wallet/passkey-receive-ask.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-incoming-confirmed",
+      "description": "An incoming payment in place of the code: Payment received"
     },
     {
       "id": "receive-copied",
@@ -2701,7 +2731,7 @@
       "id": "hardware-receive",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-receive",
-      "description": "The receive address of a device account, without a connected device"
+      "description": "The row of a device account unfolded: its receive address in full, without a connected device"
     },
     {
       "id": "hardware-receive-check",
@@ -5191,7 +5221,19 @@
       "id": "expert-desk-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-off",
-      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice"
+      "description": "Settings: Expert mode unfolded and off, no network choice"
+    },
+    {
+      "id": "expert-desk-settings-closed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-closed",
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title"
+    },
+    {
+      "id": "expert-desk-settings-mainnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-mainnet",
+      "description": "Settings: Expert mode on with Mainnet, the network as a block of its own"
     },
     {
       "id": "expert-desk-settings-testnet",
@@ -5263,7 +5305,19 @@
       "id": "expert-phone-settings-off",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-off",
-      "description": "Settings: Expert mode off in the Advanced group (switch walletExpertMode), no network choice (phone)"
+      "description": "Settings: Expert mode unfolded and off, no network choice (phone)"
+    },
+    {
+      "id": "expert-phone-settings-closed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-closed",
+      "description": "Settings: the closed row Expert mode in the Advanced group (switch walletExpertMode), Off below its title (phone)"
+    },
+    {
+      "id": "expert-phone-settings-mainnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-mainnet",
+      "description": "Settings: Expert mode on with Mainnet, the network as a block of its own (phone)"
     },
     {
       "id": "expert-phone-settings-testnet",

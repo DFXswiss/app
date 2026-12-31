@@ -36,7 +36,7 @@ import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
 import type { WalletEvmPayments, WalletTradeEvm, WalletTradeFrame } from '../wallet/passkey-desk';
 import { EvmLoginError, useEvmTrade } from '../wallet-trade-kit/evm-orders.hook';
-import { assetChoices, chooseAsset, EVM_LOGIN_TEXTS, isEvmAsset } from '../wallet-trade-kit/evm-trade';
+import { assetChoices, chooseAsset, EVM_LOGIN_TEXTS, EVM_LOGIN_WAYS, isEvmAsset } from '../wallet-trade-kit/evm-trade';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
 import { NetworkRow } from '../wallet-trade-kit/network-row';
@@ -497,8 +497,9 @@ function SellForm({
         <span>{b(EVM_LOGIN_TEXTS[state.fault])}</span>
       </TradeNotice>
     );
-    // An address of another account stays that account's: asking again changes nothing, another asset does.
-    if (state.fault !== 'taken') primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
+    const way = EVM_LOGIN_WAYS[state.fault];
+    if (way === 'retry') primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
+    if (way === 'leave') primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
   } else if (quote.feeCoinMissing) {
     const { blockchain } = asset as NonNullable<typeof asset>;
     side = (

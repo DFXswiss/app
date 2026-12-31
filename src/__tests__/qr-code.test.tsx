@@ -67,6 +67,15 @@ describe('QrBasic', () => {
     expect(qr).toHaveStyle({ width: '100%', height: '100%' });
   });
 
+  it('keeps a white square free in the middle for a mark', () => {
+    const { container } = render(<QrBasic data="bc1qaddress" frame={false} mark={<i data-testid="mark" />} />);
+    const place = screen.getByTestId('mark').parentElement as HTMLElement;
+    expect(place).toHaveClass('bg-white');
+    expect(place.style.width).toBe(place.style.height);
+    expect(container.firstElementChild).toContainElement(place);
+    expect(container.firstElementChild).toContainElement(screen.getByTestId('qr'));
+  });
+
   it.each([true, false])('draws pure black codes in the glass design of the wallet (frame %s)', (frame) => {
     render(
       <GlassDesignContext.Provider value={{ current: new Set<string>() }}>

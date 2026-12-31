@@ -6,14 +6,70 @@ import type { WalletEvmAsset, WalletEvmPayment } from '../wallet/passkey-desk';
 // The EVM side of the wallet's purchase and sale as plain functions: which asset on which network is chosen, and
 // whether an order of the DFX API may be paid.
 
-// Why the wallet's EVM address could not be used for an order: it belongs to another DFX account (`taken`), it was not
-// signed in to the wallet's own account (`failed`), or DFX refused the order's new token of it (`refused`).
-export type EvmLoginFault = 'taken' | 'failed' | 'refused';
+// Why the wallet's EVM address could not be used for an order:
+// - `taken`: it belongs to another DFX account;
+// - `denied`: the DFX API lets the wallet's account take no login address;
+// - `session`: the wallet's DFX session was no longer one of the account when the address was to be added;
+// - `merged`: that account was merged into another one;
+// - `busy`: that account is being changed, the same request can succeed a moment later;
+// - `signature`: the DFX API did not accept the signature of the address;
+// - `failed`: it was not signed in to the wallet's own account for any other reason;
+// - `refused`: DFX refused the order's new token of it.
+export type EvmLoginFault = 'taken' | 'denied' | 'session' | 'merged' | 'busy' | 'signature' | 'failed' | 'refused';
+
+// What the page offers then: the same order once more, the way back into the wallet, which signs in again, or nothing,
+// where asking again changes nothing and another asset does.
+export const EVM_LOGIN_WAYS: Record<EvmLoginFault, 'retry' | 'leave' | 'none'> = {
+  taken: 'none',
+  denied: 'none',
+  session: 'leave',
+  merged: 'leave',
+  busy: 'retry',
+  signature: 'retry',
+  failed: 'retry',
+  refused: 'retry',
+};
+
+// The codes POST /v1/auth answers with `accountId` (sign-in-error.ts of DFXswiss/backend). INVALID_CREDENTIALS is the
+// refused signature of an address the account has already; the API sends that code only while its service switch
+// signInErrorCodes is on.
+const LINK_FAULTS: Readonly<Record<string, EvmLoginFault>> = {
+  SESSION_ACCOUNT_MISMATCH: 'session',
+  ACCOUNT_MERGED: 'merged',
+  ACCOUNT_CANNOT_ADD_ADDRESS: 'denied',
+  ADDRESS_LINKED_TO_OTHER_ACCOUNT: 'taken',
+  ACCOUNT_UPDATE_IN_PROGRESS: 'busy',
+  INVALID_SIGNATURE: 'signature',
+  INVALID_CREDENTIALS: 'signature',
+};
+
+// What a refusal of POST /v1/auth says of the EVM address, or undefined where the API did not answer (no connection, a
+// server fault). `named`: the request named the account, so every conflict and refusal of the account has its code;
+// without it a 409 means the address of another account.
+export function evmLinkFault(
+  error: { statusCode?: number; code?: unknown },
+  named: boolean,
+): EvmLoginFault | undefined {
+  const { statusCode = 0, code } = error;
+  if (statusCode < 400 || statusCode >= 500) return undefined;
+  if (!named) return statusCode === 409 ? 'taken' : 'failed';
+  return typeof code === 'string' && Object.prototype.hasOwnProperty.call(LINK_FAULTS, code)
+    ? LINK_FAULTS[code]
+    : 'failed';
+}
 
 // The texts of these, in screens/buy.
 export const EVM_LOGIN_TEXTS: Record<EvmLoginFault, string> = {
   taken:
     'The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose Bitcoin, or contact DFX support.',
+  denied:
+    'The EVM address of this wallet cannot be added to your DFX account. Nothing was changed. Choose Bitcoin, or contact DFX support.',
+  session:
+    'Your DFX login ended before the EVM address of this wallet was added. Nothing was ordered. Go back to the wallet to sign in again.',
+  merged: 'Your DFX account was merged with another one. Nothing was ordered. Go back to the wallet to sign in again.',
+  busy: 'Your DFX account is being updated, so the EVM address of this wallet was not added yet. Nothing was ordered. Please try again.',
+  signature:
+    'DFX did not accept the signature of the EVM address of this wallet. Nothing was ordered. Please try again.',
   failed:
     'The EVM address of this wallet could not be added to your DFX account. Nothing was ordered. Please try again.',
   refused: 'DFX did not accept the EVM address of this wallet for this order. Nothing was ordered. Please try again.',

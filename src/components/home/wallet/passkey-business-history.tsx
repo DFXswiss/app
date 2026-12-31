@@ -1,7 +1,7 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import type { JSX } from 'react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
@@ -16,6 +16,8 @@ import {
   type BusinessHistoryPage,
   type CoinTrackingScope,
 } from './passkey-business';
+import { GlassDesignContext } from './passkey-glass/context';
+import PasskeyHistoryFold, { type HistoryFold } from './passkey-history-fold';
 import { useLiveVersion } from './passkey-live';
 import { historyWithPayments } from './passkey-outgoing';
 import { displayBusinessRows, type ShownHistoryList } from './passkey-offline';
@@ -93,6 +95,7 @@ export default function PasskeyBusinessHistory({
   onShown,
   payments,
   hidden,
+  fold,
 }: {
   // `entry`: the merged history's entry of the row, so the desk can open a pending payment on its Bitcoin page; none for
   // the row of a payment the merged history does not hold.
@@ -103,8 +106,11 @@ export default function PasskeyBusinessHistory({
   payments?: HistoryPayments;
   // Loads and reports its list as always, but shows nothing (the welcome view of an empty wallet has no history).
   hidden?: boolean;
+  // Glass design: whether the one line of the history is unfolded, the same for every state of the list.
+  fold?: HistoryFold;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
+  const glass = useContext(GlassDesignContext);
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
   const { client, token } = useBusinessClient();
   const clientRef = useRef(client);
@@ -210,9 +216,17 @@ export default function PasskeyBusinessHistory({
             hasMore: false,
           }}
           onOpen={(id) => onOpen(id)}
+          fold={fold}
         >
           {state}
         </PasskeyWalletHistory>
+      );
+    }
+    if (glass && fold) {
+      return (
+        <PasskeyHistoryFold {...fold}>
+          <div className="passkey-history-card">{state}</div>
+        </PasskeyHistoryFold>
       );
     }
     return (
@@ -244,6 +258,7 @@ export default function PasskeyBusinessHistory({
         hasMore: Boolean(cursor),
         loadMore: cursor ? () => loadMore(cursor) : undefined,
       }}
+      fold={fold}
       onOpen={(id) =>
         onOpen(
           id,

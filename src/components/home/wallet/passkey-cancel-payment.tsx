@@ -375,7 +375,7 @@ export default function PasskeyCancelPayment({
             <div className={glass ? REVIEW_ACTIONS : 'mt-4 grid gap-2'}>
               <button
                 type="button"
-                className={`${button} bg-dfxBlue-800 text-white`}
+                className={`${button} ${glass ? 'bg-dfxRedBlue-400' : 'bg-dfxBlue-800'} text-white`}
                 onClick={() => confirm(prepared, paidFee)}
               >
                 {t(sale ? SALE_CANCEL : CANCEL_CONFIRM)}

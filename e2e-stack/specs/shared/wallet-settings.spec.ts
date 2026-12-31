@@ -39,8 +39,11 @@ async function openSettings(page: Page): Promise<Locator> {
   return sheet;
 }
 
-/** Opens a group of the sheet that opens in place; an open group (switch walletSettingsGroups off) stays as it is. */
-async function openGroup(sheet: Locator, group: 'Export' | 'Help' | 'Danger zone'): Promise<void> {
+/**
+ * Opens a group of the sheet that opens in place; an open group (Display without the switch walletGlassDesign, Help with
+ * walletSettingsGroups off) stays as it is.
+ */
+async function openGroup(sheet: Locator, group: 'Display' | 'Export' | 'Help' | 'Danger zone'): Promise<void> {
   const toggle = sheet.getByRole('button', { name: group, exact: true });
   if ((await toggle.count()) === 0) return;
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -114,7 +117,7 @@ test.describe('DFX Web Wallet: settings', () => {
       const sheet = await openSettings(page);
       await expect(sheet.getByText('Passkey on this device')).toBeVisible();
       await expect(sheet.getByText('Unlocked', { exact: true })).toBeVisible();
-      await expect(sheet.getByRole('heading', { name: 'Display' })).toBeVisible();
+      await openGroup(sheet, 'Display');
       await expect(sheet.getByRole('group', { name: 'Currency' })).toBeVisible();
       const words = featureSwitch('walletGlassDesign') ? /^Recovery words/ : 'Export recovery phrase';
       // Export and the danger zone start closed on every opening.
@@ -153,6 +156,7 @@ test.describe('DFX Web Wallet: settings', () => {
       );
       const { page } = runWallet;
       const sheet = await openSettings(page);
+      await openGroup(sheet, 'Display');
       const currencies = sheet.getByRole('group', { name: 'Currency' });
       const before = (await currencies.locator('button[aria-pressed="true"]').innerText()).trim();
       const other = before === 'EUR' ? 'CHF' : 'EUR';
@@ -203,28 +207,14 @@ test.describe('DFX Web Wallet: settings', () => {
         await closeSettings(page, sheet);
         test.skip(true, "this environment's wallet-api cannot store Expert mode for this wallet");
       }
-      if (featureSwitch('walletGlassDesign')) {
-        // The glass design has one switch in place of the two buttons. A new wallet starts without Expert mode.
-        const toggle = expert.getByRole('switch', { name: 'Expert mode' });
-        await expect(toggle).toHaveAttribute('aria-checked', 'false');
-        await expect(toggle).toBeEnabled();
-        await toggle.click();
-        const choice = expert.getByRole('group', { name: 'Network' });
-        await expect(toggle).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
-        await expect(choice.getByRole('button', { name: 'Mainnet', exact: true })).toHaveAttribute(
-          'aria-pressed',
-          'true',
-        );
-        await expect(choice.getByRole('button', { name: 'Testnet', exact: true })).toBeVisible();
-        // Off again, as the wallet was: the choice of network goes with it.
-        await expect(toggle).toBeEnabled({ timeout: 30_000 });
-        await toggle.click();
-        await expect(toggle).toHaveAttribute('aria-checked', 'false', { timeout: 30_000 });
-        await expect(choice).toHaveCount(0);
-        await closeSettings(page, sheet);
-        return;
+      // The glass design unfolds the choice below a row that says what applies.
+      const glass = featureSwitch('walletGlassDesign');
+      const row = expert.getByRole('button', { name: 'Expert mode' });
+      if (glass) {
+        await expect(row).toContainText('Off');
+        await row.click();
       }
-      const mode = expert.getByRole('group', { name: 'Expert mode' });
+      const mode = expert.getByRole('group', { name: glass ? 'Additional features' : 'Expert mode' });
       const off = mode.getByRole('button', { name: 'Off', exact: true });
       const on = mode.getByRole('button', { name: 'On', exact: true });
       // A new wallet starts without Expert mode.
@@ -237,12 +227,14 @@ test.describe('DFX Web Wallet: settings', () => {
       const mainnet = network.getByRole('button', { name: 'Mainnet', exact: true });
       await expect(mainnet).toHaveAttribute('aria-pressed', 'true');
       await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toBeVisible();
+      if (glass) await expect(row).toContainText('On · Mainnet');
 
       // Off again, as the wallet was: the choice of network goes with it.
       await expect(off).toBeEnabled({ timeout: 30_000 });
       await off.click();
       await expect(off).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
       await expect(network).toHaveCount(0);
+      if (glass) await expect(row).toContainText('Off');
       await closeSettings(page, sheet);
     },
   );
@@ -259,6 +251,7 @@ test.describe('DFX Web Wallet: settings', () => {
       test.skip(!featureSwitch('walletGlassDesign'), 'walletGlassDesign is off in this environment: no glass effect');
       const { page } = runWallet;
       const sheet = await openSettings(page);
+      await openGroup(sheet, 'Display');
       const glass = sheet.getByRole('group', { name: 'Glass effect' });
       const off = glass.getByRole('button', { name: 'Off', exact: true });
       const on = glass.getByRole('button', { name: 'On', exact: true });

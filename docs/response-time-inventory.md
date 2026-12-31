@@ -244,6 +244,15 @@ The pages of DFXswiss/app#2447 (the glass design of the DFX Web Wallet) stand in
 | Pages `/wallet`, `/wallet/receive`, `/wallet/receive/choice`, `/wallet/receive/address`, `/wallet/send`, `/wallet/send/choice`, `/wallet/send/address`, `/wallet/buy`, `/wallet/sell`, `/wallet/ultra`, `/wallet/referral`, `/wallet/fiat-balance`, `/wallet/hardware`, `/wallet/new`, `/wallet/support`, `/wallet/support/new`, `/wallet/support/ticket`, `/wallet/kyc`, `/wallet/wallets`, `/wallet/words`, `/wallet/other-app`, `/wallet/block-passkey` and `/wallet/tx/:txid` with the glass design (switch `walletGlassDesign`: the shared wallet surfaces, the dock and the choice pages) | the change adds no backend route and changes none; Send everything also asks the existing value route for the balance; the timing cases of the full-stack harness need a stack with production-like row counts, and the stack `node scripts/response-times/measure.js` starts today holds too few rows to supply that figure | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2447 |        500 |
 | Pages `/connect`, `/login`, `/login/key-pair`, `/login/mail` and `/login/wallet`, which import the list of the wallet's routes (`passkey-wallet-routes.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                     | the change adds names of wallet pages to that list and changes neither a view nor a request of these pages; the stack holds too few rows as above                                                                                                                                                                            | a heavy run with the page measurement of DFXswiss/app#2363 | DFXswiss/app#2532 |        500 |
 
+Not measured either for DFXswiss/app#2704 (the new default of the glass design), each page with the maximum of 500 ms:
+
+- Pages: `/connect`, `/login`, `/login/mail`, `/login/wallet`, `/login/key-pair`, `/wallet/kyc`, `/wallet/support`,
+  `/wallet/support/new`, `/wallet/support/ticket`, `/wallet/receive/choice`, `/wallet/send/choice`, `/wallet/wallets`,
+  `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey`.
+- Reason: the change adds no backend route and changes none; `node scripts/response-times/measure.js` needs the DFX API
+  beside the app, and the environment that built the change could not check that repository out.
+- Run that will deliver the figures: a heavy run with the page measurement of DFXswiss/app#2363.
+
 The page of DFXswiss/app#2607 (the steady payment screen of a Lightning or Spark payment) stands in a table of its own:
 
 | Page or call                                                                                                                                                                                                                                                                                                               | Reason it is not measured                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Run that will deliver the figure                                                                                                                                                                       | Pull request      | Maximum ms |
@@ -255,9 +264,13 @@ The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the D
 - **The first EVM offer on `/wallet/buy` and `/wallet/sell`.** It waits for a chain of requests, one after another:
   `GET /v1/auth/signMessage`, `GET /v2/user`, `POST /v1/auth`, then `PUT /v1/buy/paymentInfos` or
   `PUT /v1/sell/paymentInfos` twice (the offer and its exact price; on `/wallet/buy` the two run at the same time). The
-  first three run once per visit of the page. Their order is a security rule and cannot run in parallel: the API reads
-  `POST /v1/auth` with a session it no longer accepts as one without a session and would open a second account, so the
-  session is proven after the signature, with the last request before it. Reason: these offers show only while
+  first three run once per visit of the page. Their order cannot run in parallel: `POST /v1/auth` needs the signature of
+  the first answer and, from the second, whether the API adds an address to a named account
+  (`capabilities.canAddLoginAddress`). An API without it reads `POST /v1/auth` with a session it no longer accepts as one
+  without a session and would open a second account, so there the session is proven with the last request before it.
+  With it the wallet adds `accountId` to `POST /v1/auth` (DFXswiss/app#2733) and makes no further request; the API's own
+  single measurements of that call are 203.9, 320.7 and 340.3 ms on its test database (DFXswiss/backend#7437), which is no
+  figure at production volume. Reason: these offers show only while
   wallet-api's family `evm` is on, and it is off in the stack of `scripts/response-times/measure.js` and in the
   full-stack harness, so no run reaches them; the time of `/wallet/buy` in
   [response-times.csv](response-times.csv) is of the Bitcoin offer alone. Run that delivers the figure: the full-stack
