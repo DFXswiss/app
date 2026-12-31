@@ -773,7 +773,9 @@ describe('FiatBalanceScreen', () => {
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
       }
       const details = screen.getByTestId('fiat-sell-details');
-      expect(details).toHaveTextContent(`${formatAssetAmount(newest.amount, mockLocale)} BTC (${newest.asset.blockchain})`);
+      expect(details).toHaveTextContent(
+        `${formatAssetAmount(newest.amount, mockLocale)} BTC (${newest.asset.blockchain})`,
+      );
       expect(details).toHaveTextContent(fiat(newest.estimatedAmount, newest.currency.name as 'CHF'));
       expect(details).toHaveTextContent(newest.depositAddress);
 

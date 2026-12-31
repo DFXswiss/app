@@ -3055,8 +3055,7 @@ export function PasskeySendPanel({
     // A refusal another fee or amount can resolve keeps the fee choice too, and every refusal the amount can resolve
     // keeps Change amount at the amount: the screen is never a dead end (DFXswiss/app#2110).
     const feeRetry =
-      stage === 'review-error' &&
-      (prepareRemedy === 'fee' || prepareRemedy === 'rate' || prepareRemedy === 'higher');
+      stage === 'review-error' && (prepareRemedy === 'fee' || prepareRemedy === 'rate' || prepareRemedy === 'higher');
     const amountRetry = stage === 'review-error' && (prepareRemedy === 'fee' || prepareRemedy === 'amount');
     // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
     // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
