@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-// Step of the render job of .github/workflows/visual-update.yml (see keep-matching.spec.ts). No browser, no
+// Last step of scripts/visual/render.mjs in its container (see keep-matching.spec.ts). No browser, no
 // dev server: it only compares PNG files with Playwright's comparator, at the gate's threshold.
 export default defineConfig({
   testDir: __dirname,

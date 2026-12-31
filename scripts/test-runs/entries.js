@@ -14,6 +14,9 @@
  *   stays: a failure, or the longer duration. One more than five minutes ahead of its own entry counts as none.
  * - `ignored_until` is what the newest run that decides it says: a good run takes it back, a line with a time sets it,
  *   `0` takes it back by hand, and a bad run without one says nothing. Of one run the later entry decides.
+ * - The columns behind `ignored_until` (`kept`, the maximum of an endpoint and its reason) stand in the CSV file alone.
+ *   No entry names them, so no run can change them; whoever changes them edits that file. A row only an entry has
+ *   gets the default.
  * - `new` gives a row that never ran. `gone` takes a row away for good; only an entry with `new` after it brings the
  *   row back. The line with `gone` has the time of the row in the CSV file, which stays gone then too.
  *
@@ -36,24 +39,36 @@ const MARK = /^[0-9a-f]{8}$/;
 
 const milliseconds = (value) => (value !== '' && Number.isFinite(Number(value)) ? Number(value) : Infinity);
 
-// `time` is the place of the time among the values, the columns after the name. `never` are those of a row that never
-// ran, `bad` says how bad a run is, and `good` whether it takes the `ignored_until` of its row back.
+// The maximum response time in milliseconds of an endpoint whose row names no other one (docs/response-time-rule.md).
+// This is the only place that holds the number: scripts/response-times/ takes it from here, and
+// e2e-stack/specs/fixtures/test-environments.ts reads this line. It stands in this file because the release gate
+// has it.
+const DEFAULT_MAX_MS = 500;
+
+// `time` is the place of the time among the values, the columns of a run after the name. `never` are those of a row
+// that never ran, `kept` the columns behind them as a new row gets them, `bad` says how bad a run is, and `good`
+// whether it takes the `ignored_until` of its row back.
 const TESTS = {
   header: 'test,last_run,duration_seconds,cpu_cores,result,ignored_until',
   time: 0,
   never: [NEVER, '0', '0', '', ''],
+  kept: [],
   bad: (values) => Number(values[3] === 'fail'),
   good: (values) => values[3] === 'pass',
 };
 const TIMES = {
-  header: 'endpoint,duration_ms,measured_at,ignored_until',
+  header: 'endpoint,duration_ms,measured_at,ignored_until,max_ms,max_reason',
   time: 1,
   never: ['0', NEVER, ''],
+  kept: [String(DEFAULT_MAX_MS), ''],
   bad: (values) => milliseconds(values[0]),
-  good: (values) => milliseconds(values[0]) <= 100,
+  good: (values, [max] = []) => milliseconds(values[0]) <= (Number(max) || DEFAULT_MAX_MS),
 };
 
-const widthOf = (form) => form.header.split(',').length;
+// The name and the columns of a run.
+const widthOf = (form) => form.never.length + 1;
+// What a new row has behind them in a file with this header: nothing in one from before these columns.
+const keptOf = (form, header) => (header === form.header ? form.kept : []);
 const untilOf = (values) => values.at(-1);
 const isSame = (a, b) => a?.join(',') === b?.join(',');
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -102,8 +117,8 @@ function stays(form, held, gone) {
 }
 
 // The row of one name from the CSV file (`held`) and its entries in the order of their files, undefined when it is gone,
-// and the files that decide it.
-function decide(form, held, entries) {
+// and the files that decide it. `kept` are the columns of the row no entry names.
+function decide(form, held, entries, kept) {
   const gone = entries.findLast(({ values }) => untilOf(values) === GONE);
   const live = gone ? entries.filter(({ file }) => file > gone.file) : entries;
   const anew = live.findLast(({ values }) => untilOf(values) === NEW);
@@ -131,7 +146,7 @@ function decide(form, held, entries) {
   used.push(run.file);
 
   const says = timed.filter(
-    ({ at, values }) => !['', NEW].includes(untilOf(values)) || (at !== -Infinity && form.good(values)),
+    ({ at, values }) => !['', NEW].includes(untilOf(values)) || (at !== -Infinity && form.good(values, kept)),
   );
   const last = maxBy(says, (a, b) => compare(a.at, b.at) || compare(a.file, b.file));
   const saidBy = ({ values }) => (untilOf(values) === TAKEN_BACK ? '' : untilOf(values));
@@ -146,8 +161,8 @@ function decide(form, held, entries) {
 }
 
 // The rows of the CSV file (`base`) with the texts of the entries by their file name, and the files that still decide
-// something of a row.
-function merge(form, base, files) {
+// something of a row. `kept` has the columns no entry names, by the name of the row.
+function merge(form, base, files, kept) {
   const entries = new Map();
   for (const file of [...files.keys()].sort()) {
     enteredAt(file);
@@ -158,7 +173,7 @@ function merge(form, base, files) {
   const rows = new Map(base);
   const used = new Set();
   for (const [name, found] of entries) {
-    const { row, used: needed } = decide(form, base.get(name), found);
+    const { row, used: needed } = decide(form, base.get(name), found, kept.get(name));
     for (const file of needed) used.add(file);
     if (row) rows.set(name, row);
     else rows.delete(name);
@@ -166,9 +181,16 @@ function merge(form, base, files) {
   return { rows, used, named: new Set(entries.keys()) };
 }
 
-// The rows of a CSV text. One with another number of columns and a name that stands twice are left out.
+// The columns behind those of a run, by the name of the row.
+function keptIn(form, text) {
+  const lines = text.split('\n').slice(1).filter(Boolean);
+  return new Map(lines.map((line) => line.split(',')).map((cells) => [cells[0], cells.slice(widthOf(form))]));
+}
+
+// The runs of the rows of a CSV text. A row with another number of columns and a name that stands twice are left out.
 function rowsIn(form, text) {
   const width = widthOf(form);
+  const widths = [width - 1, width, width + form.kept.length];
   const lines = text
     .split('\n')
     .slice(1)
@@ -178,33 +200,34 @@ function rowsIn(form, text) {
   for (const [name] of lines) count.set(name, (count.get(name) ?? 0) + 1);
   return new Map(
     lines
-      .filter((cells) => [width, width - 1].includes(cells.length) && count.get(cells[0]) === 1)
-      .map(([name, ...values]) => [name, values.length === width - 1 ? values : [...values, '']]),
+      .filter((cells) => widths.includes(cells.length) && count.get(cells[0]) === 1)
+      .map(([name, ...cells]) => [name, cells.length < width - 1 ? [...cells, ''] : cells.slice(0, width - 1)]),
   );
 }
 
 // The CSV text of a list with its entries, for a reader that judges its form itself: every line stays as it is, and at
-// its place, unless an entry names its row. A new row comes last.
+// its place, unless an entry names its row, and that row keeps the columns no entry names. A new row comes last.
 function mergedText(form, text, files) {
   if (!files.size) return text;
-  const { rows, named } = merge(form, rowsIn(form, text), files);
+  const { rows, named } = merge(form, rowsIn(form, text), files, keptIn(form, text));
   const [header, ...lines] = text.split('\n');
   const end = lines.pop() ?? '';
   const put = new Set();
   const lineFor = (line) => {
-    const [name] = line.split(',');
+    const [name, ...cells] = line.split(',');
     if (!line || !named.has(name)) return [line];
     if (put.has(name) || !rows.has(name)) return [];
     put.add(name);
-    return [[name, ...rows.get(name)].join(',')];
+    return [[name, ...rows.get(name), ...cells.slice(form.never.length)].join(',')];
   };
   const kept = lines.flatMap(lineFor);
   const added = [...named].filter((name) => rows.has(name) && !put.has(name)).sort();
-  return [header, ...kept, ...added.map((name) => [name, ...rows.get(name)].join(',')), end].join('\n');
+  const lineOfNew = (name) => [name, ...rows.get(name), ...keptOf(form, header)].join(',');
+  return [header, ...kept, ...added.map(lineOfNew), end].join('\n');
 }
 
 // The lines that turn the rows `old` into `rows`, none for a row that stays.
-function changes(form, old, rows) {
+function changes(form, old, rows, kept) {
   const found = new Map();
   for (const name of new Set([...old.keys(), ...rows.keys()])) {
     const [before, after] = [old.get(name), rows.get(name)];
@@ -214,7 +237,7 @@ function changes(form, old, rows) {
     else if (!before && !isRun && !untilOf(after)) found.set(name, [...form.never.slice(0, -1), NEW]);
     else {
       const isRenewed = !before || !isSame(before.slice(0, -1), after.slice(0, -1));
-      const left = !before || (isRenewed && isRun && form.good(after)) ? '' : untilOf(before);
+      const left = !before || (isRenewed && isRun && form.good(after, kept.get(name))) ? '' : untilOf(before);
       found.set(name, [...after.slice(0, -1), untilOf(after) || (left ? TAKEN_BACK : '')]);
     }
   }
@@ -316,8 +339,8 @@ function csvLineOf(form, line) {
   return row ? [row.name, ...row.values].join(',') : line;
 }
 
-const superseded = (form, base, files) => {
-  const { used } = merge(form, base, files);
+const superseded = (form, base, files, kept) => {
+  const { used } = merge(form, base, files, kept);
   const isShort = (file) =>
     files
       .get(file)
@@ -350,9 +373,10 @@ function named(form, files, entries, now) {
 function write(form, file, text, now = Date.now()) {
   const { text: csv, files } = held(form, file);
   const base = rowsIn(form, csv);
+  const limits = keptIn(form, csv);
   const rows = rowsIn(form, text);
-  const old = merge(form, base, files).rows;
-  const lines = changes(form, old, rows);
+  const old = merge(form, base, files, limits).rows;
+  const lines = changes(form, old, rows, limits);
   if (!lines.size) return;
 
   // The line with `gone` has the time of the row in the CSV file.
@@ -371,12 +395,12 @@ function write(form, file, text, now = Date.now()) {
   }
   const back = anew(lines, went);
   let added = named(form, files, [back, lines], now);
-  const found = merge(form, base, new Map([...files, ...added])).rows;
+  const found = merge(form, base, new Map([...files, ...added]), limits).rows;
   const kept = [...lines.keys()].filter((name) => !isSame(found.get(name), rows.get(name)));
   if (kept.length) {
     // The row holds a run no newer one replaces: it goes, and the entries after that give the new one.
     const gone = new Map([...lines, ...kept.map((name) => [name, goneOf(name)])]);
-    const again = changes(form, new Map(), new Map([...rows].filter(([name]) => kept.includes(name))));
+    const again = changes(form, new Map(), new Map([...rows].filter(([name]) => kept.includes(name))), limits);
     added = named(form, files, [back, gone, anew(again, kept), again], now);
   }
 
@@ -389,12 +413,13 @@ function write(form, file, text, now = Date.now()) {
     fs.writeFileSync(`${place}.new`, entry);
     fs.renameSync(`${place}.new`, place);
   }
-  for (const name of superseded(form, base, new Map([...files, ...added]))) {
+  for (const name of superseded(form, base, new Map([...files, ...added]), limits)) {
     fs.rmSync(path.join(folder, name), { force: true });
   }
 }
 
 module.exports = {
+  DEFAULT_MAX_MS,
   PIECES,
   TESTS,
   TIDIED,
@@ -402,6 +427,7 @@ module.exports = {
   csvLineOf,
   folderOf,
   isPartOf,
+  keptOf,
   lineOf,
   listAt,
   mergedText,

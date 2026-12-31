@@ -404,9 +404,9 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const requestProvider = frickWithoutCapability ? undefined : plan.requestProvider;
   // Whether the automatic Bank Frick default may still apply: the account's user, its capability or its personal IBAN
   // rows have not answered yet (and the wait for the user has not run out). The quote does not wait for them (REVIEW.md,
-  // "Every page and every API call within 100 ms"): it asks with the provider the plan gives so far, and asks again once
-  // they make it Bank Frick. Meanwhile no quote may open the transfer (`providerPending`), so nobody pays to an IBAN that
-  // is about to be replaced.
+  // "Every page and every API call within its maximum response time"): it asks with the provider the plan gives so far,
+  // and asks again once they make it Bank Frick. Meanwhile no quote may open the transfer (`providerPending`), so
+  // nobody pays to an IBAN that is about to be replaced.
   const automaticFrickOpen =
     hasAuthenticatedCustomer &&
     plan.eligible &&
@@ -434,8 +434,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
         })
       : undefined;
   const settledTyped = useDebounce(typed, QUOTE_DEBOUNCE_MS);
-  // The first quote goes at once (REVIEW.md, 100 ms: the prefilled amount waits for nothing); once the customer changed
-  // the amount, currency or asset, a quote waits for the typing to settle.
+  // The first quote goes at once (REVIEW.md, response times: the prefilled amount waits for nothing); once the customer
+  // changed the amount, currency or asset, a quote waits for the typing to settle.
   const typedReady = !touched || settledTyped === typed;
   // Everything a quote answers for: amount, currency, asset, provider and the account. A quote of another key is not
   // shown (QuoteState binds it).
@@ -468,8 +468,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       setState({ kind: 'idle' });
       return cleanup;
     }
-    // No wait for the account's user and personal IBAN rows (REVIEW.md, 100 ms): the quote goes out with them. The first
-    // quote goes at once; only what the customer types or chooses settles first.
+    // No wait for the account's user and personal IBAN rows (REVIEW.md, response times): the quote goes out with them.
+    // The first quote goes at once; only what the customer types or chooses settles first.
     if (!typedReady || plan.waitForExplicitCustomer) {
       setState({ kind: 'loading' });
       return cleanup;
