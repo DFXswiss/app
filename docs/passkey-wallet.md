@@ -1583,8 +1583,8 @@ DFX Web Wallet nicht bezahlt.
 ### Prüfung vor der Signatur
 
 Zwischen deiner Bestätigung (der Prüfung und, mit `transactionPasskeyConfirmation`, dem Passkey oder dem Passwort) und
-der Signatur prüft das Gerät die vorbereitete Transaktion noch einmal (seit `@dfx.swiss/wallet`
-2.0.0-beta.10, DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatur. Das gilt für jede Bitcoin-Transaktion
+der Signatur prüft das Gerät die vorbereitete Transaktion noch einmal (`@dfx.swiss/wallet` 2.0.0-beta.10,
+DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatur. Das gilt für jede Bitcoin-Transaktion
 der Wallet: eine Zahlung vom Desk, einen Verkauf an DFX (auch auf der Seite **/sell-info**), eine Zahlung einer
 importierten Wallet, die Stornierung einer Zahlung und ihre Beschleunigung, für eine PRF- und eine Passwort-Wallet
 gleich. Signiert wird nichts, und die vorbereitete Transaktion wird
@@ -1610,12 +1610,12 @@ on another device.**, **Another payment already used the Bitcoin chosen for it.*
 accepts the previous network fee.** Diese Sätze stehen auch bei einer Stornierung, einer Beschleunigung, einer Zahlung
 aus einer importierten Wallet und einem Verkauf. Gesendet wird sie erst nach dieser neuen Bestätigung. Endet auch sie
 sofort wieder so, steht **This payment can no longer be sent. Nothing was sent. Please start it again.** Ist unklar, ob eine Zahlung gesendet wurde,
-wird nie eine neue vorbereitet. Wird gerade noch eine andere Zahlung deines Kontos gesendet, wird diese nicht signiert und
-aufgegeben, und es steht **Another payment from your account is still being sent. Please wait until it is sent or has
-failed.**
+wird nie eine neue vorbereitet. Bis die App ein `@dfx.swiss/wallet` ohne eigene Zeitprüfung verwendet, kann das Gerät
+eine Zahlung noch nach seiner Uhr ablehnen (`prepare-expired`); auch dann bereitet die Seite sie so neu vor. Wird
+gerade noch eine andere Zahlung deines Kontos gesendet, wird diese nicht signiert und aufgegeben, und es steht
+**Another payment from your account is still being sent. Please wait until it is sent or has failed.**
 
-Vor der Signatur fragt die Wallet wallet-api, ob die Zahlung noch gesendet werden kann (`@dfx.swiss/wallet`
-2.0.0-beta.44, DFXswiss/packages#451). Sie fragt dich ein zweites Mal nach der Bestätigung, wenn wallet-api die erste
+Mit dieser neueren Version des Pakets fragt die Wallet ein zweites Mal nach der Bestätigung, wenn wallet-api die erste
 nicht mehr annimmt, etwa weil sie während der Signatur abgelaufen ist. Lehnst du die zweite ab, wird nichts gesendet, die
 vorbereitete Zahlung wird aufgegeben, und es steht derselbe Satz wie nach einer abgelehnten ersten Bestätigung.
 

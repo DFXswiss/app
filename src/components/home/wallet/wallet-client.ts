@@ -352,7 +352,7 @@ function unconfirmedPrepareId(error: unknown): string | undefined {
 
 type PreparedReview = { prepare: { prepareId: string } };
 
-// The package also keeps a payment that wallet-api refused before the signature with 409 `PaymentUnresolved`: another
+// That package also keeps a payment that wallet-api refused before the signature with 409 `PaymentUnresolved`: another
 // payment of the account is still being sent. `shown` is the payment the review showed: the refusal's own `prepareId`
 // names the other payment, which must never be released.
 function unresolvedPrepareId(error: unknown, shown: PreparedReview | undefined): string | undefined {

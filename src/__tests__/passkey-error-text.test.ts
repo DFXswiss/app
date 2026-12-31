@@ -319,9 +319,6 @@ describe('wallet package codes', () => {
       // SparkLnurlMismatchError takes the part of a scan-to-pay check that failed (for example `lnurl-offer`) under its
       // fixed code `spark-lnurl-mismatch`.
       'SparkLnurlMismatch',
-      // EvmDestinationMismatchError takes the part that differs (for example `kind`) under its fixed code
-      // `evm-destination-mismatch`.
-      'EvmDestinationMismatch',
     ];
     const codes = new Set<string>();
     for (const file of files) {
@@ -592,6 +589,13 @@ describe('wrapped errors', () => {
     expect(passkeyMessage(wrapped)).toBe(PASSKEY_ERROR_WRONG_NETWORK);
     expect(passkeyMessage({ body: { code: 'InsufficientFunds' } })).toBe(PASSKEY_ERROR_FUNDS);
     expect(passkeyMessage({ data: { error: { response: { statusCode: 0 } } } })).toBe(PASSKEY_ERROR_UNREACHABLE);
+  });
+
+  it('says that the quote of a payment request ended, also as the final refusal of a submit', () => {
+    const ended = apiError('OpenCryptoPayExpired', 410);
+    const refused = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, { cause: ended });
+    expect(passkeyMessage(ended)).toBe('This request has expired. Please start again.');
+    expect(passkeyMessage(refused)).toBe('This request has expired. Please start again.');
   });
 
   it('takes the refusal under submit-refused', () => {
