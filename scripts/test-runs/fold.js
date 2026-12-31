@@ -6,19 +6,20 @@
  */
 
 const fs = require('node:fs');
-const { readList, rowsIn } = require('./entries');
+const { keptOf, readList, rowsIn } = require('./entries');
 
-// Gives the CSV file these rows: each at the place of its row, a new one at the end.
+// Gives the CSV file these runs: each at the place of its row, whose maximum and reason stay, a new one at the end.
 function put(form, file, rows) {
-  const [header, ...lines] = fs.readFileSync(file, 'utf8').trimEnd().split('\n');
+  // Only the final line break goes: a space at the end of the last row belongs to its last cell.
+  const [header, ...lines] = fs.readFileSync(file, 'utf8').replace(/\n$/, '').split('\n');
   const left = new Map(rows);
   const next = lines.map((line) => {
-    const [name] = line.split(',');
+    const [name, ...cells] = line.split(',');
     const values = left.get(name);
     left.delete(name);
-    return values ? [name, ...values].join(',') : line;
+    return values ? [name, ...values, ...cells.slice(values.length)].join(',') : line;
   });
-  for (const [name, values] of left) next.push([name, ...values].join(','));
+  for (const [name, values] of left) next.push([name, ...values, ...keptOf(form, header)].join(','));
   fs.writeFileSync(`${file}.new`, `${[header, ...next].join('\n')}\n`);
   fs.renameSync(`${file}.new`, file);
 }

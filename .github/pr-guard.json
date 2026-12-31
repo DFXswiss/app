@@ -19,12 +19,7 @@
     "auto_ready": false,
     "required_workflows": [".github/workflows/pr.yml"],
     "light_workflows": [".github/workflows/pr.yml"],
-    "ignored_workflows": [
-      ".github/workflows/light-cancel-pr-ci.yml",
-      ".github/workflows/heavy-cancel-visual-update.yml",
-      ".github/workflows/visual-update.yml",
-      ".github/workflows/release-gate-main.yml"
-    ],
+    "ignored_workflows": [".github/workflows/light-cancel-pr-ci.yml", ".github/workflows/release-gate-main.yml"],
     "required_checks": {
       ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test"]
     }

@@ -3,15 +3,16 @@
  * times"). `node scripts/response-times/measure.js` starts exactly the due pages of fixtures/page-visits.json; without
  * E2E_MEASURE_PAGES every case is skipped, so no other run measures anything.
  *
- * The time is that of an in-app navigation (docs/100-ms-rule.md, section 2), signed in or, for a page before the
+ * The time is that of an in-app navigation (docs/response-time-rule.md, section 2), signed in or, for a page before the
  * sign-in, signed out: from the change of the address to the first frame in which the page shows the text of its entry,
  * shows no spinner, has no chart in the window still to be drawn (`data-drawing`, src/components/dashboard/lazy-chart.tsx)
  * and waits for no answer any more, and stays so. The page is opened once before, so its code is
  * loaded. For an entry with `loads` the time also holds the full load of the app at the page it leads to, whose code was
  * not loaded before.
  *
- * A case passes whatever the time is: a slow page is written down as slow. It fails, and writes nothing, when the page
- * does not show its content, leads elsewhere or gets a refused or failed answer, unless its entry names that.
+ * A case passes whatever the time is: scripts/response-times/check.js holds it against the maximum of the page's row.
+ * It fails, and writes nothing, when the page does not show its content, leads elsewhere or gets a refused or failed
+ * answer, unless its entry names that.
  *
  * Owns no route: every page belongs to the spec file its registry entry names (registry/).
  */
