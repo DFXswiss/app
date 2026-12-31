@@ -1944,6 +1944,47 @@ Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Verkaufen an, steht 
 from this wallet is not available yet.** Für das Scrollen, die Anmeldung bei DFX beim direkten Öffnen der Seite und
 eine nicht geladene Konfiguration gilt dasselbe wie beim Kauf.
 
+### EVM-Assets kaufen und verkaufen
+
+Schaltet wallet-api die Familie `evm` ein (`families.evm` von `GET /v1/wallet/config`), bieten die eigenen Abläufe der
+Wallet (`walletBuyFlow`, `walletSellFlow`) neben Bitcoin auch EVM-Assets an; einen eigenen Schalter der App gibt es
+dafür nicht. Ist die Familie aus, bleibt alles wie oben beschrieben. Zeigt die Wallet Testnet oder läuft ihr Bitcoin auf
+einem Testnetz, bietet sie kein EVM-Asset an, denn die angebotenen EVM-Netze sind Hauptnetze. Die Formulare der App unter /wallet/buy und
+/wallet/sell (beide Schalter aus) handeln weiterhin nur Bitcoin.
+
+- **Asset und Netz:** Zur Wahl stehen die öffentlichen Assets, die DFX als kaufbar bzw. verkaufbar führt, auf den Netzen,
+  die wallet-api anbietet. Jedes Asset steht einmal in der Liste; unter dem Betrag steht das Netz (**Network**), als Auswahl,
+  wenn DFX das Asset auf mehreren Netzen führt.
+- **Ein DFX-Konto:** Die Wallet meldet sich bei DFX mit ihrer Bitcoin-Adresse an, und das bleibt so. Beim ersten Angebot
+  für ein EVM-Asset fügt sie ihre EVM-Adresse demselben Konto hinzu: `POST /v1/auth` der DFX API mit der Signatur der
+  EVM-Adresse und dem Token der laufenden Sitzung. Eine unbekannte Adresse kommt so in dieses Konto, eine Adresse dieses
+  Kontos meldet sich nur an. Das Token der EVM-Adresse bleibt im Speicher der Seite und dient nur diesen Aufträgen,
+  denn DFX bindet einen Auftrag an die Adresse, mit der er angefragt wird, und zahlt einen Kauf an sie aus.
+- **Die EVM-Adresse gehört schon zu einem anderen DFX-Konto:** Die DFX API lehnt mit 409 ab und führt nichts zusammen. Die
+  Seite zeigt **The EVM address of this wallet already belongs to another DFX account. Nothing was changed. Choose
+  Bitcoin, or contact DFX support.** Bitcoin lässt sich weiter handeln. Die Wallet meldet sich nie von selbst am
+  anderen Konto an und verlangt keine Zusammenführung.
+- **Abgelaufene Sitzung:** Die DFX API behandelt ein ungültiges Token bei `POST /v1/auth` wie keine Anmeldung und würde ein
+  zweites Konto anlegen. Darum muss die Sitzung noch mindestens eine Minute gelten und mit der eigenen Bitcoin-Adresse
+  der Wallet angemeldet sein. Die Wallet holt den Anmeldetext, signiert ihn und prüft die Sitzung als letzte Anfrage
+  davor (`GET /v2/user`, höchstens zehn Sekunden). Danach prüft sie, dass das neue Token zum selben Konto und zur eigenen
+  EVM-Adresse gehört; sonst fragt sie keinen Auftrag an. Ein Auftrag gehört zu der Sitzung und der Wallet, mit denen er
+  begann: Wechselt eine davon, wird nichts mehr signiert, hinzugefügt oder angefragt, auch nicht im zweiten Versuch nach
+  einem abgelehnten Token.
+- **DFX nimmt das neue Token der EVM-Adresse nicht an (401):** Die Seite zeigt **DFX did not accept the EVM address of
+  this wallet for this order. Nothing was ordered. Please try again.** Die Anmeldung der Wallet gilt nur dann als
+  abgelaufen, wenn DFX ihre eigene Sitzung ablehnt oder diese in weniger als einer Minute endet. Scheitert die Anmeldung
+  der EVM-Adresse bei **I have transferred**, steht dort, dass diese Bestätigung nicht ausgeführt wurde, statt eines
+  unbekannten Ergebnisses.
+- **Verkauf:** EVM-Assets erscheinen erst, wenn die Wallet sie auch bezahlen kann (`payments` von `WalletTradeEvm` in
+  `passkey-desk.tsx`). Vor dem Signieren vergleicht die Wallet den Auftrag mit dem, was geprüft wurde: Asset, Vertrag,
+  Netz, Betrag und eine gültige Einzahlungsadresse, die weder die eigene noch die des Token-Vertrags ist
+  (`checkEvmSale` in `wallet-trade-kit/evm-trade.ts`). Passt etwas nicht, wird nichts signiert. Fehlt die Münze des
+  Netzes für die Gebühr, steht dort **This sale needs … on … for the network fee, and this wallet does not hold enough
+  of it.** Die Prüfung öffnet sich erst, wenn die Wallet das beantwortet hat; kann sie es nicht, steht dort **This wallet
+  could not check the network fee for this sale. Please try again.** mit **Try again**. Verglichen wird mit dem
+  eingegebenen Betrag, nicht mit dem Betrag, den der Auftrag nennt. Rundet DFX den Betrag ab, bietet die Seite den gerundeten Betrag an (**Use …**).
+
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.
 

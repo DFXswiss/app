@@ -505,6 +505,39 @@ describe('WalletTrade', () => {
     expect(mockFlowProps).not.toHaveBeenCalled();
   });
 
+  it("hands the EVM side to the wallet's own flows only, never to the forms of the app", async () => {
+    const evm = { address: '0xe0', networks: ['Ethereum'], signLogin: jest.fn() };
+    const handlers = { onDone: jest.fn(), onBusy: jest.fn(), onHolding: jest.fn() };
+    const trade = (kind: 'buy' | 'sell') => (
+      <WalletTrade kind={kind} blockchain="Bitcoin" {...handlers} evm={evm as never} />
+    );
+    setSwitches(true, true, true);
+    const own = render(
+      <>
+        {trade('buy')}
+        {trade('sell')}
+      </>,
+    );
+    expect(await screen.findByTestId('wallet-buy-flow')).toBeInTheDocument();
+    expect(await screen.findByTestId('wallet-sell-flow')).toBeInTheDocument();
+    expect(mockFlowProps).toHaveBeenLastCalledWith(expect.objectContaining({ evm }));
+    expect(mockSellFlowProps).toHaveBeenLastCalledWith(expect.objectContaining({ evm }));
+    own.unmount();
+
+    setSwitches(false);
+    render(
+      <>
+        {trade('buy')}
+        {trade('sell')}
+      </>,
+    );
+    expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
+    expect(await screen.findByTestId('sell-screen')).toBeInTheDocument();
+    for (const props of [mockBuyProps, mockSellProps]) {
+      expect(JSON.stringify(props.mock.calls)).not.toContain('0xe0');
+    }
+  });
+
   it('shows the app buy form with both switches on while the runtime override switches walletBuyFlow off', async () => {
     setSwitches(true);
     window.__dfxWalletBuyFlowOff = true;

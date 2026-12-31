@@ -1,6 +1,7 @@
 import {
   isWalletNetworkEnabled,
   walletNetworkAvailability,
+  type WalletBitcoinOutgoing,
   type WalletNetworkAvailability,
   type WalletNetworkId,
 } from '@dfx.swiss/core';
@@ -56,7 +57,7 @@ import {
   type WalletChart,
   type WalletPeriod,
 } from './passkey-chart';
-import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
+import { DfxReplaceNotConfirmed, evmLogin, usePasskeyDfxAccount, type EvmLogin } from './passkey-dfx-account';
 import { walletEmpty } from './passkey-empty-wallet';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
 import { exitDetails, type ExitDetails } from './passkey-exit';
@@ -107,6 +108,7 @@ import { markWalletClosed } from './passkey-lock';
 import { forgetWalletDisplay, keepWalletDisplay } from './passkey-reload';
 import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
+import type { PasskeySale } from './passkey-sale';
 import {
   clearDeskSendProgress,
   getDeskSend,
@@ -265,6 +267,40 @@ export interface WalletTradeActions {
   onDone: () => void;
   onBusy: (busy: boolean) => void;
   onHolding: (holding: boolean) => void;
+  // The wallet's EVM side, only while wallet-api enables the family `evm`; without it the forms offer Bitcoin alone.
+  evm?: WalletTradeEvm;
+}
+
+// What a trade page needs of the wallet's EVM side: its own address, to which DFX delivers and with which it signs in
+// to DFX (evmLogin of passkey-dfx-account.ts), and the networks wallet-api offers, by their DFX blockchain names.
+export interface WalletTradeEvm extends EvmLogin {
+  networks: string[];
+  // The wallet's own EVM payments. Without them the wallet can receive but not pay: the sale offers no EVM asset.
+  payments?: WalletEvmPayments;
+}
+
+// An EVM asset as a payment names it: its network and its contract, null for the network's coin.
+export interface WalletEvmAsset {
+  network: string;
+  contract: string | null;
+}
+
+export interface WalletEvmPayment extends WalletEvmAsset {
+  to: string;
+  // A decimal number in units of the asset.
+  amount: string;
+  sale?: PasskeySale;
+}
+
+// The wallet's EVM payments through wallet-api, which prepares and submits them; the device checks and signs.
+export interface WalletEvmPayments {
+  // What the wallet can spend of the asset, and whether the network's coin for the fee is missing. Undefined while the
+  // wallet gives no answer.
+  spendable: (asset: WalletEvmAsset) => Promise<{ amount: string; feeCoinMissing: boolean } | undefined>;
+  // Both answer the transaction's id. A payment that failed after signing is submitted again as the same payment.
+  send: (payment: WalletEvmPayment) => Promise<string>;
+  resubmit: (failure: unknown) => Promise<string>;
+  status: (txId: string) => Promise<WalletBitcoinOutgoing['status'] | undefined>;
 }
 export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
 
@@ -2237,6 +2273,14 @@ export default function PasskeyDesk({
     });
   }
 
+  // The EVM side of the trade pages (WalletTradeEvm): none while wallet-api does not enable the family. Its networks are
+  // main networks, so a wallet that shows Testnet, or whose Bitcoin is a test network, trades no EVM asset.
+  function tradeEvm(session: OpenPasskey & { keys: KeyRing }): WalletTradeEvm | undefined {
+    if (!shownFamilies.includes('evm') || !mainnetShown || session.bitcoinNetwork !== 'mainnet') return undefined;
+    const networks = familyNetworks('evm', session.bitcoinNetwork).filter((id) => networkPolicy?.[id] === true);
+    return { ...evmLogin(session.keys), networks };
+  }
+
   // /wallet/buy and /wallet/sell, and the support pages: the DFX form or the support once the DFX session is the
   // wallet's own, until then the sign-in. No blockchain address is shown here; the form gets none to show either (see
   // WalletTradeSlot). /wallet/referral: the referral link and invitations in the same way (see WalletReferralSlot).
@@ -2264,6 +2308,7 @@ export default function PasskeyDesk({
           onDone: () => navigate(WALLET_PATHS.home),
           onBusy: setTradeBusy,
           onHolding: setTradeHolding,
+          evm: canUseKeys(open) ? tradeEvm(open) : undefined,
         })
       ) : (
         <></>

@@ -19,6 +19,7 @@ let mockContextCurrencies: unknown[] | undefined;
 let mockActiveWallet: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
   TransactionError: {
     AMOUNT_TOO_LOW: 'AmountTooLow',
@@ -345,6 +346,46 @@ describe('useSellPayment', () => {
     expect(onBusy).toHaveBeenLastCalledWith(false);
     unmount();
     expect(onBusy).toHaveBeenLastCalledWith(false);
+  });
+
+  describe('of an EVM asset', () => {
+    const EVM_ORDER = { ...(ORDER as object), asset: { ...ETH, blockchain: 'Ethereum' } } as never;
+    const evmPay = jest.fn();
+    const evmResubmit = jest.fn();
+    const show = (evm?: { pay: jest.Mock; resubmit: jest.Mock }) => {
+      const setErrorMessage = jest.fn();
+      return {
+        ...renderHook(() => useSellPayment({ wallet: true, setErrorMessage, evm })),
+        setErrorMessage,
+      };
+    };
+    const route = { pay: evmPay, resubmit: evmResubmit };
+
+    it('pays and submits again on the EVM side only, and Bitcoin as before', async () => {
+      evmPay.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
+      evmResubmit.mockResolvedValue('0xhash');
+      const { result } = show(route);
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+      expect(evmPay).toHaveBeenCalledWith(EVM_ORDER);
+      const kept = result.current.keptPayment as never;
+      await act(async () => expect(await result.current.resubmitKept(kept)).toBe('done'));
+      expect(evmResubmit).toHaveBeenCalledWith({ code: 'submit-unknown', retry: true });
+      expect(result.current.sellTxId).toBe('0xhash');
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(mockResubmit).not.toHaveBeenCalled();
+
+      await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+      expect(mockSend).toHaveBeenCalledWith(ORDER);
+      expect(evmPay).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing without the EVM side of the wallet', async () => {
+      const { result, setErrorMessage } = show();
+      await act(async () => expect(await result.current.pay(EVM_ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+      expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(result.current.isTxDone).toBe(false);
+    });
   });
 
   it('works without a Back to hold', async () => {

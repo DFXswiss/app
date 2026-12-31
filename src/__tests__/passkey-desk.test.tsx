@@ -97,6 +97,7 @@ const mockIsOwnSession = jest.fn();
 const mockReplacesSession = jest.fn();
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   DfxReplaceNotConfirmed: class DfxReplaceNotConfirmed extends Error {},
+  evmLogin: () => ({ address: 'evm login of the ring' }),
   usePasskeyDfxAccount: (invitation?: boolean) => {
     mockDfxAccountInvitation(invitation);
     return {
@@ -4721,6 +4722,41 @@ describe('PasskeyDesk', () => {
     await renderDesk({}, '/wallet/sell');
     expect(mockTradeCalls).toHaveBeenLastCalledWith('sell', expect.objectContaining({ blockchain: 'Bitcoin' }));
   });
+
+  // The EVM networks are main networks: a wallet whose Bitcoin is a test network trades none of their assets.
+  it.each(['regtest', 'testnet4'] as const)('hands a %s wallet no EVM side', async (bitcoinNetwork) => {
+    mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true, evm: true, spark: false } });
+    mockOwnSession = true;
+    open(ring(), { bitcoinNetwork });
+    await renderDesk({}, '/wallet/buy');
+    await waitFor(() => expect(mockTradeCalls).toHaveBeenCalled());
+    expect(mockTradeCalls.mock.calls.every(([, actions]) => actions.evm === undefined)).toBe(true);
+  });
+
+  // wallet-api's family `evm` decides alone whether the trade pages get the EVM side; the app has no switch for it.
+  it.each([
+    [true, true, ['Ethereum']],
+    [true, false, undefined],
+    [false, true, undefined],
+  ])(
+    'hands the forms the EVM side only while wallet-api enables it (family %p, network %p)',
+    async (evm, on, networks) => {
+      mockGetConfig.mockResolvedValue({
+        networks: { ...NETWORKS_ALL, Ethereum: on },
+        families: { bitcoin: true, evm, spark: false },
+      });
+      mockOwnSession = true;
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/buy');
+      const side = networks && { address: 'evm login of the ring', networks };
+      await waitFor(() =>
+        expect(mockTradeCalls).toHaveBeenLastCalledWith(
+          'buy',
+          expect.objectContaining({ blockchain: 'Bitcoin', evm: side }),
+        ),
+      );
+    },
+  );
 
   it('frames nothing on a trade page that got no form', async () => {
     mockOwnSession = true;
