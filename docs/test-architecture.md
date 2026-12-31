@@ -1262,8 +1262,9 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   case of `e2e-stack/specs/kyc-tax-residence.spec.ts` checks that the FAQ is absent, then answers the browser's
   `/v1/country` with the API's own list and checks the FAQ with it (annotation `front-api:carfStates=off`), and
   `e2e-stack/specs/kyc.spec.ts` compares the two country lists without the two fields. A green run with that annotation
-  does **not** prove that a customer behind front-api's database route sees the FAQ. No run proves the settings the
-  API's migrations write, nor the real list of states.
+  does **not** prove that a customer behind front-api's database route sees the FAQ. The settings of the other
+  countries come from the seed the API runs at its boot on `loc`; the case compares the FAQ with them and does **not**
+  prove that they match the official list of states, nor what the migration writes in production.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at

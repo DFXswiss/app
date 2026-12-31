@@ -521,8 +521,8 @@ SET "taxTinIndividual" = t."taxTinIndividual",
   "taxTinFormatDescription" = t."taxTinFormatDescription"
 FROM e2e_country_tax t
 WHERE c."symbol" = t."symbol";
--- two of the states that receive data from Switzerland (the CARF columns of the same migration), which the FAQ of the
--- tax form lists; every other country keeps the defaults (no exchange)
+-- two of the states that receive data from Switzerland (the CARF columns), which the FAQ of the tax form lists: the
+-- cases rely on these two; every other country keeps what the API's own seed wrote at its boot
 UPDATE country SET "carfEnable" = true, "carfReciprocal" = true WHERE "symbol" IN ('AT', 'NL');
 SQL
 fi

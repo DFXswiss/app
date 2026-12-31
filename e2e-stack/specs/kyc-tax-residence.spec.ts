@@ -969,7 +969,9 @@ test.describe('KYC step TaxResidence', () => {
       await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeVisible();
       await expect(question).toHaveCount(0);
       // an API without the settings: the FAQ stays away, and there is nothing more to check
-      if (!states.length) return;
+      if (!apiCountries.some((c) => 'carfEnable' in c)) return;
+      // scripts/up.sh sets two states, so an API with the settings names at least these
+      expect(states.length, 'states that receive data in the country list of the API').toBeGreaterThan(0);
 
       // front-api's own read of the countries does not select the settings yet, the API sends them: the form then
       // opens with the API's own list, so the FAQ is checked against the real settings either way
