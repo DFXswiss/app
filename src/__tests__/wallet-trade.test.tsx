@@ -82,9 +82,9 @@ afterEach(() => {
   delete window.__dfxWalletSellFlowOff;
 });
 
-// The code of the wallet's own bank purchase loads as soon as /wallet/buy with it is the page (REVIEW.md, 100 ms: no
-// page requests its code after its data), not when the desk renders the page after its gates; on any other page, with
-// the switch off, or outside a router, it does not.
+// The code of the wallet's own bank purchase loads as soon as /wallet/buy with it is the page (REVIEW.md, response
+// times: no page requests its code after its data), not when the desk renders the page after its gates; on any other
+// page, with the switch off, or outside a router, it does not.
 describe('WalletBuyPreload', () => {
   function renderAt(path: string) {
     return render(

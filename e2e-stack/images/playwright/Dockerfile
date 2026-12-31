@@ -36,6 +36,8 @@ COPY src/App.tsx src/hooks/guard.hook.ts ./app-source/
 COPY src/config/features ./app-source/features/
 # The addresses of dev, stg and prd, which the unit tests of the run mode read (specs/fixtures/test-environments.ts).
 COPY scripts/build.sh ./app-source/build.sh
+# The default maximum response time, by which the run on a real environment marks a request as slow (SLOW_MS there).
+COPY scripts/test-runs/entries.js ./app-source/entries.js
 
 ENTRYPOINT ["/entrypoint.sh"]
 # No default args: a bare `docker compose run --rm tests` runs every project, the route-coverage
