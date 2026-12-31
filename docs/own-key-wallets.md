@@ -96,11 +96,10 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 **DFX packages**
 
 - `@dfx.swiss/core` has the five Ultra calls and the wallet list calls.
-- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects with `bitbox02ConnectAuto` of `bitbox-api`, reads the
-  BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer for a public-only account;
-  it sends the caller's addresses and change address and checks the prepared payment against them. While a request waits
-  at the device, `disconnect` of the signer leaves the device open: `close` of `bitbox-api` 0.13.0 throws then
-  (section 8.2, proof 11), and the signer drops that error.
+- `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects through `@bitboxswiss/bitbox-api` 0.4.0 since
+  `2.0.0-beta.48` (before it through `bitbox-api` 0.13.0, whose `close` throws while a request waits at the device;
+  section 8.2, proof 11). `BitcoinSend` signs through a signer for a public-only account and names the wallet of the
+  wallet list instead of its addresses.
 - `@dfx.swiss/wallet` derives no BIP-48 key and signs no multisig input. `@dfx.swiss/bip322-multisig` reads
   `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed message of a multisig address.
 

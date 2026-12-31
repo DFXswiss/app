@@ -12,6 +12,9 @@ import {
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
   PASSKEY_ERROR_DESTINATION,
   PASSKEY_ERROR_DID_NOT_UNLOCK,
+  PASSKEY_ERROR_EVM_FEE_FUNDS,
+  PASSKEY_ERROR_EVM_REFUSED,
+  PASSKEY_ERROR_EVM_WOULD_REVERT,
   PASSKEY_ERROR_EXPIRED,
   PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_FRAMED,
@@ -319,6 +322,8 @@ describe('wallet package codes', () => {
       // SparkLnurlMismatchError takes the part of a scan-to-pay check that failed (for example `lnurl-offer`) under its
       // fixed code `spark-lnurl-mismatch`.
       'SparkLnurlMismatch',
+      // EvmDestinationMismatchError takes the part that differs (for example `kind`) under `evm-destination-mismatch`.
+      'EvmDestinationMismatch',
     ];
     const codes = new Set<string>();
     for (const file of files) {
@@ -646,6 +651,17 @@ describe('wrapped errors', () => {
     expect(passkeyMessage(new WalletError('passkey-refused'))).toBe(
       'This passkey was blocked. Log in with another passkey of this wallet.',
     );
+  });
+
+  it("takes wallet-api's reason under evm-payment-refused", () => {
+    // EvmPaymentRefusedError of the wallet package keeps the reason as `refusal`; null when wallet-api names none.
+    const refusedWith = (refusal: { code: string } | null) =>
+      Object.assign(new WalletError('evm-payment-refused', 'refused'), { refusal });
+    expect(passkeyMessage(refusedWith({ code: 'WouldRevert' }))).toBe(PASSKEY_ERROR_EVM_WOULD_REVERT);
+    expect(passkeyMessage(refusedWith({ code: 'InsufficientFundsForFee' }))).toBe(PASSKEY_ERROR_EVM_FEE_FUNDS);
+    expect(passkeyMessage(refusedWith({ code: 'InsufficientFunds' }))).toBe(PASSKEY_ERROR_FUNDS);
+    expect(passkeyMessage(refusedWith({ code: 'SomethingNew' }))).toBe(PASSKEY_ERROR_EVM_REFUSED);
+    expect(passkeyMessage(refusedWith(null))).toBe(PASSKEY_ERROR_EVM_REFUSED);
   });
 
   it('takes the answer under provider-unavailable', () => {
