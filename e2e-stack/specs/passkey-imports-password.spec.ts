@@ -42,6 +42,7 @@ import {
 } from './fixtures/passkey-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { recordRequests } from './fixtures/switch-off';
+import { KEEP_UNLOCKED, SET_HEADING, WALLET_NAME } from './fixtures/wallet-texts';
 import {
   setPriceMockMode,
   setWalletApiReachable,
@@ -184,10 +185,10 @@ test.describe('Imported wallets of a password account', () => {
     // A new wallet with a passkey without PRF: the app asks for a password and keeps the wallet unlocked on this device.
     await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await page.getByLabel('Wallet name').fill('E2E password imports');
+    await page.getByLabel(WALLET_NAME).fill('E2E password imports');
     await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByLabel(/^Keep the wallet unlocked on this device/)).toBeChecked();
+    await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByLabel(KEEP_UNLOCKED)).toBeChecked();
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await page.getByLabel('Confirm password').fill(PASSWORD);
     await page.getByRole('button', { name: 'Set password' }).click();

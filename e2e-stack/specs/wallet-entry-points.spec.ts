@@ -42,7 +42,7 @@
  * and the unit tests: an embedded app shows no entry point in either position.
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   completeMailLogin,
   expect,
@@ -58,7 +58,7 @@ import { openInApp } from './fixtures/business-history';
 import { queryRows } from './fixtures/db';
 import { startEmbedder } from './fixtures/embedder';
 import { runSwitchSet, testSwitch } from './fixtures/feature-switches';
-import { followSwitch, switchEntryPointsOff } from './fixtures/follow-switch';
+import { followAccountChoice, followSwitch, switchEntryPointsOff } from './fixtures/follow-switch';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   countPasskeySignIns,
@@ -242,6 +242,17 @@ async function expectSignedInToDfx(page: Page): Promise<DfxSession> {
   );
   expect(walletShown, 'the wallet never showed').toBe(false);
   return session;
+}
+
+/**
+ * Opens /login/passkey over a DFX session of another account and returns its question. The passkey here answers at once,
+ * maybe before the page has loaded that account: the page waits for it before it asks.
+ */
+async function openOverSession(page: Page, token: string, question: string): Promise<Locator> {
+  await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/login/passkey?lang=en`, token);
+  const asked = page.getByRole('dialog', { name: question });
+  await expect(asked).toBeVisible({ timeout: 60000 });
+  return asked;
 }
 
 /** Opens /login and clicks its passkey tile, which opens /login/passkey. */
@@ -798,19 +809,47 @@ test.describe('Passkey wallet entry points', () => {
     trackRow('user_data', mailAccount.id);
     await ensurePasskeyPage();
 
-    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/login/passkey?lang=en`, mailSession);
-    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
-    await expect(replace).toBeVisible({ timeout: 60000 });
+    const { question, own } = await followAccountChoice(mailSession);
+    const replace = await openOverSession(page, mailSession, question);
     await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(replace).toHaveCount(0);
     expect(normPath(new URL(page.url()).pathname)).toBe('/login/passkey');
     expect((await dfxSession(page)).account, 'Cancel keeps the mail account').toBe(mailAccount.id);
 
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
-    await replace.getByRole('button', { name: 'Continue', exact: true }).click();
+    await replace.getByRole('button', { name: own, exact: true }).click();
     const session = await expectSignedInToDfx(page);
     expect(session.account, 'another account than the mail account').not.toBe(mailAccount.id);
     expect(signIns(), 'one passkey sign-in for both').toBe(1);
+  });
+
+  // PW-LG-024: DFX does not know the wallet yet. Where the DFX API lets the mail account take a further login address,
+  // the page offers to add the wallet to it; where not, it offers only the wallet's own account.
+  test('/login/passkey adds a new wallet to the signed-in mail account where the DFX API allows it', async ({
+    page,
+  }) => {
+    test.setTimeout(240000);
+    const { signIns } = await signedOutCustomer(page, POSITIONS[0]);
+    const email = testEmail('login-passkey-add-to-account');
+    await requestMailLogin(email);
+    const mailSession = await completeMailLogin(email);
+    const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', mailAccount.id);
+    await ensurePasskeyPage();
+
+    const { offered, question, own } = await followAccountChoice(mailSession);
+    const dialog = await openOverSession(page, mailSession, question);
+    await expect(dialog.getByRole('button', { name: own, exact: true })).toBeVisible();
+    const add = dialog.getByRole('button', { name: 'Add to this account', exact: true });
+    if (!offered) {
+      await expect(add).toHaveCount(0);
+      expect((await dfxSession(page)).account).toBe(mailAccount.id);
+      return;
+    }
+    await add.click();
+    const session = await expectSignedInToDfx(page);
+    expect(session.account, 'the mail account').toBe(mailAccount.id);
+    expect(signIns(), 'one passkey sign-in').toBe(1);
   });
 
   // PW-LG-013: the signed-out partner page sends the visitor to /login and keeps itself as the target of the sign-in for

@@ -184,10 +184,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'hooks/clipboard.hook': new Set(['useClipboard']),
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
-  // The screen, the cards and the check mark the send shares with Buy and Sell: they only show what they are given, no
-  // request and no DFX API data.
+  // The screen, the cards, the check mark and the clock the wallet's payments share with Buy and Sell: they only show
+  // what they are given, no request and no DFX API data.
   'components/home/wallet-trade-kit/fit-screen': new Set(['FitScreen']),
-  'components/home/wallet-trade-kit/trade-icons': new Set(['CheckIcon']),
+  'components/home/wallet-trade-kit/trade-icons': new Set(['CheckIcon', 'ClockIcon']),
   'components/home/wallet-trade-kit/trade-parts': new Set([
     'AmountCard',
     'CardArrow',
@@ -382,6 +382,10 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
+    // The same DFX login, for a wallet DFX does not know: whether the signed-in DFX account may take its address, and
+    // whether DFX knows it (GET auth/signMessage and POST auth/addressStatus of the DFX API). No wallet data.
+    'hooks/login-address.hook': new Set(['useLoginAddress']),
+    'util/login-address.util': new Set(['AddToAccountRefused']),
   },
 };
 
