@@ -308,7 +308,7 @@ const mockNavigation = { navigate: jest.fn(), goBack: jest.fn(), clearParams: je
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => mockNavigation }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, NavigateFunction, Route, Routes, useNavigate } from 'react-router-dom';
 import KycScreen from '../screens/kyc.screen';
 
 jest.setTimeout(30000);
@@ -335,6 +335,22 @@ function session(stepName: string, withStepSession = true) {
   };
 }
 
+let routerNavigate: NavigateFunction | undefined;
+
+function RouterProbe() {
+  routerNavigate = useNavigate();
+  return null;
+}
+
+// As in the app: once the step of a link has started, its parameter leaves the address, and the screen loads the plain
+// KYC info (GET /v2/kyc), which carries neither the step nor the country of the connection.
+function reloadInfoAfterStepLink() {
+  mockNavigation.clearParams.mockImplementation(() => routerNavigate?.('?code=kyc-code', { replace: true }));
+  mockGetKycInfo.mockImplementation(() =>
+    Promise.resolve({ ...session(activeStepName), currentStep: undefined, connectionCountry: undefined }),
+  );
+}
+
 async function renderStep(
   stepName: string,
   { path = '/kyc', withStepSession = true }: { path?: string; withStepSession?: boolean } = {},
@@ -343,6 +359,7 @@ async function renderStep(
   mockStartStep.mockResolvedValue(session(stepName, withStepSession));
   render(
     <MemoryRouter initialEntries={[`${path}?code=kyc-code&step=${stepName}`]}>
+      <RouterProbe />
       <Routes>
         <Route path="/kyc" element={<KycScreen />} />
         <Route path="/contact" element={<KycScreen />} />
@@ -427,6 +444,7 @@ async function fillPersonalData(organization = false) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockNavigation.clearParams.mockReset();
   mockAppParams = { lang: 'EN' };
   connectionCountry = 'CH';
   activeStepName = 'ContactData';
@@ -577,6 +595,16 @@ describe('KycScreen personal data', () => {
       'step-url',
       expect.objectContaining({ accountType: 'Personal' }),
     );
+  });
+
+  it('preselects the country for an account type chosen after the plain KYC info replaced the session', async () => {
+    reloadInfoAfterStepLink();
+    await renderStep('PersonalData');
+    await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledWith('kyc-code'), { timeout: 10000 });
+
+    await pick('accountType', 0);
+
+    expect(await screen.findByTestId('address.country-value', undefined, { timeout: 10000 })).toHaveTextContent('CH');
   });
 
   it('lists the residence country and the organization country from separate allow-lists, sorted by name', async () => {
@@ -1001,6 +1029,30 @@ describe('KycScreen nationality data', () => {
 
     await lateCountries({ nationalityCountries: [COUNTRY_CH, COUNTRY_DE] });
     expect(screen.getByTestId('nationality-value')).toHaveTextContent('CH');
+  });
+
+  it('preselects the country of a late list after the plain KYC info replaced the session', async () => {
+    reloadInfoAfterStepLink();
+    mockSettings.nationalityCountries = undefined;
+    await renderStep('NationalityData');
+    await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledWith('kyc-code'), { timeout: 10000 });
+
+    await lateCountries({ nationalityCountries: [COUNTRY_CH, COUNTRY_DE] });
+    expect(screen.getByTestId('nationality-value')).toHaveTextContent('CH');
+  });
+
+  it('keeps a nationality the customer cleared when the country list changes', async () => {
+    await renderStep('NationalityData');
+    expect(screen.getByTestId('nationality-value')).toHaveTextContent('CH');
+    for (const text of ['Switz', '']) {
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nationality-search'), { target: { value: text } });
+      });
+    }
+    expect(screen.getByTestId('nationality-value')).toBeEmptyDOMElement();
+
+    await lateCountries({ nationalityCountries: [COUNTRY_DE, COUNTRY_CH] });
+    expect(screen.getByTestId('nationality-value')).toBeEmptyDOMElement();
   });
 
   it('keeps the nationality the customer chose when the country list arrives late', async () => {

@@ -418,6 +418,9 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const { lang } = useAppParams();
 
   const [info, setInfo] = useState<KycInfo | KycSession>();
+  // the country of the newest session answer; kept apart from info, which a plain info answer without the country
+  // replaces while the form of a step link is open
+  const [connectionCountry, setConnectionCountry] = useState<string>();
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAutoStarting, setIsAutoStarting] = useState(true);
@@ -608,6 +611,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
         });
     } else {
       setInfo(info);
+      setConnectionCountry(kycConnectionCountry(info));
 
       if (info.currentStep?.name === KycStepName.CONTACT_DATA && info.currentStep?.status === KycStepStatus.FAILED) {
         info.currentStep.reason === KycStepReason.ACCOUNT_MERGE_REQUESTED
@@ -797,7 +801,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
             isLoading={isSubmitting}
             step={stepInProgress}
             lang={info.language}
-            connectionCountry={kycConnectionCountry(info)}
+            connectionCountry={connectionCountry}
             onDone={() => onLoad(true)}
             onBack={() => onLoad(false)}
             onCancel={KycStepCancelable.includes(stepInProgress.name) ? handleCancel : undefined}
@@ -1162,8 +1166,8 @@ function PersonalData({
     });
   }, [selectedAccountType]);
 
-  // a late connection country or country list only fills a country the customer never touched; it never resets what the customer
-  // entered, also not a cleared field or a text that names no country (the country field leaves both null)
+  // a late connection country or country list only fills a country the customer never touched; it never resets what the
+  // customer entered, also not a cleared field or a text that names no country (the country field leaves both null)
   useEffect(() => {
     if (!selectedAccountType) return;
 
