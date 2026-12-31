@@ -635,9 +635,14 @@ describe('the comparison with the Spark network', () => {
       mockSparkSession.mockReturnValue(session);
       const { rerender } = render(home('2100'));
       await settle();
-      const show = async (sats: number, waiting: object | null, listed?: string | null): Promise<void> => {
+      const show = async (
+        sats: number | null,
+        waiting: object | null,
+        listed?: string | null,
+        status: Wallet['session']['status'] = 'running',
+      ): Promise<void> => {
         await read(session, { wallet: { incoming: waiting } });
-        mockUseSparkWallet.mockReturnValue(walletState({ balance: { sats } }));
+        mockUseSparkWallet.mockReturnValue(walletState({ balance: { sats }, session: { status } }));
         rerender(home(listed));
         await settle();
       };
@@ -668,10 +673,60 @@ describe('the comparison with the Spark network', () => {
       expect(line()).not.toBeInTheDocument();
     });
 
-    it('shows a further transfer at once while it waits for the list', async () => {
-      const { show } = await openHome();
-      await show(2100, incoming(900), '2000');
+    it.each([
+      ['smaller', 200, 900],
+      ['larger', 900, 1600],
+    ])('adds a further, %s transfer at once to a credit the list lacks', async (_name, further, sum) => {
+      const { show, list } = await openHome();
+      await show(2800, incoming(further), '2100');
+      expect(line()).toHaveTextContent(`Incoming: ${sum} sats`);
+      list('2800');
+      expect(line()).toHaveTextContent(`Incoming: ${further} sats`);
+    });
+
+    it('counts two transfers in a row until the list includes each', async () => {
+      const { show, list } = await openHome();
+      await show(2800, incoming(200), '2100');
       expect(line()).toHaveTextContent('Incoming: 900 sats');
+      await show(3000, null, '2100');
+      expect(line()).toHaveTextContent('Incoming: 900 sats');
+      list('2800');
+      expect(line()).toHaveTextContent('Incoming: 200 sats');
+      list('3000');
+      expect(line()).not.toBeInTheDocument();
+    });
+
+    it('shows a credit wallet-api never named as incoming', async () => {
+      const { show } = await openHome();
+      await show(2100, null, '2100');
+      await show(2600, null, '2100');
+      expect(line()).toHaveTextContent('Incoming: 500 sats');
+    });
+
+    it('takes nothing off what is incoming while the list still includes money that was sent', async () => {
+      const { show } = await openHome();
+      await show(1600, incoming(700), '2100');
+      expect(line()).toHaveTextContent('Incoming: 700 sats');
+    });
+
+    it.each(['paused', 'retrying', 'stopped'] as const)(
+      'ends with the list once the session is %s and reads no balance any more',
+      async (status) => {
+        const { show, list } = await openHome();
+        await show(2100, incoming(700), '2100', status);
+        expect(line()).toHaveTextContent('Incoming: 700 sats');
+        list('2800');
+        expect(line()).not.toBeInTheDocument();
+        // Money another device sent after that is no credit.
+        await show(2100, null, '1500', status);
+        expect(line()).not.toBeInTheDocument();
+      },
+    );
+
+    it('shows only what wallet-api names while the wallet knows no balance', async () => {
+      const { show } = await openHome();
+      await show(null, incoming(700), '2100');
+      expect(line()).toHaveTextContent('Incoming: 700 sats');
     });
 
     it.each([

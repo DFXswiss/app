@@ -397,11 +397,15 @@ describe('useSparkLive', () => {
   });
 
   let link: SparkLink | undefined;
+  // Every render: the wallet it was given and what it named as incoming.
+  const renders: { wallet: SparkWalletInterface; incoming?: object }[] = [];
   function show(offered: boolean, given: SparkWalletSession | undefined = session) {
     return renderHook(
       (props: { offered: boolean; session?: SparkWalletSession }) => {
         link = useSparkLink(props.session, props.offered);
-        return useSparkLive(link, wallet, props.offered, 'account-1', request);
+        const live = useSparkLive(link, wallet, props.offered, 'account-1', request);
+        renders.push({ wallet, incoming: live.incoming });
+        return live;
       },
       { initialProps: { offered, session: given } },
     );
@@ -456,6 +460,10 @@ describe('useSparkLive', () => {
     act(event);
     await report(view);
     expect(view.result.current.incoming).toBeUndefined();
+    // No render has the credited balance beside the transfer that was incoming: it would count twice.
+    const credited = renders.filter((render) => render.wallet === wallet);
+    expect(credited.length).toBeGreaterThan(0);
+    expect(credited.every((render) => render.incoming === undefined)).toBe(true);
   });
 
   it.each([

@@ -307,7 +307,6 @@ export function useSparkLive(
   const offered = named && !older;
   const streamOpen = useLiveStreamOpen();
   const [comparing, setComparing] = useState(false);
-  const [incoming, setIncoming] = useState<SparkIncoming>();
   const [comparison, setComparison] = useState<SparkComparison>();
   const refreshRef = useRef(wallet.refresh);
   refreshRef.current = wallet.refresh;
@@ -346,8 +345,17 @@ export function useSparkLive(
   useEffect(() => comparison?.follow(wallet.session.status), [comparison, wallet.session.status]);
 
   // The end of a read, whoever started it: the extras show together with the balance and the payments of that read.
+  // What is incoming is taken in the same render as the balance: a frame with only one of the two new would count a
+  // credited transfer twice, or not at all.
   // The failure of an action of the user (useQuietSparkWallet) is no failed read: it changes no balance.
   const { balance, payments, sends } = wallet;
+  const lastIncoming = useRef<SparkIncoming | undefined>(undefined);
+  const incoming = useMemo(() => {
+    const before = lastIncoming.current;
+    const next = balance.loading ? before : link?.extras().incoming;
+    if (before?.count !== next?.count || before?.amountSats !== next?.amountSats) lastIncoming.current = next;
+    return lastIncoming.current;
+  }, [link, balance]);
   useEffect(() => {
     if (balance.loading) return;
     if (counted.current !== balance) {
@@ -356,11 +364,6 @@ export function useSparkLive(
       failures.current = failed ? failures.current + 1 : 0;
     }
     const extras = link ? link.extras() : {};
-    setIncoming((before) =>
-      before?.count === extras.incoming?.count && before?.amountSats === extras.incoming?.amountSats
-        ? before
-        : extras.incoming,
-    );
     comparison?.seen(extras.refresh);
   }, [link, balance, comparison]);
 

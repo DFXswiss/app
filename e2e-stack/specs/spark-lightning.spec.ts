@@ -831,8 +831,10 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
 /**
  * Takes the timed reads of the desk away from `page`: a timer of exactly their pauses (passkey-spark-live.ts,
- * SPARK_FALLBACK_READ_MS; passkey-live.ts, LIVE_FALLBACK_POLL_MS) is never set. No other timer of the open desk has
- * these pauses. The timers of 5 s stay: the desk's repeat for an account that still syncs (ACCOUNT_RETRY_MS) reads no
+ * SPARK_FALLBACK_READ_MS; passkey-live.ts, LIVE_FALLBACK_POLL_MS) is never set. Two others that pause 15 s are not set
+ * either, and neither can show a payment: the second repeat of a failed load of the app start (RETRY_DELAYS_MS in
+ * retried-load.hook.ts: countries, languages, info banner), and the repeat of a Spark read after five failures in a row,
+ * which `restore` would name. The timers of 5 s stay: the desk's repeat for an account that still syncs (ACCOUNT_RETRY_MS) reads no
  * Spark wallet and no portfolio, and the read of an open invoice runs only while one is on the screen. Of the timers set
  * before, the reads of the Spark wallet have run out when this returns, and the poll of the other data ends with a
  * short loss of the network, after which the page opens its stream anew. The app sets none of them while the events work;

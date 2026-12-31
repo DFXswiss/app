@@ -361,7 +361,9 @@ export const SPARK_INCOMING = 'Incoming: {{amount}} sats, not part of the balanc
 // wallet-api knows of them, because crediting needs signatures of the device and can take longer. Their amount is no
 // part of the balance and cannot be spent yet. Nothing is rendered while there are none. `className` places it on a page.
 // `listed`: the balance of the Spark wallet the asset list beside it includes. That list follows wallet-api's portfolio,
-// which comes after the Spark wallet: until it includes the balance read here, a credited transfer stays shown.
+// which comes after the Spark wallet: what the wallet holds beyond it was credited and is not in the list yet, so it
+// counts as well. A session that does not run reads no balance: then nothing is added, and a list above the last balance
+// read already includes what was incoming.
 export function PasskeySparkIncoming({
   className = '',
   listed,
@@ -371,20 +373,21 @@ export function PasskeySparkIncoming({
 }): JSX.Element | null {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
-  const [held, setHeld] = useState<SparkIncoming>();
-  const { incoming: named, wallet } = spark?.status === 'open' ? spark : { incoming: undefined, wallet: undefined };
-  const sats = wallet?.balance.sats ?? null;
-  const current = typeof listed !== 'string' || sats === null || listed === String(sats);
-  const incoming = current || (named && named.amountSats > (held?.amountSats ?? 0)) ? named : held;
-  if (incoming !== held) setHeld(incoming);
-  if (!incoming) return null;
+  if (spark?.status !== 'open') return null;
+  const { session, balance } = spark.wallet;
+  const unlisted = typeof listed === 'string' && balance.sats !== null ? balance.sats - Number(listed) : 0;
+  const named = spark.incoming?.amountSats ?? 0;
+  let amount: number;
+  if (session.status === 'running') amount = named + Math.max(unlisted, 0);
+  else amount = unlisted < 0 ? 0 : named;
+  if (amount === 0) return null;
   return (
     <p
       role="status"
       className={`mt-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800 ${className}`}
       data-testid="passkey-spark-incoming"
     >
-      {translate('screens/home', SPARK_INCOMING, { amount: String(incoming.amountSats) })}
+      {translate('screens/home', SPARK_INCOMING, { amount: String(amount) })}
     </p>
   );
 }
