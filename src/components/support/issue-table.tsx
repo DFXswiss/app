@@ -169,8 +169,14 @@ function IssueRow({
         )}
       </td>
       <td className="px-2 py-1.5 text-xs text-dfxBlue-800 text-left group-hover:text-white max-w-[280px] truncate">
-        {issue.name}
-        {showCustomerOrigins && !!issue.customerOrigins?.length && <OriginChips origins={issue.customerOrigins} />}
+        {showCustomerOrigins && issue.customerOrigins?.length ? (
+          <>
+            <div className="truncate">{issue.name}</div>
+            <OriginChips origins={issue.customerOrigins} />
+          </>
+        ) : (
+          issue.name
+        )}
       </td>
       <td className="px-2 py-1.5 text-xs text-dfxBlue-800 text-left group-hover:text-white">
         {issue.unassigned ? (

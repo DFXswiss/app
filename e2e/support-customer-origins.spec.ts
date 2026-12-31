@@ -149,11 +149,10 @@ test.describe('Staff tickets — origin of the customer', () => {
 
       const origins = page.getByRole('img', { name: /^Origin: / });
       await expect(origins).toHaveCount(3);
-      await expect(page.getByRole('img', { name: `Origin: ${FOUR_ORIGINS.join(', ')}`, exact: true })).toContainText(
-        '+2',
-      );
+      const four = page.getByRole('img', { name: `Origin: ${FOUR_ORIGINS.join(', ')}`, exact: true });
+      await expect(four).toContainText('+2');
       // The row under the pointer turns blue; the origins on it stay readable.
-      await page.getByText('Alice Muster', { exact: true }).hover();
+      await four.hover();
 
       await expect(page).toHaveScreenshot(image, { animations: 'disabled' });
     });

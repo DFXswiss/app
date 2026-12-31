@@ -161,7 +161,9 @@ describe('IssueTable', () => {
     expect(originsOf('Four origins').textContent).toBe('OrchidTulip+2');
     expect(originsOf('Four origins')).toHaveAccessibleName('Origin: Orchid, Tulip, Acacia, Birch');
     expect(originsOf('Four origins')).toHaveAttribute('title', 'Origin: Orchid, Tulip, Acacia, Birch');
-    expect(originsOf('Four origins').closest('td')).toBe(screen.getByText('Four origins'));
+    // The name keeps an element of its own, so it is found by its exact text beside the origins.
+    expect(screen.getByText('Four origins').textContent).toBe('Four origins');
+    expect(originsOf('Four origins').closest('td')).toBe(screen.getByText('Four origins').closest('td'));
   });
 
   it('shows the name alone without origins and while not asked to show them', () => {
