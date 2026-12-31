@@ -836,10 +836,12 @@ async function dropTimedReads(page: Page): Promise<() => Promise<void>> {
   const pauses = [15_000, 5_000];
   await page.evaluate((dropped) => {
     const held = window as unknown as { e2eSetTimeout?: typeof window.setTimeout };
-    const original = window.setTimeout;
-    held.e2eSetTimeout = original;
-    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
-      dropped.includes(delay ?? 0) ? 0 : original.call(window, handler, delay, ...args)) as typeof window.setTimeout;
+    held.e2eSetTimeout = window.setTimeout;
+    type SetTimer = (handler: TimerHandler, delay?: number, ...args: unknown[]) => number;
+    const original = window.setTimeout as unknown as SetTimer;
+    const dropping: SetTimer = (handler, delay, ...args) =>
+      dropped.includes(delay ?? 0) ? 0 : original.call(window, handler, delay, ...args);
+    window.setTimeout = dropping as unknown as typeof window.setTimeout;
   }, pauses);
   await page.waitForTimeout(Math.max(...pauses) + 1_000);
   return () =>
