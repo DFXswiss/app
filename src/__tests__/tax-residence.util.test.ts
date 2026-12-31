@@ -102,9 +102,9 @@ const individual = (override: Partial<TaxResidenceForm> = {}): TaxResidenceForm 
   ...override,
 });
 
-const INDIVIDUAL = { isOrganization: false, birthdayRequired: false };
-const NEEDS_BIRTHDAY = { isOrganization: false, birthdayRequired: true };
-const ORGANIZATION = { isOrganization: true, birthdayRequired: false };
+const INDIVIDUAL = { isOrganization: false, birthdayRequired: false, confirmationRequired: true };
+const NEEDS_BIRTHDAY = { isOrganization: false, birthdayRequired: true, confirmationRequired: true };
+const ORGANIZATION = { isOrganization: true, birthdayRequired: false, confirmationRequired: true };
 
 describe('TIN rules', () => {
   it('normalises a TIN as the API takes it, without whitespace and keeping the case', () => {
@@ -233,6 +233,12 @@ describe('completeness', () => {
     expect(isTaxResidenceFormComplete(individual({ taxResidences: [{}] }), INDIVIDUAL)).toBe(false);
   });
 
+  it('needs no confirmation where the API requires none', () => {
+    const context = { ...INDIVIDUAL, confirmationRequired: false };
+    expect(isTaxResidenceFormComplete(individual({ confirmed: false }), context)).toBe(true);
+    expect(isTaxResidenceFormComplete(individual({ confirmed: false, taxResidences: [{}] }), context)).toBe(false);
+  });
+
   it('takes several countries, each once, with their TINs', () => {
     expect(
       isTaxResidenceFormComplete(
@@ -354,6 +360,12 @@ describe('request', () => {
       taxResidences: [{ country: { id: 1 } }],
       confirmed: true,
     });
+  });
+
+  it('sends no confirmation where the API requires none', () => {
+    const data = toTaxResidenceData(individual(), { ...INDIVIDUAL, confirmationRequired: false });
+    expect(data).toEqual({ taxResidences: [{ country: { id: 1 } }] });
+    expect(data).not.toHaveProperty('confirmed');
   });
 
   it('sends the TIN of a foreign country without whitespace, and no TIN where the country takes none', () => {

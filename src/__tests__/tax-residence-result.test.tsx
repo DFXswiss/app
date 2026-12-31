@@ -230,6 +230,23 @@ describe('TaxResidenceResult', () => {
     expect(screen.queryByText('Ablehnungsgründe')).not.toBeInTheDocument();
   });
 
+  it('shows a self-certification without a confirmation and without a date of birth', () => {
+    render(
+      <TaxResidenceResult
+        step={step({
+          accountType: 'Personal',
+          residenceCountry: { id: 1, symbol: 'CH' },
+          taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
+          submittedAt: '2027-01-15T10:00:00.000Z',
+        })}
+      />,
+    );
+
+    expect(within(rowValue('Steuerliche Wohnsitze')).getAllByRole('row')[1]).toHaveTextContent('CHkeine TIN');
+    expect(rowValue('Bestätigt')).toHaveTextContent(/^Nein$/);
+    expect(screen.queryByText('Geburtsdatum')).not.toBeInTheDocument();
+  });
+
   it('shows an unconfirmed record without states', () => {
     render(<TaxResidenceResult step={step({ confirmed: false })} />);
 

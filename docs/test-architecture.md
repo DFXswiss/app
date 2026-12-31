@@ -1160,7 +1160,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   and BeneficialOwner in the real app (both open steps are inserted by SQL as well) and then completes the tax step.
   Each records whether the API handed these answers to the form (`prefill` of `GET /v2/kyc/data/tax/:id`, annotation
   `dfx-api:taxResidencePrefill`): with them it enters only what is missing, without them everything, so a green run
-  proves the prefilled form only with the annotation `on`. A self-certification that is renewed is **not** proven here:
+  proves the prefilled form only with the annotation `on`. Every case also follows the form info on the confirmation
+  (annotation `dfx-api:taxResidenceConfirmation`), the date of birth of an individual and the country of the address: it
+  enters the first two only where the API requires them, and finds the third selected where the API names it, so a green
+  run proves the form without a confirmation only with the annotation `off`. A self-certification that is renewed is **not** proven here:
   the unit tests cover its form. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
