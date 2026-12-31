@@ -917,8 +917,11 @@ export const ENVIRONMENT_LOG = 'environment-log';
  * afterAll): their request lines and texts, as JSON, for the reporter, which logs them and fails the run.
  */
 export const REFUSED_AFTER_TESTS = 'environment-refused-after-tests ';
-/** A request that takes longer is marked `slow` in the log; the run does not fail on it. */
-export const SLOW_MS = 100;
+/**
+ * A request that takes longer is marked `slow` in the log; the run does not fail on it. It is the default maximum
+ * response time of docs/response-time-rule.md, read from the one place that defines it (scripts/test-runs/entries.js).
+ */
+export const SLOW_MS = defaultMaximum(fs.readFileSync(sourceFile('entries.js', 'scripts', 'test-runs'), 'utf8'));
 
 export type LogRecord = { type: string } & Record<string, unknown>;
 
@@ -1001,7 +1004,7 @@ export function requestRecord(fields: RequestFields): LogRecord {
     wait_ms: ms(fields.wait),
     download_ms: ms(fields.download),
     total_ms: total,
-    // Compared before rounding: 100.04 ms is above 100 ms although it is logged as 100.
+    // Compared before rounding: 0.04 ms above SLOW_MS is slow although it is logged as SLOW_MS.
     slow: total === null ? null : (fields.total as number) > SLOW_MS,
     timing: fields.timing,
     outcome: fields.outcome,
@@ -1402,12 +1405,24 @@ export function environmentAddresses(buildScript: string): Record<RealEnvironmen
   return result;
 }
 
-/** scripts/build.sh of the app: in the tests container's copy of the source, or in this checkout. */
-export function buildScriptFile(): string {
-  const candidates = ['/work/app-source/build.sh', path.join(HARNESS_DIR, '..', 'scripts', 'build.sh')];
+/** A file of the app's scripts: in the tests container's copy of the source, or in this checkout. */
+function sourceFile(name: string, ...folders: string[]): string {
+  const candidates = [`/work/app-source/${name}`, path.join(HARNESS_DIR, '..', ...folders, name)];
   const found = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!found) throw new Error(`scripts/build.sh not found (looked in ${candidates.join(', ')})`);
+  if (!found) throw new Error(`${[...folders, name].join('/')} not found (looked in ${candidates.join(', ')})`);
   return found;
+}
+
+/** scripts/build.sh of the app. */
+export function buildScriptFile(): string {
+  return sourceFile('build.sh', 'scripts');
+}
+
+/** The default maximum response time in milliseconds out of the text of scripts/test-runs/entries.js. */
+export function defaultMaximum(entriesScript: string): number {
+  const found = /^const DEFAULT_MAX_MS = (\d+);$/m.exec(entriesScript);
+  if (!found) throw new Error('scripts/test-runs/entries.js has no line "const DEFAULT_MAX_MS = <milliseconds>;"');
+  return Number(found[1]);
 }
 
 export interface EnvironmentRun {

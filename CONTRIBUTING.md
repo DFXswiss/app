@@ -94,11 +94,17 @@ alone. In this repository:
   [Test and review protocol](#test-and-review-protocol)). The scan with CodeQL needs a test VM of 4 cores with 8 GiB.
 - A test of the software and the measurement of the response times are kept apart. No test of a test run, light or
   heavy, and no shared setup, fixture or helper fails because a request, a page, a statement or other work took longer
-  than a time bound, so no row of `docs/test-results.csv` is red for a time. The 100 ms rule is judged only by the
-  measurement below and its list `docs/response-times.csv`; `e2e-stack/specs/response-times.spec.ts` belongs to that
+  than a time bound, so no row of `docs/test-results.csv` is red for a time. The response time rule is judged only by
+  the measurement below and its list `docs/response-times.csv`; `e2e-stack/specs/response-times.spec.ts` belongs to that
   measurement and to no test run. A limit that only ends the wait for something that does not come (the timeout of a
   test, a step or a poll) judges no speed and stays.
-- The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
+- The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`: one row per page
+  with its last time, `ignored_until`, its maximum in milliseconds (`max_ms`) and the reason of a maximum above the
+  default (`max_reason`, a text without a comma). The default is `DEFAULT_MAX_MS` in `scripts/test-runs/entries.js`, and
+  a page the router adds gets it by itself. Another maximum is written by hand into the CSV file, in the pull request
+  that needs it, with its reason in the same row; an entry in `docs/response-times/` names neither, and no measurement
+  changes them. Both `check.js` and `update.js --check` are red on a row without a maximum and on one above the default
+  without a reason; a time over the maximum of its row is named, not red.
 - `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
   names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
 - `node scripts/response-times/check.js` judges the list for the release, as `release gate / response times`, and
@@ -1071,9 +1077,9 @@ build with the switch off has it.
   works there, the tax residence declaration included. The page shows in every mode of the wallet, Testnet included,
   like `/wallet/referral` and `/wallet/support`, because it holds the DFX account and no chain data. The code of the
   flow is requested beside the sign-in on arrival (`kycCode`, `preloadWalletKyc`), as the support code is, so no load
-  waits for the other ([The 100 ms rule](docs/100-ms-rule.md)). When it is off, `/wallet/kyc` answers like an unknown
-  path (`featureRoute` in `App.tsx`). No wallet page links it yet; the hint "Identity needed" of the wallet's buy and
-  sell pages gets its button in their own pull requests. `src/__tests__/kyc-screen-wallet.test.tsx`,
+  waits for the other ([The response time rule](docs/response-time-rule.md)). When it is off, `/wallet/kyc` answers like
+  an unknown path (`featureRoute` in `App.tsx`). No wallet page links it yet; the hint "Identity needed" of the wallet's
+  buy and sell pages gets its button in their own pull requests. `src/__tests__/kyc-screen-wallet.test.tsx`,
   `src/__tests__/tfa-screen-wallet.test.tsx`, `src/__tests__/passkey-desk.test.tsx` ("the KYC page"),
   `src/__tests__/wallet-kyc.test.tsx`, `src/__tests__/wallet-kyc-code.test.ts`, `src/__tests__/connect-wrapper.test.tsx`
   and `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in
@@ -1427,11 +1433,12 @@ How the tests cover both states:
 ### A task opens only the pull requests of its job
 
 The rule is in the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#draft-and-lifecycle). In this
-repository a violation of the 100 ms rule beside a task's job is documented, not repaired: in `docs/100-ms-inventory.md`
-in the pull request of the task's job when that pull request is in this repository and its scope allows a document
-change, otherwise (another repository, or a switch pull request that changes only its switch lines) in the task's
-answer. What holds for a call or page of the job itself says
-[Every page and every API call within 100 ms](#every-page-and-every-api-call-within-100-ms).
+repository a violation of the response time rule beside a task's job is documented, not repaired: in
+`docs/response-time-inventory.md` in the pull request of the task's job when that pull request is in this repository and
+its scope allows a document change, otherwise (another repository, or a switch pull request that changes only its switch
+lines) in the task's answer. What holds for a call or page of the job itself says
+[Every page and every API call within its maximum response
+time](#every-page-and-every-api-call-within-its-maximum-response-time).
 
 ### CI start rule
 
@@ -1739,7 +1746,8 @@ required check.
 judgement at a time for all release pull requests in a job-level group with `cancel-in-progress: false` and no workflow-level
 group; see [Test and review protocol](#test-and-review-protocol)).
 
-**Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
+**Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) build and publish, and install
+packages without a dependency audit like every other workflow. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
 older deploy never goes live after a newer one).
 
@@ -1779,7 +1787,11 @@ person started by hand.
   `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
   `cancelled()`. A cleanup step that needs a status function would be allowed only as an exactly pinned exception, and
   there is none. PR CI has no summary job: `Build and test` is a job of its own with exactly the light gate;
-- an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`);
+- an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`), runs a heavy
+  test run, a browser, a service container or a job container, or builds the app or the widget without being a deploy
+  job. The test judges the commands of a step together with those of the package scripts and shell scripts it calls, up to
+  five levels deep and from the directory it is in (`working-directory`, `cd`); a name or a directory held in a variable
+  it does not follow;
 - a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
   trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of
@@ -1828,7 +1840,7 @@ person started by hand.
   of its own;
 - a workflow runs a heavy check, whatever starts it (a pull request, a push, a schedule, another workflow or a person):
   a job outside the light, control, canceller and deploy lists that is not of the long workflow, a job of that one that
-  runs a heavy test run or compares screenshots, a job that scans the code with CodeQL, a removed heavy workflow that
+  runs a heavy test run, builds the app or the widget or compares screenshots, a job that scans the code with CodeQL, a removed heavy workflow that
   comes back (`full-stack-e2e.yml`, `visual.yml`, `handbook-check.yaml`, `codeql.yml`, `pr-review-bot.yml` or one of
   their cancellers), or PR CI that can start without `base`;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by
@@ -1837,7 +1849,9 @@ person started by hand.
   a job of a canceller or any job with `if: false` carries a required check name;
 - the long workflow can start automatically; a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
-  ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a light job uses any action but exactly
+  ownership gate `--project=coverage-gate --no-deps` alone), or builds the app or the widget; a job of any workflow,
+  a deploy included, installs packages with npm without `--no-audit` (npm asks for a dependency audit otherwise, which
+  is a heavy test run); a light job uses any action but exactly
   `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
   `$GITHUB_PATH`, or start a container); another workflow outside the control list has `schedule` or
@@ -2545,10 +2559,11 @@ operators and Breez. The wallet reaches no other host but for the device's own r
 
 A fourth named exception, the device's own requests of scan to pay, was decided by the owner on 2026-12-17 (D1 and
 D2; the second exception of wallet-api's architecture rule and of rule 8 of its REVIEW.md; wallet-api
-`docs/spark-scan-to-pay.md`, section 3). D1: "after the user's yes the device fetches the invoice from the DFX API
-itself, host from its own fixed list, host and link id from the scanned text, signs only on exact match". D2:
-"Lightning addresses/LNURL-pay of any host: the device fetches pay request and invoice from the scanned host and pays
-exactly that invoice". For D1, after the user's yes and before it signs, the device asks the DFX API itself for the
+`docs/spark-scan-to-pay.md`, section 3). D1 is the direct check: once the user has confirmed, the device itself
+fetches the invoice from the DFX API, with the host from its own fixed list and the host and link id from the scanned
+text, and it signs only when the invoice matches exactly. D2 covers a Lightning address or an LNURL-pay of any host:
+the device itself fetches the pay request and the invoice from the scanned host and pays exactly that invoice. For D1,
+after the user's yes and before it signs, the device asks the DFX API itself for the
 invoice of the scanned payment link and signs only exactly the invoice of the package. `@dfx.swiss/wallet` chooses the URL (its own host list per environment, host and link id from
 the scanned text, never from a server answer) and checks the answer; the app only sends that one GET:
 `passkey-lnurl-direct.ts` is the only wallet file that may use `fetch` (by its bare name), without cookie, login,
@@ -2999,9 +3014,9 @@ requests once this page is merged.
 ## Password wallets are equal to PRF wallets
 
 **A password wallet is a full DFX Web Wallet.** This is binding, decided by the owner on 2026-12-11, and every review
-checks it: "Password-protected wallets must be absolutely equal to passkey wallets. With a passkey that has PRF, the PRF
-module signs (unlocks the key material); with a passkey without PRF, the password signs." The same rule is in the
-CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
+checks it: a password-protected wallet is equal in every respect to a passkey wallet. The two differ only in what
+signs: the PRF module, which unlocks the key material, where the passkey has PRF, and the password where it has none.
+The same rule is in the CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
 
 1. An account of the DFX Web Wallet keeps its seed in one of two ways (wallet-api `seedProtection`): `prf`, derived from
    the PRF output of the passkey, or `password`, a ciphertext opened with the personal password (switch
@@ -3259,29 +3274,42 @@ prerequisite of its own for it.
   `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
   areas; what that leaves unproven is listed in `docs/test-architecture.md`.
 
-## Every page and every API call within 100 ms
+## Every page and every API call within its maximum response time
 
 The rule is in the A38 method, [Response times](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times).
 In this repository it covers every page as well as every API call of app.dfx.swiss, and the noise of a runner is never
-an excuse. The decision record is `docs/100-ms-rule.md` (a path, not a link, for
-the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
+an excuse. The decision record is `docs/response-time-rule.md` (a path, not a link, for
+the handbook build), the maxima of the calls and the measured figures are in `docs/response-time-inventory.md`.
 
-- **Every API call within 100 ms.** The calls are the requests this app sends to `api.dfx.swiss`, measured end to end
-  at front-api, the server that receives them: from the request line and headers received to the last byte of the
+- **Every endpoint has its own maximum.** The default is 500 ms, for a page, a call and a database statement; a
+  statement behind an endpoint with a higher maximum may take as long as that endpoint. Every single request stays
+  within the maximum of its endpoint; no average, no percentile, no timeout and no error answer makes up for one above
+  it.
+- **A higher maximum has a reason.** It stands with the maximum, in the same row, and names what the endpoint does that
+  needs the time: a held wait, or a wait for a chain confirmation, each with a bound of its own. That it is slow today
+  is no reason. That the answer is a whole file is none by itself, and an event stream is judged by its opening. The
+  [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) requires the open event
+  stream of wallet-api; its response time is bound as the response-time rule of this repository defines it: 500 ms to
+  the first event, by the measure wallet-api defines. The maximum of a page is in `docs/response-times.csv`. That of a
+  call is defined, with its reason, in the list of the repository that serves it (its `docs/response-times.csv`; for a
+  call of DFXswiss/backend no measurement can reach, its line in `scripts/response-times/requests.jsonl` there), and
+  `docs/response-time-inventory.md` copies it; a difference is a defect of the copy.
+- **Every API call within its maximum.** The calls are the requests this app sends to `api.dfx.swiss`, measured end to
+  end at front-api, the server that receives them: from the request line and headers received to the last byte of the
   answer handed to the transport, every wait included, also the forwarding to the DFX backend or wallet-api and their
   work.
-- **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
-  the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
-  server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
+- **Every page within its maximum.** A signed-in visitor who opens a page inside the app sees its content within that
+  time of the navigation, measured in the full-stack harness. A request a page waits for has the maximum of its own
+  endpoint, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
 - **A violation is a product defect.** That one in this repository is documented and holds no merge says the method.
   A task that measures a violation documents it with its figures and its cause in the known violations of
-  `docs/100-ms-inventory.md` and reports it, as the section "A task opens only the pull requests of its job" says; it
-  does not rebuild that call or page. The repair starts only when it is ordered, and is then a pull request of its own
-  with the figures before and after (a figure only a held heavy run can deliver may be missing under the provisional
-  point below; every figure a permitted run can deliver is supplied). A violation of a call or a page is never hidden,
-  never excused, never explained with the noise of a test machine and never answered with a higher bound. Work that
-  needs longer is rebuilt in that ordered repair (an index, a figure kept up to date, a result prepared in the
-  background, accept and return, a call to another system moved into a job); only the owner exempts a call.
+  `docs/response-time-inventory.md` and reports it, as the section "A task opens only the pull requests of its job"
+  says; it does not rebuild that call or page. The repair starts only when it is ordered, and is then a pull request of
+  its own with the figures before and after (a figure only a held heavy run can deliver may be missing under the
+  provisional point below; every figure a permitted run can deliver is supplied). A violation of a call or a page is
+  never hidden, never excused, never explained with the noise of a test machine and never answered with a higher maximum
+  whose only reason is the violation. The work is rebuilt in that ordered repair (an index, a figure kept up to date, a
+  result prepared in the background, accept and return, a call to another system moved into a job).
 - **Every review checks it.** A pull request that adds or changes a page or an API call the app makes measures it at
   a volume like production's (the rows of the tables it reads, as production has them) and records the figures, or
   enters it as not measured under the provisional point below; a measurement on an empty or small database is no
@@ -3289,17 +3317,13 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
 - **A figure only a held heavy run can deliver (provisional).** As long as the owner holds the heavy runs (the heavy
   test runs of [Tests on demand](#tests-on-demand), among them the full-stack runs, and the heavy runs of
   DFXswiss/backend), a figure that only such a run can deliver may be missing. The pull request then enters the page or
-  call in `docs/100-ms-inventory.md`, section "Not measured while the heavy runs are held", as not measured, with the
-  reason and the run that will deliver the figure; the missing figure does not block the merge and is no defect. Where
-  a permitted run can deliver the figure, the pull request still measures it at a volume like production's, and a
+  call in `docs/response-time-inventory.md`, section "Not measured while the heavy runs are held", as not measured, with
+  the reason and the run that will deliver the figure; the missing figure does not block the merge and is no defect.
+  Where a permitted run can deliver the figure, the pull request still measures it at a volume like production's, and a
   measurement on an empty or small database stays no proof. The provision lapses when the owner releases the heavy
   runs; the entries marked as not measured are then measured. It holds only in this repository and in
   DFXswiss/backend; agent, wallet-api and front-api keep the rule fully strict. The decision record is section 4 of
-  `docs/100-ms-rule.md`.
-- **No exemption without the owner.** A call that cannot answer within 100 ms by its nature (a held wait, a live
-  channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it. The
-  [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) requires the open event
-  stream of wallet-api; its response time is bound as the response-time rule of this repository defines it.
+  `docs/response-time-rule.md`.
 
 ## Testing
 
@@ -3520,7 +3544,8 @@ This is this repository's row of the
   itself: a person approves the held run, or closes the pull request and opens it again (event `reopened`). A commit that a
   person merges into `staging` afterwards starts the run of the new head by itself.
 - **Limits.** The two security scans end green even with findings: `security/code scanning` and `security/npm audit`
-  print them and fail only when the scan did not end or `npm audit` gave no usable report. So a green row of one says that
+  print them and fail only when the scan did not end or gave no list of results for a language, or `npm audit` gave no
+  usable report. So a green row of one says that
   the scan was made and is fresh, not what it found. The release review reads what the newest run of each found, in its
   output or by a run on the head (`node scripts/test-runs/start.js "security/code scanning" "security/npm audit"`), and names
   both in the release-review record comment. The scan uploads no alert to GitHub. Changes to workflow files need a person's review (see [The gate](#the-gate)).

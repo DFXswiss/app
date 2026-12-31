@@ -3589,7 +3589,8 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
     });
 
-    // The 100 ms rule (docs/100-ms-rule.md): the code of a support page is requested beside its DFX sign-in, not after it.
+    // The response time rule (docs/response-time-rule.md): the code of a support page is requested beside its DFX
+    // sign-in, not after it.
     it('requests the code of the support pages on arrival, before the sign-in has answered', async () => {
       const supportCode = jest.fn();
       let signedIn: () => void = () => undefined;
@@ -4988,8 +4989,8 @@ describe('PasskeyDesk', () => {
       expect(mockConnect).not.toHaveBeenCalled();
     });
 
-    // docs/100-ms-rule.md: the code a page needs is requested beside its data, so the flow's code is requested on arrival,
-    // before the sign-in's answer, and not on another page.
+    // docs/response-time-rule.md: the code a page needs is requested beside its data, so the flow's code is requested
+    // on arrival, before the sign-in's answer, and not on another page.
     it('requests the code of the flow on arrival, beside its sign-in', async () => {
       const kycCode = jest.fn();
       let signedIn: () => void = () => undefined;
