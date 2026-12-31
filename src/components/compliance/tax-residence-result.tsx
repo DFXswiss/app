@@ -53,6 +53,8 @@ interface TaxResidenceStepResult {
   controllingPersons?: ResultControllingPerson[];
   confirmed?: boolean;
   confirmedAt?: string;
+  // the time of the submission, also without a confirmation; the result of an older API has none
+  submittedAt?: string;
 }
 
 function parseResult(result: string | undefined): TaxResidenceStepResult | undefined {
@@ -170,6 +172,7 @@ export function TaxResidenceResult({
               <OnboardingRow classification={result.entityType} onboarding={result.onboardingClassification} />
             )}
             {result.entityCriterion && <Row label="Kriterium">{result.entityCriterion}</Row>}
+            {result.submittedAt && <Row label="Eingereicht am">{formatDateTime(result.submittedAt)}</Row>}
             <Row label="Bestätigt">
               {result.confirmed ? `Ja${result.confirmedAt ? ` (${formatDateTime(result.confirmedAt)})` : ''}` : 'Nein'}
             </Row>

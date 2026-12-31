@@ -431,6 +431,7 @@
     "Criterion the organisation meets": "Kriterium, das die Organisation erfüllt",
     "Please correct the following:": "Bitte korrigiere Folgendes:",
     "This step is currently not available. Please try again later.": "Dieser Schritt ist derzeit nicht verfügbar. Bitte versuche es später erneut.",
+    "The countries could not be loaded.": "Die Länder konnten nicht geladen werden.",
     "Declare tax residence": "Steuerlichen Wohnsitz angeben",
     "To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).": "Um zu handeln, gib bitte die Länder an, in denen Du steuerlich ansässig bist (Selbstauskunft zum steuerlichen Wohnsitz).",
     "Under the automatic exchange of information on crypto-assets, DFX must know every country in which the organisation is resident for tax purposes, its tax identification number (TIN) where this form asks for it, and its classification.": "Aufgrund des automatischen Informationsaustauschs über Kryptowerte muss DFX jedes Land kennen, in dem die Organisation steuerlich ansässig ist, ihre Steueridentifikationsnummer (TIN), wo dieses Formular danach fragt, und ihre Klassifikation.",

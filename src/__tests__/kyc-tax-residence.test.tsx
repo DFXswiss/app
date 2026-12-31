@@ -767,6 +767,57 @@ describe('the country of the residence address', () => {
       mockSettings.countries = COUNTRIES;
     }
   });
+
+  describe('when the country list does not load', () => {
+    const failing = mockSettings as typeof mockSettings & { countriesFailed?: boolean; reloadCountries?: () => void };
+    const reloadCountries = jest.fn();
+    const MESSAGE = 'The countries could not be loaded.';
+
+    beforeEach(() => {
+      Object.assign(failing, { countries: [], countriesFailed: true, reloadCountries });
+    });
+    afterEach(() => {
+      failing.countries = COUNTRIES;
+      delete failing.countriesFailed;
+      delete failing.reloadCountries;
+    });
+
+    const RENEWAL = { source: 'SelfCertification', taxResidences: [{ country: { id: 3 }, tin: 'FR1' }] };
+    it.each([
+      ['a known residence country', at({ id: 1, symbol: 'CH' })],
+      ['earlier answers', { ...UNCONFIRMED, accountType: 'Organization', prefill: RENEWAL }],
+    ])('shows an error with a way to try again for %s', async (_case, info) => {
+      mockGetTaxResidenceData.mockResolvedValue(info);
+      renderStep();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(MESSAGE);
+      expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+      await click('Try again');
+      expect(reloadCountries).toHaveBeenCalledTimes(1);
+      await click('Back');
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the form with the known country once the list is there', async () => {
+      mockGetTaxResidenceData.mockResolvedValue(at({ id: 1, symbol: 'CH' }));
+      const view = renderStep();
+      await screen.findByText(MESSAGE);
+
+      Object.assign(failing, { countries: COUNTRIES, countriesFailed: false });
+      view.rerender(
+        <KycTaxResidence
+          rootRef={{ current: null }}
+          code="CODE"
+          isLoading={false}
+          step={STEP}
+          onDone={onDone}
+          onBack={onBack}
+        />,
+      );
+      expect(await screen.findByTestId('taxResidences.0.country-value')).toHaveTextContent('CH');
+      expect(screen.queryByText(MESSAGE)).not.toBeInTheDocument();
+    });
+  });
 });
 
 describe('the country fields in the app language', () => {
