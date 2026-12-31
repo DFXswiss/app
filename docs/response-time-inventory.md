@@ -255,6 +255,19 @@ The page of DFXswiss/app#2717 (sending on the EVM networks) stands in a table of
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
 | Page `/wallet/send/evm` (`passkey-evm-send.tsx`) with its requests to wallet-api: `GET /v1/wallet/assets`, the account of every offered network, and the preparation of a payment | the page exists only while wallet-api's config reports the family `evm` as on; the full-stack harness runs a wallet-api that reports it as off and holds no EVM node, and the stack holds too few rows as above | a heavy run of the page measurement at a volume like production's against a wallet-api with the family `evm` and one of its networks on | DFXswiss/app#2717 |        500 |
 
+The calls of DFXswiss/app#2693 (EVM assets in the purchase and the sale of the DFX Web Wallet):
+
+- **The first EVM offer on `/wallet/buy` and `/wallet/sell`.** It waits for a chain of requests, one after another:
+  `GET /v1/auth/signMessage`, `GET /v2/user`, `POST /v1/auth`, then `PUT /v1/buy/paymentInfos` or
+  `PUT /v1/sell/paymentInfos` twice (the offer and its exact price; on `/wallet/buy` the two run at the same time). The
+  first three run once per visit of the page. Their order is a security rule and cannot run in parallel: the API reads
+  `POST /v1/auth` with a session it no longer accepts as one without a session and would open a second account, so the
+  session is proven after the signature, with the last request before it. Reason: these offers show only while
+  wallet-api's family `evm` is on, and it is off in the stack of `scripts/response-times/measure.js` and in the
+  full-stack harness, so no run reaches them; the time of `/wallet/buy` in
+  [response-times.csv](response-times.csv) is of the Bitcoin offer alone. Run that delivers the figure: the full-stack
+  E2E with a volume like production's, once its wallet-api has the family `evm` on. Entered by DFXswiss/app#2693.
+
 The pages and calls of DFXswiss/app#2180 are measured as [response-time-rule.md](response-time-rule.md), section 2, says
 (the full-stack harness, the desktop profile, from the navigation to the frame in which the content selector is visible,
 at the production volume the run is given).
