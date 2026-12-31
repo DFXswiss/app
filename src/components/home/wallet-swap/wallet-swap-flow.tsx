@@ -694,7 +694,9 @@ function SwapDone({
           </h2>
           {notSent ? null : (
             <>
-              <div className="wtk-done-amount" data-fit-text>
+              {/* With the network beside the symbol the line is longer than an amount of buy or sell: where it is still
+                  too long at the smallest size (a phone held across, two columns), it breaks instead of being cut off. */}
+              <div className="wtk-done-amount" data-fit-text data-fit-wrap>
                 ≈ {swapAmountText(order.estimatedAmount, pair.target, pair)}
               </div>
               <p className="wtk-done-text">

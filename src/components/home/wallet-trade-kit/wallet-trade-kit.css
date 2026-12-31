@@ -1174,6 +1174,13 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Still too long at its smallest size (fitTexts, `data-fit-wrap`): it breaks between its words, never cut off. */
+  .wtk-done-amount[data-wrapped] {
+    overflow: visible;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
   .wtk-done-text {
     margin: 0;
     max-width: 360px;
