@@ -240,6 +240,7 @@ import {
   NETWORK_UNAVAILABLE,
   PasskeyNetworkReceive,
   PasskeyNetworkSend,
+  PasskeyOnchainReceive,
   TRADE_MAINNET_ONLY,
   type NetworkSources,
 } from './passkey-network-receive';
@@ -2291,9 +2292,12 @@ export default function PasskeyDesk({
     read: (family) => readAddress(sessionKeys, family as DerivedReceiveFamily),
     note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : null),
     onCopy: (address) => void copyAddress(address),
-    // Only Bitcoin has a Receive page of this very address.
+    // Only Bitcoin has a Receive page of this very address. It opens like every other way to Receive: not while a payment
+    // is being submitted.
     onShowCode: (family) =>
-      glass && family === 'bitcoin' && networkSources.bitcoin ? () => openPage('receive', true) : undefined,
+      glass && family === 'bitcoin' && networkSources.bitcoin && !busy && !submissionPending
+        ? () => onAction('Receive', true)
+        : undefined,
   };
   const toastView = toast && (
     <div
@@ -2829,6 +2833,18 @@ export default function PasskeyDesk({
             onBuy={bankBuy}
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
+            bitcoinDeposit={
+              glass && networkSources.bitcoin ? (
+                <PasskeyOnchainReceive
+                  key={open.token}
+                  bitcoin={networkSources.bitcoin}
+                  bitcoinLabel={networkSources.bitcoinLabel}
+                  fiat={networkSources.fiat}
+                  dfxUnreachable={noteKind === 'dfx'}
+                  onDone={() => navigate(WALLET_PATHS.home)}
+                />
+              ) : undefined
+            }
             spark={
               glass && sparkMethods.length === 0 ? null : (
                 <PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />

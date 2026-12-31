@@ -872,9 +872,13 @@ export function PasskeyReceivePanel({
   onBuy,
   buyDisabled = false,
   dfxUnreachable = false,
+  bitcoinDeposit,
   spark,
   sparkLabel = 'Lightning',
 }: {
+  // Glass design: what the Bitcoin family shows, On-Chain as on the network page (PasskeyOnchainReceive). It reads the
+  // address itself.
+  bitcoinDeposit?: ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   // Only the families GET /v1/wallet/config enables.
   families: ReceiveFamily[];
@@ -908,13 +912,14 @@ export function PasskeyReceivePanel({
   readReceiveRef.current = readReceive;
   onReceiveErrorRef.current = onReceiveError;
 
+  const onchain = family === 'bitcoin' && bitcoinDeposit !== undefined;
   useEffect(() => {
     if (family === undefined) {
       setReceived(undefined);
       return;
     }
-    if (family === 'spark') {
-      // Nothing is derived for Spark; an error of the family shown before does not stay.
+    if (family === 'spark' || onchain) {
+      // Nothing is derived here for Spark or the On-Chain view; an error of the family shown before does not stay.
       setReceived(undefined);
       onReceiveErrorRef.current(undefined);
       return;
@@ -926,7 +931,7 @@ export function PasskeyReceivePanel({
       setReceived(undefined);
       onReceiveErrorRef.current(passkeyMessage(caught));
     }
-  }, [family, receiveIndex]);
+  }, [family, receiveIndex, onchain]);
 
   const address =
     received !== undefined && received.family === family && received.index === receiveIndex
@@ -962,7 +967,10 @@ export function PasskeyReceivePanel({
   return (
     <div ref={stageRef} className="passkey-receive-stage" data-testid="passkey-receive-stage">
       {families.length > 1 ? (
-        <div className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3">
+        <div
+          data-testid="passkey-receive-families"
+          className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3"
+        >
           {families.map((item) => (
             <button
               key={item}
@@ -983,18 +991,23 @@ export function PasskeyReceivePanel({
       {lightningAddress !== undefined && family === 'spark' && spark !== null ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
-      <ReceiveDeposit
-        shown={shown}
-        whole={shownLightning}
-        notice={
-          <>
-            <LightningAddressNote state={lightning} />
-            {dfxUnreachable ? <ReceiveDfxNotice /> : null}
-          </>
-        }
-        buy={onBuy ? { onClick: onBuy, disabled: buyDisabled || address === undefined } : undefined}
-        lead={family === 'spark' && !shownLightning ? spark : undefined}
-      />
+      {onchain ? (
+        bitcoinDeposit
+      ) : (
+        <ReceiveDeposit
+          shown={shown}
+          whole={shownLightning}
+          sign={shownLightning ? 'lightning' : family === 'bitcoin' ? 'onchain' : undefined}
+          notice={
+            <>
+              <LightningAddressNote state={lightning} />
+              {dfxUnreachable ? <ReceiveDfxNotice /> : null}
+            </>
+          }
+          buy={onBuy ? { onClick: onBuy, disabled: buyDisabled || address === undefined } : undefined}
+          lead={family === 'spark' && !shownLightning ? spark : undefined}
+        />
+      )}
     </div>
   );
 }

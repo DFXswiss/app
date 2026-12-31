@@ -91,9 +91,10 @@ function useNewIncoming(
       if (replacement) before.txids.add(replacement.txid);
     }
     before.waiting = incoming.filter((row) => !row.confirmed && !isUnknown(row));
-    announced.current = incoming.find(
-      (row) => isUnknown(row) && (before.whole || !row.confirmed || row.txid === announced.current),
-    )?.txid;
+    // An announced payment stays on screen while the history holds it, also when a later one stands above it.
+    if (!incoming.some((row) => row.txid === announced.current)) {
+      announced.current = incoming.find((row) => isUnknown(row) && (before.whole || !row.confirmed))?.txid;
+    }
   }
   return history?.find((row) => row.txid === announced.current);
 }

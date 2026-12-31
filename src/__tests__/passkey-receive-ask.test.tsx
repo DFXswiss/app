@@ -298,6 +298,9 @@ describe('On-Chain with an amount', () => {
     await press('Set an amount');
     type(amount(), '0.0005');
     expect(within(form()).queryByRole('group', { name: 'Amount' })).toBeNull();
+    // The unit stands there, and a screen reader says it with the field.
+    expect(within(form()).getByText('BTC')).toBeInTheDocument();
+    expect(amount()).toHaveAccessibleDescription('BTC');
     expect(screen.queryByTestId('passkey-receive-counter')).toBeNull();
     await press('Apply');
     expect(screen.getByTestId('passkey-receive-asked')).toHaveTextContent(/^0\.0005 BTC$/);
@@ -445,8 +448,38 @@ describe('a payment that comes in while Receive is open', () => {
     const { again } = await show('bitcoin', { history: [waiting, other, old] });
     await again('bitcoin', { history: [fresh, waiting, other, old] });
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
-    await again('bitcoin', { history: [fresh, old] });
+    // The known one comes back with a raised fee and the same amount: it is the known one, not a further payment, also
+    // once the announced one is withdrawn.
+    const raised: IncomingRow = { ...waiting, txid: 'raised' };
+    await again('bitcoin', { history: [fresh, raised, old] });
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    await again('bitcoin', { history: [raised, old] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+  });
+
+  it('keeps the announced payment while a later one comes in, and shows that one once the first is withdrawn', async () => {
+    const later: IncomingRow = { ...fresh, txid: 'later', netAmount: 7000 };
+    const { again } = await show('bitcoin', { history: [old] });
+    await again('bitcoin', { history: [fresh, old] });
+    await again('bitcoin', { history: [later, fresh, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    await again('bitcoin', { history: [later, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.00007 BTC');
+  });
+
+  it('shows the asked amount again, also in its form, when the payment is withdrawn', async () => {
+    const { again } = await show('bitcoin', { history: [old] });
+    await ask('0.0005', 'Tea');
+    await again('bitcoin', { history: [fresh, old] });
+    expect(screen.queryByTestId('passkey-receive-qr')).toBeNull();
+    await again('bitcoin', { history: [old] });
+    const link = `bitcoin:${BITCOIN}?amount=0.0005&label=Tea`;
+    expect(code()).toBe(link);
+    await press('Change amount');
+    expect(amount()).toHaveValue('0.0005');
+    expect(note()).toHaveValue('Tea');
+    await press('Apply');
+    expect(code()).toBe(link);
   });
 
   it('shows the note of the request only with a payment of the asked amount', async () => {

@@ -265,6 +265,25 @@ describe('Passkey wallet history', () => {
       expect(frames).toHaveLength(0);
     });
 
+    it.each([
+      [true, 1],
+      [false, 2],
+    ])('moves the page at most once where less motion is asked for: %s', (reduced, moves) => {
+      const before = window.matchMedia;
+      const media = jest.fn(() => ({ matches: reduced }));
+      Object.defineProperty(window, 'matchMedia', { configurable: true, value: media });
+      try {
+        const { rerender } = render(view(false));
+        rerender(view(true));
+        frame(16);
+        frame(32);
+        expect(media).toHaveBeenCalledWith('(prefers-reduced-motion: reduce)');
+        expect(scrollIntoView).toHaveBeenCalledTimes(moves);
+      } finally {
+        Object.defineProperty(window, 'matchMedia', { configurable: true, value: before });
+      }
+    });
+
     it.each(['wheel', 'touchstart', 'pointerdown', 'keydown'])('leaves the page alone after a %s', (type) => {
       const { rerender } = render(view(false));
       rerender(view(true));

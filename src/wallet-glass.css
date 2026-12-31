@@ -678,6 +678,12 @@
         inline-size: 132px;
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
+
+      /* The unit where there is no choice of it. */
+      & > span {
+        font-size: 14px;
+        font-weight: 600;
+      }
     }
 
     & > .passkey-receive-form-amount {
@@ -1880,8 +1886,13 @@
       block-size: 24px;
     }
 
-    &:active {
+    &:enabled:active {
       background: var(--glass-track);
+    }
+
+    &:disabled {
+      color: var(--glass-secondary);
+      opacity: 0.5;
     }
   }
 
@@ -2770,6 +2781,7 @@
     :is(
       .passkey-page-head,
       [data-testid='passkey-network-choice'],
+      [data-testid='passkey-receive-families'],
       [data-testid='passkey-deposit-network'],
       [data-testid='passkey-receive-reuse']
     ) {
@@ -3851,7 +3863,7 @@
       caret-color: var(--wallet-accent, #1e6ef7);
     }
 
-    .dfx-wallet-glass .wtk-amount-row:has(> input.wtk-amount:focus) {
+    .dfx-wallet-glass :is(.wtk-amount-row, .passkey-receive-form-amount):has(> input.wtk-amount:focus) {
       box-shadow: inset 0 -2px var(--wallet-accent, #1e6ef7);
     }
   }
@@ -4074,10 +4086,6 @@
 
   @media (prefers-contrast: more), (forced-colors: active) {
     .dfx-wallet-glass.dfx-wallet-opaque {
-      --glass-track-outline: 1px solid currentColor;
-      /* The outline of the cut halves of the home bar. */
-      --dock-lift: drop-shadow(0.5px 0 0 currentColor) drop-shadow(-0.5px 0 0 currentColor)
-        drop-shadow(0 0.5px 0 currentColor) drop-shadow(0 -0.5px 0 currentColor);
       --glass-dark: #124370;
       --glass-dark-lens-ground: #124370;
       --glass-edge: 0 0 0 1px rgb(0 0 0 / 20%);
@@ -4086,6 +4094,14 @@
       --glass-button-edge: 0 0 0 1px rgb(0 0 0 / 20%);
       --glass-sheet-shadow: none;
       --glass-marker-shadow: 0 0 transparent;
+    }
+
+    /* The outlines stand with the glass effect as well, where someone who asks for more contrast switched it on. */
+    .dfx-wallet-glass.dfx-wallet-glass {
+      --glass-track-outline: 1px solid currentColor;
+      /* The outline of the cut halves of the home bar. */
+      --dock-lift: drop-shadow(0.5px 0 0 currentColor) drop-shadow(-0.5px 0 0 currentColor)
+        drop-shadow(0 0.5px 0 currentColor) drop-shadow(0 -0.5px 0 currentColor);
 
       &
         :is(
@@ -4129,6 +4145,12 @@
           .border-dfxRedBlue-400
         ) {
         border-color: currentColor;
+      }
+
+      /* This field has no border of its own: its line, with the value beside it, is outlined. */
+      & .passkey-receive-form-amount {
+        outline: 1px solid currentColor;
+        outline-offset: 3px;
       }
 
       &

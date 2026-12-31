@@ -374,6 +374,8 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     const isSelected = selected === wallet.id;
     const device = connected.current.get(wallet.id);
     const id = `hardware-account-${wallet.id}`;
+    // An address the device is still checking, or shows differently, cannot be copied.
+    const unsafe = verify.step === 'verifying' || verify.step === 'mismatch';
     return (
       <li key={wallet.id} data-hardware-account={wallet.id}>
         <button
@@ -408,9 +410,13 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                 >
                   {addressGroups(receive.address).join(' ')}
                 </p>
-                <CopyIconButton name={t('Copy address')} onCopy={() => void copy(receive.address, ADDRESS_COPIED)} />
+                <CopyIconButton
+                  name={t('Copy address')}
+                  disabled={unsafe}
+                  onCopy={() => void copy(receive.address, ADDRESS_COPIED)}
+                />
               </div>
-              {isSelected && copied && (
+              {isSelected && copied && !unsafe && (
                 <p role="status" className="text-sm leading-[1.43] text-dfxGray-800">
                   {t(copied.text)}
                 </p>

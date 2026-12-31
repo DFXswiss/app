@@ -9508,6 +9508,23 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(pathname()).toBe('/wallet/receive');
   });
 
+  it('leads to no code from the glass list while a payment is being submitted', async () => {
+    const session = open();
+    await renderDesk({}, '/wallet', true);
+    const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
+    await click(/^Test Bitcoin/, row);
+    const operation = new Promise(() => undefined);
+    await act(async () => {
+      reserveDeskSend(session, operation, { status: 'submitting' });
+      // Before the button is gone from the screen.
+      fireEvent.click(within(row).getByRole('button', { name: /^Show QR code/ }));
+    });
+    expect(pathname()).toBe('/wallet');
+    expect(within(row).queryByRole('button', { name: /^Show QR code/ })).toBeNull();
+    await act(async () => settleDeskSend(session, operation, undefined));
+    expect(within(row).getByRole('button', { name: /^Show QR code/ })).toBeInTheDocument();
+  });
+
   it('says why the address of a family cannot be shown, without a copy button', async () => {
     open();
     await renderDesk({ receiveError: 'bitcoin' });
@@ -12082,6 +12099,47 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       panel.rerender(<PasskeyReceivePanel {...props} families={[...props.families]} />);
       expect(view.getByRole('button', { name: 'EVM' })).toHaveAttribute('aria-pressed', 'true');
       expect(await view.findByTestId('passkey-receive-address')).toHaveAttribute('aria-label', ring().evm().address);
+    });
+
+    it.each([
+      ['a passkey wallet', {}],
+      ['a password wallet', { password: {} }],
+    ])('asks for an amount and shows the incoming payment beside an EVM address: %s', async (_kind, patch) => {
+      await sendGlassCode.load();
+      FeatureFlags.walletExpertMode = false;
+      offer('Bitcoin', 'Ethereum');
+      open(ring(), { bitcoinNetwork: 'mainnet', ...(patch as Partial<OpenPasskey>) });
+      await renderDesk({}, '/wallet/receive?network=bitcoin', true);
+      const { PasskeyReceivePanel } = jest.requireActual<typeof import('../components/home/wallet/passkey-transfer')>(
+        '../components/home/wallet/passkey-transfer',
+      );
+      const panel = () => (
+        <MemoryRouter>
+          <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+            <PasskeyReceivePanel
+              {...(mockReceivePanel.mock.calls.at(-1)?.[0] as Parameters<typeof PasskeyReceivePanel>[0])}
+            />
+          </GlassDesignContext.Provider>
+        </MemoryRouter>
+      );
+      const shown = render(panel());
+      const view = within(shown.container);
+      expect(await view.findByRole('button', { name: 'Set an amount' })).toBeInTheDocument();
+      expect(view.getByTestId('passkey-qr-mark')).toHaveAttribute('data-sign', 'onchain');
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
+        const answer = await account(2)(body);
+        const incoming = { txid: 't2', confirmed: false, time: null, netAmount: 5000, direction: 'incoming' };
+        return { ...answer, history: [incoming, ...answer.history] };
+      });
+      const reads = mockGetAccount.mock.calls.length;
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThan(reads));
+      await act(async () => undefined);
+      shown.rerender(panel());
+      expect(await view.findByText('Payment on its way')).toBeInTheDocument();
+      expect(view.queryByTestId('passkey-receive-address')).toBeNull();
+      await click('Done', shown.container);
+      expect(pathname()).toBe('/wallet');
     });
 
     it.each([
