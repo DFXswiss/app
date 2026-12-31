@@ -346,6 +346,16 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent('cannot be added to your DFX account');
     expect(primary()).toBeDisabled();
     for (const [fault, text] of [
+      ['country', 'from the country of your internet connection'],
+      ['blocked', 'DFX does not allow a sign-in with the EVM address of this wallet.'],
+    ]) {
+      update(quote({ assets: [BTC, ETH], asset: ETH, state: { kind: 'evmLogin', fault } }));
+      expect(screen.getByTestId('wallet-buy-evm-login')).toHaveTextContent(text);
+      // DFX refuses every sign-in here, so Bitcoin is no way out either.
+      expect(screen.getByTestId('wallet-buy-evm-login')).not.toHaveTextContent('Bitcoin');
+      expect(primary()).toBeDisabled();
+    }
+    for (const [fault, text] of [
       ['failed', 'could not be added to your DFX account'],
       ['refused', 'DFX did not accept the EVM address of this wallet for this order.'],
       ['busy', 'Your DFX account is being updated'],
