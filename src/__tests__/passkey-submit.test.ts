@@ -8,9 +8,11 @@ import {
   endedNote,
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
+  paymentAlreadyOut,
   paymentCause,
   paymentFailure,
   paymentRefusal,
+  paymentSettled,
   prepareEnded,
   refusalDetail,
   retryKeptPayment,
@@ -179,6 +181,52 @@ describe('passkey submit failure', () => {
     }
     expect(paymentFailure(refused)).toEqual({ text, retry });
     expect(sendFailureText(apiAnswer(refusal))).toBe(text);
+  });
+
+  // The transaction of the payment is out, or was cancelled in a block (DFXswiss/wallet-api#430): final, and a new payment
+  // could pay twice.
+  it.each<[string, boolean, boolean, string]>([
+    ['PaymentSpedUp', true, true, 'Another version of this payment takes its place.'],
+    ['PrepareAlreadySubmitted', true, true, 'This payment was already submitted.'],
+    ['PaymentCancelled', false, true, 'This payment was cancelled. The coins are back in your wallet.'],
+    ['BroadcastRejected', false, false, 'The Bitcoin network refused this payment.'],
+  ])('never prepares again after %s and offers no Try again', (code, out, settled, text) => {
+    const refusal = { statusCode: 409, code, userMessage: text, retryable: false };
+    const refused = submitError('submit-refused', refusal);
+    for (const error of [
+      apiAnswer(refusal),
+      refused,
+      Object.assign(submitError('submit-refused'), { cause: apiAnswer(refusal) }),
+      { code: 'confirmation-failed', cause: apiAnswer(refusal) },
+    ]) {
+      expect(paymentAlreadyOut(error)).toBe(out);
+      expect(paymentSettled(error)).toBe(settled);
+      expect(sendEnded(error)).toBe(false);
+      expect(prepareEnded(error)).toBe(false);
+    }
+    expect(paymentFailure(refused)).toEqual({ text, retry: false });
+    expect(sendFailureText(apiAnswer(refusal))).toBe(text);
+    // An unknown outcome says neither.
+    expect(paymentAlreadyOut(submitError('submit-unknown', refusal))).toBe(false);
+    for (const none of [undefined, null, code]) expect(paymentSettled(none)).toBe(false);
+  });
+
+  // 503 ChainSyncStale (DFXswiss/wallet-api#430): the package repeats the submit, then keeps the answer only as the cause.
+  it("shows wallet-api's sentence for a submit that stopped at stale chain data, and offers the same payment again", () => {
+    const text = 'The Bitcoin network data is not up to date. Please try again in a few seconds.';
+    const stale = { statusCode: 503, code: 'ChainSyncStale', userMessage: text, retryable: true };
+    const unknown = (cause: unknown) => Object.assign(submitError('submit-unknown'), { cause });
+    expect(paymentFailure(unknown(apiAnswer(stale)))).toEqual({ text, retry: true });
+    expect(sendEnded(unknown(apiAnswer(stale)))).toBe(false);
+    // Any other last answer, and one without the sentence, leaves the outcome open.
+    for (const cause of [
+      apiAnswer({ ...stale, code: 'SpendLockBusy' }),
+      apiAnswer({ statusCode: 503, code: 'ChainSyncStale' }),
+      null,
+      new Error('offline'),
+    ]) {
+      expect(paymentFailure(unknown(cause))).toEqual({ text: PAYMENT_MAY_HAVE_BEEN_SENT, retry: true });
+    }
   });
 
   it("reads wallet-api's refusal from a submit error or from a refused request, only with both fields", () => {

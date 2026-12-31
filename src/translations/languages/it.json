@@ -1513,6 +1513,8 @@
     "This payment was not sent. Nothing left your wallet.": "Questo pagamento non è stato inviato. Nulla ha lasciato il wallet.",
     "This payment was already submitted and can no longer be cancelled.": "Questo pagamento è già stato trasmesso e non può più essere annullato.",
     "This payment was already submitted. Please check its status before you pay again.": "Questo pagamento è già stato trasmesso. Verificare il suo stato prima di pagare di nuovo.",
+    "Another version of this payment takes its place.": "Un’altra versione di questo pagamento prende il suo posto.",
+    "This payment was cancelled. It did not reach its destination; the coins are back in your wallet.": "Questo pagamento è stato annullato. Non è arrivato a destinazione; i coin sono di nuovo nel wallet.",
     "You already paid this request or its payment is still being processed. It is not paid a second time; please wait for the result.": "Questa richiesta è già stata pagata o il suo pagamento è ancora in elaborazione. Non viene pagata una seconda volta; attendere il risultato.",
     "The coins of this payment cannot be taken back now.": "I coin di questo pagamento non possono essere recuperati ora.",
     "This payment request has expired. Nothing left your wallet. Please request it again.": "Questa richiesta di pagamento è scaduta. Niente ha lasciato il wallet. Richiederla di nuovo.",

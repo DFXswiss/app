@@ -124,6 +124,30 @@ export function sendEnded(error: unknown): boolean {
   return prepareEnded(error) || (endCode(error) === 'BroadcastRejected' && REJECTED_ENDED.has(endReason(error)));
 }
 
+// wallet-api's answers that the transaction of a payment is out already (DFXswiss/wallet-api#430): it was submitted
+// (409 PrepareAlreadySubmitted, before the signature), or it was sped up and the faster version is in a block (409
+// PaymentSpedUp, at the submit). No page prepares such a payment again, and a page of one order offers no second payment
+// of it.
+const ALREADY_OUT = new Set<unknown>(['PrepareAlreadySubmitted', 'PaymentSpedUp']);
+
+export function paymentAlreadyOut(error: unknown): boolean {
+  return ALREADY_OUT.has(endCode(error));
+}
+
+// The same, or the payment was cancelled in a block (409 PaymentCancelled, its coins are back): the payment has an end
+// of its own, so no page calls it refused.
+export function paymentSettled(error: unknown): boolean {
+  return paymentAlreadyOut(error) || endCode(error) === 'PaymentCancelled';
+}
+
+// wallet-api's sentence of a submit that stopped at 503 ChainSyncStale on every attempt. The package keeps that answer only
+// as the cause of `submit-unknown`. wallet-api answers a payment it has queued before it looks at the chain data, so the
+// sentence holds; the same signed payment is offered again as after any unknown outcome.
+function staleChainSentence(error: unknown): string | undefined {
+  const cause = (error as { cause?: { code?: unknown } | null }).cause;
+  return cause?.code === 'ChainSyncStale' ? refusalFields(cause)?.userMessage : undefined;
+}
+
 // What the wallet shows for a failed payment request and whether it offers to send the same request again. wallet-api
 // decides both where it sent them: the text is its `userMessage` and the retry its `retryable`. Without its sentence
 // the text is the one of the error's code (M-14, passkeyMessage: the code table, the status texts, else the general
@@ -235,7 +259,7 @@ export function paymentFailure(error: unknown): PaymentFailure {
   const refusal = paymentRefusal(error);
   if (code === 'submit-unknown') {
     const sentence = CONFIRMATION_REFUSALS.has(refusalCode(error) ?? '') ? undefined : refusal?.userMessage;
-    return { text: sentence ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
+    return { text: sentence ?? staleChainSentence(error) ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
   }
   if (refusal) return { text: refusal.userMessage, retry: code === 'submit-refused' && refusal.retryable };
   if (code === 'submit-refused') return { text: PAYMENT_REFUSED, retry: false };

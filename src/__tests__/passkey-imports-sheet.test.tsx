@@ -878,6 +878,26 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText('Review payment')).toBeTruthy();
   });
 
+  // DFXswiss/wallet-api#430: the payment was made by a faster version or cancelled in a block, not refused.
+  it.each([
+    ['PaymentSpedUp', 'Another version of this payment takes its place.'],
+    ['PaymentCancelled', 'This payment was cancelled. The coins are back in your wallet.'],
+  ])('shows only the sentence of %s, and prepares and submits nothing again', async (code, userMessage) => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-refused', { code, userMessage, retryable: false } as never);
+    });
+    await openSavings(fakeImports());
+    mockSend.mockClear();
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByRole('alert').textContent).toBe(userMessage);
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
   it('shows wallet-api words next to a payment whose outcome is unknown, and offers to submit it again', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);

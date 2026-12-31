@@ -39,6 +39,8 @@ import { BankAccountParamConfirmation } from 'src/components/payment/bank-accoun
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
 import {
   endedNote,
+  PAYMENT_MAY_HAVE_BEEN_SENT,
+  paymentAlreadyOut,
   paymentCause,
   paymentFailure,
   prepareEnded,
@@ -293,8 +295,9 @@ export default function SellInfoScreen(): JSX.Element {
   // in the wallet keeps the customer on the order. The passkey wallet names the cause under the button and keeps the
   // order and its rate: wallet-api's sentence or the text of the error's code (the device's refusals before the
   // signature included), else the general failure; nothing was signed or sent, and the next click prepares a new
-  // payment. A signed payment whose submit got no answer (submit-unknown) may be on its way: its sentence stays and the
-  // button goes, so that no second payment follows; the polling above shows the completion once it arrives. Another
+  // payment. A signed payment whose submit got no answer (submit-unknown) may be on its way, and one that wallet-api says
+  // is out already is (paymentAlreadyOut): the sentence stays and the button goes, so that no second payment follows; the
+  // polling above shows the completion once it arrives. Another
   // wallet shows the manual transfer, whose Retry loads the order again.
   function showPaymentFailure(error: unknown): void {
     if (hasUserRejectedCode(error)) return;
@@ -306,9 +309,15 @@ export default function SellInfoScreen(): JSX.Element {
       setPaymentError(salePrepareEnded(translate, endedNote(error)));
       return;
     }
+    if (submitFailureCode(error) === 'submit-unknown') {
+      // No sentence of wallet-api here: it may ask to try again, and this page has no button for that.
+      setPaymentError(translate('screens/home', PAYMENT_MAY_HAVE_BEEN_SENT));
+      setPaymentMayBeSent(true);
+      return;
+    }
+    if (paymentAlreadyOut(error)) setPaymentMayBeSent(true);
     if (submitFailureCode(error)) {
       setPaymentError(translate('screens/home', paymentFailure(error).text));
-      if (submitFailureCode(error) === 'submit-unknown') setPaymentMayBeSent(true);
       return;
     }
     const cause = paymentCause(error);

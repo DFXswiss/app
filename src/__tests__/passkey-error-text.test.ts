@@ -657,9 +657,13 @@ describe('wrapped errors', () => {
     }
     // wallet-api's or the package's code below it wins when it has a text.
     expect(passkeyErrorMessage(failed(apiError('SessionInvalid', 401)))).toBe(PASSKEY_ERROR_SESSION);
-    expect(passkeyErrorMessage(failed(apiError('PrepareAlreadySubmitted', 409)))).toBe(PASSKEY_ERROR_OUTCOME_UNKNOWN);
-    // An address of the payment is not synced (DFXswiss/wallet-api#430): never a failure of the passkey.
+    expect(passkeyErrorMessage(failed(apiError('PrepareAlreadySubmitted', 409)))).toBe(
+      'This payment was already submitted. Please check its status before you pay again.',
+    );
+    // An address of the payment is not synced, or the chain data is not current (DFXswiss/wallet-api#430): never a
+    // failure of the passkey.
     expect(passkeyErrorMessage(failed(apiError('AccountSyncPending', 409)))).toBe(PASSKEY_ERROR_SYNCING);
+    expect(passkeyErrorMessage(failed(apiError('ChainSyncStale', 503)))).toBe(PASSKEY_ERROR_SYNCING);
     expect(passkeyErrorMessage(failed(apiError('TooManyAddresses', 409)))).toBe(
       'The service cannot follow more addresses for this wallet right now. Please try again later.',
     );

@@ -759,6 +759,8 @@ const walletApiRefusalKeys = [
   'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
   'This payment was already submitted and can no longer be cancelled.',
   'This payment was already submitted. Please check its status before you pay again.',
+  'Another version of this payment takes its place.',
+  'This payment was cancelled. It did not reach its destination; the coins are back in your wallet.',
   'You already paid this request or its payment is still being processed. It is not paid a second time; please wait for the result.',
   'The coins of this payment cannot be taken back now.',
   'This payment request has expired. Nothing left your wallet. Please request it again.',

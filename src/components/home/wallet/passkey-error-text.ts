@@ -46,6 +46,9 @@ export const PASSKEY_ERROR_REQUEST_EXPIRED = 'This request has expired. Please s
 export const PASSKEY_ERROR_NOT_SENT = 'The payment was not sent. Please start it again.';
 export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
   'It is not clear whether the payment was sent. Check the history before you send it again.';
+// wallet-api's own sentence of the code (DFXswiss/wallet-api#430): the payment is out, so the text never asks to try again.
+export const PASSKEY_ERROR_ALREADY_SUBMITTED =
+  'This payment was already submitted. Please check its status before you pay again.';
 export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
 export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
 // A custom fee rate (switch walletCustomFee) that the device refuses before wallet-api is asked (no multiple of 0.1
@@ -429,9 +432,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PayloadTooLarge: null,
   PeriodInvalid: null,
   // A cancel of a prepared payment that was already submitted (409; the wallet's release() swallows it), and wallet-api's
-  // check before the signature (DFXswiss/wallet-api#430): the payment may be on its way, so the text never asks to
-  // simply try again.
-  PrepareAlreadySubmitted: PASSKEY_ERROR_OUTCOME_UNKNOWN,
+  // check before the signature (DFXswiss/wallet-api#430).
+  PrepareAlreadySubmitted: PASSKEY_ERROR_ALREADY_SUBMITTED,
   PrepareExpired: PASSKEY_ERROR_PREPARE_ENDED,
   // wallet-api deletes only prepared payments that were never submitted; a submitted one keeps its outcome. A lost
   // answer to a submit is `submit-unknown` with its own text.

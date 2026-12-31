@@ -332,6 +332,15 @@ describe('parsers', () => {
     expect(walletPaymentText(Object.assign(new Error('x'), { code: 'InsufficientFunds' }), translate)).toBe(
       'screens/fiat-balance:Your wallet does not hold enough for this payment and its network fee.',
     );
+    // wallet-api's sentence of a refusal before the signature, never its code (the message of its ApiException).
+    const pending = {
+      code: 'AccountSyncPending',
+      userMessage: 'Your wallet is still being synchronised.',
+      retryable: true,
+    };
+    expect(walletPaymentText(Object.assign(new Error('AccountSyncPending'), pending), translate)).toBe(
+      'screens/home:Your wallet is still being synchronised.',
+    );
     expect(walletPaymentText(new Error(' '), translate)).toBe(
       'screens/fiat-balance:Something went wrong. Please try again.',
     );
@@ -866,6 +875,22 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] The payment was refused.');
       expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Pay from wallet' })).toBeInTheDocument();
+      expect(keptSellPayment(WALLET)).toBeUndefined();
+    });
+
+    // DFXswiss/wallet-api#430: the payment of the sale is out already, so neither a second payment nor a transfer by hand.
+    it('offers no second payment of a sale that is paid already', async () => {
+      setOpenPasskey(WALLET);
+      const refusal = {
+        code: 'PaymentSpedUp',
+        userMessage: 'Another version of this payment takes its place.',
+        retryable: false,
+      };
+      await failAfterSigning(Object.assign(submitError('submit-refused'), { refusal }));
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Another version of this payment');
+      expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
       expect(keptSellPayment(WALLET)).toBeUndefined();
     });
 

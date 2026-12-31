@@ -76,6 +76,7 @@ jest.mock('../components/home/wallet/passkey-session', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-submit', () => ({
   endedNote: () => undefined,
+  paymentAlreadyOut: (error: { out?: boolean }) => !!error?.out,
   prepareEnded: (error: { ended?: boolean }) => !!error?.ended,
   submitFailureCode: (error: { code?: string }) => error?.code,
   paymentFailure: (error: { retry?: boolean; text?: string }) => ({
@@ -602,6 +603,27 @@ describe('useSellPayment', () => {
     await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
     expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${SELL_FAILED_MANUAL}`);
     expect(result.current.walletError).toBeUndefined();
+  });
+
+  // wallet-api says that the payment is out already: never the manual transfer, which would pay the order twice.
+  it.each<[string, boolean, object]>([
+    ['before the signature on the wallet page', true, {}],
+    ['before the signature on the app page', false, {}],
+    ['at the submit on the wallet page', true, { code: 'submit-refused' }],
+    ['at the submit on the app page', false, { code: 'submit-refused' }],
+  ])('says that the payment of the order is out already, %s', async (_when, wallet, fields) => {
+    mockSend.mockRejectedValueOnce({ out: true, text: 'already submitted', ...fields });
+    const { result, setErrorMessage } = pay(wallet);
+    expect(result.current.alreadyOut).toBe(false);
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(result.current.walletError).toBe('screens/home:already submitted');
+    expect(result.current.alreadyOut).toBe(true);
+    expect(result.current.keptPayment).toBeUndefined();
+    expect(setErrorMessage).toHaveBeenCalledTimes(1);
+    expect(setErrorMessage).toHaveBeenCalledWith(undefined);
+    // A new quote or amount clears the sentence, and with it the state.
+    act(() => result.current.setWalletError(undefined));
+    expect(result.current.alreadyOut).toBe(false);
   });
 
   it("names wallet-api's sentence, the code's text or the general failure of a payment that sent nothing", async () => {

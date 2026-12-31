@@ -29,7 +29,9 @@ import {
 import {
   endedNote,
   PAYMENT_RESUBMIT_HINT,
+  paymentAlreadyOut,
   paymentFailure,
+  paymentRefusal,
   prepareEnded,
   submitFailureCode,
 } from '../components/home/wallet/passkey-submit';
@@ -213,6 +215,9 @@ export function walletPaymentText(error: unknown, translate: (namespace: string,
   if (fiatErrorCode(error) === WALLET_INSUFFICIENT_FUNDS) {
     return translate(SCREEN, 'Your wallet does not hold enough for this payment and its network fee.');
   }
+  // wallet-api's refusal before the signature: its sentence, never its code (the `message` of its ApiException).
+  const sentence = paymentRefusal(error)?.userMessage;
+  if (sentence !== undefined) return translate('screens/home', sentence);
   // The device refused to sign after the confirmation (DEVICE_SIGN_REFUSALS): the wallet's text of the code.
   const refusal = DEVICE_SIGN_REFUSALS.has(fiatErrorCode(error) ?? '') ? passkeyErrorText(error) : undefined;
   if (refusal !== undefined) return translate('screens/home', refusal);
@@ -780,7 +785,8 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
             )}
           </StyledVerticalStack>
         )}
-        {payment && canSendTransaction() ? (
+        {/* wallet-api says that the payment of this sale is out already: neither a second one nor a transfer by hand. */}
+        {paymentAlreadyOut(shownError) ? null : payment && canSendTransaction() ? (
           <StyledButton
             width={StyledButtonWidth.FULL}
             label={kept ? translate('screens/home', 'Try again') : translate(SCREEN, 'Pay from wallet')}

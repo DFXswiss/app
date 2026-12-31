@@ -43,6 +43,7 @@ import {
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
   paymentFailure,
+  paymentSettled,
   PREPARED_AGAIN,
   prepareEnded,
   retryKeptPayment,
@@ -1089,9 +1090,12 @@ function ImportDetail(props: {
         <div className="mt-2 rounded-[16px] bg-dfxGray-300 p-4 text-sm">
           {kept && (
             <div role="alert" className="mb-3 text-dfxRedBlue-400">
-              <p className="font-semibold">
-                {t(kept.failure.code === 'submit-unknown' ? PAYMENT_MAY_HAVE_BEEN_SENT : PAYMENT_REFUSED)}
-              </p>
+              {/* A payment that was sped up or cancelled in a block was not refused: its sentence stands alone. */}
+              {!paymentSettled(kept.failure) && (
+                <p className="font-semibold">
+                  {t(kept.failure.code === 'submit-unknown' ? PAYMENT_MAY_HAVE_BEEN_SENT : PAYMENT_REFUSED)}
+                </p>
+              )}
               {/* The text of the one rule of every payment page (paymentFailure): wallet-api's reason when it sent one
                   that holds (for example another payment still being sent; never its "Nothing was sent" after a lost
                   answer, when the payment may have been queued), translated; never the raw text of the node. */}

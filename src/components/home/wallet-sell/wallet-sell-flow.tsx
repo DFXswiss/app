@@ -210,7 +210,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
 
   // Try again of a kept payment submits exactly it again. When wallet-api then refuses it for good, nothing was sent
   // and the step the person was on comes back with wallet-api's sentence (the review, or the form after the page was
-  // opened anew with the kept payment): that quote may be paid again.
+  // opened anew with the kept payment): that quote may be paid again, unless the payment is out already (alreadyOut).
   async function resubmit(kept: KeptSellPayment): Promise<void> {
     const result = await payment.resubmitKept(kept);
     if (result === 'failed') started.current = undefined;
@@ -244,6 +244,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy, evm }: Wall
         busy={busy}
         screeningNotice={quote.screeningNotice}
         error={payment.walletError ?? payError}
+        alreadyOut={payment.alreadyOut}
         onSell={() => void sell(reviewed)}
       />
     );
@@ -936,11 +937,14 @@ function SellReview({
   busy,
   screeningNotice,
   error,
+  alreadyOut,
   onSell,
 }: {
   order: Sell;
   account: BankAccount;
   busy: boolean;
+  // `error` says that the payment of this order is out already: it is not paid a second time (SellPayment).
+  alreadyOut: boolean;
   // The notice of the name screening, where the DFX API asks for it (WalletSellQuote).
   screeningNotice: boolean;
   error?: string;
@@ -1060,7 +1064,7 @@ function SellReview({
           <button
             type="button"
             className="wtk-primary"
-            disabled={busy}
+            disabled={busy || alreadyOut}
             aria-busy={busy || undefined}
             onClick={onSell}
             data-testid="wallet-sell-confirm"

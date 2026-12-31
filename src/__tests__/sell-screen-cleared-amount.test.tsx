@@ -2776,6 +2776,27 @@ describe('SellScreen', () => {
       expect(mockResubmitTransaction).not.toHaveBeenCalled();
     });
 
+    // DFXswiss/wallet-api#430: a faster version of the payment is in a block, so the order is not offered a second time.
+    it('offers no second payment of an order that is paid already', async () => {
+      const text = 'Another version of this payment takes its place.';
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue({
+        code: 'submit-refused',
+        prepared: {},
+        signed: {},
+        refusal: { code: 'PaymentSpedUp', userMessage: text, retryable: false },
+      });
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).not.toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
     it('shows the wallet sentence and the kept order without an IBAN the formatter cannot read', async () => {
       mockFormatIban.mockReturnValue(undefined);
       mockCanSendTransaction.mockReturnValue(true);

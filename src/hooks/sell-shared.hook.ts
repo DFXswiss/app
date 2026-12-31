@@ -24,6 +24,7 @@ import {
 import { isEvmAsset } from '../components/home/wallet-trade-kit/evm-trade';
 import {
   endedNote,
+  paymentAlreadyOut,
   paymentCause,
   paymentFailure,
   prepareEnded,
@@ -280,9 +281,12 @@ export interface SellPayment {
   // A resubmit of the kept payment that failed without a submit code; the payment stays kept.
   keptError?: string;
   // Why the wallet sent nothing, when the cause is known: on the wallet's page wallet-api's sentence or the text of
-  // its code, on every page the browser wallet that must be chosen again.
+  // its code, on every page the browser wallet that must be chosen again and a payment that is out already.
   walletError?: string;
   setWalletError: (error: string | undefined) => void;
+  // While walletError says that the payment of this order is out already (paymentAlreadyOut): the page offers neither a
+  // second payment of it nor a transfer by hand.
+  alreadyOut: boolean;
   // The sell went through: the order it paid and the payment's transaction.
   isTxDone: boolean;
   confirmedPaymentInfo?: Sell;
@@ -352,6 +356,8 @@ export function useSellPayment({
   }
   const [keptError, setKeptError] = useState<string>();
   const [walletError, setWalletError] = useState<string>();
+  // The sentence of a payment that is out already; it counts only while the page shows it.
+  const [outSentence, setOutSentence] = useState<string>();
   const resubmitting = useRef(false);
 
   // The wallet holds its Back while a payment runs, from the click on, and while a payment that may already be on its
@@ -368,10 +374,18 @@ export function useSellPayment({
     return evm;
   }
 
+  // The payment of this order is out already (paymentAlreadyOut): the sentence on every page, never a manual transfer.
+  function showAlreadyOut(error: unknown): void {
+    const sentence = translate('screens/home', paymentFailure(error).text);
+    setOutSentence(sentence);
+    setWalletError(sentence);
+  }
+
   // A payment wallet-api refused for good: its sentence on the wallet's page (walletError), the manual transfer on the
   // app's /sell.
   function showFinalFailure(error: unknown): void {
-    if (wallet && prepareEnded(error)) setWalletError(salePrepareEnded(translate, endedNote(error)));
+    if (paymentAlreadyOut(error)) showAlreadyOut(error);
+    else if (wallet && prepareEnded(error)) setWalletError(salePrepareEnded(translate, endedNote(error)));
     else if (wallet) setWalletError(translate('screens/home', paymentFailure(error).text));
     else setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
   }
@@ -381,6 +395,10 @@ export function useSellPayment({
   // text of the error's code; only an error without a known cause shows the general failure, which offers to try the
   // payment again. The app's /sell offers the manual transfer.
   function showPaymentFailure(error: unknown): void {
+    if (paymentAlreadyOut(error)) {
+      showAlreadyOut(error);
+      return;
+    }
     if (wallet && prepareEnded(error)) {
       setWalletError(salePrepareEnded(translate, endedNote(error)));
       return;
@@ -419,7 +437,8 @@ export function useSellPayment({
         setKeptPayment({ ...kept, failure: error });
         return 'kept';
       } else {
-        // wallet-api refused it for good: nothing was sent, so the form comes back with wallet-api's sentence.
+        // wallet-api refused it for good: nothing was sent, or the payment was made by another version of it
+        // (alreadyOut). The form comes back with wallet-api's sentence.
         setKeptPayment(undefined);
         showFinalFailure(error);
         return 'failed';
@@ -514,6 +533,7 @@ export function useSellPayment({
     keptError,
     walletError,
     setWalletError,
+    alreadyOut: outSentence !== undefined && walletError === outSentence,
     isTxDone,
     confirmedPaymentInfo,
     sellTxId,

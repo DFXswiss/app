@@ -1187,9 +1187,12 @@ cover API data with and without the feature.
   never sends the new one without that, and never prepares again while the outcome of a submit is unknown
   (`submit-unknown`) or for 409 `PaymentUnresolved`, `PrepareAlreadySubmitted`, `OpenCryptoPayUnresolved`,
   `OpenCryptoPayNotRecoverable`, `AccountSyncPending` or `TooManyAddresses` (an address of the payment is not synced: the
-  page shows wallet-api's sentence, and Try again of a signed payment submits exactly that one again). The gate hands
-  these refusals of `confirm/begin`, and `SpendLockBusy`, on as they are (`NOT_THE_PASSKEY`): none of them is a failure
-  of the passkey. A submit answered with `queued` or `broadcast` and `alreadySubmitted` is a sent payment, also when
+  page shows wallet-api's sentence, and Try again of a signed payment submits exactly that one again), nor for 503
+  `ChainSyncStale` (the chain data is not current: the same signed payment is offered again). 409 `PaymentSpedUp` and
+  `PaymentCancelled` of a submit are final: the payment was made by a faster version, or cancelled. After `PaymentSpedUp`
+  or `PrepareAlreadySubmitted` (`paymentAlreadyOut`) a page of a sale offers neither a second payment of that order nor
+  its deposit address. The gate hands these refusals of `confirm/begin`, and `SpendLockBusy`, on as they are
+  (`NOT_THE_PASSKEY`): none of them is a failure of the passkey. A submit answered with `queued` or `broadcast` and `alreadySubmitted` is a sent payment, also when
   another prepare queued the identical transaction. wallet-api's `reason` (`superseded`, `inputsSpent`, `feeTooLow`) adds a sentence on the
   cause (`endedNote`); without one, or for a reason the app does not know, the page says only that the payment was
   prepared again. The first submit of a payment also reads 422 `BroadcastRejected` with `feeTooLow` or `inputsSpent` that

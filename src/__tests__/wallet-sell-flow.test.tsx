@@ -217,6 +217,7 @@ function payment(overrides: Record<string, unknown> = {}) {
     keptPayment: undefined,
     keptError: undefined,
     walletError: undefined,
+    alreadyOut: false,
     setWalletError: jest.fn(),
     isTxDone: false,
     confirmedPaymentInfo: undefined,
@@ -778,6 +779,21 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment was refused.');
     await act(async () => fireEvent.click(screen.getByTestId('wallet-sell-confirm')));
     expect(pay.pay).toHaveBeenCalledTimes(2);
+  });
+
+  it('pays no order a second time whose payment is out already', () => {
+    const pay = payment();
+    mockQuote.mockReturnValue(quote());
+    mockPayment.mockReturnValue(pay);
+    const flow = () => <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />;
+    const { rerender } = render(flow());
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-confirm')).toBeEnabled();
+    const walletError = 'Another version of this payment takes its place.';
+    mockPayment.mockReturnValue({ ...pay, walletError, alreadyOut: true });
+    rerender(flow());
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent(walletError);
+    expect(screen.getByTestId('wallet-sell-confirm')).toBeDisabled();
   });
 
   it('keeps the quote unpayable after a kept payment went through on Try again', async () => {

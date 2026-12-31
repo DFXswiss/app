@@ -198,6 +198,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     keptError,
     walletError,
     setWalletError,
+    alreadyOut,
     isTxDone,
     confirmedPaymentInfo,
     sellTxId,
@@ -684,6 +685,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     if (
       !paymentInfo ||
       !isQuoteFinal ||
+      alreadyOut ||
       kycError ||
       errorMessage ||
       customAmountError?.hideInfos ||
@@ -984,7 +986,9 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                     </p>
                   )}
 
+                  {/* A payment of this order that is out already is not offered again, nor its deposit address. */}
                   {paymentInfo &&
+                    !alreadyOut &&
                     !kycError &&
                     !quoteErrorMessage &&
                     !customAmountError?.hideInfos &&

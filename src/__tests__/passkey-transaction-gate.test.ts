@@ -163,8 +163,16 @@ describe('confirmTransactionWithPasskey', () => {
     expect(sendFailureText(failure)).toBe(userMessage);
   });
 
-  // An address of the payment is not synced yet or cannot be followed, or the spend lock is held (wallet-api#430).
+  // An address of the payment is not synced yet or cannot be followed, the chain data is not current, the spend lock is
+  // held, or the payment was submitted already (wallet-api#430).
   it.each<[number, string, boolean, string]>([
+    [503, 'ChainSyncStale', true, 'The Bitcoin network data is not up to date. Please try again in a few seconds.'],
+    [
+      409,
+      'PrepareAlreadySubmitted',
+      false,
+      'This payment was already submitted. Please check its status before you pay again.',
+    ],
     [409, 'AccountSyncPending', true, 'Your wallet is still being synchronised. Please try again in a few seconds.'],
     [409, 'TooManyAddresses', false, 'This wallet has asked for too many addresses. Please try again in a few days.'],
     [503, 'SpendLockBusy', true, 'The service is busy. Please try again in a few seconds.'],
@@ -194,7 +202,7 @@ describe('confirmTransactionWithPasskey', () => {
     const failure = await confirmTransactionWithPasskey(auth, payment).catch((error: unknown) => error);
     expect(prepareEnded(failure)).toBe(false);
     expect(passkeyErrorText(failure)).toBe(
-      'It is not clear whether the payment was sent. Check the history before you send it again.',
+      'This payment was already submitted. Please check its status before you pay again.',
     );
   });
 

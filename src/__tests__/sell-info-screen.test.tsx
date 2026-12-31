@@ -457,6 +457,31 @@ describe('SellInfoScreen', () => {
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     });
 
+    // DFXswiss/wallet-api#430: the payment of this order is out already, before the signature or at the submit.
+    it.each([
+      ['PrepareAlreadySubmitted', (refusal: Record<string, unknown>) => coded('PrepareAlreadySubmitted', refusal)],
+      ['PaymentSpedUp', (refusal: Record<string, unknown>) => coded('submit-refused', { refusal })],
+    ])('shows the sentence of %s and offers no second payment', async (code, failure) => {
+      const userMessage = `wallet-api says ${code}`;
+      mockSendTransaction.mockRejectedValueOnce(failure({ code, userMessage, retryable: false }));
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(userMessage);
+      expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks nobody to try again without a button for it, after a submit that stopped at stale chain data', async () => {
+      const cause = coded('ChainSyncStale', { userMessage: 'Please try again in a few seconds.', retryable: true });
+      mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown', { cause }));
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(PAYMENT_MAY_HAVE_BEEN_SENT);
+      expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+    });
+
     it('hides the button for a payment that may have been sent and completes once it arrives', async () => {
       mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
       await renderScreen();
