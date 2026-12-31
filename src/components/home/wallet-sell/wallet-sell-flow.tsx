@@ -184,15 +184,6 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
     if (result === 'failed') started.current = undefined;
   }
 
-  // The network can refuse a payment after its submit (useSellPayment): the confirmation goes, nothing was sent, and the
-  // step before it comes back with the reason. That quote may be paid again.
-  useEffect(() => {
-    if (!done) return undefined;
-    return () => {
-      started.current = undefined;
-    };
-  }, [done]);
-
   // The confirmation names the account the sale was reviewed and paid with, not one chosen since.
   if (done) {
     return (
@@ -1059,8 +1050,7 @@ function SellDone({
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
   // A payment that is being or was cancelled pays out nothing. A `replaced` one without a cancellation was sped up: its
-  // faster version is in a block and reached DFX (saleOutgoingTitle). A refused one that never reached the network does
-  // not stay here: the step before comes back with the reason (useSellPayment). One the network had taken before stays
+  // faster version is in a block and reached DFX (saleOutgoingTitle). One the network refused after its submit stays
   // with its open outcome: no payout is promised and no new sale is offered.
   const cancelled = sent?.cancellation?.state === 'cancelled';
   const notFinal = !cancelled && sentNotFinal(sent);
