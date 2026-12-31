@@ -928,7 +928,7 @@
     {
       "name": "visual/passkey wallet states",
       "topics": ["passkey desk", "passkey speed-up"],
-      "files": ["passkey-wallet-states.spec.ts"]
+      "files": ["passkey-evm-receive.spec.ts", "passkey-wallet-states.spec.ts"]
     },
     {
       "name": "visual/payment links",

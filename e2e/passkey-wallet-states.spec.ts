@@ -49,7 +49,7 @@ import { installDeskAuthenticator } from './passkey-desk-authenticator';
 // Baselines of the passkey wallet states that passkey-login.spec.ts, passkey-wallet.spec.ts and wallet-entry.spec.ts do
 // not show: the entry states of another host, a copied link, a seed mismatch and a framing page; the chart, address and
 // history states of the home card; the home while an invitation link signs in and after that failed; the receive page
-// with several families and the reused-address hint; sending without Bitcoin and without fee estimates; a payment that
+// with the reused-address hint (its EVM address: passkey-evm-receive.spec.ts); sending without Bitcoin and without fee estimates; a payment that
 // wallet-api prepares as a real PSBT the SDK verifies and signs (preparing, review, sent, already submitted); the sheet
 // states while an action runs or after it failed; and the transaction page. Every state is listed in
 // e2e/visual/passkey-catalog.json. The wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do
@@ -721,55 +721,6 @@ test.describe('Passkey trade page states', () => {
 });
 
 test.describe('Passkey receive and send states', () => {
-  test('shows the EVM address of the receive page: network choice, address and warning', async ({ page }) => {
-    await openWallet(page, {
-      config: {
-        networks: {
-          Bitcoin: true,
-          BitcoinMutinynet: true,
-          BitcoinTestnet4: true,
-          BitcoinRegtest: true,
-          Spark: false,
-          Lightning: false,
-          Ethereum: true,
-          BinanceSmartChain: true,
-          Polygon: true,
-          Arbitrum: true,
-          Optimism: true,
-          Base: true,
-          Waystone: true,
-        },
-        families: { bitcoin: true, evm: true, spark: false },
-      },
-    });
-    await navigateInApp(page, '/wallet/receive');
-    const receive = region(page, 'Receive');
-    const evm = receive.getByRole('button', { name: 'EVM', exact: true });
-    const address = page.getByTestId('passkey-receive-address');
-    await expect(evm).toBeVisible();
-    await expect(address).toHaveCount(1);
-    await shot(page, 'passkey-receive-choose.png');
-    await evm.click();
-    const networks = receive.getByRole('group', { name: 'EVM network' });
-    await expect(networks.getByRole('button')).toHaveText([
-      'Ethereum',
-      'BNB Smart Chain',
-      'Polygon',
-      'Arbitrum',
-      'Optimism',
-      'Base',
-    ]);
-    await expect(address).toHaveCount(0);
-    await shot(page, 'passkey-receive-evm-choose.png');
-    await networks.getByRole('button', { name: 'Base', exact: true }).click();
-    await expect(address).toHaveAttribute('aria-label', /^0x[0-9a-fA-F]{40}$/);
-    await expect(page.getByTestId('passkey-evm-warning')).toContainText('Ethereum, BNB Smart Chain, Polygon');
-    await shot(page, 'passkey-receive-evm.png');
-    await page.setViewportSize(DESKTOP);
-    await expect(address).toBeVisible();
-    await shot(page, 'passkey-receive-evm-desktop.png');
-  });
-
   test('shows no address on the receive page before wallet-api named a receive index', async ({ page }) => {
     await openWallet(page, { account: { noReceiveIndex: true } });
     await chooseDeskAction(page, 'Receive');
