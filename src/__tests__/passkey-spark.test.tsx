@@ -337,7 +337,7 @@ describe('PasskeySparkScope', () => {
   it('refreshes for a changed live version only, not on mount of a session that already runs', async () => {
     mockSparkSession.mockReturnValue(device());
     const refresh = jest.fn(() => Promise.resolve());
-    mockUseSparkWallet.mockReturnValue({ ...walletState(), refresh });
+    mockUseSparkWallet.mockReturnValue({ ...walletState(), payments: { loadingMore: false }, refresh });
     render(scope(passkey(), SPARK_ON));
     await settle();
     expect(refresh).not.toHaveBeenCalled();
