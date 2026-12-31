@@ -92,6 +92,12 @@ jest.mock('../components/home/wallet/passkey-transfer', () => ({
   PasskeySendPanel: () => <div data-testid="send-panel" />,
   PasskeyReceivePanel: () => <div data-testid="receive-panel" />,
 }));
+// The Spark session itself is not what these cases test (passkey-spark.test.tsx): without its scope nothing of it runs,
+// while the desk still reads from wallet-api's config whether Lightning is on.
+jest.mock('../components/home/wallet/passkey-spark', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-spark'),
+  PasskeySparkScope: ({ children }: { children: JSX.Element }) => children,
+}));
 // The switch walletPasskeyOnOpen stays off here, whatever src/config/features/ holds: these cases are about the offline
 // desk, and most of them give passkey-reload.ts no device (mockReloadDevice above), which the held sign-outs and the
 // retried removal of that switch would use. passkey-reload.test.ts and connect-passkey.test.tsx cover the switch.

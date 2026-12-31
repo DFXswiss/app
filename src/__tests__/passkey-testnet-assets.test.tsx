@@ -182,7 +182,9 @@ describe('the asset list of Testnet', () => {
 
   it('says nothing of the kind while the network that no holding names holds no coins', async () => {
     mockWaystoneNetwork.mockReturnValue(waystone(0));
-    await show({ rows: [testBitcoin(part('BitcoinMutinynet', '125000')), { holding: ON_BOTH.holding }] });
+    // A holding without networks (`networks` undefined) names none either.
+    const other = { holding: { ...ON_BOTH.holding, asset: 'test:ETH', symbol: 'ETH', name: 'Test Ether' } };
+    await show({ rows: [testBitcoin(part('BitcoinMutinynet', '125000')), other] });
     expect(screen.queryByTestId('passkey-testnet-incomplete')).toBeNull();
   });
 
