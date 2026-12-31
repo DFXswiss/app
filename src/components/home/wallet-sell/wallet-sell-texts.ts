@@ -15,8 +15,10 @@ const AMOUNT_INPUT = new RegExp(`^\\d*([.,]\\d{0,${BTC_DECIMALS}})?$`);
 
 // The text of the amount field after a keystroke: the typed text with its comma shown as the decimal point, or the
 // text before when the typed one is no amount. So the amount shown is exactly the amount quoted, sent and signed.
-export function amountInput(previous: string, typed: string): string {
-  return AMOUNT_INPUT.test(typed) ? typed.replace(',', '.') : previous;
+// `decimals`: those of the asset, where it has fewer (USDC has 6): a longer amount could not be sent.
+export function amountInput(previous: string, typed: string, decimals = BTC_DECIMALS): string {
+  if (!AMOUNT_INPUT.test(typed) || (typed.split(/[.,]/)[1] ?? '').length > decimals) return previous;
+  return typed.replace(',', '.');
 }
 
 // The amount of the field as a number for the quote, or undefined while it is empty, zero or no amount.
