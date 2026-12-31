@@ -1590,6 +1590,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   prove that the API returns merchant info for a route or answers `404` and `400` as assumed, that the
   payment endpoints return those payloads, that a real MetaMask signs and sends the transaction, or that it
   rejects a pending request with that text.
+  Known defect: the page learns of a payment and of its outcome through timers. While no payment is pending it asks the
+  API again on a 3-second interval, which skips a tick while a request still runs (`src/hooks/polling.ts`); 3 seconds
+  after an answer of the wait for the outcome it loads the payment request again, unless that answer closed the page
+  (`src/contexts/payment-link.context.tsx`). This breaks the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The rejected address switch visual spec answers the user and the switch itself.**
   `e2e/connect-address-switch.spec.ts` authenticates with a synthetic unsigned JWT without an address, fulfils
   `GET /v2/user` with one synthetic address (and with none in the custody case) and the bootstrap GETs,
@@ -3961,6 +3966,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   treats their answers. It does not prove that a real wallet answers like that object, the chain mapping, the
   SDK's enum values, the real poll timing, the detection of a wallet app by its user agent, or that a page
   reload happens.
+  Known defect: `waitForCallsStatus` asks the wallet for the status of the calls up to 120 times, with a pause of one
+  second after each answer that is not final, so the confirmation reaches the user through a timer, which breaks the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The injected wallet request test replaces the injected provider.**
   `src/hooks/wallets/__tests__/injected-rpc.test.ts` runs the requests of `injected-rpc.ts` with the real viem
   against in-memory EIP-1193 and legacy `sendAsync`/`send` providers with fixed answers and failures, and a
@@ -3968,6 +3976,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   parameters the wallet receives (the ones web3 1.x sent), how results are formatted and how failures are passed
   on. It does not prove that a real wallet answers like those objects, that a transaction reaches a chain, or the
   real poll timing.
+  Known defect: `waitForReceipt` asks the wallet for the receipt once and then up to 751 more times, with a pause of one
+  second before each of them, which breaks the same
+  [hard rule](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The Solana wallet hook test replaces the wallet adapters and the Solana hook.**
   `src/hooks/wallets/__tests__/solana-wallets.hook.test.ts` runs `usePhantom` and `useTrustSol` against
   hand-written Phantom and Trust adapter objects that answer or reject `connect`, `signMessage` and
@@ -4166,6 +4177,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
   with and without the pending claim; a green run proves what the app does with those answers, not that the API gives
   them.
+  Known defect: while a key waits for the approval of an admin, the gate asks the API again by itself, and each re-check
+  starts 15 seconds after the previous one ended (`HARDWARE_KEY_POLL_MS`), so the approval reaches the waiting person
+  through a timer, which breaks the
+  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
   Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the
@@ -4287,7 +4302,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     of the gate the page shows ("Checking your YubiKey" never); after another admin approved the key, the next re-check
     by itself shows the confirmation with the hint, still without a request to the helper. The page is visible without
     focus, so its prompt waits; once the spec gives the page the focus, the prompt starts by itself and the touch signs
-    in (one login row, the role token names the key);
+    in (one login row, the role token names the key). Known defect, here and in every case below in which a re-check by
+    itself shows the approval or the revocation: that news waits for a timer, since a re-check starts 15 seconds after
+    the previous one ended, which breaks the
+    [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
   - the same wait of an outdated helper after the browser registration, but the helper is quit (the stand-in helper's
     mode `down`) and "Check again" is pressed: its status read answers and the waiting screen stays; that check
     forgets the outdated helper, so after another admin approved the key the next re-check by itself shows the
