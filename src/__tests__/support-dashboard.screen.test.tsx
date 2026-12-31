@@ -92,7 +92,9 @@ jest.mock('src/components/support-templates/template-picker-modal', () => ({
 // The API's answer for the session (capabilities of GET /v2/user), standing in for the session's role.
 jest.mock('src/contexts/session-user.context', () => ({
   useSessionUser: () => ({
-    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.hasSession ? mockAuth.role : undefined),
+    user: jest
+      .requireActual('src/__fixtures__/staff-capabilities')
+      .staffUserForRole(mockAuth.hasSession ? mockAuth.role : undefined),
   }),
 }));
 
@@ -308,7 +310,10 @@ describe('SupportDashboardScreen', () => {
     mockGetIssueList.mockImplementation(async (params?: { states?: string; type?: string }) => {
       if (params?.type === 'LimitRequest') return { data: [], total: 0 };
       const customerOrigins = params?.states === 'OnHold' ? ['Tulip'] : ['Orchid'];
-      return { data: [issue({ id: 1, name: 'Ticket', state: params?.states ?? 'Created', customerOrigins })], total: 1 };
+      return {
+        data: [issue({ id: 1, name: 'Ticket', state: params?.states ?? 'Created', customerOrigins })],
+        total: 1,
+      };
     });
 
     render(<SupportDashboardScreen />);

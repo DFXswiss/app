@@ -419,7 +419,11 @@ describe('SupportDashboardIssueScreen panels', () => {
   });
 
   it.each([
-    { name: 'every origin the API names', customerOrigins: ['Orchid', 'Tulip', 'Acacia'], shown: 'Orchid, Tulip, Acacia' },
+    {
+      name: 'every origin the API names',
+      customerOrigins: ['Orchid', 'Tulip', 'Acacia'],
+      shown: 'Orchid, Tulip, Acacia',
+    },
     { name: 'no row for an empty list', customerOrigins: [], shown: undefined },
     { name: 'no row without the field', customerOrigins: undefined, shown: undefined },
   ])('shows the origin of the customer: $name', async ({ customerOrigins, shown }) => {
