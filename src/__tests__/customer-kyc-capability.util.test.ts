@@ -54,8 +54,8 @@ describe('customerKycCapabilities', () => {
   });
 
   // An API without the fields (rolled back) or a user not loaded yet: no notice, no recommendation section, neither
-  // the ticket nor the limit request available, no prerequisite the API did not name, and no answer on the link to a
-  // verified account (undefined: its readers keep their former rule). None of them derives anything from the KYC level.
+  // the ticket nor the limit request available, no prerequisite the API did not name, and no link to a verified
+  // account. None of them derives anything from the KYC level.
   it.each([
     ['no user', undefined],
     ['no capabilities', { kyc: { level: 50 } }],
@@ -67,7 +67,7 @@ describe('customerKycCapabilities', () => {
       canRecommend: false,
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
-      canLinkVerifiedAccount: undefined,
+      canLinkVerifiedAccount: false,
     });
   });
 
@@ -81,7 +81,7 @@ describe('customerKycCapabilities', () => {
       canRecommend: false,
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
-      canLinkVerifiedAccount: undefined,
+      canLinkVerifiedAccount: false,
     });
   });
 

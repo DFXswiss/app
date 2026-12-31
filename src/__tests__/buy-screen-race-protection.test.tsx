@@ -330,9 +330,8 @@ jest.mock('../components/quote-error-hint', () => ({
   QuoteErrorHint: (props: any) => {
     const { error, showAlreadyVerifiedLink = true } = props;
     mockQuoteErrorProps(props);
-    // as AlreadyVerifiedLink: the capability of the context user decides, without the field the former rule of level 0
-    const canLink = (mockUser?.capabilities as any)?.canLinkVerifiedAccount;
-    const showsLink = showAlreadyVerifiedLink && (typeof canLink === 'boolean' ? canLink : mockUser?.kyc.level === 0);
+    // as AlreadyVerifiedLink: only an explicit true of the context user's capability shows the link
+    const showsLink = showAlreadyVerifiedLink && (mockUser?.capabilities as any)?.canLinkVerifiedAccount === true;
 
     return (
       <div data-testid="quote-error">
@@ -714,15 +713,14 @@ describe('BuyScreen cleared amount protection', () => {
     expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
   });
 
-  // Where the API sends canLinkVerifiedAccount, it alone decides; an API without the field (before
-  // DFXswiss/backend#7485) keeps the former rule, KYC level 0, so rejected (-20) and terminated (-10) accounts see none.
+  // canLinkVerifiedAccount of the API alone decides, whatever the level: only an explicit true offers the action, and a
+  // missing or malformed field counts as false.
   it.each([
     ['the field is true above level 0', 20, { canLinkVerifiedAccount: true }, true],
     ['the field is false at level 0', 0, { canLinkVerifiedAccount: false }, false],
-    ['the field is missing at level 0', 0, undefined, true],
-    ['the field is missing at level 20', 20, undefined, false],
-    ['the field is missing for a terminated account', -10, {}, false],
-    ['the field is missing for a rejected account', -20, undefined, false],
+    ['the field is missing at level 0', 0, undefined, false],
+    ['the field is missing from the capabilities at level 0', 0, {}, false],
+    ['the field is malformed at level 0', 0, { canLinkVerifiedAccount: 'true' }, false],
   ])('offers the existing-customer action when %s', async (_, level, capabilities, shows) => {
     mockUser = { kyc: { level }, accountId: 1, capabilities };
     mockPersonalIban.mockReturnValue(undefined);

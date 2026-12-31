@@ -397,15 +397,24 @@ function KycCodeScreen({ kycCode, ownKycCode, isSignedIn }: KycCodeScreenProps):
     );
   }
 
-  return <KycContent key={kycCode} kycCode={kycCode} canStartStep={canStartStep} />;
+  return (
+    <KycContent
+      key={kycCode}
+      kycCode={kycCode}
+      canStartStep={canStartStep}
+      isOwnKyc={isSignedIn && kycCode === ownKycCode}
+    />
+  );
 }
 
 interface KycContentProps {
   kycCode: string;
   canStartStep: boolean;
+  // the KYC shown is the one of the signed-in account (its own KYC code), not a code of another account from a link
+  isOwnKyc: boolean;
 }
 
-function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
+function KycContent({ kycCode, canStartStep, isOwnKyc }: KycContentProps): JSX.Element {
   const wallet = useKycWallet();
   const { clearParams } = useNavigation();
   const { translate, changeLanguage } = useSettingsContext();
@@ -414,7 +423,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const { nameToString, canRequestLimitIncrease } = useKycHelper();
   const { pathname, search } = useLocation();
   const { navigate, goBack } = useNavigation();
-  const { logout, isLoggedIn } = useSessionContext();
+  const { logout } = useSessionContext();
   const { params, setParams, redirectPath, setRedirectPath } = useAppHandlingContext();
   const { lang } = useAppParams();
 
@@ -445,10 +454,11 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const kycStarted = info?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = info?.kycSteps.every((s) => isStepDone(s));
   // Open steps continue the KYC. After the last one the API's requestLimitIncrease of the session's account decides
-  // whether the limit request is offered; a visitor without a session (a KYC code link) has no such account, so the
-  // former rule of the KYC answer's level stays for it, and the server enforces the limit request after the login.
+  // whether the limit request is offered, but only while the KYC shown is that account's own: the capability says
+  // nothing about another account's KYC opened with its code, nor about a visitor without a session. For those the
+  // former rule of the KYC answer's level stays, and the server enforces the limit request after the login.
   const offersLimitRequestByLevel = info !== undefined && info.kycLevel >= KycLevel.Completed;
-  const canContinue = !allStepsCompleted || (isLoggedIn ? canRequestLimitIncrease : offersLimitRequestByLevel);
+  const canContinue = !allStepsCompleted || (isOwnKyc ? canRequestLimitIncrease : offersLimitRequestByLevel);
 
   // params
   const [step, stepSequence] = urlParams.get('step')?.split(':') ?? [];

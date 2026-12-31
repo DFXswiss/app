@@ -1198,6 +1198,50 @@ describe('KycScreen overview actions and load protection', () => {
     expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
   });
 
+  // A signed-in user who opens another account's KYC code: the session account's capability says nothing about the
+  // KYC shown, so the level of that KYC answer decides as for a signed-out visitor.
+  async function openOtherAccountCode(data: Record<string, any>) {
+    signInOwnAccount();
+    mockGetKycInfo.mockResolvedValueOnce(data);
+    renderPath('/kyc?code=CODE');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open link' }, { timeout: 10000 }));
+    await screen.findByTestId('kyc-status', undefined, { timeout: 10000 });
+    await settle();
+    expect(mockGetKycInfo).toHaveBeenCalledWith('CODE');
+  }
+
+  it("hides the limit request of another account's incomplete KYC although the session account may request it", async () => {
+    mockKycHelper.canRequestLimitIncrease = true;
+    await openOtherAccountCode(info({ kycLevel: 10, kycSteps: [step('ContactData', { status: 'Completed' })] }));
+    expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');
+    expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
+  });
+
+  it("offers the limit request of another account's completed KYC although the session account may not", async () => {
+    mockKycHelper.canRequestLimitIncrease = false;
+    await openOtherAccountCode(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase limit' }));
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
+  });
+
+  // The own KYC code in the link is the session account's KYC: its capability decides, not the level.
+  it('lets the capability of the session account decide for its own KYC code from the link', async () => {
+    signInOwnAccount();
+    mockKycHelper.canRequestLimitIncrease = false;
+    const first = await overview(
+      info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }),
+      '/kyc?code=OWN',
+    );
+    expect(mockGetKycInfo).toHaveBeenCalledWith('OWN');
+    expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');
+    first.unmount();
+
+    mockKycHelper.canRequestLimitIncrease = true;
+    await overview(info({ kycLevel: 10, kycSteps: [step('ContactData', { status: 'Completed' })] }), '/kyc?code=OWN');
+    fireEvent.click(screen.getByRole('button', { name: 'Increase limit' }));
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
+  });
+
   it.each(['resolve', 'reject'])('ignores stale %s results and keeps the newest result', async (result) => {
     const oldRequest = deferred();
     const newRequest = deferred();

@@ -5,14 +5,12 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 
 // The link to an already verified account. The API decides whether the account may still be linked
-// (canLinkVerifiedAccount of GET /v2/user) once it sends the field.
+// (canLinkVerifiedAccount of GET /v2/user); a missing or malformed field hides the link.
 export function AlreadyVerifiedLink(): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { user } = useUserContext();
-  const activeKycLevel = user?.kyc.level;
-  // an API without the field keeps the former rule, KYC level 0, until DFXswiss/backend#7485 is deployed
-  const canLink = customerKycCapabilities(user).canLinkVerifiedAccount ?? activeKycLevel === 0;
+  const canLink = customerKycCapabilities(user).canLinkVerifiedAccount;
 
   if (!canLink) return <></>;
 

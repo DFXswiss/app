@@ -3355,8 +3355,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   GETs (`/v1/language`,
   `/v1/fiat`, `/v1/asset`, `/v1/country`, `/v1/setting/infoBanner`), `GET /v1/bankAccount` with an empty list,
   `GET /v1/sell/address-check` with `Ok`, `GET /v2/user` with KYC level 0 and the capability
-  `canLinkVerifiedAccount` the API derives from it (the link follows the capability where the API sends it, and an
-  API without the field keeps the former rule of KYC level 0) and `POST /v1/log/clientError`. Unmatched
+  `canLinkVerifiedAccount` the API derives from it (the link follows only an explicit `true` of the capability; a
+  missing or malformed field hides it, whatever the level) and `POST /v1/log/clientError`. Unmatched
   `/v1/**` and `/v2/**` calls get `501`. A green run proves how `/sell` renders the "I am already verified with DFX"
   link below the IBAN selection for those answers. It does not prove production auth, that the API returns them, or
   that the link works; the full-stack case in `e2e-stack/specs/sell-swap.spec.ts` follows it.

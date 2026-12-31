@@ -49,9 +49,6 @@
       }
     },
     "src/screens/buy.screen.tsx": {
-      "kyc-level-threshold": {
-        "kyc.level === 0": 1
-      },
       "error-text-control-flow": {
         ".message?.includes('PersonalIbanProviderNotAvailable'": 1
       }
@@ -64,16 +61,6 @@
     "src/screens/personal-iban.screen.tsx": {
       "error-text-control-flow": {
         ".message?.includes('KYC level'": 1
-      }
-    },
-    "src/screens/sell.screen.tsx": {
-      "kyc-level-threshold": {
-        "kyc.level === 0": 1
-      }
-    },
-    "src/screens/swap.screen.tsx": {
-      "kyc-level-threshold": {
-        "kyc.level === 0": 1
       }
     },
     "src/util/account-access.util.ts": {

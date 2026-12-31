@@ -49,10 +49,9 @@ let mockActiveWallet: string | undefined;
 let mockFlags: string | undefined;
 let mockHideTarget = true;
 let mockUser: { accountId?: number; kyc: { level: number }; capabilities?: object } | undefined;
-// as AlreadyVerifiedLink reads the context user: canLinkVerifiedAccount where the API sends it, else KYC level 0
+// as AlreadyVerifiedLink reads the context user: only an explicit true of canLinkVerifiedAccount
 function mockCanLink(): boolean {
-  const canLink = (mockUser?.capabilities as { canLinkVerifiedAccount?: unknown } | undefined)?.canLinkVerifiedAccount;
-  return typeof canLink === 'boolean' ? canLink : mockUser?.kyc.level === 0;
+  return (mockUser?.capabilities as { canLinkVerifiedAccount?: unknown } | undefined)?.canLinkVerifiedAccount === true;
 }
 let mockIsLoggedIn = false;
 let mockIsUserLoading = false;
@@ -984,15 +983,14 @@ describe('SellScreen', () => {
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
-  // Where the API sends canLinkVerifiedAccount, it alone decides; an API without the field (before
-  // DFXswiss/backend#7485) keeps the former rule, KYC level 0, so rejected (-20) and terminated (-10) accounts see none.
+  // canLinkVerifiedAccount of the API alone decides, whatever the level: only an explicit true offers the action, and a
+  // missing or malformed field counts as false.
   it.each([
     ['the field is true above level 0', 20, { canLinkVerifiedAccount: true }, true],
     ['the field is false at level 0', 0, { canLinkVerifiedAccount: false }, false],
-    ['the field is missing at level 0', 0, undefined, true],
-    ['the field is missing at level 20', 20, undefined, false],
-    ['the field is missing for a terminated account', -10, {}, false],
-    ['the field is missing for a rejected account', -20, undefined, false],
+    ['the field is missing at level 0', 0, undefined, false],
+    ['the field is missing from the capabilities at level 0', 0, {}, false],
+    ['the field is malformed at level 0', 0, { canLinkVerifiedAccount: 'true' }, false],
   ])('offers the standalone existing-customer action when %s', async (_, level, capabilities, shows) => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
@@ -2160,10 +2158,10 @@ describe('SellScreen', () => {
     expect(screen.getAllByText('I am already verified with DFX')).toHaveLength(1);
   });
 
-  // an API without canLinkVerifiedAccount (before DFXswiss/backend#7485) keeps the former rule, KYC level 0
+  // only an explicit true of canLinkVerifiedAccount shows the link; a missing or malformed field counts as false
   it.each([
     ['with the field true above level 0', { kyc: { level: 10 }, capabilities: { canLinkVerifiedAccount: true } }],
-    ['without the field at level 0', { kyc: { level: 0 } }],
+    ['with the field true at level 0', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } }],
   ])('shows the already-verified link below the IBAN selection %s', async (_, user) => {
     mockUser = user;
     mockHasBankAccount = false;
@@ -2175,9 +2173,9 @@ describe('SellScreen', () => {
   it.each([
     ['above KYC level 0', { kyc: { level: 10 }, capabilities: { canLinkVerifiedAccount: false } }],
     ['at KYC level 0 when the API denies it', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: false } }],
-    ['without the field above level 0', { kyc: { level: 10 } }],
-    ['without the field for a terminated account', { kyc: { level: -10 } }],
-    ['without the field for a rejected account', { kyc: { level: -20 }, capabilities: {} }],
+    ['without the field at level 0', { kyc: { level: 0 } }],
+    ['without the field in the capabilities at level 0', { kyc: { level: 0 }, capabilities: {} }],
+    ['with a malformed field at level 0', { kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: 'true' } }],
   ])('does not show the already-verified link %s', async (_, user) => {
     mockUser = user;
     mockHasBankAccount = false;
