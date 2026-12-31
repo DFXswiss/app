@@ -1282,6 +1282,43 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
 // cannot import); a device that finds another title refuses the challenge, so a change of the package shows here.
 const SPARK_IDENTITY_PROOF_TITLE = 'DFX wallet: prove Spark identity';
 
+// The Spark session of the handbook (window.__dfxHandbookSpark, passkey-spark.tsx): running, with a balance, as the
+// package's hook takes it; no device session runs. Spark's receive on the network page is then the Spark
+// address of wallet-api's receive answer.
+export async function installSparkSession(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () =>
+        Promise.resolve({
+          session: null,
+          wallet: { status: 'idle', errorCode: null, balanceSats: 21000, syncedAt: '2026-12-01T10:00:00.000Z' },
+        }),
+      payments: () => Promise.resolve({ payments: [] }),
+      sends: () => Promise.resolve({ sends: [] }),
+      receive: (request: { method: string }) =>
+        Promise.resolve({
+          id: '5d0c7a52-7a0f-4a0e-9c53-2f1d8e3b6a11',
+          method: request.method,
+          amountSats: null,
+          amountFiat: null,
+          rate: null,
+          description: null,
+          status: 'ready',
+          paymentRequest: `sparkrt1pgss${'9qxpqysgqumsaedlu'.repeat(3)}xk7sz8`,
+          errorCode: null,
+          invoiceExpiresAt: null,
+          paid: null,
+          paidAt: null,
+          paymentId: null,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-01T10:00:01.000Z',
+        }),
+    };
+  });
+}
+
 /**
  * wallet-api's challenge of the Spark identity proof (`POST /v1/wallet/spark/identity-challenge`), which the device
  * signs before it stores its Spark address: the message of the session's account, as wallet-api builds it

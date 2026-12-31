@@ -318,9 +318,10 @@ function SparkClaimAlert({ text }: { text: string }): JSX.Element {
   );
 }
 
-// Lightning on the home page beside the asset list, whose asset BTC includes its balance (owner's rule: a balance is
-// listed by asset, never by blockchain): no balance, only what the visitor has to know about the session or an incoming
-// payment. A session that starts, or pauses while the page is in the background or offline, needs no word here.
+// Lightning on the home page (owner's rule: a balance is listed by asset, never by blockchain): no balance, with
+// wallet-api's asset list, whose asset BTC includes it, and without that list alike; only what the visitor has to know
+// about the session or an incoming payment. A session that starts, or pauses while the page is in the background or
+// offline, needs no word here.
 export function PasskeySparkNotice(): JSX.Element | null {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
@@ -345,11 +346,11 @@ export function PasskeySparkNotice(): JSX.Element | null {
   );
 }
 
-// The Lightning balance as wallet-api has it, on Receive and on a home page without the asset list, with how fresh it
-// is there (`syncedAt`), or what the session says instead. Its value in the wallet's display currency is the one
-// wallet-api computed (`balance.fiat` of the package, passed through): the row shows it while wallet-api names one for
-// that currency and nothing otherwise; the app prices nothing itself. `stale` is wallet-api's word that at least one of
-// its three prices is missing.
+// The Lightning balance as wallet-api has it, on Receive only (the home page shows none), with how fresh it is there
+// (`syncedAt`), or what the session says instead. Its value in the wallet's display currency is the one wallet-api
+// computed (`balance.fiat` of the package, passed through): the row shows it while wallet-api names one for that currency
+// and nothing otherwise; the app prices nothing itself. `stale` is wallet-api's word that at least one of its three
+// prices is missing.
 export function PasskeySparkBalance({ currency }: { currency: WalletCurrency }): JSX.Element | null {
   const { translate, locale } = useSettingsContext();
   const spark = usePasskeySpark();

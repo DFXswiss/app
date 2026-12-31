@@ -599,6 +599,41 @@ describe('PasskeySparkNotice', () => {
     expect(screen.queryByTestId('passkey-spark-claim')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['is not reachable', walletState({ session: { status: 'retrying' } }), SPARK_RETRYING],
+    ['stopped without a reason', walletState({ session: { status: 'stopped' } }), SPARK_UNAVAILABLE],
+  ])('says so while Lightning %s', async (_case, wallet, text) => {
+    await renderNotice(wallet);
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+    expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
+  });
+
+  it('says that Lightning is unavailable where its session could not be built', async () => {
+    mockSparkSession.mockImplementation(() => {
+      throw new Error('unknown network');
+    });
+    mockUseSparkWallet.mockReturnValue(walletState());
+    render(
+      <PasskeySparkScope open={passkey()} config={SPARK_ON}>
+        <PasskeySparkNotice />
+      </PasskeySparkScope>,
+    );
+    await settle();
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_UNAVAILABLE);
+    expect(screen.queryByTestId('passkey-spark-claim')).not.toBeInTheDocument();
+  });
+
+  it('says both while Lightning is not reachable and an incoming payment waits', async () => {
+    await renderNotice(
+      walletState({ session: { status: 'retrying' }, balance: { walletErrorCode: 'claim-sign-context' } as never }),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_RETRYING);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'An incoming payment could not be added to your balance yet. It is added with a later update.',
+    );
+    expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
+  });
+
   it('says that an incoming payment waits, beside a session that runs', async () => {
     await renderNotice(walletState({ balance: { walletErrorCode: 'claim-sign-context' } as never }));
     expect(screen.getByTestId('passkey-spark-claim')).toHaveTextContent(

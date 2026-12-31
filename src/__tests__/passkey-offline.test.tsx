@@ -828,10 +828,11 @@ describe('PasskeyDesk offline', () => {
     expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
     // Offline, Mutinynet is not available either; nothing is read for it.
     mockClient.mutinynetAccount.mockClear();
-    const rows = screen.getAllByTestId('passkey-asset-row');
-    expect(rows.map((row) => row.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
-    expect(rows[0]).toHaveAttribute('data-state', 'unavailable');
-    expect(rows[1]).toHaveAttribute('data-state', 'unavailable');
+    const notices = screen.getAllByTestId('passkey-testnet-network-notice');
+    expect(notices.map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
+    expect(notices[0]).toHaveAttribute('data-state', 'unavailable');
+    expect(notices[1]).toHaveAttribute('data-state', 'unavailable');
+    expect(screen.queryByTestId('passkey-asset-row')).not.toBeInTheDocument();
     expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
   });
 
@@ -1659,6 +1660,29 @@ describe('PasskeyDesk offline', () => {
     setOnline(false);
     expect(screen.getByTestId('passkey-offline-desk')).toBeInTheDocument();
     expect(screen.queryByTestId('passkey-assets-error')).not.toBeInTheDocument();
+  });
+
+  // Lightning on: the Bitcoin account is only one network of its asset, so neither its amount nor its value is kept.
+  it.each([
+    ['the portfolio off', false, undefined],
+    ['the asset list off', true, 1200],
+  ])('keeps no amount of the Bitcoin account while Lightning is on, with %s', async (_case, portfolioOn, total) => {
+    if (portfolioOn) mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+    mockGetConfig.mockResolvedValue({
+      networks: { BitcoinRegtest: true, Spark: true, Lightning: true },
+      families: { bitcoin: true, evm: false, spark: true },
+      features: { portfolioHistory: portfolioOn },
+    });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.holdingsMissing).toBe(true));
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(total));
+    expect(getWalletDisplay()?.display.bitcoin).toBeUndefined();
+    setOnline(false);
+    await click('Show wallet');
+    const desk = screen.getByTestId('passkey-offline-desk');
+    expect(within(desk).getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+    expect(document.getElementById('passkey-wallet-details')).not.toHaveTextContent('BTC');
   });
 
   // The history list the home page shows decides the history of the copy: the merged history of wallet-api while it
