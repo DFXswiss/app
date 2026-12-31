@@ -49,7 +49,7 @@ fi
 # The dev server takes its API address from the environment first (playwright.config.ts passes it on).
 export REACT_APP_API_URL="$API_URL"
 
-# Run the by-hand Playwright project (the visual gate runs only in CI) with all arguments passed through
+# Run the by-hand Playwright project (the visual gate runs only in its pinned image) with all arguments passed through
 echo -e "${GREEN}Running Playwright tests...${NC}"
 echo ""
 npx playwright test --project=local "$@"

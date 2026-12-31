@@ -482,6 +482,9 @@ require(path);`,
     const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
     expect(form.type).toBe(WalletTrade);
     expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
+    const evm = { address: '0xe0', networks: ['Ethereum'], signLogin: jest.fn() };
+    const withEvm = walletTrade('buy', { blockchain: 'Bitcoin', onDone, onBusy, onHolding, evm });
+    expect(withEvm.props).toMatchObject({ evm });
   });
 
   it('hands the support pages to the passkey connector for /wallet/support and below', async () => {
@@ -495,9 +498,9 @@ require(path);`,
     expect(pages.props).toEqual({ page: 'support-new', actions });
   });
 
-  // The wallet requests the code of the support pages on their arrival, beside its DFX sign-in (docs/100-ms-rule.md).
-  // An unhandled chunk error would reach installChunkErrorHandling (src/util/client-error.ts), which reports it and
-  // reloads the page; the slot requests the code again instead.
+  // The wallet requests the code of the support pages on their arrival, beside its DFX sign-in
+  // (docs/response-time-rule.md). An unhandled chunk error would reach installChunkErrorHandling
+  // (src/util/client-error.ts), which reports it and reloads the page; the slot requests the code again instead.
   it('hands the request of the support code to the passkey connector, which handles a failed chunk request so no unhandled rejection fires', async () => {
     renderConnect(WalletType.PASSKEY);
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
@@ -544,7 +547,8 @@ require(path);`,
   });
 
   // The wallet requests the code of the KYC flow on the arrival of its page, beside its DFX sign-in
-  // (docs/100-ms-rule.md); a failed chunk request is handled, so no unhandled rejection reaches installChunkErrorHandling.
+  // (docs/response-time-rule.md); a failed chunk request is handled, so no unhandled rejection reaches
+  // installChunkErrorHandling.
   it('hands the request of the KYC code to the passkey connector, which handles a failed chunk request', async () => {
     renderConnect(WalletType.PASSKEY);
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();

@@ -22,7 +22,7 @@ const path = require('node:path');
 const { TIMES, listAt } = require('../test-runs/entries');
 const { IGNORE_PROBLEMS, ignoreState, ownRows } = require('../test-runs/list');
 const { importsOfSource, screensOfSource } = require('./routes');
-const { ROOT, ROW, byPath } = require('./update');
+const { ROOT, byPath, matchRow } = require('./update');
 
 const APP = 'src/App.tsx';
 const LIST = 'docs/response-times.csv';
@@ -100,9 +100,8 @@ function touchedPages(base, head, changed) {
 
 // Each row by its page: `duration` and `time` ('' when never measured) and `until`. A line that is no row counts as none.
 function rowsOf(root, { commit }) {
-  const rows = listAt(TIMES, (...args) => git(root, ...args), commit, LIST)
-    .split('\n')
-    .map((line) => ROW.exec(line));
+  const [header, ...lines] = listAt(TIMES, (...args) => git(root, ...args), commit, LIST).split('\n');
+  const rows = lines.map((line) => matchRow(header, line));
   return new Map(
     rows.filter(Boolean).map(([, page, duration = '', time = '', until = '']) => [page, { duration, time, until }]),
   );

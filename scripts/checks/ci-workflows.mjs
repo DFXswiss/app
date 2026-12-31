@@ -53,20 +53,14 @@ export const DISABLED = new Set(['handbook-deploy.yaml', 'prd.yml']);
 // Jest scope of pr.yml), so the mean is no limit and no estimate of one run.
 export const MEASUREMENTS = {
   'auto-release-pr.yaml': { mean: 23.6, n: 20 },
-  'codeql.yml': { mean: 123.8, n: 5 },
   'dev.yml': { mean: 299.2, n: 20 },
   'dynamic/github-code-quality/codeql': { mean: 121.8, n: 20 },
-  'full-stack-e2e.yml': { mean: 2040.2, n: 4 },
-  'handbook-check.yaml': { mean: 57, n: 5 },
   'handbook-deploy.yaml': { mean: 45.5, n: 20 },
-  'pr-review-bot.yml': { mean: 130, n: 5 },
   'pr.yml': { mean: 251.4, n: 20 },
   'prd.yml': { mean: 304.2, n: 4 },
   'release-gate-main.yml': { mean: 11.9, n: 20 },
   'release-source-branch.yml': { mean: 20.8, n: 20 },
   'stg.yml': { mean: 318.1, n: 16 },
-  'visual-update.yml': { mean: 576.1, n: 20 },
-  'visual.yml': { mean: 439.1, n: 20 },
 };
 
 const NONE = '—';
@@ -83,26 +77,14 @@ export const DYNAMIC = {
 // The canonical branch cells and the digest (digestOf) of every workflow file.
 export const WORKFLOWS = {
   'auto-release-pr.yaml': { ...cells(NONE, 'push', 'push'), digest: '1752b9f8c6e0f52b' },
-  'codeql.yml': { ...OFF, digest: 'ff6b21ca1ecafe83' },
   'dev.yml': { ...cells(NONE, NONE, 'push'), digest: '98af066b5012525d' },
-  'full-stack-e2e.yml': { ...OFF, digest: '03a4e2d5195e4114' },
-  'handbook-check.yaml': { ...OFF, digest: 'c4a313e3701a4505' },
-  'handbook-deploy.yaml': { ...OFF, digest: 'c1d3944fec7a0c99' },
-  'heavy-cancel-codeql.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
-  'heavy-cancel-full-stack-e2e.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
-  'heavy-cancel-handbook-check.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
-  'heavy-cancel-pr-review-bot.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
-  'heavy-cancel-visual-update.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
-  'heavy-cancel-visual.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
+  'handbook-deploy.yaml': { ...OFF, digest: '91fb264ddce55baa' },
   'light-cancel-pr-ci.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
-  'pr-review-bot.yml': { ...OFF, digest: 'fefa3d20db4db215' },
-  'pr.yml': { ...cells('push', NONE, 'push + PR after Review 1'), digest: '91046ae6906e6fbd' },
+  'pr.yml': { ...cells('push', NONE, 'push + PR after Review 1'), digest: '74fc0898e355e9b3' },
   'prd.yml': { ...OFF, digest: '33fd63b22ec94cbd' },
   'release-gate-main.yml': { ...cells('release PR', NONE, NONE), digest: '8b5d80b540a2d5a8' },
   'release-source-branch.yml': { ...RELEASE, digest: '3072d6a8cdfbb813' },
   'stg.yml': { ...cells(NONE, 'push', NONE), digest: 'ec4acf581509ea06' },
-  'visual-update.yml': { ...OFF, digest: 'fcb2cda1b1424746' },
-  'visual.yml': { ...OFF, digest: '6701a5035e452ff8' },
 };
 
 // The workflows the Hub of agent.dfx.swiss replaced, by file and name: the A38 guard and its pull request signal, and
