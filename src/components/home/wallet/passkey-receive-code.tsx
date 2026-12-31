@@ -14,7 +14,7 @@ import { TEST_VALUE_HINT } from './passkey-wallet-card';
 // address in one line, which shows the whole address when tapped, then Copy and, where the browser shares, Share.
 // `whole`: the address reads as one word (a Lightning address), and its QR code holds the payment link, as in
 // ReceiveDeposit. With an asked amount (`request`) the card shows the amount, its value and the note above the code, and
-// the code, Copy and Share carry the payment link or the invoice of it.
+// the code, Copy and Share carry the payment link of it.
 export default function PasskeyReceiveCode({
   address,
   whole,

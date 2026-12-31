@@ -1052,8 +1052,8 @@ export function ReceiveDeposit({
   shown: string | undefined;
   whole: boolean;
   notice?: ReactNode;
-  // Glass design only: the sign of the network in the code, the asked amount, whose payment link or invoice Copy and
-  // Share then hand over, and the row that asks for one.
+  // Glass design only: the sign of the network in the code, the asked amount, whose payment link Copy and Share then
+  // hand over, and the row that asks for one.
   sign?: QrSign;
   request?: ReceiveRequest;
   amount?: ReactNode;
@@ -1096,7 +1096,6 @@ export function ReceiveDeposit({
         ) : (
           notice
         )}
-        {/* One place with and without the code: what was typed stays while an invoice is created. */}
         {amount}
         {status}
       </div>

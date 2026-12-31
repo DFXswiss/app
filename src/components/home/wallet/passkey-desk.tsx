@@ -2398,8 +2398,7 @@ export default function PasskeyDesk({
   const localChain = build === 'loc' || build === 'test';
   // What the Spark session receives: a Lightning invoice where wallet-api offers the network Lightning, the Spark
   // address where it offers the network Spark.
-  // The glass design shows no invoice form here: its Lightning page has the wallet's Lightning address, and the invoice
-  // of an asked amount (LightningAsk).
+  // The glass design shows no invoice form here: its Lightning page has the wallet's Lightning address.
   const sparkMethods = sparkReceiveMethods(!glass && networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
   // The glass design names the kinds On-Chain, Spark and Lightning only on Receive.
   const bitcoinName = glass && page !== 'receive' && page !== 'receive-address' ? 'Bitcoin' : 'Bitcoin Onchain';

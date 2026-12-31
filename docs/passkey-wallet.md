@@ -848,21 +848,15 @@ der Browser das Kopieren ab, sagt sie **Not copied**. Screenreader hören den ga
 Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
 ist nicht kopiert. Ohne `walletGlassDesign` steht die Adresse ganz in Vierergruppen da, und die Aktionen sind Kacheln.
 
-Mit `walletGlassDesign` klappt unter der Karte die Zeile **Set an amount** auf. Dort gibst du einen Betrag in BTC oder,
-solange wallet-api einen Preis nennt, in deiner Anzeigewährung ein und, wenn du willst, eine **Note for the payer**. Nach
-**Apply** stehen Betrag, Wert und Notiz über dem QR-Code, die Zeile heisst **Change amount**, und **Remove** nimmt den
-Betrag wieder weg. Der Code, **Copy** und **Share** enthalten dann bei **On-Chain** den Zahlungslink mit Betrag und Notiz
-(BIP 21), den das Gerät aus der gezeigten Adresse baut, und bei **Lightning** eine Rechnung von wallet-api; ohne laufende
-Spark-Sitzung fehlt die Zeile dort. Eine Spark-Adresse trägt keinen Betrag, darum gibt es die Zeile unter **Spark** nicht.
-Trifft eine Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach der
-Bestätigung **Payment received**, mit Betrag, Netz, Notiz und Status. Für Spark und für eine Zahlung an die
-Lightning-Adresse ohne Betrag zeigt die Seite das nicht. Ist die Rechnung abgelaufen oder kann das Paket sie nicht mehr
-nachlesen, bietet die Seite sie nicht mehr an, nur **New invoice**. Kürzt wallet-api einen langen Verlauf, gilt nur eine
-noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint.
-
-Bekannter Mangel: Auch hier liest das Paket die offene Rechnung alle fünf Sekunden nach. Das verletzt die
-[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
-die Zahlung muss als Ereignis in unter einer Sekunde ankommen.
+Mit `walletGlassDesign` klappt bei **On-Chain** unter der Karte die Zeile **Set an amount** auf. Dort gibst du einen
+Betrag in BTC oder, solange wallet-api einen Preis nennt, in deiner Anzeigewährung ein und, wenn du willst, eine **Note
+for the payer**. Nach **Apply** stehen Betrag, Wert und Notiz über dem QR-Code, die Zeile heisst **Change amount**, und
+**Remove** nimmt den Betrag wieder weg. Der Code, **Copy** und **Share** enthalten dann den Zahlungslink mit Betrag und
+Notiz (BIP 21), den das Gerät aus der gezeigten Adresse baut. Unter **Spark** und **Lightning** gibt es die Zeile nicht.
+Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Stelle des Codes **Payment on its way**, nach
+der Bestätigung **Payment received**, mit Betrag, Netz, Notiz und Status. Für Spark und Lightning zeigt die Seite das
+nicht. Kürzt wallet-api einen langen Verlauf, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue
+erscheint.
 
 ![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
 

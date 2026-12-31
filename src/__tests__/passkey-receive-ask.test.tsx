@@ -1,22 +1,20 @@
 // Asking for an amount on Receive in the glass design (passkey-receive-ask.tsx, passkey-receive-amount.tsx) and the
-// payment that then comes in: On-Chain the payment link of the amount, over Lightning the invoice of the Spark session,
-// nothing for Spark. The codes are the real ones, read back with the sign of the network over their middle.
-const mockSpark = jest.fn();
-const mockStatusText = jest.fn();
+// payment that then comes in: On-Chain the payment link of the amount, nothing for Spark and Lightning, also while a Spark
+// session runs. The codes are the real ones, read back with the sign of the network over their middle.
+const mockReceive = jest.fn();
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ locale: 'en-US', translate: (_namespace: string, text: string) => text }),
 }));
 jest.mock('../components/home/wallet/passkey-spark', () => ({
-  usePasskeySpark: () => mockSpark(),
-  sparkStatusText: () => mockStatusText(),
+  usePasskeySpark: () => ({ status: 'open', wallet: { receiving: { status: 'idle' }, receive: mockReceive } }),
+  sparkStatusText: () => undefined,
   PasskeySparkBalance: () => null,
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import jsQR from 'jsqr';
 import type { ReactNode } from 'react';
-import { PASSKEY_ERROR_FALLBACK } from '../components/home/wallet/passkey-error-text';
 import { PRICES_NOT_CURRENT, type SendFiat } from '../components/home/wallet/passkey-fiat-value';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { PasskeyNetworkReceive, type NetworkSources } from '../components/home/wallet/passkey-network-receive';
@@ -24,11 +22,7 @@ import PasskeyQrMark, { type QrSign } from '../components/home/wallet/passkey-qr
 import { PAYMENT_INCOMING, type IncomingRow } from '../components/home/wallet/passkey-receive-ask';
 import { bitcoinPaymentLink } from '../components/home/wallet/passkey-receive-request';
 import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
-import {
-  SPARK_RECEIVE_EXPIRED,
-  SPARK_RECEIVE_PAID,
-  SPARK_RECEIVE_TEXTS,
-} from '../components/home/wallet/passkey-spark-receive';
+import { SPARK_RECEIVE_PAID } from '../components/home/wallet/passkey-spark-receive';
 import { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 import { markedCode, QrBasic } from '../components/payment/qr-code';
 import { Lnurl } from '../util/lnurl';
@@ -36,16 +30,9 @@ import { Lnurl } from '../util/lnurl';
 const BITCOIN = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 const SPARK = `spark1${'p'.repeat(62)}`;
 const LIGHTNING = 'satoshi@example.org';
-const INVOICE = `lnbc50u1p${'q9x8gf2tvdw0s3jn54khce6mua7l'.repeat(9)}`;
 
-const receive = jest.fn();
-const resetReceive = jest.fn();
 const writeText = jest.fn();
 const share = jest.fn();
-
-function session(receiving: object): void {
-  mockSpark.mockReturnValue({ status: 'open', wallet: { receiving, receive, resetReceive } });
-}
 
 // wallet-api's price of one bitcoin: 80'000 in every currency.
 function fiat(marks: { testValue?: boolean; stale?: boolean } = {}): SendFiat {
@@ -152,10 +139,7 @@ const code = () => readCode(screen.getByTestId('passkey-receive-qr'));
 beforeAll(preloadSendGlass);
 
 beforeEach(() => {
-  receive.mockReset().mockResolvedValue(undefined);
-  resetReceive.mockReset();
-  mockStatusText.mockReset().mockReturnValue(undefined);
-  mockSpark.mockReset().mockReturnValue(undefined);
+  mockReceive.mockReset();
   writeText.mockReset().mockResolvedValue(undefined);
   share.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -179,8 +163,6 @@ describe('a code with the sign of its network', () => {
     ['onchain', bitcoinPaymentLink(BITCOIN, { sats: '12345678', note: 'Dinner on Saturday with everyone' })],
     ['onchain', bitcoinPaymentLink(BITCOIN, { sats: '12345678', note: 'ü'.repeat(80) })],
     ['lightning', Lnurl.addressToPaymentLink(LIGHTNING)],
-    ['lightning', INVOICE],
-    ['lightning', `${INVOICE}${INVOICE}`],
     ['spark', SPARK],
   ] as [QrSign, string][])('stays readable for %s: %s', (sign, data) => {
     const { container } = render(<QrBasic data={data} frame={false} mark={<PasskeyQrMark sign={sign} />} />);
@@ -219,7 +201,6 @@ describe('On-Chain with an amount', () => {
     expect(writeText).toHaveBeenLastCalledWith(link);
     await press('Share');
     expect(share).toHaveBeenLastCalledWith({ text: link });
-    expect(receive).not.toHaveBeenCalled();
   });
 
   it('removes the amount again and starts empty after it', async () => {
@@ -415,115 +396,20 @@ describe('a payment that comes in while Receive is open', () => {
   });
 });
 
-describe('Lightning with an amount', () => {
-  const answer = (patch: object = {}) => ({
-    status: 'ready',
-    request: { method: 'bolt11' },
-    paymentRequest: INVOICE,
-    paid: false,
-    expired: false,
-    receive: { amountSats: 50000 },
-    ...patch,
-  });
-
-  it.each([
-    ['without a Spark session', undefined, undefined],
-    ['while the session is not there', { status: 'unavailable' }, undefined],
-    ['while the session does not run', 'open', 'paused'],
-  ])('keeps the address alone %s', async (_name, spark, status) => {
-    if (spark === 'open') session({ status: 'idle' });
-    else mockSpark.mockReturnValue(spark);
-    mockStatusText.mockReturnValue(status);
+describe('the networks without an amount', () => {
+  it('shows the Lightning address alone, with the sign of Lightning, and asks the Spark session for no invoice', async () => {
     await show('lightning');
     expect(code()).toBe(Lnurl.addressToPaymentLink(LIGHTNING));
+    expect(screen.getByTestId('passkey-qr-mark')).toHaveAttribute('data-sign', 'lightning');
+    expect(screen.queryByTestId('passkey-receive-amount')).toBeNull();
+    await press('Copy');
+    expect(writeText).toHaveBeenLastCalledWith(LIGHTNING);
+    expect(mockReceive).not.toHaveBeenCalled();
+  });
+
+  it('offers no amount for Spark, whose address carries none', async () => {
+    await show('spark');
+    expect(screen.getByText(SPARK)).toBeInTheDocument();
     expect(screen.queryByTestId('passkey-receive-amount')).toBeNull();
   });
-
-  it('asks the session for the invoice once and shows only its answer', async () => {
-    session({ status: 'idle' });
-    const { again } = await show('lightning');
-    await ask('0.0005', 'Tea');
-    expect(receive).toHaveBeenCalledTimes(1);
-    expect(receive).toHaveBeenCalledWith('bolt11', 50000, 'Tea');
-    const waiting = () => expect(screen.getByText(SPARK_RECEIVE_TEXTS.bolt11.pending)).toBeInTheDocument();
-    waiting();
-    // The row stays the same one while the code gives way to the waiting line, and keeps the focus.
-    expect(screen.getByRole('button', { name: 'Change amount' })).toHaveFocus();
-    session({ status: 'pending', request: { method: 'bolt11' } });
-    await again('lightning');
-    waiting();
-    // The answer to another request of the session is not this invoice.
-    session(answer({ request: { method: 'sparkAddress' }, paymentRequest: SPARK }));
-    await again('lightning');
-    waiting();
-
-    session(answer());
-    await again('lightning');
-    expect(code()).toBe(INVOICE);
-    expect(screen.getByTestId('passkey-receive-asked')).toHaveTextContent('0.0005 BTCTea');
-    await press('Copy');
-    expect(writeText).toHaveBeenLastCalledWith(INVOICE);
-
-    await press('Change amount');
-    await press('Remove');
-    expect(resetReceive).toHaveBeenCalledTimes(1);
-    expect(code()).toBe(Lnurl.addressToPaymentLink(LIGHTNING));
-  });
-
-  it('says why the invoice failed, and asks again only where wallet-api allows it', async () => {
-    session({ status: 'idle' });
-    const { again } = await show('lightning');
-    await ask('0.0005');
-    session({ status: 'failed', request: { method: 'bolt11' }, userMessage: 'Too much for now.' });
-    await again('lightning');
-    expect(screen.getByRole('alert')).toHaveTextContent('Too much for now.');
-    await press('Try again');
-    expect(receive).toHaveBeenCalledTimes(2);
-    expect(receive).toHaveBeenLastCalledWith('bolt11', 50000, undefined);
-    session({ status: 'failed', request: { method: 'bolt11' }, retryable: false });
-    await again('lightning');
-    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_FALLBACK);
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-  });
-
-  it.each([
-    ['has expired', { expired: true }, SPARK_RECEIVE_EXPIRED],
-    ['is followed no more', { followErrorCode: 'SessionInvalid' }, PASSKEY_ERROR_FALLBACK],
-  ])('offers a new invoice once this one %s', async (_name, patch, text) => {
-    session({ status: 'idle' });
-    const { again } = await show('lightning');
-    await ask('0.0005');
-    session(answer(patch));
-    await again('lightning');
-    expect(screen.getByRole('alert')).toHaveTextContent(text);
-    expect(screen.queryByTestId('passkey-receive-qr')).toBeNull();
-    await press('New invoice');
-    expect(receive).toHaveBeenCalledTimes(2);
-  });
-
-  it.each([
-    [50000, '+0.0005 BTC'],
-    [null, '+0.0004 BTC'],
-  ])('shows the paid invoice with the amount of wallet-api (%s), else the asked one', async (amountSats, text) => {
-    const onDone = jest.fn();
-    session({ status: 'idle' });
-    const { again } = await show('lightning', { onDone });
-    await ask('0.0004');
-    session(answer({ paid: true, receive: { amountSats } }));
-    await again('lightning', { onDone });
-    const done = screen.getByTestId('passkey-send-done');
-    expect(done).toHaveTextContent(SPARK_RECEIVE_PAID);
-    expect(done).toHaveTextContent(text);
-    expect(done).toHaveTextContent('Lightning');
-    await press('Done');
-    expect(resetReceive).toHaveBeenCalledTimes(1);
-    expect(onDone).toHaveBeenCalledTimes(1);
-  });
-});
-
-it('offers no amount for Spark, whose address carries none', async () => {
-  session({ status: 'idle' });
-  await show('spark');
-  expect(screen.getByText(SPARK)).toBeInTheDocument();
-  expect(screen.queryByTestId('passkey-receive-amount')).toBeNull();
 });

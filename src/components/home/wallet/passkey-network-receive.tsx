@@ -29,7 +29,7 @@ import {
 } from './passkey-network-mode';
 import type { SendFiat } from './passkey-fiat-value';
 import type { QrSign } from './passkey-qr-mark';
-import { LightningAsk, OnchainAsk, type AskView, type IncomingRow } from './passkey-receive-ask';
+import { OnchainAsk, type AskView, type IncomingRow } from './passkey-receive-ask';
 import type { ReceiveRequest } from './passkey-receive-request';
 import type { OpenPasskey } from './passkey-session';
 import { CHOICE_OFF, CHOICE_ON, ReceiveDeposit, ReceiveDfxNotice, useReceiveMain } from './passkey-transfer';
@@ -59,12 +59,10 @@ export const TRADE_MAINNET_ONLY = 'Buying and selling with your bank is only ava
 
 // What the deposit view of a network shows. `whole`: the text is a name (a Lightning address), shown in one piece.
 export type DepositState =
-  // `text`: what is awaited, where it is not the address.
-  | { status: 'loading'; text?: string }
+  | { status: 'loading' }
   | { status: 'ready'; address: string; whole?: boolean }
   | { status: 'unavailable'; detail?: string }
-  // `retryLabel`: the button's text where it is not Try again.
-  | { status: 'error'; text: string; retry?: () => void; retryLabel?: string };
+  | { status: 'error'; text: string; retry?: () => void };
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
@@ -184,7 +182,7 @@ export function PasskeyDepositView({
   if (state.status === 'loading') {
     note = (
       <p role="status" data-testid="passkey-deposit-loading" className={noteBox}>
-        {t(state.text ?? ADDRESS_LOADING)}
+        {t(ADDRESS_LOADING)}
       </p>
     );
   } else if (state.status === 'unavailable') {
@@ -208,7 +206,7 @@ export function PasskeyDepositView({
             onClick={state.retry}
             className="mt-2 min-h-11 rounded-[12px] border border-dfxGray-500 bg-white px-4 text-sm font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
           >
-            {t(state.retryLabel ?? 'Try again')}
+            {t('Try again')}
           </button>
         )}
       </div>
@@ -504,7 +502,8 @@ export function PasskeyNetworkReceive({
     />
   );
   const unavailable = (network: WalletNetwork) => view(network)({ status: 'unavailable' });
-  // The glass design buys from the selection behind Receive; its card has the sign of the network and an asked amount.
+  // The glass design buys from the selection behind Receive; its card has the sign of the network, and On-Chain an
+  // asked amount.
   const glassView =
     (network: 'bitcoin' | 'lightning') =>
     ({ state, request, amount }: AskView): JSX.Element => (
@@ -533,13 +532,7 @@ export function PasskeyNetworkReceive({
       view('bitcoin')(state)
     );
   const lightningView = (state: DepositState) =>
-    glass ? (
-      <LightningAsk state={state} fiat={sources.fiat} onDone={onDone}>
-        {glassView('lightning')}
-      </LightningAsk>
-    ) : (
-      view('lightning')(state)
-    );
+    glass ? glassView('lightning')({ state }) : view('lightning')(state);
 
   function deposit(network: WalletNetwork): JSX.Element {
     if (network === 'bitcoin') {

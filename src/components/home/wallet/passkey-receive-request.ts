@@ -12,7 +12,7 @@ export interface AskedAmount {
 
 // What the deposit card shows and hands over for an asked amount.
 export interface ReceiveRequest extends AskedAmount {
-  // The payment link or the invoice: the code, Copy and Share all carry exactly this text.
+  // The payment link: the code, Copy and Share all carry exactly this text.
   payload: string;
 }
 
