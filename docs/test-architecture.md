@@ -1258,13 +1258,13 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `carfEnable` and `carfReciprocal` of Austria and the Netherlands, for the case of the FAQ below the form.
 - **The FAQ of the tax self-certification depends on what front-api's country list carries.** The FAQ shows only when
   the browser's `/v1/country` answer names states with `carfEnable` and `carfReciprocal` both true. That answer comes
-  from front-api's database route here, which selects its columns itself. While it does not select these two, the FAQ
-  case of `e2e-stack/specs/kyc-tax-residence.spec.ts` checks that the FAQ is absent, then answers the browser's
-  `/v1/country` with the API's own list and checks the FAQ with it (annotation `front-api:carfStates=off`), and
-  `e2e-stack/specs/kyc.spec.ts` compares the two country lists without the two fields. A green run with that annotation
-  does **not** prove that a customer behind front-api's database route sees the FAQ. The settings of the other
-  countries come from the seed the API runs at its boot on `loc`; the case compares the FAQ with them and does **not**
-  prove that they match the official list of states, nor what the migration writes in production.
+  from front-api's database route here, which selects its columns itself. The FAQ case of
+  `e2e-stack/specs/kyc-tax-residence.spec.ts` and the country case of `e2e-stack/specs/kyc.spec.ts` compare that answer
+  with the API's own: both fail when the API sends the two fields and front-api leaves them out. With an API that sends
+  neither (annotation `dfx-api:carfStates=off`), a green run does **not** prove that a customer sees the FAQ, only that
+  it stays away. The settings of the other countries come from the seed the API runs at its boot on `loc`; the case
+  compares the FAQ with them and does **not** prove that they match the official list of states, nor what the migration
+  writes in production.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at

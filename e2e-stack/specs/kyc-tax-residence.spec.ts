@@ -959,27 +959,18 @@ test.describe('KYC step TaxResidence', () => {
     const apiCountries = await apiGet<CarfCountry[]>('/country');
     const states = receiving(apiCountries);
     const question = page.getByRole('button', { name: 'Which states receive transaction data?', exact: true });
+    const sendsSettings = apiCountries.some((c) => 'carfEnable' in c);
     test
       .info()
-      .annotations.push(
-        { type: 'switch', description: `dfx-api:carfStates=${states.length ? 'on' : 'off'}` },
-        { type: 'switch', description: `front-api:carfStates=${served.length ? 'on' : 'off'}` },
-      );
-    if (!served.length) {
+      .annotations.push({ type: 'switch', description: `dfx-api:carfStates=${sendsSettings ? 'on' : 'off'}` });
+    // the browser's own answer, from front-api's database route, names the same states as the API: a front-api that
+    // leaves the settings out hides the FAQ from the customer and fails here
+    expect(served, 'states that receive data in the country list of the browser').toEqual(states);
+    if (!sendsSettings) {
+      // an API without the settings: the FAQ stays away, and there is nothing more to check
       await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeVisible();
       await expect(question).toHaveCount(0);
-      // an API without the settings: the FAQ stays away, and there is nothing more to check
-      if (!apiCountries.some((c) => 'carfEnable' in c)) return;
-      // scripts/up.sh sets two states, so an API with the settings names at least these
-      expect(states.length, 'states that receive data in the country list of the API').toBeGreaterThan(0);
-
-      // front-api's own read of the countries does not select the settings yet, the API sends them: the form then
-      // opens with the API's own list, so the FAQ is checked against the real settings either way
-      await page.route(
-        (url) => url.pathname === '/v1/country',
-        async (route) => route.fulfill({ response: await route.fetch(), json: apiCountries }),
-      );
-      await openStep(page, user.jwt);
+      return;
     }
 
     const statement = page.getByText(/^The automatic transmission of transaction data concerns only customers/);

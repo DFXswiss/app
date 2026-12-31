@@ -292,8 +292,10 @@ test.describe('KYC area e2e', () => {
   // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
   // with `x-front-api: db`, and each body is the API's own answer for the same rows, for a country with the four TIN
   // keys of the tax self-certification (tinIndividual, tinEntity, tinFormat, tinFormatDescription; the API has their
-  // columns since DFXswiss/backend#6927). A signed-in visitor's requests carry a token in their Authorization header,
-  // which front-api always forwards to the API, so this case runs without a session (the header is then empty).
+  // columns since DFXswiss/backend#6927), and with its two CARF settings (carfEnable, carfReciprocal) where the API
+  // sends them: a field that front-api leaves out fails here. A signed-in visitor's requests carry a token in their
+  // Authorization header, which front-api always forwards to the API, so this case runs without a session (the header
+  // is then empty).
   // The case keeps its name, since front-api's offered-routes.json points at it.
   test('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
     const answerOf = (path: string) =>
@@ -317,17 +319,7 @@ test.describe('KYC area e2e', () => {
       expect(response.headers()['x-front-api'], path).toBe('db');
       const upstream = await fetch(`${apiBase()}${path}`);
       expect(upstream.status, path).toBe(200);
-      const served = (await response.json()) as Record<string, unknown>[];
-      const expected = (await upstream.json()) as Record<string, unknown>[];
-      // front-api selects its columns itself: until it reads the two CARF settings of a country, its answer has
-      // neither key. It is then compared without them, and any other difference still fails.
-      if (!served.some((row) => 'carfEnable' in row || 'carfReciprocal' in row)) {
-        for (const row of expected) {
-          delete row.carfEnable;
-          delete row.carfReciprocal;
-        }
-      }
-      expect(served, path).toEqual(expected);
+      expect(await response.json(), path).toEqual(await upstream.json());
     }
     const countries = (await (await countryResponse).json()) as { symbol: string }[];
     expect(countries.map((country) => country.symbol)).toContain('CH');
