@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import {
   IMAGE_FILE,
   USAGE,
   checkRendered,
+  collect,
   dockerArgs,
   fileArgument,
   isCompletePng,
@@ -126,13 +128,31 @@ test('the container renders into an empty directory and sees the committed basel
   assert.deepEqual(mounts, [
     '/repo:/work',
     '/work/node_modules',
-    `/tmp/r:/work/${BASELINE_DIR}`,
+    `/work/${BASELINE_DIR}`,
+    '/tmp/r:/rendered',
     `/repo/${BASELINE_DIR}:/committed:ro`,
   ]);
   assert.equal(args[args.indexOf('--platform') + 1], 'linux/arm64');
   assert.deepEqual(args.slice(args.indexOf('play@sha256:1') + 1, -3), ['bash', '-c']);
-  assert.match(args.at(-3), /--update-snapshots=all "\$@" && .*keep-matching\.config\.ts$/);
+  assert.match(args.at(-3), /--update-snapshots=all "\$@" && .*keep-matching\.config\.ts && /);
+  assert.ok(args.at(-3).endsWith(` && ${collect(BASELINE_DIR, '/rendered')}`));
   assert.deepEqual(args.slice(-2), ['render', '/e2e/a\\.spec\\.ts$']);
+});
+
+test('the container copies its files out, but none when two names differ only in case', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-collect-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true }));
+  for (const dir of ['from', 'refused', 'to']) fs.mkdirSync(path.join(cwd, dir));
+  for (const name of ['other', 'shot']) fs.writeFileSync(path.join(cwd, 'from', name), name);
+  const bash = (script) => spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8' });
+  // The listing is given, so the test holds on a disk that ignores case as well.
+  const twins = bash(`ls() { printf '%s\\n' Shot other shot; }; ${collect('from', 'refused')}`);
+  assert.notEqual(twins.status, 0);
+  assert.deepEqual(twins.stdout.trim().split('\n').sort(), ['Shot', 'shot']);
+  assert.match(twins.stderr, /differ only in case/);
+  assert.deepEqual(fs.readdirSync(path.join(cwd, 'refused')), []);
+  assert.equal(bash(collect('from', 'to')).status, 0);
+  assert.deepEqual(fs.readdirSync(path.join(cwd, 'to')).sort(), ['other', 'shot']);
 });
 
 test('checkRendered refuses files of another spec or kind and a spec without a file', () => {
@@ -203,7 +223,7 @@ function docker(files, { arch = 'arm64\n', status = 0, during = () => {} } = {})
   const spawn = (command, args) => {
     assert.equal(command, 'docker');
     if (args[0] === 'version') return { stdout: arch };
-    const dir = args.find((arg) => arg.endsWith(`:/work/${BASELINE_DIR}`)).split(':')[0];
+    const dir = args.find((arg) => arg.endsWith(':/rendered')).split(':')[0];
     assert.deepEqual(fs.readdirSync(dir), []);
     dirs.push(dir);
     for (const [name, content] of Object.entries(files)) {
