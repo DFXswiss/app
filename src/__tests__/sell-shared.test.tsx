@@ -385,8 +385,12 @@ describe('useSellPayment', () => {
       expect(result.current.sellTxId).toBe('0xhash');
       expect(mockSend).not.toHaveBeenCalled();
       expect(mockResubmit).not.toHaveBeenCalled();
+      // wallet-api's Bitcoin account is never asked for an EVM payment.
+      expect(mockFollowed.txid).toBeUndefined();
+      expect(result.current.sentPayment).toBeUndefined();
 
       await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+      expect(mockFollowed.txid).toBe('txid');
       expect(mockSend).toHaveBeenCalledWith(ORDER);
       expect(evmPay).toHaveBeenCalledTimes(1);
     });

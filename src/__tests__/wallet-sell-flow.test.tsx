@@ -1286,7 +1286,6 @@ describe('WalletSellFlow for an EVM asset', () => {
     show(evmQuote(), done());
     expect(await screen.findByText(title)).toBeInTheDocument();
     expect(mockTrade.payments.status).toHaveBeenCalledWith('0xhash');
-    expect(mockStatus).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).not.toHaveTextContent('Bitcoin');
     if (on) expect(screen.getByText('Waiting for the Ethereum network')).toBeInTheDocument();
   });
@@ -1296,6 +1295,18 @@ describe('WalletSellFlow for an EVM asset', () => {
     show(evmQuote(), done());
     await act(async () => undefined);
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of USDC');
+  });
+
+  it('asks for the state of an EVM payment only, and drops an answer after the confirmation is left', async () => {
+    show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid' })).unmount();
+    expect(mockTrade.payments.status).not.toHaveBeenCalled();
+    let answer: (status: string) => void = () => undefined;
+    mockTrade.payments.status.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { unmount } = show(evmQuote(), done());
+    expect(mockTrade.payments.status).toHaveBeenCalledTimes(1);
+    unmount();
+    await act(async () => answer('broadcast'));
+    expect(screen.queryByText('Sale waits for confirmation')).not.toBeInTheDocument();
   });
 });
 

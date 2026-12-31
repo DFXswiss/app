@@ -398,7 +398,10 @@ export function useSellPayment({
     }
   }
 
-  const sentPayment = useSubmittedPayment(isTxDone && activeWallet === WalletType.PASSKEY ? sellTxId : undefined);
+  // wallet-api's Bitcoin account does not know an EVM payment: only a Bitcoin payment is followed.
+  const followed =
+    isTxDone && activeWallet === WalletType.PASSKEY && !(confirmedPaymentInfo && evmOrder(confirmedPaymentInfo));
+  const sentPayment = useSubmittedPayment(followed ? sellTxId : undefined);
 
   async function pay(
     paymentInfo: Sell,
