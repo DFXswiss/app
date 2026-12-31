@@ -208,6 +208,14 @@ async function click(name: string): Promise<void> {
   await act(async () => fireEvent.click(screen.getByRole('button', { name })));
 }
 
+// The page with a live update of wallet-api: a new element, so the changed live version reaches it.
+const live = () => <PasskeyHardwarePage platform={CHROME} policy={undefined} />;
+
+async function liveUpdate(view: ReturnType<typeof render>): Promise<void> {
+  mockLive += 1;
+  await act(async () => view.rerender(live()));
+}
+
 function goOffline(offline: boolean): void {
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: !offline });
   act(() => {
@@ -521,11 +529,11 @@ describe('PasskeyHardwarePage', () => {
       .mockReturnValueOnce(slowFailure.promise)
       .mockResolvedValue({ items: [] });
     setOpenPasskey(session());
-    render(<PasskeyHardwarePage platform={CHROME} />);
+    const view = render(live());
     await act(async () => setOpenPasskey(session('mainnet', 'other')));
     await act(async () => setOpenPasskey(session('mainnet', 'third')));
-    await click('Reload data');
-    await click('Reload data');
+    await liveUpdate(view);
+    await liveUpdate(view);
     expect(getWallets).toHaveBeenCalledTimes(5);
     await act(async () => {
       answer.resolve({ items: [wallet()] });
@@ -565,18 +573,165 @@ describe('PasskeyHardwarePage', () => {
   ])('keeps the balance of the later request when the earlier one %s after it', async (_name, answer) => {
     getWallets.mockResolvedValue({ items: [wallet()] });
     setOpenPasskey(session());
-    render(<PasskeyHardwarePage platform={CHROME} />);
+    const view = render(live());
     await openAccount();
     const earlier = deferred<unknown>();
     const later = deferred<unknown>();
     getBitcoinAccount.mockReturnValueOnce(earlier.promise).mockReturnValueOnce(later.promise);
     await click('Reload data');
-    await click('Reload data');
+    await liveUpdate(view);
     await act(async () => later.resolve(totalOf(300_000)));
     expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
+    // The later answer is newer than the reload asked for: nothing waits for the earlier one.
+    expect(screen.getByRole('button', { name: 'Reload data' })).toBeEnabled();
     await act(async () => answer(earlier));
     expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  // A reload never hides that it is still working (the hard rule on events, CONTRIBUTING.md, point 4).
+  describe('a read the visitor waits for', () => {
+    const LOAD_FAILED = 'Your hardware wallet accounts could not be loaded. Try again later.';
+    const SCANNED = () => wallet({ receive: null, receiveMissing: 'scanning' });
+    type Answer = ReturnType<typeof deferred<{ items: HardwareWalletEntry[] }>>;
+
+    function expectReading(text = 'Reloading…'): void {
+      const control = screen.getByRole('button', { name: text });
+      expect(control).toBeDisabled();
+      expect(control).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByTestId('hardware-reading')).toHaveAttribute('role', 'status');
+      expect(screen.getByTestId('hardware-reading')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: 'Reload data' })).not.toBeInTheDocument();
+      const reads = getWallets.mock.calls.length;
+      fireEvent.click(control);
+      expect(getWallets).toHaveBeenCalledTimes(reads);
+    }
+
+    function expectRead(): void {
+      const control = screen.getByRole('button', { name: 'Reload data' });
+      expect(control).toBeEnabled();
+      expect(control).not.toHaveAttribute('aria-busy');
+      expect(screen.queryByTestId('hardware-reading')).not.toBeInTheDocument();
+    }
+
+    // Presses "Reload data" with the answer of the list held back.
+    async function hold(): Promise<Answer> {
+      const answer: Answer = deferred();
+      getWallets.mockReturnValueOnce(answer.promise);
+      await click('Reload data');
+      expectReading();
+      return answer;
+    }
+
+    it.each<[string, () => HardwareWalletEntry, () => Promise<void>]>([
+      ['the device selection', () => wallet(), async () => undefined],
+      ['the account overview', () => wallet(), openAccount],
+      [
+        'Receive',
+        () => wallet(),
+        async () => {
+          await openAccount();
+          await click('Receive');
+        },
+      ],
+      [
+        'Receive of an account that is scanned',
+        SCANNED,
+        async () => {
+          await openAccount();
+          await click('Receive');
+        },
+      ],
+    ])('is shown in %s until its answer or its failure', async (_name, item, open) => {
+      getWallets.mockResolvedValue({ items: [item()] });
+      setOpenPasskey(session());
+      render(live());
+      await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+      await open();
+      expectRead();
+
+      const failing = await hold();
+      await act(async () => failing.reject(new Error('500')));
+      expectRead();
+      expect(screen.getByRole('alert')).toHaveTextContent(LOAD_FAILED);
+
+      // The sentence of the failure before goes with the next reload.
+      const answering = await hold();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(async () => answering.resolve({ items: [item()] }));
+      expectRead();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('is shown on the overview until the balance is in as well, or its failure', async () => {
+      getWallets.mockResolvedValue({ items: [wallet()] });
+      setOpenPasskey(session());
+      render(live());
+      await openAccount();
+      const failing = deferred<unknown>();
+      getBitcoinAccount.mockReturnValueOnce(failing.promise);
+      await click('Reload data');
+      expectReading();
+      expect(screen.getByTestId('hardware-balance')).toBeInTheDocument();
+      await act(async () => failing.reject(new Error('x')));
+      expectRead();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+
+      const answering = deferred<unknown>();
+      getBitcoinAccount.mockReturnValueOnce(answering.promise);
+      await click('Reload data');
+      expectReading();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(async () => answering.resolve(totalOf(300_000)));
+      expectRead();
+      expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
+    });
+
+    it('says one sentence on the overview when the list and the balance both fail', async () => {
+      getWallets.mockResolvedValue({ items: [wallet()] });
+      setOpenPasskey(session());
+      render(live());
+      await openAccount();
+      getWallets.mockRejectedValueOnce(new Error('500'));
+      getBitcoinAccount.mockRejectedValueOnce(new Error('x'));
+      await click('Reload data');
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(screen.queryByText(LOAD_FAILED)).not.toBeInTheDocument();
+    });
+
+    it('is the first one of the accounts and of an account as well', async () => {
+      const first: Answer = deferred();
+      getWallets.mockReturnValueOnce(first.promise);
+      setOpenPasskey(session());
+      render(live());
+      expectReading('Loading…');
+      await act(async () => first.resolve({ items: [wallet()] }));
+      expectRead();
+
+      const balance = deferred<unknown>();
+      getBitcoinAccount.mockReturnValueOnce(balance.promise);
+      await openAccount();
+      expectReading('Loading…');
+      await act(async () => balance.resolve(totalOf(300_000)));
+      expectRead();
+    });
+
+    it('is the one that opening Receive starts, and none that a live update starts', async () => {
+      getWallets.mockResolvedValue({ items: [SCANNED()] });
+      setOpenPasskey(session());
+      const view = render(live());
+      await openAccount();
+      const opening: Answer = deferred();
+      getWallets.mockReturnValueOnce(opening.promise);
+      await click('Receive');
+      expectReading();
+      await act(async () => opening.resolve({ items: [SCANNED()] }));
+      expectRead();
+
+      getWallets.mockReturnValueOnce(new Promise(() => undefined));
+      await liveUpdate(view);
+      expectRead();
+    });
   });
 
   it('shows no balance of a session that was left meanwhile, or of another account', async () => {

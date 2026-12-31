@@ -212,12 +212,19 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     return HARDWARE_DEVICES.map((device) => deviceSupport(device, browser));
   }, [platform, policy]);
   const bitbox = support.find((entry) => entry.device === 'bitbox02') as DeviceSupport;
-  const [list, setList] = useState<{ items?: HardwareWalletEntry[]; failed: boolean }>({ failed: false });
-  const [account, setAccount] = useState<{ id: string } & AccountView>();
+  // `answered`: how many of the reads the visitor asked for the shown answer, or failure, is an answer to.
+  const [list, setList] = useState<{ items?: HardwareWalletEntry[]; failed: boolean; answered: number }>({
+    failed: false,
+    answered: -1,
+  });
+  const [account, setAccount] = useState<{ id: string; answered: number } & AccountView>();
   // "Reload data", and every change this page made at wallet-api.
   const [reloads, setReloads] = useState(0);
   // Every opening of Receive reads the list, which names the address (RCV-4).
   const [receives, setReceives] = useState(0);
+  // What was asked for when a read starts, also one that an older render started (`loadWallet` of the send).
+  const wanted = useRef({ list: 0, account: 0 });
+  wanted.current = { list: reloads + receives, account: reloads };
   // The opened account and the view of it; the device the visitor chose in the selection shows its guide while set.
   const [opened, setOpened] = useState<{ id: string; view: View }>();
   const [chosen, setChosen] = useState<HardwareDevice>();
@@ -266,15 +273,17 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   useEffect(() => {
     if (!loads || !open) return;
     const newest = newestList();
+    const answered = wanted.current.list;
     readList(open, newest).catch(() => {
-      if (newest()) setList(({ items }) => ({ items, failed: true }));
+      if (newest()) setList(({ items }) => ({ items, failed: true, answered }));
     });
   }, [loads, live, reloads, receives]);
 
   // The list as wallet-api answers it now, which the page shows as well: whatever it offers follows the newest answer.
   async function readList(session: OpenPasskey, newest: () => boolean): Promise<HardwareWalletEntry[]> {
+    const answered = wanted.current.list;
     const { items } = await walletApi.getWallets(deviceAccountQuery(bitcoinBlockchain(session.bitcoinNetwork)));
-    if (newest()) setList({ items, failed: false });
+    if (newest()) setList({ items, failed: false, answered });
     return items;
   }
 
@@ -282,9 +291,10 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   useEffect(() => {
     if (!loads || !open || !blockchain || openedId === undefined) return;
     const newest = newestAccount();
+    const answered = wanted.current.account;
     const show = (view: (before: AccountView | undefined) => AccountView) => {
       if (!newest()) return;
-      setAccount((before) => ({ id: openedId, ...view(before?.id === openedId ? before : undefined) }));
+      setAccount((before) => ({ id: openedId, answered, ...view(before?.id === openedId ? before : undefined) }));
     };
     walletApi.getBitcoinAccount(blockchain, { importId: openedId }).then(
       (answer) => show(() => ({ account: answer })),
@@ -296,6 +306,15 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
         ),
     );
   }, [loads, live, reloads, openedId]);
+
+  // A read the visitor waits for: the first one, "Reload data" and the opening of Receive. The view says so until the
+  // answer or the failure is in (the hard rule on events, CONTRIBUTING.md, point 4). A later read that a live update
+  // started answers it as well.
+  const listPending = list.answered < reloads + receives;
+  const ownAccount = account !== undefined && account.id === openedId ? account : undefined;
+  const accountPending = openedId !== undefined && (ownAccount === undefined || ownAccount.answered < reloads);
+  const reading = listPending || accountPending;
+  const firstRead = list.items === undefined || (openedId !== undefined && ownAccount === undefined);
 
   // Glass design: the code of the send pages comes with an account that can send, so Send opens without waiting for it.
   const sends = deviceAccounts && bitbox.supported && sendsFromDevice(wallet);
@@ -360,7 +379,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
   // A change this page made at wallet-api, shown before the list is read again; a list asked for before it is dropped.
   function changeList(change: (items: HardwareWalletEntry[]) => HardwareWalletEntry[]): void {
     newestList()();
-    setList(({ items = [], failed }) => ({ items: change(items), failed }));
+    setList(({ items = [], ...rest }) => ({ ...rest, items: change(items) }));
     reload();
   }
 
@@ -517,10 +536,31 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     }
   }
 
+  // One read at a time; the label shows it and the status line tells a screen reader.
+  const readingText = firstRead ? 'Loading…' : 'Reloading…';
   const reloadButton = (
-    <button type="button" className={`${HARDWARE_SECONDARY} mt-6`} disabled={busy} onClick={reload}>
-      {t('Reload data')}
-    </button>
+    <>
+      <button
+        type="button"
+        className={`${HARDWARE_SECONDARY} mt-6`}
+        disabled={busy || reading}
+        aria-busy={reading || undefined}
+        onClick={reload}
+      >
+        {t(reading ? readingText : 'Reload data')}
+      </button>
+      {reading && (
+        <p role="status" className="sr-only" data-testid="hardware-reading">
+          {t(readingText)}
+        </p>
+      )}
+    </>
+  );
+  // A failure of before goes while the next read runs.
+  const listFailedLine = list.failed && !listPending && (
+    <p role="alert" className={`mt-4 ${HARDWARE_ALERT}`}>
+      {t('Your hardware wallet accounts could not be loaded. Try again later.')}
+    </p>
   );
   const alertLine = alert !== undefined && (
     <p role="alert" className={`mt-3 ${HARDWARE_ALERT}`}>
@@ -580,7 +620,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
             <PasskeyHardwareSend
               session={open}
               availableSats={
-                account?.id === wallet.id && account.account ? String(account.account.balance.total) : undefined
+                ownAccount?.account && String(ownAccount.account.balance.total)
               }
               devices={devices}
               offered={sends && offered === 'on'}
@@ -633,6 +673,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
               onCheck={(address, index) => checkAddress(open, wallet, address, index)}
             />
             {connectingLine}
+            {listFailedLine}
             {reloadButton}
           </PasskeyWalletPage>
         </main>
@@ -691,7 +732,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
             {ended !== undefined ? note(ended, 'alert') : alertLine}
             <PasskeyHardwareAccount
               wallet={wallet}
-              view={account?.id === wallet.id ? account : {}}
+              view={{ ...ownAccount, error: accountPending ? undefined : ownAccount?.error }}
               busy={busy}
               onReceive={() => {
                 show(wallet.id, 'receive');
@@ -704,6 +745,8 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
             {bound && !bitbox.supported && (
               <p className={`mt-3 ${HARDWARE_TEXT}`}>{t(UNSUPPORTED_TEXT[bitbox.reason])}</p>
             )}
+            {/* The account view says its own failure; one sentence is enough when both reads failed. */}
+            {ownAccount?.error === undefined && listFailedLine}
             {reloadButton}
           </div>
         </PasskeyWalletPage>
@@ -821,11 +864,7 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
         )}
         {open && !guide && (
           <>
-            {list.failed && (
-              <p role="alert" className={`mt-4 ${HARDWARE_ALERT}`}>
-                {t('Your hardware wallet accounts could not be loaded. Try again later.')}
-              </p>
-            )}
+            {listFailedLine}
             {!!list.items?.length && (
               <section aria-labelledby="hardware-accounts-title" className="mt-6">
                 <h2 id="hardware-accounts-title" className="text-base font-bold">

@@ -23,7 +23,10 @@ wallet-api call is loaded. While it is on, wallet-api decides the rest:
 A missing field is no error, and the page sends no request to a route of the function it belongs to. Every function
 follows the newest answer: what a later list or config no longer says is offered no more, also in a view that is open.
 The page follows the live updates of the open session, reads the list on opening Receive and has the control "Reload
-data"; no timer of its own asks wallet-api again (RCV-4). Without internet it shows "Your own-key wallets are not
+data"; no timer of its own asks wallet-api again (RCV-4). While such a read runs, "Reload data" reads "Reloading…" (at
+the first one "Loading…") and cannot be pressed again, until the list, and in an open account also its balance, is in;
+a list that fails shows "Your hardware wallet accounts could not be loaded. Try again later." in every view that has the
+control. A read that a live update starts shows nothing of that. Without internet it shows "Your own-key wallets are not
 available offline." and no balance, history or address; only a payment whose submit has started keeps its view (HW-4).
 
 ## A BitBox02 as a device account

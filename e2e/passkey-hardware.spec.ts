@@ -402,6 +402,64 @@ test.describe('Hardware wallets', () => {
     await shot(page, 'passkey-hardware-receive-scanning.png');
   });
 
+  // wallet-api holds an answer back: the page shows that the read still runs, and the visitor starts no second one.
+  test('shows that the accounts are still loaded', async ({ page }) => {
+    await openHardware(page, { list: () => new Promise<void>(() => undefined) });
+    await expect(page.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+    await expect(page.getByRole('group', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
+    await shot(page, 'passkey-hardware-open-loading.png');
+  });
+
+  test('shows on the account that a reload still runs', async ({ page }) => {
+    let held = false;
+    await openAccount(page, {
+      account: (route) => (held ? new Promise<void>(() => undefined) : fulfillJson(route, ACCOUNT)),
+    });
+    await expect(page.getByTestId('hardware-balance')).toBeVisible();
+    held = true;
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await expect(page.getByRole('button', { name: 'Reloading…' })).toBeDisabled();
+    await shot(page, 'passkey-hardware-account-reloading.png');
+  });
+
+  test('shows on Receive that a reload still runs, and says when it failed', async ({ page }) => {
+    let answer: 'given' | 'held' | 'failed' = 'given';
+    let release: () => void = () => undefined;
+    await openReceive(page, {
+      list: async (route) => {
+        if (answer === 'held') await new Promise<void>((resolve) => (release = resolve));
+        await (answer === 'given'
+          ? fulfillJson(route, {
+              items: [
+                {
+                  ...DEVICE_ACCOUNT,
+                  ...WATCH_ONLY,
+                  syncState: 'syncing',
+                  addresses: [],
+                  receive: null,
+                  receiveMissing: 'scanning',
+                },
+              ],
+            })
+          : fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Failed' }, 500));
+      },
+    });
+    await expect(page.getByTestId('hardware-receive-missing')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reload data' })).toBeEnabled();
+    answer = 'held';
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await expect(page.getByRole('button', { name: 'Reloading…' })).toBeDisabled();
+    await shot(page, 'passkey-hardware-receive-reloading.png');
+
+    answer = 'failed';
+    release();
+    await expect(page.getByRole('alert')).toHaveText(
+      'Your hardware wallet accounts could not be loaded. Try again later.',
+    );
+    await expect(page.getByRole('button', { name: 'Reload data' })).toBeEnabled();
+    await shot(page, 'passkey-hardware-receive-load-error.png');
+  });
+
   test('returns from Send to the account and says why once wallet-api no longer lets it send', async ({ page }) => {
     let withdrawn = false;
     await openAccount(page, { wallet: () => (withdrawn ? { spendableScriptTypes: [] } : {}) });

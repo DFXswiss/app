@@ -341,7 +341,9 @@ What the checks of the client do not find, and what does:
   a line says "The previous address was used. This is your new address." A `receive` with a lower index, after a payment
   that was replaced or dropped, replaces them the same way without that line. Without live updates the address changes
   when the view is opened and on "Reload data", the control both pages have (APP-1, APP-2). While `receiveMissing` is
-  `scanning` the view says so and reads the wallet by the same ways only; no timer of the view asks again.
+  `scanning` the view says so and reads the wallet by the same ways only; no timer of the view asks again. While a read
+  the user waits for runs, the first one, "Reload data" or the opening of the view, the control reads "Reloading…" (the
+  first time "Loading…"), is announced to a screen reader and cannot be started twice; a failure shows its sentence.
   Two things are defects under the
   [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). The
   load every 60 seconds does not yet meet point 6 of that rule: it runs in place of the stream while the stream is down,
@@ -375,8 +377,8 @@ HW-4 (send), HW-5 (the device of the account) and HW-6 (remove).
 - **MS-2 New wallet: read the keys.** The user connects the BitBox02 one after the other; the page reads the master
   fingerprint and the key of KEY-1 of each and lists them. B takes two and adds the wallet key, C takes three. A
   BitBox02 that is already in the list reads "This BitBox02 is already part of the wallet. Unplug it and connect another
-  one." The page asks for one BitBox02 at a time and says so: `bitbox-api` opens the first device the browser lists, so
-  a second one that is plugged in is not reached.
+  one." The page asks for one BitBox02 at a time and says so: `@bitboxswiss/bitbox-api` opens the first device the
+  browser lists, so a second one that is plugged in is not reached.
 - **MS-3 Register on every BitBox02.** A BitBox02 registers the multisig account when it is connected for a wallet that
   it does not hold yet: it shows the threshold and the three keys, and the user confirms. The page says to compare the
   three keys on the device with the keys the other BitBox02 show and, once it exists, with the kept wallet sheet, never
@@ -1060,7 +1062,7 @@ goes to the owner with the alternatives; nothing is built on an assumption.
 
 | #   | Proof                                                                                                                                  | Passed when                                                                                                                                                                                                                                                                                                                             |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The `navigator.hid` fixture and the relay connect the page's `bitbox-api` to a simulator                                               | `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                                       |
+| 1   | The `navigator.hid` fixture and the relay connect the page's `@bitboxswiss/bitbox-api` to a simulator                                  | `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                                       |
 | 2   | Three simulator instances hold three different seeds                                                                                   | their master fingerprints differ                                                                                                                                                                                                                                                                                                        |
 | 3   | The firmware shows the message of POP-2 and signs it with the keys of POP-3, below `m/84'` and `m/48'`                                 | the simulator printed the message, and a verification against the key derived from the account key accepts both signatures                                                                                                                                                                                                              |
 | 4   | The firmware registers the account of KEY-4, signs its payment on regtest and takes its change as the wallet's own                     | Bitcoin Core accepts a payment signed by two instances, and each instance printed the recipient, the amount and the fee and no screen for the change output                                                                                                                                                                             |
