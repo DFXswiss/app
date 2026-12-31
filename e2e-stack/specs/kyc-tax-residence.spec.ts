@@ -181,8 +181,12 @@ function asksConfirmation(page: Page): boolean {
 }
 
 async function chooseCountry(page: Page, row: number, name: string, person?: number): Promise<void> {
-  await countryField(page, row, person).click();
+  // the field may hold the preselected country: typing the name searches the list for the wanted one
+  const field = countryField(page, row, person);
+  await field.click();
+  await field.fill(name);
   await page.getByRole('button', { name, exact: true }).click();
+  await expect(field).toHaveValue(name);
 }
 
 // Moves the keyboard focus forward with Tab until it is on the control; fails when Tab does not reach it.
