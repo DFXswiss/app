@@ -1107,7 +1107,11 @@ describe('Send', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Copy transaction ID' }));
     expect(mockCopy).toHaveBeenCalledWith(TX_C, 'Transaction ID copied');
     // Only Done: no repeat, no way back to the amount. The account is read at once for the history.
-    expect(within(sheet).getAllByRole('button').map((button) => button.textContent)).toEqual(['', 'Done']);
+    expect(
+      within(sheet)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['', 'Done']);
     expect(wallet.account.mock.calls.length).toBe(reads + 1);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
     expect(sheet).not.toBeInTheDocument();
