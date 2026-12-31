@@ -1444,8 +1444,14 @@ test.describe('Passkey transaction page', () => {
 
 // The details page of an asset (/wallet/asset/:asset), with the answers of helpers/passkey-asset.ts.
 test.describe('Passkey asset page', () => {
-  async function openAsset(page: Page, fixture: AssetFixture, asset = 'BTC'): Promise<void> {
-    await openLoadedWallet(page);
+  // The desk's list of assets does not have `BTC`, so the page asks for its name itself.
+  async function openAsset(
+    page: Page,
+    fixture: AssetFixture,
+    asset = 'BTC',
+    desk: DeskRouteOptions = {},
+  ): Promise<void> {
+    await openLoadedWallet(page, desk);
     await installAssetRoutes(page, fixture);
     await navigateInApp(page, `/wallet/asset/${asset}?feature=Passkey`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -1468,7 +1474,9 @@ test.describe('Passkey asset page', () => {
   });
 
   test('marks a price and a balance that are not current, simulated prices and a test coin', async ({ page }) => {
-    await openAsset(page, 'stale', 'test:BTC');
+    // No list has a name for the test coin here: the page shows its key.
+    await openAsset(page, 'stale', 'test:BTC', { portfolio: 'registryOff' });
+    await expect(page.getByRole('heading', { level: 1, name: 'test:BTC' })).toBeVisible();
     await expect(page.getByTestId('passkey-asset-price')).toHaveAttribute('data-state', 'stale');
     await expect(page.getByTestId('passkey-test-value')).toBeVisible();
     await expect(page.getByTestId('passkey-asset-chart-note')).toBeVisible();

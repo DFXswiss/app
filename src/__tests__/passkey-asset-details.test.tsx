@@ -331,6 +331,25 @@ describe('the price of an asset', () => {
     expect(api.getAssets).not.toHaveBeenCalled();
   });
 
+  it('asks once for the names where the list the desk has read does not have the asset', async () => {
+    const older = { ...registry, assets: registry.assets.filter((item) => item.asset !== 'BTC') };
+    writeRegistryCache(older);
+    const api = client();
+    const view = await show();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Bitcoin');
+    expect(api.getAssets).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    // wallet-api does not list it either: the page keeps the key and does not ask again with each refresh.
+    const unlisted = client({ getAssets: jest.fn().mockResolvedValue(older) });
+    await show();
+    act(() => publishLiveVersion());
+    await settle();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('BTC');
+    expect(unlisted.getAssetPrice).toHaveBeenCalledTimes(2);
+    expect(unlisted.getAssets).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the names by their keys while the registry cannot be read', async () => {
     client({ getAssets: fails(BROKEN) });
     await show();

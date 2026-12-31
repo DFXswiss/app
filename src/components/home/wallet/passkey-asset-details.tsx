@@ -180,8 +180,9 @@ export default function PasskeyAssetDetails({
     };
   }, [token, online, refresh]);
 
-  // Only names, asked for where the desk has not read them: without them the page shows the key.
-  const named = registry !== undefined;
+  // Only names, asked for where the desk has not read them or its list does not have this asset, as a new one: without
+  // them the page shows the key. An asset wallet-api does not list either is asked for once.
+  const named = registry?.assets.some((item) => item.asset === asset) ?? false;
   useEffect(() => {
     if (!online || named) return;
     let cancelled = false;
@@ -194,7 +195,7 @@ export default function PasskeyAssetDetails({
     return () => {
       cancelled = true;
     };
-  }, [token, online, named]);
+  }, [token, asset, online, named]);
 
   const names = assetNames(asset, registry);
   // wallet-api does not serve the route yet, or has no balance of the asset at the moment: said, never a zero.
