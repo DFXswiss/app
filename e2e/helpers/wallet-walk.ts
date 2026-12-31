@@ -22,6 +22,7 @@ import {
   deskSpeedUpPaymentTxid,
   fulfillJson,
   openDesk,
+  openHistory,
   openSettingsGroup,
   registerThroughGuidance,
   SEND_DESTINATION,
@@ -167,7 +168,7 @@ async function openWallet(page: Page, options: DeskRouteOptions = {}): Promise<v
   await openDesk(page, 'unlocked', true, options);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toHaveClass('sr-only');
+  await expect(page.getByText('Received Bitcoin', { exact: true }).first()).toHaveClass('sr-only');
 }
 
 // An in-app navigation, as a click on a link inside the app makes it: the wallet stays unlocked.
@@ -218,13 +219,15 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await look('sign-in');
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Welcome to (DFX|your DFX Web Wallet)$/ })).toBeVisible();
     await look('new wallet');
   },
 
   'the home page and its sheets': async (page, look) => {
     await openWallet(page, { account: { history: [DESK_RECEIVED, DESK_SENT, DESK_UNCONFIRMED] } });
     await look('home');
+    await openHistory(page);
+    await look('home, history open');
     const asset = page
       .getByTestId('passkey-asset-row')
       .getByRole('button', { name: /^Test Bitcoin/ })

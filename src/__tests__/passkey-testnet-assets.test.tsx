@@ -16,8 +16,11 @@ jest.mock('../components/home/wallet/passkey-waystone', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { JSX } from 'react';
 import { FeatureFlags } from '../config/feature-flags';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { resetModeState } from '../components/home/wallet/passkey-network-mode';
+import { TESTNET_NOTICE } from '../components/home/wallet/passkey-network-receive';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTestnetAssets, {
   mutinynetExplorerLink,
@@ -84,10 +87,25 @@ describe('PasskeyTestnetAssets', () => {
     await act(async () => undefined);
     expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
     expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(TESTNET_NOTICE);
     // No section, header or red label of a network of its own; nothing of Mainnet.
     expect(screen.queryByTestId('waystone')).toBeNull();
     expect(screen.queryByText('TEST NETWORK – no value')).toBeNull();
     expect(screen.queryByText(/CHF|EUR|USD/)).toBeNull();
+  });
+
+  it.each([
+    ['with its networks', BOTH],
+    ['without a network', []],
+  ])('has the short label in place of the sentence in the glass design, %s', async (_case, networks) => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTestnetAssets networks={networks} open={LOCKED} walletApi={{}} online />
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    expect(screen.getByRole('note')).toHaveTextContent('Testnet · coins without value');
+    expect(screen.queryByText(TESTNET_NOTICE)).toBeNull();
   });
 
   it('keeps the rows apart: Mutinynet not offered (404 EsploraNotConfigured) leaves Waystone usable', async () => {

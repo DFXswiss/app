@@ -987,6 +987,9 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await quoted(page);
     await page.getByRole('textbox', { name: 'You spend' }).fill('');
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Enter an amount');
+    // No amount is light grey, so its 0 never reads like a quoted one.
+    await expect(page.getByTestId('wallet-buy-received')).toHaveText('0');
+    await expect(page.getByTestId('wallet-buy-received')).toHaveCSS('color', 'rgb(214, 219, 226)');
     await shot(page, 'wallet-buy-idle-390.png');
     await page.getByTestId('wallet-buy-primary').click();
     await expect(page.locator('#wallet-buy-amount-note')).toBeVisible();

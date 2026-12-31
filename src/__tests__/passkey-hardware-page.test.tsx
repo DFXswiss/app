@@ -1876,6 +1876,10 @@ describe('PasskeyHardwarePage', () => {
       getWallets.mockResolvedValue({ items: [wallet()] });
       setOpenPasskey(session());
       render(inGlass());
+      // The accounts are the rows of one card, as on the wallet's other pages.
+      await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+      expect(within(accounts()).getByRole('list')).toHaveClass('passkey-row-card');
+      expect(within(accounts()).getByRole('button')).toHaveClass('passkey-row');
       await openAccount();
       expect(frame()).toHaveClass('passkey-step-main');
       await click('Receive');

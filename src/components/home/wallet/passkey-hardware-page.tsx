@@ -38,6 +38,7 @@ import {
   type HardwareWalletEntry,
 } from './passkey-hardware-api';
 import { GlassDesignContext } from './passkey-glass/context';
+import { GlassIcon } from './passkey-glass/page-parts';
 import { useHardwareDevices, type ConnectedDevice } from './passkey-hardware-devices';
 import PasskeyHardwareReceive, {
   CHECK_ON_BITBOX,
@@ -114,6 +115,11 @@ function DeviceLogo({ device }: { device: HardwareDevice }): JSX.Element {
 
 export const DEVICE_WAITING = 'Follow the steps on your BitBox02.';
 export const REMOVE_PENDING = 'A payment of this wallet is not final yet. Please try again later.';
+
+// Glass design: the title of a section and the icons of an account's row.
+const GLASS_TITLE = 'text-sm font-semibold leading-[1.43]';
+const DEVICE_ICON = 'M7 3h10v18H7zM10 7h4M12 17h.01';
+const CHEVRON_RIGHT = 'M9 6l6 6-6 6';
 
 type View = 'overview' | 'receive' | 'send' | 'remove';
 
@@ -784,11 +790,16 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
               id="hardware-choice-title"
               ref={stepHeading}
               tabIndex={-1}
-              className="text-base font-bold focus:outline-none"
+              className={`${glass ? GLASS_TITLE : 'text-base font-bold'} focus:outline-none`}
             >
               {t('Choose your hardware wallet')}
             </h2>
-            <div ref={choices} role="group" aria-label={t('Devices')} className="dfx-wallet-auth-choices mt-3">
+            <div
+              ref={choices}
+              role="group"
+              aria-label={t('Devices')}
+              className={`dfx-wallet-auth-choices ${glass ? 'mt-2' : 'mt-3'}`}
+            >
               {support.map((entry) => (
                 <WalletChoice
                   key={entry.device}
@@ -865,22 +876,36 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
             {listFailedLine}
             {!!list.items?.length && (
               <section aria-labelledby="hardware-accounts-title" className="mt-6">
-                <h2 id="hardware-accounts-title" className="text-base font-bold">
+                <h2 id="hardware-accounts-title" className={glass ? GLASS_TITLE : 'text-base font-bold'}>
                   {t('Your hardware wallet accounts')}
                 </h2>
-                <ul className="mt-2 flex flex-col gap-2">
+                <ul className={glass ? 'passkey-row-card mt-2' : 'mt-2 flex flex-col gap-2'}>
                   {list.items.map((item) => (
-                    <li key={item.id} className="rounded-[16px] bg-dfxGray-300">
+                    <li key={item.id} className={glass ? undefined : 'rounded-[16px] bg-dfxGray-300'}>
                       <button
                         type="button"
-                        className="w-full rounded-[16px] p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+                        className={
+                          glass
+                            ? 'passkey-row'
+                            : 'w-full rounded-[16px] p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800'
+                        }
                         data-hardware-account={item.id}
                         onClick={() => show(item.id, 'overview')}
                       >
-                        <span className="block text-base font-bold">{accountName(item)}</span>
-                        <span className="block text-sm text-dfxGray-800">
-                          {t(item.syncState === 'synced' ? 'Up to date' : 'Still loading this account')}
+                        {glass && (
+                          <span className="passkey-row-tile">
+                            <GlassIcon path={DEVICE_ICON} />
+                          </span>
+                        )}
+                        <span className={glass ? 'min-w-0 flex-1' : undefined}>
+                          <span className={`block text-base ${glass ? 'font-medium' : 'font-bold'}`}>
+                            {accountName(item)}
+                          </span>
+                          <span className="block text-sm text-dfxGray-800">
+                            {t(item.syncState === 'synced' ? 'Up to date' : 'Still loading this account')}
+                          </span>
                         </span>
+                        {glass && <GlassIcon path={CHEVRON_RIGHT} className="h-[18px] w-[18px] shrink-0" />}
                       </button>
                     </li>
                   ))}

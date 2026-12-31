@@ -1,7 +1,7 @@
 import jsQR from 'jsqr';
 import { expect, test, type Locator, type Page } from './visual/fixtures';
-import { darkEdges, outlines } from './helpers/glass-look';
-import { openDesk, registerThroughGuidance, SEND_DESTINATION } from './helpers/passkey-wallet';
+import { darkEdges, expectSystemEdge, outlines } from './helpers/glass-look';
+import { openDesk, openHistory, registerThroughGuidance, SEND_DESTINATION } from './helpers/passkey-wallet';
 import { TO_REVIEW, enterSendAddress, openCameraFixture, openSelection, openSendForm } from './helpers/passkey-spec';
 import { openWalletBuy } from './helpers/wallet-buy-fixtures';
 import { openWalletSell, SELL_PAYABLE } from './helpers/wallet-sell-fixtures';
@@ -17,9 +17,10 @@ import { WALLET_WALKS, walkBackButtons } from './helpers/wallet-walk';
 test.describe.configure({ mode: 'parallel', timeout: 120_000 });
 test.use({ viewport: { width: 390, height: 844 } });
 
-const INK = 'rgb(7, 36, 64)';
-const LABEL = 'rgb(18, 67, 112)';
+const INK = 'rgb(0, 0, 0)';
+// Labels and every other secondary text have one gray.
 const SECONDARY = 'rgb(86, 98, 120)';
+const LABEL = SECONDARY;
 const WHITE = 'rgb(255, 255, 255)';
 const GROUND = 'rgb(242, 242, 247)';
 const CLEAR = 'rgba(0, 0, 0, 0)';
@@ -122,6 +123,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await openDesk(page, 'unlocked', true);
       await registerThroughGuidance(page);
       await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Display', exact: true }).click();
       const effect = page.getByRole('group', { name: 'Glass effect' });
       const off = effect.getByRole('button', { name: 'Off' });
       const on = effect.getByRole('button', { name: 'On' });
@@ -159,6 +161,8 @@ test.describe('where more contrast is asked for', () => {
       await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 30_000 });
       const trade = ['.wtk-card', '.wtk-ratebox', '.wtk-seg', '[data-glass="back"]'];
       expect(await outlines(page, trade)).toEqual(trade.map((selector) => `${selector} 1px solid`));
+      // Forced colours take the blue of the main button away, so it has an edge of its own.
+      if (name === 'forced colours') await expectSystemEdge(page.getByTestId('wallet-buy-primary'));
       await page.evaluate(() => document.fonts.ready);
       await expect(page).toHaveScreenshot(`wallet-glass-${name.replace(' ', '-')}-buy.png`);
       await page.getByTestId('wallet-buy-primary').click();
@@ -175,6 +179,7 @@ test.describe('where more contrast is asked for', () => {
       await expect(page).toHaveURL(/\/wallet\/receive\/choice$/);
       await page.getByRole('button', { name: 'Back' }).click();
       const home = ['.passkey-history-card', 'header [role="group"].auto-cols-fr'];
+      await openHistory(page);
       await expect(page.locator(home[0])).toBeVisible();
       expect(await outlines(page, home)).toEqual(home.map((selector) => `${selector} 1px solid`));
       await page.getByRole('button', { name: 'Settings' }).click();
@@ -182,7 +187,8 @@ test.describe('where more contrast is asked for', () => {
         '[role="dialog"] [data-glass="segment"], [aria-labelledby="passkey-settings-currency"]',
         '.passkey-settings-signout',
       ];
-      await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+      await page.getByRole('button', { name: 'Display', exact: true }).click();
+      await expect(page.getByRole('group', { name: 'Currency' })).toBeVisible();
       expect(await outlines(page, sheet)).toEqual(sheet.map((selector) => `${selector} 1px solid`));
     });
 
@@ -324,7 +330,7 @@ test.describe('Buy and Sell in the glass design', () => {
     const fill = await fillOf(main);
     expect(fill.color).toBe('rgb(227, 227, 233)');
     expect(fill.image).not.toContain('linear-gradient');
-    await expect(main).toHaveCSS('color', 'rgb(86, 97, 116)');
+    await expect(main).toHaveCSS('color', SECONDARY);
   });
 
   for (const currency of ['CHF', 'EUR']) {
@@ -442,8 +448,10 @@ test.describe('Fields and quiet buttons', () => {
     await enterSendAddress(form, SEND_DESTINATION);
 
     const everything = form.getByRole('button', { name: 'Send everything' });
-    await expect(everything).toHaveCSS('background-color', GROUND);
-    await expect(everything).toHaveCSS('box-shadow', 'none');
+    // The gray glass of every button beside a blue one, with its edge.
+    await expect(everything).toHaveCSS('background-color', 'rgba(118, 118, 128, 0.12)');
+    await expect(everything).toHaveCSS('background-image', /linear-gradient/);
+    await expect(everything).toHaveCSS('box-shadow', /inset/);
     await expectText(everything, 14, 600, INK);
     expect((await boxOf(everything)).height).toBeGreaterThanOrEqual(44);
     await expect(form.getByRole('button', { name: TO_REVIEW })).toHaveCSS('font-weight', '600');
@@ -512,6 +520,7 @@ test.describe('the sliding selection', () => {
     await openDesk(page, 'unlocked', true);
     await registerThroughGuidance(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
     const group = page.getByRole('group', { name: 'Currency' });
     await expect(group).toBeVisible();
     await page.clock.runFor(1000);
