@@ -19,6 +19,9 @@ import {
   isPreviewOf,
 } from 'src/components/compliance/bank-tx-assignment-preview';
 import type { BankTxAssignmentPreview } from 'src/hooks/bank-tx-assignment.hook';
+import de from 'src/translations/languages/de.json';
+import fr from 'src/translations/languages/fr.json';
+import itLang from 'src/translations/languages/it.json';
 import { formatSwissDate } from 'src/util/utils';
 
 const BOOKING_DATE = '2026-06-12T12:00:00.000Z';
@@ -178,6 +181,21 @@ describe('BankTxAssignmentPreviewPanel', () => {
     expect(within(refusals).getByRole('listitem')).toHaveTextContent(text);
   });
 
+  it('shows a refusal the API sends twice once', () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const refusals = ['AlreadyAssigned', 'BuyIdMissing', 'AlreadyAssigned'];
+    render(<BankTxAssignmentPreviewPanel preview={preview({ refusals })} onOpenCustomer={jest.fn()} />);
+
+    const items = within(screen.getByRole('alert')).getAllByRole('listitem');
+    const errors = consoleError.mock.calls;
+    consoleError.mockRestore();
+    expect(items.map((item) => item.textContent)).toEqual([
+      'This bank transaction is already assigned.',
+      'This type needs a buy ID.',
+    ]);
+    expect(errors).toEqual([]);
+  });
+
   it('says that a preview without a token cannot be saved', () => {
     render(<BankTxAssignmentPreviewPanel preview={preview({ previewToken: undefined })} onOpenCustomer={jest.fn()} />);
 
@@ -208,6 +226,20 @@ describe('AssignmentWarnings', () => {
     expect(within(warnings).getByRole('listitem')).toHaveTextContent(text);
   });
 
+  it('shows a warning the API sends twice once', () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(<AssignmentWarnings warnings={['SomethingNew', 'RouteInactive', 'SomethingNew']} />);
+
+    const items = within(screen.getByRole('alert')).getAllByRole('listitem');
+    const errors = consoleError.mock.calls;
+    consoleError.mockRestore();
+    expect(items.map((item) => item.textContent)).toEqual([
+      'The server warns about SomethingNew.',
+      'This buy route is not active.',
+    ]);
+    expect(errors).toEqual([]);
+  });
+
   it('shows nothing without a warning', () => {
     const { container } = render(<AssignmentWarnings warnings={[]} />);
 
@@ -222,6 +254,45 @@ describe('assignmentSentence', () => {
     expect(assignmentSentence(mockTranslate, preview({ effects }))).toBe(
       'On saving, 100.5 EUR of bank transaction 42 go to customer #8801 (Alice Example) on buy route 7 (USDC, Ethereum): the transaction of the customer is created, the account of the sender is stored as a bank account of the customer, the AML check of the payment follows, the customer gets a mail once the AML check has a result, a further effect the server names SomethingNew.',
     );
+  });
+
+  it.each([
+    [
+      'TransactionRequestCompleted',
+      'the matching open transaction request of the route is completed',
+      'die passende offene Transaktionsanfrage der Route wird abgeschlossen',
+      'la demande de transaction ouverte correspondante de la route est clôturée',
+      'la richiesta di transazione aperta corrispondente del percorso viene completata',
+    ],
+    [
+      'CustodyOrderLinked',
+      'the purchase is linked to the existing custody order',
+      'der Kauf wird mit der bestehenden Custody-Order verknüpft',
+      'l’achat est lié à l’ordre de conservation existant',
+      'l’acquisto viene collegato all’ordine di custodia esistente',
+    ],
+    [
+      'CustodyOrderCreated',
+      'a new custody order is created for the customer',
+      'für den Kunden wird eine neue Custody-Order erstellt',
+      'un nouvel ordre de conservation est créé pour le client',
+      'viene creato un nuovo ordine di custodia per il cliente',
+    ],
+    [
+      'PaymentWebhookSent',
+      'the wallet services connected to the customer get a payment webhook',
+      'die mit dem Kunden verbundenen Wallet-Dienste erhalten einen Webhook zur Zahlung',
+      'les services de portefeuille liés au client reçoivent un webhook concernant le paiement',
+      'i servizi wallet collegati al cliente ricevono un webhook relativo al pagamento',
+    ],
+  ])('names the effect %s of a purchase in every language', (code, english, german, french, italian) => {
+    const sentenceStart = 'On saving, 100.5 EUR of bank transaction 42 go to customer #8801 (Alice Example)';
+
+    expect(assignmentSentence(mockTranslate, preview({ effects: [code] }))).toBe(
+      `${sentenceStart} on buy route 7 (USDC, Ethereum): ${english}.`,
+    );
+    const catalogs: Record<string, Record<string, string>>[] = [de, fr, itLang];
+    expect(catalogs.map((catalog) => catalog['screens/compliance'][english])).toEqual([german, french, italian]);
   });
 
   it.each([
@@ -270,6 +341,9 @@ describe('isAssignmentSaveable', () => {
     ['an empty token', { previewToken: '' }, false],
     ['no route', { buy: undefined }, false],
     ['no customer', { customer: undefined }, false],
+    ['no amount', { bankTx: { id: 42, currency: 'EUR' } }, false],
+    ['no currency', { bankTx: { id: 42, amount: 100.5 } }, false],
+    ['an empty currency', { bankTx: { id: 42, amount: 100.5, currency: '' } }, false],
   ])('answers for %s', (_, overrides, saveable) => {
     expect(isAssignmentSaveable(preview(overrides))).toBe(saveable);
   });
@@ -283,8 +357,13 @@ describe('isPreviewOf', () => {
     ['the preview of the assignment', preview()],
     [
       'only the required fields',
-      preview({ bankTx: { id: 42 }, customer: { id: 8801, kycLevel: 0, status: 'Active' } }),
+      preview({
+        bankTx: { id: 42, amount: 100.5, currency: 'EUR' },
+        customer: { id: 8801, kycLevel: 0, status: 'Active' },
+      }),
     ],
+    ['the amount 0', preview({ bankTx: { ...bankTx, amount: 0 } })],
+    ['a refusal without an amount and a currency', preview({ bankTx: { id: 42 }, refusals: ['AlreadyAssigned'] })],
     ['null for a field left out', { ...preview(), bankTx: { ...bankTx, name: null }, previewToken: null }],
     ['no token', preview({ previewToken: undefined })],
     ['an unknown code', preview({ effects: ['SomethingNew'], warnings: ['SomethingNew'], refusals: ['SomethingNew'] })],
@@ -314,6 +393,13 @@ describe('isPreviewOf', () => {
     ['a customer without a status', { ...preview(), customer: { ...customer, status: undefined } }],
     ['a name that is no text', { ...preview(), customer: { ...customer, name: { first: 'Alice' } } }],
     ['an amount that is no number', { ...preview(), bankTx: { ...bankTx, amount: '100.5' } }],
+    ['an amount that is not finite', preview({ bankTx: { ...bankTx, amount: Number.NaN } })],
+    ['no amount', preview({ bankTx: { ...bankTx, amount: undefined } })],
+    ['null as the amount', { ...preview(), bankTx: { ...bankTx, amount: null } }],
+    ['no currency', preview({ bankTx: { ...bankTx, currency: undefined } })],
+    ['null as the currency', { ...preview(), bankTx: { ...bankTx, currency: null } }],
+    ['an empty currency', preview({ bankTx: { ...bankTx, currency: '' } })],
+    ['a blank currency', preview({ bankTx: { ...bankTx, currency: ' ' } })],
     ['no effects', { ...preview(), effects: undefined }],
     ['warnings that are no list', { ...preview(), warnings: 'AccountBlocked' }],
     ['refusals that are no codes', { ...preview(), refusals: [null] }],
@@ -325,6 +411,12 @@ describe('isPreviewOf', () => {
   it('accepts a type without a route only without one', () => {
     expect(isPreviewOf(preview({ type: 'Internal', ...noTarget }), 42, 'Internal', undefined)).toBe(true);
     expect(isPreviewOf(preview({ type: 'Internal' }), 42, 'Internal', undefined)).toBe(false);
+  });
+
+  it('rejects a type without a route that names no amount', () => {
+    const answer = preview({ type: 'Internal', ...noTarget, bankTx: { ...bankTx, amount: undefined } });
+
+    expect(isPreviewOf(answer, 42, 'Internal', undefined)).toBe(false);
   });
 });
 

@@ -649,15 +649,14 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   LnurlLookupNotReady: PASSKEY_ERROR_LOOKUP_NOT_READY,
   LnurlLookupFailed: PASSKEY_ERROR_LOOKUP_FAILED,
   SparkLookupConflict: PASSKEY_ERROR_LOOKUP_CONFLICT,
-  // Listed by @dfx.swiss/core 2.0.0-beta.51: a payment request paid on-chain through wallet-api, the swap through DFX,
-  // the multisig of several devices and the EVM payments. The app offers none of them yet, so only an app error can cause
-  // these: the general sentence shows, and the code goes to the diagnostic.
+  // Listed by @dfx.swiss/core 2.0.0-beta.51: a payment request paid on-chain through wallet-api, the swap through DFX
+  // and the EVM payments. The app offers none of them yet, so only an app error can cause these: the general sentence
+  // shows, and the code goes to the diagnostic.
   AddressNotRegistered: null,
   AssetNotFound: null,
   AssetUnsupported: null,
   AssetWithoutPrice: null,
   EvmNetworkUnknown: null,
-  KeyFingerprintRepeated: null,
   NonceTaken: null,
   OpenCryptoPayExpired: PASSKEY_ERROR_REQUEST_EXPIRED,
   OpenCryptoPayMethodUnavailable: null,
@@ -666,11 +665,15 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   OpenCryptoPayNotRecoverable: null,
   OpenCryptoPayRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   OpenCryptoPayUnresolved: null,
+  SwapInvalid: null,
+  // Listed by @dfx.swiss/core 2.0.0-beta.19: the key proofs of a wallet of own keys (docs/own-key-wallets.md), which the
+  // app does not offer yet. Their own texts come with it; until then the general sentence shows and the code goes to the
+  // diagnostic.
+  KeyFingerprintRepeated: null,
   ProofInvalid: null,
   ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   ProofRequired: null,
   SecondProofRequired: null,
-  SwapInvalid: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
