@@ -509,8 +509,8 @@ Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet, in Titel un
 gesendet oder wartet auf Bestätigung (**Cancelling…**), die Zahlung ist storniert und der Betrag zurück
 (**Cancelled**), die Zahlung wurde zuerst bestätigt und ist deshalb nicht storniert (**Sent Bitcoin**, Status
 **Confirmed**), oder das Netzwerk hat die Stornierung abgelehnt (**Sent, waiting for confirmation**); dann bietet die
-Seite **Cancel payment** erneut an. Die offene Seite folgt jeder Änderung über den Ereignisstrom von wallet-api, ohne
-Lesen nach Zeitplan
+Seite **Cancel payment** erneut an. Die offene Transaktionsseite folgt bei jeder eingehenden oder ausgehenden Zahlung
+jeder Änderung über den Ereignisstrom von wallet-api, ohne Lesen nach Zeitplan
 ([harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
 
 ![Stornierung wartet auf Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-pending-chromium-linux.png)
