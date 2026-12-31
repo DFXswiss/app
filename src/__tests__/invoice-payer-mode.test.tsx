@@ -374,13 +374,17 @@ describe('the way to the payment', () => {
     expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
   });
 
-  it.each([0, 500, 503])('shows a check that failed as a failure (%s)', async (statusCode) => {
-    mockGetInvoicePayment.mockRejectedValue({ statusCode, message: 'No answer' });
+  it.each([
+    [0, 'Network error: Failed to fetch'],
+    [500, 'No answer'],
+    [503, 'No answer'],
+  ])('shows a check that failed as a failure (%s)', async (statusCode, message) => {
+    mockGetInvoicePayment.mockRejectedValue({ statusCode, message });
     await openChecked();
     await fillInvoice();
 
     expect(screen.getByText(TECHNICAL)).toBeInTheDocument();
-    expect(screen.getByText('No answer')).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
     expect(screen.queryByText(REFUSED)).not.toBeInTheDocument();
     expect(payButton()).toBeDisabled();
   });
