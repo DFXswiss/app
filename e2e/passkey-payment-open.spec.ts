@@ -10,7 +10,14 @@ import {
   registerUnlockedDesk,
   waitForGlassRest,
 } from './helpers/passkey-spec';
-import { deskAccountAnswer, deskOutgoing, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
+import {
+  BITCOIN_ONLY,
+  SEND_DESTINATION,
+  deskAccountAnswer,
+  deskOutgoing,
+  openDesk,
+  registerThroughGuidance,
+} from './helpers/passkey-wallet';
 
 // A sent payment whose outcome is open. The Bitcoin network refused wallet-api's last attempt to send it: its row in the
 // account answer is rejected. An attempt before it may have reached the network, also when wallet-api got no answer and
@@ -59,6 +66,61 @@ for (const viewport of [
     }
   });
 }
+
+// A Bitcoin payment without an answer to its submit stays on Send. The Lightning balance is another one, so the page leads
+// on to a Lightning payment, and Back returns to the kept payment. The Spark session is the handbook's
+// (window.__dfxHandbookSpark, passkey-spark.tsx); no device session runs.
+test('offers a Lightning payment beside a Bitcoin payment that may have been sent', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCameraFixture(page);
+  await installHandbookSend(page, 'submit-unknown');
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxHandbookSpark?: unknown }).__dfxHandbookSpark = {
+      sessionState: { status: 'running', attempt: 0 },
+      on: () => () => undefined,
+      state: () =>
+        Promise.resolve({
+          session: null,
+          wallet: { status: 'idle', errorCode: null, balanceSats: 21000, syncedAt: '2026-12-01T10:00:00.000Z' },
+        }),
+      payments: () => Promise.resolve({ payments: [] }),
+      sends: () => Promise.resolve({ sends: [] }),
+    };
+  });
+  await openDesk(page, 'unlocked', true, {
+    config: {
+      ...BITCOIN_ONLY,
+      families: { bitcoin: true, evm: false, spark: true },
+      sparkNetwork: 'regtest',
+      features: { ...BITCOIN_ONLY.features, destinationCheck: true },
+    },
+    sparkAccount: true,
+    destination: {
+      kind: 'bitcoinAddress',
+      family: 'bitcoin',
+      normalized: SEND_DESTINATION,
+      blockchain: 'BitcoinRegtest',
+    },
+  });
+  await registerThroughGuidance(page);
+  await expect(page.getByTestId('passkey-spark-balance')).toBeVisible();
+  const amount = await openSendAmount(page);
+  await amount.getByLabel('Amount (BTC)').fill('0.00015');
+  await amount.getByRole('button', { name: TO_REVIEW }).click();
+  const review = page.getByTestId('passkey-send-review');
+  await review.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(page.getByTestId('passkey-send-confirmed-error')).toContainText('The payment may have been sent.');
+  const lightning = review.getByRole('button', { name: 'Pay with Lightning', exact: true });
+  await expect(lightning).toBeInViewport({ ratio: 1 });
+  await expect(review.getByRole('button', { name: 'Try again', exact: true })).toBeInViewport({ ratio: 1 });
+  await waitForGlassRest(page);
+  await expect(page).toHaveScreenshot('passkey-phone-send-kept-lightning.png', { fullPage: false });
+
+  await lightning.click();
+  await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(review.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+});
 
 test('shows the payments wallet-api still sends, or whose outcome is open, as rows of the history', async ({
   page,

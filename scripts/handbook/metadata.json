@@ -277,7 +277,7 @@
   },
   "passkey-payment-open": {
     "title": "DFX Web Wallet: gesendete Zahlung mit offenem Ausgang",
-    "description": "Das Bitcoin-Netz hat den letzten Sendeversuch abgelehnt, hat die Zahlung aber vielleicht schon vorher erhalten; sie kann noch bestätigt werden. Die Seite nach dem Senden zeigt deshalb «Payment sent, outcome open», bittet, nicht noch einmal zu zahlen, verweist auf den Verlauf und bietet keine neue Zahlung an. Desktop und Telefon. Verlauf und Transaktionsseite nennen denselben Stand; auch die Transaktionsseite bittet, nicht noch einmal zu zahlen. Die Antworten von wallet-api sind Fixtures und beweisen keine echte Zahlung."
+    "description": "Das Bitcoin-Netz hat den letzten Sendeversuch abgelehnt, hat die Zahlung aber vielleicht schon vorher erhalten; sie kann noch bestätigt werden. Die Seite nach dem Senden zeigt deshalb «Payment sent, outcome open», bittet, nicht noch einmal zu zahlen, verweist auf den Verlauf und bietet keine neue Zahlung an. Desktop und Telefon. Verlauf und Transaktionsseite nennen denselben Stand; auch die Transaktionsseite bittet, nicht noch einmal zu zahlen. Bleibt schon die Antwort auf das Einreichen aus, bietet Send «Try again» an und, wenn Lightning verfügbar ist, «Pay with Lightning». Die Antworten von wallet-api sind Fixtures und beweisen keine echte Zahlung."
   },
   "passkey-expert-mode": {
     "title": "DFX Web Wallet: Expertenmodus mit Mainnet und Testnet",

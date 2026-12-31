@@ -1551,6 +1551,8 @@ fehlgeschlagenen Zahlung lädt die Startseite die Kontoantwort neu.
 
 ![submit-unknown auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-unknown-chromium-linux.png)
 
+![submit-unknown auf dem Telefon in einer Wallet mit Lightning: Try again und Pay with Lightning](../screenshots/baseline/passkey-payment-open.spec.ts-passkey-phone-send-kept-lightning-chromium-linux.png)
+
 ![submit-refused am Desktop mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-refused-chromium-linux.png)
 
 ![submit-refused auf dem Telefon mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-chromium-linux.png)

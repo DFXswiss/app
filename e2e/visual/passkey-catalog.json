@@ -2368,6 +2368,12 @@
       "description": "The network refused the last attempt to send the payment and may have received it before: sent, outcome open, no new payment (phone)"
     },
     {
+      "id": "phone-send-kept-lightning",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-payment-open.spec.ts-passkey-phone-send-kept-lightning",
+      "description": "The payment may have been sent, in a wallet with Lightning: Try again, or pay with Lightning (phone)"
+    },
+    {
       "id": "phone-send-done-h560",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done-h560",
