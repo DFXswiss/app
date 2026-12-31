@@ -12,7 +12,7 @@ import { SendPageStepContext, useSendPageStep } from './passkey-wallet-page';
 import type { MultisigDeviceKey } from '../../../hardware/multisig-transport';
 import { HARDWARE_OFFLINE, type KeySet, readKeySet } from './passkey-hardware-multisig-api';
 import { useMultisigDevice } from './passkey-hardware-multisig-device';
-import { AlertLine, HARDWARE_SECONDARY, HARDWARE_TEXT } from './passkey-hardware-multisig-parts';
+import { AlertLine, HARDWARE_TEXT, ReloadButton } from './passkey-hardware-multisig-parts';
 
 /** What the visitor chose on the page of DFX Ultra: a new wallet (three BitBox02, or two and this wallet), an existing one, or one of the list. */
 export type OwnKeysStart = 'three-devices' | 'two-devices-and-wallet' | 'existing' | { id: string };
@@ -48,6 +48,7 @@ export default function PasskeyHardwareMultisig({
   const [held, setHeld] = useState(false);
   // How the payment ended that the lost internet stopped, until the visitor goes on.
   const [ended, setEnded] = useState<string>();
+  const [reloading, setReloading] = useState(false);
   const device = useMultisigDevice(online || held ? session.token : undefined);
   // Read once from the open key ring: after a lock there is none to read.
   const [walletKey] = useState<MultisigDeviceKey | undefined>(() => session.keys?.bitcoinMultisigAccount());
@@ -105,6 +106,18 @@ export default function PasskeyHardwareMultisig({
     if (leaves) onLeave();
   }, [leaves]);
 
+  // "Reload data" of any view. While it runs, its progress takes the place of an earlier failure; whether this one failed
+  // says `keys.failed`.
+  const reload = {
+    running: reloading,
+    start: () => {
+      setReloading(true);
+      keys
+        .load()
+        .catch(() => undefined)
+        .finally(() => setReloading(false));
+    },
+  };
   const onStored = () => void keys.load().catch(() => undefined);
   const onDone = (id: string | undefined) => {
     if (id === undefined) return onLeave();
@@ -144,16 +157,17 @@ export default function PasskeyHardwareMultisig({
   if (!wallet || !keySet) {
     return (
       <div className="px-4" data-testid="passkey-ultra-own">
-        {wallet || keys.failed ? (
-          <AlertLine text={PASSKEY_ERROR_WALLET_NOT_LOADED} />
-        ) : (
-          <p role="status" className={`mt-4 ${HARDWARE_TEXT}`}>
-            {t('Loading…')}
-          </p>
-        )}
-        <button type="button" className={`${HARDWARE_SECONDARY} mt-4`} onClick={onStored}>
-          {t('Reload data')}
-        </button>
+        {!reloading &&
+          (wallet || keys.failed ? (
+            <AlertLine text={PASSKEY_ERROR_WALLET_NOT_LOADED} />
+          ) : (
+            <p role="status" className={`mt-4 ${HARDWARE_TEXT}`}>
+              {t('Loading…')}
+            </p>
+          ))}
+        <div className="mt-4">
+          <ReloadButton reload={reload} />
+        </div>
       </div>
     );
   }
@@ -177,7 +191,11 @@ export default function PasskeyHardwareMultisig({
     <div className="px-4" data-testid="passkey-ultra-own">
       <AlertLine text={ended} />
       <AlertLine
-        text={keys.failed ? 'Your multisig wallets could not be loaded again. The data shown is older.' : undefined}
+        text={
+          keys.failed && !reloading
+            ? 'Your multisig wallets could not be loaded again. The data shown is older.'
+            : undefined
+        }
       />
       <PasskeyHardwareMultisigWallet
         key={wallet.id}
@@ -186,6 +204,7 @@ export default function PasskeyHardwareMultisig({
         wallet={wallet}
         keySet={keySet}
         keys={keys}
+        reload={reload}
         onShow={show}
         onRemoved={onLeave}
       />

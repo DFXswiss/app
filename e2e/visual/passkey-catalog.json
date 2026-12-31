@@ -2806,6 +2806,24 @@
       "description": "A multisig wallet that could not be loaded again: the data shown is older"
     },
     {
+      "id": "own-keys-wallet-reloading",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-parts.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-reloading",
+      "description": "A multisig wallet while «Reload data» waits for the answer: the button is off and «Reloading…» shows"
+    },
+    {
+      "id": "own-keys-wallet-not-loaded",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-not-loaded",
+      "description": "A multisig wallet just added whose data could not be loaded, with «Reload data»"
+    },
+    {
+      "id": "own-keys-wallet-not-loaded-reloading",
+      "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-wallet-not-loaded-reloading",
+      "description": "A multisig wallet that could not be loaded while «Reload data» waits for the answer: «Reloading…» in place of the failure"
+    },
+    {
       "id": "own-keys-offline",
       "source": "src/components/home/wallet/passkey-hardware-multisig.tsx",
       "unreachable": "The gate builds with walletOfflineView on (test.json), whose offline view of the desk takes the place of the page; src/__tests__/passkey-hardware-multisig.test.tsx covers it.",
@@ -2816,6 +2834,12 @@
       "source": "src/components/home/wallet/passkey-hardware-multisig-receive.tsx",
       "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-receive",
       "description": "The next receive address of a multisig wallet, with its check on a BitBox02"
+    },
+    {
+      "id": "own-keys-receive-reloading",
+      "source": "src/components/home/wallet/passkey-hardware-multisig-parts.tsx",
+      "baseline": "passkey-own-keys.spec.ts-passkey-own-keys-receive-reloading",
+      "description": "The receive address of a multisig wallet while «Reload data» waits for the answer"
     },
     {
       "id": "own-keys-sheet",

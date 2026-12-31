@@ -32,10 +32,12 @@ Every newer answer counts for the views that are open as well:
 - The upper bound of the send form is the `spendable` of the newest answer.
 - A payment that is being sent, or whose outcome is still to be seen, keeps its view (MS-15).
 
-The own-key views follow the live updates of the open session and have the control "Reload data". No view loads anything
-by a timer of its own: the end of a first scan reaches Receive as an event of wallet-api (RCV-4). Without internet they
-show "Your own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of
-the desk takes the place of the page.
+The own-key views follow the live updates of the open session. The overview, Receive and the view of a wallet that could
+not be loaded have the control "Reload data": until wallet-api has answered or failed the button is off and "Reloading…"
+shows below it, also in the view opened meanwhile; a failure then shows its sentence. No view loads anything by a timer
+of its own: the end of a first scan reaches Receive as an event of wallet-api (RCV-4). Without internet they show "Your
+own-key wallets are not available offline."; while the switch `walletOfflineView` is on, the offline view of the desk
+takes the place of the page.
 
 ## Set up and take over
 

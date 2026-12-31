@@ -55,6 +55,8 @@ interface OwnKeysAnswers {
   wallets?: KeySetFixture[];
   // Whether the account view fails, asked at every read.
   failed?: () => boolean;
+  // Whether the account view leaves a read without an answer, asked at every read.
+  pending?: () => boolean;
   // The descriptor with a proof; without one it is stored.
   bind?: (route: Route) => Promise<void>;
   remove?: (route: Route) => Promise<void>;
@@ -64,11 +66,11 @@ async function installOwnKeysRoutes(page: Page, answers: OwnKeysAnswers): Promis
   const { wallets = [] } = answers;
   const on = (path: string, answer: (route: Route) => Promise<void>) =>
     page.route((url) => url.pathname.endsWith(`/wallet/ultra/BitcoinRegtest/${path}`), answer);
-  await on('account', (route) =>
-    answers.failed?.()
-      ? refuse(500, 'InternalError')(route)
-      : fulfillJson(route, { wallets, unresolvedPayment: null, ownKeys: true }),
-  );
+  await on('account', (route) => {
+    if (answers.pending?.()) return new Promise(() => undefined);
+    if (answers.failed?.()) return refuse(500, 'InternalError')(route);
+    return fulfillJson(route, { wallets, unresolvedPayment: null, ownKeys: true });
+  });
   await on('descriptor/challenge', (route) => {
     const { descriptor } = JSON.parse(route.request().postData() ?? '{}') as { descriptor: string };
     return fulfillJson(
@@ -167,6 +169,14 @@ async function openReview(page: Page): Promise<Locator> {
   await form.getByRole('button', { name: TO_REVIEW }).click();
   await expect(page.getByTestId('multisig-send-signatures')).toHaveText('0 of 2 signatures');
   return page.getByTestId('passkey-send-review');
+}
+
+// "Reload data", whose answer does not come: the page says that it reloads, and the button starts no second one.
+async function reloadUnanswered(page: Page): Promise<void> {
+  const reload = page.getByRole('button', { name: 'Reload data' });
+  await reload.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Reloading…' })).toBeVisible();
+  await expect(reload).toBeDisabled();
 }
 
 // The browser's device chooser: one nobody answers, or one the visitor closes.
@@ -325,6 +335,39 @@ test.describe('Multisig wallets of own keys', () => {
       'Your multisig wallets could not be loaded again. The data shown is older.',
     );
     await shot(page, 'passkey-own-keys-wallet-older.png');
+  });
+
+  for (const [name, view] of [
+    ['wallet', undefined],
+    ['receive', 'Receive'],
+  ] as const) {
+    test(`says that the data is being loaded again: ${name}`, async ({ page }) => {
+      let pending = false;
+      const wallet = await openKeySet(page, SHARED, { pending: () => pending });
+      if (view) await wallet.getByRole('button', { name: view, exact: true }).click();
+      pending = true;
+      await reloadUnanswered(page);
+      await shot(page, `passkey-own-keys-${name}-reloading.png`);
+    });
+  }
+
+  test('says that a wallet just added could not be loaded, and that it is being loaded again', async ({ page }) => {
+    let failed = false;
+    let pending = false;
+    const add = await openAdd(page, { failed: () => failed, pending: () => pending });
+    const entry = await enterDescriptor(page, add, WITH_WALLET);
+    await entry.getByRole('button', { name: 'Continue', exact: true }).click();
+    failed = true;
+    await page.getByTestId('multisig-add-keys').getByRole('button', { name: 'Add wallet', exact: true }).click();
+    const own = page.getByTestId('passkey-ultra-own');
+    await expect(own.getByRole('button', { name: 'Reload data' })).toBeEnabled();
+    await expect(own.getByRole('alert')).toBeVisible();
+    await shot(page, 'passkey-own-keys-wallet-not-loaded.png');
+
+    pending = true;
+    await reloadUnanswered(page);
+    await expect(own.getByRole('alert')).toHaveCount(0);
+    await shot(page, 'passkey-own-keys-wallet-not-loaded-reloading.png');
   });
 
   test('shows the next receive address with its check on a BitBox02', async ({ page }) => {

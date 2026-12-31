@@ -456,6 +456,89 @@ describe('the views of own keys', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(OLDER);
   });
 
+  // CONTRIBUTING.md, hard rule on events, point 4: the page shows that the comparison runs until its result has arrived.
+  describe('while "Reload data" runs', () => {
+    const session = openSession();
+    const button = () => screen.getByRole('button', { name: 'Reload data' });
+    let answer: (account: unknown) => void;
+    let fail: (error: unknown) => void;
+
+    // The account view of wallet-api as the page of DFX Ultra reads it; every read after the first waits for the test.
+    async function openLive(wallets: KeySet[]): Promise<void> {
+      const Account = () => {
+        const keys = useOwnKeys(session, true);
+        const start = { id: 'set-1' };
+        return keys.offered ? <OwnKeysPage {...{ session, start, keys, online: true, onHeld, onLeave }} /> : null;
+      };
+      mockClient.ultraAccount
+        .mockReset()
+        .mockResolvedValueOnce(accountView(wallets))
+        .mockImplementation(
+          () =>
+            new Promise((resolve, reject) => {
+              answer = resolve;
+              fail = reject;
+            }),
+        );
+      setOpenPasskey(session);
+      render(<Account />);
+      await act(async () => undefined);
+    }
+
+    async function reload(): Promise<void> {
+      const reads = mockClient.ultraAccount.mock.calls.length;
+      expect(button()).toBeEnabled();
+      expect(button()).not.toHaveAttribute('aria-busy');
+      await click('Reload data');
+      expect(screen.getByRole('status')).toHaveTextContent('Reloading…');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(button()).toBeDisabled();
+      expect(button()).toHaveAttribute('aria-busy', 'true');
+      await click('Reload data');
+      expect(mockClient.ultraAccount).toHaveBeenCalledTimes(reads + 1);
+    }
+
+    const ended = () => {
+      expect(screen.queryByText('Reloading…')).not.toBeInTheDocument();
+      expect(button()).toBeEnabled();
+    };
+
+    it.each<[string, KeySet, () => Promise<void>, string]>([
+      ['the overview', listed(THREE_DEVICES), async () => undefined, OLDER],
+      ['Receive', listed(THREE_DEVICES), () => click('Receive'), OLDER],
+      [
+        'a wallet that could not be loaded',
+        listed(THREE_DEVICES, { descriptor: 'wsh(…)#abcdefgh' }),
+        async () => undefined,
+        PASSKEY_ERROR_WALLET_NOT_LOADED,
+      ],
+    ])('say so on %s until the answer or the failure is there', async (_name, wallet, go, sentence) => {
+      await openLive([wallet]);
+      await go();
+      await reload();
+      await act(async () => fail(new Error('network')));
+      ended();
+      expect(screen.getByRole('alert')).toHaveTextContent(sentence);
+
+      // The next one takes the sentence of the failure away while it runs.
+      await reload();
+      await act(async () => answer(accountView([listed(THREE_DEVICES)])));
+      ended();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('go on saying so in the view the visitor opens next', async () => {
+      await openLive([listed(THREE_DEVICES)]);
+      await reload();
+      await click('Receive');
+      expect(screen.getByRole('status')).toHaveTextContent('Reloading…');
+      expect(button()).toBeDisabled();
+      await act(async () => answer(accountView([listed(THREE_DEVICES)])));
+      ended();
+    });
+  });
+
   it('show nothing of the wallet without internet, and close the device', async () => {
     const { show } = open();
     await click('Receive');

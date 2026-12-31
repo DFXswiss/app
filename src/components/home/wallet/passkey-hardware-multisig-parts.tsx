@@ -52,6 +52,35 @@ export function AlertLine({ text }: { text: string | undefined }): JSX.Element |
   );
 }
 
+/** A reload the visitor asked for, on its way until wallet-api has answered or failed. */
+export interface Reload {
+  running: boolean;
+  start: () => void;
+}
+
+/** "Reload data", which says that it runs and starts no second reload meanwhile. */
+export function ReloadButton({ reload: { running, start } }: { reload: Reload }): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <div>
+      <button
+        type="button"
+        className={HARDWARE_SECONDARY}
+        disabled={running}
+        aria-busy={running || undefined}
+        onClick={start}
+      >
+        {translate('screens/home', 'Reload data')}
+      </button>
+      {running && (
+        <p role="status" className={`mt-2 ${HARDWARE_TEXT}`}>
+          {translate('screens/home', 'Reloading…')}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** What the connected BitBox02, or the connect on its way, asks of the visitor. */
 export function DeviceLine({ device: { connecting, asked } }: { device: MultisigDevice }): JSX.Element | null {
   const { translate } = useSettingsContext();

@@ -32,6 +32,8 @@ import {
   KeyList,
   ON_THE_DEVICE,
   PART_CARD,
+  type Reload,
+  ReloadButton,
   StepTitle,
   WalletSheet,
 } from './passkey-hardware-multisig-parts';
@@ -51,6 +53,7 @@ interface KeySetProps {
   device: MultisigDevice;
   unsupported: string | undefined;
   keys: OwnKeys;
+  reload: Reload;
   onShow: (view: KeySetView) => void;
   // The key set is no longer in this account.
   onRemoved: () => void;
@@ -93,10 +96,19 @@ function PreparedPayment({
   );
 }
 
-function Overview({ session, wallet, keySet, walletKey, device, unsupported, keys, onShow }: KeySetProps): JSX.Element {
+function Overview({
+  session,
+  wallet,
+  keySet,
+  walletKey,
+  device,
+  unsupported,
+  keys,
+  reload,
+  onShow,
+}: KeySetProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
-  const reload = () => void keys.load().catch(() => undefined);
   const { prepared = [], spendable = 0, bound } = wallet;
   const blocked = wallet.balance.total > 0 && spendable === 0;
   const history = accountHistory(wallet, t, locale);
@@ -136,7 +148,7 @@ function Overview({ session, wallet, keySet, walletKey, device, unsupported, key
           walletKey={walletKey}
           device={device}
           unsupported={unsupported}
-          onStored={reload}
+          onStored={() => void keys.load().catch(() => undefined)}
         />
       )}
       <div className="mt-3 grid gap-2">
@@ -155,9 +167,7 @@ function Overview({ session, wallet, keySet, walletKey, device, unsupported, key
         <button type="button" className={HARDWARE_SECONDARY} onClick={() => onShow('sheet')}>
           {t('Wallet sheet')}
         </button>
-        <button type="button" className={HARDWARE_SECONDARY} onClick={reload}>
-          {t('Reload data')}
-        </button>
+        <ReloadButton reload={reload} />
         <button type="button" className={HARDWARE_SECONDARY} onClick={() => onShow('remove')}>
           {t('Remove from this account')}
         </button>
@@ -166,7 +176,7 @@ function Overview({ session, wallet, keySet, walletKey, device, unsupported, key
   );
 }
 
-function Receive({ session, wallet, keySet, device, unsupported, keys }: KeySetProps): JSX.Element {
+function Receive({ session, wallet, keySet, device, unsupported, reload }: KeySetProps): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const network = session.bitcoinNetwork;
@@ -208,13 +218,9 @@ function Receive({ session, wallet, keySet, device, unsupported, keys }: KeySetP
           </p>
         )
       )}
-      <button
-        type="button"
-        className={`${HARDWARE_SECONDARY} mt-6`}
-        onClick={() => void keys.load().catch(() => undefined)}
-      >
-        {t('Reload data')}
-      </button>
+      <div className="mt-6">
+        <ReloadButton reload={reload} />
+      </div>
     </div>
   );
 }
