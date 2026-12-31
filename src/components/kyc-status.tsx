@@ -22,8 +22,10 @@ import {
 } from '@dfx.swiss/react-components';
 import { useEffect, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 
 export function useKycStepIcon() {
   const { translate } = useSettingsContext();
@@ -115,6 +117,7 @@ interface KycStatusProps {
 export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Element | null {
   const { translate } = useSettingsContext();
   const { user } = useUserContext();
+  const { user: customer } = useCustomerUser();
   const { getKycInfo } = useKyc();
   const { navigate } = useNavigation();
   const { levelToString, limitToString } = useKycHelper();
@@ -145,6 +148,15 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
       : navigate('/kyc');
   }
 
+  // Without the KYC info the API decides the way of the limit button (capability requestLimitIncrease of /v2/user, read
+  // from the session account's user): the limit request where it is offered, else the KYC flow, which shows the next
+  // step. A capability the API does not send counts as not offered (customerKycCapabilities).
+  function onFallbackLimitIncrease() {
+    return customerKycCapabilities(customer).requestLimitIncrease.available
+      ? navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
+      : navigate('/kyc');
+  }
+
   if (!user) return null;
 
   // Show fallback while loading or if kycInfo failed to load
@@ -162,15 +174,7 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
         <StyledDataTableRow label={translate('screens/kyc', 'Trading limit')}>
           <div className="flex flex-row gap-1 items-center">
             <p>{limitToString(user.tradingLimit)}</p>
-            <StyledIconButton
-              icon={IconVariant.ARROW_UP}
-              onClick={() =>
-                user.kyc.level < KycLevel.Completed
-                  ? navigate('/kyc')
-                  : navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
-              }
-              isLoading={isLoading}
-            />
+            <StyledIconButton icon={IconVariant.ARROW_UP} onClick={onFallbackLimitIncrease} isLoading={isLoading} />
           </div>
         </StyledDataTableRow>
       </StyledDataTable>
