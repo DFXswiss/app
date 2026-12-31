@@ -57,7 +57,7 @@ import {
   waitForGlassRest,
   walletPage,
 } from './helpers/passkey-spec';
-import { openHistory, openSettingsGroup } from './helpers/passkey-wallet';
+import { openHistory, openSettingsGroup, waitForFolds } from './helpers/passkey-wallet';
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
 // CI shards instead of running one after another in one worker (a render shard timed out on them).
@@ -1520,6 +1520,7 @@ test.describe('Passkey wallet design', () => {
     await expect(dialog.getByRole('button', { name: 'Block passkey' })).toBeHidden();
     await danger.click();
     await expect(danger).toHaveAttribute('aria-expanded', 'true');
+    await waitForFolds(page);
     const blockPasskey = dialog.getByRole('button', { name: 'Block passkey' });
     await blockPasskey.scrollIntoViewIfNeeded();
     await expect(blockPasskey).toBeInViewport();

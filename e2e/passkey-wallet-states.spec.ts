@@ -527,6 +527,7 @@ test.describe('Passkey wallet home states', () => {
     await openWallet(page, {
       account: { history: [DESK_UNCONFIRMED, DESK_SENT, ...historyRows(5)], historyComplete: false },
     });
+    await expect(page.getByTestId('passkey-history-row').filter({ hasText: 'Unconfirmed' }).first()).toBeAttached();
     await openHistory(page);
     await expect(page.getByText('Unconfirmed').first()).toBeVisible();
     await expect(page.getByText('Only your most recent transactions are shown.', { exact: true })).toBeVisible();
@@ -1561,6 +1562,7 @@ test.describe('Passkey payments in the history', () => {
     await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     const history = page.getByRole('region', { name: 'History' });
     const rows = history.getByRole('button').and(history.getByTestId('passkey-history-row'));
+    await expect(history.getByTestId('passkey-history-row')).toHaveCount(3);
     await openHistory(page);
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(0)).toHaveAccessibleName(/Being sent/);
@@ -2188,6 +2190,12 @@ async function openWithBusinessHistory(
   state.mode = mode;
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  // The entries are there before the list unfolds (openHistory).
+  if (mode.getHistory === undefined) {
+    const entries = page.getByTestId(/^passkey-history-(row|link)$/);
+    const first = history === 'linked' ? entries.filter({ hasText: 'Swap' }) : entries;
+    await expect(first.or(page.getByText('No transactions yet.', { exact: true })).first()).toBeAttached();
+  }
   await openHistory(page);
   return state;
 }
