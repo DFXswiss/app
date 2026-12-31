@@ -323,6 +323,7 @@
     {
       "name": "jest/passkey networks",
       "tests": [
+        "passkey-evm",
         "passkey-hardware",
         "passkey-network",
         "passkey-onchain-icon",
