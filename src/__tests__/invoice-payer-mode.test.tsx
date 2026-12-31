@@ -452,6 +452,63 @@ describe('answers that no longer match the form', () => {
     expect(mockGetInvoicePayment.mock.calls[1][0]).toMatchObject({ route: 'other', message: 'INV-2', amount: '3' });
   });
 
+  it('checks the same number and amount for a new merchant, however fast they are typed again', async () => {
+    const { router } = await openChecked('?pay=1');
+    type('Merchant', 'shop');
+    await settle();
+    await fillInvoice();
+
+    type('Merchant', 'other');
+    await settle();
+    // both values are back before the debounce of the emptied form passes
+    await fillInvoice();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(2);
+    expect(mockGetInvoicePayment.mock.calls[1][0]).toMatchObject({ route: 'other', message: 'INV-1', amount: '12.5' });
+    fireEvent.click(payButton());
+    expect(new URLSearchParams(router.state.location.search).get('route')).toBe('other');
+  });
+
+  it('takes back what it said about a found merchant as soon as another one is typed', async () => {
+    await openChecked('?pay=1');
+    type('Merchant', 'shop');
+    await settle();
+    expect(screen.getByText('CHF')).toBeInTheDocument();
+
+    // no timer runs in between
+    type('Merchant', 'other');
+    expect(screen.queryByRole('img', { name: 'Merchant found' })).not.toBeInTheDocument();
+    expect(screen.queryByText('CHF')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Invoice number')).toBeDisabled();
+    expect(screen.getByPlaceholderText('Amount')).toBeDisabled();
+
+    type('Merchant', 'shop');
+    expect(screen.getByRole('img', { name: 'Merchant found' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Invoice number')).toBeEnabled();
+  });
+
+  it.each([
+    [404, UNKNOWN_MERCHANT],
+    [500, TECHNICAL],
+  ])('takes back a failed lookup (%s) as soon as another merchant is typed', async (statusCode, sentence) => {
+    mockGetPaymentRecipient.mockRejectedValueOnce({ statusCode, message: 'No answer' });
+    await openChecked('?pay=1');
+    type('Merchant', 'shop');
+    await settle();
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+    if (statusCode === 404) expect(screen.getByPlaceholderText('Merchant')).toHaveClass('text-dfxRed-100');
+
+    type('Merchant', 'other');
+    expect(screen.queryByText(sentence)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Merchant')).not.toHaveClass('text-dfxRed-100');
+  });
+
+  it('keeps the check mark, the currency and the fields of the merchant page while another recipient is typed', async () => {
+    await openChecked('?recipient=shop');
+    type('John Doe', 'other');
+    expect(screen.getByText('CHF')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Invoice ID')).toBeEnabled();
+  });
+
   it('starts over when another printed code opens on the same page', async () => {
     const { router } = await openChecked('?recipient=first&pay=1');
     await fillInvoice();
@@ -477,6 +534,9 @@ describe('answers that no longer match the form', () => {
     expect(payButton()).toBeDisabled();
     type('Amount', '12.5');
     expect(payButton()).toBeEnabled();
+    await settle();
+    expect(payButton()).toBeEnabled();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(1);
   });
 
   it('leaves the link of the merchant open while a new value is typed, as before', async () => {
@@ -487,6 +547,8 @@ describe('answers that no longer match the form', () => {
 
     type('Amount', '13');
     expect(screen.getByRole('button', { name: 'Open invoice' })).toBeEnabled();
+    await settle();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(2);
   });
 
   it('hides the refusal of other values', async () => {

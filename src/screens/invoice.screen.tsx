@@ -95,6 +95,16 @@ export default function InvoiceScreen(): JSX.Element {
   const paymentLink = isChecked ? callback : undefined;
   const paymentError = isChecked ? errorPayment : undefined;
 
+  // The same holds for the answer about the merchant: it counts only for the merchant the form shows.
+  const isShown = (recipient?: string) => !isPayer || recipient === form.recipient;
+  const foundRecipient = isShown(validatedRecipient) ? validatedRecipient : undefined;
+  const unknownRecipient = isShown(errorRecipient) ? errorRecipient : undefined;
+  const lookupError = isShown(data?.recipient) ? errorLookup : undefined;
+
+  // The check opens the invoice. Right after a change of the merchant the debounced values are still those typed for
+  // the one before, while the form is empty again.
+  const isSettled = !isPayer || formKey(data ?? {}) === formKey(form);
+
   useEffect(() => {
     const recipient = urlParams.get('recipient');
     if (recipient) setValue('recipient', recipient);
@@ -129,12 +139,10 @@ export default function InvoiceScreen(): JSX.Element {
   }, [data?.recipient]);
 
   useEffect(() => {
-    // The check opens the invoice. Right after a change of the merchant the debounced values are still those typed for
-    // the one before, while the form is empty again.
-    if (isPayer && formKey(data ?? {}) !== formKey(form)) return;
+    if (!isSettled || (isPayer && paymentLink)) return;
     if (validatedRecipient && validatedRecipient === data?.recipient && data.invoiceId && data.amount)
       validatePayment(data);
-  }, [data?.recipient, data?.invoiceId, data?.amount, validatedRecipient]);
+  }, [data?.recipient, data?.invoiceId, data?.amount, validatedRecipient, isSettled]);
 
   async function validateRecipient(recipient: string) {
     const request = recipientRequest.current;
@@ -194,7 +202,10 @@ export default function InvoiceScreen(): JSX.Element {
       .catch((error: ApiError) => {
         if (isStale()) return;
         setRefusalStatus(error.statusCode);
-        setErrorPayment(error.message || 'Unknown Error');
+        // Without an answer the SDK puts its own words before the message of the browser, which the merchant reads alone.
+        const isPrefixed = !isPayer && error.statusCode === 0;
+        const message = isPrefixed ? error.message.replace(/^Network error: /, '') : error.message;
+        setErrorPayment(message || 'Unknown Error');
       })
       .finally(() => !isStale() && setIsLoadingPayment(false));
   }
@@ -269,7 +280,7 @@ export default function InvoiceScreen(): JSX.Element {
             <div
               role="group"
               aria-labelledby={merchantLabelId}
-              aria-describedby={errorRecipient && merchantErrorId}
+              aria-describedby={unknownRecipient && merchantErrorId}
               aria-busy={isLoadingRecipient}
               className="w-full text-start pl-3"
             >
@@ -277,11 +288,11 @@ export default function InvoiceScreen(): JSX.Element {
                 {recipientLabel}
               </p>
               <div className="flex flex-row items-center gap-2">
-                <p className={`text-base break-all ${errorRecipient ? 'text-dfxRed-100' : 'text-dfxBlue-800'}`}>
+                <p className={`text-base break-all ${unknownRecipient ? 'text-dfxRed-100' : 'text-dfxBlue-800'}`}>
                   {form.recipient ?? printedRecipient}
                 </p>
                 {isLoadingRecipient && <StyledLoadingSpinner size={SpinnerSize.SM} />}
-                {validatedRecipient && payerCheckIcon}
+                {foundRecipient && payerCheckIcon}
               </div>
             </div>
           ) : (
@@ -293,11 +304,11 @@ export default function InvoiceScreen(): JSX.Element {
                 placeholder={isPayer ? recipientLabel : translate('screens/kyc', 'John Doe')}
                 full
                 smallLabel
-                forceError={!!errorRecipient}
+                forceError={!!unknownRecipient}
                 loading={isLoadingRecipient}
                 ref={recipientFieldRef}
               />
-              {validatedRecipient && (
+              {foundRecipient && (
                 <div className="absolute bottom-[19px] right-5">{isPayer ? payerCheckIcon : checkIcon}</div>
               )}
             </div>
@@ -309,7 +320,7 @@ export default function InvoiceScreen(): JSX.Element {
             placeholder={invoiceIdLabel}
             full
             smallLabel
-            disabled={!validatedRecipient}
+            disabled={!foundRecipient}
           />
           <StyledInput
             type="number"
@@ -318,8 +329,8 @@ export default function InvoiceScreen(): JSX.Element {
             placeholder={translate('screens/payment', 'Amount')}
             full
             smallLabel
-            prefix={currency}
-            disabled={!validatedRecipient}
+            prefix={foundRecipient && currency}
+            disabled={!foundRecipient}
           />
           <StyledButton
             label={translate('general/actions', isPayer ? 'Continue to payment' : 'Open invoice')}
@@ -328,7 +339,7 @@ export default function InvoiceScreen(): JSX.Element {
             disabled={!isValid || !paymentLink}
             isLoading={isLoadingPayment}
           />
-          {errorRecipient &&
+          {unknownRecipient &&
             (isPayer ? (
               <p id={merchantErrorId} role="alert" className="text-dfxGray-800 text-sm">
                 {translate(
@@ -337,9 +348,9 @@ export default function InvoiceScreen(): JSX.Element {
                 )}
               </p>
             ) : (
-              <UnknownRecipientHint recipient={errorRecipient} />
+              <UnknownRecipientHint recipient={unknownRecipient} />
             ))}
-          {errorLookup && <ErrorHint message={errorLookup} />}
+          {lookupError && <ErrorHint message={lookupError} />}
           {paymentError &&
             (refusal ? (
               <p role="alert" className="text-dfxGray-800 text-sm">

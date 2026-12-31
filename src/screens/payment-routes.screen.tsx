@@ -50,6 +50,7 @@ import { Trans } from 'react-i18next';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
 import { EditOverlay } from 'src/components/overlay/edit-overlay';
 import { QrBasic } from 'src/components/payment/qr-code';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { PaymentQuoteStatusLabels } from 'src/config/labels';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -793,7 +794,13 @@ export default function PaymentRoutesScreen(): JSX.Element {
               label={translate('screens/payment', 'Create Invoice')}
               width={StyledButtonWidth.FULL}
               color={StyledButtonColor.STURDY_WHITE}
-              onClick={() => navigate('/invoice')}
+              onClick={() =>
+                // the parameters of a printed code opened before would show the page of the payer
+                navigate(
+                  { pathname: '/invoice' },
+                  { clearParams: FeatureFlags.invoicePayerMode ? ['recipient', 'pay'] : [] },
+                )
+              }
               hidden={paymentRoutesLoading}
             />
           </StyledVerticalStack>

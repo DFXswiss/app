@@ -226,7 +226,10 @@ describe('InvoiceScreen', () => {
   });
 
   it.each([
-    [{ statusCode: 0, message: 'Network down' }, 'Network down'],
+    // the SDK names a request without an answer this way; the merchant reads the message of the browser, as before
+    [{ statusCode: 0, message: 'Network error: Failed to fetch' }, 'Failed to fetch'],
+    [{ statusCode: 0, message: 'Network error: ' }, 'Unknown Error'],
+    [{ statusCode: 400, message: 'Network error: of the API' }, 'Network error: of the API'],
     [{ statusCode: 400, message: 'Amount too high' }, 'Amount too high'],
     [{ statusCode: 502, message: '' }, 'Unknown Error'],
   ])('shows a payment request that failed (%p)', async (failure, message) => {
