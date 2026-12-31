@@ -1099,6 +1099,9 @@ services:
       PASSKEY_ORIGIN: https://dev-app.dfx.swiss
       PASSKEY_LOCAL_ORIGIN: http://localhost:3005
       WALLET_DFX_CREDENTIAL_PUBLIC_KEY: ${E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY:-}
+      # As wallet-api-dev: it accepts the payment links of the DFX API of DEV, which wallet-sync-dev reads
+      # (specs/passkey-open-crypto-pay.spec.ts, case 3).
+      LNURL_LOCAL_ORIGINS: https://dev.api.dfx.swiss=http://front-api-dev:3000
     depends_on:
       wallet-api-dev:
         condition: service_healthy
