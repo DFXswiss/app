@@ -1764,8 +1764,9 @@ person started by hand.
   test run, a browser, a service container or a job container, or builds the app or the widget without being a deploy
   job. The test judges the commands of a step together with those of the package scripts and shell scripts it calls, up to
   five levels deep and from the directory it is in (`working-directory`, `cd`), with the hooks npm runs around a script
-  and at an install (`prelint`, `postinstall`) unless `--ignore-scripts` leaves them out; a name or a directory held in a
-  variable it does not follow;
+  and at an install (`prelint`, `postinstall`) unless `--ignore-scripts` leaves them out. It does not follow
+  a name or a directory held in a variable, nor a script called through a program it does not know as a wrapper (it knows
+  `timeout`, `env`, `sudo`, `xargs` and the others in `WRAPPER`);
 - a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
   trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of

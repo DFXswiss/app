@@ -4133,6 +4133,22 @@ test('commandsOf follows the aliases of npm and its lifecycle hooks unless --ign
   }
 });
 
+test('a hook added to package.json that starts a heavy run is found in the step of PR CI that runs its script', () => {
+  const { scripts } = JSON.parse(readRepoFile('/package.json'));
+  const { steps } = parse(readWorkflow('pr.yml')).jobs.lint;
+  const heavySteps = (added) =>
+    steps
+      .filter(({ run }) =>
+        commandsOf(run ?? '', { scripts: { ...scripts, ...added } }).some((command) => HEAVY_COMMAND.test(command)),
+      )
+      .map(({ name }) => name);
+  assert.deepEqual(heavySteps({}), []);
+  for (const hook of ['prelint', 'postlint']) {
+    assert.deepEqual(heavySteps({ [hook]: 'npm run e2e:waystone-dev' }), ['Run linter'], hook);
+    assert.deepEqual(heavySteps({ [hook]: 'node scripts/generate-version.js' }), [], hook);
+  }
+});
+
 test('the patterns of the start rule come to an end on many options', () => {
   for (const run of ['bash -o', 'npm -x run', 'timeout -k 5', 'node -x y']) {
     const [program, ...options] = run.split(' ');
@@ -4144,6 +4160,11 @@ test('the patterns of the start rule come to an end on many options', () => {
 test('(b) and (i) the light commands of this repository and those that only read a heavy script pass', () => {
   for (const run of [
     'npm run lint',
+    'npm run lint --ignore-scripts',
+    'npm --loglevel error run lint',
+    'timeout 60 npm run lint',
+    'npm t',
+    'npm --prefix e2e-stack ci --no-audit --no-fund',
     'npm run format:md:check',
     'bash scripts/checks/type-check.sh',
     'bash scripts/release-ancestry.test.sh',
