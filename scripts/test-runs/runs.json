@@ -403,6 +403,7 @@
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
+        "passkey-receive-ask",
         "passkey-receive-code",
         "passkey-swap",
         "passkey-tx-detail",
