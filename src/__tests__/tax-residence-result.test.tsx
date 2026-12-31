@@ -166,7 +166,7 @@ describe('TaxResidenceResult', () => {
     expect(lists).toEqual([
       'kein steuerlicher Wohnsitz (erklärt)',
       'kein steuerlicher Wohnsitz (erklärt)',
-      'LandTINCHkeine TIN',
+      'LandTINSchweiz (CH)keine TIN',
     ]);
   });
 
