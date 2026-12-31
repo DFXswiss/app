@@ -60,7 +60,14 @@ import {
   unitButton,
   walletApiFeatureOn,
 } from './fixtures/passkey-send-flow';
-import { glassOn, openSendAmount, reloadUntilShown, reviewFeeFiat, sendContinue } from './fixtures/passkey-wallet';
+import {
+  glassOn,
+  openSendAmount,
+  openSettingsGroup,
+  reloadUntilShown,
+  reviewFeeFiat,
+  sendContinue,
+} from './fixtures/passkey-wallet';
 import { blockCount, mempoolTxids, mineBlocks, receiverAddress } from './fixtures/regtest';
 import {
   REGTEST,
@@ -203,6 +210,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       ] as const) {
         // Settings › Display › Currency.
         await page.getByRole('button', { name: 'Settings' }).click();
+        await openSettingsGroup(page, 'Display');
         const choice = page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: currency });
         await choice.click();
         await expect(choice).toHaveAttribute('aria-pressed', 'true');

@@ -281,7 +281,11 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       // every row of the history but the funding payment is counted, whatever its status text («Pending» included).
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expectDesk(page);
-      const rows = page.getByRole('region', { name: 'History' }).getByRole('button');
+      // The line that folds the history of the glass design is no row.
+      const rows = page
+        .getByRole('region', { name: 'History' })
+        .getByRole('button')
+        .filter({ hasNotText: /^History$/ });
       await expect(async () => {
         await reloadUntilShown(page, paymentRow(page, 'Speeding up…').first());
         await expect(rows.filter({ hasNotText: RECEIVED })).toHaveCount(1, { timeout: 5_000 });

@@ -71,7 +71,14 @@ import {
   walletsStep,
   type WalletKind,
 } from './fixtures/further-wallets';
-import { countPasskeySignIns, expectDesk, glassOn, SIGN_IN, signOutWallet } from './fixtures/passkey-wallet';
+import {
+  countPasskeySignIns,
+  expectDesk,
+  glassOn,
+  openSettingsGroup,
+  SIGN_IN,
+  signOutWallet,
+} from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { expectWalletFeatureDisabled } from './fixtures/switch-off';
 import {
@@ -474,6 +481,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // sign-in; wallet-api stores none, and no request for it goes to the settings route.
     if (!followSwitch('walletDataCentral')) {
       await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Display');
       const choice = page.getByRole('group', { name: 'Currency' });
       await expect(choice.getByRole('button', { name: 'CHF', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await choice.getByRole('button', { name: 'EUR', exact: true }).click();
@@ -486,6 +494,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       await page.getByRole('button', { name: 'Log in' }).click();
       await expectDesk(page);
       await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Display');
       await expect(choice.getByRole('button', { name: 'EUR', exact: true })).toHaveAttribute('aria-pressed', 'true');
       expect(await storedCurrency(walletAccountId)).toBeUndefined();
       // Expert mode reads its own setting from the same route.
@@ -497,6 +506,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
     // The visitor chooses EUR: the desk saves it with POST /v1/wallet/settings and wallet-api stores it.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Display');
     const currency = page.getByRole('group', { name: 'Currency' });
     await expect(currency.getByRole('button', { name: 'CHF', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const saved = page.waitForResponse(
@@ -521,6 +531,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     expect(answer.status()).toBe(200);
     expect(await answer.json()).toMatchObject({ currency: 'EUR' });
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Display');
     await expect(currency.getByRole('button', { name: 'EUR', exact: true })).toHaveAttribute('aria-pressed', 'true');
     expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
   });
