@@ -170,7 +170,15 @@ describe('the kinds of Receive in the glass design', () => {
   });
 
   it('opens the first kind beside the EVM address, which then shows with its warning', async () => {
-    const evm = <PasskeyEvmReceive networks={['Ethereum', 'Base']} read={() => EVM} dfxUnreachable={false} />;
+    const evm = (
+      <PasskeyEvmReceive
+        networks={['Ethereum', 'Base']}
+        registration="confirmed"
+        onRegister={jest.fn()}
+        read={() => EVM}
+        dfxUnreachable={false}
+      />
+    );
     render(
       glass(<PasskeyNetworkReceive mode="mainnet" networks={['bitcoin', 'spark']} sources={{ ...sources, evm }} />),
     );

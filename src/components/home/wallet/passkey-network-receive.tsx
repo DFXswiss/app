@@ -476,11 +476,14 @@ export function PasskeyNetworkReceive({
   const [start] = useState(() => pageStart(networks, linked, glass ? networks[0] : soleNetwork(networks)));
   // The EVM address opens at once where it is the only choice; beside it a sole network waits for the choice, but in the
   // glass design, which always opens the first.
-  const [chosen, setChosen] = useState<ReceiveNetwork | undefined>(() => {
-    if (!evm || linked !== undefined) return start.chosen;
-    if (networks.length === 0) return 'evm';
-    return glass ? start.chosen : undefined;
-  });
+  const [picked, setChosen] = useState<ReceiveNetwork | undefined>(() =>
+    evm && linked === undefined && !glass ? undefined : start.chosen,
+  );
+  // EVM can come and go on the open page (wallet-api switches it, or its config request fails): without it, an open EVM
+  // view gives way to what the page starts with. The view of any other network stays.
+  let chosen = picked;
+  if (!evm && (picked === undefined || picked === 'evm')) chosen = start.chosen;
+  else if (evm && picked === undefined && linked === undefined && networks.length === 0) chosen = 'evm';
   const stageRef = useRef<HTMLDivElement>(null);
   useReceiveMain(stageRef, scrollRef);
   const label = (network: ReceiveNetwork) => t(network === 'evm' ? 'EVM' : networkLabel(network, sources));

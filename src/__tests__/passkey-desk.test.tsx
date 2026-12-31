@@ -320,6 +320,7 @@ import PasskeyDesk, {
   type WalletSupportActions,
   type WalletTradeFrameSlot,
 } from '../components/home/wallet/passkey-desk';
+import { EVM_REGISTRATION_FAILED } from '../components/home/wallet/passkey-evm-receive';
 import { sendGlassCode } from '../components/home/wallet/passkey-send-views';
 import { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
@@ -411,10 +412,17 @@ async function browse(to: string | number): Promise<void> {
   });
 }
 
+const EVM_ADDRESS = '0x00000000000000000000000000000000000000e0';
+// The stored addresses wallet-api answers to the registration: the EVM address of `ring()` is among them.
+const STORED = [
+  { chain: 'bitcoin', address: 'bcrt1qreceiveaddress0' },
+  { chain: 'ethereum', address: EVM_ADDRESS },
+];
+
 function ring() {
   return {
     wipe: jest.fn(),
-    evm: () => ({ address: '0x00000000000000000000000000000000000000e0' }),
+    evm: () => ({ address: EVM_ADDRESS }),
     sparkIdentity: () => ({ address: 'spark1identityaddress000000' }),
     bitcoinAddress: (_account: number, index: number) => ({ address: `bcrt1qreceiveaddress${index}` }),
     bitcoinAccount: () => ({ path: "m/84'/1'/0'", xpub: 'tpubACCOUNT', fingerprint: '0badc0de' }),
@@ -707,7 +715,7 @@ describe('PasskeyDesk', () => {
       receiveAccount: () =>
         mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
     }));
-    mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.syncAddresses.mockResolvedValue(STORED);
     // The tests set the switch of the last-passkey warning themselves instead of reading loc.json; the default is on.
     FeatureFlags.lastPasskeyWarning = true;
     // The block sheet lists the account's passkeys when it opens. By default it gets wallet-api's answer for an
@@ -2906,6 +2914,30 @@ describe('PasskeyDesk', () => {
     expect(screen.getByText('Ethereum & EVM').parentElement).toHaveTextContent(
       'Something went wrong. Your bitcoin is safe. Please try again.',
     );
+  });
+
+  it('warns of the simulated networks at the EVM address of the home page, and not in Production', async () => {
+    const configuredApi = process.env.REACT_APP_API_URL;
+    mockGetConfig.mockResolvedValue({ networks: NETWORKS_ALL, families: { bitcoin: true, evm: true, spark: false } });
+    try {
+      delete process.env.REACT_APP_API_URL;
+      open();
+      const local = await renderDesk();
+      await click('Show wallet');
+      expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('simulated networks: Ethereum.');
+      local.unmount();
+
+      process.env.REACT_APP_API_URL = 'https://api.dfx.swiss';
+      open();
+      await renderDesk();
+      await click('Show wallet');
+      expect(screen.getByTitle(EVM_ADDRESS)).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-evm-warning')).toBeNull();
+    } finally {
+      if (configuredApi === undefined) delete process.env.REACT_APP_API_URL;
+      else process.env.REACT_APP_API_URL = configuredApi;
+    }
   });
 
   it('does not load an account when Bitcoin is off or the ring is locked', async () => {
@@ -8972,7 +9004,7 @@ describe('PasskeyDesk with the portfolio', () => {
       receiveAccount: () =>
         mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
     }));
-    mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.syncAddresses.mockResolvedValue(STORED);
     // no invitation of an earlier test may make these cases sign in to DFX
     mockConnect.mockResolvedValue(undefined);
     mockInvitationPending = false;
@@ -9817,7 +9849,7 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
       receiveAccount: () =>
         mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
     }));
-    mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.syncAddresses.mockResolvedValue(STORED);
     mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
     mockOwnSession = false;
     mockIsOwnSession.mockImplementation(() => mockOwnSession);
@@ -10151,7 +10183,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       receiveAccount: () =>
         mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
     }));
-    mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.syncAddresses.mockResolvedValue(STORED);
     mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
     mockOwnSession = false;
     mockIsOwnSession.mockImplementation(() => mockOwnSession);
@@ -11245,7 +11277,9 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
       expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Ethereum');
       expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', evmAddress());
-      expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent('This address receives on: Ethereum.');
+      expect(screen.getByTestId('passkey-evm-warning')).toHaveTextContent(
+        'Test environment with simulated networks: Ethereum. Only test coins without value arrive at this address.',
+      );
       expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
       expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
       await browse('/wallet/receive/address');
@@ -11395,6 +11429,113 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await waitFor(() => expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Lightning']));
       expect(screen.queryByTestId('passkey-evm-warning')).toBeNull();
       expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+    });
+
+    const EVM_IDS = ['Bitcoin', 'Spark', 'Lightning', 'Ethereum'];
+    const receiveAddress = () => screen.queryByTestId('passkey-receive-address');
+    const openEvm = async () => {
+      await click('Receive');
+      await click('EVM');
+    };
+    // No address, no QR code, no warning.
+    const expectNoEvmAddress = () => {
+      expect(receiveAddress()).toBeNull();
+      expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+      expect(screen.queryByTestId('passkey-evm-warning')).toBeNull();
+      expect(document.body.innerHTML).not.toContain(EVM_ADDRESS);
+    };
+
+    it('takes the EVM address off an open Receive page when the newest config request fails, until a later one answers', async () => {
+      offer(...EVM_IDS);
+      await home(MAINNET);
+      await openEvm();
+      expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+      expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
+
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']));
+      expectNoEvmAddress();
+
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning', 'EVM']));
+      await click('EVM');
+      expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+      expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
+    });
+
+    it('keeps the open Bitcoin address when the newest config request fails', async () => {
+      offer(...EVM_IDS);
+      await home(MAINNET);
+      await click('Receive');
+      await click('Bitcoin Onchain');
+      const shown = receiveAddress()?.getAttribute('aria-label');
+      expect(shown).toContain('bcrt1q');
+      mockGetConfig.mockRejectedValueOnce(new Error('server error'));
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(networkButtons()).not.toContain('EVM'));
+      expect(receiveAddress()).toHaveAttribute('aria-label', shown);
+    });
+
+    // wallet-api shows only payments to an address it has stored (passkey-evm-registration.ts).
+    describe('the registration of the EVM address', () => {
+      it('registers it when wallet-api switches EVM on after the sign-in, and shows it only then', async () => {
+        await evmOffer(false, ...EVM_IDS);
+        // The sign-in found EVM off: the package registered Bitcoin alone.
+        mockClient.syncAddresses.mockResolvedValue([STORED[0]]);
+        await home(MAINNET);
+        expect(mockClient.syncAddresses).toHaveBeenCalledTimes(1);
+        await click('Receive');
+        expect(networkButtons()).not.toContain('EVM');
+
+        const second = deferred<unknown>();
+        mockClient.syncAddresses.mockReturnValueOnce(second.promise);
+        await evmOffer(true, ...EVM_IDS);
+        await act(async () => publishLiveVersion());
+        await waitFor(() => expect(networkButtons()).toContain('EVM'));
+        await click('EVM');
+        expect(mockClient.syncAddresses).toHaveBeenCalledTimes(2);
+        expect(mockClient.syncAddresses).toHaveBeenLastCalledWith(getOpenPasskey(), getOpenPasskey()?.keys, {
+          bitcoin: false,
+          spark: false,
+          evm: true,
+        });
+        expectNoEvmAddress();
+        expect(screen.getByText('Loading address …')).toBeInTheDocument();
+
+        await act(async () => second.resolve(STORED));
+        expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+        expect(screen.getByTestId('passkey-evm-warning')).toBeInTheDocument();
+      });
+
+      it('says that a failed registration failed, and shows the address once Try again succeeds', async () => {
+        offer(...EVM_IDS);
+        mockClient.syncAddresses.mockRejectedValue(new Error('no answer'));
+        await home(MAINNET);
+        await openEvm();
+        expect(screen.getByTestId('passkey-deposit-error')).toHaveTextContent(EVM_REGISTRATION_FAILED);
+        expectNoEvmAddress();
+
+        mockClient.syncAddresses.mockResolvedValue(STORED);
+        await click('Try again');
+        expect(receiveAddress()).toHaveAttribute('aria-label', EVM_ADDRESS);
+        expect(screen.queryByTestId('passkey-deposit-error')).toBeNull();
+      });
+
+      it('never shows an address wallet-api did not return, neither on Receive nor on the home page', async () => {
+        offer(...EVM_IDS);
+        mockClient.syncAddresses.mockResolvedValue([
+          { chain: 'ethereum', address: '0x00000000000000000000000000000000000000ff' },
+        ]);
+        await home(MAINNET);
+        expect(document.body.innerHTML).not.toContain(EVM_ADDRESS);
+        await openEvm();
+        expect(screen.getByTestId('passkey-deposit-error')).toHaveTextContent(EVM_REGISTRATION_FAILED);
+        await click('Try again');
+        expect(screen.getByTestId('passkey-deposit-error')).toBeInTheDocument();
+        expectNoEvmAddress();
+        expect(document.body.innerHTML).not.toContain('0x00000000000000000000000000000000000000ff');
+      });
     });
 
     // The four combinations of the networks Spark and Lightning: the one Spark session serves either; a Lightning

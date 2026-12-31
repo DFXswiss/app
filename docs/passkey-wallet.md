@@ -933,6 +933,22 @@ Unter der Adresse nennt ein Hinweis alle EVM-Netze, die wallet-api als an meldet
 Netzen und Assets, die DFX nicht führt, in dieser Wallet nicht erscheinen. Ist `Ethereum` aus, zeigt die Wallet nichts von
 EVM: `@dfx.swiss/wallet` meldet die Adresse nur mit diesem Netz bei wallet-api an.
 
+Schlägt die neueste Anfrage an `GET /v1/wallet/config` fehl, gilt EVM als aus, auch auf einer offenen Seite: Adresse,
+QR-Code und Hinweis verschwinden, bis eine spätere Antwort EVM wieder anbietet. Bitcoin, Spark und Lightning behalten
+dabei wie bisher die letzte Antwort.
+
+Die EVM-Adresse erscheint auf **Receive** und auf der Startseite erst, wenn `syncAddresses` von `@dfx.swiss/wallet` in
+dieser Sitzung genau diese Adresse als bei wallet-api gespeichert geliefert hat; wallet-api zeigt nur Zahlungen an
+Adressen, die es gespeichert hat. Schaltet wallet-api EVM erst nach der Anmeldung ein, meldet die Wallet die Adresse dann
+an. Bis zur Bestätigung steht **Loading address …**, nach einem Fehler oder bei einer abweichenden Adresse **Your EVM
+address could not be confirmed. It shows here once DFX has registered it.** mit **Try again**, nie die Adresse.
+
+Ausserhalb der Produktion sind die EVM-Netze simuliert (DFXswiss/wallet-api, `docs/evm-foundation.md`, Abschnitt 2),
+tragen aber die Namen der echten. Der Hinweis sagt dort, dass die Netze simuliert sind, nur Testmünzen ohne Wert ankommen
+und kein echtes Geld an die Adresse gehört; er steht auch auf der Startseite bei der Adresse. `GET /v1/wallet/config` und
+die Registry der Vermögenswerte melden die Simulation nicht. Die App liest darum die Umgebung, die sie auch
+`@dfx.swiss/wallet` übergibt (`walletEnvForHost`): Nur `prd` zeigt den Hinweis der echten Netze.
+
 Ohne `walletGlassDesign` steht ohne Expertenmodus auf **Receive** neben Bitcoin die Wahl **Lightning**, solange
 wallet-api die EVM-Adresse nicht anbietet. Bietet wallet-api sie an, ist **Receive** auch dort die Wahl der Netze: jedes
 angebotene Netz von Mainnet einzeln, danach **EVM**. Ohne Expertenmodus nennt diese Wahl in beiden Designs **Spark** und
@@ -2302,7 +2318,8 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   Bestände und ihre Summe, keine Punkte des Diagramms, solange ein Bestand zurückgehalten wird), und die Anlagenliste
   zeigt die Vermögenswerte dieser Antwort; ist im Modus kein Netz angeboten, fehlt sie ganz. Schlägt das Lesen von `GET /v1/wallet/config` fehl, öffnen Receive, Send und
   die Seiten für Kaufen und Verkaufen kein Netz, sondern sagen **This wallet could not be loaded. Please try again.** mit
-  **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Lehnt wallet-api eine Anfrage an ein abgeschaltetes
+  **Try again**, das die Daten der Wallet neu lädt wie «Reload data». Schlägt es erst bei einem späteren Lesen fehl, ist
+  allein EVM bis zur nächsten Antwort aus (Abschnitt zu Receive oben). Lehnt wallet-api eine Anfrage an ein abgeschaltetes
   Netz mit 403 `WalletNetworkDisabled` ab (etwa, weil es nach der letzten Antwort abgeschaltet wurde), gilt das Netz als
   nicht verfügbar, wie bei `WalletFamilyDisabled`: Mutinynet und die Lightning-Adresse zeigen den Zustand «nicht
   verfügbar», jede andere Anfrage den Text, dass es nicht verfügbar ist.

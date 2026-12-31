@@ -71,6 +71,8 @@ const addedHomeKeys = [
   'EVM network',
   'Change network',
   'This address receives on: {{networks}}. Assets on other networks and assets DFX does not list do not show in this wallet.',
+  'Test environment with simulated networks: {{networks}}. Only test coins without value arrive at this address. Do not send real funds to it.',
+  'Your EVM address could not be confirmed. It shows here once DFX has registered it.',
   'Bitcoin',
   'Spark',
   'Paste',

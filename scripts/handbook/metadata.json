@@ -273,7 +273,7 @@
   },
   "passkey-evm-receive": {
     "title": "DFX Web Wallet: Empfangen auf EVM-Netzen",
-    "description": "Die Seite Receive, solange wallet-api die Familie evm und das Netz Ethereum anbietet: Neben Bitcoin steht die Wahl «EVM» (passkey-receive-choose). Sie öffnet zuerst die Wahl des Netzes (passkey-receive-evm-choose), danach stehen der Name des Netzes mit «Change network», der QR-Code und die Adresse, die auf allen EVM-Netzen dieselbe ist, und der Hinweis, der die Netze nennt, auf denen sie empfängt (passkey-receive-evm auf dem Telefon, passkey-receive-evm-desktop auf dem Desktop)."
+    "description": "Die Seite Receive, solange wallet-api die Familie evm und das Netz Ethereum anbietet: Neben Bitcoin steht die Wahl «EVM» (passkey-receive-choose). Sie öffnet zuerst die Wahl des Netzes (passkey-receive-evm-choose), danach stehen der Name des Netzes mit «Change network», der QR-Code und die Adresse, die auf allen EVM-Netzen dieselbe ist, und der Hinweis (passkey-receive-evm auf dem Telefon, passkey-receive-evm-desktop auf dem Desktop). Die Bilder stammen aus einer Testumgebung: Dort sagt der Hinweis, dass die genannten Netze simuliert sind und kein echtes Geld an die Adresse gehört; auf Produktion nennt er die echten Netze, auf denen sie empfängt. Solange wallet-api die Adresse nicht registriert hat, steht an ihrer Stelle der Fehler mit «Try again» (passkey-receive-evm-unconfirmed)."
   },
   "passkey-new-entry": {
     "title": "DFX Web Wallet: neue Wallet über /wallet/new",

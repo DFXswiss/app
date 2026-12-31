@@ -2175,6 +2175,8 @@
     "EVM network": "Rete EVM",
     "Change network": "Cambia rete",
     "This address receives on: {{networks}}. Assets on other networks and assets DFX does not list do not show in this wallet.": "Questo indirizzo riceve su: {{networks}}. Gli asset su altre reti e quelli che DFX non elenca non appaiono in questo wallet.",
+    "Test environment with simulated networks: {{networks}}. Only test coins without value arrive at this address. Do not send real funds to it.": "Ambiente di test con reti simulate: {{networks}}. A questo indirizzo arrivano solo monete di test senza valore. Non inviare fondi reali.",
+    "Your EVM address could not be confirmed. It shows here once DFX has registered it.": "Non è stato possibile confermare il tuo indirizzo EVM. Appare qui non appena DFX lo ha registrato.",
     "Your Lightning address could not be loaded.": "Non è stato possibile caricare il tuo indirizzo Lightning.",
     "Your Bitcoin Testnet address could not be loaded.": "Non è stato possibile caricare il tuo indirizzo Bitcoin Testnet.",
     "Buying and selling with your bank is only available on Mainnet.": "L’acquisto e la vendita con la tua banca sono disponibili solo su Mainnet.",

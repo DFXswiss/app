@@ -646,6 +646,47 @@ describe('PasskeyNetworkReceive', () => {
       expect(screen.queryByTestId('evm-view')).toBeNull();
     });
 
+    describe('that goes and comes back while the page is open', () => {
+      const page = (withEvm: boolean, networks: readonly WalletNetwork[]) => (
+        <main>
+          <PasskeyNetworkReceive
+            mode="mainnet"
+            networks={networks}
+            sources={sources(withEvm ? { evm } : {})}
+            onBuy={jest.fn()}
+          />
+        </main>
+      );
+      const update = (view: { rerender: (ui: JSX.Element) => void }, next: JSX.Element) =>
+        act(async () => view.rerender(next));
+
+      it('gives an open EVM view back to the choice', async () => {
+        const view = await renderReceive('mainnet', { evm });
+        await choose('EVM');
+        await update(view, page(false, OFFERED.mainnet));
+        expect(screen.queryByTestId('evm-view')).toBeNull();
+        expect(names()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+        expect(screen.getByTestId('passkey-network-hint')).toHaveTextContent(CHOOSE_RECEIVE);
+      });
+
+      it('leaves the open view of another network as it is', async () => {
+        const view = await renderReceive('mainnet', { evm });
+        await choose('Bitcoin Onchain');
+        await update(view, page(false, OFFERED.mainnet));
+        expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', BITCOIN);
+        await update(view, page(true, OFFERED.mainnet));
+        expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', BITCOIN);
+      });
+
+      it('opens it at once where it comes back as the only choice', async () => {
+        const view = await renderReceive('mainnet', { evm }, { networks: [] });
+        await update(view, page(false, []));
+        expect(screen.queryByTestId('evm-view')).toBeNull();
+        await update(view, page(true, []));
+        expect(screen.getByTestId('evm-view')).toBeInTheDocument();
+      });
+    });
+
     it('offers nothing of it on Testnet', async () => {
       await renderReceive('testnet', { evm });
       expect(names()).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);

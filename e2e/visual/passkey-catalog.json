@@ -1117,7 +1117,13 @@
       "id": "receive-evm",
       "source": "src/components/home/wallet/passkey-evm-receive.tsx",
       "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm",
-      "description": "EVM address on the chosen network with the warning that names the networks it receives on"
+      "description": "EVM address on the chosen network with the warning of a test environment, which names the simulated networks"
+    },
+    {
+      "id": "receive-evm-unconfirmed",
+      "source": "src/components/home/wallet/passkey-evm-receive.tsx",
+      "baseline": "passkey-evm-receive.spec.ts-passkey-receive-evm-unconfirmed",
+      "description": "EVM chosen while wallet-api has not stored its address: no address, the error with Try again"
     },
     {
       "id": "receive-evm-desktop",

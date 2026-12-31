@@ -9,19 +9,43 @@ jest.mock('../contexts/settings.context', () => ({
 
 import { WALLET_EVM_NETWORK_IDS, walletNetworkAvailability, type WalletEvmNetworkId } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { EVM_NETWORK_NAMES, evmNetworksOf, PasskeyEvmReceive } from '../components/home/wallet/passkey-evm-receive';
-import { CHOOSE_RECEIVE } from '../components/home/wallet/passkey-network-receive';
+import {
+  EVM_NETWORK_NAMES,
+  EVM_REGISTRATION_FAILED,
+  evmNetworksOf,
+  evmSimulated,
+  PasskeyEvmReceive,
+} from '../components/home/wallet/passkey-evm-receive';
+import { ADDRESS_LOADING, CHOOSE_RECEIVE } from '../components/home/wallet/passkey-network-receive';
 
 const ADDRESS = '0x52908400098527886E0F7030069857D2E4169EE7';
 const writeText = jest.fn();
+const onRegister = jest.fn();
+const configuredApi = process.env.REACT_APP_API_URL;
 
+// The page of these tests is localhost, where the API decides the environment (walletEnvForHost): Production here.
 beforeEach(() => {
+  process.env.REACT_APP_API_URL = 'https://api.dfx.swiss';
+  onRegister.mockReset();
   writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
 });
+afterAll(() => {
+  if (configuredApi === undefined) delete process.env.REACT_APP_API_URL;
+  else process.env.REACT_APP_API_URL = configuredApi;
+});
 
 function show(networks: readonly WalletEvmNetworkId[], patch: Partial<Parameters<typeof PasskeyEvmReceive>[0]> = {}) {
-  return render(<PasskeyEvmReceive networks={networks} read={() => ADDRESS} dfxUnreachable={false} {...patch} />);
+  return render(
+    <PasskeyEvmReceive
+      networks={networks}
+      registration="confirmed"
+      onRegister={onRegister}
+      read={() => ADDRESS}
+      dfxUnreachable={false}
+      {...patch}
+    />,
+  );
 }
 
 const choice = () => screen.getByRole('group', { name: 'EVM network' });
@@ -107,6 +131,48 @@ describe('PasskeyEvmReceive', () => {
     await press('Try again');
     expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', ADDRESS);
     expect(screen.getByRole('note')).toBeInTheDocument();
+  });
+
+  it.each(['https://dev.api.dfx.swiss', 'https://stg.api.dfx.swiss', undefined])(
+    'says outside Production (API %s) that the networks are simulated and warns against real funds',
+    (api) => {
+      if (api === undefined) delete process.env.REACT_APP_API_URL;
+      else process.env.REACT_APP_API_URL = api;
+      expect(evmSimulated()).toBe(true);
+      show(['Ethereum']);
+      expect(warning()).toBe(
+        'Test environment with simulated networks: Ethereum. Only test coins without value arrive at this address. Do not send real funds to it.',
+      );
+      expect(screen.getByRole('note')).toHaveAttribute('data-simulated', 'true');
+    },
+  );
+
+  it('keeps the wording of the real networks in Production', () => {
+    expect(evmSimulated()).toBe(false);
+    show(['Ethereum']);
+    expect(warning()).not.toMatch(/simulated|test/i);
+    expect(screen.getByRole('note')).toHaveAttribute('data-simulated', 'false');
+  });
+
+  it('waits without the address and its warning until the registration is confirmed', () => {
+    const read = jest.fn(() => ADDRESS);
+    show(['Ethereum'], { registration: 'waiting', read });
+    expect(screen.getByText(ADDRESS_LOADING)).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+    expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('says that the registration failed and tries it again, without the address', async () => {
+    const read = jest.fn(() => ADDRESS);
+    show(['Ethereum'], { registration: 'failed', read });
+    expect(screen.getByTestId('passkey-deposit-error')).toHaveTextContent(EVM_REGISTRATION_FAILED);
+    expect(screen.queryByTestId('passkey-receive-address')).toBeNull();
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    await press('Try again');
+    expect(onRegister).toHaveBeenCalledTimes(1);
   });
 
   it('says that DFX could not be reached', () => {

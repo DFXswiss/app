@@ -655,6 +655,10 @@ describe('createWalletClient', () => {
     // The account id of the session goes along: the proof of a Spark identity names the account.
     await client.syncAddresses({ ...session, accountId: 'account-1' }, keys);
     expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', keys, undefined, 'account-1');
+    // A caller may name the families: the confirmation of the EVM address registers this one alone.
+    const evmOnly = { bitcoin: false, spark: false, evm: true };
+    await client.syncAddresses(session, keys, evmOnly);
+    expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', keys, evmOnly, undefined);
     await expect(client.revoke(session, { confirmLast: false })).resolves.toBe('revoked');
     expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'), { confirmLast: false });
     await expect(client.credentials(session)).resolves.toEqual(['one']);
