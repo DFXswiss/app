@@ -79,6 +79,7 @@ import {
   WALLET_SELL_UNAVAILABLE,
 } from '../hooks/sell-shared.hook';
 import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 import { displayWalletAddress } from '../util/lnurl';
 
 // The texts of the wallet's sell page and of a form that could not load, shared with the wallet's own sale.
@@ -940,8 +941,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                         !walletDesign ||
                         (hasAuthenticatedCustomer &&
                           !isActiveUserLoading &&
-                          activeUser !== undefined &&
-                          activeUser.kyc.level === 0)
+                          customerKycCapabilities(activeUser).canLinkVerifiedAccount)
                       }
                       alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
                     />

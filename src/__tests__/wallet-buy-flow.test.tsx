@@ -72,7 +72,7 @@ jest.mock('../contexts/settings.context', () => ({
 
 jest.mock('../hooks/kyc-helper.hook', () => ({
   useKycHelper: () => ({
-    isComplete: mockIsComplete,
+    canRequestLimitIncrease: mockIsComplete,
     limit: '50 000 CHF',
     defaultLimit: '1 000 CHF',
     limitToString: (limit: string) => limit,

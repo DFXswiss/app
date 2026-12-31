@@ -1,7 +1,6 @@
 import {
   isStepDone,
   KycInfo,
-  KycLevel,
   KycSession,
   KycStep,
   KycStepStatus,
@@ -54,6 +53,7 @@ interface KycStatusTableProps {
   kycInfo: KycInfo | KycSession;
   tradingLimit: TradingLimit;
   showLabel?: boolean;
+  /** Shows the limit button; the caller passes it only where the customer may go on (open steps or a limit request). */
   onLimitIncrease?: () => void;
   isLoading?: boolean;
 }
@@ -68,9 +68,6 @@ export function KycStatusTable({
   const { translate } = useSettingsContext();
   const { levelToString, limitToString, nameToString, typeToString } = useKycHelper();
   const stepIcon = useKycStepIcon();
-
-  const allStepsCompleted = kycInfo.kycSteps.every((s) => isStepDone(s));
-  const canContinue = !allStepsCompleted || kycInfo.kycLevel >= KycLevel.Completed;
 
   return (
     <StyledDataTable
@@ -99,7 +96,7 @@ export function KycStatusTable({
       <StyledDataTableRow label={translate('screens/kyc', 'Trading limit')}>
         <div className="flex flex-row gap-1 items-center">
           <p>{limitToString(tradingLimit)}</p>
-          {canContinue && onLimitIncrease && (
+          {onLimitIncrease && (
             <StyledIconButton icon={IconVariant.ARROW_UP} onClick={onLimitIncrease} isLoading={isLoading} />
           )}
         </div>
@@ -117,13 +114,15 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
   const { user } = useUserContext();
   const { getKycInfo } = useKyc();
   const { navigate } = useNavigation();
-  const { levelToString, limitToString } = useKycHelper();
+  const { levelToString, limitToString, canRequestLimitIncrease } = useKycHelper();
 
   const [kycInfo, setKycInfo] = useState<KycInfo>();
   const [isLoading, setIsLoading] = useState(true);
 
   const kycStarted = kycInfo?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = kycInfo?.kycSteps.every((s) => isStepDone(s));
+  // open steps continue the KYC; after the last one the API's requestLimitIncrease decides whether a request is offered
+  const canContinue = !allStepsCompleted || canRequestLimitIncrease;
 
   useEffect(() => {
     if (user?.kyc.hash) {
@@ -165,9 +164,9 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
             <StyledIconButton
               icon={IconVariant.ARROW_UP}
               onClick={() =>
-                user.kyc.level < KycLevel.Completed
-                  ? navigate('/kyc')
-                  : navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
+                canRequestLimitIncrease
+                  ? navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
+                  : navigate('/kyc')
               }
               isLoading={isLoading}
             />
@@ -182,7 +181,7 @@ export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Eleme
       <KycStatusTable
         kycInfo={kycInfo}
         tradingLimit={kycInfo.tradingLimit}
-        onLimitIncrease={onLimitIncrease}
+        onLimitIncrease={canContinue ? onLimitIncrease : undefined}
         isLoading={isLoading}
       />
       {showStartButton && !allStepsCompleted && (

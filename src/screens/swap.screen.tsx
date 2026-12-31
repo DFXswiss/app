@@ -42,6 +42,7 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import useDebounce from 'src/hooks/debounce.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import { customerKycCapabilities } from 'src/util/customer-kyc-capability.util';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
 import { ReceivingAddress } from '../components/order/receiving-address';
@@ -875,8 +876,7 @@ export default function SwapScreen(): JSX.Element {
                         !walletDesign ||
                         (hasAuthenticatedCustomer &&
                           !isActiveUserLoading &&
-                          activeUser !== undefined &&
-                          activeUser.kyc.level === 0)
+                          customerKycCapabilities(activeUser).canLinkVerifiedAccount)
                       }
                       alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
                     />

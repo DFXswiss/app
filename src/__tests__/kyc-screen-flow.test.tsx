@@ -72,6 +72,8 @@ const mockParams: { lang?: string } = { lang: 'EN' };
 const mockDevice = { isMobile: false };
 const mockNav = { navigate: mockNavigate, goBack: mockGoBack, clearParams: mockClearParams };
 const COUNTRY = { id: 1, symbol: 'CH', name: 'Switzerland' };
+// requestLimitIncrease of the session account's user, as useKycHelper reads it from the API
+const mockKycHelper = { canRequestLimitIncrease: false };
 const mockSettings = {
   translate: (_namespace: string, text: string, values?: Record<string, string>) =>
     values ? Object.entries(values).reduce((result, [key, value]) => result.replace(`{{${key}}}`, value), text) : text,
@@ -233,6 +235,7 @@ jest.mock('../hooks/kyc-helper.hook', () => ({
     goodsCategoryToString: (value: string) => value,
     storeTypeToString: (value: string) => value,
     merchantCategoryToString: (value: string) => value,
+    canRequestLimitIncrease: mockKycHelper.canRequestLimitIncrease,
   }),
 }));
 jest.mock('../hooks/layout-config.hook', () => ({ useLayoutOptions: (value: unknown) => mockLayout(value) }));
@@ -390,6 +393,7 @@ let openSpy: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockKycHelper.canRequestLimitIncrease = false;
   sessionStorage.removeItem('dfx.kyc.redirect');
   sessionStorage.removeItem('dfx.kyc.address');
   mockUser.user = undefined;
@@ -1145,22 +1149,24 @@ describe('KycScreen overview actions and load protection', () => {
     expect(await screen.findByTestId('error-hint', undefined, { timeout: 10000 })).toHaveTextContent(expected);
   });
 
-  it('continues an incomplete limit request and navigates a completed high-level one', async () => {
+  it('continues an incomplete limit request and navigates a completed one the API allows', async () => {
     const first = await overview(info({ kycSteps: [step('ContactData')] }));
     fireEvent.click(await screen.findByRole('button', { name: 'Increase limit' }, { timeout: 10000 }));
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalled(), { timeout: 10000 });
     first.unmount();
 
+    // the level of the KYC answer decides nothing: the API's requestLimitIncrease does
+    mockKycHelper.canRequestLimitIncrease = true;
     mockGetKycInfo.mockResolvedValueOnce(
-      info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }),
+      info({ kycLevel: 10, kycSteps: [step('ContactData', { status: 'Completed' })] }),
     );
     renderPath('/kyc?code=CODE');
     fireEvent.click(await screen.findByRole('button', { name: 'Increase limit' }, { timeout: 10000 }));
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
   });
 
-  it('hides workflow actions after low-level completion', async () => {
-    await overview(info({ kycLevel: 10, kycSteps: [step('ContactData', { status: 'Completed' })] }));
+  it('hides workflow actions after completion while the API offers no limit request', async () => {
+    await overview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
     expect(await screen.findByTestId('kyc-status', undefined, { timeout: 10000 })).toHaveAttribute(
       'data-has-limit-increase',
       'false',

@@ -3,7 +3,6 @@ import {
   DocumentType,
   GenderType,
   GoodsCategory,
-  KycLevel,
   KycStepName,
   KycStepType,
   LegalEntity,
@@ -17,12 +16,14 @@ import {
 } from '@dfx.swiss/react';
 import { useMemo } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
+import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
+import { useCustomerUser } from './customer-user.hook';
 import { useNavigation } from './navigation.hook';
 
 interface KycHelperInterface {
   defaultLimit: TradingLimit;
   limit: string | undefined;
-  isComplete: boolean | undefined;
+  canRequestLimitIncrease: boolean;
   start: () => void;
   startStep: (stepName: KycStepName, stepType?: KycStepType) => void;
 
@@ -44,6 +45,7 @@ interface KycHelperInterface {
 export function useKycHelper(): KycHelperInterface {
   const { translate } = useSettingsContext();
   const { user } = useUserContext();
+  const { user: customerUser } = useCustomerUser();
   const { navigate } = useNavigation();
 
   const periodMap: Record<LimitPeriod, string> = {
@@ -134,7 +136,8 @@ export function useKycHelper(): KycHelperInterface {
 
   const limit = user && limitToString(user.tradingLimit);
 
-  const isComplete = user && user.kyc.level >= KycLevel.Completed;
+  // the API decides whether the session's account may ask for a higher limit; otherwise the KYC flow is the way on
+  const canRequestLimitIncrease = customerKycCapabilities(customerUser).requestLimitIncrease.available;
 
   function start(): void {
     navigate('/kyc');
@@ -294,7 +297,7 @@ export function useKycHelper(): KycHelperInterface {
     () => ({
       start,
       startStep,
-      isComplete,
+      canRequestLimitIncrease,
       defaultLimit: { limit: 1000, period: LimitPeriod.MONTH },
       limit,
       levelToString,
@@ -311,6 +314,6 @@ export function useKycHelper(): KycHelperInterface {
       storeTypeToString,
       merchantCategoryToString,
     }),
-    [user, translate],
+    [user, customerUser, translate],
   );
 }

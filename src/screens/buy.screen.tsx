@@ -44,6 +44,7 @@ import { PaymentInformationContent } from 'src/components/payment/payment-info-b
 import { useWindowContext } from 'src/contexts/window.context';
 import { ApiErrorCode, getBuyQuoteErrorFromCode, hasApiErrorCode } from 'src/util/api-error';
 import { displayWalletAddress } from 'src/util/lnurl';
+import { customerKycCapabilities } from 'src/util/customer-kyc-capability.util';
 import { isProvisionalApproval } from 'src/util/provisional-approval';
 import { ErrorHint } from '../components/error-hint';
 import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
@@ -1279,8 +1280,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
                           !walletDesign ||
                           (hasAuthenticatedCustomer &&
                             !isActiveUserLoading &&
-                            activeUser !== undefined &&
-                            activeUser.kyc.level === 0)
+                            customerKycCapabilities(activeUser).canLinkVerifiedAccount)
                         }
                         alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
                       />

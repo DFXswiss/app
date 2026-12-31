@@ -17,9 +17,11 @@ const mockEmptyPersonalIbans: never[] = [];
 const mockTranslate = (_ns: string, key: string) => key;
 const mockTranslateError = (key: string) => key;
 let mockSession: { address: string } | undefined;
+// the capabilities as the API derives them: canLinkVerifiedAccount is true exactly at KYC level 0
 let mockUser: { kyc: { level: number }; accountId: number; capabilities?: object } | undefined = {
   kyc: { level: 0 },
   accountId: 1,
+  capabilities: { canLinkVerifiedAccount: true },
 };
 let mockIsUserLoading = false;
 let mockIsInitialized = true;
@@ -597,7 +599,7 @@ describe('BuyScreen cleared amount protection', () => {
     mockRejectAsset = false;
     jest.clearAllMocks();
     mockSession = undefined;
-    mockUser = { kyc: { level: 0 }, accountId: 1 };
+    mockUser = { kyc: { level: 0 }, accountId: 1, capabilities: { canLinkVerifiedAccount: true } };
     mockIsUserLoading = false;
     mockIsInitialized = true;
     mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
@@ -659,7 +661,7 @@ describe('BuyScreen cleared amount protection', () => {
   });
 
   it('does not show the existing-customer action for a matched customer at KYC level 20', async () => {
-    mockUser = { kyc: { level: 20 }, accountId: 1 };
+    mockUser = { kyc: { level: 20 }, accountId: 1, capabilities: { canLinkVerifiedAccount: false } };
     mockPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams());
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
@@ -673,7 +675,11 @@ describe('BuyScreen cleared amount protection', () => {
   });
 
   it('hides the existing-customer action for a completed active customer', async () => {
-    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 };
+    mockUser = {
+      kyc: { level: 50 },
+      capabilities: { canRequestPersonalIban: true, canLinkVerifiedAccount: false },
+      accountId: 1,
+    };
     mockPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams());
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
@@ -704,9 +710,14 @@ describe('BuyScreen cleared amount protection', () => {
     rerender(<BuyScreen />);
     expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
 
-    mockUser = { kyc: { level: 0 }, accountId: 99 };
+    mockUser = { kyc: { level: 0 }, accountId: 99, capabilities: { canLinkVerifiedAccount: true } };
     rerender(<BuyScreen />);
     expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+
+    // an older API names no canLinkVerifiedAccount: the link stays hidden, whatever the level
+    mockUser = { kyc: { level: 0 }, accountId: 1 };
+    rerender(<BuyScreen />);
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
   });
 
   it('does not write exact-price into a spend field cleared while a spend-side quote is in flight', async () => {

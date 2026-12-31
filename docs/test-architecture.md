@@ -718,7 +718,10 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `e2e/standalone-trade-design.spec.ts` uses a fictional authenticated user and session and fulfils
   the language, fiat, asset, bank-account, Buy personal-IBAN, country, info-banner, wallet-config,
   user and Sell address-check reads with synthetic fixtures and accepts client-error logging with
-  HTTP 204. It answers the selected Buy, Sell or Swap `PUT /v1/:mode/paymentInfos` with a synthetic
+  HTTP 204. The user carries the `capabilities` the API derives from its KYC level (`screeningNoticeRequired`,
+  `requestLimitIncrease` and `canLinkVerifiedAccount`, the last one true at level 0), so the existing-customer link of
+  the KYC-required Sell state follows `canLinkVerifiedAccount`, not the level; a green run does not prove that the API
+  sends that capability. It answers the selected Buy, Sell or Swap `PUT /v1/:mode/paymentInfos` with a synthetic
   quote, records those quote requests, fails unmatched API requests closed with HTTP 501 and blocks
   every non-loopback request. A green run proves the standalone trade shell, amount cards, grouped
   fee disclosure, KYC-required disclosure and responsive screenshot states render those fixtures;
@@ -3500,8 +3503,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
   two sign-in cases its signature request without an answer, or a `503`),
   `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case, with the `capabilities`
-  `canRequestPersonalIban` and `screeningNoticeRequired` the API derives from that level, which the wallet reads
-  instead of the level), one BitcoinRegtest BTC,
+  `canRequestPersonalIban`, `screeningNoticeRequired`, `requestLimitIncrease` and `canLinkVerifiedAccount` the API
+  derives from that level, which the wallet reads instead of the level), one BitcoinRegtest BTC,
   `GET /v1/fiat` (CHF and EUR with `personalIbanAvailable`, CHF marked `false` for the case of the link's selector that does
   not apply), `GET /v1/asset` (or no answer at all for the case of the catalog that does not come),
   `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, one Yapeal IBAN for the personal IBAN cases, or no answer

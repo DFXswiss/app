@@ -70,6 +70,8 @@ const mockParams: { lang?: string } = { lang: 'EN' };
 const mockDevice = { isMobile: false };
 const mockNav = { navigate: mockNavigate, goBack: mockGoBack, clearParams: mockClearParams };
 const COUNTRY = { id: 1, symbol: 'CH', name: 'Switzerland' };
+// requestLimitIncrease of the session account's user, as useKycHelper reads it from the API
+const mockKycHelper = { canRequestLimitIncrease: false };
 const mockSettings = {
   translate: (_namespace: string, text: string, values?: Record<string, string>) =>
     values ? Object.entries(values).reduce((result, [key, value]) => result.replace(`{{${key}}}`, value), text) : text,
@@ -231,6 +233,7 @@ jest.mock('../hooks/kyc-helper.hook', () => ({
     goodsCategoryToString: (value: string) => value,
     storeTypeToString: (value: string) => value,
     merchantCategoryToString: (value: string) => value,
+    canRequestLimitIncrease: mockKycHelper.canRequestLimitIncrease,
   }),
 }));
 jest.mock('../hooks/layout-config.hook', () => ({
@@ -355,6 +358,7 @@ let openSpy: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockKycHelper.canRequestLimitIncrease = false;
   sessionStorage.removeItem('dfx.kyc.redirect');
   sessionStorage.removeItem('dfx.kyc.address');
   mockUser.user = undefined;
@@ -582,6 +586,8 @@ describe('KycScreen on the wallet page', () => {
   });
 
   it('stays on a status that is complete already and offers Continue, but no limit request', async () => {
+    // also where the API would allow the request: it is a support issue of the main app
+    mockKycHelper.canRequestLimitIncrease = true;
     await walletOverview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
     expect(mockOnDone).not.toHaveBeenCalled();
     expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');

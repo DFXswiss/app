@@ -52,7 +52,7 @@ const mockTranslate = (_ns: string, key: string) => key;
 const mockTranslateError = (key: string) => key;
 const sessionAddress = { address: '0xabc', blockchains: ['Ethereum', 'Bitcoin'] };
 let mockUserAddresses: { address: string; blockchains: string[] }[] = [];
-let mockUser: { accountId?: number; kyc: { level: number } } | undefined;
+let mockUser: { accountId?: number; kyc: { level: number }; capabilities?: object } | undefined;
 let mockIsLoggedIn = false;
 let mockIsUserLoading = false;
 // the raw session token (getAuthToken); undefined unless a case needs its hardware-key claims
@@ -817,7 +817,8 @@ describe('SwapScreen', () => {
   it('does not show the existing-customer action for the standalone swap customer at KYC level 20', async () => {
     mockSession = { ...sessionAddress, account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 7, kyc: { level: 20 } };
+    // the API derives canLinkVerifiedAccount from the KYC level: true exactly at level 0
+    mockUser = { accountId: 7, kyc: { level: 20 }, capabilities: { canLinkVerifiedAccount: false } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -837,10 +838,26 @@ describe('SwapScreen', () => {
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
-  it('shows the existing-customer action for the standalone swap customer at KYC level 0', async () => {
+  it('does not show the existing-customer action at KYC level 0 when the API names no canLinkVerifiedAccount', async () => {
     mockSession = { ...sessionAddress, account: 7 };
     mockIsLoggedIn = true;
     mockUser = { accountId: 7, kyc: { level: 0 } };
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+
+    render(
+      <WalletDesignProvider enabled>
+        <SwapScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
+  });
+
+  it('shows the existing-customer action for the standalone swap customer at KYC level 0', async () => {
+    mockSession = { ...sessionAddress, account: 7 };
+    mockIsLoggedIn = true;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -863,7 +880,8 @@ describe('SwapScreen', () => {
   it('does not offer standalone swap account switching for a user from another session identity', async () => {
     mockSession = { ...sessionAddress, account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 8, kyc: { level: 30 } };
+    // also where that other account could still be linked
+    mockUser = { accountId: 8, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(

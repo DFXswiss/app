@@ -20,7 +20,9 @@ import { AlreadyVerifiedLink } from './already-verified-link';
 export type QuoteErrorAction =
   'none' | 'video' | 'recommendation' | 'taxResidence' | 'email' | 'userData' | 'limit' | 'kyc';
 
-export function quoteErrorAction(error: TransactionError, isComplete: boolean | undefined): QuoteErrorAction {
+// canRequestLimitIncrease is the API's requestLimitIncrease of the session's account: a higher limit is asked for with
+// a limit request where the API allows it, otherwise through the KYC process.
+export function quoteErrorAction(error: TransactionError, canRequestLimitIncrease: boolean): QuoteErrorAction {
   switch (error) {
     case TransactionError.NATIONALITY_NOT_ALLOWED:
     case TransactionError.IBAN_CURRENCY_MISMATCH:
@@ -39,7 +41,7 @@ export function quoteErrorAction(error: TransactionError, isComplete: boolean | 
     case TransactionError.KYC_DATA_REQUIRED:
       return 'userData';
     default:
-      return isComplete ? 'limit' : 'kyc';
+      return canRequestLimitIncrease ? 'limit' : 'kyc';
   }
 }
 
@@ -82,12 +84,12 @@ export function useQuoteErrorActions(): (action: Exclude<QuoteErrorAction, 'none
 // has no hint.
 export function useQuoteErrorText(type: TransactionType): (error: TransactionError) => string | undefined {
   const { translate } = useSettingsContext();
-  const { limit, defaultLimit, limitToString, isComplete } = useKycHelper();
+  const { limit, defaultLimit, limitToString, canRequestLimitIncrease } = useKycHelper();
 
   return function getHint(error: TransactionError): string | undefined {
     switch (error) {
       case TransactionError.LIMIT_EXCEEDED:
-        return isComplete
+        return canRequestLimitIncrease
           ? translate(
               'screens/kyc',
               'This transaction exceeds your trading limit of {{limit}}. If you would like to increase your limit, please submit a request using the button below.',
@@ -191,7 +193,7 @@ export function QuoteErrorHint({
   alreadyVerifiedKycLevel?: number;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { isComplete } = useKycHelper();
+  const { canRequestLimitIncrease } = useKycHelper();
   const getHint = useQuoteErrorText(type);
   const runAction = useQuoteErrorActions();
   const walletDesign = useWalletDesign();
@@ -199,7 +201,7 @@ export function QuoteErrorHint({
 
   const hint = message ?? getHint(error);
   useReportDisplayedError(hint != null ? hint || String(error) : undefined, 'QuoteError');
-  const action = quoteErrorAction(error, isComplete);
+  const action = quoteErrorAction(error, canRequestLimitIncrease);
 
   return hint != null ? (
     <StyledVerticalStack gap={4} full center>

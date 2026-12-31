@@ -23,6 +23,8 @@ export interface CustomerKycCapabilities {
   createSupportTicket: DiscoverableCapability;
   /** A LimitRequest ticket; missing `Kyc` means the KYC flow is to be continued to the level the API requires. */
   requestLimitIncrease: DiscoverableCapability;
+  /** The account has no KYC level yet, so the link to an already verified account may be offered. */
+  canLinkVerifiedAccount: boolean;
 }
 
 type RawCapabilities = Partial<Record<keyof CustomerKycCapabilities, unknown>>;
@@ -48,6 +50,8 @@ export function customerKycCapabilities(user: object | undefined): CustomerKycCa
     // and sends nobody to a capture flow the API did not name
     createSupportTicket: readDiscoverable(capabilities?.createSupportTicket, { available: false }),
     requestLimitIncrease: readDiscoverable(capabilities?.requestLimitIncrease, { available: false }),
+    // a missing value hides the link: an older API does not say whether the account may still be linked
+    canLinkVerifiedAccount: capabilities?.canLinkVerifiedAccount === true,
   };
 }
 

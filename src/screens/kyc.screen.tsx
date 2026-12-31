@@ -14,7 +14,6 @@ import {
   KycFinancialQuestion,
   KycFinancialResponse,
   KycInfo,
-  KycLevel,
   KycManualIdentData,
   KycNationalityData,
   KycOperationalData,
@@ -411,7 +410,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const { translate, changeLanguage } = useSettingsContext();
   const { reloadUser } = useUserContext();
   const { getKycInfo, continueKyc, startStep, addTransferClient, cancelStep } = useKyc();
-  const { nameToString } = useKycHelper();
+  const { nameToString, canRequestLimitIncrease } = useKycHelper();
   const { pathname, search } = useLocation();
   const { navigate, goBack } = useNavigation();
   const { logout } = useSessionContext();
@@ -444,7 +443,9 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const urlParams = new URLSearchParams(search);
   const kycStarted = info?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = info?.kycSteps.every((s) => isStepDone(s));
-  const canContinue = !allStepsCompleted || (info && info.kycLevel >= KycLevel.Completed);
+  // open steps continue the KYC; after the last one the API's requestLimitIncrease of the session's account decides
+  // whether the limit request is offered
+  const canContinue = !allStepsCompleted || canRequestLimitIncrease;
 
   // params
   const [step, stepSequence] = urlParams.get('step')?.split(':') ?? [];

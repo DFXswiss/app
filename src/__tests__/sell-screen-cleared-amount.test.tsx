@@ -48,7 +48,7 @@ let mockSession: { address: string; account?: number } | undefined;
 let mockActiveWallet: string | undefined;
 let mockFlags: string | undefined;
 let mockHideTarget = true;
-let mockUser: { accountId?: number; kyc: { level: number } } | undefined;
+let mockUser: { accountId?: number; kyc: { level: number }; capabilities?: object } | undefined;
 let mockIsLoggedIn = false;
 let mockIsUserLoading = false;
 let mockHasBankAccount = true;
@@ -960,7 +960,8 @@ describe('SellScreen', () => {
   it('does not show the existing-customer action for the standalone sell customer at KYC level 20', async () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 7, kyc: { level: 20 } };
+    // the API derives canLinkVerifiedAccount from the KYC level: true exactly at level 0
+    mockUser = { accountId: 7, kyc: { level: 20 }, capabilities: { canLinkVerifiedAccount: false } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -980,10 +981,26 @@ describe('SellScreen', () => {
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
-  it('shows the existing-customer action for the standalone sell customer at KYC level 0', async () => {
+  it('does not show the existing-customer action at KYC level 0 when the API names no canLinkVerifiedAccount', async () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
     mockUser = { accountId: 7, kyc: { level: 0 } };
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+
+    render(
+      <WalletDesignProvider enabled>
+        <SellScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
+  });
+
+  it('shows the existing-customer action for the standalone sell customer at KYC level 0', async () => {
+    mockSession = { address: '0xabc', account: 7 };
+    mockIsLoggedIn = true;
+    mockUser = { accountId: 7, kyc: { level: 0 }, capabilities: { canLinkVerifiedAccount: true } };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -1004,15 +1021,19 @@ describe('SellScreen', () => {
   });
 
   it.each([
-    { reason: 'the loaded user belongs to another account', accountId: 8, level: 10, loading: false, loggedIn: true },
-    { reason: 'the matching user is still loading', accountId: 7, level: 10, loading: true, loggedIn: true },
-    { reason: 'the matching session is expired', accountId: 7, level: 10, loading: false, loggedIn: false },
+    { reason: 'the loaded user belongs to another account', accountId: 8, level: 0, loading: false, loggedIn: true },
+    { reason: 'the matching user is still loading', accountId: 7, level: 0, loading: true, loggedIn: true },
+    { reason: 'the matching session is expired', accountId: 7, level: 0, loading: false, loggedIn: false },
     { reason: 'the matching customer completed KYC', accountId: 7, level: 50, loading: false, loggedIn: true },
   ])('does not offer standalone sell account switching when $reason', async (state) => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = state.loggedIn;
     mockIsUserLoading = state.loading;
-    mockUser = { accountId: state.accountId, kyc: { level: state.level } };
+    mockUser = {
+      accountId: state.accountId,
+      kyc: { level: state.level },
+      capabilities: { canLinkVerifiedAccount: state.level === 0 },
+    };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
