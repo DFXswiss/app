@@ -680,7 +680,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WouldRevert: PASSKEY_ERROR_EVM_WOULD_REVERT,
   InsufficientFundsForFee: PASSKEY_ERROR_EVM_FEE_FUNDS,
   // Listed by @dfx.swiss/core 2.0.0-beta.52 for routes the wallet does not call: the prices of one asset, the payments
-  // of an Open CryptoPay link, the swap of a prepared payment, and the sign-in with an own key.
+  // of an Open CryptoPay link and the swap of a prepared payment.
   AssetNotFound: null,
   AssetWithoutPrice: null,
   SwapInvalid: null,
@@ -691,11 +691,14 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   OpenCryptoPayNotRecoverable: null,
   OpenCryptoPayExpired: PASSKEY_ERROR_REQUEST_EXPIRED,
   OpenCryptoPayRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  ProofRequired: null,
-  SecondProofRequired: null,
+  // Listed by @dfx.swiss/core 2.0.0-beta.19: the key proofs of a wallet of own keys (docs/own-key-wallets.md), which the
+  // app does not offer yet. Their own texts come with it; until then the general sentence shows and the code goes to the
+  // diagnostic.
   KeyFingerprintRepeated: null,
   ProofInvalid: null,
   ProofRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  ProofRequired: null,
+  SecondProofRequired: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
