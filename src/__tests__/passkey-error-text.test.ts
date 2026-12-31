@@ -322,7 +322,8 @@ describe('wallet package codes', () => {
       // SparkLnurlMismatchError takes the part of a scan-to-pay check that failed (for example `lnurl-offer`) under its
       // fixed code `spark-lnurl-mismatch`.
       'SparkLnurlMismatch',
-      // EvmDestinationMismatchError takes the part that differs (for example `kind`) under `evm-destination-mismatch`.
+      // EvmDestinationMismatchError takes the part that differs (for example `kind`) under its fixed code
+      // `evm-destination-mismatch`.
       'EvmDestinationMismatch',
     ];
     const codes = new Set<string>();
@@ -596,6 +597,13 @@ describe('wrapped errors', () => {
     expect(passkeyMessage({ data: { error: { response: { statusCode: 0 } } } })).toBe(PASSKEY_ERROR_UNREACHABLE);
   });
 
+  it('says that the quote of a payment request ended, also as the final refusal of a submit', () => {
+    const ended = apiError('OpenCryptoPayExpired', 410);
+    const refused = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, { cause: ended });
+    expect(passkeyMessage(ended)).toBe('This request has expired. Please start again.');
+    expect(passkeyMessage(refused)).toBe('This request has expired. Please start again.');
+  });
+
   it('takes the refusal under submit-refused', () => {
     const refused = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, {
       cause: apiError('PrepareExpired', 410),
@@ -637,6 +645,37 @@ describe('wrapped errors', () => {
       cause: apiError('PrepareExpired', 410),
     });
     expect(passkeyMessage(expired)).toBe(PASSKEY_ERROR_OUTCOME_UNKNOWN);
+  });
+
+  // BitcoinConfirmationError of DFXswiss/packages#451: the second confirmation of a signed payment failed (`cause`).
+  it('says why the second confirmation of a payment failed', () => {
+    const failed = (cause: unknown) => new WalletError('confirmation-failed', 'not confirmed again', { cause });
+    // The gate's failures carry a text and no code.
+    for (const text of [
+      'Not confirmed with your passkey. Nothing was sent.',
+      'Your passkey could not confirm this. Nothing was sent. Please try again.',
+      PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
+    ]) {
+      expect(passkeyErrorMessage(failed(new Error(text)))).toBe(text);
+    }
+    // wallet-api's or the package's code below it wins when it has a text.
+    expect(passkeyErrorMessage(failed(apiError('SessionInvalid', 401)))).toBe(PASSKEY_ERROR_SESSION);
+    expect(passkeyErrorMessage(failed(apiError('PrepareAlreadySubmitted', 409)))).toBe(PASSKEY_ERROR_OUTCOME_UNKNOWN);
+    // The closed password prompt of an e-mail session: never that a payment was cancelled.
+    for (const code of ['confirmation-cancelled', 'send-cancelled']) {
+      expect(passkeyErrorMessage(failed(new WalletError(code)))).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED);
+    }
+    expect(passkeyErrorMessage(new WalletError('send-cancelled'))).not.toBe(
+      PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
+    );
+    // Nothing known below it: the general text of a failed confirmation, without the passkey for an e-mail session.
+    const unknown = failed(new Error('internal detail'));
+    expect(passkeyErrorMessage(unknown)).toBe(
+      'Your passkey could not confirm this. Nothing was sent. Please try again.',
+    );
+    markPasswordConfirmation(unknown);
+    expect(passkeyErrorMessage(unknown)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+    expect(lastUnshownErrorCode()).toBeUndefined();
   });
 
   it("takes wallet-api's answer under passkey-refused", () => {

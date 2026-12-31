@@ -46,7 +46,7 @@ exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the mod
 its own files and uses no network global. The signers load their device SDK themselves (`@ledgerhq/hw-transport-*` with
 `ledger-bitcoin`, `@trezor/connect-web`, `@bitboxswiss/bitbox-api`), each only when its device is chosen. npm marks the
 earlier `bitbox-api` as deprecated in favour of `@bitboxswiss/bitbox-api`; the signer uses the successor since
-`@dfx.swiss/wallet` `2.0.0-beta.48`, and only the DFX login with a BitBox02 (`src/hooks/wallets/bitbox.hook.ts`) still
+`@dfx.swiss/wallet` `2.0.0-beta.25`, and only the DFX login with a BitBox02 (`src/hooks/wallets/bitbox.hook.ts`) still
 loads `bitbox-api`. `package.json` overrides the `bitcoinjs-lib` below `@bitboxswiss/bitbox-api` with the app's own
 version (GHSA-8vv3-6qpc-gpw6).
 
@@ -95,13 +95,13 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 ## Dependencies
 
 - DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`; the app pins
-  `2.0.0-beta.48`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
+  `2.0.0-beta.52`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
   signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
   `1.12.0-beta.5`. DFXswiss/packages#322 (merged): `getWallets` sends the filter by `kind` and `blockchain`, released in
   `@dfx.swiss/react` `1.12.0-beta.10` with `@dfx.swiss/core` `1.0.0-beta.8`; the app pins later versions that keep
-  them (`@dfx.swiss/react` `2.0.0-beta.15`, `@dfx.swiss/core` `2.0.0-beta.48`); the page asks for the
+  them (`@dfx.swiss/react` and `@dfx.swiss/core` `2.0.0-beta.52`); the page asks for the
   `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them while its switch
   `walletManagement` is on; while it is off it refuses them with 403 `WalletFeatureDisabled` and the page says that the
   accounts could not be loaded.

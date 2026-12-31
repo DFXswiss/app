@@ -445,8 +445,7 @@ export const FEE_KINDS: Record<BusinessFee['kind'], string> = {
   platform: 'Platform fee',
 };
 
-// An `adjustment` (a change of a balance on an EVM network without a transaction that explains it) has the icon of its
-// direction.
+// An `adjustment` (a change of a balance without a transaction that explains it) goes either way: its icon follows its leg.
 const ICONS: Record<Exclude<BusinessKind, 'adjustment'>, PasskeyTx['type']> = {
   buy: 'buy',
   sell: 'sell',

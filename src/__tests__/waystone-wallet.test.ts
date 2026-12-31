@@ -1,8 +1,9 @@
 // The adapter of the Waystone network of the main wallet (util/waystone-wallet.ts): where it opens the wallet's triple
-// Waystone wallet of @dfx.swiss/wallet (DFXswiss/packages#392), what it hands the package, how it waits for and cancels
-// the key generation, and how it reads wallet-api's answers. The package's WaystoneTripleWallet is replaced by a
-// stand-in with its contract (its own tests are the package's); the adapter takes it by its named export. No other
-// Waystone class of the package exists in the stand-in, so any use of one fails here.
+// Waystone wallet of @dfx.swiss/wallet, what it hands the package, how it waits for and cancels the key generation, how
+// it takes an answer of a wallet-api that does not offer this app's rules generation or whose node does not answer, and
+// how it reads wallet-api's answers. The package's WaystoneTripleWallet is replaced by a stand-in with its contract (its
+// own tests are the package's); the adapter takes it by its named export. No other Waystone class of the package exists
+// in the stand-in, so any use of one fails here.
 const mockMake = jest.fn();
 jest.mock('@dfx.swiss/wallet', () => ({
   WaystoneTripleWallet: {
@@ -25,6 +26,7 @@ import {
   openWaystoneWallet,
   waystoneBalance,
   waystoneEnvironmentAllowed,
+  waystoneEarlierPayment,
   waystoneExplorerLink,
   waystoneGrantRetired,
   waystoneIncoming,
@@ -65,12 +67,14 @@ const PAYMENT: WaystoneConfirmable = {
   changeSats: 7_000,
 };
 
+const ACCOUNT_ANSWER = { answer: 'account', rulesVersion: 3, node: { status: 'ok', height: 103 } };
+
 function apiWith() {
   return {
-    waystoneLiveAddress: jest.fn().mockResolvedValue('address'),
-    waystoneLiveAccount: jest.fn().mockResolvedValue('account'),
-    waystoneLivePrepare: jest.fn().mockResolvedValue('prepare'),
-    waystoneLiveSubmit: jest.fn().mockResolvedValue('submit'),
+    waystoneLiveAddress: jest.fn().mockResolvedValue({ answer: 'address', rulesVersion: 3 }),
+    waystoneLiveAccount: jest.fn().mockResolvedValue(ACCOUNT_ANSWER),
+    waystoneLivePrepare: jest.fn().mockResolvedValue({ answer: 'prepare', rulesVersion: 3 }),
+    waystoneLiveSubmit: jest.fn().mockResolvedValue({ answer: 'submit', rulesVersion: 3 }),
     waystoneLiveFaucet: jest.fn(),
   };
 }
@@ -306,7 +310,7 @@ describe('openWaystoneWallet', () => {
     const wallet = openWallet(confirm);
     const pending = wallet.address();
     wallet.dispose();
-    // The package's answer to the abort (DFXswiss/packages#392): its own code, read as the end of the session.
+    // The package's answer to the abort: its own code, read as the end of the session.
     slow.fail(refusal('waystone-triple-aborted'));
     await expect(pending).resolves.toEqual({ kind: 'error', code: 'waystone-triple-locked' });
     await expect(wallet.account()).resolves.toEqual({ kind: 'error', code: 'waystone-triple-locked' });
@@ -422,12 +426,15 @@ describe('openWaystoneWallet', () => {
     await expect(locked.address()).resolves.toEqual({ kind: 'error', code: 'waystone-stable-address-locked' });
     await expect(locked.address()).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
 
-    // The refusals of the hard cut (DFXswiss/wallet-api#231), which the released package does not map either: a stale
-    // prepare, and a key wallet-api refuses. A cause code that is no string, or an inherited name, maps to nothing.
+    // Refusals whose cause says more than the package's code: a stale prepare, and a key wallet-api refuses. A cause
+    // code that is no string, or an inherited name, maps to nothing.
     const send409 = jest
       .fn()
       .mockRejectedValueOnce(
-        Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'WaystonePrepareStale' } }),
+        Object.assign(new Error('x'), {
+          code: 'waystone-live-prepare-expired',
+          cause: { code: 'WaystonePrepareStale' },
+        }),
       )
       .mockRejectedValueOnce(
         Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'WaystoneKeyTypeRetired' } }),
@@ -453,6 +460,181 @@ describe('openWaystoneWallet', () => {
     // Leaving never throws, also where the package's dispose does.
     expect(() => wallet.dispose()).not.toThrow();
     expect(dispose).toHaveBeenCalled();
+  });
+});
+
+// wallet-api of the rules generation 3 names it in its answers; one that is not there yet names nothing or an earlier
+// one, which means that Waystone is not available. The stand-in calls wallet-api as the package does: a refusal of a call
+// is the `cause` of its own error `waystone-request-failed`.
+describe("wallet-api's rules generation", () => {
+  const EARLIER: [string, unknown][] = [
+    ['no generation', {}],
+    ['the earlier generation', { rulesVersion: 2 }],
+    ['a later generation', { rulesVersion: 4 }],
+    ['the generation as text', { rulesVersion: '3' }],
+    ['no answer body', undefined],
+    ['an answer that is no object', 'account'],
+  ];
+  const request = { destination: 'bcrt1zdest', amountSats: 2000 };
+
+  function callingPackage() {
+    mockMake.mockImplementation(async ({ api }: Options) => {
+      const call = async (run: () => Promise<unknown>) => {
+        try {
+          return await run();
+        } catch (cause) {
+          throw Object.assign(new Error('waystone-request-failed'), { code: 'waystone-request-failed', cause });
+        }
+      };
+      return instanceWith({
+        account: jest.fn(() => call(() => api.waystoneLiveAccount())),
+        address: jest.fn(() => call(() => api.waystoneLiveAddress({ stableAddress: true }))),
+        send: jest.fn(async () => {
+          await call(() => api.waystoneLivePrepare(request));
+          return call(() => api.waystoneLiveSubmit({ prepareId: 'prep-1' }));
+        }),
+      });
+    });
+  }
+
+  it.each(EARLIER)(
+    'answers every call as not available where wallet-api names %s, and submits nothing',
+    async (_c, answer) => {
+      callingPackage();
+      const api = apiWith();
+      api.waystoneLiveAccount.mockResolvedValue(answer);
+      api.waystoneLiveAddress.mockResolvedValue(answer);
+      api.waystoneLivePrepare.mockResolvedValue(answer);
+      const wallet = openWallet(jest.fn(), api);
+      const missing = { kind: 'error', code: 'waystone-generation-unavailable' };
+      await expect(wallet.account()).resolves.toEqual(missing);
+      await expect(wallet.address()).resolves.toEqual(missing);
+      await expect(wallet.send(request)).resolves.toEqual(missing);
+      expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('hands on the answers of wallet-api of this generation unchanged', async () => {
+    callingPackage();
+    const wallet = openWallet();
+    await expect(wallet.account()).resolves.toEqual({ kind: 'ok', value: ACCOUNT_ANSWER });
+    await expect(wallet.address()).resolves.toEqual({ kind: 'ok', value: { answer: 'address', rulesVersion: 3 } });
+    await expect(wallet.send(request)).resolves.toEqual({ kind: 'ok', value: { answer: 'submit', rulesVersion: 3 } });
+  });
+
+  it('keeps the answer to a submitted payment, whatever generation it names', async () => {
+    callingPackage();
+    const api = apiWith();
+    api.waystoneLiveSubmit.mockResolvedValue({ answer: 'submit' });
+    await expect(openWallet(jest.fn(), api).send(request)).resolves.toEqual({
+      kind: 'ok',
+      value: { answer: 'submit' },
+    });
+  });
+
+  it("keeps wallet-api's own refusal of a call", async () => {
+    callingPackage();
+    const api = apiWith();
+    api.waystoneLiveAccount.mockRejectedValue(Object.assign(new Error('x'), { code: 'SomethingElse', retryAfter: 5 }));
+    await expect(openWallet(jest.fn(), api).account()).resolves.toEqual({
+      kind: 'error',
+      code: 'waystone-request-failed',
+      retryAfter: 5,
+    });
+  });
+});
+
+// The payment may have been sent: no cause may turn that into a refusal, whose sentence says that nothing was.
+describe('a payment whose outcome is open', () => {
+  it.each([
+    ['no cause', undefined],
+    ['a stale prepare', { code: 'WaystonePrepareStale' }],
+    ['a node that does not answer', { code: 'WaystoneNodeUnavailable' }],
+    ['a refused key', { code: 'WaystoneKeyTypeRetired' }],
+    ['an unknown code', { code: 'PrepareUsed' }],
+    ['a network failure', new TypeError('Failed to fetch')],
+  ])('stays open with %s as its cause', async (_case, cause) => {
+    const send = jest
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('x'), { code: 'waystone-live-submit-unknown', cause }));
+    packageWith({ send });
+    await expect(openWallet().send({ destination: 'bcrt1zdest', amountSats: 2000 })).resolves.toEqual({
+      kind: 'error',
+      code: 'waystone-live-submit-unknown',
+    });
+  });
+});
+
+// wallet-api's node must answer for a payment to be signed. The stand-in sends as the package does: prepare, the account,
+// the confirmation, then the submit; a rejected confirmation is the `cause` of its own error.
+describe('a node that does not answer', () => {
+  const DOWN = { ...ACCOUNT_ANSWER, node: { status: 'unavailable', height: null } };
+  const request = { destination: 'bcrt1zdest', amountSats: 2000 };
+  const nodeDown = { kind: 'error', code: 'waystone-node-unavailable' };
+
+  function sendingPackage(readsAccount = true) {
+    mockMake.mockImplementation(async ({ api, confirmPayment }: Options) =>
+      instanceWith({
+        account: jest.fn(() => api.waystoneLiveAccount()),
+        send: jest.fn(async () => {
+          await api.waystoneLivePrepare(request);
+          if (readsAccount) await api.waystoneLiveAccount();
+          await confirmPayment(PAYMENT).catch((cause) => {
+            throw Object.assign(new Error('refused'), { code: 'waystone-triple-confirmation-refused', cause });
+          });
+          return api.waystoneLiveSubmit({ prepareId: 'prep-1' });
+        }),
+      }),
+    );
+  }
+
+  it.each([
+    ['unavailable', DOWN],
+    ['an unknown state', { ...ACCOUNT_ANSWER, node: { status: 'syncing', height: 1 } }],
+    ['no node at all', { answer: 'account', rulesVersion: 3 }],
+  ])('asks for no confirmation and submits nothing while wallet-api names %s', async (_case, answer) => {
+    sendingPackage();
+    const api = apiWith();
+    api.waystoneLiveAccount.mockResolvedValue(answer);
+    const confirm = jest.fn();
+    const wallet = openWallet(confirm, api);
+    await expect(wallet.send(request)).resolves.toEqual(nodeDown);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
+    // The account itself still reads: its page says that the network cannot be reached.
+    await expect(wallet.account()).resolves.toEqual({ kind: 'ok', value: answer });
+  });
+
+  it('signs nothing without an account answer that shows the node', async () => {
+    sendingPackage(false);
+    const confirm = jest.fn();
+    await expect(openWallet(confirm).send(request)).resolves.toEqual(nodeDown);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('signs nothing when the node went away while the user confirmed', async () => {
+    sendingPackage();
+    const api = apiWith();
+    const confirm = jest.fn(async () => {
+      api.waystoneLiveAccount.mockResolvedValue(DOWN);
+      await wallet.account();
+      return { signature: 'sig' };
+    });
+    const wallet = openWallet(confirm, api);
+    await expect(wallet.send(request)).resolves.toEqual(nodeDown);
+    expect(confirm).toHaveBeenCalledWith(PAYMENT);
+    expect(api.waystoneLiveSubmit).not.toHaveBeenCalled();
+  });
+
+  it('sends once the node answers again', async () => {
+    sendingPackage();
+    const api = apiWith();
+    api.waystoneLiveAccount.mockResolvedValueOnce(DOWN);
+    const confirm = jest.fn().mockResolvedValue({ signature: 'sig' });
+    const wallet = openWallet(confirm, api);
+    await expect(wallet.send(request)).resolves.toEqual(nodeDown);
+    await expect(wallet.send(request)).resolves.toEqual({ kind: 'ok', value: { answer: 'submit', rulesVersion: 3 } });
+    expect(confirm).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -551,6 +733,15 @@ describe("reading wallet-api's answers", () => {
       waystoneGrantRetired({ ...grant, ...patch } as unknown as Parameters<typeof waystoneGrantRetired>[0]);
     expect(read({ retired: true })).toBe(true);
     for (const retired of [false, 'true', 1, null, undefined]) expect(read({ retired })).toBe(false);
+    expect(read({})).toBe(false);
+  });
+
+  it('reads a payment as one of an earlier generation where its entry names another one, not without the field', () => {
+    const read = (patch: Record<string, unknown>) =>
+      waystoneEarlierPayment({ id: 'p', ...patch } as unknown as Parameters<typeof waystoneEarlierPayment>[0]);
+    expect(read({ rulesVersion: 2 })).toBe(true);
+    expect(read({ rulesVersion: null })).toBe(true);
+    expect(read({ rulesVersion: 3 })).toBe(false);
     expect(read({})).toBe(false);
   });
 

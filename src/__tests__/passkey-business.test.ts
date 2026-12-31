@@ -239,11 +239,29 @@ describe('businessRow', () => {
     ['deposit', false],
     ['payout', false],
     ['referral', false],
+    ['adjustment', false],
   ] as const)('marks a %s as a transaction on the blockchain: %s', (kind, onchain) => {
     const row = businessRow(entry({ kind }), t, 'en-US');
     expect(row.onchain === true).toBe(onchain);
     if (!onchain) expect(row).not.toHaveProperty('onchain');
   });
+
+  it.each([
+    ['in', 'receive', '+5 USDT'],
+    ['out', 'send', '−5 USDT'],
+  ] as const)(
+    'shows a balance adjustment %s with its own title and the icon of its direction',
+    (direction, type, amount) => {
+      const legs = [{ assetId: 'Ethereum:USDT', amount: '5', direction }];
+      expect(businessRow(entry({ kind: 'adjustment', legs, fiatLegs: [] }), t, 'en-US')).toMatchObject({
+        type,
+        title: 't:Balance adjustment',
+        ownTitle: true,
+        direction,
+        amount,
+      });
+    },
+  );
 
   it('shows a bank payout of the fiat balance by its fiat leg', () => {
     const row = businessRow(

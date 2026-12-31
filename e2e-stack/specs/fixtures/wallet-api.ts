@@ -416,7 +416,17 @@ export async function whileWalletApiDevWaystone<T>(run: () => Promise<T>): Promi
 /** The block height the starting condition of the Waystone network names (any height; nothing reads blocks here). */
 const WAYSTONE_NETWORK_HEIGHT = 200;
 
-type WaystoneNodeStateRow = { status: string; height: number | null; reason: string | null; checked_at: Date };
+type WaystoneNodeStateRow = {
+  status: string;
+  height: number | null;
+  reason: string | null;
+  checked_at: Date;
+  rules_version?: number;
+  rules_checked_at?: Date | null;
+};
+
+/** The rules generation the sync service of a wallet-api with generations writes (its docs/waystone-rules.md). */
+const WAYSTONE_NETWORK_RULES = 3;
 
 /** How often withWaystoneNetworkUp writes the row again: well within wallet-api's 60 s (NODE_STATE_MAX_AGE_SECONDS). */
 const WAYSTONE_NETWORK_REFRESH_MS = 15_000;
@@ -430,19 +440,41 @@ const WAYSTONE_NETWORK_REFRESH_MS = 15_000;
  * WAYSTONE_NETWORK_REFRESH_MS while it runs, whatever the visitor's steps take. It is the visitor's starting condition,
  * never an outcome: the address, the grant and everything else the registration writes come from wallet-api. The timer
  * ends and the row as it was before (or its absence) is put back in a `finally`.
+ *
+ * A wallet-api with rules generations counts only a check of its own generation: `rules_version` 3 and
+ * `rules_checked_at` equal to `checked_at`. The row carries them where the table has the columns; a wallet-api without
+ * them reads the row as before.
  */
 export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T> {
+  const ruled =
+    (
+      await walletDb(
+        `SELECT 1 FROM information_schema.columns
+          WHERE "table_schema" = current_schema() AND "table_name" = 'waystone_node_state'
+            AND "column_name" = 'rules_checked_at'`,
+        [],
+        'dev',
+      )
+    ).length === 1;
   const [before] = await walletDb<WaystoneNodeStateRow>(
-    `SELECT "status", "height", "reason", "checked_at" FROM "waystone_node_state" WHERE "id" = 1`,
+    `SELECT "status", "height", "reason", "checked_at"${ruled ? ', "rules_version", "rules_checked_at"' : ''}
+       FROM "waystone_node_state" WHERE "id" = 1`,
     [],
     'dev',
   );
+  // One statement, so its two times are the same and no read finds the row between two writes.
   const networkUp = async () => {
     await walletDb(
-      `INSERT INTO "waystone_node_state" ("id", "status", "height", "reason", "checked_at")
-       VALUES (1, 'ok', $1, NULL, now())
-       ON CONFLICT ("id") DO UPDATE SET "status" = 'ok', "height" = $1, "reason" = NULL, "checked_at" = now()`,
-      [WAYSTONE_NETWORK_HEIGHT],
+      ruled
+        ? `INSERT INTO "waystone_node_state" ("id", "status", "height", "reason", "checked_at", "rules_checked_at",
+             "rules_version")
+           VALUES (1, 'ok', $1, NULL, now(), now(), $2)
+           ON CONFLICT ("id") DO UPDATE SET "status" = 'ok', "height" = $1, "reason" = NULL, "checked_at" = now(),
+             "rules_checked_at" = now(), "rules_version" = $2`
+        : `INSERT INTO "waystone_node_state" ("id", "status", "height", "reason", "checked_at")
+           VALUES (1, 'ok', $1, NULL, now())
+           ON CONFLICT ("id") DO UPDATE SET "status" = 'ok', "height" = $1, "reason" = NULL, "checked_at" = now()`,
+      ruled ? [WAYSTONE_NETWORK_HEIGHT, WAYSTONE_NETWORK_RULES] : [WAYSTONE_NETWORK_HEIGHT],
       'dev',
     );
   };
@@ -479,6 +511,13 @@ export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T
         [before.status, before.height, before.reason, before.checked_at],
         'dev',
       );
+      if (ruled) {
+        await walletDb(
+          `UPDATE "waystone_node_state" SET "rules_version" = $1, "rules_checked_at" = $2 WHERE "id" = 1`,
+          [before.rules_version, before.rules_checked_at],
+          'dev',
+        );
+      }
     } else {
       await walletDb(`DELETE FROM "waystone_node_state" WHERE "id" = 1`, [], 'dev');
     }
@@ -541,16 +580,20 @@ function randomHex(n: number): string {
 }
 
 /**
- * Writes the starting state of an account from before the hard cut of the DFX test network v2 (DFXswiss/wallet-api#231):
- * a stable Waystone address of the earlier single-key type `secp521r1` in `waystone_live_address`, and its welcome grant,
- * paid and confirmed, in `waystone_grant`. That is what such an account holds in DEV after the earlier wallet registered
- * its address and got its grant (wallet-api#224); the harness has no node, so the grant's payment is a row too. It is the
- * visitor's starting state (CONTRIBUTING.md, "Real tests"), never the outcome: what the visitor's next opening does with
- * it (the triple address, the archived earlier address, the grant kept and no second one) is written by wallet-api. The
- * values are random per call, in the shapes wallet-api stores; nothing is ever signed for them.
+ * Writes the starting state of an account from rules generation 2: the stable address of its triple key (key version
+ * 0xa7, control block `c3`) in `waystone_live_address`, and its welcome grant, paid and confirmed, in `waystone_grant`.
+ * That is what such an account holds in DEV after an earlier wallet registered its address and got its grant
+ * (wallet-api#224); the harness has no node, so the grant's payment is a row too. The key type has the same name as
+ * today's, so only the generation tells the two addresses apart: `rules_version` 2, the default of the column where
+ * wallet-api has it. It is the visitor's starting state (CONTRIBUTING.md, "Real tests"), never the outcome: what the
+ * visitor's next opening does with it (the current address, the archived earlier address, the grant of the new
+ * generation) is written by wallet-api. The values are random per call, in the shapes wallet-api stores; nothing is ever
+ * signed for them.
  */
 export async function withEarlierWaystoneAddress(walletAccountId: string): Promise<EarlierWaystoneAddress> {
   const program = randomHex(32);
+  // The three x-only keys of generation 2: secp256k1 (32), secp521r1 (66) and SHRINCS (48).
+  const publicKey = randomHex(32 + 66 + 48);
   const earlier: EarlierWaystoneAddress = {
     // A regtest P2MR address in form only (bech32 characters): wallet-api stores the address it was given and never
     // decodes a stored one.
@@ -561,8 +604,8 @@ export async function withEarlierWaystoneAddress(walletAccountId: string): Promi
   await walletDb(
     `INSERT INTO "waystone_live_address" ("wallet_account_id", "key_type", "public_key", "address", "script_pubkey",
        "leaf_script", "control_block", "key_version", "stable")
-     VALUES ($1, 'secp521r1', $2, $3, $4, $5, 'c1', 161, true)`,
-    [walletAccountId, randomHex(66), earlier.address, earlier.scriptPubKey, `4c42a1${randomHex(66)}ac`],
+     VALUES ($1, 'secp256k1+secp521r1+shrincs', $2, $3, $4, $5, 'c3', 167, true)`,
+    [walletAccountId, publicKey, earlier.address, earlier.scriptPubKey, `4c93a7${publicKey}ac`],
     'dev',
   );
   await walletDb(
@@ -575,7 +618,7 @@ export async function withEarlierWaystoneAddress(walletAccountId: string): Promi
   return earlier;
 }
 
-/** The earlier addresses wallet-api archived for an account at the hard cut (DFXswiss/wallet-api#231). */
+/** The addresses of earlier generations wallet-api archived for an account when its current address replaced them. */
 export async function waystoneRetiredAddresses(
   walletAccountId: string,
 ): Promise<{ address: string; key_type: string; stable: boolean; funded: boolean }[]> {

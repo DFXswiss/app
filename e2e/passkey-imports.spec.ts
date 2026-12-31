@@ -88,8 +88,8 @@ interface ImportRouteState {
   descriptor: 'ok' | 'hold' | 'elsewhere' | 'in-account';
   // The import's account: with coins, without any coins or history, or its addresses still being read.
   account: 'ok' | 'empty' | 'syncing';
-  // `expired`: the prepared payment's `expiresAt` has passed, so the device refuses to sign it after the review
-  // (`prepare-expired` of @dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405).
+  // `expired`: wallet-api answers right before the signature that the prepared payment can no longer be sent (410
+  // PrepareExpired of `POST prepare/:prepareId/check`), so the device refuses to sign it (`prepare-expired`).
   prepare: 'ok' | 'insufficient' | 'expired';
   submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused';
   // The begin of the passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation, on in the desk's
@@ -263,12 +263,21 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare')) {
       if (state.prepare === 'insufficient') return fulfillJson(route, refusal(400, 'InsufficientFunds'), 400);
-      const prepared: Record<string, unknown> = {
-        ...importPrepared(request.postData()),
-        ...(state.prepare === 'expired' ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
-      };
+      const prepared: Record<string, unknown> = importPrepared(request.postData());
       preparedTxid = String(prepared.txid);
       return fulfillJson(route, prepared);
+    }
+    if (
+      method === 'POST' &&
+      state.prepare === 'expired' &&
+      /\/bitcoin\/BitcoinRegtest\/prepare\/[^/]+\/check$/.test(path)
+    ) {
+      const ended = {
+        ...refusal(410, 'PrepareExpired'),
+        userMessage: 'This payment has expired.',
+        retryable: false,
+      };
+      return fulfillJson(route, ended, 410);
     }
     // The passkey confirmation of the import's payment: the desk routes bind their challenge to the desk's own prepared
     // payment, so the import answers it here, bound to the payment it prepared.
@@ -560,7 +569,7 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shotOfRefusal(page, 'passkey-imports-confirmation-failed.png');
   });
 
-  // The device's re-check right before the signature: the prepared payment expired after the review, so nothing was
+  // wallet-api's answer right before the signature: the prepared payment can no longer be sent, so nothing was
   // signed or sent, and the sheet says so without Try again.
   test('shows a payment the device refused to sign because it expired', async ({ page }) => {
     const state = await openImports(page);
