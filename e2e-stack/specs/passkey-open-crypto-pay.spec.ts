@@ -81,6 +81,7 @@ const NO_METHOD = 'This payment link offers no way to pay that this wallet suppo
 const LABELS: Readonly<Record<string, string>> = { Lightning: 'Lightning', Bitcoin: 'Bitcoin (on-chain)' };
 
 type DfxOffer = {
+  callback: string;
   displayName?: string;
   recipient?: { name?: string };
   transferAmounts: { method: string; available?: boolean; assets: { asset: string }[] }[];
@@ -102,11 +103,15 @@ async function newPaymentLink(tag: string): Promise<PaymentLink> {
   const path = `/v1/lnurlp/${link.uniqueId}`;
   const answer = await fetch(`${HOSTED[SPARK_ENV].frontApi}${path}`);
   if (answer.status !== 200) throw new Error(`GET ${path} of the DFX API: HTTP ${answer.status}`);
+  const offer = (await answer.json()) as DfxOffer;
+  // The link names the DFX API as that API names itself in its callback: `http://localhost:3000` on `loc`. wallet-api
+  // refuses a callback on another origin than the link's; compose.yml gives it that origin in LNURL_LOCAL_ORIGINS.
+  const { origin } = new URL(offer.callback);
   return {
     id: link.uniqueId,
     paymentId: link.paymentId,
-    code: `https://${HOSTED[SPARK_ENV].appHost}/pl?lightning=${lnurlEncode(`https://${HOSTED[SPARK_ENV].apiHost}${path}`)}`,
-    offer: (await answer.json()) as DfxOffer,
+    code: `https://${HOSTED[SPARK_ENV].appHost}/pl?lightning=${lnurlEncode(`${origin}${path}`)}`,
+    offer,
   };
 }
 
