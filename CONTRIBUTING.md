@@ -2531,9 +2531,9 @@ DEV host) is no exception: it talks to wallet-api only. The one module `src/util
 session: `waystoneLiveAddress`, `waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`. The wallet files
 may import only the names of that module that the test's allowlist names; the module uses no network global (the same
 test checks it) and keeps Waystone off LOC, STG and PRD. The keys come from the wallet's own key ring inside the package;
-the app sees none of them and computes no cryptography. Waystone follows the published BIP drafts pinned in
-`docs/passkey-wallet.md` on the DFX test network v3: the drafts are not active on any Bitcoin network, and the test coins
-have no value. Without `rulesVersion: 3` in wallet-api's answer, or while it reports its node as anything but `ok`,
+the app sees none of them and computes no cryptography. waystone.info alone defines the standard, its rules and its chain
+(https://waystone.info/standard/); this repository follows it and defines none of them. The rules are drafts, not active on
+any Bitcoin network, and the test coins have no value. Without `rulesVersion: 3` in wallet-api's answer, or while it reports its node as anything but `ok`,
 nothing is signed. The P2MR logic lives in `@dfx.swiss/waystone`, which the wallet package depends on; the app never
 imports that package (test code that answers in the place of wallet-api may) and does not list it in its
 `package.json`. The wallet links the explorer only for a txid of 64 hexadecimal characters, only where the account answer

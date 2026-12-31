@@ -2616,7 +2616,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   registration of the stable Waystone address after a refusal: the refusal with Try again in Waystone's row, the wallet
   repeating the registration by itself until wallet-api stores it, then the row ready and the grant's state, exactly one stable address and one welcome grant row in
   wallet-api's database, the same address in Receive, and the same address and single grant after a reload. A second
-  case proves the change of the rules generation (the published BIP drafts on the DFX test network v3): an account
+  case proves the change of the rules generation (`rulesVersion` 3, defined by https://waystone.info/standard/): an account
   whose stable address is still the triple address of generation 2, with its grant paid there, opens the wallet; it
   registers the current address, wallet-api archives the earlier one in `waystone_retired_address` (funded) and gives
   the account the grant once on the new generation, and the screen shows a balance of 0 sats, nothing received, the new

@@ -1709,16 +1709,10 @@ Erst wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registrier
 und die Zeile ist bereit (Guthaben, aufklappbar zur Adresse mit Copy); in jedem anderen Modus, ohne Modus, gesperrt und
 ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waystone-Text.
 
-**Regeln:** Die Wallet folgt den vier veröffentlichten BIP-Entwürfen, genau in diesen Ständen (die einzige Stelle dieses
-Repositorys, die sie festhält). Die Entwürfe gelten auf keinem Bitcoin-Netz als Konsens, und die Test-Coins haben keinen
-Wert. Die Kette heisst «DFX test network v3», die Regeln haben die Generation 3.
-
-| Entwurf                          | Repository           | Commit                                     | Datei                      |
-| -------------------------------- | -------------------- | ------------------------------------------ | -------------------------- |
-| Wayscript                        | BitcoinWaystone/bips | `411ae09456b249a0410ce0a06d2600cd4137f228` | `bip-wayscript.md`         |
-| Waystone (P2MR)                  | BitcoinWaystone/bips | `e656aaba7c9838165a531de302e754f3c4307cac` | `bip-waystone.md`          |
-| Schnorr-Signaturen für secp521r1 | BitcoinWaystone/bips | `32ad551193791e36c4aad572d3f42951129798d9` | `bip-schnorr-secp521r1.md` |
-| SHRINCS (BIP 363)                | bitcoin/bips         | `19e39029f73ff8a1b096ec67798d8d9675955406` | `bip-0363.md`              |
+**Regeln:** Den Standard und alle seine Einzelheiten legt allein waystone.info fest: https://waystone.info/standard/,
+maschinenlesbar in `harness/sources.json` von waystoneinfo/waystone.info. Dort stehen die BIP-Entwürfe mit ihren
+Ständen, die Regeln und die Kette. Dieses Repository folgt ihnen und legt selbst nichts davon fest. Die Entwürfe gelten
+auf keinem Bitcoin-Netz als Konsens, und die Test-Coins haben keinen Wert.
 
 **Verfügbarkeit:** wallet-api nennt die Generation in jeder erfolgreichen Antwort des Live-Pfads (`rulesVersion: 3`,
 Vertrag in `docs/waystone-rules.md` von DFXswiss/wallet-api). Fehlt die Angabe oder ist sie eine andere, kennt diese
@@ -1727,9 +1721,9 @@ vorbereitet oder signiert (`ofGeneration` in `src/util/waystone-wallet.ts`). Bei
 App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen eigenen Schalter der App gibt es nicht.
 
 - **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneTripleWallet` von
-  `@dfx.swiss/wallet`): drei Schlüssel, secp256k1, secp521r1 und SHRINCS (nur zustandslos), in einem
-  einzigen P2MR-Blatt (Schlüsseltyp 0x43, Kontrollblock `c2`), und jede Zahlung trägt alle drei Signaturen. Einen
-  einzelnen secp256k1-Schlüssel kennen Knoten, Paket und Explorer; die Wallet verwendet ihn nie. Das
+  `@dfx.swiss/wallet`), der Dreifach-Schlüssel des Wallet-Profils von
+  [waystone.info](https://waystone.info/standard/); jede Zahlung signieren alle drei Schlüssel. Andere Schlüsseltypen des
+  Standards verwendet die Wallet nie. Das
   Paket erzeugt die Schlüssel beim Öffnen, was einen Moment dauern kann; solange lädt die Zeile, und wer
   die Sitzung vorher verlässt oder sperrt, bricht die Erzeugung ab, ohne dass eine Adresse oder ein Guthaben einer
   anderen Sitzung erscheint. Die Adresse bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die App sieht
@@ -1816,15 +1810,15 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
 - **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
   auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“). Sie liest jede
   Startgutschrift und jede Zahlung zusätzlich aus der API des öffentlichen Explorers und prüft dort, dass jeder Input in
-  beide Richtungen und bei zwei Inputs genau den Dreifach-Witness trägt (Signatur 5973 Bytes mit SIGHASH_ALL, Skript mit
-  Schlüsseltyp 0x43, Kontrollblock `c2`, von der Adresse festgelegt), dass die Gebühr auf der Kette der geprüften
+  beide Richtungen und bei zwei Inputs genau den Witness des Wallet-Profils von
+  [waystone.info](https://waystone.info/standard/) trägt und von der Adresse festgelegt ist, dass die Gebühr auf der Kette der geprüften
   Gebühr entspricht und dass jede Adresse genau eine Startgutschrift hat, auch nach dem Neuladen.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
 Die App pinnt `@dfx.swiss/wallet` 2.0.0-beta.51 mit `WaystoneTripleWallet` und dessen Abhängigkeit
 `@dfx.swiss/waystone` 1.0.0-beta.0 (DFXswiss/packages#459, siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt
-die Klasse und ihre Typen über den benannten Import. Das Paket nennt die vier Stände der Entwürfe selbst
-(`WAYSTONE_SPECS`); `src/__tests__/waystone-hard-cut.test.ts` hält sie gegen die Tabelle oben.
+die Klasse und ihre Typen über den benannten Import. Das Paket nennt die Stände der Entwürfe, denen es folgt, selbst
+(`WAYSTONE_SPECS`); `src/__tests__/waystone-hard-cut.test.ts` prüft sie.
 
 **Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
 nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-expert-mode.spec.ts` öffnet die Seite für
@@ -1832,7 +1826,7 @@ Waystone deshalb unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage 
 Dev-Server des Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem
 DEV-Hostnamen, die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten
 von wallet-api baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf
-dem Gerät. Das Dreifach-Blatt rechnet der Test-Helper selbst nach den Regeln der Entwürfe; dafür, für Adresse und
+dem Gerät. Das Dreifach-Blatt rechnet der Test-Helper selbst nach dem Standard von waystone.info; dafür, für Adresse und
 Transaktion, importiert er `@dfx.swiss/waystone` (Kodierung, wie wallet-api sie baut): eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in
 `package.json` führt. Sie gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket
 kommt als Abhängigkeit von `@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog

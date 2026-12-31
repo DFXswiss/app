@@ -547,9 +547,9 @@ out is in the reality declaration of `docs/test-architecture.md`.
 official public test network of waystone.info.
 
 It runs against the deployed app on `https://dev-app.dfx.swiss`, with wallet-api of DEV in the shared mode
-and the triple Waystone wallet of `@dfx.swiss/wallet` (secp256k1 + secp521r1 + SHRINCS stateless, key type 0x43, the
-wallet's only identity) on the DFX test network v3, whose rules are the published BIP drafts (pinned in
-`docs/passkey-wallet.md`; they are not active on any Bitcoin network, and the coins have no value). The harness
+and the triple Waystone wallet of `@dfx.swiss/wallet`, the wallet's only identity. The standard, its rules and its chain
+are defined by https://waystone.info/standard/ alone; they are drafts, not active on any Bitcoin network, and the coins
+have no value. The harness
 cannot run it: its DEV relying party talks to the harness's own regtest chain, which is no Waystone node and has no
 operator reserve for the welcome grant.
 
@@ -601,9 +601,8 @@ What the run does:
 
 The chain's own record: each grant and each payment is read back from the public explorer's API
 (`https://waystone.info/api/tx/<txid>`, read only) and checked by `specs/fixtures/waystone-triple-witness.ts`. Every
-input of the three payments (A to B, B to A, and the two inputs of step 7) must carry exactly the triple witness: a
-5973-byte signature ending in SIGHASH_ALL, the 150-byte leaf script `4c9343 … ac` and the control block `c2`, with the
-address committing to that script. The fee on the chain must equal the reviewed fee, the change must return to the
+input of the three payments (A to B, B to A, and the two inputs of step 7) must carry exactly the witness of
+the wallet profile of https://waystone.info/standard/, with the address committing to its script. The fee on the chain must equal the reviewed fee, the change must return to the
 sender, and each address must hold exactly one grant of 10,000 sats from the operator. `specs/waystone-triple-witness.unit.spec.ts`
 tests that check without a stack or the network (every component of a wrong size, another key type, the leaf of an
 earlier generation, another control block or sighash, an annex, up to eight inputs) with the light checks in `coverage-gate`.
