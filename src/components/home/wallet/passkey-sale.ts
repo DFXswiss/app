@@ -31,7 +31,8 @@ export const SALE_OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], strin
   replaced: 'Sale cancelled',
 };
 export const SALE_CANCELLING = 'Sale is being cancelled…';
-// The confirmation of a sale whose payment the network refused after the submit (sentNotFinal of passkey-submit.ts).
+// A sale whose payment the network refused after the submit, on its confirmation, in the history and on its transaction
+// page (sentNotFinal of passkey-submit.ts, outcomeOpen of passkey-outgoing.tsx).
 export const SALE_NOT_FINAL = 'Sale sent, outcome open';
 
 // The state of a sale on the transaction page while wallet-api's outbox does not decide it: its payment waits for a

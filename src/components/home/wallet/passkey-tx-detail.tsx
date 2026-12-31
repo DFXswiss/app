@@ -37,7 +37,15 @@ import { CopyIconButton } from './passkey-glass/page-parts';
 import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
-import { CANCEL_PAYMENT, cancelTxid, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
+import {
+  CANCEL_PAYMENT,
+  cancelTxid,
+  offersCancel,
+  outcomeOpen,
+  OUTGOING_TITLES,
+  outgoingTitle,
+} from './passkey-outgoing';
+import { PAYMENT_WATCH_BOUND_MS, PAYMENT_WATCH_MS } from './passkey-payment-status';
 import {
   SALE_CANCEL,
   SALE_CANCEL_HINT,
@@ -92,6 +100,7 @@ import {
   type SpeedUpState,
   type SpeedUpView,
 } from './passkey-speed-up-state';
+import { PAYMENT_NOT_FINAL_STATUS, PAYMENT_OPEN_HINT } from './passkey-submit';
 import { rememberWalletConfig } from './passkey-transaction-gate';
 import {
   CANCELLATION_TX,
@@ -123,10 +132,15 @@ export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this
 export const TX_NOT_LOADED_BODY =
   'This transaction is not in the loaded history. Only your most recent transactions are loaded.';
 const TX_UNCONFIRMED = 'The Bitcoin network is still confirming the transaction. You do not have to do anything.';
+const NOTE_TEST_IDS: Record<string, string> = {
+  [TX_UNCONFIRMED]: 'passkey-tx-unconfirmed',
+  [PAYMENT_OPEN_HINT]: 'passkey-tx-open',
+};
 export const TX_LOAD_ERROR = 'Could not load the transaction.';
 // How often the page reads wallet-api's answer again while the transaction it shows waits for a block.
 export const TX_REFRESH_MS = 30_000;
-// wallet-api's statuses of a payment that will never be in a block: the page stops asking for news of it.
+// wallet-api's statuses that end a payment: the page stops asking for news of it. A refused payment whose outcome is
+// open is not over (outcomeOpen), only a refused replacement or child is.
 const FINAL_SENDING: WalletBitcoinOutgoing['status'][] = ['rejected', 'failed', 'replaced'];
 // wallet-api's statuses of a payment it still sends: not final, whatever the chain view says.
 const OPEN_SENDING: WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast'];
@@ -159,11 +173,11 @@ export const CANCELLATION_TEXTS: Record<WalletBitcoinCancellationState, string> 
   failed: 'The Bitcoin network refused the cancellation. The payment is still waiting for confirmation.',
 };
 
-// A payment wallet-api received but the chain does not show yet (or never will: rejected, failed) is not in the
+// A payment wallet-api received but the chain does not show (yet) is not in the
 // history; its outbox row in the account answer describes it, with wallet-api's status. A payment wallet-api already
 // saw confirmed but the loaded history does not hold (capped, or behind the outbox) is shown as confirmed.
 // Its date is wallet-api's: when a confirmed payment was confirmed, and when a rejected, failed or cancelled (replaced)
-// one was made (it will never be in a block). A payment still being sent has none yet ("Not yet in a block").
+// one was made (it is in no block, and may never be). A payment still being sent has none yet ("Not yet in a block").
 function outgoingTime(payment: WalletBitcoinOutgoing): number | null {
   const at =
     payment.status === 'confirmed'
@@ -257,7 +271,8 @@ export function entryStatus(
   const title = own ? outgoingTitle(own) : HISTORY_TITLES[row.direction];
   return {
     title,
-    status: own ? title : null,
+    // An open outcome (outcomeOpen) has its short status, as on the page after the send.
+    status: own ? (outcomeOpen(own) ? PAYMENT_NOT_FINAL_STATUS : title) : null,
     waiting: !row.confirmed && !cancelled,
     over: overOf(row, payment, cancelled),
   };
@@ -265,7 +280,8 @@ export function entryStatus(
 
 // Whether the shown entry is over (the page stops reading wallet-api again). wallet-api updates its chain view and its
 // outbox in separate jobs, so one answer may hold a confirmed chain row while the outbox still sends the payment or
-// waits for its cancellation: the page keeps reading until both agree.
+// waits for its cancellation: the page keeps reading until both agree. A payment with an open outcome is not over before
+// a block holds it.
 function overOf(
   row: PasskeyBitcoinHistoryRow,
   payment: WalletBitcoinOutgoing | undefined,
@@ -273,9 +289,8 @@ function overOf(
 ): boolean {
   const outboxOpen =
     payment !== undefined && (OPEN_SENDING.includes(payment.status) || payment.cancellation?.state === 'pending');
-  return (
-    (row.confirmed || cancelled || (payment !== undefined && FINAL_SENDING.includes(payment.status))) && !outboxOpen
-  );
+  const ended = payment !== undefined && FINAL_SENDING.includes(payment.status) && !outcomeOpen(payment);
+  return (row.confirmed || cancelled || ended) && !outboxOpen;
 }
 
 // The sale of the shown transaction: wallet-api names it on the history row and on the outbox row of its payment. A
@@ -427,7 +442,7 @@ export function knownBitcoinTx(
     status: status && !short ? t(status) : row.confirmed ? t('Confirmed') : txStatus(row, t),
     statusTone: waiting ? 'pending' : undefined,
     date: txDate(waiting ? { ...row, time: row.time ?? sentAt(payment) } : row, t, locale),
-    note: justSent ? t(TX_UNCONFIRMED) : undefined,
+    note: justSent ? t(TX_UNCONFIRMED) : sending && outcomeOpen(payment) ? t(PAYMENT_OPEN_HINT) : undefined,
   };
 }
 
@@ -726,11 +741,27 @@ export default function PasskeyTxDetail({
         }
       : undefined;
   const waiting = entry !== undefined && (!entry.over || child?.state === 'pending' || child?.state === 'cancelling');
+  // A payment with an open outcome may never be in a block, so the page reads it as the page after the send does
+  // (passkey-payment-status.ts): once a minute, for at most an hour after its last change. A live event, or opening the
+  // page again, reads it later as well.
+  const openState = !speedUp && outcomeOpen(payment) ? `${payment.txid} ${payment.status}` : undefined;
+  const openSince = useRef<{ state: string; at: number } | undefined>(undefined);
+  useEffect(() => {
+    if (openState !== openSince.current?.state) {
+      openSince.current = openState === undefined ? undefined : { state: openState, at: Date.now() };
+    }
+  }, [openState]);
   useEffect(() => {
     if (!waiting || reviewing || !online) return;
-    const timer = setInterval(refreshView, TX_REFRESH_MS);
+    const timer = setInterval(
+      () => {
+        const since = openSince.current?.at;
+        if (since === undefined || Date.now() - since <= PAYMENT_WATCH_BOUND_MS) refreshView();
+      },
+      openState === undefined ? TX_REFRESH_MS : PAYMENT_WATCH_MS,
+    );
     return () => clearInterval(timer);
-  }, [waiting, reviewing, online]);
+  }, [waiting, reviewing, online, openState]);
 
   // wallet-api can name a speed-up or a cancellation refused after its submit: the page's state then says so, and the note
   // that it was sent goes, also when a later answer no longer lists it.
@@ -823,6 +854,8 @@ export default function PasskeyTxDetail({
     !cancelling &&
     !speedUp &&
     !(view.status === 'found' && view.sending && view.sending !== 'broadcast');
+  // The outcome of the payment is open and no version of it is on the chain: both designs ask not to pay again.
+  const openOutcome = view.status === 'found' && view.sending !== undefined && openState !== undefined;
   const shown =
     state && justSent && state.status === OUTGOING_TITLES.broadcast
       ? { ...state, title: HISTORY_TITLES[state.row.direction], status: null }
@@ -1176,7 +1209,7 @@ export default function PasskeyTxDetail({
           glass={glass !== null}
           // When this wallet sent it, while it is in no block.
           sent={sentAt(payment && (liveVersion ?? payment))}
-          unconfirmedNote={justSent}
+          note={justSent ? TX_UNCONFIRMED : openOutcome ? PAYMENT_OPEN_HINT : undefined}
           actions={middle && actions}
         />
       )}
@@ -1314,14 +1347,14 @@ function TxFacts({
   onCopyAddress,
   glass,
   sent,
-  unconfirmedNote,
+  note,
   actions,
 }: {
   row: PasskeyBitcoinHistoryRow;
   // The status line and whether the entry waits for a block, from entryStatus (null: txStatus of the row).
   status: string | null;
   waiting: boolean;
-  // The entry changes no more: a refused payment comes into no block, so nothing says «Not yet in a block».
+  // The entry changes no more: a refused transaction comes into no block, so nothing says «Not yet in a block».
   over: boolean;
   network: Parameters<typeof bitcoinLabel>[0];
   locale: string;
@@ -1336,10 +1369,12 @@ function TxFacts({
   sale?: PasskeySale;
   onCopyAddress: (address: string) => void;
   glass: boolean;
-  // Glass design: when this wallet sent a transaction that is in no block (null: not known), the sentence that the
-  // network still confirms it, and what can be done with it, between its first facts and the rest.
+  // Glass design: when this wallet sent a transaction that is in no block (null: not known), and what can be done with
+  // it, between its first facts and the rest.
   sent: number | null;
-  unconfirmedNote: boolean;
+  // The sentence below the amount: the network still confirms the transaction (glass design only), or its outcome is
+  // open (both designs).
+  note?: string;
   actions?: ReactNode;
 }): JSX.Element {
   const explorer = bitcoinExplorerTxUrl(network, row.txid);
@@ -1419,9 +1454,9 @@ function TxFacts({
             {saleProceedsText(sale)}
           </p>
         )}
-        {unconfirmedNote && (
-          <p data-testid="passkey-tx-unconfirmed" className="passkey-tx-note">
-            {t(TX_UNCONFIRMED)}
+        {note && (
+          <p data-testid={NOTE_TEST_IDS[note]} className="passkey-tx-note">
+            {t(note)}
           </p>
         )}
         {actions && (
@@ -1472,6 +1507,11 @@ function TxFacts({
       {sale && (
         <p className="mt-1 text-xl font-semibold" data-testid="passkey-sale-proceeds">
           {saleProceedsText(sale)}
+        </p>
+      )}
+      {note && (
+        <p data-testid={NOTE_TEST_IDS[note]} className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3">
+          {t(note)}
         </p>
       )}
       <dl className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300">

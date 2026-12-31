@@ -221,6 +221,16 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
     expect(cancelPair(queued, [])?.original.status).toBe('Being sent');
   });
 
+  it('names a payment refused after its cancellation with an open outcome, a sale in its own words', () => {
+    const refused = payment({
+      status: 'rejected',
+      cancellation: { txid: REPLACEMENT_TXID, state: 'failed', fee: 251, refund: 38_181, reason: 'x' },
+    });
+    expect(cancelPair(refused, [])?.original.status).toBe('Payment sent, outcome open');
+    const sale = { currency: 'EUR', amount: '1', payoutAccount: null };
+    expect(cancelPair({ ...refused, sale } as never, [])?.original.status).toBe('Sale sent, outcome open');
+  });
+
   it('derives the cancellation from the replacement when the answer lacks its payment', () => {
     expect(cancelPair(replacement(), [replacement()])).toEqual({
       state: 'cancelled',

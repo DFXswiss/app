@@ -662,6 +662,50 @@ describe('review and result', () => {
     expect(names).toEqual(['Copy address', 'Copy transaction ID', 'Done']);
   });
 
+  it('names a followed payment confirmed once a block holds it', async () => {
+    const { again } = await toReview();
+    mockRow = { txid: TXID, status: 'broadcast', broadcastAt: '2026-12-30T10:00:00.000Z' };
+    await press('Confirm and send');
+    const done = screen.getByTestId('passkey-send-done');
+    expect(within(done).getByText('Waiting for confirmation')).toBeInTheDocument();
+
+    mockRow = { ...mockRow, status: 'confirmed' };
+    await again({});
+    expect(within(done).getByText('Confirmed')).toBeInTheDocument();
+    expect(done).not.toHaveTextContent('Waiting for confirmation');
+  });
+
+  // The page's own Back leaves it: no step of this page takes it to the filled form.
+  it('keeps no way back to the form while the payment may have been sent', async () => {
+    const setBack = jest.fn();
+    const failure = Object.assign(new Error('no answer'), { code: 'submit-unknown', prepared: {}, signed: {} });
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <SendPageStepContext.Provider value={{ report: jest.fn(), setBack, setBusy: jest.fn() } as never}>
+          <PasskeySendPanel
+            form
+            loadFees={async () => undefined as never}
+            send={pays()}
+            resubmit={jest.fn()}
+            onDone={jest.fn()}
+            network="regtest"
+            progress={{
+              status: 'failed',
+              input: { destination: ADDR, amount: '15000', feeRate: 'normal' },
+              review: REVIEW,
+              error: 'The payment may have been sent.',
+              failure,
+            }}
+          />
+        </SendPageStepContext.Provider>
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    expect(setBack).toHaveBeenLastCalledWith(undefined);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.queryByTestId('passkey-send-form')).toBeNull();
+  });
+
   it('marks the value of the fee while its price is not current', async () => {
     const fiat = { chf: { amount: '12.00', fee: '0.23' }, sourceTime: '2026-12-01T00:00:00Z', stale: true };
     await toReview({ send: pays({ ...REVIEW, fiat } as never), fiat: chf() });

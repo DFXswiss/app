@@ -82,6 +82,7 @@ import {
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
+import { PAYMENT_WATCH_BOUND_MS, PAYMENT_WATCH_MS } from '../components/home/wallet/passkey-payment-status';
 import { FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { followWalletConfig } from '../components/home/wallet/passkey-speed-up-state';
@@ -1192,15 +1193,49 @@ describe('the transaction page follows wallet-api while the payment waits for a 
     expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
   });
 
-  it.each(['rejected', 'failed', 'replaced'])('asks nothing more for a payment wallet-api calls %s', async (status) => {
-    mockReceiveAccount.mockResolvedValue({
-      history: [],
-      historyComplete: true,
-      outgoing: [payment({ status, cancellable: false })],
-    });
+  const ended = (status: string) => ({
+    history: [],
+    historyComplete: true,
+    outgoing: [payment({ status, cancellable: false })],
+  });
+
+  it('asks nothing more for a payment wallet-api calls replaced', async () => {
+    mockReceiveAccount.mockResolvedValue(ended('replaced'));
     await renderPage();
     await tick(TX_REFRESH_MS * 3);
     expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
+  });
+
+  // It can still be confirmed (outcomeOpen): the bound of the page after the send, passkey-payment-status.ts.
+  it.each([
+    ['rejected', 'failed'],
+    ['failed', 'rejected'],
+  ])('reads a payment that is %s once a minute, for an hour after its last change', async (status, next) => {
+    const minutes = async (count: number) => {
+      for (let minute = 0; minute < count; minute += 1) await tick(PAYMENT_WATCH_MS);
+    };
+    const hour = PAYMENT_WATCH_BOUND_MS / PAYMENT_WATCH_MS;
+    mockReceiveAccount.mockResolvedValue(ended(status));
+    await renderPage();
+    await tick(PAYMENT_WATCH_MS - 1);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
+    await tick(1);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    await minutes(hour + 5);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(hour + 1);
+
+    // Another state, read with a live update, starts the hour anew; a block ends it.
+    mockReceiveAccount.mockClear();
+    mockReceiveAccount.mockResolvedValue(ended(next));
+    await act(async () => publishLiveVersion());
+    await settle();
+    await minutes(hour + 5);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(hour + 1);
+    mockReceiveAccount.mockResolvedValue(confirmedAccount());
+    await act(async () => publishLiveVersion());
+    await settle();
+    expectConfirmed();
+    expect(screen.queryByTestId('passkey-tx-open')).not.toBeInTheDocument();
   });
 
   it('shows the confirmation at once when wallet-api refuses the cancellation as already confirmed', async () => {

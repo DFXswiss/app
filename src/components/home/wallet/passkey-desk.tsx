@@ -140,6 +140,8 @@ import PasskeySparkReceive, { sparkReceiveMethods } from './passkey-spark-receiv
 import PasskeySparkSend from './passkey-spark-send';
 import {
   DangerNotice,
+  keepsPayment,
+  keptFailure,
   PasskeyReceivePanel,
   PasskeySendPanel,
   paymentErrorText,
@@ -2008,6 +2010,7 @@ export default function PasskeyDesk({
           input,
           review: held.review,
           error: paymentErrorText(caught),
+          ...keptFailure(caught),
         });
         // wallet-api may hold the payment although the answer was lost: its account answer says so at once.
         reloadOpenWallet();
@@ -2037,7 +2040,13 @@ export default function PasskeyDesk({
       reloadOpenWallet();
       return sent;
     } catch (caught) {
-      settleDeskSend(paymentSession, operation, { status: 'failed', input, review, error: paymentErrorText(caught) });
+      settleDeskSend(paymentSession, operation, {
+        status: 'failed',
+        input,
+        review,
+        error: paymentErrorText(caught),
+        ...keptFailure(caught, failure),
+      });
       // As after the first attempt: wallet-api may hold the resubmitted payment although the answer was lost.
       if (held) reloadOpenWallet();
       throw caught;
@@ -2114,7 +2123,8 @@ export default function PasskeyDesk({
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
     const bitcoin = fromChoice && mainnetShown;
-    if (action === 'Send') clearDeskSendProgress(openNow);
+    // A payment that may have been sent stays: the send page shows it with Try again, never a form for a new payment.
+    if (action === 'Send' && !keepsPayment(sendProgress)) clearDeskSendProgress(openNow);
     // The camera of the glass design leaves the linked network of the desk behind as well.
     if (action === 'Send') openPage(bitcoin ? 'send-address' : 'send', glass !== null && mainnetShown);
     else openPage('receive', bitcoin);
@@ -2825,6 +2835,7 @@ export default function PasskeyDesk({
         // the page opens on that list when the hint of the wallet home led here.
         lightningResume={sparkOn(walletConfig) && sparkOpenSendsAsked()}
         lightningOpen={(show) => <PasskeySparkOpenHint onShow={show} />}
+        onLeave={() => leavePage(page as WalletSubpage)}
         onDone={() => {
           clearDeskSendProgress(getOpenPasskey());
           navigate(WALLET_PATHS.home);

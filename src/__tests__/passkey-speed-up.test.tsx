@@ -132,6 +132,7 @@ import {
   SALE_CANCELLING,
   SALE_CONFIRMED,
   SALE_CONFIRMED_WITHOUT_SPEED_UP,
+  SALE_NOT_FINAL,
   SALE_OUTGOING_TITLES,
   SALE_SPEED_UP_RATE_EVERYTHING,
   SALE_SPEED_UP_REVIEW_BODY,
@@ -244,6 +245,7 @@ import * as cancelTexts from '../components/home/wallet/passkey-cancel-payment';
 import * as errorTexts from '../components/home/wallet/passkey-error-text';
 import * as outgoingTexts from '../components/home/wallet/passkey-outgoing';
 import * as saleTexts from '../components/home/wallet/passkey-sale';
+import { PAYMENT_NOT_FINAL, PAYMENT_NOT_FINAL_STATUS } from '../components/home/wallet/passkey-submit';
 import * as speedUpTexts from '../components/home/wallet/passkey-speed-up';
 import * as stateTexts from '../components/home/wallet/passkey-speed-up-state';
 import * as breakdownTexts from '../components/home/wallet/passkey-tx-breakdown';
@@ -6547,8 +6549,9 @@ const OUTGOING_PAGE_TITLES: Record<string, string | ((kind: 'payment' | 'child')
   confirmed: 'SENT',
   'confirmed, the faster version refused': 'SENT',
   'broadcast, one faster version waits, the payment in a block (outbox behind)': 'SENT',
-  'refused by the network': 'Refused by the Bitcoin network',
-  'not sent': 'Could not be sent',
+  // A payment to a recipient has an open outcome; a child pays the wallet itself and keeps the refusal.
+  'refused by the network': (kind) => (kind === 'child' ? 'Refused by the Bitcoin network' : PAYMENT_NOT_FINAL),
+  'not sent': (kind) => (kind === 'child' ? 'Could not be sent' : PAYMENT_NOT_FINAL),
 };
 // The title of the child's own page (and of the page of its faster version) in the incoming table; the incoming
 // payment's page is always «Received Bitcoin».
@@ -7408,8 +7411,8 @@ const SALE_PAGE_STATUS: Record<string, string> = {
   confirmed: SALE_CONFIRMED,
   'confirmed, the faster version refused': SALE_CONFIRMED_WITHOUT_SPEED_UP,
   'broadcast, one faster version waits, the payment in a block (outbox behind)': SALE_CONFIRMED_WITHOUT_SPEED_UP,
-  'refused by the network': SALE_OUTGOING_TITLES.rejected,
-  'not sent': SALE_OUTGOING_TITLES.failed,
+  'refused by the network': SALE_NOT_FINAL,
+  'not sent': SALE_NOT_FINAL,
 };
 
 describe('the outgoing side: a payment or a child, its faster versions and its cancellation, every reachable combination', () => {
@@ -9675,6 +9678,7 @@ describe('one state per transaction on every page, for every combination of the 
     cancelled: [OUTGOING_TITLES.replaced, SALE_OUTGOING_TITLES.replaced],
     refused: [OUTGOING_TITLES.rejected, SALE_OUTGOING_TITLES.rejected],
     notSent: [OUTGOING_TITLES.failed, SALE_OUTGOING_TITLES.failed],
+    open: [PAYMENT_NOT_FINAL, PAYMENT_NOT_FINAL_STATUS, SALE_NOT_FINAL],
     replacedByFaster: [REPLACED_BY_FASTER],
     notConfirmed: [NOT_CONFIRMED],
   };

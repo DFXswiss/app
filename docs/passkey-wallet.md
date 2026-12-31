@@ -390,11 +390,12 @@ Transaktionsseite.
 
 ![Erweiterter Verlauf nach der Auswahl von Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
 
-Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen im Verlauf wie andere Zahlungen derselben Art.
-Darunter steht der Status von wallet-api: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie
-noch nicht angenommen), **Sent, waiting for confirmation**, **Cancelling…** (gelb, der Vorgang läuft noch), **Refused by
-the Bitcoin network** oder **Could not be sent** (rot, die Zahlung ist nicht angekommen). Die Zahlung eines Verkaufs hat
-dafür eigene Texte, zum Beispiel **Sale is being sent to DFX**. Eine eigene Liste dafür gibt es nicht. Hat der Verlauf
+Zahlungen, die wallet-api noch sendet oder deren Ausgang offen ist, stehen im Verlauf wie andere Zahlungen derselben Art.
+Darunter steht gelb ihr Stand: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie
+noch nicht angenommen), **Sent, waiting for confirmation**, **Cancelling…** oder **Payment sent, outcome open**
+(wallet-api nennt sie abgelehnt oder nicht gesendet, sie kann aber noch bestätigt werden, siehe «Zahlungsbestätigung»).
+Die Zahlung eines Verkaufs hat
+dafür eigene Texte, zum Beispiel **Sale is being sent to DFX** oder **Sale sent, outcome open**. Eine eigene Liste dafür gibt es nicht. Hat der Verlauf
 die Zahlung schon (ihre unbestätigte Zeile), nennt diese Zeile den Status von wallet-api statt ihres eigenen, zum
 Beispiel statt **Unconfirmed** oder **Pending**; sonst steht die Zahlung als eigene Zeile oben im Verlauf. Der Status
 kommt aus der Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem Neuladen
@@ -408,7 +409,7 @@ Beträge nennen kann als die Zeile. Die App reicht die Werte nur im Arbeitsspeic
 Lädt der zusammengeführte Verlauf noch oder konnte er nicht laden, stehen diese Zahlungen trotzdem als Zeilen über
 **Loading transactions…** bzw. **Could not load transactions.**
 
-![Startseite mit zwei Zahlungen im Verlauf: eine wird gesendet, eine wurde vom Netzwerk abgelehnt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-chromium-linux.png)
+![Startseite mit zwei Zahlungen im Verlauf: eine wird gesendet, der Ausgang der anderen ist offen](../screenshots/baseline/passkey-payment-open.spec.ts-passkey-home-outgoing-chromium-linux.png)
 
 Mit dem Schalter `walletPullToRefresh` (sein Wert je Umgebung steht in `src/config/features/`) lädt die Startseite
 der installierten App (vom Home-Bildschirm, ohne Adressleiste und ohne Neuladen-Knopf des Browsers) Guthaben, Verlauf
@@ -1516,10 +1517,12 @@ darunter, wenn es dafür einen gibt. Einen Code zeigt die Seite nie. **Try again
 es bei `submit-unknown` und dort, wo wallet-api die Ablehnung als wiederholbar meldet (`retryable`); es reicht
 dieselbe signierte Zahlung noch einmal ein (`submit()` des Pakets mit derselben Vorbereitung) und bereitet keine neue
 vor; dabei steht **Sending…**, danach die Zahlungsbestätigung oder wieder die Antwort. Eine endgültige Ablehnung
-bietet kein **Try again**. **Back** führt zum Betrag zurück. Nur solange die Seite die signierte Zahlung hält, gibt es **Try again**:
-kehrst du über den Browserverlauf zur Seite zurück, steht nur noch die Meldung; über **Send** auf der Startseite
-oder nach einem Neuladen ist auch sie weg: **Send** verwirft das festgehaltene Ergebnis, und die App hält es nur im
-Speicher des Tabs, nicht im Browserspeicher. Ob eine zweite Zahlung abgelehnt
+bietet kein **Try again**. **Back** führt nach einer Ablehnung zum Betrag zurück; kehrst du über den Browserverlauf zur
+Seite zurück, steht nur noch die Meldung, und **Send** auf der Startseite beginnt eine neue Zahlung. Bei
+`submit-unknown` verlässt **Back** die Seite, ohne das ausgefüllte Formular zu zeigen, denn die Zahlung kann schon
+unterwegs sein: Die App hält die signierte Zahlung für diese Sitzung fest, und **Send** zeigt sie wieder mit **Try
+again**, auch wenn ein neuer Versuch schon auf dem Gerät scheitert. Sie liegt nur im Speicher des Tabs, nicht im
+Browserspeicher; nach einem Neuladen ist sie weg. Ob eine zweite Zahlung abgelehnt
 wird, solange eine eingereichte offen ist, entscheidet nicht die App, sondern wallet-api (CONTRIBUTING.md, «Where
 the logic lives»): sie antwortet dann mit ihrem Satz, und die offene Zahlung steht im Verlauf der Startseite. Nach einer
 fehlgeschlagenen Zahlung lädt die Startseite die Kontoantwort neu.
@@ -1551,18 +1554,27 @@ der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** f
 
 wallet-api nimmt eine Zahlung an, bevor das Bitcoin-Netz sie annimmt. Solange **Payment sent** offen ist, liest die Seite
 deshalb den Stand der Zahlung bei wallet-api: anfangs alle paar Sekunden, danach einmal pro Minute, bis die Zahlung
-bestätigt ist, höchstens eine Stunde nach der letzten Änderung. Genauso verhalten sich der Verkauf, der Verkauf auf das
-Guthaben und die Zahlung aus einer importierten Wallet.
+bestätigt ist, in jedem Stand höchstens eine Stunde nach der letzten Änderung (kennt wallet-api die Zahlung noch nicht:
+nach dem ersten Lesen). Danach liest sie nur noch bei einer Live-Meldung der Wallet, nach einer Unterbrechung der
+Verbindung oder wenn du sie neu öffnest. Ist die Zahlung bestätigt oder ersetzt, steht unter **Status** ihr Stand wie im
+Verlauf, zum Beispiel **Confirmed**. Genauso lange lesen der Verkauf, der Verkauf auf das Guthaben und die Zahlung aus
+einer importierten Wallet.
 
 Lehnt das Netz die Zahlung ab, gleich beim Senden oder später, kann sie trotzdem noch bestätigt werden: Ein früherer
 Versuch kann das Netz erreicht haben, auch wenn wallet-api darauf keine Antwort bekam (`broadcastAt` ist dann leer).
 wallet-api nennt bisher kein Merkmal, das dies ausschliesst. Deshalb sagt keine dieser Seiten, dass nichts die Wallet
 verlassen hat, und keine bietet eine neue Zahlung an: Sie zeigen **Payment sent, outcome open** (beim Verkauf **Sale
 sent, outcome open**) und verweisen auf den Verlauf. Unter **Status** steht nach dem Senden **Outcome open**. Der Verlauf
+und die Transaktionsseite nennen denselben Stand; die Transaktionsseite bittet ebenfalls, nicht noch einmal zu zahlen,
+und liest ihn einmal pro Minute, höchstens eine Stunde nach der letzten Änderung. Eine abgelehnte Stornierung oder
+Beschleunigung und eine Zahlung an die eigene Wallet, die eine eingehende beschleunigt, heissen weiter **Refused by the
+Bitcoin network** oder **Could not be sent**: Sie führen zu keiner zweiten Zahlung. Der Verlauf
 einer importierten Wallet zeigt keinen Stand einer Zahlung; dort sagt die Seite, dass die Zahlung im Verlauf steht, wenn
 sie bestätigt ist und du die Wallet erneut öffnest.
 
 ![Zahlung gesendet, Ausgang offen](../screenshots/baseline/passkey-payment-open.spec.ts-passkey-phone-send-not-final-chromium-linux.png)
+
+![Transaktionsseite einer Zahlung mit offenem Ausgang](../screenshots/baseline/passkey-payment-open.spec.ts-passkey-tx-open-chromium-linux.png)
 
 ![Zahlung gesendet: die Transaktions-ID ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-copied-chromium-linux.png)
 

@@ -1,8 +1,16 @@
 import type { WalletBitcoinCancellation, WalletBitcoinCancellationState, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
-import { CANCELLING_TITLE, OUTGOING_TITLES } from './passkey-outgoing';
+import { CANCELLING_TITLE, outcomeOpen, OUTGOING_TITLES } from './passkey-outgoing';
 import { isCancellationRow, type ChildView, type SpeedUpView } from './passkey-speed-up-state';
-import { SALE_CANCELLING, SALE_CONFIRMED, SALE_OUTGOING_TITLES, SALE_UNCONFIRMED, saleOf } from './passkey-sale';
+import {
+  SALE_CANCELLING,
+  SALE_CONFIRMED,
+  SALE_NOT_FINAL,
+  SALE_OUTGOING_TITLES,
+  SALE_UNCONFIRMED,
+  saleOf,
+} from './passkey-sale';
+import { PAYMENT_NOT_FINAL } from './passkey-submit';
 
 // What the transaction page shows of a payment beyond its status: the payment amount, the network fee and the total as
 // rows of their own, the recipient with the exact amount it got, and for a cancelled payment both transactions. Every
@@ -177,6 +185,9 @@ export function cancelPair(
   // The original payment of a sale is named in the words of a sale (passkey-sale.ts).
   const sale = saleOf(original) !== undefined;
   const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
+  // A payment with an open outcome reads as on its page and in the history (outcomeOpen).
+  const notFinal = sale ? SALE_NOT_FINAL : PAYMENT_NOT_FINAL;
+  const status = outcomeOpen(first) ? notFinal : titles[first?.status ?? 'broadcast'];
   const own = sale ? SALE_ORIGINAL_STATUS[state] : ORIGINAL_STATUS[state];
   return {
     state,
@@ -195,7 +206,7 @@ export function cancelPair(
           ? sale
             ? SALE_UNCONFIRMED
             : 'Unconfirmed'
-          : titles[first?.status ?? 'broadcast']),
+          : status),
       sent: sentAt(first),
     },
     replacement: {

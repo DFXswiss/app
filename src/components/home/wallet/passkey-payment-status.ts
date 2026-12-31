@@ -13,7 +13,9 @@ import { loadPasskeyPayment } from './passkey-spendable';
 export const PAYMENT_STATUS_MIN_MS = 2_000;
 export const PAYMENT_STATUS_MAX_MS = 30_000;
 // A payment the network took or refused can still change (wallet-api sends it again, a block confirms it): it is read
-// once a minute, for at most an hour after its last change.
+// once a minute. No reads of a page last longer than an hour after the last change it knows, or after the first read
+// while wallet-api answers no row; a live update of the wallet, the return of the connection, or opening the page again
+// reads it once more.
 export const PAYMENT_WATCH_MS = 60_000;
 export const PAYMENT_WATCH_BOUND_MS = 60 * 60_000;
 
@@ -27,9 +29,9 @@ function isSettled(status: WalletBitcoinOutgoing['status']): boolean {
 /**
  * wallet-api's row of the submitted payment `txid` (undefined: no payment to follow). It is read at once and with every
  * live update of the wallet. A page outside the wallet has no live updates, so it is also read again: after 2 s, 4 s,
- * 8 s ... up to every 30 s while wallet-api waits for the network, then every minute until the payment is settled, for at
- * most an hour after its last change. While the browser is offline nothing is read. An answer without the payment, or
- * none, keeps the last known row. `load` never rejects.
+ * 8 s ... up to every 30 s while wallet-api waits for the network, then every minute until the payment is settled. In
+ * every state the reads end an hour after its last change (without a row: after the first read). While the browser is
+ * offline nothing is read. An answer without the payment, or none, keeps the last known row. `load` never rejects.
  */
 export function useSubmittedPayment(
   txid: string | undefined,
@@ -38,8 +40,8 @@ export function useSubmittedPayment(
   const version = useLiveVersion();
   const online = useOnline();
   const [seen, setSeen] = useState<WalletBitcoinOutgoing>();
-  // The last state wallet-api named and since when this page knows it.
-  const known = useRef<{ status: WalletBitcoinOutgoing['status']; since: number } | undefined>(undefined);
+  // The last state wallet-api named (undefined: none yet) and since when this page knows it.
+  const known = useRef<{ status?: WalletBitcoinOutgoing['status']; since: number } | undefined>(undefined);
   const loader = useRef(load);
   loader.current = load;
 
@@ -57,16 +59,18 @@ export function useSubmittedPayment(
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async (delay: number): Promise<void> => {
+      known.current ??= { since: Date.now() };
       const payment = await loader.current(txid);
       if (stopped) return;
       if (payment !== undefined) {
         setSeen(payment);
-        if (known.current?.status !== payment.status) known.current = { status: payment.status, since: Date.now() };
+        if (known.current.status !== payment.status) known.current = { status: payment.status, since: Date.now() };
       }
-      const state = known.current;
-      if (state === undefined || state.status === 'queued') {
+      const { status, since } = known.current;
+      if (Date.now() - since >= PAYMENT_WATCH_BOUND_MS) return;
+      if (status === undefined || status === 'queued') {
         timer = setTimeout(() => void read(Math.min(delay * 2, PAYMENT_STATUS_MAX_MS)), delay);
-      } else if (!isSettled(state.status) && Date.now() - state.since < PAYMENT_WATCH_BOUND_MS) {
+      } else if (!isSettled(status)) {
         timer = setTimeout(() => void read(delay), PAYMENT_WATCH_MS);
       }
     };

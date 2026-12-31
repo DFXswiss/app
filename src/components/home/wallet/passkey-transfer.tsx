@@ -57,6 +57,7 @@ import {
   useLightningAddress,
   type LightningAddressState,
 } from './passkey-lightning-address';
+import { outgoingTitle } from './passkey-outgoing';
 import { useSubmittedPayment } from './passkey-payment-status';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
@@ -393,7 +394,27 @@ export function paymentErrorText(error: unknown): string {
 export type SendProgress =
   | { status: 'submitting'; input: SendInput; review: SendReview }
   | { status: 'done'; input: SendInput; review: SendReview; result: SendResult }
-  | { status: 'failed'; input: SendInput; review: SendReview; error: string };
+  // `failure`: the failure of a payment whose outcome is not known (`submit-unknown`), with its signed transaction
+  // (keptFailure). It lives in this tab's memory for the open session only, like a kept sale (keepSellPayment).
+  | { status: 'failed'; input: SendInput; review: SendReview; error: string; failure?: unknown };
+
+// The failure a page keeps so that Try again submits the same signed payment: that of the last attempt, or the one
+// before it when the last attempt failed on this device and says nothing of the payment.
+export function lastSubmitFailure(caught: unknown, before?: unknown): unknown {
+  return submitFailureCode(caught) ? caught : before;
+}
+
+// The part of it that outlives the page: a payment that may have been sent. A refused one is over, or its wallet-api
+// answer says what to do.
+export function keptFailure(caught: unknown, before?: unknown): { failure?: unknown } {
+  const failure = lastSubmitFailure(caught, before);
+  return submitFailureCode(failure) === 'submit-unknown' ? { failure } : {};
+}
+
+// Whether the outcome of the payment is kept as unknown: it is never replaced by a form for a new payment.
+export function keepsPayment(progress: SendProgress | undefined): boolean {
+  return progress?.status === 'failed' && progress.failure !== undefined;
+}
 
 const PASTE_UNAVAILABLE = 'Paste is not available in this browser.';
 const SCAN_UNAVAILABLE = 'QR scanning is not available in this browser.';
@@ -2065,6 +2086,7 @@ export function PasskeySendPanel({
   resubmit,
   progress,
   onDone,
+  onLeave,
   onSell,
   sellDisabled = false,
   sellBusy = false,
@@ -2103,6 +2125,8 @@ export function PasskeySendPanel({
   resubmit?: ResubmitPayment;
   progress?: SendProgress;
   onDone: () => void;
+  // Leaves the send page as its header's Back does: the Back of a payment that may have been sent.
+  onLeave?: () => void;
   onSell?: () => void;
   sellDisabled?: boolean;
   sellBusy?: boolean;
@@ -2207,9 +2231,11 @@ export function PasskeySendPanel({
   const [sendError, setSendError] = useState<string | undefined>(
     progress?.status === 'failed' ? progress.error : undefined,
   );
-  // The failure of a payment that failed after signing, while this page holds it: Try again submits its signed
-  // transaction again. A restored outcome (remount) carries only its text and offers no retry.
-  const [submitFailure, setSubmitFailure] = useState<unknown>();
+  // The failure of a payment that failed after signing: Try again submits its signed transaction again. A restored
+  // outcome (remount) carries it only while the payment may have been sent; any other has only its text and no retry.
+  const [submitFailure, setSubmitFailure] = useState<unknown>(
+    progress?.status === 'failed' ? progress.failure : undefined,
+  );
   // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
   // cannot succeed, so the page offers no Try again; its sentence says what to do.
   const [prepareFinal, setPrepareFinal] = useState(false);
@@ -2260,6 +2286,8 @@ export function PasskeySendPanel({
       setReview(progress.review);
       setResult(undefined);
       setSendError(progress.error);
+      // The page that submitted it knows its failure itself; a page opened meanwhile takes the kept one.
+      if (progress.failure !== undefined) setSubmitFailure(progress.failure);
       setStage('send-failed');
     }
     progressStatusRef.current = progress?.status;
@@ -2428,6 +2456,10 @@ export function PasskeySendPanel({
     </p>
   );
 
+  // A payment that may have been sent never leads back to the filled form: a new payment could be made from it while the
+  // kept one is confirmed. Back leaves the page, which shows the kept payment with Try again when it opens again.
+  const mayBeSent = stage === 'send-failed' && submitFailureCode(submitFailure) === 'submit-unknown';
+
   useLayoutEffect(() => {
     if (!setSendBack) return undefined;
     const handler =
@@ -2437,12 +2469,15 @@ export function PasskeySendPanel({
           ? leaveScan
           : (stage === 'amount' || stage === 'preparing') && !formFirst
             ? () => goToScanRef.current()
-            : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
+            : stage === 'review' ||
+                stage === 'submitting' ||
+                stage === 'review-error' ||
+                (stage === 'send-failed' && !mayBeSent)
               ? () => backToAmountRef.current()
               : undefined;
     setSendBack(handler);
     return () => setSendBack(undefined);
-  }, [stage, setSendBack, formFirst]);
+  }, [stage, setSendBack, formFirst, mayBeSent]);
 
   useEffect(() => {
     if (!reportSendStep || (stage !== 'review' && stage !== 'review-error' && stage !== 'send-failed')) return;
@@ -2664,7 +2699,7 @@ export function PasskeySendPanel({
     } catch (caught) {
       if (generation !== sendGenerationRef.current) return;
       setSendError(paymentErrorText(caught));
-      setSubmitFailure(submitFailureCode(caught) ? caught : undefined);
+      setSubmitFailure(lastSubmitFailure(caught, submitFailure));
       setStage('send-failed');
     }
   }
@@ -2897,7 +2932,10 @@ export function PasskeySendPanel({
     const review = done.review;
     const doneFiat = fiatOf(review);
     const notFinal = sentNotFinal(followed);
-    const state = t(notFinal ? PAYMENT_NOT_FINAL_STATUS : 'Waiting for confirmation');
+    // Once a block holds the payment, or a version that took its place, the page names that state as the history does.
+    const settled = followed && ['confirmed', 'replaced'].includes(followed.status) ? followed : undefined;
+    const waiting = settled ? outgoingTitle(settled) : 'Waiting for confirmation';
+    const state = t(notFinal ? PAYMENT_NOT_FINAL_STATUS : waiting);
     const headingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
     if (glass) {
       const copyOf = (value: string, label: string, done: string) => ({
@@ -3154,7 +3192,12 @@ export function PasskeySendPanel({
           )
         }
         back={
-          <button type="button" className={quiet} disabled={busyReview} onClick={() => decide(false)}>
+          <button
+            type="button"
+            className={quiet}
+            disabled={busyReview}
+            onClick={() => (mayBeSent ? onLeave?.() : decide(false))}
+          >
             {t('Back')}
           </button>
         }

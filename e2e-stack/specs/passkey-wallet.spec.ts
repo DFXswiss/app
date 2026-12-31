@@ -1892,21 +1892,21 @@ test.describe('Passkey wallet with wallet-api', () => {
       (rows) => rows[0]?.status === 'rejected',
     );
 
-    // In the history the payment's row says it was refused; it never reached the chain, so its page comes from
-    // wallet-api's outbox, with wallet-api's status and the time it was made.
+    // The history and the payment's page name the same open outcome. The chain view does not hold the payment, so its
+    // page comes from wallet-api's outbox, with the time it was made.
     await done.getByRole('button', { name: 'Done' }).click();
     await expectDesk(page);
-    const refusedRow = page
+    const openRow = page
       .getByRole('region', { name: 'History' })
       .getByRole('button')
-      .filter({ hasText: 'Refused by the Bitcoin network' });
-    await reloadUntilShown(page, refusedRow);
-    await refusedRow.click();
+      .filter({ hasText: 'Payment sent, outcome open' });
+    await reloadUntilShown(page, openRow);
+    await openRow.click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${rejected.txid}`));
-    await expect(page.getByRole('heading', { level: 1, name: 'Refused by the Bitcoin network' })).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Payment sent, outcome open' })).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByText('Not yet in a block')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-tx-open')).toContainText('please do not pay again');
   });
 
   it('Receive shows no address while wallet-api has not named the receive index', async ({ page }) => {

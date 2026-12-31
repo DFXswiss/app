@@ -105,6 +105,25 @@ describe('useSubmittedPayment', () => {
     expect(mockLoad).toHaveBeenCalledTimes(hour + 1);
   });
 
+  it.each([
+    ['queued', row('queued')],
+    ['not in the answer', undefined],
+  ])('reads a payment that is %s for an hour at most, and once more with a live update', async (_name, answer) => {
+    mockLoad.mockResolvedValue(answer);
+    follow('txid');
+    await advance(0);
+    const steps = PAYMENT_WATCH_BOUND_MS / PAYMENT_STATUS_MAX_MS;
+    for (let step = 0; step < steps; step += 1) await advance(PAYMENT_STATUS_MAX_MS);
+    await advance(PAYMENT_STATUS_MAX_MS);
+    expect(mockLoad.mock.calls.length).toBeGreaterThan(steps);
+    mockLoad.mockClear();
+    await minutes(10);
+    expect(mockLoad).not.toHaveBeenCalled();
+    await act(async () => publishLiveVersion());
+    await minutes(10);
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the hour anew with each change of the state', async () => {
     mockLoad.mockResolvedValue(row('broadcast', SENT_AT));
     follow('txid');

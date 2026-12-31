@@ -2004,8 +2004,8 @@ describe('PasskeyDesk', () => {
       ['q1', 'Being sent'],
       ['n1', 'Sent, waiting for confirmation'],
       ['c1', 'Cancelling…'],
-      ['r1', 'Refused by the Bitcoin network'],
-      ['f1', 'Could not be sent'],
+      ['r1', 'Payment sent, outcome open'],
+      ['f1', 'Payment sent, outcome open'],
       ['b1', 'Sent, waiting for confirmation'],
     ];
     const rows = await screen.findAllByRole('button', { name: /Sent Bitcoin/ });
@@ -5751,9 +5751,27 @@ describe('PasskeyDesk', () => {
       await expect(props.send(input, async () => true)).rejects.toBe(failure);
     });
     expect(getDeskSend()).toMatchObject({
-      progress: { status: 'failed', input, error: 'The payment may have been sent.' },
+      progress: { status: 'failed', input, error: 'The payment may have been sent.', failure },
     });
     const review = (getDeskSend()?.progress as { review: unknown }).review;
+
+    // Back of the page leaves it. Send opens the kept payment again, never an empty or a filled form.
+    await act(async () => (mockSendPanel.mock.calls.at(-1)?.[0] as unknown as { onLeave: () => void }).onLeave());
+    expect(pathname()).toBe('/wallet/send');
+    await browse('/wallet');
+    await click('Send');
+    expect((mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps).progress).toMatchObject({
+      status: 'failed',
+      failure,
+    });
+
+    // An attempt that fails on this device says nothing of the payment: it stays kept.
+    mockPasskeyResubmit.mockRejectedValueOnce(new Error('Open your DFX Web Wallet first.'));
+    await act(async () => {
+      await expect(props.resubmit(failure, input, review)).rejects.toThrow('Open your DFX Web Wallet first.');
+    });
+    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', failure } });
+    mockPasskeyResubmit.mockClear();
 
     let finish: (result: { txid: string }) => void = () => undefined;
     mockPasskeyResubmit.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
@@ -5805,6 +5823,8 @@ describe('PasskeyDesk', () => {
     expect(getDeskSend()).toMatchObject({
       progress: { status: 'failed', input, review, error: 'The payment was refused.' },
     });
+    // A refused payment is over: nothing of it is kept, and Send starts a new one.
+    expect(getDeskSend()?.progress).not.toHaveProperty('failure');
     // wallet-api may hold the resubmitted payment although its answer was lost: the failure reloads the account answer.
     await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThan(callsBeforeFailure));
 

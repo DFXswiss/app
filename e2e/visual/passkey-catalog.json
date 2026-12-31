@@ -2676,8 +2676,14 @@
     {
       "id": "home-outgoing",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing",
-      "description": "Payments wallet-api still sends or could not send, as rows of the history on the home page"
+      "baseline": "passkey-payment-open.spec.ts-passkey-home-outgoing",
+      "description": "Payments wallet-api still sends or whose outcome is open, as rows of the history on the home page"
+    },
+    {
+      "id": "tx-open",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-payment-open.spec.ts-passkey-tx-open",
+      "description": "The transaction page of a payment whose outcome is open: it can still be confirmed, so do not pay again"
     },
     {
       "id": "tx-sending",

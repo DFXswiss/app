@@ -2240,11 +2240,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   The double-spend case spends the wallet's coins from the node with the wallet's own key (`tprv` from its recovery
   words, in a descriptor wallet of the node) between **Check the payment** and **Confirm and send**, and mines the
   spend; it proves that a refusal after signing (`BroadcastRejected`) shows as **Payment sent, outcome open** without
-  **Try again** or a new payment, the row **Refused by the Bitcoin network** and the transaction page of a payment that
+  **Try again** or a new payment, and the same words in the history row and on the transaction page of a payment that
   is only in wallet-api's outbox, not another reason of the node.
   A green run does not prove the row **Being sent** or a prepare refused with `PaymentUnresolved` while a payment is
   queued: the sync service's broadcaster runs every 5 seconds and the harness has no switch for its node access, so
-  a check would race the job. It does not prove **Could not be sent** (`failed`), which wallet-api reaches only after
+  a check would race the job. It does not prove a payment wallet-api calls `failed`, which wallet-api reaches only after
   24 hours of tries, or a `submit-refused` that offers **Try again** (a retryable refusal of the submit). The bank sale
   from the DFX Web Wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
   neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,

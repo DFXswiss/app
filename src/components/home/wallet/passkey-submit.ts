@@ -139,11 +139,14 @@ function notSentFailure<P, S>(
 export const PAYMENT_NOT_FINAL = 'Payment sent, outcome open';
 export const PAYMENT_NOT_FINAL_HINT =
   'The Bitcoin network did not accept the last attempt, but may have received this payment before. It can still be confirmed, so please do not pay again. The history of your wallet shows its state.';
+// The same on the transaction page of the payment, which shows its state itself.
+export const PAYMENT_OPEN_HINT =
+  'The Bitcoin network did not accept the last attempt, but may have received this payment before. It can still be confirmed, so please do not pay again.';
 // The same for an imported wallet: its history lists the transactions wallet-api found for it, read when it opens, and
 // never the state of a payment.
 export const IMPORT_NOT_FINAL_HINT =
   'The Bitcoin network did not accept the last attempt, but may have received this payment before. It can still be confirmed, so please do not pay again. If it is confirmed, the history of this wallet lists it when you open the wallet again.';
-// Its status on the page after the send, below PAYMENT_NOT_FINAL_HINT. Its line holds one row, also at 320 px and in
+// Its status on the page after the send and on its transaction page, below the hint. Its line holds one row, also at 320 px and in
 // every language.
 export const PAYMENT_NOT_FINAL_STATUS = 'Outcome open';
 
