@@ -1,5 +1,5 @@
 import { PASSWORD_MIN_LENGTH } from '@dfx.swiss/wallet';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {

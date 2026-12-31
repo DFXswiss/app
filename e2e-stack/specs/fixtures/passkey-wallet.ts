@@ -615,6 +615,40 @@ export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainn
   return (await address.getAttribute('aria-label')) ?? '';
 }
 
+/** Glass design: the open Receive page asks for `btc` with a note for the payer, until its card names the amount. */
+export async function askForAmount(page: Page, btc: string, note: string): Promise<void> {
+  const receive = walletPage(page, 'Receive');
+  await receive.getByRole('button', { name: 'Set an amount', exact: true }).click();
+  await receive.getByRole('textbox', { name: 'Amount', exact: true }).fill(btc);
+  await receive.getByRole('textbox', { name: /^Note for the payer/ }).fill(note);
+  await receive.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(receive.getByTestId('passkey-receive-asked')).toContainText(`${btc} BTC`, { timeout: 120_000 });
+}
+
+/**
+ * Glass design: Receive counts a payment as new against the first complete history it got. The welcome view of an empty
+ * wallet shows only once that history is there, so a case that opens Receive after it knows its payment counts.
+ */
+export async function expectEmptyWalletLoaded(page: Page): Promise<void> {
+  await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 120_000 });
+}
+
+/** Glass design: the payment the open Receive page shows in place of its code, by its title; the page loads nothing here. */
+export async function expectIncomingPayment(page: Page, title: string, timeout = 90_000): Promise<void> {
+  await expect(page.getByTestId('passkey-send-done').getByRole('status')).toHaveText(title, { timeout });
+}
+
+/**
+ * The same for a case that is not about the live updates: the focus of the window loads the account, as for a visitor
+ * who comes back from the wallet that paid. That the event stream alone brings it is a case of passkey-wallet.spec.ts.
+ */
+export async function expectIncomingAfterFocus(page: Page, title: string): Promise<void> {
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expectIncomingPayment(page, title, 5_000);
+  }).toPass({ timeout: 90_000 });
+}
+
 /** Back of a wallet page to the desk: in the glass design over the selection of Receive or Send it was opened from. */
 export async function leaveToDesk(page: Page, region: Locator): Promise<void> {
   await region.getByRole('button', { name: 'Back' }).click();

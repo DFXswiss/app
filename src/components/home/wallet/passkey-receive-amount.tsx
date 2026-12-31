@@ -20,6 +20,8 @@ export const SET_AMOUNT = 'Set an amount';
 export const PAYER_NOTE = 'Note for the payer';
 export const PAYER_NOTE_EXAMPLE = 'For example dinner';
 const NOTE_LENGTH = 80;
+// Far more than any amount needs; without an end a pasted number could be longer than a QR code holds.
+const AMOUNT_LENGTH = 24;
 
 // The row under the deposit card of the glass design: it unfolds the amount, in BTC or the display currency, and an
 // optional note. The amount is turned into whole sats with wallet-api's price, as on the send page (passkey-fiat-amount);
@@ -129,6 +131,7 @@ export default function PasskeyReceiveAmount({
             className="wtk-amount"
             type="text"
             inputMode="decimal"
+            maxLength={AMOUNT_LENGTH}
             autoComplete="off"
             placeholder="0"
             value={input}

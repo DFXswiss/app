@@ -16,6 +16,7 @@ jest.mock('../components/home/wallet/passkey-waystone', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { JSX } from 'react';
 import { FeatureFlags } from '../config/feature-flags';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { resetModeState } from '../components/home/wallet/passkey-network-mode';

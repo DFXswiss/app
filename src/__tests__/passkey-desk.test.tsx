@@ -11694,6 +11694,33 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(pathname()).toBe('/wallet');
     });
 
+    it('announces no older payment on Receive when wallet-api cut the history', async () => {
+      offer('Bitcoin');
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      const answerWith = (...rows: object[]) =>
+        mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => {
+          const answer = await account(2)(body);
+          return { ...answer, complete: true, historyComplete: false, history: [...rows, ...answer.history] };
+        });
+      const incoming = { txid: 'older', confirmed: true, time: null, netAmount: 5000, direction: 'incoming' };
+      const load = async () => {
+        const reads = mockGetAccount.mock.calls.length;
+        await act(async () => publishLiveVersion());
+        await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThan(reads));
+        await act(async () => undefined);
+      };
+      answerWith();
+      await renderDesk({}, '/wallet/receive', true);
+      expect(await screen.findByTestId('passkey-receive-address')).toBeInTheDocument();
+      answerWith(incoming);
+      await load();
+      expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+      answerWith({ ...incoming, txid: 'fresh', confirmed: false });
+      await load();
+      expect(await screen.findByText('Payment on its way')).toBeInTheDocument();
+    });
+
     it('offers the camera and announces the contacts on the selection of Send', async () => {
       offer('Bitcoin');
       mockGetWalletSettings.mockResolvedValue(MAINNET);

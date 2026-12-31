@@ -10,9 +10,10 @@
  * `faucet` (at most 100 000 sats) at the wallet's next sync from a simulated external payer. A receiver's payment counts
  * once its wallet's next sync claims it on its device, so a wallet that receives keeps its page open.
  *
- * In the glass design (switch walletGlassDesign) the wallet has no invoice form. It receives at its Spark address or its
- * Lightning address, and the simulator pays neither from outside: its faucet pays only an invoice the wallet asked for
- * itself, and nothing outside its process reaches its LNURL server. So the counterparts of a glass wallet, the one that
+ * In the glass design (switch walletGlassDesign) the wallet receives at its Spark address or its Lightning address, and the
+ * simulator pays neither from outside: its faucet pays only an invoice the wallet asked for itself, and nothing outside
+ * its process reaches its LNURL server. An invoice of the glass design comes only with an amount asked beside a registered
+ * Lightning address (case 12 of spark-lightning.spec.ts), which not every case has. So the counterparts of a glass wallet, the one that
  * pays it (`receiveFromFaucet`) and the one whose invoices it pays, show the same build in the look without glass
  * (`sparkPage`), which has the form.
  */

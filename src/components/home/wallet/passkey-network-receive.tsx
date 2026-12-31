@@ -381,13 +381,14 @@ export interface NetworkSources {
   // `reading`: the account read that names the receive index is in flight; once it ended without an index, the deposit
   // view says that the receive address is not known yet instead of loading.
   // `history`: the rows the desk already holds, so the page can say that a payment came in; `complete` false while
-  // wallet-api still syncs the account, so rows may be missing.
+  // wallet-api still syncs the account, so rows may be missing; `historyComplete` false where wallet-api cut the list.
   bitcoin?: {
     read: () => string;
     receiveIndex: number | undefined;
     reading: boolean;
     history?: readonly IncomingRow[];
     complete?: boolean;
+    historyComplete?: boolean;
   };
   // Values in the display currency for an asked amount (glass design), as on the send page.
   fiat?: SendFiat;
@@ -523,6 +524,7 @@ export function PasskeyNetworkReceive({
         fiat={sources.fiat}
         history={sources.bitcoin?.history}
         complete={sources.bitcoin?.complete !== false}
+        whole={sources.bitcoin?.historyComplete !== false}
         onDone={onDone}
       >
         {glassView('bitcoin')}

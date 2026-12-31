@@ -2386,6 +2386,7 @@ export default function PasskeyDesk({
             reading: accountReading,
             history: account?.history,
             complete: account?.complete,
+            historyComplete: account && 'historyComplete' in account ? account.historyComplete : undefined,
           }
         : undefined,
     // The device derives no Spark address (DerivedReceiveFamily): the page of the network Spark shows wallet-api's

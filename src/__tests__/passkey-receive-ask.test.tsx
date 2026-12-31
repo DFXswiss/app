@@ -58,6 +58,7 @@ function page(
     fiat?: SendFiat;
     history?: IncomingRow[];
     complete?: boolean;
+    historyComplete?: boolean;
     read?: () => string;
     onDone?: () => void;
   } = {},
@@ -70,6 +71,7 @@ function page(
       reading: false,
       history: patch.history,
       complete: patch.complete,
+      historyComplete: patch.historyComplete,
     },
     fiat: patch.fiat,
     spark: { view: <p>{SPARK}</p> },
@@ -282,6 +284,17 @@ describe('On-Chain with an amount', () => {
     expect(code()).toBe(BITCOIN);
   });
 
+  it('takes no more digits than a code holds, and shows the longest entry as a code', async () => {
+    await show('bitcoin');
+    await press('Set an amount');
+    const longest = Number(amount().getAttribute('maxlength'));
+    expect(longest).toBeGreaterThan(0);
+    type(amount(), '9'.repeat(longest));
+    type(note(), 'ü'.repeat(Number(note().getAttribute('maxlength'))));
+    await press('Apply');
+    expect(code()).toContain(`amount=${'9'.repeat(longest)}&label=`);
+  });
+
   it('offers BTC alone and shows no value without a price', async () => {
     await show('bitcoin', { fiat: { currency: 'CHF', load: () => Promise.reject(new Error('no price')) } });
     await press('Set an amount');
@@ -378,6 +391,20 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
   });
 
+  it('announces no older payment that moves into a history wallet-api cut, only one that waits for its block', async () => {
+    const cut = { complete: true, historyComplete: false };
+    const older: IncomingRow = { ...old, txid: 'older' };
+    const { again } = await show('bitcoin', { history: [sent, old], ...cut });
+    // The sent payment left the list, so the next older one shows at its end.
+    await again('bitcoin', { history: [old, older], ...cut });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, old], ...cut });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+    // Once announced it stays, also when its block is there.
+    await again('bitcoin', { history: [{ ...fresh, confirmed: true }, old], ...cut });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(SPARK_RECEIVE_PAID);
+  });
+
   it('shows the note of the request only with a payment of the asked amount', async () => {
     const { again } = await show('bitcoin', { history: [old] });
     await ask('0.0005', 'Tea');
@@ -459,13 +486,16 @@ describe('Lightning with an amount', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  it('offers a new invoice once this one has expired', async () => {
+  it.each([
+    ['has expired', { expired: true }, SPARK_RECEIVE_EXPIRED],
+    ['is followed no more', { followErrorCode: 'SessionInvalid' }, PASSKEY_ERROR_FALLBACK],
+  ])('offers a new invoice once this one %s', async (_name, patch, text) => {
     session({ status: 'idle' });
     const { again } = await show('lightning');
     await ask('0.0005');
-    session(answer({ expired: true }));
+    session(answer(patch));
     await again('lightning');
-    expect(screen.getByRole('alert')).toHaveTextContent(SPARK_RECEIVE_EXPIRED);
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
     expect(screen.queryByTestId('passkey-receive-qr')).toBeNull();
     await press('New invoice');
     expect(receive).toHaveBeenCalledTimes(2);

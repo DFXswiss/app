@@ -16,7 +16,7 @@
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
  * Two wallets, A and R, two devices with two accounts; case 3 adds a third for its wrong key. In the glass design, which
- * has no invoice form, R and the wallet that pays the others show the look without glass (fixtures/spark.ts); every
+ * makes an invoice only for an amount asked beside the Lightning address (12), R and the wallet that pays the others show the look without glass (fixtures/spark.ts); every
  * wallet under test shows the glass design. The cases, each from the
  * screen a visitor sees, with the visitor's action, checked on the screen and then in what arrived (the receiver's screen, the third-party server,
  * wallet-api's rows):
@@ -49,7 +49,10 @@
  *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed total and fee stay without a
  *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
  *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
- *    prepared send and of the signature reach the page only after the visitor waited.
+ *    prepared send and of the signature reach the page only after the visitor waited;
+ * 12. an amount asked on Receive -> Lightning in the glass design (needs the wallet's Lightning address, as 9): Copy
+ *    hands over the invoice wallet-api answered, the faucet pays it, and the open page shows Payment received with the
+ *    amount; the balance grows by it. The page learns of the payment by the package's repeated read, not by an event.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -67,8 +70,10 @@ import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './
 import { allowHostedNames, HOSTED, pageApiFetch } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import {
+  askForAmount,
   chooseDeskAction,
   expectDesk,
+  expectIncomingPayment,
   glassOn,
   loginWallet,
   reloadUntilShown,
@@ -224,7 +229,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
     let secondSats = 1_700;
     if (glassOn()) {
-      // The glass design has no invoice form on either network: the two payments arrive at the wallet's Spark address.
+      // The glass design shows no invoice form of its own on either network (an asked amount is case 12): the two payments arrive at the wallet's Spark address.
       await openSparkAddress(page);
       const networks = page.getByRole('group', { name: 'Network' });
       for (const network of ['Spark', 'Lightning']) {
@@ -766,6 +771,28 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const sends = await sparkSendsSince(a.accountId, sendsBefore);
     expect(sends.map((send) => [send.status, send.amount_sat])).toEqual([['published', '1200']]);
   });
+
+  test('12. an amount asked over Lightning in the glass design: Receive hands over the invoice and shows it paid', async () => {
+    test.setTimeout(600_000);
+    test.skip(!glassOn(), 'only Receive of the glass design asks for an amount beside the Lightning address');
+    await followFeature('lightningAddress');
+    const page = a.page;
+    const before = await sparkBalance(page);
+    await openOwnLightningAddress(page);
+    // The visitor names the invoice `faucet`, so the simulator's external payer pays it at the wallet's next sync.
+    await askForAmount(page, '0.000021', FAUCET);
+    await page
+      .getByRole('region', { name: 'Receive' })
+      .getByRole('button', { name: /^(Copy|Copied)$/ })
+      .click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^lnbc21000n1/);
+    await expectIncomingPayment(page, 'Payment received', 180_000);
+    await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.000021 BTC');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expectSparkBalance(page, before + 2_100);
+    const stored = await sparkPayments(a.accountId);
+    expect(stored.filter((row) => row.direction === 'receive').map((row) => row.amount_sats)).toContain('2100');
+  });
 });
 
 /**
@@ -805,11 +832,8 @@ async function holdAnswer(
   };
 }
 
-/**
- * Receive -> Lightning of the wallet on `page`: its own Lightning address shows, its QR code decodes to the DEV build's
- * `/pl?lightning=` link with the LNURL of the address's well-known URL, and Copy hands over the plain address.
- */
-async function expectOwnLightningAddressQr(page: Page): Promise<void> {
+/** Receive -> Lightning of the wallet on `page`, until its own Lightning address shows: the card with it. */
+async function openOwnLightningAddress(page: Page): Promise<Locator> {
   // wallet-api answers the address once its registration ended; the Receive page reads it each time it opens. The
   // harness builds have Expert mode's switch on (test.json) and these pages keep it, so Receive -> Lightning is the
   // network page, whose deposit view shows the address card, or the note that it is being set up or not available.
@@ -850,7 +874,15 @@ async function expectOwnLightningAddressQr(page: Page): Promise<void> {
   test.info().annotations.push({ type: 'lightning-address', description: state });
   // The harness registers under the DEV build's own domain (compose.yml, wallet-sync-dev), so the address shows.
   expect(state, 'the Lightning address of this wallet is registered and accepted by the DEV build').toBe('registered');
+  return card;
+}
 
+/**
+ * Receive -> Lightning of the wallet on `page`: its own Lightning address shows, its QR code decodes to the DEV build's
+ * `/pl?lightning=` link with the LNURL of the address's well-known URL, and Copy hands over the plain address.
+ */
+async function expectOwnLightningAddressQr(page: Page): Promise<void> {
+  const card = await openOwnLightningAddress(page);
   const address = (await card.getByTestId('passkey-receive-address').getAttribute('aria-label')) ?? '';
   const [name, domain] = address.split('@');
   expect(name).toMatch(/^[0-9a-f]{16}$/);

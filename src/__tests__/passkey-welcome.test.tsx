@@ -9,7 +9,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react';
-import { createRef, useState, type RefObject } from 'react';
+import { createRef, useState, type JSX, type RefObject } from 'react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { PASSKEY_CARD_BACKGROUND } from '../components/home/wallet/passkey-wallet-card';
 import PasskeyWelcome, { PasskeyCreating } from '../components/home/wallet/passkey-welcome';

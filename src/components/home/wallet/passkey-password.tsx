@@ -1,5 +1,5 @@
 import { checkNewPassword, normalizeEmail, PASSWORD_MIN_LENGTH } from '@dfx.swiss/wallet';
-import { useContext, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX, type ReactNode, type Ref } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { GlassDesignContext } from './passkey-glass/context';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';

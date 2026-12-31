@@ -13,7 +13,8 @@
  * Scan and the display choice across tabs and logins, the desk actions and history preview
  * with three payments for PRF and password wallets, no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload while the app switch walletLiveUpdates and
- * wallet-api's feature liveUpdates are on (no stream while one is off), Receive (unconfirmed and confirmed in the
+ * wallet-api's feature liveUpdates are on (no stream while one is off), in the history and, in the glass design, on the
+ * open Receive page, Receive (unconfirmed and confirmed in the
  * history and on the transaction page; while wallet-api's feature `portfolioHistory` is on the total and the chart of
  * wallet-api's portfolio, and with its feature `assetList` the asset row, valued at the price source's price in CHF and
  * EUR, kept while the price source fails; while `portfolioHistory` is off the earlier balance chart and no portfolio),
@@ -95,6 +96,7 @@ import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
 import {
+  askForAmount,
   blockButton,
   blockStep,
   chooseDeskAction,
@@ -107,6 +109,9 @@ import {
   deskChoice,
   exitEntry,
   expectDesk,
+  expectEmptyWalletLoaded,
+  expectIncomingAfterFocus,
+  expectIncomingPayment,
   expectNoSettingsEntry,
   expectSellOrigin,
   glassOn,
@@ -272,6 +277,18 @@ const BROWSER_HEADERS: readonly string[] = [
 
 /** The one header whose value follows the body, so it may differ between two requests of the same kind. */
 const VOLATILE_HEADERS: readonly string[] = ['content-length'];
+
+/**
+ * Starts no interval of 30 seconds or more on `page`: the safety poll (LIVE_FALLBACK_POLL_MS, passkey-live.ts) is the one
+ * repeated load beside wallet-api's event stream, so without it only the stream can bring a payment.
+ */
+async function withoutSafetyPoll(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const start = window.setInterval.bind(window) as (...args: unknown[]) => number;
+    window.setInterval = ((handler: unknown, delay = 0, ...args: unknown[]) =>
+      delay >= 30_000 ? 0 : start(handler, delay, ...args)) as typeof window.setInterval;
+  });
+}
 
 type HeaderRule = (value: string | undefined) => boolean;
 const json: HeaderRule = (value) => value === 'application/json';
@@ -1241,15 +1258,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     test.setTimeout(480_000);
     const appLive = switchOn('walletLiveUpdates');
     const apiLive = await walletApiFeatureOn('liveUpdates', LOC_WALLET_API_URL);
-    if (appLive && apiLive) {
-      // The safety poll (LIVE_FALLBACK_POLL_MS, passkey-live.ts) is the one repeated load beside the stream: no interval
-      // of 30 seconds or more starts on this page.
-      await page.addInitScript(() => {
-        const start = window.setInterval.bind(window) as (...args: unknown[]) => number;
-        window.setInterval = ((handler: unknown, delay = 0, ...args: unknown[]) =>
-          delay >= 30_000 ? 0 : start(handler, delay, ...args)) as typeof window.setInterval;
-      });
-    }
+    if (appLive && apiLive) await withoutSafetyPoll(page);
     const streamRequests: string[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/v1/wallet/events')) streamRequests.push(request.url());
@@ -1305,6 +1314,41 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(loads).toBe(0);
     // A stream opened again loads the data once by itself, so the open one must have brought both steps.
     expect(streamRequests, 'no stream opened again since the payment').toHaveLength(streams);
+  });
+
+  // The same event stream on Receive of the glass design (switch walletGlassDesign), whose open page shows the payment in
+  // place of its code: neither a focus of the window nor a reload loads the account here.
+  it('Receive shows a payment live on the open page, first on its way, then received', async ({ page }) => {
+    test.setTimeout(480_000);
+    const glass = switchOn('walletGlassDesign');
+    const appLive = switchOn('walletLiveUpdates');
+    const apiLive = await walletApiFeatureOn('liveUpdates', LOC_WALLET_API_URL);
+    test.skip(!glass || !appLive || !apiLive, 'Receive shows a payment live in the glass design with live updates');
+    await withoutSafetyPoll(page);
+    let streams = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/v1/wallet/events')) streams += 1;
+    });
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E live receive');
+    await expectEmptyWalletLoaded(page);
+    const address = await openReceiveAddress(page);
+    let loads = 0;
+    page.on('load', () => (loads += 1));
+    const opened = streams;
+    expect(opened, 'the wallet follows the event stream').toBeGreaterThan(0);
+
+    await payTo(address, 30_000);
+    await expectIncomingPayment(page, 'Payment on its way', 120_000);
+    await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.0003 BTC');
+    await mineBlocks(1);
+    await expectIncomingPayment(page, 'Payment received', 120_000);
+    expect(loads).toBe(0);
+    // A stream opened again loads the data once by itself, so the open one must have brought both steps.
+    expect(streams, 'no stream opened again since the payment').toBe(opened);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expectDesk(page);
   });
 
   it('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
@@ -1553,6 +1597,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E send wallet');
+    if (switchOn('walletGlassDesign')) await expectEmptyWalletLoaded(page);
     // The copies of the wallet say what was copied, visibly and to screen readers (DFXswiss/app#2111). The clipboard of
     // the page records what it was given, as the in-app browser test of Copy link does; also after the reloads below.
     const recordClipboard = () => {
@@ -1586,25 +1631,16 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.evaluate(recordClipboard);
     if (switchOn('walletGlassDesign')) {
       // With an amount Receive hands over the standard payment link, and the payment shows while the page stays open:
-      // on its way from the mempool, received once wallet-api saw its block. The focus of the window loads the account.
-      await receive.getByRole('button', { name: 'Set an amount', exact: true }).click();
-      await receive.getByRole('textbox', { name: 'Amount', exact: true }).fill('0.002');
-      await receive.getByRole('textbox', { name: /^Note for the payer/ }).fill('Stack run');
-      await receive.getByRole('button', { name: 'Apply', exact: true }).click();
-      await expect(receive.getByTestId('passkey-receive-asked')).toContainText('0.002 BTC');
+      // on its way from the mempool, received once wallet-api saw its block.
+      await askForAmount(page, '0.002', 'Stack run');
       await receive.getByRole('button', { name: /^(Copy|Copied|Not copied)$/ }).click();
       await expect.poll(copiedText).toBe(`bitcoin:${address}?amount=0.002&label=Stack%20run`);
-      const showsAfterFocus = (title: string) =>
-        expect(async () => {
-          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-          await expect(page.getByTestId('passkey-send-done').getByRole('status')).toHaveText(title, { timeout: 5_000 });
-        }).toPass({ timeout: 90_000 });
       await payTo(address, 200_000);
-      await showsAfterFocus('Payment on its way');
+      await expectIncomingAfterFocus(page, 'Payment on its way');
       await expect(page.getByTestId('passkey-send-done-amount')).toHaveText('+0.002 BTC');
       await mineBlocks(1);
       await waitForChainTip(await blockCount());
-      await showsAfterFocus('Payment received');
+      await expectIncomingAfterFocus(page, 'Payment received');
       await page.getByRole('button', { name: 'Done', exact: true }).click();
     } else {
       await backToDesk(page, 'Receive');
