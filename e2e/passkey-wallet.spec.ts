@@ -1476,9 +1476,9 @@ test.describe('Passkey wallet design', () => {
     await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
     await expect(page.locator('li [title]')).toHaveCount(0);
     const bitcoin = page.getByTestId('passkey-asset-row').filter({ hasText: '0.0015 BTC' });
-    await bitcoin.getByRole('button', { name: /^Bitcoin/ }).click();
-    await expect(bitcoin.getByRole('button', { name: /^Bitcoin/ })).toHaveAttribute('aria-expanded', 'true');
-    const copyAddress = bitcoin.getByRole('button', { name: 'Copy address Bitcoin', exact: true });
+    await bitcoin.getByRole('button', { name: /^Test Bitcoin/ }).click();
+    await expect(bitcoin.getByRole('button', { name: /^Test Bitcoin/ })).toHaveAttribute('aria-expanded', 'true');
+    const copyAddress = bitcoin.getByRole('button', { name: 'Copy address Test Bitcoin', exact: true });
     await expect(copyAddress).toBeVisible();
     await expect(copyAddress).toHaveCSS('border-radius', '50%');
     await expectBitcoinOnlyRows(page);
@@ -1498,7 +1498,7 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page
       .getByTestId('passkey-asset-row')
-      .getByRole('button', { name: /^Bitcoin/ })
+      .getByRole('button', { name: /^Test Bitcoin/ })
       .click();
     await expect(page.locator('li [title]')).toHaveCount(0);
     await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.')).toBeVisible();
@@ -1782,17 +1782,18 @@ test.describe('Passkey wallet design', () => {
     await openDesk(page, 'unlocked', true);
     await installPortfolioRoutes(page, 'assets');
     await registerThroughGuidance(page);
-    await expect(page.getByText('0.0015 BTC', { exact: true })).toBeVisible();
-    await page.getByRole('region', { name: 'Your assets' }).getByRole('button', { name: 'Show all' }).click();
-    await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
-    // Only the row of the wallet's own Bitcoin network expands to its address; Ethereum is off in the fixture.
+    // BTC on two test networks is one row with their sum; the networks stand only in its details.
     const rows = page.getByTestId('passkey-asset-row');
-    await expect(rows.filter({ hasText: '0.0005 BTC' }).getByRole('button')).toHaveCount(0);
-    await expect(rows.filter({ hasText: '0.25 ETH' }).getByRole('button')).toHaveCount(0);
-    await rows
-      .filter({ hasText: '0.0015 BTC' })
-      .getByRole('button', { name: /^Bitcoin/ })
-      .click();
+    await expect(rows).toHaveCount(2);
+    await expect(page.getByText('0.002 BTC', { exact: true })).toBeVisible();
+    await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-asset-network')).toHaveCount(0);
+    // Ethereum is off in the fixture: its row names the network, without an address.
+    await rows.getByRole('button', { name: /^Ether/ }).click();
+    await expect(page.getByTestId('passkey-asset-network')).toHaveCount(1);
+    await expect(page.getByTestId('passkey-asset-address')).toHaveCount(0);
+    await rows.getByRole('button', { name: /^Test Bitcoin/ }).click();
+    await expect(page.getByTestId('passkey-asset-network')).toHaveCount(3);
     await expectBitcoinOnlyRows(page);
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-assets.png', { fullPage: true });
@@ -2059,7 +2060,7 @@ test('wallet shows the wallet-api error when the Bitcoin account cannot be loade
   await registerThroughGuidance(page);
   await page
     .getByTestId('passkey-asset-row')
-    .getByRole('button', { name: /^Bitcoin/ })
+    .getByRole('button', { name: /^Test Bitcoin/ })
     .click();
   // wallet-api has named no receive index yet (its account answer is held, then fails): the device shows no
   // Bitcoin address of its own guess, only the Bitcoin row with that note.

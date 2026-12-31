@@ -113,6 +113,7 @@ import {
   showOnCamera,
   sparkBalance,
   sparkBalanceShown,
+  sparkValueShown,
   sparkBrowserArgs,
   sparkConfig,
   sparkLookupsOn,
@@ -288,7 +289,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
     // The balance in sats and its value in CHF, as wallet-api holds them.
     await expectSparkBalance(page, 3000 + secondSats);
-    await expect(page.getByTestId('passkey-spark-fiat')).toHaveText(/^CHF [0-9.,'’]+$/, { timeout: 60_000 });
+    await expect(sparkValueShown(page)).toBeVisible({ timeout: 60_000 });
     // The two payments: stored by the sync service, and listed on the desk.
     const stored = await sparkPayments(a.accountId);
     expect(stored.filter((row) => row.direction === 'receive').map((row) => row.amount_sats)).toEqual(
@@ -830,6 +831,16 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     return true;
   }
 
+  /** The balance of the desk (sparkBalanceShown) once it is `sats`: the row of the asset Bitcoin, or the Lightning card. */
+  function balanceOf(page: Page, sats: number): Locator {
+    return page
+      .locator('[data-testid="passkey-asset-row"][data-asset="BTC"]')
+      .getByTestId('passkey-asset-value')
+      .filter({ hasText: `${btc(sats)} BTC` })
+      .or(page.getByTestId('passkey-spark-sats').filter({ hasText: `${sats} sats` }))
+      .first();
+  }
+
   /**
    * A click on "Show more" while the desk reads its Lightning payments is kept: the button says "Loading…" at once, and
    * the next page shows once the read ended. `openAccount` as in showsReceivedPayment.
@@ -850,7 +861,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       await createSparkInvoice(page, '100', 'sats', FAUCET);
       await leaveReceive(page);
     }
-    await expectSparkBalance(page, 2_100, 300_000);
+    // Without a live event the row of the asset Bitcoin follows a reload only.
+    await reloadUntilShown(page, balanceOf(page, 2_100), 300_000);
     const list = page.getByTestId('passkey-spark-history');
     const payments = list.getByTestId('passkey-spark-payment');
     const more = list.getByTestId('passkey-spark-history-more');
@@ -877,7 +889,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
    * event can bring the payment. While one of them is off, nothing is held back and the payment shows, after Reload data
    * where the desk needs it; the case does not tell which load brought it. Without the first or the second the page never
    * asks for the event stream, and without the second wallet-api refuses it. Without the destination check no wallet pays
-   * from a scan, so the simulator's faucet pays an invoice of the wallet, which reads its balance once that is paid.
+   * from a scan, so the simulator's faucet pays an invoice of the wallet.
    * `openAccount` answers false where it proved that the build offers no such account: the case ends there.
    */
   async function showsReceivedPayment(openAccount: (page: Page) => Promise<boolean>): Promise<void> {
@@ -920,18 +932,21 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       const since = requests.length;
       expect((await payScanned(a, address, 1_500)).end.outcome).toBe('published');
       await backToDesk(a.page);
-      // Without a live event an empty wallet of the glass design stays on its welcome view until its data is reloaded.
-      if (!live) await reloadUntilShown(page, page.getByTestId('passkey-spark-sats').first(), 180_000);
+      // Without a live event an empty wallet of the glass design stays on its welcome view, and the row of the asset
+      // Bitcoin on its amount, until the data is reloaded.
+      if (!live) await reloadUntilShown(page, balanceOf(page, 1_500), 180_000);
       await expectSparkBalance(page, 1_500);
-      // The load that brought the balance read the payments with it.
-      expect(statuses(requests, since, /^\/v1\/wallet\/spark\/payments$/)).toContain(200);
-      // A Spark session that starts again reads by itself, so the open one must have brought the balance.
+      // The Lightning payments are read with it.
+      await expect
+        .poll(() => statuses(requests, since, /^\/v1\/wallet\/spark\/payments$/), { timeout: 30_000 })
+        .toContain(200);
+      // A Spark session that starts again reads by itself, so the open one must have read them.
       if (live) expect(statuses(requests, since, /^\/v1\/wallet\/spark\/session$/)).toEqual([]);
     } else {
       const { receive } = await createSparkInvoice(page, '1500', 'sats', FAUCET);
       await expectReceivePaid(receive);
       await leaveReceive(page);
-      await expectSparkBalance(page, 1_500);
+      await reloadUntilShown(page, balanceOf(page, 1_500), 180_000);
     }
 
     // The desk lists the payment; the merged history loads by itself only with a live event.

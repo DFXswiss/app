@@ -34,6 +34,7 @@ import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
   PasskeySparkBalance,
+  PasskeySparkNotice,
   sparkClaimBlocked,
   sparkClaimText,
   PasskeySparkScope,
@@ -585,6 +586,49 @@ describe('sparkStatusText', () => {
   it('shows the general sentence for a stop without a reason and for a session that could not be built', () => {
     expect(sparkStatusText(open({ status: 'stopped' }))).toBe(SPARK_UNAVAILABLE);
     expect(sparkStatusText({ status: 'unavailable' })).toBe(SPARK_UNAVAILABLE);
+  });
+});
+
+describe('PasskeySparkNotice', () => {
+  async function renderNotice(wallet: Wallet): Promise<void> {
+    mockSparkSession.mockReturnValue(device());
+    mockUseSparkWallet.mockReturnValue(wallet);
+    render(
+      <PasskeySparkScope open={passkey()} config={SPARK_ON}>
+        <PasskeySparkNotice />
+      </PasskeySparkScope>,
+    );
+    await settle();
+  }
+
+  it('renders nothing outside the Spark scope', () => {
+    const { container } = render(<PasskeySparkNotice />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ['runs', {}],
+    ['starts', { session: { status: 'starting' } }],
+    ['pauses', { session: { status: 'paused' } }],
+  ] as [string, Parameters<typeof walletState>[0]][])('says nothing while the session %s', async (_case, patch) => {
+    await renderNotice(walletState(patch));
+    expect(screen.queryByTestId('passkey-spark-notice')).not.toBeInTheDocument();
+  });
+
+  it('says why Lightning stopped, without a balance: the asset list has it', async () => {
+    await renderNotice(walletState({ session: { status: 'stopped', stopReason: 'identity-in-use' } }));
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_STOP_TEXTS['identity-in-use'] as string);
+    expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
+    expect(screen.queryByTestId('passkey-spark-claim')).not.toBeInTheDocument();
+  });
+
+  it('says that an incoming payment waits, beside a session that runs', async () => {
+    await renderNotice(walletState({ balance: { walletErrorCode: 'claim-sign-context' } as never }));
+    expect(screen.getByTestId('passkey-spark-claim')).toHaveTextContent(
+      'An incoming payment could not be added to your balance yet. It is added with a later update.',
+    );
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-spark-notice')).not.toHaveTextContent('sats');
   });
 });
 

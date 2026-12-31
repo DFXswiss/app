@@ -231,9 +231,7 @@ async function chooseTicket(page: Page): Promise<void> {
 
 /** The page a visit of the wallet page `name` starts on, with its `text` and `keeps` as in page-visits.json. */
 export function walletOrigin(name: string): [path: string, text: string, keeps?: string] {
-  return name === '/wallet'
-    ? ['/wallet/receive', glassOn() ? 'Copy' : 'Bank purchase']
-    : ['/wallet', 'Your assets', 'Updated '];
+  return name === '/wallet' ? ['/wallet/receive', glassOn() ? 'Copy' : 'Bank purchase'] : ['/wallet', 'Your assets'];
 }
 
 /** Leaves `page` on the page `origin` of the new wallet; gives `path` with the payment it received as its `{txid}`. */

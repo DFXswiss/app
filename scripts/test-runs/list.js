@@ -19,9 +19,8 @@
  * a run belongs to (touched.js).
  *
  * No heavy run takes place in the CI of a pull request or a branch: they run in the nightly measuring run
- * (.agent/measuring.json) and with start.js, and the CI judges their rows alone. No workflow is a run: the long one that
- * stays judges nothing (visual-update.yml renders new baselines), and scripts/checks/ci-start-rule.test.mjs refuses any
- * other. What is started by hand against live services or real
+ * (.agent/measuring.json) and with start.js, and the CI judges their rows alone. No workflow is a run, and
+ * scripts/checks/ci-start-rule.test.mjs refuses one. What is started by hand against live services or real
  * wallets is no part of the list: the project `local` of e2e/, e2e/synpress, e2e/wallet-login, a run of the harness on
  * dev, stg or prd, and the Waystone acceptance. What is heavy is read from the code, so nothing heavy is without a run
  * and no run is about something that is gone:
@@ -81,8 +80,8 @@ const OTHER_COMMANDS = [
   'bash scripts/checks/codeql-scan.sh',
   'bash scripts/checks/npm-audit.sh',
 ];
-// Renders the baselines in the pinned image, the one the visual runs compare in.
-const BASELINES = '.github/workflows/visual-update.yml';
+// The pinned image the visual runs compare in, and scripts/visual/render.mjs makes the baselines in.
+const IMAGE = 'scripts/visual/image.json';
 const NO_HEAVY_SPEC = /(^|\/)(route-coverage|response-times)\.spec\.ts$|\.unit\.spec\.ts$/;
 
 const IGNORE_DAYS = 30;
@@ -138,7 +137,7 @@ function loadDefinition(root) {
 function commandOf(run, commands, root) {
   if (run.command) return run.command;
   const files = run.files.map((file) => GROUPS[groupOf(run)].argument + file).join(' ');
-  const image = () => /^\s+image: (\S+)$/m.exec(read(root, BASELINES))[1];
+  const image = () => JSON.parse(read(root, IMAGE)).image;
   return commands[groupOf(run)].replace('{image}', image).replace('{files}', files);
 }
 

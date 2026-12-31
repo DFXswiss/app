@@ -61,6 +61,7 @@ synpress-report/
 
 # Debug screenshots (visual regression baselines in e2e/screenshots/ are kept)
 e2e/screenshots/debug/
+e2e/screenshots/baseline/.*.tmp
 
 # Process ID files
 *.pid
