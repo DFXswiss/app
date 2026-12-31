@@ -8,7 +8,7 @@
  * - `step`, one per test step (Playwright's steps: hooks, fixtures, actions, expectations): name, category, start,
  *   duration, result, error;
  * - `request`, one per single request, also failed, aborted, timed-out, blocked and unchecked ones (keys:
- *   test-environments.ts, REQUEST_KEYS), with `slow` for one above 100 ms (no failure);
+ *   test-environments.ts, REQUEST_KEYS), with `slow` for one above SLOW_MS (no failure);
  * - `console`, one per console error or warning and per uncaught page error.
  * Nothing is aggregated. Addresses, errors and messages pass redactUrl/redactText first, so no token, cookie,
  * authorization header or sensitive query value reaches the log.

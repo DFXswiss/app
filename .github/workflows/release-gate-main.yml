@@ -2,7 +2,8 @@
 #
 # Before every merge of the release pull request staging -> main, on exactly its head, scripts/test-runs/check.js passes
 # the list of the test runs (docs/test-results.csv), a release review and a Cloudflare security review are recorded as
-# passed, and scripts/response-times/check.js passes docs/response-times.csv.
+# passed, and scripts/response-times/check.js passes docs/response-times.csv. A heavy result counts by its documented row
+# alone: the gate starts no heavy run, waits for none and reads no run of another workflow.
 # This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
 # overall, so a person sees each item's own state there, and no name of the gate (its workflow, jobs and statuses)
 # carries the protocol's code name:
@@ -107,7 +108,7 @@ jobs:
     concurrency:
       group: release-gate-main
       cancel-in-progress: false
-    # Reads, and writes commit statuses only: the script starts, re-runs and cancels no run, its own included.
+    # Reads, and writes commit statuses only: the script starts, re-runs, cancels and reads no run (no right `actions`).
     permissions:
       contents: read
       issues: read
@@ -398,7 +399,7 @@ jobs:
             post "$head" "$context" pending "waiting for: ${waiting}"
           else
             overall=success
-            post "$head" "$context" success "The test runs, both reviews and the response times passed on this head"
+            post "$head" "$context" success "The test runs, both reviews and the response times passed"
           fi
           judging=''
           echo "#${NUMBER} ${head}: the release gate is ${overall}${failed:+ (failed: ${failed})}${waiting:+ (waiting for: ${waiting})}."
