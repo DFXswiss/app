@@ -116,6 +116,7 @@ export interface TaxResidenceForm {
 export interface TaxResidenceFormContext {
   isOrganization: boolean;
   birthdayRequired: boolean;
+  confirmationRequired: boolean;
 }
 
 export function emptyResidence(): TaxResidenceRow {
@@ -186,12 +187,14 @@ function toControllingPerson(person: ControllingPersonForm): KycTaxControllingPe
   };
 }
 
-// The request of a validated form: only the fields of the account type and of the chosen classification are sent.
+// The request of a validated form: only the fields of the account type and of the chosen classification are sent, and
+// the confirmation only when the form asked for it. The SDK type declares the confirmation as mandatory; an API that
+// answers confirmationRequired false takes the request without it.
 export function toTaxResidenceData(form: TaxResidenceForm, context: TaxResidenceFormContext): KycTaxResidenceData {
-  const data: KycTaxResidenceData = {
+  const data = {
     taxResidences: toEntries(form.taxResidences, context.isOrganization),
-    confirmed: true,
-  };
+    ...(context.confirmationRequired ? { confirmed: form.confirmed } : {}),
+  } as KycTaxResidenceData;
 
   if (context.isOrganization) {
     data.entityType = form.entityType;
@@ -236,7 +239,8 @@ function isControllingPersonComplete(person: ControllingPersonForm): boolean {
 // Whether every field the form shows is filled in as the API takes it; the submit button stays disabled until then.
 // The field rules of the form (a mandatory field filled, the date format) still run on submit.
 export function isTaxResidenceFormComplete(form: TaxResidenceForm, context: TaxResidenceFormContext): boolean {
-  if (!form.confirmed || !isResidenceListComplete(form.taxResidences, context.isOrganization)) return false;
+  if (context.confirmationRequired && !form.confirmed) return false;
+  if (!isResidenceListComplete(form.taxResidences, context.isOrganization)) return false;
 
   if (!context.isOrganization) return !context.birthdayRequired || isValidBirthday(form.birthday);
 
