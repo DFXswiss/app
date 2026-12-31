@@ -107,7 +107,8 @@ async function openPayPage(page: Page, payRequest: Partial<typeof PAY_REQUEST> =
           ...payRequest,
           callback: new URL('/v1/lnurlp/cb/pl_handbook', url).href,
         });
-      case '/v1/lnurlp/cb/pl_handbook':
+      // the page ends the path of the callback with a slash
+      case '/v1/lnurlp/cb/pl_handbook/':
         return fulfillJson(route, { pr: 'lnbc100n1handbook' });
       default:
         return fulfillJson(route, []);
