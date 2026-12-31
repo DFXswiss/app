@@ -952,6 +952,35 @@ test.describe('KYC area e2e', () => {
     expect(result.nationality?.symbol).toBe('DE');
   });
 
+  // The stack's requests come from private addresses, for which the API names no country, so the case adds the field
+  // `connectionCountry` to the API's own step answer (docs/test-architecture.md).
+  test('/kyc nationality preselects the country of the connection and stores it', async ({ page }) => {
+    const user = await createUser({
+      tag: 'kyc-connection-country',
+      kycLevel: 0,
+      language: 'EN',
+      completePersonalData: true,
+    });
+    const step = await createKycStep(user.userDataId, { name: 'NationalityData' });
+    await page.route(
+      (url) => url.pathname === '/v2/kyc/NationalityData',
+      async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), connectionCountry: 'CH' } });
+      },
+    );
+
+    await openKycStep(page, user.userDataId, 'NationalityData');
+    await expect(page.locator('input[name="nationality"]')).toHaveValue('Switzerland', { timeout: 25000 });
+    // the preselection alone sends nothing
+    await page.waitForLoadState('networkidle');
+    expect(await kycStepState(step.kycStepId)).toEqual({ status: 'InProgress', result: null });
+
+    await page.getByRole('button', { name: 'Next' }).click();
+    const result = await waitForStepResult<{ nationality?: { symbol?: string } }>(step.kycStepId);
+    expect(result.nationality?.symbol).toBe('CH');
+  });
+
   // One form runs the sub-steps of the beneficial owner step: the reason shows for the attempt of the shown sub-step
   // only, and starts over on every step change, forward or back. The open step and its 2FA are the starting state.
   test('/kyc beneficial owner names the reason per sub-step and stores a managing director autofilled in Italian', async ({

@@ -134,10 +134,6 @@ async function fulfillJson(route: Route, body: unknown, status = 200): Promise<v
 }
 
 async function installSyntheticApi(page: Page, options: Options = {}): Promise<void> {
-  await page.route('https://geolocation-db.com/**', (route) =>
-    fulfillJson(route, { IPv4: '192.0.2.1', country_code: 'CH', country_name: 'Switzerland' }),
-  );
-
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;

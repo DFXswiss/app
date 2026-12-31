@@ -1,5 +1,7 @@
 import { type JSX, type ReactNode } from 'react';
 import { KycStepInfo } from 'src/hooks/compliance.hook';
+import { formatDateTime } from 'src/util/compliance-helpers';
+import { regionName } from 'src/util/country.util';
 import { splitTaxResidenceComment } from 'src/util/tax-residence-reject-reason';
 
 // The tax self-certification of a TaxResidence step as the API stores it in the step result (DFXswiss/backend,
@@ -70,8 +72,12 @@ function parseResult(result: string | undefined): TaxResidenceStepResult | undef
   }
 }
 
+// The German name with the ISO code, as the whole tab is in German; the code alone when the browser knows no name.
 function countryText(country: ResultCountry | undefined): string {
-  return country?.symbol ?? (country?.id != null ? `#${country.id}` : '-');
+  if (country?.symbol == null) return country?.id != null ? `#${country.id}` : '-';
+
+  const name = regionName(country.symbol, 'de');
+  return name ? `${name} (${country.symbol})` : country.symbol;
 }
 
 // The onboarding answer beside the submitted classification: plain when it suggests the same one, in red when it
@@ -176,7 +182,7 @@ export function TaxResidenceResult({
             )}
             {result.entityCriterion && <Row label="Kriterium">{result.entityCriterion}</Row>}
             <Row label="Bestätigt">
-              {result.confirmed ? `Ja${result.confirmedAt ? ` (${result.confirmedAt})` : ''}` : 'Nein'}
+              {result.confirmed ? `Ja${result.confirmedAt ? ` (${formatDateTime(result.confirmedAt)})` : ''}` : 'Nein'}
             </Row>
           </tbody>
         </table>
