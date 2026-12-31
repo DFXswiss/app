@@ -15,7 +15,7 @@ describe('saleQuoteHolds', () => {
     ['a lower payout', { estimatedAmount: 79.99 }, false],
     ['a quote that is not valid', { isValid: false }, false],
     ['another asset at the same address', { asset: { id: 2 } }, false],
-    ['another deposit address', {depositAddress: 'bcrt1qother' }, false],
+    ['another deposit address', { depositAddress: 'bcrt1qother' }, false],
     ['no deposit address', { depositAddress: undefined }, false],
     ['a larger amount to sell', { amount: 0.0011 }, false],
     ['a smaller amount to sell for the same payout', { amount: 0.0009 }, false],
