@@ -145,15 +145,24 @@ type LoadedPart = (typeof LOADED_PARTS)[number];
 // leaves out the code of a load marked with `start()`. A failure that already shows stays, and the failure of any other
 // load (the 15 s timer, Try again, Show more) shows as before. A load the package starts itself counts as marked when
 // it overtakes a marked one; Try again takes the mark away with `end()`, as its answer replaces that of the live load.
+// The package names a failed decline in `sends` as well, and the next read of the list clears it. After a decline
+// (`declined()`) a live load leaves that failure standing, so the visitor reads it until another load succeeds, as
+// without live events.
 function quietLiveLoads(): {
   start: () => void;
   end: () => void;
+  declined: () => void;
   shown: (wallet: SparkWalletInterface) => SparkWalletInterface;
 } {
   const seen = new Map<LoadedPart, { errorCode?: string }>();
   const quiet = new Set<LoadedPart>();
   let live = false;
+  let declined = false;
+  let kept: string | undefined;
   return {
+    declined: () => {
+      declined = true;
+    },
     start: () => {
       live = true;
     },
@@ -168,16 +177,28 @@ function quietLiveLoads(): {
         // The same object: nothing of this part changed since the last look.
         if (part === before) continue;
         seen.set(name, part);
-        if (part.loading) continue;
+        if (part.loading) {
+          // A load that starts without a failure on show has none of a decline to keep: that decline went through.
+          if (name === 'sends' && part.errorCode === undefined) declined = false;
+          continue;
+        }
         ended = true;
-        const failureShown = before?.errorCode !== undefined && !quiet.has(name);
-        if (live && part.errorCode !== undefined && !failureShown) quiet.add(name);
+        const shownCode = quiet.has(name) ? undefined : before?.errorCode;
+        if (name === 'sends') {
+          if (live) kept = kept ?? (declined ? shownCode : undefined);
+          else {
+            kept = undefined;
+            if (part.errorCode === undefined) declined = false;
+          }
+        }
+        if (live && part.errorCode !== undefined && shownCode === undefined) quiet.add(name);
         else quiet.delete(name);
       }
       if (ended) live = false;
-      if (quiet.size === 0) return wallet;
+      if (quiet.size === 0 && kept === undefined) return wallet;
       const calm = { ...wallet };
       quiet.forEach((name) => Object.assign(calm, { [name]: { ...wallet[name], errorCode: undefined } }));
+      if (kept !== undefined) calm.sends = { ...wallet.sends, errorCode: kept };
       return calm;
     },
   };
@@ -275,6 +296,8 @@ function SparkLink({
   // The package ignores loadMorePayments() while it reads the list. "Show more" is kept until that read ended (the
   // effect of the live events below) and shows as loading meanwhile, so a live event costs the visitor no click.
   const [moreAsked, setMoreAsked] = useState(false);
+  // A decline reads the list again and then names its own failure: live events wait until it ended.
+  const [declining, setDeclining] = useState(false);
   const withActions = (shown: SparkWalletInterface): SparkWalletInterface => ({
     ...shown,
     ...(moreAsked ? { payments: { ...shown.payments, loadingMore: true } } : {}),
@@ -282,6 +305,13 @@ function SparkLink({
     refresh: () => {
       liveLoads.end();
       return wallet.refresh();
+    },
+    declineOpenSend: (sendId) => {
+      setDeclining(true);
+      return wallet.declineOpenSend(sendId).finally(() => {
+        liveLoads.declined();
+        setDeclining(false);
+      });
     },
   });
   useEffect(() => {
@@ -317,10 +347,11 @@ function SparkLink({
       void wallet.loadMorePayments();
       return;
     }
+    if (declining) return;
     liveSeen.current = live;
     liveLoads.start();
     void wallet.refresh();
-  }, [live, wallet.payments, moreAsked, running]);
+  }, [live, wallet.payments, moreAsked, running, declining]);
 
   return null;
 }

@@ -88,6 +88,7 @@ function sparkSession(status: Status) {
       reads.sends += 1;
       return answer('sends', () => ({ sends: [] }));
     },
+    declineSend: () => Promise.reject({ code: 'ServiceUnavailable' }),
     send: (_request: unknown, confirm: SendRun['confirm'], options: { onProgress: (progress: unknown) => void }) =>
       new Promise((resolve) => {
         sendRuns.push({
@@ -354,6 +355,65 @@ describe('the Lightning card and the live version', () => {
     expect(wallet().payments.errorCode).toBeUndefined();
     expect(wallet().balance.errorCode).toBe('ServiceUnavailable');
     expect(screen.getByRole('status')).toHaveTextContent(SPARK_BALANCE_FAILED);
+  });
+
+  it('keeps the notice of a failed decline over live events until another load succeeds', async () => {
+    const spark = await mount();
+    spark.hold();
+    await liveEvent();
+    act(() => void wallet().declineOpenSend('send-1'));
+    await settle();
+    // The decline reads the list again; the event that arrives meanwhile waits for its end.
+    await liveEvent();
+    expect(spark.reads.sends).toBe(3);
+
+    act(() => spark.release());
+    await settle();
+    expect(spark.reads.sends).toBe(4);
+    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
+    await liveEvent();
+    expect(spark.reads.sends).toBe(5);
+    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
+
+    await timerTick();
+    expect(wallet().sends.errorCode).toBeUndefined();
+  });
+
+  it('reads for a live event only once a decline has ended', async () => {
+    const spark = await mount();
+    let refuse: (failure: unknown) => void = () => undefined;
+    spark.session.declineSend = () => new Promise((_resolve, reject) => (refuse = reject));
+    spark.fail('state');
+    spark.hold();
+    await liveEvent();
+    act(() => void wallet().declineOpenSend('send-1'));
+    // The live load under way ends during the decline: its failure stays unnamed.
+    act(() => spark.release());
+    await settle();
+    expect(wallet().balance.errorCode).toBeUndefined();
+    spark.fail();
+    await liveEvent();
+    expect(spark.reads.sends).toBe(2);
+
+    // The decline reads the list, names its failure, and the event is read after that.
+    act(() => refuse({ code: 'ServiceUnavailable' }));
+    await settle();
+    expect(spark.reads.sends).toBe(4);
+    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
+  });
+
+  it('keeps no failure of a later load over a live event after a decline that went through', async () => {
+    const spark = await mount();
+    spark.session.declineSend = (() => Promise.resolve({})) as unknown as SparkWalletSession['declineSend'];
+    act(() => void wallet().declineOpenSend('send-1'));
+    await settle();
+    spark.fail('sends');
+    await timerTick();
+    expect(wallet().sends.errorCode).toBe('ServiceUnavailable');
+
+    spark.fail();
+    await liveEvent();
+    expect(wallet().sends.errorCode).toBeUndefined();
   });
 
   it('leaves a payment in progress as it is in every stage, up to its end', async () => {
