@@ -381,6 +381,10 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
+    // The same DFX login, for a wallet DFX does not know: whether the signed-in DFX account may take its address, and
+    // whether DFX knows it (GET auth/signMessage and POST auth/addressStatus of the DFX API). No wallet data.
+    'hooks/login-address.hook': new Set(['useLoginAddress']),
+    'util/login-address.util': new Set(['AddToAccountRefused']),
   },
 };
 

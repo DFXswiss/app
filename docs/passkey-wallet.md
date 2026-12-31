@@ -1961,7 +1961,9 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
   (**Available … BTC**). Liegt der Betrag darüber oder ausserhalb der Grenzen, steht mit `walletGlassDesign` neben **You
   sell** **You don't have that much available**, **At least …** oder **At most …**, ohne Betrag **Enter an amount**;
   **Continue to review** bleibt dafür bedienbar, nennt den Grund und setzt den Fokus ins Betragsfeld. Ohne diesen Schalter
-  steht der Grund unter dem Betrag (**More than your balance of … BTC**), und **Continue to review** ist gesperrt. Das
+  steht der Grund unter dem Betrag (**More than your balance of … BTC**), und **Continue to review** ist gesperrt.
+  Rundet DFX einen langen Betrag ab, steht dort **DFX can quote … BTC for this sale.**, und der Knopf **Use … BTC**
+  übernimmt den gerundeten Betrag ins Feld; die Wallet verkauft nie einen anderen Betrag als den im Feld. Das
   Auszahlungskonto (**Payout to**) wählt eine Liste an Ort und Stelle (**Payout
   account**), die ein Klick daneben oder Escape schliesst; sie zeigt nur die Bankkonten des eigenen DFX-Kontos der
   Wallet. **Add bank account** fügt eine IBAN hinzu, ohne die Seite zu verlassen. Ohne Bankkonto steht dort **No bank
@@ -2243,7 +2245,12 @@ Seiten der Wallet. Ohne den Schalter gibt es die drei Seiten nicht (sie antworte
 Support-Seite meldet sich beim Öffnen wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an: solange
 steht **Connecting to your DFX account…** (Bild `passkey-support-connecting`), scheitert sie, **DFX could not be
 reached** mit **Try again** (Bild `passkey-support-dfx-error`), und über der DFX-Sitzung eines anderen Kontos fragt sie
-zuerst (**Switch your DFX login?**; **Cancel** führt zur Wallet). Die Seiten speichern nichts auf dem Gerät; welches
+zuerst (**Switch your DFX login?**; **Cancel** führt zur Wallet). Kennt DFX die Wallet noch nicht und erlaubt die DFX API
+dem angemeldeten Konto eine weitere Anmeldeadresse, wählt der Kunde dort stattdessen das Konto (**Which DFX account
+should this wallet use?** mit **Add to this account** und **Open a separate account**, Bild `passkey-account-choice`);
+das gilt für jede DFX-Anmeldung der Wallet ausser bei einem Einladungslink und der Erneuerung nach einer
+Kontozusammenführung. Nimmt das gewählte Konto die Wallet nicht auf, nennt sie den Grund, und ein eigenes Konto eröffnet
+erst ein Klick auf **Open a separate account** (Bild `login-passkey-separate-account`). Die Seiten speichern nichts auf dem Gerät; welches
 Ticket der Chat zeigt, hält nur der Speicher der Seite. Lädt der Code der Support-Seiten nicht (etwa bei einer
 unterbrochenen Verbindung), steht in der Seite der Wallet, deren Titel und **Back** bleiben, **The support could not be
 loaded.** mit **Try again**, das den Code erneut lädt. Für diesen Zustand gibt es kein Bild (eine erklärte Abweichung),
