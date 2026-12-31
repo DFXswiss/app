@@ -196,7 +196,7 @@ DFX services supports the following parameters. Note that for the React componen
 - User information
 
   - E-mail (`mail`): user email; pre-fills the email field of the KYC contact step and of the email form after a purchase. The address is sent only when the user submits and confirms that form
-  - Wallet (`wallet`): wallet/client identifier (name or ID), used for sign up, see [API documentation](https://github.com/DFXswiss/backend#initial-wallet-setup-optional) (optional, but recommended)
+  - Wallet (`wallet`): wallet/client identifier (name or ID), used for sign up, see [API documentation](https://github.com/DFXswiss/backend#initial-wallet-setup-optional) (optional, but recommended); without it and without an invitation the DFX Web Wallet signs up with `WebWallet`
   - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at the next DFX sign-in,
     also of a `wallet` that a later link brings, is kept for later visits and launches until another invitation
     replaces it (an empty `invite` changes nothing), and makes the DFX Web Wallet sign in to DFX as soon as it is open,
