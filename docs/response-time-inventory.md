@@ -346,6 +346,18 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | Page `/partner-dashboard` with the statistics after a company sign-in            | -                                      | no stack sends the signal `canViewPaymentSummary`, and only the full-stack harness at production volume delivers it, a heavy run the owner holds | a full-stack run outside the CI on `develop` of the app and of an API that sends the signal, at a volume like production's, that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2477 |        500 |
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                        | DFXswiss/app#2477 |        500 |
 
+The page `/hardware-key/approve` (DFXswiss/app#2729) offers the approval only on the DFX API's signal `keySelfApproval`
+of `GET /v1/auth/hardwareKey/status`. Its row of the response times holds the view without the signal, measured on the
+small page stack (43.7 ms, test run tr-7e58233d8b7e), whose API does not send the signal. Each entry below has the
+maximum of 500 ms and is entered by DFXswiss/app#2729:
+
+- **Page `/hardware-key/approve` with the list of the waiting keys, and its call `GET /v1/auth/hardwareKey/selfApproval`.**
+  Reason: no API the stacks run sends the signal. Run that delivers the figure:
+  `node scripts/response-times/measure.js /hardware-key/approve` with an API that sends it.
+- **`POST /v1/auth/hardwareKey/selfApproval/challenge`, `/verify`, `/webAuthn/challenge` and `/webAuthn/verify`.** Reason:
+  as above, and only the confirmation of the person sends them, so no page visit does. Run that delivers the figure: a
+  full-stack run outside the CI with such an API, once a case of `e2e-stack/specs/hardware-key.spec.ts` approves a key.
+
 ## Calls with a higher maximum
 
 Calls the app makes that wait by design for something outside the request, each with its maximum and the reason
