@@ -430,6 +430,10 @@ offline zeigt, lädt nichts. Im Browser-Tab, der sein eigenes
 Neuladen hat, gibt es weder Knopf noch Zug; ist der Schalter aus, auch in der installierten App nicht, und die Daten
 lädt **Reload data** in den Einstellungen neu.
 
+Bekannter Mangel: Alle diese Wege lesen nur den Stand, den wallet-api zuletzt gespeichert hat. Die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+verlangt, dass ein Neuladen sofort einen echten Abgleich mit der Quelle auslöst.
+
 ![Startseite der installierten App, während nach unten gezogen wird](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-armed-chromium-linux.png)
 
 ![Startseite, während das Neuladen läuft](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-reloading-chromium-linux.png)
@@ -515,6 +519,10 @@ gesendet oder wartet auf Bestätigung (**Cancelling…**), die Zahlung ist storn
 **Confirmed**), oder das Netzwerk hat die Stornierung abgelehnt (**Sent, waiting for confirmation**); dann bietet die
 Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Seite den Stand von wallet-api alle
 30 Sekunden neu.
+
+Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+Ohne den Ereignisstrom von wallet-api hängt die Seite daran, und was es findet, wird nicht als Mangel protokolliert.
 
 ![Stornierung wartet auf Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-pending-chromium-linux.png)
 
@@ -846,6 +854,10 @@ die genannte Adresse mit der eigenen übereinstimmt. Hat wallet-api noch keinen 
 Adresse, sondern **The receive address is not known yet. Please try again in a few seconds.** Solange wallet-api die
 Wallet noch synchronisiert, fragt die App bis zu zwölfmal im Abstand von fünf Sekunden nach.
 
+Bekannter Mangel: Dieses Nachfragen nach Zeitplan verletzt die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+Das Ende der Synchronisierung muss als Ereignis in unter einer Sekunde ankommen.
+
 ![Empfangsseite, bevor wallet-api einen Empfangsindex genannt hat](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-pending-chromium-linux.png)
 
 **Buy** öffnet mit `walletTradePages` die Seite /wallet/buy; **Back** führt von dort zur Auswahl zurück. Ohne diesen
@@ -934,6 +946,9 @@ unter der Wahl **Spark**. Das Gerät leitet nie eine Spark-Adresse aus dem Schl�
   received** mit Betrag, Beschreibung und **Received** mit dem Zeitpunkt der Zahlung; ist sie unbezahlt abgelaufen
   (`expired`), steht **This invoice has expired.** In beiden Fällen bietet die Seite die Rechnung nicht mehr an,
   weder als QR-Code noch zum Kopieren oder Teilen, nur **New invoice**.
+  Bekannter Mangel: Das Paket liest die offene Rechnung alle fünf Sekunden nach. Das verletzt die
+  [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
+  die Zahlung muss als Ereignis in unter einer Sekunde ankommen.
 - **Spark address**: Die Wahl fragt wallet-api nach der Spark-Adresse (**Loading the Spark address…**) und zeigt sie
   als QR-Code mit **Copy** und **Share**. Das Gerät leitet keine Spark-Adresse mehr selbst ab; unter **Addresses**
   der aufgeklappten Wallet steht deshalb keine Lightning-Zeile.
@@ -946,6 +961,10 @@ diesem Lesen, sondern dem Portfolio von wallet-api: Sie zeigt die Zahlung, sobal
 und die Startseite das Portfolio neu lädt (mit `walletLiveUpdates` von selbst). Läuft die Sitzung nicht, zeigt die Wahl
 **Lightning** nur die Zeile **Lightning (Spark)** mit dem Grund. Das Bezahlen über Lightning steht unter «Zielprüfung
 und Lightning».
+
+Bekannter Mangel: Ein Lesen nach Zeitplan, wie es hier das Guthaben und die Lightning-Zahlungen aktualisiert, verletzt die
+[harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+Eine Zahlung muss als Ereignis in unter einer Sekunde in der offenen Wallet erscheinen.
 
 ### Lightning-Zahlungen im Verlauf
 
@@ -1701,6 +1720,9 @@ ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waysto
   Schreibbudget von wallet-api für Zahlungen nicht aufbrauchen; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
   registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto alle paar
   Sekunden.
+  Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
+  [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based);
+  Eingänge und neue Zustände müssen als Ereignis in unter einer Sekunde ankommen.
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
 - **Guthaben und Verlauf:** Das Guthaben der Zeile ist die Summe der Coins (bestätigt, darunter der noch nicht
   bestätigte Teil). Der gemeinsame Verlauf zeigt die Startgutschrift mit ihrem Zustand, die empfangenen Beträge

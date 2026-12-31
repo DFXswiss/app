@@ -495,8 +495,8 @@ describe('useWalletBuyQuote', () => {
     expect(mockReceiveFor.mock.calls.every(([data]) => data.amount === 100)).toBe(true);
   });
 
-  // REVIEW.md, 100 ms: the first quote, of the prefilled amount, waits for nothing; only a change by the customer
-  // settles first (QUOTE_DEBOUNCE_MS).
+  // REVIEW.md, response times: the first quote, of the prefilled amount, waits for nothing; only a change by the
+  // customer settles first (QUOTE_DEBOUNCE_MS).
   it('asks for the first quote at once and waits only for typed changes to settle', async () => {
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     expect(mockReceiveFor).toHaveBeenCalledTimes(2);
@@ -1079,8 +1079,8 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toEqual({ kind: 'error', message: 'Odd', unreachable: false });
   });
 
-  // The quote does not wait for the account's user and personal IBAN rows (REVIEW.md, 100 ms): it goes out with them,
-  // without a provider, and no quote is payable while the automatic Bank Frick default may still apply.
+  // The quote does not wait for the account's user and personal IBAN rows (REVIEW.md, response times): it goes out with
+  // them, without a provider, and no quote is payable while the automatic Bank Frick default may still apply.
   function pendingAccount() {
     mockUser = { accountId: 7, kyc: { level: 50 }, capabilities: capabilities(true) };
     mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
