@@ -330,8 +330,9 @@ jest.mock('../components/quote-error-hint', () => ({
   QuoteErrorHint: (props: any) => {
     const { error, showAlreadyVerifiedLink = true } = props;
     mockQuoteErrorProps(props);
-    // as AlreadyVerifiedLink: the capability of the context user decides
-    const showsLink = showAlreadyVerifiedLink && (mockUser?.capabilities as any)?.canLinkVerifiedAccount === true;
+    // as AlreadyVerifiedLink: the capability of the context user decides, without the field the former rule of level 0
+    const canLink = (mockUser?.capabilities as any)?.canLinkVerifiedAccount;
+    const showsLink = showAlreadyVerifiedLink && (typeof canLink === 'boolean' ? canLink : mockUser?.kyc.level === 0);
 
     return (
       <div data-testid="quote-error">
@@ -711,11 +712,27 @@ describe('BuyScreen cleared amount protection', () => {
     mockUser = { kyc: { level: 0 }, accountId: 99, capabilities: { canLinkVerifiedAccount: true } };
     rerender(<BuyScreen />);
     expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+  });
 
-    // an older API names no canLinkVerifiedAccount: the link stays hidden, whatever the level
-    mockUser = { kyc: { level: 0 }, accountId: 1 };
-    rerender(<BuyScreen />);
-    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
+  // Where the API sends canLinkVerifiedAccount, it alone decides; an API without the field (before
+  // DFXswiss/backend#7485) keeps the former rule, KYC level 0, so rejected (-20) and terminated (-10) accounts see none.
+  it.each([
+    ['the field is true above level 0', 20, { canLinkVerifiedAccount: true }, true],
+    ['the field is false at level 0', 0, { canLinkVerifiedAccount: false }, false],
+    ['the field is missing at level 0', 0, undefined, true],
+    ['the field is missing at level 20', 20, undefined, false],
+    ['the field is missing for a terminated account', -10, {}, false],
+    ['the field is missing for a rejected account', -20, undefined, false],
+  ])('offers the existing-customer action when %s', async (_, level, capabilities, shows) => {
+    mockUser = { kyc: { level }, accountId: 1, capabilities };
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+    render(<BuyScreen />);
+
+    await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: shows }));
+    expect(screen.queryAllByRole('button', { name: 'I am already verified with DFX' })).toHaveLength(shows ? 1 : 0);
   });
 
   it('does not write exact-price into a spend field cleared while a spend-side quote is in flight', async () => {

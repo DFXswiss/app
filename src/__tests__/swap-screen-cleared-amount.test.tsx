@@ -53,6 +53,11 @@ const mockTranslateError = (key: string) => key;
 const sessionAddress = { address: '0xabc', blockchains: ['Ethereum', 'Bitcoin'] };
 let mockUserAddresses: { address: string; blockchains: string[] }[] = [];
 let mockUser: { accountId?: number; kyc: { level: number }; capabilities?: object } | undefined;
+// as AlreadyVerifiedLink reads the context user: canLinkVerifiedAccount where the API sends it, else KYC level 0
+function mockCanLink(): boolean {
+  const canLink = (mockUser?.capabilities as { canLinkVerifiedAccount?: unknown } | undefined)?.canLinkVerifiedAccount;
+  return typeof canLink === 'boolean' ? canLink : mockUser?.kyc.level === 0;
+}
 let mockIsLoggedIn = false;
 let mockIsUserLoading = false;
 // the raw session token (getAuthToken); undefined unless a case needs its hardware-key claims
@@ -312,10 +317,8 @@ jest.mock('../components/quote-error-hint', () => ({
     return (
       <div data-testid="quote-error">
         {props.error}
-        {/* as AlreadyVerifiedLink: the capability of the context user decides */}
-        {props.showAlreadyVerifiedLink && (mockUser?.capabilities as any)?.canLinkVerifiedAccount === true && (
-          <span>I am already verified with DFX</span>
-        )}
+        {/* as AlreadyVerifiedLink: the capability of the context user decides, without the field level 0 */}
+        {props.showAlreadyVerifiedLink && mockCanLink() && <span>I am already verified with DFX</span>}
       </div>
     );
   },
@@ -838,10 +841,19 @@ describe('SwapScreen', () => {
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
-  it('does not show the existing-customer action at KYC level 0 when the API names no canLinkVerifiedAccount', async () => {
+  // Where the API sends canLinkVerifiedAccount, it alone decides; an API without the field (before
+  // DFXswiss/backend#7485) keeps the former rule, KYC level 0, so rejected (-20) and terminated (-10) accounts see none.
+  it.each([
+    ['the field is true above level 0', 20, { canLinkVerifiedAccount: true }, true],
+    ['the field is false at level 0', 0, { canLinkVerifiedAccount: false }, false],
+    ['the field is missing at level 0', 0, undefined, true],
+    ['the field is missing at level 20', 20, undefined, false],
+    ['the field is missing for a terminated account', -10, {}, false],
+    ['the field is missing for a rejected account', -20, undefined, false],
+  ])('offers the standalone existing-customer action when %s', async (_, level, capabilities, shows) => {
     mockSession = { ...sessionAddress, account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 7, kyc: { level: 0 } };
+    mockUser = { accountId: 7, kyc: { level }, capabilities };
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
@@ -851,7 +863,8 @@ describe('SwapScreen', () => {
     );
     await flushQuote();
 
-    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: shows }));
+    expect(screen.queryAllByText('I am already verified with DFX')).toHaveLength(shows ? 1 : 0);
   });
 
   it('shows the existing-customer action for the standalone swap customer at KYC level 0', async () => {

@@ -54,20 +54,20 @@ describe('customerKycCapabilities', () => {
   });
 
   // An API without the fields (rolled back) or a user not loaded yet: no notice, no recommendation section, neither
-  // the ticket nor the limit request available, no link to a verified account, and no prerequisite the API did not
-  // name. None of them derives anything from the KYC level, also not from level 0.
+  // the ticket nor the limit request available, no prerequisite the API did not name, and no answer on the link to a
+  // verified account (undefined: its readers keep their former rule). None of them derives anything from the KYC level.
   it.each([
     ['no user', undefined],
     ['no capabilities', { kyc: { level: 50 } }],
     ['no capabilities at level 0', { kyc: { level: 0 } }],
     ['empty capabilities', { kyc: { level: 50 }, capabilities: {} }],
   ])('answers the safe defaults for %s', (_, user) => {
-    expect(customerKycCapabilities(user)).toEqual({
+    expect(customerKycCapabilities(user)).toStrictEqual({
       screeningNoticeRequired: false,
       canRecommend: false,
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
-      canLinkVerifiedAccount: false,
+      canLinkVerifiedAccount: undefined,
     });
   });
 
@@ -76,12 +76,12 @@ describe('customerKycCapabilities', () => {
     ['null discoverables', { createSupportTicket: null, requestLimitIncrease: null, canLinkVerifiedAccount: null }],
     ['non-boolean availability', { createSupportTicket: { available: 'yes' }, requestLimitIncrease: { available: 1 } }],
   ])('treats %s as missing', (_, capabilities) => {
-    expect(customerKycCapabilities({ capabilities })).toEqual({
+    expect(customerKycCapabilities({ capabilities })).toStrictEqual({
       screeningNoticeRequired: false,
       canRecommend: false,
       createSupportTicket: { available: false },
       requestLimitIncrease: { available: false },
-      canLinkVerifiedAccount: false,
+      canLinkVerifiedAccount: undefined,
     });
   });
 

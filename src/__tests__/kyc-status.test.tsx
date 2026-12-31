@@ -1,6 +1,6 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { KycStatus, KycStatusTable } from '../components/kyc-status';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { KycStatus, KycStatusTable, useKycStepIcon } from '../components/kyc-status';
 
 // The KYC status of the account screen and the KYC overview. Whether a completed KYC offers the limit request is the
 // API's requestLimitIncrease of the session's account (useKycHelper().canRequestLimitIncrease, also in the fallback
@@ -108,6 +108,22 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockKycHelper.canRequestLimitIncrease = false;
   mockUserContext.user = { kyc: { level: 10, hash: 'HASH' }, tradingLimit: { limit: 100 } };
+});
+
+describe('useKycStepIcon', () => {
+  it.each([
+    ['NotStarted', 'checkbox-empty', 'Not started', 'md'],
+    ['InProgress', 'edit', 'In progress', 'md'],
+    ['InReview', 'review', 'In review', 'xs'],
+    ['Completed', 'checkbox-checked', 'Completed', 'md'],
+    ['Failed', 'close', 'Failed', 'md'],
+    ['Outdated', 'repeat', 'Outdated', 'md'],
+    ['DataRequested', 'help', 'Data requested', 'md'],
+    ['OnHold', 'checkbox-empty', '', 'md'],
+  ])('maps the status %s to its icon, label and size', (status, icon, label, size) => {
+    const { result } = renderHook(() => useKycStepIcon());
+    expect(result.current(step('Ident', status) as never)).toEqual({ icon, label, size });
+  });
 });
 
 describe('KycStatusTable', () => {

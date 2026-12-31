@@ -23,8 +23,11 @@ export interface CustomerKycCapabilities {
   createSupportTicket: DiscoverableCapability;
   /** A LimitRequest ticket; missing `Kyc` means the KYC flow is to be continued to the level the API requires. */
   requestLimitIncrease: DiscoverableCapability;
-  /** The account has no KYC level yet, so the link to an already verified account may be offered. */
-  canLinkVerifiedAccount: boolean;
+  /**
+   * The account may still be linked to an already verified one; undefined while the API does not send the field
+   * (DFXswiss/backend#7485), so the reader keeps its former rule until that API is deployed.
+   */
+  canLinkVerifiedAccount: boolean | undefined;
 }
 
 type RawCapabilities = Partial<Record<keyof CustomerKycCapabilities, unknown>>;
@@ -41,6 +44,7 @@ function readDiscoverable(value: unknown, whenMissing: DiscoverableCapability): 
 
 export function customerKycCapabilities(user: object | undefined): CustomerKycCapabilities {
   const capabilities = (user as { capabilities?: RawCapabilities } | undefined)?.capabilities;
+  const canLinkVerifiedAccount = capabilities?.canLinkVerifiedAccount;
   return {
     // a missing value shows no notice: the hint is informative only, the screening runs on the server anyway
     screeningNoticeRequired: capabilities?.screeningNoticeRequired === true,
@@ -50,8 +54,9 @@ export function customerKycCapabilities(user: object | undefined): CustomerKycCa
     // and sends nobody to a capture flow the API did not name
     createSupportTicket: readDiscoverable(capabilities?.createSupportTicket, { available: false }),
     requestLimitIncrease: readDiscoverable(capabilities?.requestLimitIncrease, { available: false }),
-    // a missing value hides the link: an older API does not say whether the account may still be linked
-    canLinkVerifiedAccount: capabilities?.canLinkVerifiedAccount === true,
+    // a missing or non-boolean value is undefined: an API without the field does not say whether the account may still
+    // be linked, and the reader keeps the former behaviour instead of changing it on a missing signal
+    canLinkVerifiedAccount: typeof canLinkVerifiedAccount === 'boolean' ? canLinkVerifiedAccount : undefined,
   };
 }
 

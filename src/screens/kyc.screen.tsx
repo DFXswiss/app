@@ -14,6 +14,7 @@ import {
   KycFinancialQuestion,
   KycFinancialResponse,
   KycInfo,
+  KycLevel,
   KycManualIdentData,
   KycNationalityData,
   KycOperationalData,
@@ -413,7 +414,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const { nameToString, canRequestLimitIncrease } = useKycHelper();
   const { pathname, search } = useLocation();
   const { navigate, goBack } = useNavigation();
-  const { logout } = useSessionContext();
+  const { logout, isLoggedIn } = useSessionContext();
   const { params, setParams, redirectPath, setRedirectPath } = useAppHandlingContext();
   const { lang } = useAppParams();
 
@@ -443,9 +444,11 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const urlParams = new URLSearchParams(search);
   const kycStarted = info?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = info?.kycSteps.every((s) => isStepDone(s));
-  // open steps continue the KYC; after the last one the API's requestLimitIncrease of the session's account decides
-  // whether the limit request is offered
-  const canContinue = !allStepsCompleted || canRequestLimitIncrease;
+  // Open steps continue the KYC. After the last one the API's requestLimitIncrease of the session's account decides
+  // whether the limit request is offered; a visitor without a session (a KYC code link) has no such account, so the
+  // former rule of the KYC answer's level stays for it, and the server enforces the limit request after the login.
+  const offersLimitRequestByLevel = info !== undefined && info.kycLevel >= KycLevel.Completed;
+  const canContinue = !allStepsCompleted || (isLoggedIn ? canRequestLimitIncrease : offersLimitRequestByLevel);
 
   // params
   const [step, stepSequence] = urlParams.get('step')?.split(':') ?? [];

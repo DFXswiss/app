@@ -1149,24 +1149,48 @@ describe('KycScreen overview actions and load protection', () => {
     expect(await screen.findByTestId('error-hint', undefined, { timeout: 10000 })).toHaveTextContent(expected);
   });
 
-  it('continues an incomplete limit request and navigates a completed one the API allows', async () => {
-    const first = await overview(info({ kycSteps: [step('ContactData')] }));
+  it('continues an incomplete limit request', async () => {
+    await overview(info({ kycSteps: [step('ContactData')] }));
     fireEvent.click(await screen.findByRole('button', { name: 'Increase limit' }, { timeout: 10000 }));
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalled(), { timeout: 10000 });
-    first.unmount();
+  });
 
-    // the level of the KYC answer decides nothing: the API's requestLimitIncrease does
+  function signInOwnAccount() {
+    mockSession.isLoggedIn = true;
+    mockAuth.session = { account: 1 };
+    mockUser.user = { accountId: 1, kyc: { hash: 'OWN' } };
+  }
+
+  it('navigates a completed KYC of the session account to the limit request the API allows', async () => {
+    signInOwnAccount();
     mockKycHelper.canRequestLimitIncrease = true;
-    mockGetKycInfo.mockResolvedValueOnce(
-      info({ kycLevel: 10, kycSteps: [step('ContactData', { status: 'Completed' })] }),
-    );
-    renderPath('/kyc?code=CODE');
+    await overview(info({ kycLevel: 10, kycSteps: [step('ContactData', { status: 'Completed' })] }), '/kyc');
     fireEvent.click(await screen.findByRole('button', { name: 'Increase limit' }, { timeout: 10000 }));
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
   });
 
-  it('hides workflow actions after completion while the API offers no limit request', async () => {
+  it('hides workflow actions after completion of the session account without the limit request', async () => {
+    signInOwnAccount();
+    await overview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }), '/kyc');
+    expect(await screen.findByTestId('kyc-status', undefined, { timeout: 10000 })).toHaveAttribute(
+      'data-has-limit-increase',
+      'false',
+    );
+    expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+  });
+
+  // A visitor of a KYC code link without a session has no account whose capability could be read: the level of the
+  // KYC answer decides as before, and the server enforces the limit request after the login.
+  it('offers a signed-out visitor the limit request after completion at the completed level', async () => {
     await overview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Increase limit' }, { timeout: 10000 }));
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
+  });
+
+  it('hides workflow actions of a signed-out visitor after completion below the completed level', async () => {
+    // a capability of another loaded user decides nothing for the visitor
+    mockKycHelper.canRequestLimitIncrease = true;
+    await overview(info({ kycLevel: 10, kycSteps: [step('ContactData', { status: 'Completed' })] }));
     expect(await screen.findByTestId('kyc-status', undefined, { timeout: 10000 })).toHaveAttribute(
       'data-has-limit-increase',
       'false',

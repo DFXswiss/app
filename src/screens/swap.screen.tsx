@@ -131,6 +131,10 @@ export default function SwapScreen(): JSX.Element {
   const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
   const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
   const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
+  // The API decides whether the account may still be linked to a verified one (canLinkVerifiedAccount of /v2/user); an
+  // API without the field keeps the former rule, KYC level 0, until DFXswiss/backend#7485 is deployed.
+  const canLinkVerifiedAccount =
+    customerKycCapabilities(activeUser).canLinkVerifiedAccount ?? activeUser?.kyc.level === 0;
 
   const [sourceAssets, setSourceAssets] = useState<Asset[]>();
   const [targetAssets, setTargetAssets] = useState<Asset[]>();
@@ -873,10 +877,7 @@ export default function SwapScreen(): JSX.Element {
                       type={TransactionType.SWAP}
                       error={kycError}
                       showAlreadyVerifiedLink={
-                        !walletDesign ||
-                        (hasAuthenticatedCustomer &&
-                          !isActiveUserLoading &&
-                          customerKycCapabilities(activeUser).canLinkVerifiedAccount)
+                        !walletDesign || (hasAuthenticatedCustomer && !isActiveUserLoading && canLinkVerifiedAccount)
                       }
                     />
                   )}

@@ -155,6 +155,10 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
   const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
   const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
+  // The API decides whether the account may still be linked to a verified one (canLinkVerifiedAccount of /v2/user); an
+  // API without the field keeps the former rule, KYC level 0, until DFXswiss/backend#7485 is deployed.
+  const canLinkVerifiedAccount =
+    customerKycCapabilities(activeUser).canLinkVerifiedAccount ?? activeUser?.kyc.level === 0;
 
   // The app-wide bank accounts (BankAccountContext) load only when a DFX session starts, keep a failed load silent and
   // stay as they are when a sign-in replaces an open session of another DFX account, as the passkey wallet's own DFX
@@ -938,10 +942,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                       type={TransactionType.SELL}
                       error={kycError}
                       showAlreadyVerifiedLink={
-                        !walletDesign ||
-                        (hasAuthenticatedCustomer &&
-                          !isActiveUserLoading &&
-                          customerKycCapabilities(activeUser).canLinkVerifiedAccount)
+                        !walletDesign || (hasAuthenticatedCustomer && !isActiveUserLoading && canLinkVerifiedAccount)
                       }
                     />
                   )}
