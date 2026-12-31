@@ -214,6 +214,13 @@ test.describe('Passkey wallet: the contact book with wallet-api', () => {
 
     test(`${kind} account: the address of a payment is saved as a contact`, async ({ page }) => {
       test.setTimeout(900_000);
+      // No camera: the glass design offers «Enter address» only while there is no camera picture.
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'mediaDevices', {
+          configurable: true,
+          value: { getUserMedia: () => Promise.reject(new DOMException('No camera', 'NotFoundError')) },
+        });
+      });
       if (kind === 'password' && !(await passwordWalletOn(page, `E2E contact saved ${kind}`))) return;
       test.skip(!(await contactsOn()), 'wallet-api of the harness does not name features.contacts yet');
       const { accountId } = await fundedWallet(page, `E2E contact saved ${kind}`, kind);
