@@ -60,9 +60,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
     <div data-testid="row" data-label={label}>
       {children}
       {expansionItems.map((item) => (
-        <span key={item.label} data-testid="step" data-icon={item.icon ?? ''}>
-          {`${item.label}: ${item.text}`}
-        </span>
+        <span key={item.label} data-testid="step" data-icon={item.icon ?? ''}>{`${item.label}: ${item.text}`}</span>
       ))}
     </div>
   ),
@@ -71,9 +69,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
       {children}
     </div>
   ),
-  StyledIconButton: ({ onClick }: { onClick: () => void }) => (
-    <button aria-label="Increase limit" onClick={onClick} />
-  ),
+  StyledIconButton: ({ onClick }: { onClick: () => void }) => <button aria-label="Increase limit" onClick={onClick} />,
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, text: string) => text }),
@@ -157,10 +153,7 @@ describe('KycStatusTable', () => {
   it('shows the limit button exactly when the caller passes its action, whatever the level', () => {
     const onLimitIncrease = jest.fn();
     const { rerender } = render(
-      <KycStatusTable
-        kycInfo={info([step('ContactData', 'Completed')], 50)}
-        tradingLimit={{ limit: 500 } as never}
-      />,
+      <KycStatusTable kycInfo={info([step('ContactData', 'Completed')], 50)} tradingLimit={{ limit: 500 } as never} />,
     );
     expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
 
@@ -188,7 +181,7 @@ describe('KycStatus', () => {
   it.each([
     ['allows it', true, LIMIT_REQUEST],
     ['does not allow it', false, '/kyc'],
-  ])('falls back to the user without a KYC code and asks for a limit where the API %s', async (_, allowed, target) => {
+  ])('falls back to the user and asks for a limit where the API %s', async (_, allowed, target) => {
     mockKycHelper.canRequestLimitIncrease = allowed;
     // the level beside it decides nothing
     mockUserContext.user = { kyc: { level: allowed ? 0 : 50 }, tradingLimit: { limit: 100 } };
