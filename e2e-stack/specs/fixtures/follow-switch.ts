@@ -75,6 +75,15 @@ export async function followInviteSwitches(): Promise<{
 }
 
 /**
+ * Whether the API process of the case lets staff approve a YubiKey they registered on the dashboard themselves:
+ * `keySelfApproval` of its GET /v1/auth/hardwareKey/status, read as the app reads it (only a literal true counts, an API
+ * without the field is off). Recorded as `api:keySelfApproval=on|off`.
+ */
+export function followSelfApproval(status: { keySelfApproval?: unknown }): boolean {
+  return record('api:keySelfApproval', status.keySelfApproval === true);
+}
+
+/**
  * Whether the DFX API lets the account of this session take a further login address: `capabilities.canAddLoginAddress` of
  * its GET /v2/user, read as the app reads it (src/util/login-address.util.ts: only a literal true counts, a DFX API
  * without the field is off). Recorded as `api:canAddLoginAddress=on|off`. `question` is what the wallet then asks before

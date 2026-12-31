@@ -1,5 +1,5 @@
 import { ApiError, useAuthContext, useSessionContext } from '@dfx.swiss/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import {
   getHelperStatus,
@@ -8,7 +8,12 @@ import {
   helperSignsNamespace,
   signWithHelper,
 } from 'src/util/hardware-key-helper';
-import { readHardwareKeySession } from 'src/util/hardware-key-session';
+import {
+  HARDWARE_KEY_APPROVE_ROUTE,
+  HARDWARE_KEY_ROUTE,
+  HardwareKeyProofState,
+  readHardwareKeySession,
+} from 'src/util/hardware-key-session';
 import {
   getHardwareKeyAssertion,
   HardwareKeyWebAuthnAssertion,
@@ -37,9 +42,15 @@ import { useNavigation } from './navigation.hook';
 // session asks the local helper first, as the gate does. A helper that does not answer, has no YubiKey or does not sign
 // in the namespace of this approval cannot confirm it; the page then offers the browser when the account has a WebAuthn
 // key that counts (one touch to sign in there, one to approve), else it says that this device cannot confirm.
+//
+// Everything the page shows belongs to one session. Another token (a sign-in in another tab, another account, a renewed
+// proof) ends every running attempt, clears the list and the choice and loads the page again; the one exception is the
+// token of the page's own sign-in in the browser, after which the approval goes on.
 export type HardwareKeyApproveStep =
   | 'checking'
-  | 'not-offered' // the API does not offer the approval, or asks this session for no proof (a customer)
+  | 'not-offered' // the API does not offer the approval, or this session has no key to prove (a customer)
+  | 'prove' // the API asks for no proof yet, but the account has a key that counts: the staff sign-in proves it
+  | 'key-refused' // the API refuses the list: the key that proved the session cannot approve another one
   | 'none' // no key of the account waits
   | 'choose' // one key or several keys wait
   | 'working' // the helper signs, or an answer is checked
@@ -70,6 +81,7 @@ export interface HardwareKeyApprove extends ApproveState {
   tryAgain: () => void; // the same confirmation again, after a cancelled touch or a wrong key
   reload: () => void; // reads the status and the list again
   signInAgain: () => void;
+  prove: () => void; // the staff sign-in proves the session and leads back here
 }
 
 const STALE = Symbol('stale');
@@ -121,6 +133,30 @@ export function approveErrorStep(error: unknown): HardwareKeyApproveStep {
   return statusOf(error) === 401 ? 'session-expired' : 'error';
 }
 
+// The step of a refusal while the page loads, before any key was chosen: there is no confirmation to try again. A refused
+// key of the session needs a sign-in with another one, everything else a new load.
+export function loadErrorStep(error: unknown): HardwareKeyApproveStep {
+  switch (codeOf(error)) {
+    case HardwareKeyErrorCode.NOT_REQUIRED:
+      // the user of the session holds no role with a hardware key any more
+      return 'session-expired';
+    case HardwareKeyErrorCode.USER_INACTIVE:
+      // no sign-in and no new load helps: an administrator does
+      return 'not-offered';
+  }
+
+  const step = approveErrorStep(error);
+  switch (step) {
+    case 'session-expired':
+      return step;
+    case 'wrong-key':
+    case 'not-allowed':
+      return 'key-refused';
+    default:
+      return 'error';
+  }
+}
+
 type Guard = <T>(promise: Promise<T>) => Promise<T>;
 
 export function useHardwareKeyApprove(): HardwareKeyApprove {
@@ -133,7 +169,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
 
   const token = getAuthToken();
   const session = useMemo(() => readHardwareKeySession(token), [token]);
-  const hasToken = Boolean(token);
+  const isSignedIn = isLoggedIn && Boolean(token);
   const provenKeyId = session?.provenKeyId;
 
   // the functions of the contexts and of the API may be new in every render: the callbacks read the latest ones
@@ -147,7 +183,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   const inBrowser = useRef(false);
   // what the last load told: the account has a WebAuthn key that counts, and the ids of its WebAuthn keys
   const browserKeys = useRef<{ counts: boolean; ids: number[] }>({ counts: false, ids: [] });
-  // the approval that follows a sign-in in the browser, once the page holds the new token
+  // the approval that follows a sign-in in the browser, once the page holds exactly this new token
   const followUp = useRef<{ token: string; keyId: number } | undefined>(undefined);
 
   // the step as the callbacks know it, ahead of the render: a second click before it starts nothing again
@@ -192,9 +228,29 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     [move],
   );
 
-  const load = useCallback(async () => {
-    const guard = startAttempt();
+  // Whether the staff sign-in can prove this session. The paths of the status belong to the account, so the customer
+  // session of a staff member has them as well: the API tells by refusing it a challenge.
+  const canProve = useCallback(async (paths: HardwareKeyPath[]): Promise<boolean> => {
+    if (!paths.length) return false;
+    const { createLoginChallenge, createWebAuthnLoginOptions } = latest.current.auth;
+    try {
+      await (paths.includes(HardwareKeyPath.PIV) ? createLoginChallenge() : createWebAuthnLoginOptions());
+      return true;
+    } catch (e) {
+      if (codeOf(e) === HardwareKeyErrorCode.NOT_REQUIRED) return false;
+      throw e;
+    }
+  }, []);
+
+  // Ends what runs and forgets the list and the choice.
+  const clear = useCallback(() => {
+    endAttempt();
     show({ step: 'checking', keys: [], chosen: undefined });
+  }, [endAttempt, show]);
+
+  const load = useCallback(async () => {
+    clear();
+    const guard = startAttempt();
     try {
       // an API without the hardware-key routes offers nothing
       const status = await guard(
@@ -205,8 +261,11 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
       );
       if (!status || !offersSelfApproval(status)) return move('not-offered');
       // The API decides what a session without a counting proof is: one it asks for the proof signs in again (its key
-      // counts no more), one it asks for none has nothing to approve here. The app reads no role for it.
-      if (!status.proven) return move(status.required ? 'session-expired' : 'not-offered');
+      // counts no more), one it asks for none may prove a key that counts first. The app reads no role for it.
+      if (!status.proven) {
+        if (status.required) return move('session-expired');
+        return move((await guard(canProve(status.paths))) ? 'prove' : 'not-offered');
+      }
 
       const [keys, ownKeys] = await guard(
         Promise.all([latest.current.approval.getSelfApprovals(), latest.current.auth.getOwnKeys()]),
@@ -217,20 +276,21 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
       };
       show({ step: keys.length ? 'choose' : 'none', keys });
     } catch (e) {
-      fail(e);
+      if (e !== STALE) move(loadErrorStep(e));
     }
-  }, [fail, move, show, startAttempt]);
+  }, [canProve, clear, move, show, startAttempt]);
 
   useEffect(() => {
-    if (!isInitialized) return;
-    if (!isLoggedIn || !hasToken) return void latest.current.navigate('/login', { setRedirect: true });
-    void load();
-  }, [isInitialized, isLoggedIn, hasToken, load]);
+    if (isInitialized && !isSignedIn) latest.current.navigate('/login', { setRedirect: true });
+  }, [isInitialized, isSignedIn]);
 
   useEffect(() => endAttempt, [endAttempt]);
 
-  // Only the answer of the approval itself says that the key counts now.
-  const finish = useCallback((key: HardwareKey) => move(key.approved === true ? 'approved' : 'error'), [move]);
+  // Only the answer of the approval itself says that the key counts now, and only for the key that was sent.
+  const finish = useCallback(
+    (keyId: number, key: HardwareKey) => move(key.id === keyId && key.approved === true ? 'approved' : 'error'),
+    [move],
+  );
 
   // --- HELPER --- //
 
@@ -253,7 +313,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
         // only in the namespace the API names, and only with a helper that lists it
         if (!helperSignsNamespace(helper, namespace)) return offerBrowser();
         const signature = await guard(signWithHelper(message, namespace));
-        finish(await guard(latest.current.approval.verifySelfApproval({ keyId, challenge, signature })));
+        finish(keyId, await guard(latest.current.approval.verifySelfApproval({ keyId, challenge, signature })));
       } catch (e) {
         if (e instanceof HardwareKeyHelperError) return offerBrowser();
         fail(e);
@@ -291,7 +351,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
       try {
         const { createSelfApprovalWebAuthnOptions } = latest.current.approval;
         const assertion = await askForTouch(guard, () => createSelfApprovalWebAuthnOptions(keyId), touch);
-        finish(await guard(latest.current.approval.verifySelfApprovalWebAuthn({ keyId, ...assertion })));
+        finish(keyId, await guard(latest.current.approval.verifySelfApprovalWebAuthn({ keyId, ...assertion })));
       } catch (e) {
         fail(e);
       }
@@ -300,7 +360,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   );
 
   // The approval in the browser needs a session proven there. The new token reaches the API client with the next render,
-  // so the approval follows in the effect below.
+  // so the approval follows in the effect of the session below.
   const signInInBrowser = useCallback(
     async (keyId: number) => {
       inBrowser.current = true;
@@ -317,12 +377,17 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     [askForTouch, fail, startAttempt],
   );
 
-  useEffect(() => {
+  // --- THE SESSION --- //
+
+  // Runs once per session token. A layout effect: nothing of the session before is painted under the new one, and its
+  // late answers find their attempt ended (a late sign-in never replaces the new token).
+  useLayoutEffect(() => {
     const next = followUp.current;
-    if (!next || next.token !== token) return;
     followUp.current = undefined;
-    void approveInBrowser(next.keyId, 'second');
-  }, [token, approveInBrowser]);
+    if (!isInitialized || !isSignedIn) return clear();
+    if (next && next.token === token) return void approveInBrowser(next.keyId, 'second');
+    void load();
+  }, [token, isInitialized, isSignedIn, approveInBrowser, clear, load]);
 
   // --- ACTIONS --- //
 
@@ -343,6 +408,11 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     await logout();
   }, [endAttempt, logout]);
 
+  const prove = useCallback(() => {
+    const proofState: HardwareKeyProofState = { hardwareKeyTarget: HARDWARE_KEY_APPROVE_ROUTE };
+    latest.current.navigate(HARDWARE_KEY_ROUTE, { replace: true, state: proofState });
+  }, []);
+
   return {
     ...state,
     choose: (chosen) => setState((prev) => ({ ...prev, chosen })),
@@ -351,5 +421,6 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     tryAgain: () => run(inBrowser.current),
     reload: () => void load(),
     signInAgain: () => void signInAgain(),
+    prove,
   };
 }

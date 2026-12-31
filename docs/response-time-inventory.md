@@ -380,7 +380,8 @@ maximum of 500 ms and is entered by DFXswiss/app#2729:
   `node scripts/response-times/measure.js /hardware-key/approve` with an API that sends it.
 - **`POST /v1/auth/hardwareKey/selfApproval/challenge`, `/verify`, `/webAuthn/challenge` and `/webAuthn/verify`.** Reason:
   as above, and only the confirmation of the person sends them, so no page visit does. Run that delivers the figure: a
-  full-stack run outside the CI with such an API, once a case of `e2e-stack/specs/hardware-key.spec.ts` approves a key.
+  full-stack run outside the CI with such an API, whose describe "approval of a YubiKey registered on the dashboard" in
+  `e2e-stack/specs/hardware-key.spec.ts` then approves a key on each path.
 
 ## Calls with a higher maximum
 

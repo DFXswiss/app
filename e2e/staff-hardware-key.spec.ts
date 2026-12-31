@@ -1060,33 +1060,41 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     waiting?: (typeof FIRST_KEY)[]; // default: one key
     provenBy?: Path; // the key of the session (default: WebAuthn, which confirms with one touch)
     refusal?: { status: number; code?: string }; // the refused confirmation
+    listRefusal?: { status: number; code: string }; // the refused list of the waiting keys
+    unproven?: boolean; // the API asks for no proof, and the session has none
   }
 
-  // opens the page with a proven session; every approval route answers synthetically
+  // opens the page, with a proven session by default; every approval route answers synthetically
   async function openApproval(page: Page, scenario: ApprovalScenario = {}): Promise<void> {
+    const proven = !scenario.unproven;
+    const token = proven ? provenAdminToken(12 * 3600) : jwt({ role: 'Admin', exp: inSeconds(12 * 3600) });
     await installSyntheticApi(page, scenario);
     const base = '/v1/auth/hardwareKey';
     // registered later, so it answers before the routes above; what it does not know goes on to them
     await page.route(`**${base}**`, (route) => handle(route));
     await page.route(`**${base}/**`, (route) => handle(route));
-    await page.goto(`/hardware-key/approve?session=${provenAdminToken(12 * 3600)}`);
+    await page.goto(`/hardware-key/approve?session=${token}`);
 
     async function handle(route: Route): Promise<void> {
       const path = new URL(route.request().url()).pathname;
       if (path === `${base}/status`) {
         return fulfillJson(route, {
-          required: true,
+          required: proven,
           keyState: 'Active',
           fingerprint: FINGERPRINT,
-          proven: true,
+          proven,
           paths: scenario.paths ?? ['Piv', 'WebAuthn'],
           approvalRequired: true,
           keySelfApproval: scenario.offered ?? true,
-          nextStep: 'Done',
+          nextStep: proven ? 'Done' : 'Login',
         });
       }
       if (path === base) return fulfillJson(route, [{ id: 1, path: scenario.provenBy ?? 'WebAuthn' }]);
-      if (path === `${base}/selfApproval`) return fulfillJson(route, scenario.waiting ?? [FIRST_KEY]);
+      if (path === `${base}/selfApproval`) {
+        const { listRefusal } = scenario;
+        if (listRefusal) return fulfillJson(route, { ...listRefusal, statusCode: listRefusal.status }, listRefusal.status);
+        return fulfillJson(route, scenario.waiting ?? [FIRST_KEY]);
+      }
       if (path === `${base}/selfApproval/webAuthn/challenge`) {
         return fulfillJson(route, {
           challenge: 'CgsM',
@@ -1198,6 +1206,19 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     const menu = page.locator('#dfx-navigation-menu');
     await expect(menu.getByText('Deinen YubiKey für das Dashboard freigeben', { exact: true })).toBeVisible();
     await shot(page, 'hardware-key-approve-16-menu.png');
+  });
+
+  test('17 the YubiKey of the session cannot approve another one', async ({ page }) => {
+    await openApproval(page, { listRefusal: { status: 403, code: 'HardwareKeyApprovalPending' } });
+    const heading = 'Der YubiKey, mit dem du angemeldet bist, kann keinen anderen freigeben';
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await shot(page, 'hardware-key-approve-17-key-refused.png');
+  });
+
+  test('18 a session without a proof signs in with the YubiKey first', async ({ page }) => {
+    await openApproval(page, { unproven: true });
+    await expect(page.getByRole('heading', { name: 'Bestätige zuerst, wer du bist' })).toBeVisible();
+    await shot(page, 'hardware-key-approve-18-prove.png');
   });
 });
 

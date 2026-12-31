@@ -184,6 +184,13 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   9439: 'Compliance',
   // 9440: the page that approves a YubiKey registered on the dashboard (/hardware-key/approve)
   9440: 'Compliance',
+  // 9441 to 9443: the approval there of a key registered on the dashboard, with two touches in the browser (9441), with
+  // one in a session proven in the browser (9442) and with a helper that signs it (9443); 9444: the unproven role token
+  // of api-switch-off, which that page leads to the staff sign-in
+  9441: 'Compliance',
+  9442: 'Compliance',
+  9443: 'Compliance',
+  9444: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

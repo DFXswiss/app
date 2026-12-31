@@ -64,6 +64,7 @@ jest.mock('src/components/hardware-key/hardware-key-illustration', () => ({
 const mockAuth = {
   getStatus: jest.fn(),
   getOwnKeys: jest.fn(),
+  createLoginChallenge: jest.fn(),
   createWebAuthnLoginOptions: jest.fn(),
   verifyWebAuthnLogin: jest.fn(),
 };
@@ -101,7 +102,7 @@ jest.mock('src/util/hardware-key-webauthn', () => ({
   getHardwareKeyAssertion: (options: unknown, signal: AbortSignal) => mockWebAuthn.get(options, signal),
 }));
 
-import { approveErrorStep, useHardwareKeyApprove } from 'src/hooks/hardware-key-approve.hook';
+import { approveErrorStep, loadErrorStep, useHardwareKeyApprove } from 'src/hooks/hardware-key-approve.hook';
 import { HardwareKeyErrorCode } from 'src/hooks/hardware-key.hook';
 import HardwareKeyApproveScreen from 'src/screens/hardware-key-approve.screen';
 import { HardwareKeyHelperError, HELPER_PROBE_TIMEOUT_MS } from 'src/util/hardware-key-helper';
@@ -138,8 +139,13 @@ const status = (fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
+// replaces the session from outside the page, as a sign-in in another tab or the renewal of the proof does
+let setSession: (token?: string) => void;
+const replaceSession = (token?: string) => act(() => setSession(token));
+
 function Auth({ children, initial, isLoggedIn }: PropsWithChildren<{ initial?: string; isLoggedIn: boolean }>) {
   const [token, setToken] = useState(initial);
+  setSession = setToken;
   return <mockAuthContext.Provider value={{ token, setToken, isLoggedIn }}>{children}</mockAuthContext.Provider>;
 }
 
@@ -183,8 +189,10 @@ const TITLES = {
   choose: 'Compare the codes',
   done: 'Your YubiKey is approved',
   error: 'This step could not be completed',
+  keyRefused: 'The YubiKey you signed in with cannot approve another one',
   none: 'No registration waits for you',
   notOffered: 'This is not available at the moment',
+  prove: 'First confirm who you are',
   signIn: 'Please sign in again',
   touch: 'Touch your YubiKey',
   wrongKey: 'This is not your registered YubiKey',
@@ -200,6 +208,7 @@ beforeEach(() => {
     { id: PIV_KEY, path: 'Piv' },
     { id: BROWSER_KEY, path: 'WebAuthn' },
   ]);
+  mockAuth.createLoginChallenge.mockResolvedValue({ challenge: 'helper-login' });
   mockAuth.createWebAuthnLoginOptions.mockResolvedValue({ challenge: 'login' });
   mockAuth.verifyWebAuthnLogin.mockResolvedValue({ accessToken: BROWSER_SESSION });
   mockApproval.getSelfApprovals.mockResolvedValue([FIRST]);
@@ -248,13 +257,56 @@ describe('the session', () => {
   it.each([
     ['a customer', { role: 'User' }],
     ['a staff role', { role: 'Support' }],
-  ])('says calmly that nothing is offered to %s the API asks for no proof', async (_, claims) => {
-    mockAuth.getStatus.mockResolvedValue(status({ required: false, proven: false }));
+  ])('says calmly that nothing is offered to %s with no key that counts and no proof to give', async (_, claims) => {
+    mockAuth.getStatus.mockResolvedValue(status({ required: false, proven: false, paths: [] }));
     renderPage(jwt(claims));
 
     expect(await heading(TITLES.notOffered)).toBeInTheDocument();
+    expect(mockAuth.createLoginChallenge).not.toHaveBeenCalled();
+    expect(mockAuth.createWebAuthnLoginOptions).not.toHaveBeenCalled();
     expect(mockAuth.getOwnKeys).not.toHaveBeenCalled();
     expectNoApprovalRequest();
+  });
+
+  // the API asks for the proof nowhere yet, but its approval counts only for a proven session
+  it.each([
+    ['a key of the DFX YubiKey app', ['Piv', 'WebAuthn'], 'createLoginChallenge', 'createWebAuthnLoginOptions'],
+    ['a key of the browser only', ['WebAuthn'], 'createWebAuthnLoginOptions', 'createLoginChallenge'],
+  ] as const)('offers the staff sign-in to an unproven session with %s', async (_, paths, asked, notAsked) => {
+    mockAuth.getStatus.mockResolvedValue(status({ required: false, proven: false, paths }));
+    renderPage(jwt({ role: 'Compliance' }));
+
+    expect(await heading(TITLES.prove)).toHaveFocus();
+    expect(mockAuth[asked]).toHaveBeenCalledTimes(1);
+    expect(mockAuth[notAsked]).not.toHaveBeenCalled();
+    expectNoApprovalRequest();
+
+    await click('Sign in with your YubiKey');
+    expect(mockNavigate).toHaveBeenCalledWith('/hardware-key', {
+      replace: true,
+      state: { hardwareKeyTarget: '/hardware-key/approve' },
+    });
+    expect(mockLogout).not.toHaveBeenCalled();
+  });
+
+  // the paths belong to the account: the customer session of a staff member has them as well
+  it('offers no staff sign-in to a session that the API gives no challenge', async () => {
+    mockAuth.getStatus.mockResolvedValue(status({ required: false, proven: false }));
+    mockAuth.createLoginChallenge.mockRejectedValue(apiError(403, HardwareKeyErrorCode.NOT_REQUIRED));
+    renderPage(jwt({ role: 'User' }));
+
+    expect(await heading(TITLES.notOffered)).toBeInTheDocument();
+    expectNoApprovalRequest();
+  });
+
+  it('shows an error, not a missing offer, when the question for a challenge gets no answer', async () => {
+    mockAuth.getStatus.mockResolvedValue(status({ required: false, proven: false }));
+    mockAuth.createLoginChallenge.mockRejectedValueOnce(apiError(500));
+    renderPage(jwt({ role: 'Compliance' }));
+
+    expect(await heading(TITLES.error)).toBeInTheDocument();
+    await click('Try again');
+    expect(await heading(TITLES.prove)).toBeInTheDocument();
   });
 
   it('asks for a new sign-in when the API counts the proof of the session no more', async () => {
@@ -269,6 +321,120 @@ describe('the session', () => {
     renderPage(jwt({ role: 'RoleOfTheFuture', hardwareKey: PIV_KEY }));
 
     expect(await heading(TITLES.choose)).toBeInTheDocument();
+  });
+});
+
+describe('a session replaced while the page is open', () => {
+  const OTHER_SESSION = jwt({ role: 'Support', hardwareKey: 9 });
+
+  it('drops the list and the choice, and loads the page again for the new session', async () => {
+    renderPage();
+    await choose(FIRST.comparisonCode);
+    const list = deferred<unknown>();
+    mockApproval.getSelfApprovals.mockReturnValue(list.promise);
+
+    replaceSession(OTHER_SESSION);
+
+    expect(screen.queryByText(FIRST.comparisonCode)).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+    await waitFor(() => expect(mockApproval.getSelfApprovals).toHaveBeenCalledTimes(2));
+    expect(mockClientToken).toBe(OTHER_SESSION);
+    await act(async () => list.resolve([FIRST, SECOND]));
+
+    // also a key with the same id is not chosen any more
+    screen.getAllByRole('radio').forEach((radio) => expect(radio).not.toBeChecked());
+    expect(screen.getByRole('button', { name: 'Approve this YubiKey' })).toBeDisabled();
+  });
+
+  it('never shows the late list of the session before', async () => {
+    const [before, after] = [deferred<unknown>(), deferred<unknown>()];
+    mockApproval.getSelfApprovals.mockReturnValueOnce(before.promise).mockReturnValueOnce(after.promise);
+    renderPage();
+    await waitFor(() => expect(mockApproval.getSelfApprovals).toHaveBeenCalledTimes(1));
+
+    replaceSession(OTHER_SESSION);
+    await waitFor(() => expect(mockApproval.getSelfApprovals).toHaveBeenCalledTimes(2));
+    await act(async () => before.resolve([FIRST]));
+    expect(screen.queryByText(FIRST.comparisonCode)).not.toBeInTheDocument();
+    await act(async () => after.resolve([SECOND]));
+
+    expect(screen.getByText(SECOND.comparisonCode)).toBeVisible();
+    expect(screen.queryByText(FIRST.comparisonCode)).not.toBeInTheDocument();
+  });
+
+  it('never replaces the new token by the late sign-in of the session before', async () => {
+    mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+    const signIn = deferred<unknown>();
+    mockAuth.verifyWebAuthnLogin.mockReturnValue(signIn.promise);
+    await confirm();
+    await click('Confirm with two touches');
+    await waitFor(() => expect(mockAuth.verifyWebAuthnLogin).toHaveBeenCalled());
+
+    replaceSession(OTHER_SESSION);
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
+    await act(async () => signIn.resolve({ accessToken: BROWSER_SESSION }));
+
+    expect(mockSetToken).not.toHaveBeenCalled();
+    expect(mockClientToken).toBe(OTHER_SESSION);
+    expect(screen.getByRole('heading', { name: TITLES.choose })).toBeInTheDocument();
+    expect(mockApproval.createSelfApprovalWebAuthnOptions).not.toHaveBeenCalled();
+  });
+
+  it('starts no approval when another token arrives in place of the one of its own sign-in', async () => {
+    mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+    // the sign-in of the page is overtaken before the page renders its token
+    mockSetToken.mockImplementationOnce(() => queueMicrotask(() => setSession(OTHER_SESSION)));
+    const signIn = deferred<unknown>();
+    mockAuth.verifyWebAuthnLogin.mockReturnValue(signIn.promise);
+    await confirm();
+    await click('Confirm with two touches');
+    await waitFor(() => expect(mockAuth.verifyWebAuthnLogin).toHaveBeenCalled());
+
+    await act(async () => signIn.resolve({ accessToken: BROWSER_SESSION }));
+
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
+    expect(mockSetToken).toHaveBeenCalledWith(BROWSER_SESSION);
+    expect(mockClientToken).toBe(OTHER_SESSION);
+    expect(mockAuth.getStatus).toHaveBeenCalledTimes(2);
+    expect(mockApproval.createSelfApprovalWebAuthnOptions).not.toHaveBeenCalled();
+  });
+
+  it('closes the open prompt, and sends nothing of its late answer', async () => {
+    const touch = deferred<unknown>();
+    mockWebAuthn.get.mockReturnValue(touch.promise);
+    await confirm(BROWSER_SESSION);
+    await waitFor(() => expect(mockWebAuthn.get).toHaveBeenCalled());
+
+    replaceSession(OTHER_SESSION);
+
+    expect((mockWebAuthn.get.mock.calls[0][1] as AbortSignal).aborted).toBe(true);
+    await act(async () => touch.resolve({ credentialId: 'late' }));
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
+    expect(mockApproval.verifySelfApprovalWebAuthn).not.toHaveBeenCalled();
+  });
+
+  it('shows no late approval of the session before', async () => {
+    const answer = deferred<unknown>();
+    mockApproval.verifySelfApproval.mockReturnValue(answer.promise);
+    await confirm();
+    await waitFor(() => expect(mockApproval.verifySelfApproval).toHaveBeenCalled());
+
+    replaceSession(OTHER_SESSION);
+    await act(async () => answer.resolve(approvedKey(FIRST.id)));
+
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: TITLES.done })).not.toBeInTheDocument();
+  });
+
+  it('shows nothing any more once the session is gone, and leads to the login', async () => {
+    renderPage();
+    await choose(FIRST.comparisonCode);
+
+    replaceSession(undefined);
+
+    expect(screen.queryByText(FIRST.comparisonCode)).not.toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
+    expect(mockAuth.getStatus).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -418,11 +584,17 @@ describe('with the DFX YubiKey app', () => {
     expect(mockWebAuthn.get).not.toHaveBeenCalled();
   });
 
-  it.each([[{ approved: false }], [{}]])('claims no approval for an answer that names none (%o)', async (fields) => {
-    mockApproval.verifySelfApproval.mockResolvedValue({ id: FIRST.id, ...fields });
+  it.each([
+    ['names none', { id: FIRST.id, approved: false }],
+    ['leaves it out', { id: FIRST.id }],
+    ['is about another key', approvedKey(SECOND.id)],
+    ['names no key', { approved: true }],
+  ])('claims no approval for an answer that %s', async (_, answer) => {
+    mockApproval.verifySelfApproval.mockResolvedValue(answer);
     await confirm();
 
     expect(await heading(TITLES.error)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: TITLES.done })).not.toBeInTheDocument();
   });
 
   // decided before the app is asked to sign: its status is enough
@@ -444,7 +616,7 @@ describe('with the DFX YubiKey app', () => {
 
   async function expectBrowserOffer(): Promise<void> {
     expect(await heading(TITLES.browser)).toBeInTheDocument();
-    expect(buttons()).toEqual(['Confirm with a touch', 'Back to the list']);
+    expect(buttons()).toEqual(['Confirm with two touches', 'Back to the list']);
     expect(mockApproval.verifySelfApproval).not.toHaveBeenCalled();
     // the touches start only on the click
     expect(mockAuth.createWebAuthnLoginOptions).not.toHaveBeenCalled();
@@ -528,13 +700,17 @@ describe('the two touches in the browser after the app could not confirm', () =>
       return Promise.resolve({ challenge: 'approval' });
     });
     await confirm();
-    await click('Confirm with a touch');
+    await click('Confirm with two touches');
 
     expect(await heading(TITLES.touch)).toBeInTheDocument();
-    expect(screen.getByText('This is the first of two touches: it signs you in.')).toBeVisible();
+    expect(
+      screen.getByText('First of two touches, with the YubiKey that you already use on this site: it signs you in.'),
+    ).toBeVisible();
     await act(async () => first.resolve({ credentialId: 'login-cred' }));
 
-    expect(await screen.findByText('This is the second touch: it approves your YubiKey.')).toBeVisible();
+    expect(
+      await screen.findByText('Second touch, with the same YubiKey: it approves your new YubiKey.'),
+    ).toBeVisible();
     expect(mockAuth.verifyWebAuthnLogin).toHaveBeenCalledWith({ challenge: 'login', credentialId: 'login-cred' });
     expect(mockSetToken).toHaveBeenCalledWith(BROWSER_SESSION);
     expect(approvalToken).toBe(BROWSER_SESSION);
@@ -554,7 +730,7 @@ describe('the two touches in the browser after the app could not confirm', () =>
   it('repeats the sign-in in the browser after a cancelled first touch', async () => {
     mockWebAuthn.get.mockRejectedValueOnce(cancelled());
     await confirm();
-    await click('Confirm with a touch');
+    await click('Confirm with two touches');
 
     expect(await heading(TITLES.cancelled)).toBeInTheDocument();
     expect(mockSetToken).not.toHaveBeenCalled();
@@ -567,7 +743,7 @@ describe('the two touches in the browser after the app could not confirm', () =>
   it('repeats only the approval after a cancelled second touch', async () => {
     mockWebAuthn.get.mockResolvedValueOnce({ credentialId: 'login-cred' }).mockRejectedValueOnce(cancelled());
     await confirm();
-    await click('Confirm with a touch');
+    await click('Confirm with two touches');
 
     expect(await heading(TITLES.cancelled)).toBeInTheDocument();
     await click('Try again');
@@ -581,7 +757,7 @@ describe('the two touches in the browser after the app could not confirm', () =>
     async (code) => {
       mockAuth.createWebAuthnLoginOptions.mockRejectedValue(apiError(403, code));
       await confirm();
-      await click('Confirm with a touch');
+      await click('Confirm with two touches');
 
       expect(await heading(TITLES.cannotConfirm)).toBeInTheDocument();
       expect(mockWebAuthn.get).not.toHaveBeenCalled();
@@ -591,7 +767,7 @@ describe('the two touches in the browser after the app could not confirm', () =>
   it('shows an error when the options get no answer, without a touch', async () => {
     mockAuth.createWebAuthnLoginOptions.mockRejectedValue(apiError(500));
     await confirm();
-    await click('Confirm with a touch');
+    await click('Confirm with two touches');
 
     expect(await heading(TITLES.error)).toBeInTheDocument();
     expect(mockWebAuthn.get).not.toHaveBeenCalled();
@@ -600,7 +776,7 @@ describe('the two touches in the browser after the app could not confirm', () =>
   it('names a wrong key when the API refuses the touched one', async () => {
     mockAuth.verifyWebAuthnLogin.mockRejectedValue(apiError(403, HardwareKeyErrorCode.NOT_REGISTERED));
     await confirm();
-    await click('Confirm with a touch');
+    await click('Confirm with two touches');
 
     expect(await heading(TITLES.wrongKey)).toBeInTheDocument();
     expect(mockApproval.createSelfApprovalWebAuthnOptions).not.toHaveBeenCalled();
@@ -614,12 +790,22 @@ describe('a session proven in the browser', () => {
     await confirm(BROWSER_SESSION);
 
     expect(await heading(TITLES.touch)).toBeInTheDocument();
-    expect(screen.queryByText(/of two touches|second touch/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Use the YubiKey that you already use on this site, not the new one.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/two touches|second touch/i)).not.toBeInTheDocument();
     await act(async () => touch.resolve({ credentialId: 'cred' }));
 
     expect(await heading(TITLES.done)).toBeInTheDocument();
     expect(mockHelper.getHelperStatus).not.toHaveBeenCalled();
     expect(mockAuth.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+  });
+
+  it('claims no approval for an answer about another key', async () => {
+    mockApproval.verifySelfApprovalWebAuthn.mockResolvedValue(approvedKey(SECOND.id));
+    await confirm(BROWSER_SESSION);
+
+    expect(await heading(TITLES.error)).toBeInTheDocument();
   });
 
   it('approves only the second key after the first one was chosen and cancelled', async () => {
@@ -720,15 +906,103 @@ describe('the refusals of the API', () => {
     expect(buttons()).toEqual(actions);
   });
 
-  it('asks for a new sign-in and comes back here', async () => {
-    mockApproval.getSelfApprovals.mockRejectedValue(apiError(403, HardwareKeyErrorCode.PROOF_REQUIRED));
-    renderPage();
+  // before any key is chosen there is no confirmation to try again: each state offers what helps
+  const listRefusals = {
+    keyRefused: [
+      apiError(403, HardwareKeyErrorCode.APPROVAL_PENDING),
+      apiError(403, HardwareKeyErrorCode.SELF_APPROVAL_NOT_ALLOWED),
+      apiError(403, HardwareKeyErrorCode.NOT_REGISTERED),
+      apiError(403, HardwareKeyErrorCode.PENDING),
+      apiError(403, HardwareKeyErrorCode.REJECTED),
+      apiError(403, HardwareKeyErrorCode.REVOKED),
+      apiError(401, HardwareKeyErrorCode.SIGNATURE_INVALID),
+      apiError(401, HardwareKeyErrorCode.CLIENT_DATA_INVALID),
+      apiError(401, HardwareKeyErrorCode.COUNTER_REGRESSION),
+    ],
+    signIn: [
+      apiError(403, HardwareKeyErrorCode.PROOF_REQUIRED),
+      apiError(403, HardwareKeyErrorCode.SESSION_MISMATCH),
+      apiError(403, HardwareKeyErrorCode.NOT_REQUIRED),
+      apiError(401),
+    ],
+    error: [
+      apiError(409, HardwareKeyErrorCode.STATUS_CONFLICT),
+      apiError(404, HardwareKeyErrorCode.NOT_FOUND),
+      apiError(401, HardwareKeyErrorCode.CHALLENGE_INVALID),
+      apiError(503, HardwareKeyErrorCode.WEBAUTHN_UNAVAILABLE),
+      apiError(403, 'SomeCodeOfTheFuture'),
+      apiError(404),
+      apiError(500),
+      apiError(),
+    ],
+  };
+  const named = (errors: ReturnType<typeof apiError>[]) =>
+    errors.map((e): [string, unknown] => [`${e.statusCode ?? 'no answer'} ${e.code ?? ''}`.trim(), e]);
 
+  async function expectSignInAgain(): Promise<void> {
     await click('Sign in again');
-
     expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
     await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+  }
+
+  it.each(named(listRefusals.keyRefused))(
+    'says that the key of the session cannot approve when the list is refused with %s',
+    async (_, error) => {
+      mockApproval.getSelfApprovals.mockRejectedValue(error);
+      renderPage();
+
+      expect(await heading(TITLES.keyRefused)).toHaveFocus();
+      expect(buttons()).toEqual(['Sign in again', 'Check again']);
+      expect(loadErrorStep(error)).toBe('key-refused');
+      await expectSignInAgain();
+    },
+  );
+
+  it('sends an inactive user to an administrator', async () => {
+    const error = apiError(403, HardwareKeyErrorCode.USER_INACTIVE);
+    mockApproval.getSelfApprovals.mockRejectedValue(error);
+    renderPage();
+
+    expect(await heading(TITLES.notOffered)).toBeInTheDocument();
+    expect(screen.getByText(/ask a DFX administrator/)).toBeVisible();
+    expect(loadErrorStep(error)).toBe('not-offered');
   });
+
+  it('reads the list again after an administrator approved the key of the session', async () => {
+    mockApproval.getSelfApprovals.mockRejectedValueOnce(apiError(403, HardwareKeyErrorCode.APPROVAL_PENDING));
+    renderPage();
+
+    expect(await heading(TITLES.keyRefused)).toBeInTheDocument();
+    await click('Check again');
+    expect(await heading(TITLES.choose)).toBeInTheDocument();
+  });
+
+  it.each(named(listRefusals.signIn))(
+    'asks for a new sign-in and comes back here when the list is refused with %s',
+    async (_, error) => {
+      mockApproval.getSelfApprovals.mockRejectedValue(error);
+      renderPage();
+
+      expect(await heading(TITLES.signIn)).toBeInTheDocument();
+      expect(buttons()).toEqual(['Sign in again']);
+      expect(loadErrorStep(error)).toBe('session-expired');
+      await expectSignInAgain();
+    },
+  );
+
+  it.each(named(listRefusals.error))(
+    'shows an error that a new load can solve when the list ends with %s',
+    async (_, error) => {
+      mockApproval.getSelfApprovals.mockRejectedValueOnce(error);
+      renderPage();
+
+      expect(await heading(TITLES.error)).toBeInTheDocument();
+      expect(buttons()).toEqual(['Try again']);
+      expect(loadErrorStep(error)).toBe('error');
+      await click('Try again');
+      expect(await heading(TITLES.choose)).toBeInTheDocument();
+    },
+  );
 
   it.each([
     ['already-approved', apiError(409, HardwareKeyErrorCode.STATUS_CONFLICT)],

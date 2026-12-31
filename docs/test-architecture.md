@@ -4181,7 +4181,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
   `src/__tests__/hardware-key-approve-screen.test.tsx` does so for the page that approves a YubiKey registered on the
   dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper and browser prompt; a green run
-  proves which screen each answer and refusal code leads to, not that the API offers the routes, that a helper signs the
+  proves which screen each answer and refusal code leads to and that nothing of a session stays or arrives late once the
+  test's auth state holds another token, not that the API offers the routes, that a helper signs the
   namespace of the approval or that the approved key opens the dashboard.
   The staff sign-in has no switch of this app; it follows the API's switch `hardwareKeyLogin` through the status
   answer `required` and the pending session the API mints only while that switch is on. `hardware-key-gate.test.tsx`
@@ -4519,7 +4520,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/hardware-key` before the menu can be opened (`navigation.test.tsx` covers it).
   `/hardware-key/approve` (wallet 9440) proves the session through the helper, stays on the page and follows the signal
   `keySelfApproval` the run's API answers: without it the page says it is not available and calls no approval route,
-  with it the list is empty. No case approves a key there, so a green run does not prove an approval.
+  with it the list is empty. Three cases on `api-approval` (wallets 9441 to 9443) register a YubiKey with the requests
+  the dashboard sends (`fixtures/hardware-key-dashboard.ts`, origin `http://localhost:3002`) and approve it on the page:
+  with two touches after a helper that cannot sign the approval, with one touch in a session proven in the browser and
+  through a helper that signs it; the database then names the owner as the approver, the list is empty and the key signs
+  in. They skip while the API of the run does not send `keySelfApproval: true`, so such a run does not prove an
+  approval; every case records the position as `api:keySelfApproval=on|off`, and the others run in both. The case of the
+  unproven role token (`api-switch-off`, wallet 9444) proves the way to the staff sign-in and back, or without the
+  signal that nothing is offered. No case opens the real dashboard.
   The admin page approves and rejects a Pending key and revokes an active key on `api` (which runs `hardwareKeyLogin`
   as backend `src/config/environments/loc.ts` sets it). The admin role check for a non-admin role runs on `api` only:
   the gate proves first (by itself), then the page's role check refuses.

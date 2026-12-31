@@ -128,12 +128,25 @@ function KeyChoice({ approve }: { approve: HardwareKeyApprove }): JSX.Element {
   );
 }
 
+// Which YubiKey the touch means (never the one that waits), and what each of two touches does.
+function touchDetails(touch: HardwareKeyApprove['touch'], t: (key: string) => string): string {
+  switch (touch) {
+    case 'first':
+      return t('First of two touches, with the YubiKey that you already use on this site: it signs you in.');
+    case 'second':
+      return t('Second touch, with the same YubiKey: it approves your new YubiKey.');
+    default:
+      return t('Use the YubiKey that you already use on this site, not the new one.');
+  }
+}
+
 function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate(NS, key);
   const reload = { label: t('Check again'), onClick: approve.reload };
   const tryAgain = { label: t('Try again'), onClick: approve.tryAgain };
   const toList = { label: t('Back to the list'), onClick: approve.reload };
+  const signInAgain = { label: t('Sign in again'), onClick: approve.signInAgain };
 
   switch (approve.step) {
     case 'checking':
@@ -145,6 +158,27 @@ function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
         text: t(
           'You cannot approve a YubiKey here yourself at the moment. If your new YubiKey waits for approval, ask a DFX administrator.',
         ),
+      };
+
+    case 'prove':
+      return {
+        title: t('First confirm who you are'),
+        text: t(
+          'To approve a new YubiKey, you first sign in with the YubiKey that you already use on this site. You will come back to this page.',
+        ),
+        plugged: true,
+        primary: { label: t('Sign in with your YubiKey'), onClick: approve.prove },
+      };
+
+    case 'key-refused':
+      return {
+        title: t('The YubiKey you signed in with cannot approve another one'),
+        text: t(
+          'Sign in again with a YubiKey that a DFX administrator approved for this site. You will come back to this page.',
+        ),
+        details: t('If you have no such YubiKey, ask a DFX administrator to approve your new one.'),
+        primary: signInAgain,
+        secondary: reload,
       };
 
     case 'none':
@@ -176,11 +210,7 @@ function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
       return {
         title: t('Touch your YubiKey'),
         text: t('Touch the gold contact of your YubiKey now. Your browser may show its own window for this.'),
-        details:
-          approve.touch &&
-          (approve.touch === 'first'
-            ? t('This is the first of two touches: it signs you in.')
-            : t('This is the second touch: it approves your YubiKey.')),
+        details: touchDetails(approve.touch, t),
         busy: true,
         plugged: true,
       };
@@ -189,10 +219,10 @@ function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
       return {
         title: t('Confirm in your browser'),
         text: t(
-          'The DFX YubiKey app on this computer cannot confirm this approval, so this step uses your browser. Press the button and touch your YubiKey twice: once to sign in, once to approve.',
+          'The DFX YubiKey app on this computer cannot confirm this approval, so this step uses your browser. Press the button and touch the YubiKey that you already use on this site twice: once to sign in, once to approve.',
         ),
         plugged: true,
-        primary: { label: t('Confirm with a touch'), onClick: approve.confirmInBrowser },
+        primary: { label: t('Confirm with two touches'), onClick: approve.confirmInBrowser },
         secondary: toList,
       };
 
@@ -255,7 +285,7 @@ function useStepContent(approve: HardwareKeyApprove): StepContent | undefined {
       return {
         title: t('Please sign in again'),
         text: t('Your sign-in no longer counts for this step. Sign in again; you will come back to this page.'),
-        primary: { label: t('Sign in again'), onClick: approve.signInAgain },
+        primary: signInAgain,
       };
 
     case 'error':
