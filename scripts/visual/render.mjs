@@ -15,8 +15,9 @@
 // - a committed linux file of a rendered spec that no test took is removed, and so is the macOS file of such a spec;
 // - without names, also the linux files of specs that left the gate are removed, in every part.
 // A spec that rendered nothing and a rendered file that is no complete PNG end the run without a change, and so does a
-// link in place of a baseline or of a directory above it: a write through it would change another file. New bytes are
-// first written beside the baselines; only when all of them are on the disk do they take their places. Within a spec
+// link in place of a baseline or of a directory above it: a write through it would change another file. Names that
+// differ only in case end it as well, two rendered ones already in the container: a disk that ignores case, as macOS has
+// by default, takes both for one file. New bytes are first written beside the baselines; only when all of them are on the disk do they take their places. Within a spec
 // that rendered, the file of a skipped test is removed like one no test takes any more, so look at every changed and
 // removed file before you commit.
 //
@@ -37,10 +38,17 @@ const LINUX = /^[A-Za-z0-9._-]+-chromium-linux\.png$/;
 const DARWIN = /^[A-Za-z0-9._-]+-chromium-darwin\.png$/;
 const PART = /^([1-9]\d?)\/([1-9]\d?)$/;
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
+/** The shell command that copies the files of `from` to `to`, unless names there differ only in case. */
+export const collect = (from, to) =>
+  [
+    `{ ! ls ${from} | sort -f | uniq -Di | grep . || { echo 'the names above differ only in case' >&2; false; }; }`,
+    `cp -r ${from}/. ${to}`,
+  ].join(' && ');
 const IN_CONTAINER = [
   'npm ci --ignore-scripts --no-audit --no-fund',
   'npx playwright test --project=chromium --update-snapshots=all "$@"',
   'npx playwright test --config scripts/visual/keep-matching.config.ts',
+  collect(BASELINE_DIR, '/rendered'),
 ].join(' && ');
 
 /** The names and the part of a call, or null for a wrong call. */
@@ -85,13 +93,16 @@ export function fileArgument(spec) {
   return `/e2e/${spec.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}$`;
 }
 
-/** The arguments of `docker` that render `specs` of the checkout `root` into `renderedDir`. */
+/**
+ * The arguments of `docker` that render `specs` of the checkout `root` into `renderedDir`, by way of a volume of the
+ * container in place of the baselines: it tells names apart by case, which `renderedDir` may not.
+ */
 export function dockerArgs({ root, image, renderedDir, specs }) {
   return [
     ...['run', '--rm', '--ipc=host', '--platform', 'linux/arm64'],
     ...['-e', 'CI=true', '-e', 'COMMITTED_DIR=/committed', '-e', `RENDERED_DIR=/work/${BASELINE_DIR}`],
     ...['-v', `${root}:/work`, '-v', '/work/node_modules'],
-    ...['-v', `${renderedDir}:/work/${BASELINE_DIR}`],
+    ...['-v', `/work/${BASELINE_DIR}`, '-v', `${renderedDir}:/rendered`],
     ...['-v', `${path.join(root, BASELINE_DIR)}:/committed:ro`],
     ...['-w', '/work', image, 'bash', '-c', IN_CONTAINER, 'render', ...specs.map(fileArgument)],
   ];

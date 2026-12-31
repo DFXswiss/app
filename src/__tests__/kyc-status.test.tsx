@@ -3,12 +3,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { KycStatus, KycStatusTable } from '../components/kyc-status';
 
 // The KYC status of the account screen and the KYC overview. Whether a completed KYC offers the limit request is the
-// API's requestLimitIncrease of the session's account (useKycHelper().canRequestLimitIncrease), never the KYC level.
+// API's requestLimitIncrease of the session's account (useKycHelper().canRequestLimitIncrease, and in the fallback
+// without KYC info the capability of useCustomerUser), never the KYC level.
 
 const mockNavigate = jest.fn();
 const mockGetKycInfo = jest.fn();
 const mockUserContext: { user?: { kyc: { level: number; hash?: string }; tradingLimit: unknown } } = {};
 const mockKycHelper = { canRequestLimitIncrease: false };
+const mockCustomerUser: { user?: { capabilities?: object } } = {};
 
 // The SDK ships ES modules that Jest does not transform, so its enums and isStepDone are mirrored here.
 jest.mock('@dfx.swiss/react', () => ({
@@ -69,7 +71,9 @@ jest.mock('@dfx.swiss/react-components', () => ({
       {children}
     </div>
   ),
-  StyledIconButton: ({ onClick }: { onClick: () => void }) => <button aria-label="Increase limit" onClick={onClick} />,
+  StyledIconButton: ({ onClick, isLoading }: { onClick: () => void; isLoading?: boolean }) => (
+    <button aria-label="Increase limit" data-loading={Boolean(isLoading)} onClick={onClick} />
+  ),
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, text: string) => text }),
@@ -83,6 +87,7 @@ jest.mock('../hooks/kyc-helper.hook', () => ({
     canRequestLimitIncrease: mockKycHelper.canRequestLimitIncrease,
   }),
 }));
+jest.mock('../hooks/customer-user.hook', () => ({ useCustomerUser: () => mockCustomerUser }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
 const LIMIT_REQUEST = { pathname: '/support/issue', search: '?issue-type=LimitRequest' };
@@ -104,6 +109,7 @@ async function renderStatus(showStartButton?: boolean) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockKycHelper.canRequestLimitIncrease = false;
+  mockCustomerUser.user = {};
   mockUserContext.user = { kyc: { level: 10, hash: 'HASH' }, tradingLimit: { limit: 100 } };
 });
 
@@ -179,28 +185,34 @@ describe('KycStatus', () => {
   });
 
   it.each([
-    ['allows it', true, LIMIT_REQUEST],
-    ['does not allow it', false, '/kyc'],
-  ])('falls back to the user and asks for a limit where the API %s', async (_, allowed, target) => {
-    mockKycHelper.canRequestLimitIncrease = allowed;
+    ['offers it', 0, { requestLimitIncrease: { available: true } }, LIMIT_REQUEST],
+    ['names the missing KYC', 50, { requestLimitIncrease: { available: false, missingPrerequisite: 'Kyc' } }, '/kyc'],
+    ['sends no capability', 50, undefined, '/kyc'],
+  ])('leads the fallback limit button where the API %s', async (_, level, capabilities, target) => {
+    mockCustomerUser.user = capabilities ? { capabilities } : {};
     // the level beside it decides nothing
-    mockUserContext.user = { kyc: { level: allowed ? 0 : 50 }, tradingLimit: { limit: 100 } };
+    mockUserContext.user = { kyc: { level }, tradingLimit: { limit: 100 } };
     await renderStatus();
 
     expect(mockGetKycInfo).not.toHaveBeenCalled();
-    expect(screen.getByText(`Level ${allowed ? 0 : 50}`)).toBeInTheDocument();
+    expect(screen.getByText(`Level ${level}`)).toBeInTheDocument();
     expect(screen.getByText('100 CHF')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Increase limit' })).toHaveAttribute('data-loading', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'Increase limit' }));
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledWith(target);
   });
 
   it('falls back to the user when the KYC info cannot be read', async () => {
     mockGetKycInfo.mockRejectedValueOnce(new Error('unavailable'));
-    await renderStatus();
+    render(<KycStatus />);
+    expect(screen.getByRole('button', { name: 'Increase limit' })).toHaveAttribute('data-loading', 'true');
+    await act(async () => undefined);
 
     expect(mockGetKycInfo).toHaveBeenCalledWith('HASH');
     expect(screen.getByText('Level 10')).toBeInTheDocument();
     expect(screen.queryByTestId('step')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Increase limit' })).toHaveAttribute('data-loading', 'false');
   });
 
   it('continues open steps with the limit button and the start button', async () => {
