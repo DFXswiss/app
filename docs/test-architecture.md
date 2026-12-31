@@ -3350,8 +3350,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   sell form shows its normal exchange rate and payment information. A green run proves how the sell page renders
   the banner and its absence for those answers. It does not prove production auth, that the API answers
   `LikelyReturn` for a real address, or that the API returns that quote.
-- **The sell KYC-0 link visual answers the API itself.** `e2e/sell-kyc0-link.spec.ts` (`Sell - KYC level 0 without
-  bank account`) passes a synthetic unsigned JWT as `session` and fulfils the bootstrap GETs (`/v1/language`,
+- **The sell KYC-0 link visual answers the API itself.** `e2e/sell-kyc0-link.spec.ts`
+  (`Sell - KYC level 0 without bank account`) passes a synthetic unsigned JWT as `session` and fulfils the bootstrap
+  GETs (`/v1/language`,
   `/v1/fiat`, `/v1/asset`, `/v1/country`, `/v1/setting/infoBanner`), `GET /v1/bankAccount` with an empty list,
   `GET /v1/sell/address-check` with `Ok`, `GET /v2/user` with KYC level 0 and the capability
   `canLinkVerifiedAccount` the API derives from it (the link follows the capability where the API sends it, and an
