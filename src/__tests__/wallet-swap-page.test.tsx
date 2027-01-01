@@ -25,7 +25,7 @@ jest.mock('../components/home/wallet-swap/wallet-swap-spark.hook', () => ({
     pay: (...args: unknown[]) => mockPaySpark(spark, ...args),
     confirmation: mockConfirmation,
     status: (id: string) => mockSparkStatus(spark, id),
-    follow: () => mockFollow(spark),
+    follow: (id: string) => mockFollow(spark, id),
   }),
 }));
 jest.mock('../components/home/wallet/passkey-spark', () => ({ usePasskeySpark: () => mockSpark }));
@@ -153,7 +153,8 @@ describe('WalletSwapPage', () => {
     });
     await expect(client.paymentStatus(LIGHTNING, 'send-1')).resolves.toBe('notSent');
     expect(steps).toEqual(['read', 'state']);
-    expect(mockFollow).toHaveBeenCalledWith(mockSpark);
+    // The session is told which payment to follow from now on: its held request needs the id.
+    expect(mockFollow).toHaveBeenCalledWith(mockSpark, 'send-1');
     expect(mockSparkStatus).toHaveBeenCalledWith(mockSpark, 'send-1');
     expect(mockStatus).not.toHaveBeenCalled();
 

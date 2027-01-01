@@ -1,5 +1,10 @@
 import { isWalletNetworkEnabled, sparkStateSignError, type WalletConfig } from '@dfx.swiss/core';
-import type { SparkWalletSession, SparkWalletStopReason, WalletDestination } from '@dfx.swiss/core';
+import type {
+  SparkWalletSendResult,
+  SparkWalletSession,
+  SparkWalletStopReason,
+  WalletDestination,
+} from '@dfx.swiss/core';
 import { useSparkWallet, useWalletApi } from '@dfx.swiss/react';
 import type { SparkWalletInterface } from '@dfx.swiss/react';
 import type { KeyRing } from '@dfx.swiss/wallet';
@@ -7,6 +12,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type JSX,
@@ -75,6 +81,10 @@ export type PasskeySpark =
       lookups?: SparkLookups;
       deviceLnurl?: SparkLnurlDevice;
       confirmation: SparkConfirmation;
+      // Holds wallet-api's request for one signed send open (`followSend` of the session, `GET send/:id` with
+      // `waitSeconds`): it answers as soon as the status of the send changes, or when its wait is over. It only reads
+      // and does not touch the wallet's own `sending`. Absent in a scope that builds no session of its own.
+      followSend?: (sendId: string) => Promise<SparkWalletSendResult>;
     };
 
 // What confirms a Lightning send of the open wallet, as sparkSession of wallet-client.ts builds its gate: an e-mail
@@ -222,6 +232,12 @@ function SparkLink({
   // The lookup routes of scan to pay, with the session of this wallet (GET and POST /v1/wallet/lnurl/lookups).
   const { createLnurlLookup, getLnurlLookup, renewLnurlLookup } = useWalletApi(token);
   const confirmation = sparkConfirmationOf(open);
+  // The held read of one send, on the session of this wallet; it keeps its identity while the session is the same. A
+  // session that offers none (the handbook's scripted one) hands none on.
+  const followSend = useMemo(
+    () => (typeof session?.followSend === 'function' ? (sendId: string) => session.followSend(sendId) : undefined),
+    [session],
+  );
 
   useEffect(() => {
     onChange(
@@ -233,9 +249,10 @@ function SparkLink({
             lookups: { createLnurlLookup, getLnurlLookup, renewLnurlLookup },
             ...(deviceLnurl ? { deviceLnurl } : {}),
             confirmation,
+            ...(followSend ? { followSend } : {}),
           },
     );
-  }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);
+  }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation, followSend]);
   useEffect(() => () => onChange(undefined), []);
 
   return null;

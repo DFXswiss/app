@@ -59,9 +59,9 @@ export interface WalletSwapFlowProps {
   lightning: SwapLightningBalance;
   // Set while a prepared Lightning or Spark payment waits for the person's yes.
   confirmation?: SwapConfirmation;
-  // The state of a Lightning or Spark payment as the wallet's Spark session names it with this render (the session's
-  // sends, which it reads again by itself): the result page follows it, so a payment that was on its way and is refused
-  // or confirmed later does not stay "sent".
+  // The state of a Lightning or Spark payment as the wallet's Spark session names it with this render (wallet-api's
+  // held request for the send, and the session's sends): the result page follows it, so a payment that was on its way
+  // and is refused or confirmed later does not stay "sent".
   lightningStatus?: (paymentId: string) => SwapPaymentStatus | undefined;
   // Back into the wallet.
   onDone: () => void;
@@ -695,8 +695,9 @@ function SwapDone({
       current = false;
     };
   }, [client, pair, paymentId, live]);
-  // The Spark session reads its sends again by itself too (its own refresh, and the read the effect above asks for):
-  // what it names of this payment is taken over when it changes, without a live event.
+  // wallet-api sends no live event for a Spark send: the read above starts the held request for this payment, which
+  // answers as soon as its status changes and is asked again until the payment is final. What the Spark session names
+  // of the payment is taken over when it changes.
   useEffect(() => {
     if (listed !== undefined) setStatus(listed);
   }, [listed]);

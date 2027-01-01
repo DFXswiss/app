@@ -1702,7 +1702,9 @@ Spark-Adresse schon zu einem anderen DFX-Konto, sagt die Seite das und legt kein
    Rückzahlung, zeigt der eine Eintrag im Verlauf der Wallet (wallet-api), nie eine Abfrage bei DFX. Die Seite folgt dem
    Stand der Zahlung bei wallet-api, solange sie offen ist: Lehnt das Netzwerk eine Bitcoin-Zahlung später ab oder
    meldet wallet-api eine Lightning- oder Spark-Zahlung, die noch unterwegs war, als nicht bezahlt, steht dort **The
-   payment to DFX did not go out**. Eine Bitcoin-Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt
+   payment to DFX did not go out**. Für eine Lightning- oder Spark-Zahlung sendet wallet-api kein Live-Ereignis; die
+   Seite hält deshalb die Anfrage von wallet-api zu dieser Zahlung offen, die antwortet, sobald sich ihr Stand ändert,
+   und stellt sie neu, bis die Zahlung endgültig ist. Eine Bitcoin-Zahlung, die mit **Speed up** durch ihre schnellere Fassung bestätigt
    wurde, gilt als gesendet; nur eine stornierte nicht.
 
 Eine signierte Zahlung, deren Absenden keine Antwort bekam, bleibt auf der Seite und wird mit **Try again** noch einmal

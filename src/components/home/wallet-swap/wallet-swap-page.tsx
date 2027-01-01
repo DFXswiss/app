@@ -36,11 +36,12 @@ export default function WalletSwapPage({ pairs, order, onDone, onBusy, onVerify 
       kept: () => keptSwapPayment(getOpenPasskey()) as KeptSwap | undefined,
       resubmit: resubmitBitcoinSwap,
       // A Lightning or Spark payment may still be on its way when the wallet's send ends (`pending`), and wallet-api can
-      // refuse it later: the Spark session reads its sends again and names the state of this one. What that read
-      // changes also reaches the page by itself, with the render it causes (`lightningStatus` below).
+      // refuse it later: the Spark session reads its sends again and from then on holds wallet-api's request for this
+      // send open, which answers as soon as its status changes (wallet-api sends no live event for a Spark send). What
+      // either says also reaches the page by itself, with the render it causes (`lightningStatus` below).
       paymentStatus: async (pair, paymentId) => {
         if (pair.payment === 'bitcoin') return bitcoinSwapStatus(paymentId);
-        await latest.current.payment.follow();
+        await latest.current.payment.follow(paymentId);
         return latest.current.payment.status(paymentId);
       },
     }),

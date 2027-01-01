@@ -1,6 +1,6 @@
-import type { SparkWalletPreparedSend } from '@dfx.swiss/core';
+import type { SparkWalletPreparedSend, SparkWalletSendResult } from '@dfx.swiss/core';
 import type { SparkWalletInterface } from '@dfx.swiss/react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   PASSKEY_ERROR_FEE_CHANGED,
   PASSKEY_ERROR_NOT_SENT,
@@ -131,24 +131,59 @@ export function sparkSendState(status: string): SwapPaymentStatus | undefined {
   return ON_ITS_WAY_STATUSES.includes(status) ? 'sent' : undefined;
 }
 
+// What wallet-api's held request says of a send (`outcome` of the session's `followSend`) as the state of the payment
+// to DFX. `pending` is signed and on its way; an end without the package's word that a new payment is allowed, and
+// `unknown` or `open`, name no state.
+export function sparkFollowState({
+  outcome,
+  mayPayAgain,
+}: Pick<SparkWalletSendResult, 'outcome' | 'mayPayAgain'>): SwapPaymentStatus | undefined {
+  if (outcome === 'published') return 'confirmed';
+  if (outcome === 'pending') return 'sent';
+  return NOT_PAID_STATUSES.includes(outcome) && mayPayAgain ? 'notSent' : undefined;
+}
+
+// wallet-api sends no live event for the status of a Spark send, so the payment is followed through its held request
+// (`GET spark/send/:id` with `waitSeconds`), which answers as soon as the status changes. The package ends one follow
+// after its own wait as `pending`; the next one is asked right after it, with this distance so that an answer that
+// comes at once cannot spin. A request that failed is asked again, first after FOLLOW_RETRY_MS, then doubled up to
+// FOLLOW_RETRY_MAX_MS.
+export const FOLLOW_AGAIN_MS = 1_000;
+export const FOLLOW_RETRY_MS = 1_000;
+export const FOLLOW_RETRY_MAX_MS = 30_000;
+
 export interface SparkSwapPayment {
   pay: (pair: SwapPair, order: SwapOrder) => Promise<SwapPayResult>;
   // Set while the prepared payment waits for the person's yes.
   confirmation?: SwapConfirmation;
-  // The state of a payment `pay` named as sent (its `paymentId`), as the Spark session knows it with this render: the
-  // row of the send in the session's sends, which wallet-api lists, and until that list holds it what the payment ended
-  // with. A payment that was still on its way (`pending`) so changes to confirmed or not sent when wallet-api settles
-  // it. Undefined for a payment the session does not know, or whose state wallet-api cannot name yet.
+  // The state of a payment `pay` named as sent (its `paymentId`), as the Spark session knows it with this render: what
+  // wallet-api's held request last said of it (`follow`), the row of the send in the session's sends, and until either
+  // names it what the payment ended with. A payment that was still on its way (`pending`) so changes to confirmed or
+  // not sent when wallet-api settles it. Undefined for a payment the session does not know, or whose state wallet-api
+  // cannot name yet.
   status: (paymentId: string) => SwapPaymentStatus | undefined;
-  // Reads the session's sends again at wallet-api; their answer comes with the next render (`status`).
-  follow: () => Promise<void>;
+  // Follows the payment from now on, until it is final or the page is left: reads the session's sends once and keeps
+  // wallet-api's held request for this send open, one after the other. What they say comes with a render (`status`).
+  follow: (paymentId: string) => Promise<void>;
+}
+
+interface Sent {
+  id: string;
+  state: SwapPaymentStatus;
+  // wallet-api settled it: nothing changes this state any more.
+  final: boolean;
 }
 
 export function useSparkSwapPayment(spark: PasskeySpark | undefined): SparkSwapPayment {
   const running = useRef<Run | undefined>(undefined);
   // The payment `pay` last named as sent, with what the package said of it then: the hook closes the package's send
-  // (resetSend), so the id stays here and the session's list of sends names what becomes of it.
-  const sent = useRef<{ id: string; state: SwapPaymentStatus } | undefined>(undefined);
+  // (resetSend), so the id stays here, and the held request and the session's list of sends name what becomes of it.
+  const sent = useRef<Sent | undefined>(undefined);
+  // The payment whose state is followed through wallet-api's held request.
+  const [watched, setWatched] = useState<string>();
+  // Counts what the held request said, so that its answer renders.
+  const [, setFollowed] = useState(0);
+  const followSend = spark?.status === 'open' ? spark.followSend : undefined;
   const wallet = spark?.status === 'open' ? spark.wallet : undefined;
   const byPassword = spark?.status === 'open' && spark.confirmation === 'password';
   const sending = wallet?.sending;
@@ -186,7 +221,8 @@ export function useSparkSwapPayment(spark: PasskeySpark | undefined): SparkSwapP
       const result = resultOf(sending, current, byPassword);
       if (result?.kind === 'sent' && sending.stage === 'done') {
         // `pending` is signed and still on its way: not final, its end comes with the session's sends.
-        sent.current = { id: result.paymentId, state: sending.result.outcome === 'published' ? 'confirmed' : 'sent' };
+        const published = sending.result.outcome === 'published';
+        sent.current = { id: result.paymentId, state: published ? 'confirmed' : 'sent', final: published };
       }
       end(result);
       // Its end is shown here, not again on the send page; one that is not known stays for that page to follow.
@@ -206,6 +242,41 @@ export function useSparkSwapPayment(spark: PasskeySpark | undefined): SparkSwapP
     },
     [],
   );
+
+  // The held request of the watched payment, asked again until wallet-api names its end. No timer is the path here:
+  // every answer is wallet-api's own, given when the status changed or its wait was over.
+  useEffect(() => {
+    if (watched === undefined || !followSend) return;
+    if (sent.current?.id === watched && sent.current.final) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let retry = FOLLOW_RETRY_MS;
+    const ask = (): void => {
+      // A request that cannot even start counts like one that failed.
+      new Promise<SparkWalletSendResult>((resolve) => resolve(followSend(watched))).then(
+        (result) => {
+          if (stopped) return;
+          retry = FOLLOW_RETRY_MS;
+          const state = sparkFollowState(result);
+          if (state !== undefined) {
+            sent.current = { id: watched, state, final: result.final };
+            setFollowed((count) => count + 1);
+          }
+          if (!result.final) timer = setTimeout(ask, FOLLOW_AGAIN_MS);
+        },
+        () => {
+          if (stopped) return;
+          timer = setTimeout(ask, retry);
+          retry = Math.min(retry * 2, FOLLOW_RETRY_MAX_MS);
+        },
+      );
+    };
+    ask();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [watched, followSend]);
 
   function pay(pair: SwapPair, order: SwapOrder): Promise<SwapPayResult> {
     const { payment } = pair;
@@ -233,13 +304,16 @@ export function useSparkSwapPayment(spark: PasskeySpark | undefined): SparkSwapP
   }
 
   function status(paymentId: string): SwapPaymentStatus | undefined {
+    const known = sent.current?.id === paymentId ? sent.current : undefined;
+    // An end wallet-api named stays; a list of sends read before it must not take it back.
+    if (known?.final) return known.state;
     const listed = wallet && [...wallet.sends.open, ...wallet.sends.recent].find((send) => send.id === paymentId);
     // wallet-api's row is newer than the end of the payment; a status it cannot name yet keeps what is known.
-    const known = sent.current?.id === paymentId ? sent.current.state : undefined;
-    return (listed && sparkSendState(listed.status)) ?? known;
+    return (listed && sparkSendState(listed.status)) ?? known?.state;
   }
 
-  async function follow(): Promise<void> {
+  async function follow(paymentId: string): Promise<void> {
+    setWatched(paymentId);
     await wallet?.refresh();
   }
 

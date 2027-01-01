@@ -104,17 +104,24 @@ let byPassword = false;
 let sessionStatus = 'running';
 // The sends wallet-api lists for the account, as the session read them last.
 let sends: { open: Listed[]; recent: Listed[] } = { open: [], recent: [] };
+// wallet-api's held request for one send, as the open session offers it; absent where the scope builds no session.
+const followSend = jest.fn();
+let held = true;
 const open = (sending: Stage): PasskeySpark =>
   ({
     status: 'open',
     wallet: { session: { status: sessionStatus }, sending, sends, ...actions },
     confirmation: byPassword ? 'password' : 'passkey',
+    ...(held ? { followSend } : {}),
   }) as unknown as PasskeySpark;
 
 beforeEach(() => {
   byPassword = false;
   sessionStatus = 'running';
   sends = { open: [], recent: [] };
+  held = true;
+  // A request that is held and not answered, unless a test answers it.
+  followSend.mockReset().mockReturnValue(new Promise(() => undefined));
   forgetSparkSendConfirmations();
   Object.values(actions).forEach((action) => action.mockReset());
   actions.send.mockResolvedValue(undefined);
@@ -516,10 +523,166 @@ describe('useSparkSwapPayment: the state of a payment that went out', () => {
 
   it('reads the sends of the session again when asked to follow, and nothing without a session', async () => {
     const shown = await sent('pending');
-    await act(async () => shown.current().follow());
+    await act(async () => shown.current().follow('send-1'));
     expect(actions.refresh).toHaveBeenCalledTimes(1);
     await shown.to(undefined);
-    await expect(shown.current().follow()).resolves.toBeUndefined();
+    await act(async () => {
+      await expect(shown.current().follow('send-1')).resolves.toBeUndefined();
+    });
+    expect(actions.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+// wallet-api sends no live event for the status of a Spark send, and the package ends its own follow after its wait as
+// `pending`. So the page keeps wallet-api's held request for the payment open, one after the other, until the payment
+// is final: the later end reaches the result page by wallet-api's own answer and not by the session's periodic read.
+describe('useSparkSwapPayment: the held request of a payment on its way', () => {
+  const answer = (outcome: string, final: boolean, mayPayAgain = false) => ({ outcome, final, mayPayAgain, send: {} });
+
+  async function pending() {
+    const shown = page();
+    await pay(shown);
+    await shown.stage('confirming', { prepared: prepared() });
+    await confirm(shown);
+    await shown.done('pending', false);
+    await shown.to(open({ stage: 'idle' }));
+    return shown;
+  }
+  const follow = (shown: Shown, id = 'send-1') => act(async () => shown.current().follow(id));
+  // In steps of at most a second, so that a request a timer started is answered before the next timer is due.
+  const after = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 1_000) {
+      await act(async () => void jest.advanceTimersByTime(Math.min(left, 1_000)));
+    }
+  };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('holds no request before the page asks to follow the payment', async () => {
+    await pending();
+    expect(followSend).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['expired', 'notSent'],
+    ['failed', 'notSent'],
+    ['refused', 'notSent'],
+    ['published', 'confirmed'],
+  ])(
+    'takes the end %s from the held request, without a read of the sends, and asks no more',
+    async (outcome, state) => {
+      const shown = await pending();
+      let settle: (value: unknown) => void = () => undefined;
+      followSend.mockReturnValueOnce(new Promise((resolve) => (settle = resolve)));
+      await follow(shown);
+      expect(followSend.mock.calls).toEqual([['send-1']]);
+      expect(shown.current().status('send-1')).toBe('sent');
+      // The session's sends still list nothing of it: only wallet-api's answer to the held request names the end.
+      await act(async () => settle(answer(outcome, true, outcome !== 'published')));
+      expect(shown.current().status('send-1')).toBe(state);
+      expect(actions.refresh).toHaveBeenCalledTimes(1);
+      await after(120_000);
+      expect(followSend).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('asks again after a follow that ended while the payment was still on its way', async () => {
+    const shown = await pending();
+    followSend
+      .mockResolvedValueOnce(answer('pending', false))
+      .mockResolvedValueOnce(answer('pending', false))
+      .mockResolvedValueOnce(answer('expired', true, true));
+    await follow(shown);
+    expect(followSend).toHaveBeenCalledTimes(1);
+    expect(shown.current().status('send-1')).toBe('sent');
+    await after(1_000);
+    expect(followSend).toHaveBeenCalledTimes(2);
+    expect(shown.current().status('send-1')).toBe('sent');
+    await after(1_000);
+    expect(followSend).toHaveBeenCalledTimes(3);
+    expect(shown.current().status('send-1')).toBe('notSent');
+    await after(120_000);
+    expect(followSend).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps an end wallet-api named against a list of sends read before it', async () => {
+    const shown = await pending();
+    followSend.mockResolvedValueOnce(answer('expired', true, true));
+    sends = { open: [{ id: 'send-1', status: 'publishing' }], recent: [] };
+    await shown.to(open({ stage: 'idle' }));
+    await follow(shown);
+    await shown.to(open({ stage: 'idle' }));
+    expect(shown.current().status('send-1')).toBe('notSent');
+  });
+
+  it.each([
+    ['an end without the word that a new payment is allowed', answer('failed', true, false)],
+    ['an outcome it cannot name', answer('unknown', false)],
+  ])('keeps what is known after %s', async (_, result) => {
+    const shown = await pending();
+    followSend.mockResolvedValueOnce(result);
+    await follow(shown);
+    expect(shown.current().status('send-1')).toBe('sent');
+  });
+
+  it('asks a request that failed again, each time after a longer wait, and at once after an answer', async () => {
+    const shown = await pending();
+    followSend
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(answer('published', true));
+    await follow(shown);
+    expect(followSend).toHaveBeenCalledTimes(1);
+    await after(999);
+    expect(followSend).toHaveBeenCalledTimes(1);
+    await after(1);
+    expect(followSend).toHaveBeenCalledTimes(2);
+    await after(1_999);
+    expect(followSend).toHaveBeenCalledTimes(2);
+    await after(1);
+    expect(followSend).toHaveBeenCalledTimes(3);
+    await after(4_000);
+    expect(followSend).toHaveBeenCalledTimes(4);
+    expect(shown.current().status('send-1')).toBe('confirmed');
+  });
+
+  it('holds no request for a payment the package already named as paid', async () => {
+    const shown = page();
+    await pay(shown);
+    await shown.stage('confirming', { prepared: prepared() });
+    await confirm(shown);
+    await shown.done('published', false);
+    await shown.to(open({ stage: 'idle' }));
+    await follow(shown);
+    expect(followSend).not.toHaveBeenCalled();
+    expect(shown.current().status('send-1')).toBe('confirmed');
+  });
+
+  it('holds no second request when the page asks for the same payment again', async () => {
+    const shown = await pending();
+    await follow(shown);
+    await follow(shown);
+    await shown.to(open({ stage: 'idle' }));
+    expect(followSend).toHaveBeenCalledTimes(1);
+    expect(actions.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops with the page: no new request, and a late answer changes nothing', async () => {
+    const shown = await pending();
+    followSend.mockRejectedValueOnce(new Error('offline'));
+    await follow(shown);
+    shown.view.unmount();
+    await after(120_000);
+    expect(followSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the sends only where the scope offers no held request', async () => {
+    held = false;
+    const shown = await pending();
+    await follow(shown);
+    expect(followSend).not.toHaveBeenCalled();
     expect(actions.refresh).toHaveBeenCalledTimes(1);
   });
 });
