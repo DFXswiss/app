@@ -112,10 +112,12 @@ import {
 } from './fixtures/password-wallet';
 import { deskAfterReload, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
+import { NO_RECORDING } from './fixtures/no-recording';
 import { WALLET_NAME } from './fixtures/wallet-texts';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+test.use(NO_RECORDING);
 
 /** The words of the open wallet through Settings › Export › Export recovery phrase, with the password it asks for. */
 async function wordsWithPassword(page: Page, password: string): Promise<string | undefined> {
@@ -180,12 +182,13 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
   test.afterEach(async ({ context }, testInfo) => {
     if (testInfo.status === testInfo.expectedStatus) return;
+    // The headings alone: the text of a page here can hold the recovery words.
     for (const [index, open] of context.pages().entries()) {
-      const text = await open
-        .locator('body')
-        .innerText()
-        .catch(() => '(closed)');
-      console.log(`--- page ${index} ${open.url()}\n${text.slice(0, 1500)}`);
+      const headings = await open
+        .getByRole('heading')
+        .allInnerTexts()
+        .catch(() => ['(closed)']);
+      console.log(`--- page ${index} ${open.url()}\n${headings.join('\n')}`);
     }
   });
 
@@ -253,9 +256,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect(words).toBeDefined();
     expect(regtestReceiveAddress(words!, 0)).toBe(address);
     const bytes = seed.seeds[0].ciphertext.toString('latin1');
-    for (const word of words!.split(' ').filter((item) => item.length >= 4)) {
-      expect(bytes.includes(word), `the ciphertext holds "${word}" as plaintext`).toBe(false);
-    }
+    const readable = words!.split(' ').filter((word) => word.length >= 4 && bytes.includes(word)).length;
+    expect(readable, 'words the ciphertext holds as plaintext').toBe(0);
     await page.getByRole('button', { name: 'Done' }).click();
     await page.keyboard.press('Escape');
 
@@ -508,7 +510,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expectDesk(page);
 
-    expect(await wordsWithPassword(page, 'not the password 0')).toBeUndefined();
+    const refused = (await wordsWithPassword(page, 'not the password 0')) === undefined;
+    expect(refused, 'a wrong password shows no words').toBe(true);
     await leaveSettingsStep(page, wordsStep(page));
     const words = await wordsWithPassword(page, PASSWORD);
     expect(words).toBeDefined();

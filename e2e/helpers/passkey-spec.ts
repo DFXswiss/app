@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from '../passkey-desk-authenticator';
 import { installPasskeyBrandAssets } from './passkey-brand-assets';
 import { portfolioRoute } from './passkey-portfolio';
-import { openSettingsGroup, receiveScan } from './passkey-wallet';
+import { openSettingsGroup, receiveScan, waitForFolds } from './passkey-wallet';
 
 // The desk runs against wallet-api (front-api /v1/wallet/*). On localhost walletApiBitcoinNetwork()
 // answers regtest, so every Bitcoin address the device derives from DESK_PRF_BYTES starts with bcrt1q.
@@ -623,8 +623,9 @@ export async function openSettingsAtRest(page: Page): Promise<void> {
 }
 
 export async function openRevoke(page: Page): Promise<void> {
-  await openSettings(page);
+  await openSettingsAtRest(page);
   await page.getByRole('button', { name: 'Danger zone' }).click();
+  await waitForFolds(page);
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
 
@@ -1237,14 +1238,8 @@ async function expectFitsViewport(page: Page, panel: Locator, dfx?: Locator): Pr
 
 // The lens keeps a copy of the label until it lands. A screenshot can otherwise capture both copies.
 export async function waitForGlassRest(page: Page): Promise<void> {
-  // The settings slide up from below.
-  await page.evaluate(() =>
-    Promise.all(
-      Array.from(document.querySelectorAll('[role="dialog"]')).flatMap((sheet) =>
-        sheet.getAnimations().map((animation) => animation.finished.catch(() => undefined)),
-      ),
-    ),
-  );
+  // The settings slide up from below, and their rows unfold.
+  await waitForFolds(page);
   await expect(page.locator('[data-glass-lifted], [data-glass-sliding], [data-glass-pressed]')).toHaveCount(0);
 }
 
