@@ -12,6 +12,7 @@ const mockStartStep = jest.fn();
 const mockAddTransferClient = jest.fn();
 const mockCancelStep = jest.fn();
 const mockReloadUser = jest.fn();
+const mockRefreshUser = jest.fn();
 const mockLogout = jest.fn();
 const mockIsStepDone = jest.fn();
 const mockDelay = jest.fn();
@@ -202,6 +203,8 @@ jest.mock('react-icons/fa', () => ({ FaHandshake: () => <span /> }));
 jest.mock('src/contexts/app-handling.context', () => ({ useAppHandlingContext: () => mockApp }));
 jest.mock('src/contexts/layout.context', () => ({ useLayoutContext: () => ({ rootRef: { current: null } }) }));
 jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => mockWallet }));
+// when the provider loads the user again is its own rule: session-user-refresh.test.tsx
+jest.mock('src/contexts/session-user.context', () => ({ useSessionUser: () => ({ refreshUser: mockRefreshUser }) }));
 jest.mock('src/hooks/app-params.hook', () => ({ useAppParams: () => mockParams }));
 jest.mock('../components/error-hint', () => ({
   ErrorHint: ({ message, onBack }: any) => (
@@ -594,6 +597,13 @@ describe('KycScreen on the wallet page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(mockOnDone).toHaveBeenCalledTimes(1);
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  // The page offers no limit request, so a user that does not allow it is not asked for again.
+  it('asks for no fresh user after the last step', async () => {
+    await walletOverview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
+    expect(mockRefreshUser).not.toHaveBeenCalled();
+    expect(mockReloadUser).not.toHaveBeenCalled();
   });
 
   it('names its inner way back to the wallet page: a step and the mail hint go back to the overview', async () => {

@@ -1,15 +1,16 @@
-import { useUserContext } from '@dfx.swiss/react';
 import { StyledLink } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 
 // The link to an already verified account. The API decides whether the account may still be linked
-// (canLinkVerifiedAccount of GET /v2/user); a missing or malformed field hides the link.
+// (canLinkVerifiedAccount of GET /v2/user of the session's account, useCustomerUser); a missing or malformed field hides
+// the link.
 export function AlreadyVerifiedLink(): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
-  const { user } = useUserContext();
+  const { user } = useCustomerUser();
   const canLink = customerKycCapabilities(user).canLinkVerifiedAccount;
 
   if (!canLink) return <></>;

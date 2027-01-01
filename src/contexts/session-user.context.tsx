@@ -1,15 +1,26 @@
-import { useAuthContext, User, useSessionContext, useUser } from '@dfx.swiss/react';
-import { createContext, PropsWithChildren, useContext, useEffect, useState } from 'react';
+import { useAuthContext, User, useSessionContext, useUser, useUserContext } from '@dfx.swiss/react';
+import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react';
 
 // The API computes a user's capabilities from the role of the session that loads it. The SDK's user
 // context loads the user again only when the login state flips: a switch of the session while logged
 // in (another address of the account, a new login on top of the old one) keeps the user of the
 // previous session, capabilities included, and its single loading flag cannot tell whose load is
-// running. This provider therefore loads the user itself, once per session: the SDK's user fetch
-// reads the session token when it is called, the answer is tagged with the session it was requested
-// for, and only an answer for the current session is handed out. Until it arrived, after a failed
-// load and after a switch, no user is handed out, so nothing decides on another session's data. It
-// holds no access rule: the API decides, this only keeps the data of the right session.
+// running. This provider therefore loads the user itself: the SDK's user fetch reads the session
+// token when it is called, the answer is tagged with the session it was requested for, and only an
+// answer for the current session is handed out. Until it arrived, after a failed first load and after
+// a switch, no user is handed out, so nothing decides on another session's data. It holds no access
+// rule: the API decides, this only keeps the data of the right session.
+//
+// It is also the one place that knows which user is the newest:
+// - Which answer: the loads are numbered when they start; an answer counts only while no load that
+//   started later has answered. A failed load changes nothing and does not count as done.
+// - For which account: the one of the session the load started in; a change of the session drops
+//   every load before it.
+// - When it is loaded again: on a change of the session; on request (refreshUser), once per reason;
+//   and when the SDK replaces its user after a load started here with the SDK's user already known.
+//   The age of the SDK's new object is unknown (its loads have no order and it tells no failure), so
+//   it is a reason to load, never a newer answer.
+// A load here leaves the SDK's loading flag alone, so no screen is replaced by a spinner for it.
 
 interface SessionUserInterface {
   // The user loaded for the current session, undefined while it is not (yet) known.
@@ -21,6 +32,13 @@ interface SessionUserInterface {
   // The identity of the current session (sessionIdentity), undefined while logged out: a reader that waits for the user
   // binds its wait to it, so a wait of a session left behind never counts for the next one.
   session?: string;
+  // Whether this user is newer than the one the SDK holds: its load started when the SDK already had a user.
+  isNewest?: boolean;
+  // Whether a later load of the same session is running; the user known so far stays handed out.
+  isRefreshing?: boolean;
+  // Loads the user of the current session again, once per reason: a reason whose load is running or has succeeded loads
+  // nothing, one whose load failed loads again.
+  refreshUser?: (reason: string) => void;
 }
 
 const SessionUserContext = createContext<SessionUserInterface>({});
@@ -38,41 +56,79 @@ interface SessionAnswer {
   key: string;
   // The SDK types an empty answer as undefined; it hands out no user.
   user?: User;
+  isNewest: boolean;
 }
 
 export function SessionUserProvider({ children }: PropsWithChildren): JSX.Element {
   const { session } = useAuthContext();
   const { isLoggedIn } = useSessionContext();
+  const { user: sdkUser } = useUserContext();
   const { getUser } = useUser();
 
   const key = isLoggedIn && session ? sessionIdentity(session) : undefined;
   const [answer, setAnswer] = useState<SessionAnswer>();
+  const [runningLoad, setRunningLoad] = useState<number>();
 
-  useEffect(() => {
-    // An answer of a session left behind no longer counts, also if that session comes back.
-    setAnswer(undefined);
-    if (key === undefined) return;
+  const loadedKey = useRef<string | undefined>(undefined);
+  const lastLoad = useRef(0);
+  // the loads up to this one no longer count: a later one has answered, or their session was left
+  const outdatedLoad = useRef(0);
+  const refreshReason = useRef<string | undefined>(undefined);
+  const isNewerThanSdk = useRef(false);
 
-    // The request belongs to this session; the cleanup runs when the session changes (or the
-    // provider goes), so a later answer of it is dropped.
-    let isCurrent = true;
+  function load(key: string, reason?: string): void {
+    const number = ++lastLoad.current;
+    const isNewest = sdkUser !== undefined;
+    isNewerThanSdk.current = isNewest;
+
+    setRunningLoad(number);
     getUser()
       .then((user) => {
-        if (isCurrent) setAnswer({ key, user });
+        if (!user) throw new Error('Empty user answer');
+        if (number <= outdatedLoad.current) return;
+        outdatedLoad.current = number;
+        setAnswer({ key, user, isNewest });
       })
       .catch(() => {
-        // A failed load hands out no user; the next session change loads again.
-        if (isCurrent) setAnswer({ key, user: undefined });
-      });
-    return () => {
-      isCurrent = false;
-    };
-  }, [key]);
+        if (number <= outdatedLoad.current) return;
+        if (reason !== undefined && refreshReason.current === reason) refreshReason.current = undefined;
+        // A failed first load hands out no user; a user known already stays.
+        setAnswer((current) => current ?? { key, user: undefined, isNewest: false });
+      })
+      .finally(() => setRunningLoad((current) => (current === number ? undefined : current)));
+  }
+
+  function refreshUser(reason: string): void {
+    if (key === undefined || refreshReason.current === reason) return;
+    refreshReason.current = reason;
+    load(key, reason);
+  }
+
+  useEffect(() => {
+    if (key !== loadedKey.current) {
+      loadedKey.current = key;
+      // An answer of a session left behind no longer counts, also if that session comes back.
+      outdatedLoad.current = lastLoad.current;
+      refreshReason.current = undefined;
+      isNewerThanSdk.current = false;
+      setAnswer(undefined);
+      if (key !== undefined) load(key);
+    } else if (key !== undefined && isNewerThanSdk.current && sdkUser?.accountId === session?.account) {
+      load(key);
+    }
+  }, [key, sdkUser]);
 
   // The answer is checked against the session of this render too: in the render of a switch, before
   // the effect cleared it, the previous session's answer is already withheld.
-  const current = answer !== undefined && answer.key === key;
-  const value = { user: current ? answer.user : undefined, isSettled: current, session: key };
+  const current = answer !== undefined && answer.key === key ? answer : undefined;
+  const value = {
+    user: current?.user,
+    isSettled: current !== undefined,
+    session: key,
+    isNewest: current?.isNewest === true,
+    isRefreshing: current !== undefined && runningLoad !== undefined,
+    refreshUser,
+  };
 
   return <SessionUserContext.Provider value={value}>{children}</SessionUserContext.Provider>;
 }

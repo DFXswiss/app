@@ -48,6 +48,9 @@ jest.mock('@dfx.swiss/react', () => ({
   }),
 }));
 
+// the user of the session's account (customer-user.hook.ts), read by the link to an already verified account
+jest.mock('../hooks/customer-user.hook', () => ({ useCustomerUser: () => ({ user: mockUser, isSettled: true }) }));
+
 jest.mock('@dfx.swiss/react-components', () => ({
   StyledButton: ({ label, onClick, color }: { label: string; onClick: () => void; color?: string }) => (
     <button onClick={onClick} data-testid="styled-button" data-color={color}>

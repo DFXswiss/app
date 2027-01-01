@@ -8,11 +8,8 @@ import { KycStatus, KycStatusTable, useKycStepIcon } from '../components/kyc-sta
 
 const mockNavigate = jest.fn();
 const mockGetKycInfo = jest.fn();
-const mockReloadUser = jest.fn();
-const mockUserContext: {
-  user?: { kyc: { level: number; hash?: string }; tradingLimit: unknown };
-  reloadUser: jest.Mock;
-} = { reloadUser: mockReloadUser };
+const mockRefreshUser = jest.fn();
+const mockCustomer: { user?: { accountId: number; kyc: { level: number; hash?: string }; tradingLimit: unknown } } = {};
 const mockKycHelper = { canRequestLimitIncrease: false };
 
 // The SDK ships ES modules that Jest does not transform, so its enums and isStepDone are mirrored here.
@@ -30,8 +27,11 @@ jest.mock('@dfx.swiss/react', () => ({
   // as in the SDK, a step in review or on hold counts as done
   isStepDone: (step: { status: string }) => ['Completed', 'InReview', 'OnHold'].includes(step.status),
   useKyc: () => ({ getKycInfo: mockGetKycInfo }),
-  useUserContext: () => mockUserContext,
+  useUserContext: () => ({ user: mockCustomer.user, isUserLoading: false }),
+  useAuthContext: () => ({ session: { account: 1 } }),
 }));
+// when the provider loads the user again is its own rule: session-user.context.test.tsx and session-user-refresh.test.tsx
+jest.mock('src/contexts/session-user.context', () => ({ useSessionUser: () => ({ refreshUser: mockRefreshUser }) }));
 jest.mock('@dfx.swiss/react-components', () => ({
   AlignContent: { RIGHT: 'right' },
   IconSize: { XS: 'xs', MD: 'md' },
@@ -112,7 +112,7 @@ async function renderStatus(showStartButton?: boolean) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockKycHelper.canRequestLimitIncrease = false;
-  mockUserContext.user = { kyc: { level: 10, hash: 'HASH' }, tradingLimit: { limit: 100 } };
+  mockCustomer.user = { accountId: 1, kyc: { level: 10, hash: 'HASH' }, tradingLimit: { limit: 100 } };
 });
 
 describe('useKycStepIcon', () => {
@@ -195,7 +195,7 @@ describe('KycStatusTable', () => {
 
 describe('KycStatus', () => {
   it('shows nothing without a user', async () => {
-    mockUserContext.user = undefined;
+    mockCustomer.user = undefined;
     const { container } = await renderStatus();
 
     expect(container).toBeEmptyDOMElement();
@@ -210,7 +210,7 @@ describe('KycStatus', () => {
   ])('leads the fallback limit button where the API %s', async (_, level, allowed, target) => {
     mockKycHelper.canRequestLimitIncrease = allowed;
     // the level beside it decides nothing
-    mockUserContext.user = { kyc: { level }, tradingLimit: { limit: 100 } };
+    mockCustomer.user = { accountId: 1, kyc: { level }, tradingLimit: { limit: 100 } };
     await renderStatus();
 
     expect(mockGetKycInfo).not.toHaveBeenCalled();
@@ -273,130 +273,62 @@ describe('KycStatus', () => {
   });
 
   // An approval after the login: the KYC info loaded now is complete, the user loaded at the login still says no.
-  // The user of the same account is loaded again, and its fresh capability offers the limit request in this session.
-  // The answers already refreshed live for the whole app, so each of these tests uses a KYC code of its own.
-  it('loads the user again when a fresh KYC info is complete and offers the limit request of the fresh user', async () => {
-    mockUserContext.user = { kyc: { level: 10, hash: 'APPROVED' }, tradingLimit: { limit: 100 } };
+  // The user of the session's account is asked for again, and its fresh capability offers the limit request.
+  it('asks for a fresh user when the KYC info is complete and offers the limit request of that user', async () => {
     mockGetKycInfo.mockResolvedValue(info([step('ContactData', 'Completed'), step('DfxApproval', 'Completed')], 50));
     const { rerender } = await renderStatus();
 
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(mockRefreshUser.mock.calls).toEqual([['50|ContactData:Completed,DfxApproval:Completed']]);
     expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
 
     mockKycHelper.canRequestLimitIncrease = true;
     rerender(<KycStatus />);
     fireEvent.click(screen.getByRole('button', { name: 'Increase limit' }));
     expect(mockNavigate).toHaveBeenCalledWith(LIMIT_REQUEST);
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
-  });
-
-  // The account screen shows a spinner while the user loads and mounts the status again afterwards.
-  it('loads the user again only once when the screen mounts the status again after the reload', async () => {
-    mockUserContext.user = { kyc: { level: 10, hash: 'REMOUNT' }, tradingLimit: { limit: 100 } };
-    mockGetKycInfo.mockResolvedValue(info([step('ContactData', 'Completed'), step('Ident', 'InReview')], 30));
-    const first = await renderStatus();
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
-    first.unmount();
-
-    // a successful load puts a new user object into the SDK's context, here one that still allows no limit request
-    mockUserContext.user = { ...mockUserContext.user };
-    const second = await renderStatus();
-    second.unmount();
-    await renderStatus();
-
-    expect(mockGetKycInfo).toHaveBeenCalledTimes(3);
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('button', { name: 'Increase limit' })).not.toBeInTheDocument();
-  });
-
-  it('loads the user again for a new state of the steps of the same KYC code', async () => {
-    mockUserContext.user = { kyc: { level: 10, hash: 'PROGRESS' }, tradingLimit: { limit: 100 } };
-    mockGetKycInfo.mockResolvedValueOnce(info([step('Ident', 'InReview')], 30));
-    const first = await renderStatus();
-    first.unmount();
-
-    mockGetKycInfo.mockResolvedValueOnce(info([step('Ident', 'Completed')], 50));
-    await renderStatus();
-
-    expect(mockReloadUser).toHaveBeenCalledTimes(2);
-  });
-
-  // Staff can set the level without a step, and an approval stores the completed step before the level.
-  it('loads the user again when only the level rises and the steps stay the same', async () => {
-    const steps = [step('Ident', 'Completed'), step('DfxApproval', 'Completed')];
-    mockUserContext.user = { kyc: { level: 30, hash: 'LEVEL' }, tradingLimit: { limit: 100 } };
-    mockGetKycInfo.mockResolvedValueOnce(info(steps, 30));
-    const first = await renderStatus();
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
-    first.unmount();
-
-    mockUserContext.user = { ...mockUserContext.user };
-    mockGetKycInfo.mockResolvedValueOnce(info(steps, 50));
-    await renderStatus();
-
-    expect(mockReloadUser).toHaveBeenCalledTimes(2);
-  });
-
-  // After a failed load the SDK's context still holds the same user object, and the account screen mounts the status
-  // again, as after a successful one. That mount must not load again by itself, or a lasting failure would never end.
-  it.each([
-    ['the KYC info is read again', 'FAILED', true],
-    ['the KYC info cannot be read either', 'FAILED-BOTH', false],
-  ])('loads the user again the next time the status is shown after a failed load: %s', async (_, hash, isInfoRead) => {
-    const completed = info([step('DfxApproval', 'Completed')], 50);
-    mockUserContext.user = { kyc: { level: 30, hash }, tradingLimit: { limit: 100 } };
-    mockGetKycInfo.mockResolvedValueOnce(completed);
-    const first = await renderStatus();
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
-    first.unmount();
-
-    if (isInfoRead) mockGetKycInfo.mockResolvedValueOnce(completed);
-    else mockGetKycInfo.mockRejectedValueOnce(new Error('unavailable'));
-    const afterFailure = await renderStatus();
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
-    afterFailure.unmount();
-
-    mockGetKycInfo.mockResolvedValue(completed);
-    const nextVisit = await renderStatus();
-    expect(mockReloadUser).toHaveBeenCalledTimes(2);
-    nextVisit.unmount();
-
-    // this load succeeds: the fresh user offers the limit request and is not loaded again
-    mockUserContext.user = { ...mockUserContext.user };
-    mockKycHelper.canRequestLimitIncrease = true;
-    await renderStatus();
-    expect(screen.getByRole('button', { name: 'Increase limit' })).toBeInTheDocument();
-    expect(mockReloadUser).toHaveBeenCalledTimes(2);
-  });
-
-  // The account screen mounts the status for a moment before it loads its own data: a failure of that abandoned read
-  // says nothing about the status shown now.
-  it('ignores a KYC info read that fails after the status was left', async () => {
-    const completed = info([step('DfxApproval', 'Completed')], 50);
-    mockUserContext.user = { kyc: { level: 30, hash: 'LEFT' }, tradingLimit: { limit: 100 } };
-    mockGetKycInfo.mockResolvedValueOnce(completed);
-    const first = await renderStatus();
-    first.unmount();
-
-    let failAbandoned: (e: Error) => void = () => undefined;
-    mockGetKycInfo.mockReturnValueOnce(new Promise((_, reject) => (failAbandoned = reject)));
-    render(<KycStatus />).unmount();
-    await act(async () => failAbandoned(new Error('unavailable')));
-
-    mockGetKycInfo.mockResolvedValueOnce(completed);
-    await renderStatus();
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(mockRefreshUser).toHaveBeenCalledTimes(1);
   });
 
   it.each([
-    ['open steps', 'OPEN', info([step('ContactData', 'Completed'), step('Ident', 'InProgress')]), false],
-    ['a limit request the user already allows', 'ALLOWED', info([step('ContactData', 'Completed')]), true],
-  ])('does not load the user again for %s', async (_, hash, kycInfo, allowed) => {
-    mockUserContext.user = { kyc: { level: 10, hash }, tradingLimit: { limit: 100 } };
+    ['open steps', info([step('ContactData', 'Completed'), step('Ident', 'InProgress')]), false],
+    ['a limit request the user already allows', info([step('ContactData', 'Completed')]), true],
+  ])('asks for no fresh user for %s', async (_, kycInfo, allowed) => {
     mockKycHelper.canRequestLimitIncrease = allowed;
     mockGetKycInfo.mockResolvedValueOnce(kycInfo);
     await renderStatus();
 
-    expect(mockReloadUser).not.toHaveBeenCalled();
+    expect(mockRefreshUser).not.toHaveBeenCalled();
+  });
+
+  // Another account signs in while the status is shown: a KYC info of the account before never shows for it, whether it
+  // was read before the change or arrives after it.
+  it.each([
+    ['read before', true],
+    ['that arrives after', false],
+  ])('drops a KYC info of the previous account %s the change of the account', async (_, isReadBefore) => {
+    let answerFirst: (value: never) => void = () => undefined;
+    let failFirst: (reason: Error) => void = () => undefined;
+    const previous = info([step('Previous', 'InProgress')], 20);
+    mockGetKycInfo.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        answerFirst = resolve;
+        failFirst = reject;
+      }),
+    );
+    const { rerender } = await renderStatus();
+    if (isReadBefore) {
+      await act(async () => answerFirst(previous));
+      expect(screen.getByTestId('step')).toHaveTextContent('Previous');
+    }
+
+    mockCustomer.user = { accountId: 1, kyc: { level: 30, hash: 'NEXT' }, tradingLimit: { limit: 300 } };
+    mockGetKycInfo.mockRejectedValueOnce(new Error('unavailable'));
+    rerender(<KycStatus />);
+    expect(screen.queryByTestId('step')).not.toBeInTheDocument();
+    await act(async () => (isReadBefore ? failFirst(new Error('late')) : answerFirst(previous)));
+
+    expect(mockGetKycInfo).toHaveBeenLastCalledWith('NEXT');
+    expect(screen.queryByTestId('step')).not.toBeInTheDocument();
+    expect(screen.getByText('Level 30')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Increase limit' })).toHaveAttribute('data-loading', 'false');
   });
 });

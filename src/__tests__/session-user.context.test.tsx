@@ -13,7 +13,7 @@ interface Deferred {
 let mockIsLoggedIn = true;
 let mockSession: MockSession | undefined;
 // The SDK's own user context: still holds and loads the previous session's user. The provider must
-// not take anything from it.
+// not hand it out; a replaced user of the session's account is only a reason to load again.
 let mockSdkUser: object | undefined;
 let mockSdkUserLoading = false;
 const mockFetches: Deferred[] = [];
@@ -260,6 +260,108 @@ describe('SessionUserProvider', () => {
     mockIsLoggedIn = false;
     view.rerender(tree());
     expect(screen.getByTestId('session').textContent).toBe('undefined');
+  });
+
+  // A later load of the same session: asked for with a reason, or started because the SDK replaced its user.
+  describe('loads the user of the session again', () => {
+    let current: ReturnType<typeof useSessionUser>;
+
+    function RefreshProbe(): JSX.Element {
+      current = useSessionUser();
+      return <Probe />;
+    }
+
+    function refreshTree(): JSX.Element {
+      return (
+        <SessionUserProvider>
+          <RefreshProbe />
+        </SessionUserProvider>
+      );
+    }
+
+    const refresh = (reason: string) => act(async () => current.refreshUser?.(reason));
+
+    it('once per reason, keeps the user meanwhile and names it the newest', async () => {
+      mockSdkUser = undefined;
+      const view = render(refreshTree());
+      await answer(0, { name: 'login' });
+      expect(current).toMatchObject({ isNewest: false, isRefreshing: false });
+
+      mockSdkUser = { name: 'sdk', accountId: 1 };
+      view.rerender(refreshTree());
+      await refresh('first');
+      await refresh('first');
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+      expect(shown()).toBe('login');
+      expect(current).toMatchObject({ isSettled: true, isRefreshing: true });
+
+      await answer(1, { name: 'fresh' });
+      expect(shown()).toBe('fresh');
+      expect(current).toMatchObject({ isNewest: true, isRefreshing: false });
+      await refresh('first');
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+      await refresh('second');
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+    });
+
+    it('takes the answer of the load that started last, whatever the order of the answers', async () => {
+      render(refreshTree());
+      await refresh('first');
+      await refresh('second');
+      await answer(2, { name: 'newest' });
+      await answer(1, { name: 'older' });
+      await fail(0);
+      expect(shown()).toBe('newest');
+    });
+
+    it.each([
+      ['a failure', () => fail(1)],
+      ['an empty answer', () => answer(1, undefined as never)],
+    ])('for the same reason after %s, which keeps the user known so far', async (_, end) => {
+      render(refreshTree());
+      await answer(0, partnerUser);
+      await refresh('first');
+      await end();
+      expect(shown()).toBe('partner user');
+      expect(current.isRefreshing).toBe(false);
+
+      await refresh('first');
+      expect(mockGetUser).toHaveBeenCalledTimes(3);
+    });
+
+    it('when the SDK replaces its user of the account after a newer load, and never for one of another account', async () => {
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+
+      mockSdkUser = { name: 'sdk of unknown age', accountId: 1 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+      expect(shown()).toBe('partner user');
+      await answer(1, { name: 'loaded for it' });
+      expect(shown()).toBe('loaded for it');
+
+      mockSdkUser = { name: 'other account', accountId: 2 };
+      view.rerender(refreshTree());
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+    });
+
+    it('not at all while logged out, and a reason of a session left behind does not count for the next', async () => {
+      const view = render(refreshTree());
+      await answer(0, partnerUser);
+      await refresh('first');
+
+      mockIsLoggedIn = false;
+      view.rerender(refreshTree());
+      await refresh('first');
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
+
+      mockIsLoggedIn = true;
+      view.rerender(refreshTree());
+      await answer(1, { name: 'left behind' });
+      expect(shown()).toBe('none');
+      await refresh('first');
+      expect(mockGetUser).toHaveBeenCalledTimes(4);
+    });
   });
 
   // isSettled tells a reader that must not wait forever (the RealUnit staff gate) "still loading" from "no user for

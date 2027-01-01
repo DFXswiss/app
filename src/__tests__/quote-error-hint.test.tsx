@@ -44,6 +44,10 @@ jest.mock('@dfx.swiss/react', () => ({
   }),
 }));
 
+jest.mock('../hooks/customer-user.hook', () => ({
+  useCustomerUser: () => ({ user: { kyc: { level: 0 } }, isSettled: true }),
+}));
+
 // Mock @dfx.swiss/react-components
 jest.mock('@dfx.swiss/react-components', () => ({
   StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) => (

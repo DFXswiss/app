@@ -1,0 +1,381 @@
+// Which user the customer KYC gates read when several answers are on their way, with the real SessionUserProvider,
+// useCustomerUser, useKycHelper and the real screens on top of a small copy of the SDK's user context: reloadUser has no
+// order (the last answer wins), tells no failure, and switches one loading flag, as in the SDK. Every GET of the user is
+// settled by the test, so the order of the answers is its choice.
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { ReactNode, useState, type JSX } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+
+interface MockUser {
+  accountId: number;
+  kyc: { hash: string; level: number };
+  tradingLimit: { limit: number; period: string };
+  activeAddress: { address: string };
+  capabilities: object;
+}
+
+const mockFetches: { resolve: (user: MockUser) => void; reject: (reason: Error) => void }[] = [];
+const mockGetUser = jest.fn();
+const mockGetKycInfo = jest.fn();
+const mockStartStep = jest.fn();
+const mockKyc = { getKycInfo: mockGetKycInfo, startStep: mockStartStep };
+const mockUserApi = { getUser: mockGetUser };
+const mockSession = { isLoggedIn: true, isInitialized: true, logout: () => undefined };
+const mockAuth: Record<number, object> = {
+  1: { session: { address: 'address', account: 1, role: 'User' } },
+  2: { session: { address: 'address', account: 2, role: 'User' } },
+};
+const mockSdk = {
+  account: 1,
+  user: undefined as MockUser | undefined,
+  isUserLoading: false,
+  loads: 0,
+  listeners: new Set<() => void>(),
+  set(change: object) {
+    Object.assign(mockSdk, change);
+    mockSdk.listeners.forEach((listener) => listener());
+  },
+  // as in the SDK: resolves at once, the last answer wins, a failure shows nowhere
+  async reloadUser() {
+    mockSdk.loads++;
+    mockSdk.set({ isUserLoading: true });
+    mockGetUser()
+      .then((user: MockUser) => mockSdk.set({ user }))
+      .catch(() => undefined)
+      .finally(() => mockSdk.set({ isUserLoading: false }));
+  },
+};
+
+jest.mock('@dfx.swiss/react', () => {
+  const { useEffect, useReducer } = jest.requireActual('react');
+  // the SDK ships ES modules that Jest does not transform: every member of an enum is its own name
+  const names = new Proxy({}, { get: (_target, name) => name });
+  const enums = [
+    'AccountType',
+    'Blockchain',
+    'DocumentType',
+    'GenderType',
+    'GoodsCategory',
+    'GoodsType',
+    'KycStepName',
+    'KycStepReason',
+    'KycStepStatus',
+    'KycStepType',
+    'LegalEntity',
+    'LimitPeriod',
+    'MerchantCategory',
+    'QuestionType',
+    'SignatoryPower',
+    'StoreType',
+    'SupportIssueType',
+    'UrlType',
+  ];
+  return {
+    ...Object.fromEntries(enums.map((name) => [name, names])),
+    KycLevel: { Completed: 50 },
+    KycStepCancelable: [],
+    Utils: { formatAmount: (amount: number) => `${amount}` },
+    Validations: { Required: {}, Phone: {}, Mail: {}, Custom: (validate: unknown) => ({ validate }) },
+    isStepDone: (step: { status: string }) => ['COMPLETED', 'IN_REVIEW', 'ON_HOLD'].includes(step.status),
+    // as in the SDK: the same objects until something changes, so no effect runs for a mere render
+    useAuthContext: () => mockAuth[mockSdk.account],
+    useSessionContext: () => mockSession,
+    useKyc: () => mockKyc,
+    useUser: () => mockUserApi,
+    useUserContext: () => {
+      const [, update] = useReducer((count: number) => count + 1, 0);
+      useEffect(() => {
+        mockSdk.listeners.add(update);
+        return () => mockSdk.listeners.delete(update);
+      }, []);
+      return { user: mockSdk.user, isUserLoading: mockSdk.isUserLoading, reloadUser: mockSdk.reloadUser };
+    },
+  };
+});
+jest.mock('@dfx.swiss/react-components', () => {
+  const names = new Proxy({}, { get: (_target, name) => name });
+  const box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
+  const button = ({ label, onClick }: { label: string; onClick: () => void }) => (
+    <button onClick={onClick}>{label}</button>
+  );
+  return {
+    AlignContent: names,
+    IconColor: names,
+    IconSize: names,
+    IconVariant: names,
+    SpinnerSize: names,
+    StyledButtonColor: names,
+    StyledButtonWidth: names,
+    StyledButton: button,
+    StyledLink: button,
+    StyledIconButton: ({ onClick }: { onClick: () => void }) => (
+      <button aria-label="Increase limit" onClick={onClick} />
+    ),
+    StyledDataTable: box,
+    StyledDataTableExpandableRow: box,
+    StyledDataTableRow: box,
+    StyledVerticalStack: box,
+    StyledLoadingSpinner: () => <div data-testid="spinner" />,
+  };
+});
+jest.mock('@sumsub/websdk-react', () => () => null);
+jest.mock('react-i18next', () => ({ Trans: ({ children }: { children?: ReactNode }) => <span>{children}</span> }));
+jest.mock('../App', () => ({ Service: { BUY: 'buy', SELL: 'sell', SWAP: 'swap', CONNECT: 'connect' } }));
+jest.mock('../components/home/wallet/custody-assets', () => ({ CustodyAssets: [] }));
+// The passkey wallet inside the home screen: its page /wallet/kyc is the KYC screen in its wallet mode.
+jest.mock('../components/home/connect-wrapper', () => ({
+  ConnectWrapper: () => {
+    const Kyc = jest.requireActual('../screens/kyc.screen').default;
+    return <Kyc wallet={mockWalletPage} />;
+  },
+}));
+const mockLayout = { rootRef: { current: null } };
+const mockResize = { current: null };
+// The wallet of the home screen with its one page; the callbacks are as stable as in the real one.
+const mockWalletPage = { redirectUri: 'https://app.example/wallet/kyc', onDone: jest.fn(), setBack: jest.fn() };
+jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => mockLayout }));
+jest.mock('../hooks/layout-config.hook', () => ({ useLayoutOptions: () => undefined }));
+jest.mock('../hooks/guard.hook', () => ({ useUserGuard: () => undefined }));
+jest.mock('../hooks/resize-observer.hook', () => ({ useResizeObserver: () => mockResize }));
+const mockHandling = {
+  isInitialized: true,
+  hasSession: true,
+  canClose: false,
+  isEmbedded: false,
+  params: {},
+  setParams: () => undefined,
+  closeServices: () => undefined,
+  setRedirectPath: () => undefined,
+};
+jest.mock('../contexts/app-handling.context', () => ({
+  CloseType: { CANCEL: 'cancel' },
+  useAppHandlingContext: () => mockHandling,
+}));
+const mockParams = { lang: 'EN', setParams: () => undefined };
+jest.mock('../hooks/app-params.hook', () => ({ useAppParams: () => mockParams }));
+const mockSettings = {
+  language: { symbol: 'EN' },
+  translate: (_namespace: string, text: string) => text,
+  changeLanguage: () => undefined,
+};
+jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
+const mockWallet = { isInitialized: true, activeWallet: undefined };
+jest.mock('../contexts/wallet.context', () => ({
+  WalletType: { PASSKEY: 'Passkey', MAIL: 'Mail', ADDRESS: 'Address', META_MASK: 'MetaMask' },
+  supportsBlockchain: () => true,
+  useWalletContext: () => mockWallet,
+}));
+
+import { AlreadyVerifiedLink } from '../components/already-verified-link';
+import { KycStatus } from '../components/kyc-status';
+import { SessionUserProvider } from '../contexts/session-user.context';
+import HomeScreen from '../screens/home.screen';
+import KycScreen from '../screens/kyc.screen';
+
+function user(isLimitOffered: boolean, accountId = 1, canLinkVerifiedAccount = false): MockUser {
+  return {
+    accountId,
+    kyc: { hash: `CODE-${accountId}`, level: 30 },
+    tradingLimit: { limit: 1000, period: 'DAY' },
+    activeAddress: { address: 'address' },
+    capabilities: { requestLimitIncrease: { available: isLimitOffered }, canLinkVerifiedAccount },
+  };
+}
+
+function kycInfo(kycLevel: number, status = 'COMPLETED') {
+  return {
+    kycLevel,
+    kycSteps: [{ name: 'IDENT', status }],
+    kycClients: [],
+    language: { symbol: 'EN' },
+    tradingLimit: { limit: 1000, period: 'DAY' },
+  };
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 3; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+}
+
+async function answer(index: number, value: MockUser): Promise<void> {
+  await act(async () => mockFetches[index].resolve(value));
+  await settle();
+}
+
+async function fail(index: number): Promise<void> {
+  await act(async () => mockFetches[index].reject(new Error('unavailable')));
+  await settle();
+}
+
+// The app keeps the provider for its whole life, while the pages below it come and go.
+function App({ children }: { children: ReactNode }): JSX.Element {
+  const [isOpen, setIsOpen] = useState(true);
+  return (
+    <SessionUserProvider>
+      <button onClick={() => setIsOpen((open) => !open)}>toggle page</button>
+      {isOpen && children}
+    </SessionUserProvider>
+  );
+}
+
+// A login: the provider and the SDK both load the user, and both answers still deny the limit request.
+async function login(page: JSX.Element, path = '/'): Promise<void> {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App>{page}</App>
+    </MemoryRouter>,
+  );
+  await answer(0, user(false));
+  await act(async () => mockSdk.set({ user: user(false) }));
+  await settle();
+}
+
+async function visitAgain(): Promise<void> {
+  fireEvent.click(screen.getByRole('button', { name: 'toggle page' }));
+  fireEvent.click(screen.getByRole('button', { name: 'toggle page' }));
+  await settle();
+}
+
+const offersLimit = () => screen.queryByRole('button', { name: 'Increase limit' }) !== null;
+
+beforeEach(() => {
+  mockFetches.length = 0;
+  mockSdk.listeners.clear();
+  Object.assign(mockSdk, { account: 1, user: undefined, isUserLoading: false, loads: 0 });
+  mockGetUser.mockReset().mockImplementation(
+    () =>
+      new Promise((resolve, reject) => {
+        mockFetches.push({ resolve, reject });
+      }),
+  );
+  mockGetKycInfo.mockReset().mockImplementation(async () => kycInfo(50));
+  mockStartStep.mockReset();
+});
+
+describe('the KYC status', () => {
+  it('keeps the granted limit request when an older user answer arrives last', async () => {
+    // the SDK's own load starts first, the KYC info completes the KYC while it still runs
+    let answerKyc: (info: object) => void = () => undefined;
+    mockGetKycInfo.mockImplementationOnce(() => new Promise((resolve) => (answerKyc = resolve)));
+    await login(<KycStatus />);
+    await act(async () => mockSdk.reloadUser());
+    await act(async () => answerKyc(kycInfo(50)));
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+    expect(offersLimit()).toBe(false);
+
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
+
+    // the older answer replaces the SDK's user: it is no newer answer, only a reason to load once more
+    await answer(1, user(false));
+    expect(offersLimit()).toBe(true);
+    expect(mockFetches).toHaveLength(4);
+    await answer(3, user(true));
+    expect(offersLimit()).toBe(true);
+
+    await visitAgain();
+    expect(offersLimit()).toBe(true);
+    expect(mockFetches).toHaveLength(4);
+  });
+
+  it('loads the user once per KYC answer, and on the next visit again after a failed load', async () => {
+    await login(<KycStatus />);
+    expect(mockFetches).toHaveLength(2);
+    await fail(1);
+    expect(mockFetches).toHaveLength(2);
+
+    await visitAgain();
+    expect(mockFetches).toHaveLength(3);
+    await answer(2, user(false));
+    expect(offersLimit()).toBe(false);
+    await visitAgain();
+    expect(mockFetches).toHaveLength(3);
+  });
+});
+
+describe('the KYC screen /kyc', () => {
+  // A step that is finished already is shown with Continue, which reads the KYC info again.
+  async function openFinishedStep(): Promise<void> {
+    mockGetKycInfo.mockImplementation(async () => kycInfo(30));
+    mockStartStep.mockResolvedValue({ ...kycInfo(30), currentStep: { name: 'IDENT', status: 'COMPLETED' } });
+    await login(<KycScreen />, '/kyc?step=IDENT');
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    expect(mockFetches).toHaveLength(2);
+  }
+
+  it('loads the user again when Continue finds a higher level with the same steps', async () => {
+    await openFinishedStep();
+    await answer(1, user(false));
+
+    mockGetKycInfo.mockImplementation(async () => kycInfo(50));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
+  });
+
+  it('loads the user again when Continue finds the same KYC after a failed load', async () => {
+    await openFinishedStep();
+    await fail(1);
+    expect(mockFetches).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await settle();
+    expect(mockFetches).toHaveLength(3);
+    await answer(2, user(true));
+    expect(offersLimit()).toBe(true);
+  });
+});
+
+describe('the passkey wallet page /wallet/kyc inside the home screen', () => {
+  // The home screen replaces the wallet with a spinner while the SDK loads the user, so a reload there would mount the
+  // KYC screen again and, with every step in review and no grant, start the next reload.
+  it('stays on the status of a KYC in review, without loading the user again', async () => {
+    mockGetKycInfo.mockImplementation(async () => kycInfo(30, 'IN_REVIEW'));
+    await login(<HomeScreen />, '/wallet/kyc');
+
+    expect(screen.getByText('Level {{level}}')).toBeInTheDocument();
+    expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+    expect(mockSdk.loads).toBe(0);
+    expect(mockFetches).toHaveLength(1);
+    const reads = mockGetKycInfo.mock.calls.length;
+    await settle();
+    expect(mockGetKycInfo).toHaveBeenCalledTimes(reads);
+  });
+});
+
+describe('the link to an already verified account', () => {
+  const showsLink = () => screen.queryByRole('button', { name: 'I am already verified with DFX' }) !== null;
+
+  // Another account signs in on top of the session: the SDK keeps the user of the first account and loads no other.
+  it.each([
+    ['only the first', true, false],
+    ['only the second', false, true],
+  ])('follows the session to another account and back when the API allows %s account to link', async (_, a, b) => {
+    const first = user(false, 1, a);
+    mockSdk.user = first;
+    render(
+      <MemoryRouter>
+        <App>
+          <AlreadyVerifiedLink />
+        </App>
+      </MemoryRouter>,
+    );
+    await answer(0, first);
+    expect(showsLink()).toBe(a);
+
+    await act(async () => mockSdk.set({ account: 2 }));
+    expect(showsLink()).toBe(false);
+    await answer(1, user(false, 2, b));
+    expect(mockSdk.user).toBe(first);
+    expect(showsLink()).toBe(b);
+
+    await act(async () => mockSdk.set({ account: 1 }));
+    expect(showsLink()).toBe(a);
+    // the answer loaded for the session now is newer than the user the SDK kept since the first login
+    await answer(2, user(false, 1, !a));
+    expect(showsLink()).toBe(!a);
+  });
+});

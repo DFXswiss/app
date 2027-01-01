@@ -1,14 +1,4 @@
-import {
-  isStepDone,
-  KycInfo,
-  KycSession,
-  KycStep,
-  KycStepStatus,
-  TradingLimit,
-  useKyc,
-  User,
-  useUserContext,
-} from '@dfx.swiss/react';
+import { isStepDone, KycInfo, KycSession, KycStep, KycStepStatus, TradingLimit, useKyc } from '@dfx.swiss/react';
 import {
   AlignContent,
   IconSize,
@@ -22,6 +12,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { useEffect, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useCustomerUser, useUserRefreshForKyc } from '../hooks/customer-user.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 
@@ -110,74 +101,48 @@ interface KycStatusProps {
   showStartButton?: boolean;
 }
 
-// Per KYC code the last completed KYC answer (level and step states) for which the user was loaded again, with the user
-// held before that load, for the life of the app.
-const refreshedKycAnswers = new Map<string, { answer: string; staleUser: User }>();
-
-// The SDK's reloadUser tells no failure, but a successful load puts a new user object into its context: one that is
-// still the object held before the load was not loaded. Such a load does not count as done, so the next time the status
-// is shown the user is loaded again. The mount that finds the failure only forgets it: loading again right there would
-// repeat without end while the load keeps failing, as every load mounts the status again.
-function forgetFailedReload(user: User): void {
-  if (user.kyc.hash && refreshedKycAnswers.get(user.kyc.hash)?.staleUser === user)
-    refreshedKycAnswers.delete(user.kyc.hash);
-}
-
 export function KycStatus({ showStartButton = true }: KycStatusProps): JSX.Element | null {
   const { translate } = useSettingsContext();
-  const { user, reloadUser } = useUserContext();
+  const { user } = useCustomerUser();
   const { getKycInfo } = useKyc();
   const { navigate } = useNavigation();
   const { levelToString, limitToString, canRequestLimitIncrease } = useKycHelper();
 
-  const [kycInfo, setKycInfo] = useState<KycInfo>();
+  const [answer, setAnswer] = useState<{ code: string; info: KycInfo }>();
   const [isLoading, setIsLoading] = useState(true);
 
+  // an answer of another account's KYC code no longer counts
+  const kycInfo = answer && answer.code === user?.kyc.hash ? answer.info : undefined;
   const kycStarted = kycInfo?.kycSteps.some((s) => s.status !== KycStepStatus.NOT_STARTED);
   const allStepsCompleted = kycInfo?.kycSteps.every((s) => isStepDone(s));
   // open steps continue the KYC; after the last one the API's requestLimitIncrease decides whether a request is offered
   const canContinue = !allStepsCompleted || canRequestLimitIncrease;
 
-  // The KYC info is loaded fresh, the user can be older: an approval after the login completes the KYC while the
-  // user's capabilities still say no. The user of the same account is then loaded again, once per KYC code, level and
-  // state of its steps: the level can rise without a step (set by staff, or stored after the last step). The screen
-  // around this component unmounts it while the user loads, so the answers already refreshed are kept outside of it: a
-  // remount with the same answer loads the user no second time.
-  const staleCompletedAnswer =
-    user?.kyc.hash && kycInfo && allStepsCompleted && !canRequestLimitIncrease
-      ? `${kycInfo.kycLevel}|${kycInfo.kycSteps.map((s) => `${s.name}:${s.status}`).join(',')}`
-      : undefined;
+  // a completed KYC whose user still allows no limit request: the user can be older than the KYC info
+  useUserRefreshForKyc(kycInfo, allStepsCompleted === true && !canRequestLimitIncrease);
 
   useEffect(() => {
-    if (!user?.kyc.hash || staleCompletedAnswer === undefined) return;
-
-    if (refreshedKycAnswers.get(user.kyc.hash)?.answer === staleCompletedAnswer) {
-      forgetFailedReload(user);
-      return;
-    }
-
-    refreshedKycAnswers.set(user.kyc.hash, { answer: staleCompletedAnswer, staleUser: user });
-    reloadUser();
-  }, [user?.kyc.hash, staleCompletedAnswer]);
-
-  useEffect(() => {
-    if (!user?.kyc.hash) {
+    const code = user?.kyc.hash;
+    if (!code) {
       setIsLoading(false);
       return;
     }
 
-    let isMounted = true;
+    let isCurrent = true;
     setIsLoading(true);
-    getKycInfo(user.kyc.hash)
-      .then(setKycInfo)
+    getKycInfo(code)
+      .then((info) => {
+        if (isCurrent) setAnswer({ code, info });
+      })
       .catch(() => {
         // KYC info not available, will use fallback from user object
-        if (isMounted) forgetFailedReload(user);
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        if (isCurrent) setIsLoading(false);
+      });
 
     return () => {
-      isMounted = false;
+      isCurrent = false;
     };
   }, [user?.kyc.hash]);
 

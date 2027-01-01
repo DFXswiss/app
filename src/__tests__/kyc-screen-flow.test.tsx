@@ -14,6 +14,7 @@ const mockStartStep = jest.fn();
 const mockAddTransferClient = jest.fn();
 const mockCancelStep = jest.fn();
 const mockReloadUser = jest.fn();
+const mockRefreshUser = jest.fn();
 const mockLogout = jest.fn();
 const mockIsStepDone = jest.fn();
 const mockDelay = jest.fn();
@@ -204,6 +205,8 @@ jest.mock('react-icons/fa', () => ({ FaHandshake: () => <span /> }));
 jest.mock('src/contexts/app-handling.context', () => ({ useAppHandlingContext: () => mockApp }));
 jest.mock('src/contexts/layout.context', () => ({ useLayoutContext: () => ({ rootRef: { current: null } }) }));
 jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => mockWallet }));
+// when the provider loads the user again is its own rule: session-user-refresh.test.tsx
+jest.mock('src/contexts/session-user.context', () => ({ useSessionUser: () => ({ refreshUser: mockRefreshUser }) }));
 jest.mock('src/hooks/app-params.hook', () => ({ useAppParams: () => mockParams }));
 jest.mock('../components/error-hint', () => ({
   ErrorHint: ({ message, onBack }: any) => (
@@ -772,6 +775,7 @@ describe('KycScreen links with the code of another account', () => {
     await overview(info(), '/kyc');
     expect(mockGetKycInfo).toHaveBeenCalledWith('USER');
     expect(mockReloadUser).not.toHaveBeenCalled();
+    expect(mockRefreshUser).not.toHaveBeenCalled();
   });
 
   it('keeps the code handoff that signs out', async () => {
@@ -1188,14 +1192,14 @@ describe('KycScreen overview actions and load protection', () => {
       info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }),
       '/kyc',
     );
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(mockRefreshUser).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('kyc-status')).toHaveAttribute('data-has-limit-increase', 'false');
 
     mockKycHelper.canRequestLimitIncrease = true;
     rendered.rerender(tree('/kyc'));
     fireEvent.click(await screen.findByRole('button', { name: 'Increase limit' }, { timeout: 10000 }));
     expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(mockRefreshUser).toHaveBeenCalledTimes(1);
   });
 
   it('loads the user again only once for the same completed answer when the fresh user still says no', async () => {
@@ -1206,7 +1210,7 @@ describe('KycScreen overview actions and load protection', () => {
     );
     rendered.rerender(tree('/kyc'));
     await settle();
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(mockRefreshUser).toHaveBeenCalledTimes(1);
   });
 
   // As in the SDK, a step in review counts as done: the user is loaded again once, the KYC stays on the screen.
@@ -1222,7 +1226,7 @@ describe('KycScreen overview actions and load protection', () => {
     );
     rendered.rerender(tree('/kyc'));
     await settle();
-    expect(mockReloadUser).toHaveBeenCalledTimes(1);
+    expect(mockRefreshUser).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('kyc-status')).toBeInTheDocument();
   });
 
@@ -1230,7 +1234,7 @@ describe('KycScreen overview actions and load protection', () => {
     const first = await overview(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
     first.unmount();
     await openOtherAccountCode(info({ kycLevel: 50, kycSteps: [step('ContactData', { status: 'Completed' })] }));
-    expect(mockReloadUser).not.toHaveBeenCalled();
+    expect(mockRefreshUser).not.toHaveBeenCalled();
   });
 
   // A visitor of a KYC code link without a session has no account whose capability could be read: the level of the

@@ -94,6 +94,7 @@ import { SubmitReason } from '../components/submit-reason';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { useCountryField } from '../hooks/country-field.hook';
+import { useUserRefreshForKyc } from '../hooks/customer-user.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import {
@@ -461,20 +462,9 @@ function KycContent({ kycCode, canStartStep, isOwnKyc }: KycContentProps): JSX.E
   // former rule of the KYC answer's level stays, and the server enforces the limit request after the login.
   const offersLimitRequestByLevel = info !== undefined && info.kycLevel >= KycLevel.Completed;
   const canContinue = !allStepsCompleted || (isOwnKyc ? canRequestLimitIncrease : offersLimitRequestByLevel);
-  // The KYC answer is fresh, the session's user can be older: an approval after the login completes the KYC while the
-  // user's capabilities still say no. For the own KYC the user is then loaded again, once per completed answer, so the
-  // requestLimitIncrease of the same account is fresh before the limit request is decided.
-  const staleCompletedAnswer =
-    isOwnKyc && info && allStepsCompleted && !canRequestLimitIncrease
-      ? info.kycSteps.map((s) => `${s.name}:${s.status}`).join(',')
-      : undefined;
-  const refreshedAnswer = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    if (staleCompletedAnswer === undefined || refreshedAnswer.current === staleCompletedAnswer) return;
-    refreshedAnswer.current = staleCompletedAnswer;
-    reloadUser();
-  }, [staleCompletedAnswer]);
+  // The own KYC is completed and the user still allows no limit request: the user can be older than the KYC answer. The
+  // wallet's page offers no limit request (onLimitIncrease below), so it needs no fresh user.
+  useUserRefreshForKyc(info, isOwnKyc && !wallet && allStepsCompleted === true && !canRequestLimitIncrease);
 
   // params
   const [step, stepSequence] = urlParams.get('step')?.split(':') ?? [];

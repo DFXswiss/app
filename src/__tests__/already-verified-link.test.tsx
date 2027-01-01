@@ -1,11 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 
+// The user of the session's account; which answer that is when the account changes: session-user-refresh.test.tsx.
 let mockUser: { kyc: { level: number }; capabilities?: object } | undefined;
 const mockNavigate = jest.fn();
 
-jest.mock('@dfx.swiss/react', () => ({
-  useUserContext: () => ({ user: mockUser }),
-}));
+jest.mock('../hooks/customer-user.hook', () => ({ useCustomerUser: () => ({ user: mockUser, isSettled: true }) }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
   StyledLink: ({ label, onClick, dark }: { label: string; onClick: () => void; dark: boolean }) => (
