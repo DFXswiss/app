@@ -24,7 +24,9 @@ import { join } from 'path';
 // 2-of-3) on @bitboxswiss/bitbox-api and the EVM signer, which the app does not offer yet. Core and react 2.0.0-beta.54
 // between them were the release of DFXswiss/packages#468 (their `gitHead` 27114649): the status of a login address and
 // the sign-in that adds one to exactly one account (`addressStatus`, `accountId` and `token` of `authenticate`), which
-// 2.0.0-beta.63 keeps.
+// 2.0.0-beta.63 keeps. Core and react 2.0.0-beta.56 between those and 2.0.0-beta.63 were the release of
+// DFXswiss/packages#471 (their `gitHead` ea2236d8): `AuthWalletType.WEB_WALLET`, the wallet type the passkey wallet
+// names at its DFX sign-in (wallet-type-capability.util.ts).
 // Before them, wallet 2.0.0-beta.14 was the release of DFXswiss/packages#410 (merge
 // 94366d2b, release commit 2bb56c59, its `gitHead`): a sign-in may start without a click when the caller asks for it
 // (`withoutUserActivation`, the prompt /wallet opens by itself). Since 2.0.0-beta.5 it also has the check between the
