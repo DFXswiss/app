@@ -433,6 +433,7 @@ export function SendFacts({ facts }: { facts: SendFact[] }): JSX.Element {
 export function SendDoneScreen({
   headingRef,
   headingId,
+  openTitle,
   title,
   onItsWay = false,
   amount,
@@ -444,6 +445,9 @@ export function SendDoneScreen({
 }: {
   headingRef: Ref<HTMLHeadingElement>;
   headingId?: string;
+  // The title of a payment whose outcome is open (sentNotFinal of passkey-submit.ts), or that is being or was
+  // cancelled: it shows without the check mark.
+  openTitle?: string;
   // The translated heading of an incoming payment; absent: Payment sent.
   title?: string;
   // An incoming payment the network has not confirmed yet: a clock in the place of the check.
@@ -462,9 +466,13 @@ export function SendDoneScreen({
       testId="passkey-send-done"
       main={
         <div className="wtk-done">
-          <span className="wtk-done-check">{onItsWay ? <ClockIcon /> : <CheckIcon size={24} strokeWidth={2.4} />}</span>
+          {openTitle === undefined ? (
+            <span className="wtk-done-check">
+              {onItsWay ? <ClockIcon /> : <CheckIcon size={24} strokeWidth={2.4} />}
+            </span>
+          ) : null}
           <h2 ref={headingRef} id={headingId} tabIndex={-1} className="text-base font-semibold focus:outline-none">
-            <span role="status">{title ?? translate('screens/home', 'Payment sent')}</span>
+            <span role="status">{openTitle ?? title ?? translate('screens/home', 'Payment sent')}</span>
           </h2>
           <div>
             <p className="wtk-done-amount" data-fit-text data-testid="passkey-send-done-amount">

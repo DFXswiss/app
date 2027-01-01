@@ -9,6 +9,7 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => undefined }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,

@@ -934,6 +934,7 @@
       "files": [
         "passkey-contacts.spec.ts",
         "passkey-offline.spec.ts",
+        "passkey-payment-open.spec.ts",
         "passkey-pull-refresh.spec.ts",
         "passkey-spark-live.spec.ts",
         "passkey-wallet.spec.ts",
