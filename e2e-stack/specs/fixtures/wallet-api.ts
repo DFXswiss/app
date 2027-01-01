@@ -112,15 +112,19 @@ export async function walletApiAsk(
   return { status: response.status, code };
 }
 
-/** A POST of a JSON body to wallet-api itself, past front-api, without a session; `path` starts with `/v1/wallet/`. */
+/**
+ * A POST of a JSON body to wallet-api itself, past front-api, without a session unless `authorization` names one; `path`
+ * starts with `/v1/wallet/`.
+ */
 export async function walletApiPost(
   path: string,
   body: unknown,
   env: WalletApiEnv = 'loc',
+  authorization?: string,
 ): Promise<{ status: number; body: unknown }> {
   const response = await fetch(`${SERVICES[env].api}${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(authorization === undefined ? {} : { authorization }) },
     body: JSON.stringify(body),
   });
   const text = await response.text();

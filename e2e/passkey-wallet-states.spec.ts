@@ -5070,11 +5070,11 @@ async function openLightning(
   return view;
 }
 
-// The invoice with its own amount, Continue: the send is handed to the Spark session.
+// The invoice with its own amount: once the destination check has answered, the view hands the send to the Spark session
+// by itself, without Continue.
 async function startLightning(page: Page, fixture: SparkFixture): Promise<Locator> {
   const view = await openLightning(page, fixture, LN_FIXED);
   await expectBarTop(page);
-  await view.getByRole('button', { name: 'Continue', exact: true }).click();
   return view;
 }
 
@@ -5255,39 +5255,100 @@ test.describe('Passkey send destination states', () => {
   });
 });
 
+// A payment wallet-api lists as unfinished (GET /v1/wallet/spark/sends), prepared and not confirmed.
+const openSend = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: '8a1e4c0d-5b7f-4f43-b1de-6c2a9d7e0b22',
+  destination: LN_INVOICE,
+  kind: 'bolt11',
+  invoiceExpiresAt: '2026-12-01T11:00:00.000Z',
+  amountSats: 21000,
+  amountFiat: null,
+  rate: null,
+  clientRequestId: '3f2b0c9e-6d55-4c57-9a55-0d1f6f1f2a01',
+  status: 'prepared',
+  package: null,
+  amountSat: 21000,
+  feeSat: 12,
+  target: null,
+  paymentId: null,
+  errorCode: null,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  preparedAt: '2026-12-01T10:00:02.000Z',
+  signedAt: null,
+  publishedAt: null,
+  expiresAt: '2026-12-01T10:05:00.000Z',
+  updatedAt: '2026-12-01T10:00:02.000Z',
+  ...patch,
+});
+
 test.describe('Passkey Lightning payment states', () => {
-  test('shows an invoice with its amount and expiry and asks for nothing', async ({ page }) => {
-    const view = await openLightning(page, SPARK_RUNNING, LN_FIXED);
-    await expect(view.getByText('21000 sats', { exact: true })).toBeVisible();
-    await expect(view.getByRole('textbox')).toHaveCount(0);
-    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+  // The payment of a scan starts by itself once. When it is gone while the page stays open, a new one waits for Continue:
+  // here wallet-api switches Lightning off, which ends the payment, and on again; the refresh on focus of the live updates
+  // (switch walletLiveUpdates, passkey-live.ts) reads the config each time. Without Expert mode, as in Staging and
+  // Production: with it the send page starts anew whenever the offered networks change, and the code is gone.
+  test('waits for Continue after Lightning was switched off and on again during a payment with a fixed amount', async ({
+    page,
+  }) => {
+    // The camera reads the invoice: the scan page keeps its payment view while the offered networks change. The page with
+    // the address field starts anew then (networkPage in passkey-desk.tsx), so nothing of the code would be left there.
+    await openCameraFixture(page);
+    await page.addInitScript((invoice) => {
+      type Detector = { prototype: { detect: () => Promise<{ rawValue: string }[]> } };
+      (window as unknown as { BarcodeDetector: Detector }).BarcodeDetector.prototype.detect = () =>
+        Promise.resolve([{ rawValue: invoice }]);
+    }, LN_INVOICE);
+    await openSparkWallet(page, SPARK_RUNNING, { config: SPARK_CHECK_ON, destination: LN_FIXED });
+    await chooseDeskAction(page, 'Send');
+    const view = page.getByTestId('passkey-send-lightning');
+    await expect(view.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+
+    const gone = view.getByTestId('passkey-spark-destination-unavailable');
+    const offer = async (...on: WalletNetworkFixtureId[]) => {
+      await page.route(
+        (url) => url.pathname.endsWith('/wallet/config'),
+        (route) =>
+          route.request().method() === 'GET' ? fulfillJson(route, deskConfig(sparkNetworks(...on))) : route.fallback(),
+      );
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    };
+    await offer(...WALLET_NETWORK_IDS.filter((id) => id !== 'Lightning'));
+    await expect(gone.getByRole('status')).toHaveText('Lightning is not available for this wallet right now.');
+    await offer(...WALLET_NETWORK_IDS);
+    await expect(gone).toHaveCount(0);
+
+    const entry = view.getByTestId('passkey-spark-send-entry');
+    await expect(entry).toContainText('21000 sats');
+    await expect(entry.getByRole('textbox')).toHaveCount(0);
+    await expect(entry.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'passkey-lightning-invoice.png');
   });
 
   test('shows the amount of the code around an invoice without one as coming from the code', async ({ page }) => {
-    // wallet-api read the amount from the BIP-21 URI (`amountSource` uri): it is shown, not asked for, and paid.
+    // wallet-api read the amount from the BIP-21 URI (`amountSource` uri): it is shown, not asked for, and paid. The
+    // payment is prepared without Continue, and the note stands on the confirm step.
     const view = await openLightning(
       page,
-      SPARK_RUNNING,
-      { ...LN_OPEN, amountSats: 4200, amountSource: 'uri' },
+      { ...SPARK_RUNNING, send: { prepared: 'sats' } },
+      { ...LN_OPEN, amountSats: 21000, amountSource: 'uri' },
       {},
-      `bitcoin:?amount=0.000042&lightning=${LN_INVOICE_OPEN}`,
+      `bitcoin:?amount=0.00021&lightning=${LN_INVOICE_OPEN}`,
     );
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
     await expect(view.getByTestId('passkey-spark-send-amount-from-code')).toBeVisible();
     await expect(view.getByRole('textbox')).toHaveCount(0);
-    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'passkey-lightning-amount-from-code.png');
   });
 
   test('notes an amount of the code that contradicts the invoice', async ({ page }) => {
     const view = await openLightning(
       page,
-      SPARK_RUNNING,
+      { ...SPARK_RUNNING, send: { prepared: 'sats' } },
       { ...LN_FIXED, uriAmountSats: 99000 },
       {},
       `bitcoin:?amount=0.00099&lightning=${LN_INVOICE}`,
     );
-    await expect(view.getByRole('note')).toHaveText(
+    await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeEnabled();
+    await expect(view.getByRole('note').filter({ hasText: 'another amount' })).toHaveText(
       'The code names another amount (99000 sats). The amount of the invoice is paid.',
     );
     await shot(page, 'passkey-lightning-amount-other.png');
@@ -5625,9 +5686,25 @@ test.describe('Passkey Lightning payment states', () => {
     await enterSendAddress((await form.isVisible()) ? form : await openSendForm(page), String(LN_ADDRESS.normalized));
   }
 
-  test('says that the earlier payment is being closed while it was not confirmed', async ({ page }) => {
-    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
+  // Leaving a payment the view started cancels it, so nothing of it is left to close. One continued from the unfinished
+  // list is not cancelled: it is the payment the next code finds while it is still being prepared.
+  async function continueUnfinished(page: Page): Promise<void> {
+    await openSparkWallet(
+      page,
+      { ...SPARK_RUNNING, send: 'hold', openSends: [openSend()] },
+      { config: SPARK_CHECK_ON, destination: LN_ADDRESS },
+    );
+    await chooseDeskAction(page, 'Send');
+    await page.getByTestId('passkey-spark-open-hint').getByRole('button', { name: 'Show', exact: true }).click();
+    await page
+      .getByTestId('passkey-spark-open-sends')
+      .getByRole('button', { name: 'Continue this payment', exact: true })
+      .click();
     await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+  }
+
+  test('says that the earlier payment is being closed while it was not confirmed', async ({ page }) => {
+    await continueUnfinished(page);
     await enterNextCode(page);
     await expect(page.getByTestId('passkey-spark-send-earlier')).toHaveText('The earlier payment is being closed.');
     await shot(page, 'passkey-lightning-earlier.png');
@@ -5648,8 +5725,7 @@ test.describe('Passkey Lightning payment states', () => {
     page,
   }) => {
     await page.clock.install();
-    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
-    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+    await continueUnfinished(page);
     await enterNextCode(page);
     await expect(page.getByTestId('passkey-spark-send-earlier')).toContainText('The earlier payment is being closed.');
     await page.clock.runFor(10_000);
@@ -6673,30 +6749,6 @@ test.describe('Passkey OpenCryptoPay states', () => {
 // The unfinished Lightning payments are what wallet-api lists (GET /v1/wallet/spark/sends, here the list of the
 // handbook's fixed Spark session); nothing about a payment is read from the browser.
 test.describe('Passkey unfinished Lightning payment states', () => {
-  const openSend = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
-    id: '8a1e4c0d-5b7f-4f43-b1de-6c2a9d7e0b22',
-    destination: LN_INVOICE,
-    kind: 'bolt11',
-    invoiceExpiresAt: '2026-12-01T11:00:00.000Z',
-    amountSats: 21000,
-    amountFiat: null,
-    rate: null,
-    clientRequestId: '3f2b0c9e-6d55-4c57-9a55-0d1f6f1f2a01',
-    status: 'prepared',
-    package: null,
-    amountSat: 21000,
-    feeSat: 12,
-    target: null,
-    paymentId: null,
-    errorCode: null,
-    createdAt: '2026-12-01T10:00:00.000Z',
-    preparedAt: '2026-12-01T10:00:02.000Z',
-    signedAt: null,
-    publishedAt: null,
-    expiresAt: '2026-12-01T10:05:00.000Z',
-    updatedAt: '2026-12-01T10:00:02.000Z',
-    ...patch,
-  });
   // One of each: a signed send (only checked), a prepared one with its request id (continue or decline) and a
   // prepared one without a request id (decline or scan the code again: the package lists a send this device holds no
   // code of without its request id).

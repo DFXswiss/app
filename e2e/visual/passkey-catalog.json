@@ -2720,7 +2720,7 @@
       "id": "hardware-connect-error",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "unreachable": "Needs a device chooser answered by a person or a device emulator, which the visual run has none of.",
-      "description": "The guide after a device did not connect, or its account could not be added"
+      "description": "The guide after a device did not connect (also a BitBox02 whose firmware must be updated), or its account could not be added"
     },
     {
       "id": "hardware-connected",
@@ -3230,19 +3230,19 @@
       "id": "lightning-invoice",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-invoice",
-      "description": "Lightning payment: an invoice with its amount and expiry, nothing to enter, Continue"
+      "description": "Lightning payment: an invoice with its amount and expiry whose payment ended while the page stayed open (Lightning was switched off and on again); a new one waits for Continue"
     },
     {
       "id": "lightning-amount-from-code",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-amount-from-code",
-      "description": "Lightning payment: an invoice without an amount in a code that names one; the amount is shown as coming from the code and nothing is entered"
+      "description": "Lightning payment: the confirm step of an invoice without an amount in a code that names one, prepared without Continue; a note says that the amount comes from the code"
     },
     {
       "id": "lightning-amount-other",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-amount-other",
-      "description": "Lightning payment: the code names another amount than the invoice; a note says that the invoice's amount is paid"
+      "description": "Lightning payment: the confirm step of an invoice whose code names another amount; a note says that the invoice's amount is paid"
     },
     {
       "id": "lightning-confirm-incomplete",
@@ -3320,7 +3320,7 @@
       "id": "lightning-earlier",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier",
-      "description": "The view of the next code while the earlier payment, not confirmed yet, is still being prepared: The earlier payment is being closed."
+      "description": "The view of the next code while the earlier payment, continued from the unfinished list and not confirmed, is still being prepared: The earlier payment is being closed."
     },
     {
       "id": "lightning-earlier-on-way",

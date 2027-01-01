@@ -833,6 +833,25 @@ export async function openManualRecipient(
   return { dialog, field };
 }
 
+/**
+ * Glass design, from the desk: the form of Send with the amount and the address, over the row Send of the selection. The
+ * welcome view of an empty wallet offers no Send, so there the form opens by its address.
+ */
+export async function openSendForm(page: Page): Promise<Locator> {
+  const form = walletPage(page, 'Send').getByTestId('passkey-send-form');
+  const row = page.locator('.passkey-action-choice').getByRole('button', { name: /^Send Enter/ });
+  const send = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: /^Send( or sell)?$/ });
+  await expect(async () => {
+    if (await form.or(row).first().isVisible()) return;
+    if (await page.getByTestId('passkey-welcome').isVisible()) await followAppLink(page, '/wallet/send/address');
+    else await send.click({ timeout: 2_000 });
+    await expect(form.or(row).first()).toBeVisible({ timeout: 10_000 });
+  }).toPass({ timeout: 60_000 });
+  if (await row.isVisible()) await row.click();
+  await expect(form).toBeVisible({ timeout: 30_000 });
+  return form;
+}
+
 /** The step of Send with the amount: in the glass design the form, which also holds the recipient. */
 export function sendAmountStep(page: Page): Locator {
   return page.getByTestId(glassOn() ? 'passkey-send-form' : 'passkey-send-amount');
