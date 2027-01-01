@@ -1257,7 +1257,8 @@ cover API data with and without the feature.
     sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
   - The payment of a device account confirms before the BitBox02 is asked to sign, as above. When that confirmation has
     expired by the submit, or wallet-api refuses it, the send asks for it a second time, before the submit and with the
-    signature kept in the tab's memory only. A second confirmation that is declined or fails releases nothing: the page
+    signature kept in the tab's memory only (from the start of its submit it is kept on the device until its outcome is
+    known: "The device never stores wallet data", item 4). A second confirmation that is declined or fails releases nothing: the page
     shows its sentence with "Confirm again" and "Cancel", and "Cancel" releases the prepared payment. A lock, a sign-out
     or an offline browser ends the send at once (`deviceSend` of `wallet-client.ts`): while the BitBox02 holds the
     request the page does not wait for it, closes its connection and drops whatever it answers later; while the second
@@ -2451,6 +2452,17 @@ a function strictly requires, each place with its reason.** This is binding:
      is final, declined or refused, at the sign-out, at "Use another passkey" and when the passkey is blocked
      (`forgetSparkPayments`), an unsigned record of a send wallet-api no longer lists after a day, and every record at
      the latest 7 days after the last activity; not at the idle lock (the same wallet takes it up after the unlock).
+   - The payment of a device account whose submit has started and whose outcome is not known
+     (`passkey-hardware-kept.ts`; the IndexedDB store `dfx-wallet`, namespace `hardware-kept-payment`, at most one record
+     per device account under its wallet id): what a repeated submit needs (the blockchain, `prepareId`, `expiresAt`,
+     `psbt` and `txid` of the prepared payment, the signed transaction with its txid, and the confirmation it was signed
+     after) and what the screen shows of it (the recipient, the amount, the fee and the unit the user chose, with
+     wallet-api's values). No key, no account key, no token. Required, because only this device holds the signed
+     transaction: while its outcome is not known, a second payment could spend other coins and pay the recipient twice, so
+     Send of that account shows this payment and no form, and only this transaction can be submitted again. It is written
+     before the submit, and a payment that cannot be written is not submitted. It goes with wallet-api's answer that the
+     payment was sent or refused, when the account answer lists the transaction, and when the account is removed; not with
+     Back, a lock, a sign-out, a closed tab or a reload.
    - The pairing of this browser with the BitBox02 devices (`localStorage` key `bitbox02Config`, written by the maker's
      library, for `/wallet/hardware` `@bitboxswiss/bitbox-api` and for the BitBox02 sign-in of the main app
      `bitbox-api`, in the same form): `{"app_static_privkey": number[32] | null, "device_static_pubkeys": number[32][]}`,

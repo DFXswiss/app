@@ -343,7 +343,8 @@ What the checks of the client do not find, and what does:
   a line says "The previous address was used. This is your new address." A `receive` with a lower index, after a payment
   that was replaced or dropped, replaces them the same way without that line. Without live updates the address changes
   when the view is opened, and with the manual reload once there is one (APP-1). While `receiveMissing` is `scanning`
-  the view says so and reads the wallet by the same ways only; no timer of the view asks again. While a read the user
+  the view says so and reads the wallet by the same ways only; no timer of the view asks again, except that a read that
+  failed is repeated until one succeeds (`docs/hardware-wallets.md`). While a read the user
   waits for runs, the first one or the opening of the view, the view shows "Loading…", which is announced to a screen
   reader; a failure shows its sentence. Two things are defects under the
   [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). The
@@ -699,8 +700,10 @@ a device account, PKG-8, PKG-9 for an `xpub` wallet and PKG-10.
   session and forget the kept state of `transactionPasskeyConfirmation` after `TransactionConfirmationRequired`, as
   `gatedSend` does for today's send. The wallet client ends a running send at the end of the session and on the
   browser's offline event; the page then shows the sentence of `sign-check-refused` or the offline sentence.
-- **APP-5** No new place on the device: no key set, address, signature or prepared payment in a store, the URL or the
-  history state. The pairing entry of PLT-4 is the one place of these flows. Without internet the pages show what 4.9
+- **APP-5** No key set, address, signature or prepared payment in a store, the URL or the history state, with one
+  exception for a device account: its signed payment from the start of the submit until the outcome is known (HW-4 of
+  `docs/hardware-wallets.md`; item 4 of "The device never stores wallet data"). That record and the pairing entry of
+  PLT-4 are the places of these flows. Without internet the pages show what 4.9
   says.
 - **APP-6** Every text is a translation key in every language of the app. The pages follow the navigation, overlay
   and colour rules of CONTRIBUTING.md and lead nowhere into the main app.

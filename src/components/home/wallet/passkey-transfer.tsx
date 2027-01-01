@@ -404,7 +404,14 @@ export function paymentErrorText(error: unknown): string {
 export type SendProgress =
   | { status: 'submitting'; input: SendInput; review: SendReview }
   | { status: 'done'; input: SendInput; review: SendReview; result: SendResult }
-  | { status: 'failed'; input: SendInput; review: SendReview; error: string };
+  // `failure`: the kept payment itself (BitcoinSubmitError), where the page still holds it: Try again submits it.
+  | { status: 'failed'; input: SendInput; review: SendReview; error: string; failure?: unknown };
+
+// What the live data of the wallet says became of a submitted payment: its status line, or that it did not go through.
+export interface SentStatus {
+  title: string;
+  ended: boolean;
+}
 
 const PASTE_UNAVAILABLE = 'Paste is not available in this browser.';
 const SCAN_UNAVAILABLE = 'QR scanning is not available in this browser.';
@@ -2097,6 +2104,7 @@ export function PasskeySendPanel({
   send,
   resubmit,
   progress,
+  sentStatus,
   onDone,
   onSell,
   sellDisabled = false,
@@ -2122,8 +2130,12 @@ export function PasskeySendPanel({
   live?: number;
   // A payment a hardware wallet signs: what the review shows while the payment is confirmed, signed and sent, and the
   // Back of that step, which ends the payment instead of leaving it to run behind the page. `onForm`: Back led from the
-  // review, or from the outcome of the payment, to the amount form.
-  signing?: { note: ReactNode; onBack: () => void; onForm: () => void };
+  // review, or from the outcome of the payment, to the amount form. `onLeave`: Back from a payment whose outcome is not
+  // known. It leaves the page and never leads to the form: a second payment could spend other coins while the first one
+  // confirms.
+  signing?: { note: ReactNode; onBack: () => void; onForm: () => void; onLeave: () => void };
+  // What became of the submitted transaction, from the live data of the wallet; undefined while there is no news.
+  sentStatus?: (txid: string) => SentStatus | undefined;
   // Glass design: the page opens on the form with the amount and the address, not on the camera.
   form?: boolean;
   // Glass design: told whether the shown step fills the screen (the frame of Buy and Sell).
@@ -2261,8 +2273,12 @@ export function PasskeySendPanel({
     progress?.status === 'failed' ? progress.error : undefined,
   );
   // The failure of a payment that failed after signing, while this page holds it: Try again submits its signed
-  // transaction again. A restored outcome (remount) carries only its text and offers no retry.
-  const [submitFailure, setSubmitFailure] = useState<unknown>();
+  // transaction again. A restored outcome (remount) that carries only its text offers no retry.
+  const [submitFailure, setSubmitFailure] = useState<unknown>(
+    progress?.status === 'failed' ? progress.failure : undefined,
+  );
+  // The outcome of a payment a device signed is not known: it is the only one that can be sent.
+  const unresolved = signing !== undefined && submitFailureCode(submitFailure) === 'submit-unknown';
   // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
   // cannot succeed, so the page offers no Try again; its sentence says what to do.
   const [prepareFinal, setPrepareFinal] = useState(false);
@@ -2274,6 +2290,8 @@ export function PasskeySendPanel({
   // Whether the person chose the fee (a fee option, Custom, or a restored payment): only the preselected fee falls back.
   const feeChosenRef = useRef(progress !== undefined);
   const [refreshingReview, setRefreshingReview] = useState(false);
+  // The fees are read once more before the confirmed payment goes to the device (confirmFresh).
+  const [confirming, setConfirming] = useState(false);
   const decideRef = useRef<((accepted: boolean) => void) | undefined>(undefined);
   const confirmedRef = useRef(false);
   const sendGenerationRef = useRef(0);
@@ -2317,6 +2335,29 @@ export function PasskeySendPanel({
     }
     progressStatusRef.current = progress?.status;
   }, [progress]);
+
+  // The submitted payment follows the live data: one that is listed was sent, also where its submit had no answer, and
+  // one that did not go through is no longer shown as sent.
+  const submittedTxid =
+    stage === 'done'
+      ? result?.txid
+      : stage === 'send-failed' && unresolved
+        ? (submitFailure as { signed: { txid: string } }).signed.txid
+        : undefined;
+  const sent = submittedTxid === undefined ? undefined : sentStatus?.(submittedTxid);
+  useEffect(() => {
+    if (submittedTxid === undefined || sent === undefined) return;
+    if (sent.ended) {
+      setSubmitFailure(undefined);
+      setSendError(sent.title);
+      setStage('send-failed');
+    } else if (stage === 'send-failed') {
+      setSubmitFailure(undefined);
+      setSendError(undefined);
+      setResult({ txid: submittedTxid });
+      setStage('done');
+    }
+  }, [submittedTxid, sent?.title, sent?.ended]);
 
   // The fees on opening the panel and with every live version. Of reads that overtake each other the one asked last
   // counts; a failed one keeps the fees already shown. Answers the fees that count then, so a read that a later one
@@ -2600,7 +2641,8 @@ export function PasskeySendPanel({
   // fee (highFeeReasons) and above all the Ultra rate are those of now, not of the moment the panel opened; the
   // next-block rate follows the mempool from block to block. The Ultra choice takes the fresh rate; when wallet-api no
   // longer sends one, the payment is prepared at Fast. A live read that was asked later and answered first counts instead
-  // (readFees). A failed reload keeps the fees and the rate already shown.
+  // (readFees). A failed reload keeps the fees and the rate already shown. A payment a device signs reads them again
+  // without that switch as well: wallet-api has no event for them.
   async function freshFeeRate(choice: SendFeeRate): Promise<SendFeeRate> {
     const fresh = await readFees().catch(() => undefined);
     if (fresh === undefined) return choice;
@@ -2641,7 +2683,7 @@ export function PasskeySendPanel({
     feeReads.current.during = feeReads.current.fees ? [feeReads.current.fees] : [];
     let rate = choice;
     try {
-      if (ultraFeeOn) rate = await freshFeeRate(choice);
+      if (ultraFeeOn || signing) rate = await freshFeeRate(choice);
       if (generation !== sendGenerationRef.current) return;
       const input: SendInput = { destination: destination.trim(), amount: requested, feeRate: rate, ...unitInput };
       const sent = await send(input, (prepared) => {
@@ -2724,6 +2766,7 @@ export function PasskeySendPanel({
   function decide(accepted: boolean): void {
     const resolve = decideRef.current;
     decideRef.current = undefined;
+    setConfirming(false);
     if (!accepted) {
       sendGenerationRef.current += 1;
       feeReads.current.during = undefined;
@@ -2743,7 +2786,25 @@ export function PasskeySendPanel({
   }
 
   function backToAmount(): void {
-    decide(false);
+    if (unresolved) signing?.onLeave();
+    else decide(false);
+  }
+
+  // The confirmation of a payment a device signs: wallet-api has no event for its fees, so they are read right before
+  // the signature as well. An estimate that moved since the person pressed the button is shown first
+  // (FEE_ESTIMATE_CHANGED_NOTE): the person confirms the amounts of the review again, which are the ones that are signed,
+  // or chooses the new estimate. Fees that cannot be read hold no payment up.
+  async function confirmFresh(): Promise<void> {
+    const generation = sendGenerationRef.current;
+    const before = newEstimate;
+    setConfirming(true);
+    const fresh = await readFees().catch(() => undefined);
+    // Back ended this confirmation while the fees were read (decide).
+    if (generation !== sendGenerationRef.current) return;
+    setConfirming(false);
+    const estimate = estimateOf(feeRate, fresh);
+    if (estimate !== before && estimateMoved(estimate)) return;
+    decide(true);
   }
 
   // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
@@ -2765,8 +2826,10 @@ export function PasskeySendPanel({
       setStage('done');
     } catch (caught) {
       if (generation !== sendGenerationRef.current) return;
-      setSendError(paymentErrorText(caught));
-      setSubmitFailure(submitFailureCode(caught) ? caught : undefined);
+      // Whatever else failed says nothing of a payment whose outcome is not known: it stays so.
+      const left = submitFailureCode(caught) ? caught : unresolved ? submitFailure : undefined;
+      setSendError(paymentErrorText(left ?? caught));
+      setSubmitFailure(left);
       setStage('send-failed');
     }
   }
@@ -2784,11 +2847,12 @@ export function PasskeySendPanel({
   // wallet-api's estimate of the chosen option moved since the prepare. A payment can pay another rate than its estimate
   // without that, as one that pays for unconfirmed parents too.
   const estimateBefore = isUltraFeeRate(feeRate) ? feeRate.ultra : (settledEstimate ?? preparedRate);
-  const estimateChanged =
-    newEstimate !== undefined &&
-    estimateBefore !== undefined &&
-    newEstimate !== estimateBefore &&
-    newEstimate !== preparedRate;
+  function estimateMoved(estimate: number | undefined): estimate is number {
+    return (
+      estimate !== undefined && estimateBefore !== undefined && estimate !== estimateBefore && estimate !== preparedRate
+    );
+  }
+  const estimateChanged = estimateMoved(newEstimate);
 
   function changeFee(choice: SendFeeRate): void {
     // The rate of a review that can no longer be confirmed (reviewStale) prepares again, and so does the chosen option
@@ -3069,7 +3133,7 @@ export function PasskeySendPanel({
               value: shownAmount(review.fee),
               sub: doneFiat && feeFiat(doneFiat),
             },
-            { label: t('Status'), value: t('Waiting for confirmation') },
+            { label: t('Status'), value: t(sent?.title ?? 'Waiting for confirmation') },
             {
               label: t('Transaction ID'),
               value: result.txid,
@@ -3104,7 +3168,7 @@ export function PasskeySendPanel({
             label: t('To'),
             value: <SendDoneAddress address={review.destination} />,
           },
-          { label: t('Status'), value: <span>{t('Waiting for confirmation')}</span> },
+          { label: t('Status'), value: <span>{t(sent?.title ?? 'Waiting for confirmation')}</span> },
           {
             label: t('Transaction'),
             value: (
@@ -3124,7 +3188,7 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
-    const busyReview = stage === 'submitting' || refreshingReview;
+    const busyReview = stage === 'submitting' || refreshingReview || confirming;
     // A refused custom rate keeps the fee choice on the screen, so another rate (or one of wallet-api's) can be
     // applied without going back: Back and Continue would prepare the refused rate again.
     const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
@@ -3269,7 +3333,7 @@ export function PasskeySendPanel({
                         ? highFeeId
                         : undefined
                 }
-                onClick={() => decide(true)}
+                onClick={() => (signing ? void confirmFresh() : decide(true))}
               >
                 {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
               </button>
@@ -3280,8 +3344,8 @@ export function PasskeySendPanel({
           <button
             type="button"
             className={quiet}
-            disabled={busyReview && !(stage === 'submitting' && signing)}
-            onClick={() => (stage === 'submitting' && signing ? signing.onBack() : decide(false))}
+            disabled={busyReview && !confirming && !(stage === 'submitting' && signing)}
+            onClick={() => (stage === 'submitting' && signing ? signing.onBack() : backToAmount())}
           >
             {t('Back')}
           </button>

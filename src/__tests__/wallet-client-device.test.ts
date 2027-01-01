@@ -4,6 +4,8 @@
 // keeps its options.
 const mockEnd = jest.fn();
 const mockSubmit = jest.fn();
+const mockCancel = jest.fn();
+const mockKeep = jest.fn();
 const mockConfig = jest.fn();
 const mockPasskeyConfirm = jest.fn();
 
@@ -21,7 +23,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return { transactionConfirmation: (...args: unknown[]) => mockPasskeyConfirm(...args) };
   },
   BitcoinSend: function BitcoinSend(options: unknown) {
-    return { options, end: mockEnd, submit: (...args: unknown[]) => mockSubmit(...args) };
+    return { options, end: mockEnd, cancel: mockCancel, submit: (...args: unknown[]) => mockSubmit(...args) };
   },
   PasswordWallet: function PasswordWallet() {
     return {};
@@ -74,6 +76,9 @@ const ACCOUNT = { bitcoinNetwork: 'regtest' } as unknown as BitcoinAccountKeys;
 const SIGNER = { signPsbt: jest.fn() } as unknown as BitcoinPsbtSigner;
 const PAYMENT = { blockchain: 'BitcoinRegtest', prepareId: 'prep-1', txid: 'a'.repeat(64) };
 
+const PREPARED = { prepare: { prepareId: 'prep-1' } } as never;
+const SIGNED = { hex: '00', txid: 'a'.repeat(64) } as never;
+
 interface Options {
   token: string;
   account: unknown;
@@ -88,7 +93,7 @@ function session(token = 'token'): OpenPasskey {
 }
 
 function build(open: OpenPasskey): DeviceSend & { options: Options } {
-  const send = createWalletClient().deviceSend(open, { account: ACCOUNT, signer: SIGNER });
+  const send = createWalletClient().deviceSend(open, { account: ACCOUNT, signer: SIGNER }, mockKeep);
   return Object.assign(send, { options: (send.sender as unknown as { options: Options }).options });
 }
 
@@ -100,6 +105,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   forgetTransactionConfirmationState('token');
   mockConfig.mockResolvedValue({ features: {} });
+  mockKeep.mockResolvedValue(undefined);
+  mockCancel.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -138,7 +145,7 @@ describe('the send of a device account', () => {
 
     const refused = Object.assign(new Error('refused'), { refusal: { code: 'TransactionConfirmationRequired' } });
     mockSubmit.mockRejectedValueOnce(refused);
-    await expect(sender.submit({} as never, {} as never)).rejects.toBe(refused);
+    await expect(sender.submit(PREPARED, SIGNED)).rejects.toBe(refused);
     await options.confirmTransaction(PAYMENT);
     expect(mockConfig).toHaveBeenCalledTimes(2);
     release();
@@ -219,5 +226,48 @@ describe('the send of a device account', () => {
     setOpenPasskey(undefined);
     expect(ended.aborted).toBe(false);
     expect(mockEnd).not.toHaveBeenCalled();
+  });
+
+  // Money: once the submit has started nobody may know its answer, so the payment is kept before it starts.
+  it('keeps the signed payment before its submit, with its confirmation', async () => {
+    const open = session();
+    setOpenPasskey(open);
+    const { sender, release } = build(open);
+    let kept!: () => void;
+    mockKeep.mockReturnValueOnce(new Promise<void>((resolve) => (kept = resolve)));
+    mockSubmit.mockResolvedValueOnce({ txid: 'sent' });
+    const confirmation = { challengeId: 'c' } as never;
+    const sent = sender.submit(PREPARED, SIGNED, { confirmation });
+    await Promise.resolve();
+    expect(mockKeep).toHaveBeenCalledWith(PREPARED, SIGNED, confirmation);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    kept();
+    await expect(sent).resolves.toEqual({ txid: 'sent' });
+    release();
+  });
+
+  it.each<[string, () => void, string]>([
+    ['it cannot be kept', () => mockKeep.mockRejectedValueOnce(new Error('no space')), 'no space'],
+    ['the wallet is locked while it is kept', () => setOpenPasskey(undefined), 'The send has ended'],
+  ])('submits nothing and releases the payment when %s', async (_name, happen, message) => {
+    const open = session();
+    setOpenPasskey(open);
+    const { sender, release } = build(open);
+    happen();
+    mockCancel.mockRejectedValueOnce(new Error('offline'));
+    await expect(sender.submit(PREPARED, SIGNED)).rejects.toThrow(message);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(mockCancel).toHaveBeenCalledWith('prep-1');
+    release();
+  });
+
+  it('submits a payment whose outcome is not known again without the store', async () => {
+    const open = session();
+    setOpenPasskey(open);
+    const { sender, release } = build(open);
+    mockSubmit.mockResolvedValueOnce({ txid: 'sent' });
+    await expect(sender.submit(PREPARED, SIGNED, { outcomeUnknown: true })).resolves.toEqual({ txid: 'sent' });
+    expect(mockKeep).not.toHaveBeenCalled();
+    release();
   });
 });

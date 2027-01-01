@@ -1180,7 +1180,12 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   and BeneficialOwner in the real app (both open steps are inserted by SQL as well) and then completes the tax step.
   Each records whether the API handed these answers to the form (`prefill` of `GET /v2/kyc/data/tax/:id`, annotation
   `dfx-api:taxResidencePrefill`): with them it enters only what is missing, without them everything, so a green run
-  proves the prefilled form only with the annotation `on`. Every case also follows the form info on the confirmation
+  proves the prefilled form only with the annotation `on`. One case keeps the country list from the browser: it aborts
+  `GET /v1/country` (`page.route`, a failed connection) until the error of the form shows, then lets the request through
+  to the real stack and clicks "Try again". It is skipped when the API names no residence country, as the form then does
+  not wait for the list. A green run does **not** prove how the form meets a list the server answers with an error, nor
+  that the button alone loaded it, as the app's automatic tries go on beside it; the unit tests cover the button. Every
+  case that opens the form through the spec's `openStep` also follows the form info on the confirmation
   (annotation `dfx-api:taxResidenceConfirmation`), the date of birth of an individual and the country of the address: it
   enters the first two only where the API requires them, and finds the third selected where the API names it, so a green
   run proves the form without a confirmation only with the annotation `off`. One case renews a self-certification: a
@@ -1281,6 +1286,17 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   later spec of the shard meets the step. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
   for an account without a quote, nor that the review job sends a submitted step to `ManualReview`, nor that the API
   mails the customer the rejection (the harness sends no KYC mail).
+- **The tax residence visual spec answers every API request itself.** `e2e/kyc-tax-residence.spec.ts` uses a synthetic
+  KYC code or unsigned JWTs and fulfils all `/v1/**` and `/v2/**` calls with synthetic fixtures; a call it does not know
+  gets `501`. For the form it answers the KYC step, the form info (also as `404` and `500`), the country list (also as
+  `500`, for the error with "Try again") and the submission, which it always refuses, with findings or with a `409`. For
+  the quote hint it answers the quotes of buy, sell and swap and the orders of the Safe with `TaxResidenceRequired`. For
+  staff it answers the customer's dossier with a stored self-certification, among them one without a confirmation, the
+  clerk's name, the save of the decision and the KYC log entry (each also as an error), and the pending reviews. A green
+  run proves that the screens render these fixtures. It does **not** prove production auth, that the API sends such
+  answers, refusals or findings, that it stores a submission or a decision, or that its country list holds these
+  countries and TIN settings; `e2e-stack/specs/kyc-tax-residence.spec.ts` checks the flow against the real API within
+  the limits above.
 - **The full-stack harness writes the TIN settings of four countries at boot.** The API's migration
   `SeedCountryTaxSettings1797900000001` (DFXswiss/backend#6927) writes the TIN settings of the tax self-certification,
   and this harness builds its schema by synchronize and runs no migrations, so every country would keep the column

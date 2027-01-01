@@ -1987,7 +1987,7 @@ describe('PasskeySendPanel', () => {
       },
       undefined,
       undefined,
-      { signing: { note: <p>Confirm on the device</p>, onBack, onForm: jest.fn() } },
+      { signing: { note: <p>Confirm on the device</p>, onBack, onForm: jest.fn(), onLeave: jest.fn() } },
     );
     enterAmount(ADDR, '15000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -1995,7 +1995,8 @@ describe('PasskeySendPanel', () => {
     expect(screen.queryByText('Confirm on the device')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
-    expect(screen.getByText('Confirm on the device')).toBeInTheDocument();
+    // The fees are read once more first.
+    expect(await screen.findByText('Confirm on the device')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -2018,7 +2019,7 @@ describe('PasskeySendPanel', () => {
           }}
           onDone={jest.fn()}
           network="regtest"
-          signing={{ note: null, onBack, onForm }}
+          signing={{ note: null, onBack, onForm, onLeave: jest.fn() }}
         />
       </PasskeyWalletPage>,
     );
@@ -2035,10 +2036,40 @@ describe('PasskeySendPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByTestId('passkey-send-review');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    await screen.findByRole('button', { name: 'Sending…' });
     pageBack();
     expect(onBack).toHaveBeenCalledTimes(1);
     // The payment still runs: no form is shown, so none is reported.
     expect(onForm).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms nothing a device signs when Back is pressed while the fees are read right before', async () => {
+    const fees = deferred<typeof FEES>();
+    const decisions: boolean[] = [];
+    const loadFees = jest.fn(async () => FEES);
+    await renderSend(
+      async (_input, confirm) => {
+        decisions.push(await confirm(REVIEW));
+        throw coded('send-cancelled');
+      },
+      loadFees,
+      undefined,
+      { signing: { note: null, onBack: jest.fn(), onForm: jest.fn(), onLeave: jest.fn() } },
+    );
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    loadFees.mockImplementationOnce(() => fees.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await act(async () => fees.resolve(FEES));
+    expect(decisions).toEqual([false]);
+    expect(screen.queryByTestId('passkey-send-review')).not.toBeInTheDocument();
+    // The next review can be confirmed again.
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
   });
 
   it('restores a confirmed payment while it submits and after it succeeds or fails', async () => {

@@ -4,6 +4,9 @@ const mockSend = jest.fn();
 const mockResubmit = jest.fn();
 const mockDeviceSend = jest.fn();
 const mockSettings = jest.fn();
+const mockKept = jest.fn();
+const mockKeep = jest.fn();
+const mockForget = jest.fn();
 const mockWalletApi = { getBitcoinFees: jest.fn(), getBtcValue: jest.fn(), checkDestination: jest.fn() };
 let mockDestinationCheck = false;
 let mockPanel: Record<string, unknown> = {};
@@ -19,6 +22,12 @@ jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
 jest.mock('../components/home/wallet/passkey-hardware-payment', () => ({
   sendFromDevice: (...args: unknown[]) => mockSend(...args),
   resubmitFromDevice: (...args: unknown[]) => mockResubmit(...args),
+}));
+jest.mock('../components/home/wallet/passkey-hardware-kept', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-hardware-kept'),
+  keptPayment: (...args: unknown[]) => mockKept(...args),
+  keepPayment: (...args: unknown[]) => mockKeep(...args),
+  forgetPayment: (...args: unknown[]) => mockForget(...args),
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ deviceSend: mockDeviceSend, walletSettings: mockSettings }),
@@ -39,6 +48,7 @@ import { SEND_WITHDRAWN, type HardwareWalletEntry } from '../components/home/wal
 import type { ConnectedDevice, HardwareDevices } from '../components/home/wallet/passkey-hardware-devices';
 import PasskeyHardwareSend, { CONFIRM_AGAIN, CONFIRM_ON_BITBOX } from '../components/home/wallet/passkey-hardware-send';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import type { KeptPayment } from '../components/home/wallet/passkey-hardware-kept';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import type { PasskeySendPanel, SendInput, SendReview } from '../components/home/wallet/passkey-transfer';
 
@@ -46,7 +56,9 @@ type Panel = ComponentProps<typeof PasskeySendPanel>;
 const panel = () => mockPanel as unknown as Panel;
 
 const SESSION: OpenPasskey = { token: 'token', bitcoinNetwork: 'regtest' };
-const WALLET = { id: 'w1' } as HardwareWalletEntry;
+const XPUB =
+  'xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V';
+const WALLET = { id: 'w1', descriptor: `wpkh([f23a9c01/84h/1h/0h]${XPUB}/<0;1>/*)` } as HardwareWalletEntry;
 const INPUT: SendInput = { destination: 'bcrt1qto', amount: '15000', feeRate: 'normal' };
 const REVIEW: SendReview = { destination: 'bcrt1qto', amount: 15000, fee: 141, feeRate: 1, change: 1 };
 const ACCOUNT = { originKey: () => 'key' };
@@ -93,6 +105,9 @@ const props = {
   onHeld: jest.fn(),
   onFit: jest.fn(),
   onSubmitted: jest.fn(),
+  onLeave: jest.fn(),
+  sentStatus: jest.fn(),
+  wallet: WALLET,
   onDone: jest.fn(),
 };
 
@@ -257,10 +272,11 @@ describe('the send of a device account', () => {
     show();
     const outcome = pay();
     expect(await screen.findByText(CONFIRM_ON_BITBOX)).toBeInTheDocument();
-    expect(mockDeviceSend).toHaveBeenCalledWith(SESSION, {
-      account: ACCOUNT,
-      signer: { signPsbt: expect.any(Function) },
-    });
+    expect(mockDeviceSend).toHaveBeenCalledWith(
+      SESSION,
+      { account: ACCOUNT, signer: { signPsbt: expect.any(Function) } },
+      expect.any(Function),
+    );
     expect(mockSend).toHaveBeenCalledWith(send, WALLET, INPUT, expect.any(Function), expect.any(Function), true);
     expect(signPsbt).toHaveBeenCalledWith('psbt', 'context');
     await act(async () => signed('signed'));
@@ -574,7 +590,7 @@ describe('the send of a device account', () => {
   });
 
   it('submits a kept payment again on the send that signed it, and reloads also after a failure', async () => {
-    const kept = coded('submit-refused');
+    const kept = Object.assign(coded('submit-refused'), { signed: SENT });
     mockSend.mockRejectedValue(kept);
     show();
     await pay();
@@ -584,5 +600,92 @@ describe('the send of a device account', () => {
     await expect(panel().resubmit?.(kept, INPUT, REVIEW)).rejects.toBe(kept);
     expect(mockResubmit).toHaveBeenCalledWith(send, kept);
     expect(props.onSubmitted).toHaveBeenCalledTimes(reloads + 2);
+    expect(mockForget.mock.calls).toEqual([
+      ['w1', [SENT.txid]],
+      ['w1', [SENT.txid]],
+    ]);
+  });
+
+  const KEPT = {
+    prepared: { prepare: { prepareId: 'p1' } },
+    signed: { hex: '00', ...SENT },
+    input: INPUT,
+    review: REVIEW,
+  };
+
+  // The signed payment is kept with what the screen shows of it, and only an outcome removes it.
+  it.each([
+    ['submit-unknown', 0],
+    ['submit-refused', 1],
+  ])('keeps the payment before its submit, and after %s as its outcome says', async (code, removals) => {
+    mockSend.mockImplementation(async (_send, _wallet, _input, confirm) => {
+      await confirm(REVIEW);
+      await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined);
+      throw coded(code);
+    });
+    show();
+    await pay();
+    expect(mockKeep).toHaveBeenCalledWith('w1', KEPT.prepared, KEPT.signed, undefined, {
+      input: INPUT,
+      review: REVIEW,
+    });
+    expect(mockForget).toHaveBeenCalledTimes(removals);
+  });
+
+  it('submits a payment the device kept again with the account key of the list, and asks no device', async () => {
+    const { rerender } = render(
+      <PasskeyHardwareSend
+        session={SESSION}
+        devices={devices}
+        offered
+        {...props}
+        availableSats={undefined}
+        kept={KEPT as unknown as KeptPayment}
+      />,
+    );
+    const progress = panel().progress as { status: string; failure: unknown };
+    expect(progress).toMatchObject({
+      status: 'failed',
+      input: INPUT,
+      review: REVIEW,
+      failure: { code: 'submit-unknown' },
+    });
+    mockResubmit.mockRejectedValueOnce(coded('submit-unknown')).mockResolvedValueOnce(SENT);
+    await expect(panel().resubmit?.(progress.failure, INPUT, REVIEW)).rejects.toMatchObject({ code: 'submit-unknown' });
+    expect(mockForget).not.toHaveBeenCalled();
+    await expect(panel().resubmit?.(progress.failure, INPUT, REVIEW)).resolves.toBe(SENT);
+    expect(mockForget).toHaveBeenCalledTimes(1);
+    expect(mockDeviceSend).toHaveBeenCalledTimes(1);
+    const { account, signer } = mockDeviceSend.mock.calls[0][1];
+    expect(account.bitcoinAccount()).toEqual({ path: "m/84'/1'/0'", xpub: XPUB, fingerprint: 'f23a9c01' });
+    await expect(signer.signPsbt()).rejects.toMatchObject({ code: 'sign-check-refused' });
+    await mockDeviceSend.mock.calls[0][2](KEPT.prepared, KEPT.signed, undefined);
+    expect(mockKeep).toHaveBeenCalledTimes(1);
+    expect(props.accountDevice).not.toHaveBeenCalled();
+    rerender(<div />);
+  });
+
+  it('submits none whose account the list names without a key', async () => {
+    render(
+      <PasskeyHardwareSend
+        session={SESSION}
+        devices={devices}
+        offered
+        {...props}
+        availableSats={undefined}
+        wallet={{ ...WALLET, descriptor: null }}
+        kept={KEPT as unknown as KeptPayment}
+      />,
+    );
+    const { failure } = panel().progress as { failure: unknown };
+    await expect(panel().resubmit?.(failure, INPUT, REVIEW)).rejects.toMatchObject({ code: 'PaymentUnresolved' });
+    expect(mockForget).not.toHaveBeenCalled();
+  });
+
+  it('prepares nothing while an earlier payment has no outcome', async () => {
+    mockKept.mockResolvedValue(KEPT);
+    show();
+    await expect(pay()).resolves.toMatchObject({ code: 'PaymentUnresolved' });
+    expect(props.accountDevice).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,15 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { bitcoinBlockchain } from './passkey-bitcoin';
 import { SEND_WITHDRAWN, errorCode, type HardwareWalletEntry } from './passkey-hardware-api';
 import type { ConnectedDevice, HardwareDevices } from './passkey-hardware-devices';
+import {
+  forgetPayment,
+  keepPayment,
+  keptFailure,
+  keptPayment,
+  resubmitDevice,
+  unresolvedPaymentError,
+  type KeptPayment,
+} from './passkey-hardware-kept';
 import { resubmitFromDevice, sendFromDevice } from './passkey-hardware-payment';
 import { HARDWARE_PRIMARY, HARDWARE_SECONDARY } from './passkey-hardware-style';
 import { useLiveVersion } from './passkey-live';
@@ -18,8 +27,12 @@ import {
   DangerNotice,
   PasskeySendPanel,
   paymentErrorText,
+  type SendInput,
   type SendPayment,
+  type SendProgress,
   type SendResult,
+  type SendReview,
+  type SentStatus,
 } from './passkey-transfer';
 import { useWalletFeature } from './passkey-wallet-features';
 import { createWalletClient, type BitcoinAccountKeys, type DeviceSend } from './wallet-client';
@@ -29,6 +42,12 @@ export const CONFIRM_AGAIN = 'Confirm again';
 
 interface PasskeyHardwareSendProps {
   session: OpenPasskey;
+  // The account whose coins are sent, as the page lists it.
+  wallet: HardwareWalletEntry;
+  // Its payment whose outcome is not known, as the device kept it: the view opens on it and not on the form.
+  kept?: KeptPayment;
+  // What the newest account answer says of a transaction; undefined while it lists none or only says that it waits.
+  sentStatus: (txid: string) => SentStatus | undefined;
   // The balance of the account as wallet-api answered it last, in sats.
   availableSats: string | undefined;
   devices: HardwareDevices;
@@ -50,6 +69,8 @@ interface PasskeyHardwareSendProps {
   onFit: (fit: boolean) => void;
   // A payment was handed to wallet-api, or may have been.
   onSubmitted: () => void;
+  // Back from a payment whose outcome is not known: it leads out of the view, never to the form.
+  onLeave: () => void;
   onDone: () => void;
 }
 
@@ -58,6 +79,9 @@ interface PasskeyHardwareSendProps {
 // a lock ends the payment at once, also while the device still shows it.
 export default function PasskeyHardwareSend({
   session,
+  wallet: listed,
+  kept,
+  sentStatus,
   availableSats,
   devices,
   offered,
@@ -67,6 +91,7 @@ export default function PasskeyHardwareSend({
   onHeld,
   onFit,
   onSubmitted,
+  onLeave,
   onDone,
 }: PasskeyHardwareSendProps): JSX.Element {
   const { translate } = useSettingsContext();
@@ -86,14 +111,26 @@ export default function PasskeyHardwareSend({
   const running = useRef<DeviceSend | undefined>(undefined);
   // The payment this view runs: the next one, or leaving the view, takes its turn away.
   const turn = useRef(0);
+  const [restored] = useState<SendProgress | undefined>(() => {
+    if (!kept) return undefined;
+    const failure = keptFailure(kept);
+    return {
+      status: 'failed',
+      input: kept.input,
+      review: kept.review,
+      error: paymentErrorText(failure),
+      failure,
+    };
+  });
 
   // The display currency the account keeps at wallet-api, as the desk reads it; CHF until it answers. wallet-api sends no
-  // event when another session changes it: it is read again with every live version, so with every `ready` as well. Of
-  // answers that overtake each other the one asked last counts; one of another session never does.
+  // event when another session changes it: it is read when the view opens, again with every live version, so with every
+  // `ready` as well, and before a payment is prepared. Of answers that overtake each other the one asked last counts; one
+  // of another session never does.
   const [takeSettingsTurn] = useState(newestAnswers);
   const token = useRef(session.token);
   token.current = session.token;
-  useEffect(() => {
+  function readCurrency(): void {
     if (!FeatureFlags.walletDataCentral || !FeatureFlags.walletFiatValues) return;
     const newest = takeSettingsTurn();
     createWalletClient()
@@ -104,7 +141,8 @@ export default function PasskeyHardwareSend({
         },
         () => undefined,
       );
-  }, [session.token, live]);
+  }
+  useEffect(readCurrency, [session.token, live]);
 
   // Ends the payment before, where it was not handed over yet, and answers whether the new turn is still the current one.
   function takeTurn(): () => boolean {
@@ -140,51 +178,76 @@ export default function PasskeyHardwareSend({
     if (!online) running.current?.end();
   }, [online]);
 
+  // wallet-api's answer to the submit of a payment: once it says what became of it, nothing of it is kept. It counts also
+  // for a view that was left meanwhile.
+  async function settled(txid: string | undefined, error?: unknown): Promise<void> {
+    if (txid !== undefined && submitFailureCode(error) !== 'submit-unknown') await forgetPayment(listed.id, [txid]);
+  }
+
   const payment: SendPayment = async (input, confirm) => {
     const current = takeTurn();
     onEnded(undefined);
     onHeld(false);
+    readCurrency();
     const left = () => Object.assign(new Error('left'), { code: 'sign-check-refused' });
+    // Another tab may have left a payment of this account without an answer since the view opened.
+    if (await keptPayment(listed.id)) throw unresolvedPaymentError();
+    if (!current()) throw left();
     const device = await accountDevice();
     const account = device?.signer.account();
     if (!current() || !device || !account) throw left();
     const wallet = await loadWallet();
     if (!current()) throw left();
     let asking = false;
-    const send = createWalletClient().deviceSend(session, {
-      account: account as BitcoinAccountKeys,
-      signer: {
-        signPsbt: async (psbt, context) => {
-          asking = true;
-          setOnDevice(true);
-          try {
-            return await devices.ask(device, (signer) => signer.signPsbt(psbt, context));
-          } finally {
-            asking = false;
-            if (current()) setOnDevice(false);
-          }
+    let shown: SendReview | undefined;
+    let signedTxid: string | undefined;
+    const send = createWalletClient().deviceSend(
+      session,
+      {
+        account: account as BitcoinAccountKeys,
+        signer: {
+          signPsbt: async (psbt, context) => {
+            asking = true;
+            setOnDevice(true);
+            try {
+              return await devices.ask(device, (signer) => signer.signPsbt(psbt, context));
+            } finally {
+              asking = false;
+              if (current()) setOnDevice(false);
+            }
+          },
         },
       },
-    });
+      (prepared, signed, confirmation) => {
+        signedTxid = signed.txid;
+        return keepPayment(listed.id, prepared, signed, confirmation, { input, review: shown as SendReview });
+      },
+    );
     running.current = send;
     let confirmed = false;
     try {
-      return await sendFromDevice(
+      const sent = await sendFromDevice(
         send,
         wallet,
         input,
         async (review) => {
+          shown = review;
           confirmed = await confirm(review);
           if (confirmed && current()) onHeld(true);
           return confirmed;
         },
         (cause) =>
           new Promise<boolean>((resolve) => {
+            // The package asks again only where no submit can have arrived.
+            void settled(signedTxid);
             setAgain({ reason: paymentErrorText(cause), answer: resolve });
           }),
         FeatureFlags.walletFiatValues,
       );
+      await settled(signedTxid);
+      return sent;
     } catch (error) {
+      await settled(signedTxid, error);
       // Only this code says that nothing was sent; a payment whose submit had started keeps the answer of the submit.
       if (errorCode(error) === 'sign-check-refused') {
         if (send.closed) onEnded(paymentErrorText(error));
@@ -204,9 +267,29 @@ export default function PasskeyHardwareSend({
     }
   };
 
-  async function resubmit(failure: unknown): Promise<SendResult> {
+  // The send that signed the payment submits it again. A payment the device kept over the end of its view has none: the
+  // public account key of the list is enough for a submit, which asks no device.
+  function resubmitter(input: SendInput, review: SendReview): DeviceSend {
+    if (running.current) return running.current;
+    const device = resubmitDevice(listed.descriptor, network);
+    if (!device) throw unresolvedPaymentError();
+    running.current = createWalletClient().deviceSend(session, device, (prepared, signed, confirmation) =>
+      keepPayment(listed.id, prepared, signed, confirmation, { input, review }),
+    );
+    return running.current;
+  }
+
+  async function resubmit(failure: unknown, input: SendInput, review: SendReview): Promise<SendResult> {
+    const { txid } = (failure as { signed: { txid: string } }).signed;
+    onHeld(true);
     try {
-      return await resubmitFromDevice(running.current as DeviceSend, failure);
+      const sent = await resubmitFromDevice(resubmitter(input, review), failure);
+      await settled(txid);
+      return sent;
+    } catch (error) {
+      // Only an answer of wallet-api to this payment ends it.
+      if (submitFailureCode(error) === 'submit-refused') await settled(txid, error);
+      throw error;
     } finally {
       onSubmitted();
     }
@@ -223,6 +306,8 @@ export default function PasskeyHardwareSend({
       loadFees={() => walletApi.getBitcoinFees(blockchain)}
       send={payment}
       resubmit={resubmit}
+      progress={restored}
+      sentStatus={sentStatus}
       onDone={onDone}
       form
       onFit={onFit}
@@ -237,6 +322,7 @@ export default function PasskeyHardwareSend({
         onBack: () => (again ? decide(false) : running.current?.end()),
         // The outcome was seen: what follows is a form with the balance of the account, which the page shows only online.
         onForm: () => onHeld(false),
+        onLeave,
         note: again ? (
           <div className="grid gap-2" data-testid="hardware-send-again">
             <DangerNotice title={t(again.reason)} />

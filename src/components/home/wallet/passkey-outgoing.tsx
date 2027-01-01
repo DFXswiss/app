@@ -1,4 +1,4 @@
-import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import type { WalletBitcoinAccount, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { formatBtc, HISTORY_TITLES } from './passkey-bitcoin';
 import { isChildRow, isSpeedUpRow, SPEEDING_UP_TITLE, speedingUp, speedUpEnabled } from './passkey-speed-up-state';
@@ -10,6 +10,7 @@ import {
   saleOf,
   saleProceedsText,
 } from './passkey-sale';
+import type { SentStatus } from './passkey-transfer';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The button of the transaction page (passkey-tx-detail.tsx); the home screen offers no Cancel payment of its own.
@@ -43,6 +44,32 @@ export function outgoingTitle(row: WalletBitcoinOutgoing): string {
   const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
   if (row.status === 'replaced' && spedUp(row)) return titles.confirmed;
   return titles[row.status];
+}
+
+type SentAccount = Pick<WalletBitcoinAccount, 'history' | 'outgoing'>;
+
+/**
+ * What the account answer says of a payment that was submitted: undefined while it names no news of it, because it does
+ * not list the payment or the payment is still prepared, else its title. `ended`: it did not go through.
+ */
+export function accountSentStatus(account: SentAccount, txid: string): SentStatus | undefined {
+  const row = account.outgoing?.find((entry) => entry.txid === txid && entry.status !== PREPARED);
+  if (row) {
+    // A payment that waits for its block says so in the words of the page of a sent payment.
+    const waits = (row.status === 'queued' || row.status === 'broadcast') && !row.cancellation;
+    return {
+      title: waits ? 'Waiting for confirmation' : outgoingTitle(row),
+      ended: row.status === 'rejected' || row.status === 'failed',
+    };
+  }
+  const entry = account.history.find((item) => item.txid === txid);
+  return entry && { title: entry.confirmed ? OUTGOING_TITLES.confirmed : 'Waiting for confirmation', ended: false };
+}
+
+/** The transactions of the account answer whose submit has an outcome: wallet-api holds them. */
+export function resolvedTxids(account: SentAccount): string[] {
+  const held = (account.outgoing ?? []).filter((row) => row.status !== PREPARED);
+  return [...held, ...account.history].map((row) => row.txid);
 }
 
 function spedUp(row: WalletBitcoinOutgoing): boolean {

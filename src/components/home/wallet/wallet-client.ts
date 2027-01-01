@@ -133,10 +133,11 @@ const CREDENTIAL_CACHE_PREFIX = 'dfx.wallet.credentials.v1';
 // browser has no IndexedDB). It holds the non-extractable data key of the wallet seed with its expiry, never the
 // password, the password key, the seed or key bytes. One store per tab, made on first use. The same store keeps the
 // open session for a reload (passkey-reload.ts): its token and, for a PRF wallet, its words encrypted under a
-// non-extractable key of that session.
+// non-extractable key of that session; and the payment of a device account whose outcome is not known
+// (passkey-hardware-kept.ts).
 let deviceStore: KeyValueStore | undefined;
 
-function passwordDeviceStore(): KeyValueStore {
+export function passwordDeviceStore(): KeyValueStore {
   deviceStore ??= createDefaultKeyValueStore();
   return deviceStore;
 }
@@ -178,6 +179,13 @@ export interface DeviceSend {
   release(): void;
 }
 export type { BitcoinAccountKeys, BitcoinPsbtSigner, PreparedBitcoinAccountSend };
+
+// Keeps the signed payment of a device account before its submit goes out (passkey-hardware-kept.ts).
+export type KeepBeforeSubmit = (
+  prepared: PreparedBitcoinAccountSend,
+  signed: Parameters<WalletBitcoinSend['submit']>[1],
+  confirmation: WalletSubmitConfirmation | undefined,
+) => Promise<void>;
 
 // The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
 export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
@@ -515,10 +523,13 @@ export function createWalletClient() {
     );
   }
 
-  // The same gate and the same check for the send of a device account, without a key ring that could be wiped.
+  // The same gate and the same check for the send of a device account, without a key ring that could be wiped. `keep`
+  // writes the signed payment to the device first: one that cannot be kept is not submitted, and neither is one whose
+  // send ended while it was written. A submit whose outcome is unknown already is kept, so it goes out at once.
   function deviceSend(
     session: OpenPasskey,
     device: { account: BitcoinAccountKeys; signer: BitcoinPsbtSigner },
+    keep: KeepBeforeSubmit,
   ): DeviceSend {
     const open = () => sameSession(getOpenPasskey(), session) && isOnline();
     const sender = watchSubmit(
@@ -532,6 +543,25 @@ export function createWalletClient() {
       }),
     );
     const ended = new AbortController();
+    const submit = sender.submit.bind(sender);
+    let submitted = false;
+    sender.submit = (async (...args: Parameters<WalletBitcoinSend['submit']>) => {
+      const [prepared, signed, options] = args;
+      if (!options?.outcomeUnknown) {
+        try {
+          await keep(prepared as PreparedBitcoinAccountSend, signed, options?.confirmation);
+          if (!submitted && ended.signal.aborted) {
+            throw Object.assign(new Error('The send has ended'), { code: 'sign-check-refused' });
+          }
+        } catch (error) {
+          // Nothing was submitted: the coins are free at once where wallet-api answers.
+          sender.cancel(prepared.prepare.prepareId).catch(() => undefined);
+          throw error;
+        }
+      }
+      submitted = true;
+      return submit(...args);
+    }) as WalletBitcoinSend['submit'];
     let closed = false;
     const end = (gone = false) => {
       // The first end counts. A view that goes with the session can call it before this send heard of the lock.

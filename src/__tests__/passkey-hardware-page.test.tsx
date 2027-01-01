@@ -522,6 +522,60 @@ describe('PasskeyHardwarePage', () => {
     expect(accounts()).toBeInTheDocument();
   });
 
+  // The event that started the read is not announced again: its delivery is repeated until it arrives.
+  it('repeats a failed read of the accounts and of an account by itself, with a growing pause, until one succeeds', async () => {
+    const pass = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    setOpenPasskey(session());
+    const view = render(live());
+    await openAccount();
+    jest.useFakeTimers();
+    getWallets.mockRejectedValue(new Error('500'));
+    getBitcoinAccount.mockRejectedValue(new Error('500'));
+    getWallets.mockClear();
+    getBitcoinAccount.mockClear();
+    await liveUpdate(view);
+    expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.002');
+    for (const [pause, reads] of [
+      [1_000, 2],
+      [2_000, 3],
+      [4_000, 4],
+      [8_000, 5],
+      [16_000, 6],
+      [30_000, 7],
+      [30_000, 8],
+    ]) {
+      await pass(pause - 1);
+      expect(getBitcoinAccount).toHaveBeenCalledTimes(reads - 1);
+      await pass(1);
+      expect(getBitcoinAccount).toHaveBeenCalledTimes(reads);
+      expect(getWallets).toHaveBeenCalledTimes(reads);
+    }
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    getBitcoinAccount.mockResolvedValue(totalOf(300_000));
+    await pass(30_000);
+    expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await pass(300_000);
+    expect(getBitcoinAccount).toHaveBeenCalledTimes(9);
+    expect(getWallets).toHaveBeenCalledTimes(9);
+  });
+
+  it.each<[string, unknown, (view: ReturnType<typeof render>) => void]>([
+    ['the session has ended', Object.assign(new Error('401'), { statusCode: 401 }), () => undefined],
+    ['the internet is lost', new Error('500'), () => goOffline(true)],
+    ['the page is left', new Error('500'), (view) => view.unmount()],
+  ])('repeats no failed read when %s', async (_name, error, happen) => {
+    jest.useFakeTimers();
+    getWallets.mockRejectedValue(error);
+    setOpenPasskey(session());
+    const view = render(live());
+    await act(async () => undefined);
+    happen(view);
+    await act(async () => void jest.advanceTimersByTime(300_000));
+    expect(getWallets).toHaveBeenCalledTimes(1);
+  });
+
   it('shows no answer of an earlier session and none that a later one overtook', async () => {
     const answer = deferred<{ items: HardwareWalletEntry[] }>();
     const failed = deferred<{ items: HardwareWalletEntry[] }>();

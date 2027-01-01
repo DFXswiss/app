@@ -40,6 +40,7 @@ import {
 import { GlassDesignContext } from './passkey-glass/context';
 import { GlassIcon } from './passkey-glass/page-parts';
 import { useHardwareDevices, type ConnectedDevice } from './passkey-hardware-devices';
+import { forgetPayment, keptPayment, type KeptPayment } from './passkey-hardware-kept';
 import PasskeyHardwareReceive, {
   CHECK_ON_BITBOX,
   CHECK_ON_DEVICE,
@@ -52,6 +53,8 @@ import { passkeyMessage } from './passkey-host';
 import { logLostEvent, raisedBySafetyNet, useLiveVersion, usePasskeyLiveUpdates } from './passkey-live';
 import { newestAnswers } from './passkey-newest';
 import { useOnline } from './passkey-offline';
+import { accountSentStatus, resolvedTxids } from './passkey-outgoing';
+import { readUntilAnswered } from './passkey-read-again';
 import { preloadSendGlass } from './passkey-send-views';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { askSettings } from './passkey-settings-return';
@@ -145,6 +148,39 @@ function errorText(error: unknown): string {
     return DEVICE_ERROR_TEXT[deviceError(error).code];
   }
   return passkeyMessage(error);
+}
+
+// Send opens once the device has answered whether a payment of the account is still without an outcome. While it cannot
+// answer, no form shows: a second payment could pay twice.
+function KeptPaymentGate({
+  walletId,
+  children,
+}: {
+  walletId: string;
+  children: (kept: KeptPayment | undefined) => JSX.Element;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const [read, setRead] = useState<{ kept?: KeptPayment; error?: string }>();
+  useEffect(() => {
+    let current = true;
+    keptPayment(walletId).then(
+      (kept) => current && setRead({ kept }),
+      (error: unknown) => current && setRead({ error: passkeyMessage(error) }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [walletId]);
+  if (read && read.error === undefined) return children(read.kept);
+  return (
+    <p
+      role={read ? 'alert' : 'status'}
+      className={`mt-6 px-4 text-center ${read ? HARDWARE_ALERT : HARDWARE_TEXT}`}
+      data-testid="hardware-send-opening"
+    >
+      {translate('screens/home', read?.error ?? 'Loading…')}
+    </p>
+  );
 }
 
 // The column of every view, as wide as the wallet's own subpages whatever a view holds.
@@ -275,18 +311,22 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
 
   // The device accounts wallet-api answers for the open blockchain (it filters by kind and blockchain): on opening the
   // page, on every change wallet-api reports (passkey-live.ts), after an action of this page and on opening Receive. No
-  // timer of this page asks again, also not while an account is scanned. The page offers no reload of its own: wallet-api
-  // has no call that compares a Bitcoin account with the node anew (the hard rule on events, CONTRIBUTING.md, point 4).
-  // What the safety net of the live updates finds changed here is logged as a defect of the event path (point 6).
+  // timer of this page asks again, also not while an account is scanned; only a read that failed is repeated until one
+  // succeeds (readUntilAnswered), because no other event announces again what it missed. The page offers no reload of its
+  // own: wallet-api has no call that compares a Bitcoin account with the node anew (the hard rule on events,
+  // CONTRIBUTING.md, point 4). What the safety net of the live updates finds changed here is logged as a defect of the event path (point 6).
   useEffect(() => {
     const safetyNet = listLive.current !== live && raisedBySafetyNet(live);
     listLive.current = live;
-    if (!loads || !open) return;
+    if (!loads || !open) return undefined;
     const newest = newestList();
     const answered = wanted.current.list;
-    readList(open, newest, safetyNet).catch(() => {
-      if (newest()) setList(({ items }) => ({ items, failed: true, answered }));
-    });
+    return readUntilAnswered(
+      () => readList(open, newest, safetyNet),
+      () => {
+        if (newest()) setList(({ items }) => ({ items, failed: true, answered }));
+      },
+    );
   }, [loads, live, reloads, receives]);
 
   // The list as wallet-api answers it now, which the page shows as well: whatever it offers follows the newest answer.
@@ -305,28 +345,32 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     return items;
   }
 
-  // Balance, history and payments of the opened account, asked beside the list and not after it.
+  // Balance, history and payments of the opened account, asked beside the list and not after it, and like it again after
+  // a failure. That an account has too many addresses is wallet-api's answer, no failure of the read.
   useEffect(() => {
     const safetyNet = accountLive.current !== live && raisedBySafetyNet(live);
     accountLive.current = live;
-    if (!loads || !open || !blockchain || openedId === undefined) return;
+    if (!loads || !open || !blockchain || openedId === undefined) return undefined;
     const newest = newestAccount();
     const answered = wanted.current.account;
     const show = (view: (before: AccountView | undefined) => AccountView) => {
       if (!newest()) return;
       setAccount((before) => ({ id: openedId, answered, ...view(before?.id === openedId ? before : undefined) }));
     };
-    walletApi.getBitcoinAccount(blockchain, { importId: openedId }).then(
-      (answer) => {
-        if (safetyNet && newest()) logLostEvent('a hardware wallet account', lastShown.current.account, answer);
-        show(() => ({ account: answer }));
-      },
-      (error: unknown) =>
-        show((before) =>
-          errorCode(error) === 'TooManyAddresses'
-            ? { capped: true }
-            : { account: before?.account, error: passkeyMessage(error) },
+    return readUntilAnswered(
+      () =>
+        walletApi.getBitcoinAccount(blockchain, { importId: openedId }).then(
+          (answer) => {
+            if (safetyNet && newest()) logLostEvent('a hardware wallet account', lastShown.current.account, answer);
+            void forgetPayment(openedId, resolvedTxids(answer));
+            show(() => ({ account: answer }));
+          },
+          (error: unknown) => {
+            if (errorCode(error) !== 'TooManyAddresses') throw error;
+            show(() => ({ capped: true }));
+          },
         ),
+      (error) => show((before) => ({ account: before?.account, error: passkeyMessage(error) })),
     );
   }, [loads, live, reloads, openedId]);
 
@@ -559,6 +603,8 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
     await walletApi.deleteWallet(target.id).catch((error: unknown) => {
       if (errorCode(error) !== 'WalletNotFound') throw error;
     });
+    // wallet-api removes no account with a payment it still sends.
+    void forgetPayment(target.id);
     const device = devices.of(target.id);
     if (device) void devices.close(device);
     changeList((items) => items.filter((item) => item.id !== target.id));
@@ -640,34 +686,47 @@ function SessionPage({ platform, policy, open, online, ended, onEnded }: Session
         <main className={sendFit ? GLASS_SEND_FIT : `relative ${COLUMN} ${PULL_UP}`}>
           <PasskeyWalletPage key="send" title={t('Send')} fit={sendFit} onBack={overview}>
             {connectingLine && <div className="px-4 pb-3">{connectingLine}</div>}
-            <PasskeyHardwareSend
-              session={open}
-              availableSats={ownAccount?.account && String(ownAccount.account.balance.total)}
-              devices={devices}
-              offered={sends && offered === 'on'}
-              accountDevice={() =>
-                accountDevice(open, wallet).catch((error: unknown) => {
-                  throw new Error(errorText(error));
-                })
-              }
-              loadWallet={async () => {
-                const items = await readList(open, newestList());
-                const fresh = items.find((item) => item.id === wallet.id);
-                // The refusals wallet-api itself has for them; the page follows the same answer.
-                if (!fresh) throw Object.assign(new Error('WalletNotFound'), { code: 'WalletNotFound' });
-                if (!sendsFromDevice(fresh)) throw Object.assign(new Error('ProofRequired'), { code: 'ProofRequired' });
-                return fresh;
-              }}
-              onEnded={onEnded}
-              onHeld={(next) => {
-                setHeld(next);
-                // The view of a removed account does not come back with a later list: that would show a blank form.
-                if (!next && !listedNow(wallet.id)) setOpened(undefined);
-              }}
-              onFit={setSendFit}
-              onSubmitted={reload}
-              onDone={overview}
-            />
+            <KeptPaymentGate walletId={wallet.id}>
+              {(kept) => (
+                <PasskeyHardwareSend
+                  session={open}
+                  wallet={wallet}
+                  kept={kept}
+                  sentStatus={(txid) => ownAccount?.account && accountSentStatus(ownAccount.account, txid)}
+                  availableSats={ownAccount?.account && String(ownAccount.account.balance.total)}
+                  devices={devices}
+                  offered={sends && offered === 'on'}
+                  accountDevice={() =>
+                    accountDevice(open, wallet).catch((error: unknown) => {
+                      throw new Error(errorText(error));
+                    })
+                  }
+                  loadWallet={async () => {
+                    const items = await readList(open, newestList());
+                    const fresh = items.find((item) => item.id === wallet.id);
+                    // The refusals wallet-api itself has for them; the page follows the same answer.
+                    if (!fresh) throw Object.assign(new Error('WalletNotFound'), { code: 'WalletNotFound' });
+                    if (!sendsFromDevice(fresh)) {
+                      throw Object.assign(new Error('ProofRequired'), { code: 'ProofRequired' });
+                    }
+                    return fresh;
+                  }}
+                  onEnded={onEnded}
+                  onHeld={(next) => {
+                    setHeld(next);
+                    // The view of a removed account does not come back with a later list: that would show a blank form.
+                    if (!next && !listedNow(wallet.id)) setOpened(undefined);
+                  }}
+                  onFit={setSendFit}
+                  onSubmitted={reload}
+                  onLeave={() => {
+                    overview();
+                    if (!listedNow(wallet.id)) setOpened(undefined);
+                  }}
+                  onDone={overview}
+                />
+              )}
+            </KeptPaymentGate>
           </PasskeyWalletPage>
         </main>
       );

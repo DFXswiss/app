@@ -24,7 +24,10 @@ A missing field is no error, and the page sends no request to a route of the fun
 follows the newest answer: what a later list or config no longer says is offered no more, also in a view that is open.
 The page reads the list and the open account when it is opened, with every live update of the open session (an event of
 wallet-api, `ready` after a reconnect, focus) and after an action of its own, and the list also on opening Receive; no
-timer of its own asks wallet-api again (RCV-4). What the load every 60 seconds of `passkey-live.ts` finds changed in the
+timer of its own asks wallet-api again (RCV-4). A read of these that fails is repeated by itself after 1, 2, 4, 8, 16
+and then every 30 seconds until one succeeds (`passkey-read-again.ts`), because no other event announces again what it
+missed; the data shown before stays meanwhile. The next read, a lost connection, the end of the session and leaving the
+page end the repeats, and an answer is never repeated. What the load every 60 seconds of `passkey-live.ts` finds changed in the
 list or the open account, the page logs as a defect of the event path. "Loading…" shows while a read runs that the user waits for: the first
 one, the one of an opened Receive and the one after an action, not one that a live update starts. A list that fails shows
 "Your hardware wallet accounts could not be loaded. Try again later." in the list, the overview and Receive. The page
@@ -71,9 +74,18 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     while wallet-api offers the page no more, as the wallet's own Send keeps its page, and when the list names the
     account no more, because a user who loses the outcome may pay twice: the view then shows that the payment was sent,
     that it was refused, or "The payment may have been sent." with "Try again", which submits the same signed payment. Only the view is kept, not the device: it is closed as HW-1 says, and neither the answer nor "Try
-    again" needs it. The form comes only after that, and with it the view is kept no longer. A lock, another session and a
-    reload lose the view; the way to Send then leads through the overview, which lists the payment as soon as wallet-api
-    holds it.
+    again" needs it.
+  - A payment whose outcome is not known is the only one its account can send. The device writes the signed payment down
+    before its submit (`passkey-hardware-kept.ts`; CONTRIBUTING.md, "The device never stores wallet data", item 4); one
+    that cannot be written is not submitted. Back from "The payment may have been sent." leads to the overview, never to
+    the form, and Send opens on that payment again, also after a lock, in another session, in another tab and after a
+    reload or a closed tab. "Try again" submits the same signed transaction, without the device. The record goes, and the
+    form comes back, once wallet-api answers that the payment was sent or refused or lists its transaction. While the
+    device cannot read the record, Send shows no form. Another browser does not know the record; there wallet-api holds
+    the coins of a payment it received.
+  - After the submit the view follows the transaction in the account's outgoing payments and history: "Waiting for
+    confirmation" becomes "Confirmed" once it is in a block, and a payment the network refused or that could not be sent
+    is no longer shown as sent. A payment without an answer counts as sent once the account lists it.
   - When the newest list or config no longer lets the account send (the table above), the overview takes the place of the
     send view and says why: the sentence of `ProofRequired` for a key that is not confirmed, else "This account cannot
     send with your BitBox02 right now." That sentence goes when Send is offered again. The read before a payment counts
@@ -91,15 +103,19 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     send, also while the page is online: the page releases nothing then, and the coins of the payment stay reserved until
     the next prepare of the account or the end of the payment's lifetime.
   - The fee estimates, the price of a bitcoin and the display currency of the account have no event at wallet-api. The
-    send reads them when it opens and again with every event of the open session (`ready` after a reconnect included) and
-    on focus; no timer of its own asks for them. Every successful answer counts unless a later one is in already, so
+    send reads them when it opens, again with every event of the open session (`ready` after a reconnect included) and on
+    focus, as the wallet's own Send does, and the fees and the currency again before every prepare; the review shows
+    wallet-api's values of the prepared payment itself. "Confirm and send" reads the fees once more, right before the
+    device signs: an estimate of the chosen option that moved is shown first, and the user confirms the amounts of the
+    review again or chooses the new estimate. The amounts confirmed last are the ones that are signed. Nothing asks at an
+    interval. Every successful answer counts unless a later one is in already, so
     events that never rest hold none of them back, and a failed read keeps the value before. An amount typed in a
     currency keeps that currency and the price it was typed at. The chosen fee option shows the newest estimate until a
     payment is prepared, also while the BitBox02 connects, because wallet-api takes its own estimate when the request
     arrives. From the review to the outcome it shows the rate the payment itself pays, and the payment keeps its fee,
     which the review and the BitBox02 show. When the estimate of that option changes after the prepare, the review says
     so; choosing the option again prepares a new payment and leads to its review.
-  - A reload loses the send; the next prepare of the account releases an earlier payment that was not submitted.
+  - A reload before the submit loses the send; the next prepare of the account releases that payment.
 - **HW-5 The device of the account.** A connected BitBox02 whose account key is not the account's reads "This BitBox02
   does not belong to this account."; it signs nothing and shows no address. Checking an address, or sending, without a
   connected BitBox02 connects it by that click.
@@ -121,8 +137,8 @@ request on the device or to unplug it.
   device connects again. 409 `DescriptorRegisteredInAccount` stands for a key held in another form (the DFX Web Wallet, an
   imported seed, an `xpub` wallet with another descriptor); the page shows "This account is already in your wallet."
   and closes the device.
-- The one thing kept on the browser's device is the pairing with the BitBox02 (CONTRIBUTING.md, "The device never stores
-  wallet data", item 4).
+- Two things are kept on the browser's device: the pairing with the BitBox02, and a submitted payment until its outcome is
+  known (CONTRIBUTING.md, "The device never stores wallet data", item 4).
 
 ## Modules
 
@@ -138,6 +154,8 @@ request on the device or to unplug it.
 | `src/components/home/wallet/passkey-hardware-receive.tsx` | The Receive view                                                                                                                        |
 | `src/components/home/wallet/passkey-hardware-send.tsx`    | The send view, on the send form of the DFX Web Wallet                                                                                   |
 | `src/components/home/wallet/passkey-hardware-payment.ts`  | The steps of a payment of a device account and what the page shows when one fails                                                       |
+| `src/components/home/wallet/passkey-hardware-kept.ts`     | The signed payment the device keeps until its outcome is known                                                                          |
+| `src/components/home/wallet/passkey-read-again.ts`        | The repeat of a failed read until one succeeds                                                                                          |
 | `src/components/home/wallet/passkey-wallet-choice.tsx`    | One row of the wallet selection, shared with the login screen's wallet choices                                                          |
 
 The page starts with the device selection, in the design of the wallet selection of the login screen (the rows of
