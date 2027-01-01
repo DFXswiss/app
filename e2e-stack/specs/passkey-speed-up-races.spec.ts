@@ -119,10 +119,17 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
         await applyReviewRate(review, 5);
         await paceForPrepares(page);
         await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-        // wallet-api's submit waits up to 5 s for the broadcaster's first result (DEFAULT_SUBMIT_TIMING; the harness's
-        // broadcaster runs every 2 s): the node's refusal answers 422 BroadcastRejected, retryable false, and the review
-        // ends with its sentence in its place (no Try again).
-        await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.notSent, { timeout: 60_000 });
+        // wallet-api names the node's refusal either in its answer to the submit (422 BroadcastRejected, retryable false:
+        // the review ends with its sentence in its place) or, when it answers before the broadcaster ran, in the
+        // speed-up's row afterwards (the page's state of the speed-up). Either way the page says so without a reload, no
+        // Try again is offered and no note that the speed-up was sent stays.
+        await expect(async () => {
+          const said = [
+            ...(await page.getByTestId('passkey-speed-up-end').allTextContents()),
+            ...(await page.getByTestId('passkey-speed-up-state').allTextContents()),
+          ].map((text) => text.trim());
+          expect(said.some((text) => text === TEXT.notSent || text === TEXT.refused)).toBe(true);
+        }).toPass({ timeout: 90_000 });
         await expect(review).toHaveCount(0);
         await expect(page.getByText(TEXT.sent)).toHaveCount(0);
         // The node refused it: the sync service marks it `rejected` (a node refusal; `failed` would be a send that never
