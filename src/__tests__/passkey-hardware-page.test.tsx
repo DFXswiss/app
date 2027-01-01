@@ -571,12 +571,30 @@ describe('PasskeyHardwarePage', () => {
       device.showAddress.mockResolvedValueOnce('bc1qsomethingelse');
       await act(async () => fireEvent.click(check));
 
-      // Closed and opened again, the row shows the address without the last answer.
+      // Closed and opened again, and after a check that was cancelled, the warning stands and the address stays locked.
       fireEvent.click(row());
       expect(panel()).not.toBeVisible();
       fireEvent.click(row());
       expect(panel()).toBeVisible();
+      const warning = 'The device shows another address. Do not use this address.';
+      expect(within(panel()).getByRole('alert')).toHaveTextContent(warning);
+      expect(copyAddress).toBeDisabled();
+      device.showAddress.mockRejectedValueOnce(new DeviceTransportError('cancelled', 'x'));
+      await act(async () => fireEvent.click(check));
+      const alerts = within(panel()).getAllByRole('alert');
+      expect(alerts.map((note) => note.textContent)).toEqual([
+        warning,
+        'No device was selected. Connect your device and try again.',
+      ]);
+      expect(copyAddress).toBeDisabled();
+      // Only a match takes the warning away. The answer of a match is not kept over a closed row.
+      device.showAddress.mockResolvedValueOnce(ADDRESS);
+      await act(async () => fireEvent.click(check));
       expect(within(panel()).queryByRole('alert')).not.toBeInTheDocument();
+      fireEvent.click(row());
+      fireEvent.click(row());
+      expect(panel()).not.toHaveTextContent('The device shows the same address.');
+      expect(copyAddress).toBeEnabled();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 

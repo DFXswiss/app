@@ -436,6 +436,31 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
   });
 
+  it('takes a raised fee as the known payment also when it was gone for an answer, and only once', async () => {
+    const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+    const raised: IncomingRow = { ...waiting, txid: 'raised', confirmed: true };
+    const { again } = await show('bitcoin', { history: [waiting, old] });
+    await again('bitcoin', { history: [old] });
+    await again('bitcoin', { history: [raised, old] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, raised, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
+  it.each([true, false])(
+    'announces a payment of the same amount that stood beside the known one (complete answer %s)',
+    async (complete) => {
+      const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+      const other: IncomingRow = { ...fresh, txid: 'other', netAmount: 7000 };
+      const { again } = await show('bitcoin', { history: [waiting, old] });
+      await again('bitcoin', { history: [other, fresh, waiting, old], complete });
+      await again('bitcoin', { history: [other, fresh, old] });
+      expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.00007 BTC');
+      await again('bitcoin', { history: [fresh, old] });
+      expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
+    },
+  );
+
   it('announces a payment of another amount in the answer in which a known one is gone', async () => {
     const { again } = await show('bitcoin', { history: [{ ...fresh, txid: 'waiting', netAmount: 7000 }, old] });
     await again('bitcoin', { history: [fresh, old] });
