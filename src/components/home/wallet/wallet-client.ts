@@ -589,9 +589,11 @@ export function createWalletClient() {
 
   // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived. A Spark address
   // is stored with the proof of its identity, which names the session's account, while wallet-api has the spark family
-  // on (the app has no switch of its own for Spark: owner rule of 2026-12-15).
-  function syncRing(session: OpenPasskey, keys: KeyRing) {
-    return auth.syncAddresses(session.token, keys, undefined, session.accountId);
+  // on (the app has no switch of its own for Spark: owner rule of 2026-12-15). `families` can only narrow them. Resolves
+  // with the package's list of the account's addresses, which holds the address asked for where wallet-api's answer named
+  // none: what wallet-api has stored says `storedAddresses`.
+  function syncRing(session: OpenPasskey, keys: KeyRing, families?: Parameters<WalletApiAuth['syncAddresses']>[2]) {
+    return auth.syncAddresses(session.token, keys, families, session.accountId);
   }
 
   // Registers the addresses of a ring the password wallet opened, held to what a PRF login gets (CONTRIBUTING.md,
@@ -1057,6 +1059,8 @@ export function createWalletClient() {
       return importedWallets(session.token, accountIdOf(session), key);
     },
     syncAddresses: syncRing,
+    // GET /v1/wallet/addresses of the session: the addresses wallet-api has stored for the account.
+    storedAddresses: (session: OpenPasskey) => api.addresses(session.token),
     // The Spark (Lightning) session of an unlocked wallet: the device only signs, every request goes to wallet-api
     // (/v1/wallet/spark/*). It runs only with the spark family on in wallet-api's config,
     // on the network that config names; otherwise connect() ends at once (`disabled`), loads nothing and sends nothing.

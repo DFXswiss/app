@@ -49,7 +49,8 @@ HOST=${DEPLOY_TEST_HOST:-https://app.dfx.swiss}
 GITHUB_API=${DEPLOY_TEST_GITHUB_API:-https://api.github.com}
 CLOUDFLARE_API=${DEPLOY_TEST_CLOUDFLARE_API:-https://api.cloudflare.com}
 API_HOST=https://api.dfx.swiss
-if [ -n "${DEPLOY_TEST_WRANGLER:-}" ]; then WRANGLER=("$DEPLOY_TEST_WRANGLER"); else WRANGLER=(npx --yes wrangler@4); fi
+# one exact version, the same as in prd.yml
+if [ -n "${DEPLOY_TEST_WRANGLER:-}" ]; then WRANGLER=("$DEPLOY_TEST_WRANGLER"); else WRANGLER=(npx --yes wrangler@4.173.1); fi
 here=$(cd "$(dirname "$0")" && pwd -P)
 if [ -z "${OUT:-}" ] && [ "$(basename "$here")" = tools ] && [ -f "$here/../SHA256SUMS" ]; then
   OUT=$(dirname "$here")

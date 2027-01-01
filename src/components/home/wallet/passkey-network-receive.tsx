@@ -64,6 +64,10 @@ export type DepositState =
   | { status: 'unavailable'; detail?: string }
   | { status: 'error'; text: string; retry?: () => void };
 
+// A choice of the Receive page: a network of the mode, or the EVM address, which serves several networks and names them
+// itself (NetworkSources.evm). No link names it and Send does not know it.
+type ReceiveNetwork = WalletNetwork | 'evm';
+
 type Translate = (key: string, params?: Record<string, string>) => string;
 
 function useT(): Translate {
@@ -82,10 +86,10 @@ export function PasskeyNetworkChoice({
   onChoose,
 }: {
   mode: NetworkMode;
-  networks: readonly WalletNetwork[];
-  chosen: WalletNetwork | undefined;
-  label: (network: WalletNetwork) => string;
-  onChoose: (network: WalletNetwork) => void;
+  networks: readonly ReceiveNetwork[];
+  chosen: ReceiveNetwork | undefined;
+  label: (network: ReceiveNetwork) => string;
+  onChoose: (network: ReceiveNetwork) => void;
 }): JSX.Element | null {
   const t = useT();
   if (networks.length < 2) return null;
@@ -135,7 +139,7 @@ export function PasskeyTestnetNotice({ className }: { className: string }): JSX.
 // The line under the choice that names the network the deposit view is for.
 // `top`: the label is the first line of the screen (the result of a Send, whose page shows no bar), so it keeps the
 // distance to the top the page bar would give.
-function NetworkIdentity({ network, label, top = false }: { network: WalletNetwork; label: string; top?: boolean }) {
+export function NetworkIdentity({ network, label, top = false }: { network: string; label: string; top?: boolean }) {
   return (
     <p
       data-testid="passkey-deposit-network"
@@ -162,12 +166,15 @@ export function PasskeyDepositView({
   state,
   buy,
   dfxUnreachable,
+  warning,
   sign,
   request,
   amount,
 }: {
   label: string;
   state: DepositState;
+  // Stands under the address, only while one shows: what to mind before it is used (the EVM address).
+  warning?: ReactNode;
   // Glass design only: the sign of the network in the code, the asked amount and the row that asks for one.
   sign?: QrSign;
   request?: ReceiveRequest;
@@ -222,6 +229,7 @@ export function PasskeyDepositView({
       notice={
         <>
           {note}
+          {ready ? warning : null}
           {dfxUnreachable ? <ReceiveDfxNotice /> : null}
         </>
       }
@@ -338,7 +346,7 @@ function MutinynetDeposit({
   return render(mutinynetDeposit(useMutinynetAccount(read)));
 }
 
-function DerivedDeposit({
+export function DerivedDeposit({
   read,
   version,
   reading,
@@ -399,6 +407,9 @@ export interface NetworkSources {
   invoice?: ReactNode;
   // Bitcoin Testnet (Mutinynet) of the session's seed, while the wallet is unlocked and Bitcoin is on.
   mutinynet?: MutinynetRead;
+  // The EVM address with the choice of its network (passkey-evm-receive.tsx), a choice of its own on Mainnet; absent while
+  // wallet-api does not offer the EVM family.
+  evm?: ReactNode;
   // The open session and its wallet-api client, for Waystone.
   waystone: { open: OpenPasskey; walletApi: unknown };
 }
@@ -456,8 +467,8 @@ function NoChoice({
 }
 
 // On-Chain on Receive in the glass design: the address with the sign of the network, an asked amount and the payment that
-// comes in. The network page and the family panel (PasskeyReceivePanel, for a wallet with an EVM address) both show it.
-export function PasskeyOnchainReceive({
+// comes in.
+function PasskeyOnchainReceive({
   bitcoin,
   bitcoinLabel,
   fiat,
@@ -532,11 +543,22 @@ export function PasskeyNetworkReceive({
   const t = useT();
   // The glass design opens the first network at once and names its kinds On-Chain, Spark and Lightning in the choice only.
   const glass = useContext(GlassDesignContext);
+  const evm = mode === 'mainnet' ? sources.evm : undefined;
+  const choices: readonly ReceiveNetwork[] = evm ? [...networks, 'evm'] : networks;
   const [start] = useState(() => pageStart(networks, linked, glass ? networks[0] : soleNetwork(networks)));
-  const [chosen, setChosen] = useState<WalletNetwork | undefined>(start.chosen);
+  // The EVM address opens at once where it is the only choice; beside it a sole network waits for the choice, but in the
+  // glass design, which always opens the first.
+  const [picked, setChosen] = useState<ReceiveNetwork | undefined>(() =>
+    evm && linked === undefined && !glass ? undefined : start.chosen,
+  );
+  // EVM can come and go on the open page (wallet-api switches it, or its config request fails): without it, an open EVM
+  // view gives way to what the page starts with. The view of any other network stays.
+  let chosen = picked;
+  if (!evm && (picked === undefined || picked === 'evm')) chosen = start.chosen;
+  else if (evm && picked === undefined && linked === undefined && networks.length === 0) chosen = 'evm';
   const stageRef = useRef<HTMLDivElement>(null);
   useReceiveMain(stageRef, scrollRef);
-  const label = (network: WalletNetwork) => t(networkLabel(network, sources));
+  const label = (network: ReceiveNetwork) => t(network === 'evm' ? 'EVM' : networkLabel(network, sources));
   // The card of the glass design has the sign of the network.
   const view = (network: WalletNetwork, sign?: QrSign) => (state: DepositState) => (
     <PasskeyDepositView
@@ -619,14 +641,17 @@ export function PasskeyNetworkReceive({
       {mode === 'testnet' && <PasskeyTestnetNotice className="px-5 pb-2" />}
       <PasskeyNetworkChoice
         mode={mode}
-        networks={networks}
+        networks={choices}
         chosen={chosen}
         label={glass ? (network) => (network === 'bitcoin' ? t('On-Chain') : label(network)) : label}
         onChoose={setChosen}
       />
-      {chosen ? (
+      {/* The EVM view names its network itself. */}
+      {chosen === 'evm' ? (
+        evm
+      ) : chosen ? (
         <>
-          {glass && mode === 'mainnet' && networks.length > 1 ? null : (
+          {glass && mode === 'mainnet' && choices.length > 1 ? null : (
             <NetworkIdentity network={chosen} label={label(chosen)} />
           )}
           {/* A new network is a new view: nothing of the address before stays on the screen or the clipboard line. */}
