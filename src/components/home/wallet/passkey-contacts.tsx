@@ -3,6 +3,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import type { ChosenContact } from './passkey-contact-choice';
 import {
   CONTACT_ADDRESS_GONE,
+  CONTACT_DELETE_CHANGED,
   CONTACT_GONE,
   contactAnswerLost,
   contactChanged,
@@ -515,16 +516,23 @@ export default function PasskeyContacts({ token, onChoose }: PasskeyContactsProp
     behind.current = true;
     setBusy(true);
     setRefused(undefined);
+    let conflict = false;
     try {
-      await deleteContact(token, contact.id);
+      // With the version of the contact the question showed: wallet-api then deletes nothing when another device
+      // saved a change that has not arrived here yet.
+      await deleteContact(token, contact.id, contact.version);
       if (!isNewest()) return;
       setBook((shown) => shown && { ...shown, contacts: shown.contacts.filter((item) => item.id !== contact.id) });
       changed('Contact deleted.');
     } catch (caught) {
       stale.current = stale.current || contactListStale(caught);
-      if (isNewest()) setRefused(contactRefusal(caught).text);
+      conflict = isNewest() && contactChanged(caught);
+      if (isNewest()) setRefused(conflict ? CONTACT_DELETE_CHANGED : contactRefusal(caught).text);
     }
     setBusy(false);
+    // The question stays and the list is read now: it then shows the contact as it is saved, and the user decides
+    // again (take); when the contact is gone, the page says so.
+    if (conflict) load();
   }
 
   // The list is read right before an address goes to the send page: one that another device changed or deleted meanwhile

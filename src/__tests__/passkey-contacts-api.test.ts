@@ -7,6 +7,7 @@ import { ApiException } from '@dfx.swiss/core';
 import { chooseContact, chosenContact, forgetChosenContact } from '../components/home/wallet/passkey-contact-choice';
 import {
   CONTACT_CHANGED,
+  CONTACT_DELETE_CHANGED,
   CONTACT_GONE,
   CONTACT_OTHER_NETWORK,
   CONTACT_UNSUPPORTED,
@@ -72,6 +73,26 @@ describe('the routes', () => {
     expect(mockRequest.mock.calls.at(-1)?.[1].data).toStrictEqual({ addresses: [{ address: 'bc1q' }] });
     await deleteContact(TOKEN, 'c1');
     expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, { url: 'wallet/contacts/c1/delete', method: 'POST' });
+    // Without a version the delete has no body at all, as a wallet-api that knows none expects it.
+    expect(Object.keys(mockRequest.mock.calls.at(-1)?.[1])).toEqual(['url', 'method']);
+  });
+
+  it('sends the version of the contact a delete was made from, and hands the refusal of an old one on', async () => {
+    mockRequest.mockResolvedValue(undefined);
+    await deleteContact(TOKEN, 'c1', 'v1');
+    expect(mockRequest).toHaveBeenLastCalledWith(TOKEN, {
+      url: 'wallet/contacts/c1/delete',
+      method: 'POST',
+      data: { version: 'v1' },
+    });
+    const changed = refusal('ContactChanged', {}, 409);
+    mockRequest.mockRejectedValueOnce(changed);
+    await expect(deleteContact(TOKEN, 'c1', 'v1')).rejects.toBe(changed);
+    expect(contactChanged(changed)).toBe(true);
+    expect(CONTACT_DELETE_CHANGED).toBe(
+      'This contact was changed on another device. It was not deleted. Check it and delete again.',
+    );
+    expect((de['screens/home'] as Record<string, string>)[CONTACT_DELETE_CHANGED]).toMatch(/nicht gelöscht/);
   });
 
   it('takes a contact that is gone already as deleted, and hands every other refusal on', async () => {

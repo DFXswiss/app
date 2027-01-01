@@ -16,6 +16,8 @@ import { walletContactRequest } from './wallet-client';
 //        that answers no `version` with its contacts does not know the field and refuses it, so none is sent to it:
 //        there the later of two changes of a field replaces the earlier one.
 //   POST wallet/contacts/:id/delete  -> nothing       404 ContactNotFound
+//        `version`, under the same condition: the version of the contact the user was asked about. wallet-api then
+//        deletes it only while it still has that version (409 ContactChanged).
 // Every route: 429 ContactsRateLimited.
 
 // wallet-api's signal of the contact book in `features` of GET /v1/wallet/config.
@@ -83,6 +85,9 @@ export const CONTACT_GONE = 'This contact no longer exists.';
 export const CONTACT_ADDRESS_GONE = 'This address is no longer saved in this contact. Choose an address.';
 export const CONTACT_CHANGED =
   'This contact was changed on another device. Nothing was saved. Check it and save again.';
+// The same refusal for a delete: the question named a contact that is another one by now.
+export const CONTACT_DELETE_CHANGED =
+  'This contact was changed on another device. It was not deleted. Check it and delete again.';
 
 // wallet-api's refusals, each with what the user can do. A code that is not here shows wallet-api's own sentence.
 const MESSAGES: Record<string, string> = {
@@ -236,15 +241,22 @@ export function updateContact(
   return walletContactRequest<Contact>(token, { url: contactUrl(id), method: 'POST', data });
 }
 
-// Whether wallet-api refused a change because the contact is no longer the one it was made from.
+// Whether wallet-api refused a change or a delete because the contact is no longer the one it was made from.
 export function contactChanged(error: unknown): boolean {
   return passkeyErrorCode(error) === 'ContactChanged';
 }
 
-// A contact wallet-api no longer knows (deleted on another device) is gone as well.
-export async function deleteContact(token: string, id: string): Promise<void> {
+// A contact wallet-api no longer knows (deleted on another device) is gone as well. `version`: the version of the
+// contact the user was asked about, as wallet-api answered it. With it wallet-api deletes nothing when another device
+// changed the contact meanwhile (ContactChanged). Without it, for a wallet-api that answers none, the request has no
+// body, as before, and the contact is deleted whatever it is now.
+export async function deleteContact(token: string, id: string, version?: string): Promise<void> {
   try {
-    await walletContactRequest<unknown>(token, { url: `${contactUrl(id)}/delete`, method: 'POST' });
+    await walletContactRequest<unknown>(token, {
+      url: `${contactUrl(id)}/delete`,
+      method: 'POST',
+      ...(version !== undefined ? { data: { version } } : {}),
+    });
   } catch (caught) {
     if (passkeyErrorCode(caught) !== 'ContactNotFound') throw caught;
   }

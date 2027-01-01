@@ -543,6 +543,124 @@ describe.each([
       expect(sent()).toStrictEqual([{ name: 'Anne' }]);
       expect(screen.getByText('Contact saved.')).toBeVisible();
     });
+
+    // A delete names the version of the contact the question showed, as a change does.
+    describe('and this device deletes the contact', () => {
+      const NOT_DELETED = 'This contact was changed on another device. It was not deleted. Check it and delete again.';
+      const deletes = () =>
+        Array.from(
+          change.mock.calls.filter(([request]) => request.url.endsWith('/delete')),
+          ([request]) => request.data,
+        );
+      const asked = () =>
+        within(screen.getByRole('list', { name: 'Addresses' }))
+          .getAllByRole('listitem')
+          .map((row) => row.textContent);
+
+      // Both devices read the contact with its one address. The other adds one; this one deletes what it sees.
+      async function deleteMine() {
+        contacts = [START];
+        const view = await open();
+        await press('Edit Anna');
+        await press('Delete contact');
+        expect(asked()).toEqual([BTC]);
+        change.mockRejectedValueOnce(changedElsewhere());
+        contacts = [SAVED];
+        await press('Delete');
+        return view;
+      }
+
+      it('deletes nothing, says so and asks again with the addresses that are saved now', async () => {
+        await deleteMine();
+        // The delete named the version of the contact the question showed, and wallet-api refused it.
+        expect(deletes()).toStrictEqual([{ version: 'v0' }]);
+        expect(heading()).toHaveTextContent('Delete contact');
+        expect(screen.getByRole('alert')).toHaveTextContent(NOT_DELETED);
+        expect(screen.queryByText('Contact deleted.')).toBeNull();
+        // The list was read at once, without an event: the question lists the address of the other device too.
+        expect(readings()).toBe(2);
+        expect(asked()).toEqual([BTC, THEIRS]);
+        expect(button('Delete')).toBeEnabled();
+      });
+
+      it('deletes the contact by a second decision, with the version that is saved now', async () => {
+        await deleteMine();
+        change.mockResolvedValueOnce(undefined);
+        contacts = [];
+        await press('Delete');
+        expect(deletes()).toStrictEqual([{ version: 'v0' }, { version: 'v1' }]);
+        expect(screen.getByText('Contact deleted.')).toBeVisible();
+        expect(screen.queryByRole('button', { name: 'Edit Anna' })).toBeNull();
+      });
+
+      it('keeps the contact when the user cancels after the refusal', async () => {
+        await deleteMine();
+        await press('Cancel');
+        expect(deletes()).toHaveLength(1);
+        expect(button(/^Anna/)).toHaveTextContent('2 addresses');
+      });
+
+      it('ends the question when the contact is gone by then', async () => {
+        contacts = [START];
+        await open();
+        await press('Edit Anna');
+        await press('Delete contact');
+        change.mockRejectedValueOnce(changedElsewhere());
+        contacts = [BEN];
+        await press('Delete');
+        expect(heading()).toHaveTextContent('Contacts');
+        expect(screen.getByRole('alert')).toHaveTextContent('This contact no longer exists.');
+      });
+
+      it('keeps the question when the list cannot be read after the refusal, and deletes nothing old', async () => {
+        contacts = [START];
+        await open();
+        await press('Edit Anna');
+        await press('Delete contact');
+        change.mockRejectedValueOnce(changedElsewhere());
+        read = () => Promise.reject(refusal('ContactsRateLimited', { statusCode: 429 }));
+        await press('Delete');
+        expect(screen.getByRole('alert')).toHaveTextContent(NOT_DELETED);
+        expect(readings()).toBe(2);
+        // A second press still names the old version, which wallet-api refuses again; the list is read again.
+        change.mockRejectedValueOnce(changedElsewhere());
+        read = () => Promise.resolve({ contacts: [SAVED], limits });
+        await press('Delete');
+        expect(deletes()).toStrictEqual([{ version: 'v0' }, { version: 'v0' }]);
+        expect(readings()).toBe(3);
+        expect(asked()).toEqual([BTC, THEIRS]);
+        // The way back reads the list before it offers a contact.
+        await press('Cancel');
+        expect(readings()).toBe(4);
+        expect(button(/^Anna/)).toHaveTextContent('2 addresses');
+      });
+
+      it('takes a delete that is repeated after a lost answer as done when the contact is gone', async () => {
+        contacts = [START];
+        await open();
+        await press('Edit Anna');
+        await press('Delete contact');
+        change.mockRejectedValueOnce(lost());
+        await press('Delete');
+        expect(screen.getByRole('alert')).toBeVisible();
+        change.mockRejectedValueOnce(refusal('ContactNotFound', { statusCode: 404 }));
+        contacts = [];
+        await press('Delete');
+        expect(deletes()).toStrictEqual([{ version: 'v0' }, { version: 'v0' }]);
+        expect(screen.getByText('Contact deleted.')).toBeVisible();
+      });
+
+      it('sends no version and no body to a wallet-api that answers none, and deletes as before', async () => {
+        await open();
+        await press('Edit Anna');
+        await press('Delete contact');
+        contacts = [BEN];
+        await press('Delete');
+        expect(deletes()).toStrictEqual([undefined]);
+        expect(Object.keys(change.mock.calls[0][0])).toEqual(['url', 'method']);
+        expect(screen.getByText('Contact deleted.')).toBeVisible();
+      });
+    });
   });
 
   it('marks the field a refusal is about, names it and gives it the focus', async () => {

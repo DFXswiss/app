@@ -1190,6 +1190,12 @@ auf ein Speichern verloren, sendet **Save** dasselbe mit derselben Version erneu
 Kontakt, wenn das erste Speichern angekommen ist. Eine wallet-api ohne `version` kennt das Feld nicht. Die Wallet sendet
 ihr keines, und dort ersetzt das spätere Speichern eines Feldes das frühere, wie bisher.
 
+**Löschen** nennt die Version genauso: die des Kontakts, den die Frage gezeigt hat. Hat ein anderes Gerät ihn inzwischen
+geändert, löscht wallet-api nichts. Die Wallet sagt, dass der Kontakt geändert und nicht gelöscht wurde, liest die Liste
+sofort neu, zeigt in der Frage die Adressen, die jetzt gespeichert sind, und fragt noch einmal. Geht die Antwort auf ein
+Löschen verloren und ist der Kontakt beim zweiten Versuch schon weg, gilt er als gelöscht. Einer wallet-api ohne
+`version` sendet die Wallet keine; dort wird der Kontakt gelöscht, wie er gerade ist.
+
 ![Add contact mit einer abgelehnten Adresse und markiertem Feld](../screenshots/baseline/passkey-contacts.spec.ts-passkey-contacts-add-refused-chromium-linux.png)
 
 Tippst du beim Senden auf einen Kontakt, öffnet sich das Formular mit seiner Adresse. Hat er mehrere Adressen, wählst du

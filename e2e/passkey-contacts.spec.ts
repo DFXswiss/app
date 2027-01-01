@@ -138,7 +138,8 @@ async function openWallet(
   await installContacts(page, book);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  // The row of the history is there; its title is for screen readers only in this design.
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeAttached();
   return book;
 }
 
