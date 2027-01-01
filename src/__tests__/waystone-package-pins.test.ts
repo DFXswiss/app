@@ -3,7 +3,9 @@ import { join } from 'path';
 
 // The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts), the wallet's Bitcoin networks
 // and its Lightning on Spark run the published package bytes of @dfx.swiss/wallet 2.0.0-beta.14, @dfx.swiss/core
-// 2.0.0-beta.56 and @dfx.swiss/react 2.0.0-beta.56. Wallet 2.0.0-beta.14 is the release of DFXswiss/packages#410 (merge
+// 2.0.0-beta.56 and @dfx.swiss/react 2.0.0-beta.56. Core has the ids of the six EVM networks
+// (`WALLET_EVM_NETWORK_IDS`, DFXswiss/packages#454) since 2.0.0-beta.43 (`gitHead` a60d0915), which Receive names; the
+// ranges of wallet and react take core as the one copy. Wallet 2.0.0-beta.14 is the release of DFXswiss/packages#410 (merge
 // 94366d2b, release commit 2bb56c59, its `gitHead`): a sign-in may start without a click when the caller asks for it
 // (`withoutUserActivation`, the prompt /wallet opens by itself). Since 2.0.0-beta.5 it also has the check between the
 // passkey confirmation and the signature (DFXswiss/packages#405) and the parallel answers to the public-key requests of

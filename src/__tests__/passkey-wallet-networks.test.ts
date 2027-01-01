@@ -6,6 +6,7 @@ import {
   enabledWalletNetworks,
   isWalletNetworkEnabled,
   isWalletNetworkId,
+  WALLET_EVM_NETWORK_IDS,
   WALLET_NETWORK_IDS,
   walletNetworkAvailability,
   type WalletConfig,
@@ -19,7 +20,6 @@ function config(value: unknown): WalletConfig | undefined {
 }
 
 describe('walletNetworkAvailability of @dfx.swiss/core', () => {
-  // Of the EVM networks the wallet asks for Ethereum alone (familyNetworks in passkey-desk.tsx).
   it('names exactly the thirteen networks of the registry', () => {
     expect(WALLET_NETWORK_IDS).toEqual([
       'Bitcoin',
@@ -36,6 +36,18 @@ describe('walletNetworkAvailability of @dfx.swiss/core', () => {
       'Base',
       'Waystone',
     ]);
+  });
+
+  it('names the six EVM networks, each one of the registry', () => {
+    expect(WALLET_EVM_NETWORK_IDS).toEqual([
+      'Ethereum',
+      'BinanceSmartChain',
+      'Polygon',
+      'Arbitrum',
+      'Optimism',
+      'Base',
+    ]);
+    expect(WALLET_NETWORK_IDS).toEqual(expect.arrayContaining([...WALLET_EVM_NETWORK_IDS]));
   });
 
   it.each([

@@ -234,18 +234,21 @@ describe('businessRow', () => {
   });
 
   it.each([
-    ['in', 'receive', '+0.5 ETH'],
-    ['out', 'send', '−0.5 ETH'],
-  ] as const)('shows an adjustment of a balance that goes %s with the icon %s', (direction, type, amount) => {
-    const legs = [{ assetId: 'Ethereum:ETH', amount: '0.5', direction }];
-    expect(businessRow(entry({ kind: 'adjustment', legs }), t, 'en-US')).toMatchObject({
-      type,
-      title: 't:Balance movement',
-      ownTitle: true,
-      amount,
-      direction,
-    });
-  });
+    ['in', 'receive', '+5 USDT'],
+    ['out', 'send', '−5 USDT'],
+  ] as const)(
+    'shows a balance adjustment %s with its own title and the icon of its direction',
+    (direction, type, amount) => {
+      const legs = [{ assetId: 'Ethereum:USDT', amount: '5', direction }];
+      expect(businessRow(entry({ kind: 'adjustment', legs, fiatLegs: [] }), t, 'en-US')).toMatchObject({
+        type,
+        title: 't:Balance adjustment',
+        ownTitle: true,
+        direction,
+        amount,
+      });
+    },
+  );
 
   it('shows a bank payout of the fiat balance by its fiat leg', () => {
     const row = businessRow(

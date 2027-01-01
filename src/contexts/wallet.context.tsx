@@ -1,6 +1,6 @@
 import { Blockchain, Utils, useApiSession, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
-import type { DataRouter as Router } from 'react-router-dom';
+import { parsePath, resolvePath, type DataRouter as Router } from 'react-router-dom';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
@@ -143,6 +143,22 @@ function redirectTarget(redirect: string): string {
     // not a valid URL
     return redirect;
   }
+}
+
+// The address router.navigate opens for a target. The router resolves a relative one against the matched routes of the
+// current page, not against its segments: each leading `..` leaves one route (on /buy/info, `../sell` is /sell), and one
+// above the first route is the root.
+function resolvedPathname({ state: { location, matches } }: Router, target: string): string {
+  const { pathname } = parsePath(target);
+  if (!pathname) return location.pathname;
+
+  const segments = pathname.split('/');
+  const up = segments.findIndex((segment) => segment !== '..');
+  const above = up === -1 ? segments.length : up;
+  const routes = matches.filter((match, index) => index === 0 || match.route.path);
+  const from = routes[routes.length - 1 - above];
+  const base = above === 0 ? from.pathname : (from?.pathnameBase ?? '/');
+  return resolvePath(segments.slice(above).join('/'), base).pathname;
 }
 
 const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
@@ -318,9 +334,16 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         if (hasSession) {
           setWallet(appParams.type as WalletType);
           // The router refuses an external target (a scheme such as javascript:) with a rejection; the
-          // customer then stays on the current page. A closed staff page (switch `internalPages`) gives way to /account.
+          // customer then stays on the current page. A closed staff page (switch `internalPages`) gives way to /account,
+          // also for a relative target that leads there.
           appParams.redirect &&
-            props.router.navigate(openPageOrAccount(redirectTarget(appParams.redirect))).catch(() => undefined);
+            props.router
+              .navigate(
+                openPageOrAccount(redirectTarget(appParams.redirect), (target) =>
+                  resolvedPathname(props.router, target),
+                ),
+              )
+              .catch(() => undefined);
         }
         setIsInitialized(true);
       });

@@ -1019,12 +1019,17 @@ beneficial owner …`, `/kyc manual identification …`) inserts, through `creat
   `e2e-stack/specs/fixtures/factories.ts`, an InProgress `kyc_step` NationalityData, BeneficialOwner or Ident of
   type Manual as the starting state and opens it with `/kyc?code=…&step=…`. A green run does **not** prove that the
   API opens these steps for a customer after the earlier steps of the KYC ladder.
-- **The KYC connection country case adds the country to the API's answer.** `e2e-stack/specs/kyc.spec.ts` (`/kyc
-nationality preselects the country of the connection …`) fetches the real answer of `GET /v2/kyc/NationalityData`
-  and adds `connectionCountry: 'CH'`, because the stack's requests come from private addresses, for which the API
-  names no country. A green run proves that the form preselects this country and that the API stores it on Next. It
-  does **not** prove that the API sends the field or that it derives the right country from a real client address;
-  DFXswiss/backend tests both with one Swiss address in `kyc-ident-type.customer-flow.spec.ts`.
+- **The KYC connection country cases name the client address themselves.** The four cases of
+  `e2e-stack/specs/kyc.spec.ts` whose names end in `preselects the country of the connection and stores it`
+  (nationality, personal data, manual identification, address change) add the header `CF-Connecting-IP` with a Swiss
+  address to the page's KYC requests, as the edge does in production; the stack has no edge, and its own addresses are
+  private. The API trusts the header from the stack's private addresses (`TRUSTED_PROXY_IPS` in
+  `e2e-stack/compose.yml`), looks the country up itself, and its answer reaches the page unchanged. Each case follows
+  the answer: the field shows the country the API names, or stays empty where the API names none, and the annotation
+  `api:connectionCountry=on|off` records which of the two the run found; only a run with `on` proves the
+  preselection. The cases without the header cover the empty field for a connection without a known country. A green
+  run does **not** prove that the edge names the right client address,
+  that production trusts only its front-api, or that the database locates every address correctly.
 - **The beneficial owner cases SQL-seed a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` and the two onboarding cases of
   `e2e-stack/specs/kyc-tax-residence.spec.ts` (`seedStrictTfa` in `e2e-stack/specs/fixtures/strict-tfa.ts`) insert a
   `kyc_log` TfaLog `Strict (App)` for the addresses the browser's requests reach the API from (front-api, or the
@@ -1178,8 +1183,14 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   proves the prefilled form only with the annotation `on`. Every case also follows the form info on the confirmation
   (annotation `dfx-api:taxResidenceConfirmation`), the date of birth of an individual and the country of the address: it
   enters the first two only where the API requires them, and finds the third selected where the API names it, so a green
-  run proves the form without a confirmation only with the annotation `off`. A self-certification that is renewed is **not** proven here:
-  the unit tests cover its form. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
+  run proves the form without a confirmation only with the annotation `off`. One case renews a self-certification: a
+  passive entity that declared no tax residence, as did its controlling person, finds both ticks set in the form of its
+  next attempt and sends them again (only where the API takes the declaration, annotation `dfx-api:noTaxResidence`). The
+  renewal itself is written by SQL (the first attempt `Outdated` with the comment `ChangeOfCircumstances`, a new open
+  step), as the harness runs no KYC job. The API itself renews a completed attempt after a change of the country and
+  writes its step log and the snapshot with it; here the first attempt is as the submission left it, and neither is
+  written. So a green run does **not** prove that the API starts a renewal, nor the form of a renewal with countries and
+  TINs, which the unit tests cover. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
   `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
   create the customer's bank account through the API first. The case of `/swap` is written the same way and does
@@ -1228,7 +1239,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the case asks `PUT /v1/buy/paymentInfos` of a probe account without the self-certification every 5 seconds, for at
   most 6 minutes, until it answers `TaxResidenceRequired`; after it restores the previous value (or removes the row)
   it waits, with the same bound, until the probe's quote is no longer refused with it, so no later case of the shard
-  gets the cached cut-off. The teardown restores only what the setup captured: when the setup fails before it has read
+  gets the cached cut-off. The creation date of the probe is set before the cut-off the API seeds
+  (`2027-01-01T00:00:00Z`), as an account created now stays gated after the restore; from the end of the seeded
+  deadline (`taxResidenceDeadline`, 2027-12-31) on the API gates every account, and the probe no longer tells the two
+  cut-offs apart. The teardown restores only what the setup captured: when the setup fails before it has read
   the setting, the teardown leaves the setting and the probe alone, so a value of the shared harness is never removed.
   Its case of an optional
   TIN sets the TIN level of individuals of Germany (`country."taxTinIndividual"`) to `Optional` by SQL, waits until
@@ -1278,7 +1292,17 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   depends on them. The browser reads them through front-api's database route `/v1/country`, which reads the TIN columns
   the API's schema has only from DFXswiss/backend#6927 on: the cases that depend on the levels check the browser's own
   `/v1/country` answer and fail with that cause on an API without them. A green run does **not** prove that the migration writes these values, nor the settings of any other
-  country; they are copied from the migration by hand and change only with this block.
+  country; they are copied from the migration by hand and change only with this block. The same block sets
+  `carfEnable` and `carfReciprocal` of Austria and the Netherlands, for the case of the FAQ below the form.
+- **The FAQ of the tax self-certification depends on what front-api's country list carries.** The FAQ shows only when
+  the browser's `/v1/country` answer names states with `carfEnable` and `carfReciprocal` both true. That answer comes
+  from front-api's database route here, which selects its columns itself. The FAQ case of
+  `e2e-stack/specs/kyc-tax-residence.spec.ts` and the country case of `e2e-stack/specs/kyc.spec.ts` compare that answer
+  with the API's own: both fail when the API sends the two fields and front-api leaves them out. With an API that sends
+  neither (annotation `dfx-api:carfStates=off`), a green run does **not** prove that a customer sees the FAQ, only that
+  it stays away. The settings of the other countries come from the seed the API runs at its boot on `loc`; the case
+  compares the FAQ with them and does **not** prove that they match the official list of states, nor what the migration
+  writes in production.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at
