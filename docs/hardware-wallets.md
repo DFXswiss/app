@@ -98,9 +98,9 @@ The IDs are those `docs/own-key-wallets.md` refers to.
     (sent, in a block, replaced); that one was refused says nothing of this payment.
   - A payment the network refused, or that wallet-api gave up after a day, is not over: its transaction may have reached
     the network in an attempt whose answer was lost, and wallet-api lists it as sent again when a block shows it. The view
-    names the refusal, says "It may still go through. No other payment can be sent from this account until that is
-    known.", offers no "Try again" and follows it on; Back leads to the overview. The same holds for a submit that
-    wallet-api answers with such a refusal. Where the payment never confirms, because its coins were spent otherwise,
+    reads "Payment sent, outcome open", as the wallet's own Send does, asks the user not to pay again, offers no "Try
+    again" and follows it on; Done leads to the overview, and Send opens on that payment again. A submit that wallet-api
+    answers with such a refusal reads "The payment may have been sent." until the account lists the payment. Where the payment never confirms, because its coins were spent otherwise,
     Send of this account stays closed in this browser: wallet-api does not say that a refused payment can confirm no
     more. Removing the account and connecting it again ends that.
   - When the newest list or config no longer lets the account send (the table above), the overview takes the place of the

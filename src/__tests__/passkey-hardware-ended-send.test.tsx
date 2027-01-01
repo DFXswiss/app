@@ -17,6 +17,7 @@ jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   useWalletFeatureState: () => 'on',
 }));
 jest.mock('../components/home/wallet/passkey-live', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-live'),
   useLiveVersion: () => 0,
   usePasskeyLiveUpdates: () => undefined,
 }));

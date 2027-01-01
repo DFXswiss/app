@@ -68,17 +68,10 @@ after it.
 | What                                                                                                                                | Figures                                                                                                                                                                                                                                                                                                                          | Cause                                                                                                                                                                                                                                                  | Repair                                               | Maximum ms |
 | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ---------: |
 | `GET /v1/sell/address-check`                                                                                                        | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms                                                                                                                                                                                                                                              | calls the screening provider inside the request (deadline 15 s)                                                                                                                                                                                        | a pull request of the DFX API, DFXswiss/packages#373 |        500 |
-| `POST /v1/wallet/bitcoin/:blockchain/submit` (the speed-up's submit, DFXswiss/app#2030)                                             | waits up to 5,000 ms; with the wait set to 300 ms and no broadcaster: speed-up 309.0 to 312.0 ms (7.2 to 10.7 ms with the wait set to 0), child 319.1 to 330.9 ms (17.8 to 29.0 ms); wallet-api's volume test on `e32b3b5`, 300,000 rows per table, a work VM of 1 core (DFXswiss/wallet-api#248)                                | waits inside the request for the broadcaster, up to `DEFAULT_SUBMIT_TIMING.waitMs` (5,000 ms), for every payment; a wait the call could end by accepting the payment and returning, so it is no reason for a higher maximum                            | DFXswiss/wallet-api#248                              |        500 |
 | `PUT /v2/kyc/data/residence/:id`, the upload of the KYC step `ResidencePermit` (`setFileData` in `src/screens/kyc.screen.tsx`)      | 2,469.8 ms, one request, 2026-12-23T14:24:36Z (backend's list `docs/response-times.csv` at `d7424685`, also in its values of production, `docs/production-values.csv`)                                                                                                                                                           | cause not traced; the request uploads the file of the customer to the document storage and then runs the progress step, which can send partner webhooks (`KycService.updateFileData`; backend's `docs/response-time-inventory.md` at `d7424685`)       | none yet                                             |        500 |
 | `PUT /v2/kyc/data/name/:id`, the upload of the KYC step `NameChange` (`setNameChangeData` in `src/screens/kyc.screen.tsx`)          | 1,103.0 ms, one request, 2026-12-23T15:40:50Z (backend's list `docs/response-times.csv` at `d7424685`, also in its values of production, `docs/production-values.csv`)                                                                                                                                                           | cause not traced; the request uploads the file of the customer to the document storage and then runs the progress step, which can send partner webhooks (`KycService.updateNameChangeData`; backend's `docs/response-time-inventory.md` at `d7424685`) | none yet                                             |        500 |
 | `PUT /v2/kyc/data/additional/:id`, the upload of the KYC step `AdditionalDocuments` (`setFileData` in `src/screens/kyc.screen.tsx`) | 547.5 ms, one request, 2026-12-24T21:38:05Z (backend's list `docs/response-times.csv` at `d7424685`)                                                                                                                                                                                                                             | cause not traced; the request uploads the file of the customer to the document storage and then runs the progress step, which can send partner webhooks (`KycService.updateFileData`; backend's `docs/response-time-inventory.md` at `d7424685`)       | none yet                                             |        500 |
 | Pages over their maximum in [response-times.csv](response-times.csv)                                                                | the time in their rows, one load each with the code of the page already there; 19 pages on 2026-12-30, slowest `/buy/personal-iban` (8,062.6 ms), `/realunit/insights` (2,652.1 ms), `/account` (1,862.1 ms), `/buy` (1,459.6 ms) and `/wallet/send/address` (1,394.1 ms); `node scripts/response-times/check.js` names each one | not traced; the database, the backends and the browser of the small stack share one core                                                                                                                                                               | none yet                                             |        500 |
-
-The same call for a payment of a device account (`/wallet/hardware`, DFXswiss/app#2665):
-
-| What                                                                          | Figures                                                                                               | Cause                                                                            | Repair                  | Maximum ms |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------- | ---------: |
-| `POST /v1/wallet/bitcoin/:blockchain/submit` of a payment of a device account | the figures of the speed-up's submit above; none is published for a payment of a device account alone | waits inside the request for the broadcaster of the sync service, up to 5,000 ms | DFXswiss/wallet-api#248 |        500 |
 
 ### Within the maximum since 2026-12-30
 
@@ -103,6 +96,7 @@ for example that of `/contact` (488.7 ms).
 | Page `/wallet/buy`                                                                                            | 228.2 ms, 2026-12-27                                                                            | its row of [response-times.csv](response-times.csv), "How it was measured"            |
 | Pages `/dashboard/financial/history` and `/dashboard/financial/history/expenses`                              | 110.5 ms, 2026-12-28, and 320.0 ms, 2026-12-30, small page stack                                | test runs tr-41b84ebc6523 and tr-fe44a1bd83a9, DFXswiss/app#1108                      |
 | Page `/dashboard/financial/overview`                                                                          | 108.4 ms, small page stack, 2026-12-29                                                          | test runs tr-dad97c5c7826 and tr-facce845f10e, DFXswiss/app#2620                      |
+| Page `/sell`                                                                                                  | 125.7 ms once, 2026-12-30, small page stack, not traced; its latest load 86.2 ms                | test runs tr-e6ff974b1c52 and tr-a9fec266232c, DFXswiss/app#2676                      |
 
 `/account` broke the earlier bound of a page too (275.6 ms for a staff member at the seeded volume). Its last load,
 1,862.1 ms, is over the maximum, so it stays a violation with the pages of [response-times.csv](response-times.csv).
@@ -449,8 +443,11 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
   11, 13, 15 and 16 of `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2731.
 
 The calls of `/wallet/hardware` with a BitBox02 as a device account (DFXswiss/app#2665). The figures at wallet-api are
-those DFXswiss/wallet-api#397 publishes; the slowest ones stand under "Known violations" and "Values of the device
-account" above. The figures end to end at front-api are missing. Two orders are by rule and cost a round trip each: the
+those DFXswiss/wallet-api#397 publishes; the slowest ones stand under "Values of the device account" above. The figures
+end to end at front-api are missing, also that of `POST /v1/wallet/bitcoin/:blockchain/submit`, the submit of a payment
+after its signature and its Try again: it is the call of the speed-up below
+([DFX Web Wallet speed-up calls](#passkey-wallet-speed-up-calls)), whose figures at wallet-api hold the maximum, and none
+is published for a payment of a device account alone. Two orders are by rule and cost a round trip each: the
 page asks for the wallet list only after the config has reported `walletManagement` (`docs/own-key-wallets.md`, SWI-2),
 and a send reads the wallet list anew before its prepare, because the signature check takes a change address only where
 that list names it as unused (PKG-8). An opened account asks its account view with the click, and a reload asks the list
@@ -1016,16 +1013,19 @@ pages wait for the runs named in "Not measured while the heavy runs are held".
 ## DFX Web Wallet speed-up calls
 
 The calls of the speed-up of the DFX Web Wallet (DFXswiss/app#2030, wallet-api's switch `bitcoinSpeedUp`, off in STG
-and PRD) and the page that sends them, `/wallet/tx/:txid` (`passkey-tx-detail.tsx`). `POST submit` stands in the known
-violations above; the measured values of the incoming prepare and of `POST account`, over the bounds of then, are within
+and PRD) and the page that sends them, `/wallet/tx/:txid` (`passkey-tx-detail.tsx`). The measured values of the incoming
+prepare and of `POST account`, over the bounds of then, are within
 their maximum (section "Within the maximum since 2026-12-30"); every page and call
 whose figure only a held heavy run can deliver stands in "Not measured while the heavy runs are held" (the outgoing
 prepare, `GET config` at a volume like production's, `GET fees`, `GET settings`, `POST prepare/:prepareId/cancel`,
 `POST prepare/:prepareId/confirm/begin` and the page). wallet-api owns the calls; no figure was measured by this app, and none is
 invented: each entry names the figure wallet-api published and its source, or says that none is published. Read on
-2026-12-24 from wallet-api `develop` (e2f8b71, `docs/response-time-rule.md`, section "Inventory") and its issues #248,
-#250,
-#251, #257 and #258; the repairs belong to wallet-api. wallet-api's inventory has a line for the incoming prepare route
+2026-12-24 from wallet-api `develop` (e2f8b71, `docs/response-time-rule.md`, section "Inventory") and its issues #250,
+#251, #257 and #258; the repairs belong to wallet-api. `POST submit` is no known violation any more: since
+DFXswiss/wallet-api#401 it answers without waiting for the broadcaster (202 for a payment it queued), and wallet-api's
+list (read on 2026-12-30 at `875a3a6`) gives 69.9 to 84.5 ms in 10 runs for a payment with 200 inputs, the most a
+payment has, and 8.2 to 17.0 ms with one input (300,000 rows per table, a test VM of 1 core, wallet-api's switch
+`transactionPasskeyConfirmation` off, so without the check of a confirmation). wallet-api's inventory has a line for the incoming prepare route
 (180.7 ms on the CI's runners, #258) and none for the outgoing one, nor for `GET fees`, `GET settings`, the release
 `POST prepare/:prepareId/cancel` or `POST prepare/:prepareId/confirm/begin`.
 

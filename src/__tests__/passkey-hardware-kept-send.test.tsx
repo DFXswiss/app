@@ -49,9 +49,9 @@ jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   useWalletFeatureState: () => mockOffered,
 }));
 jest.mock('../components/home/wallet/passkey-live', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-live'),
   useLiveVersion: () => mockLive,
   usePasskeyLiveUpdates: () => undefined,
-  raisedBySafetyNet: () => false,
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   ...jest.requireActual('@dfx.swiss/wallet'),
@@ -106,7 +106,11 @@ import { CONFIRM_AGAIN } from '../components/home/wallet/passkey-hardware-send';
 import { keptPayments } from '../components/home/wallet/passkey-hardware-kept';
 import { preloadSendGlass } from '../components/home/wallet/passkey-send-views';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_OPEN_HINT } from '../components/home/wallet/passkey-submit';
+import {
+  PAYMENT_MAY_HAVE_BEEN_SENT,
+  PAYMENT_NOT_FINAL,
+  PAYMENT_NOT_FINAL_HINT,
+} from '../components/home/wallet/passkey-submit';
 import { passwordDeviceStore } from '../components/home/wallet/wallet-client';
 import { FeatureFlags } from '../config/feature-flags';
 import { DEVICE_ERROR_TEXT, DeviceTransportError } from '../hardware/device-transport';
@@ -868,8 +872,8 @@ inBothDesigns('a payment whose submit runs when its view is lost', () => {
     ['broadcast', undefined, 1],
     ['confirmed', undefined, 0],
     ['replaced', undefined, 0],
-    ['rejected', 'Refused by the Bitcoin network', 1],
-    ['failed', 'Could not be sent', 1],
+    ['rejected', PAYMENT_NOT_FINAL, 1],
+    ['failed', PAYMENT_NOT_FINAL, 1],
     ['prepared', PAYMENT_MAY_HAVE_BEEN_SENT, 1],
   ])('is followed after a reload while wallet-api lists it as %s', async (status, text, kept) => {
     const view = page();
@@ -1001,32 +1005,32 @@ inBothDesigns('a submitted payment that the account lists', () => {
     expect(screen.queryByText('Waiting for confirmation')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['rejected', 'Refused by the Bitcoin network'],
-    ['failed', 'Could not be sent'],
-  ])('is open and not over once it is %s: it is followed, and no other one can be entered', async (status, text) => {
-    mockSubmit.mockResolvedValueOnce({ txid: TXID });
-    await pay();
-    expect(screen.getByText('Payment sent')).toBeInTheDocument();
-    await update(status);
-    expect(screen.getByText(text)).toBeInTheDocument();
-    expect(screen.queryByText('Payment sent')).not.toBeInTheDocument();
-    expect(screen.getByText(PAYMENT_OPEN_HINT)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-    await press('Back');
-    expect(form()).toBeNull();
-    await press('Send');
-    expect(screen.getByText(text)).toBeInTheDocument();
-    expect(form()).toBeNull();
-    // A block holds it after all.
-    await update('confirmed');
-    expect(screen.getByText('Payment sent')).toBeInTheDocument();
-    expect(screen.getByText('Confirmed')).toBeInTheDocument();
-    await press('Done');
-    await press('Send');
-    expect(form()).not.toBeNull();
-    expect(mockPrepare).toHaveBeenCalledTimes(1);
-  });
+  it.each(['rejected', 'failed'])(
+    'is open and not over once it is %s: it is followed, and no other one can be entered',
+    async (status) => {
+      mockSubmit.mockResolvedValueOnce({ txid: TXID });
+      await pay();
+      expect(screen.getByText('Payment sent')).toBeInTheDocument();
+      await update(status);
+      expect(screen.getByText(PAYMENT_NOT_FINAL)).toBeInTheDocument();
+      expect(screen.queryByText('Payment sent')).not.toBeInTheDocument();
+      expect(screen.getByText(PAYMENT_NOT_FINAL_HINT)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      await press('Done');
+      expect(form()).toBeNull();
+      await press('Send');
+      expect(screen.getByText(PAYMENT_NOT_FINAL)).toBeInTheDocument();
+      expect(form()).toBeNull();
+      // A block holds it after all.
+      await update('confirmed');
+      expect(screen.getByText('Payment sent')).toBeInTheDocument();
+      expect(screen.getByText('Confirmed')).toBeInTheDocument();
+      await press('Done');
+      await press('Send');
+      expect(form()).not.toBeNull();
+      expect(mockPrepare).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it.each(['BroadcastRejected', 'BroadcastFailed'])(
     'is open as well when the answer to its submit is %s',

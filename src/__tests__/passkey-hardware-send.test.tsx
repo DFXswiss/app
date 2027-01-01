@@ -106,7 +106,7 @@ const props = {
   onFit: jest.fn(),
   onSubmitted: jest.fn(),
   onLeave: jest.fn(),
-  sentStatus: jest.fn(),
+  submittedRow: jest.fn(),
   wallet: WALLET,
   onDone: jest.fn(),
 };
@@ -694,10 +694,10 @@ describe('the send of a device account', () => {
     mockKept.mockResolvedValue([KEPT]);
     show();
     await expect(pay()).resolves.toMatchObject({ code: 'PaymentUnresolved' });
-    expect(props.sentStatus).toHaveBeenCalledWith({ prepareId: 'p1', txid: SENT.txid });
+    expect(props.submittedRow).toHaveBeenCalledWith({ prepareId: 'p1', txid: SENT.txid });
     expect(props.accountDevice).not.toHaveBeenCalled();
     // The network has it.
-    props.sentStatus.mockReturnValue({ title: 'Waiting for confirmation', state: 'sent' });
+    props.submittedRow.mockReturnValue({ txid: SENT.txid, status: 'broadcast' });
     await pay();
     expect(props.accountDevice).toHaveBeenCalledTimes(1);
   });
@@ -710,9 +710,9 @@ describe('the send of a device account', () => {
     });
     show();
     await pay();
-    panel().sentStatus?.(SENT.txid);
-    expect(props.sentStatus).toHaveBeenLastCalledWith({ prepareId: 'p1', txid: SENT.txid });
-    panel().sentStatus?.('b'.repeat(64));
-    expect(props.sentStatus).toHaveBeenLastCalledWith({ txid: 'b'.repeat(64) });
+    panel().submittedRow?.(SENT.txid);
+    expect(props.submittedRow).toHaveBeenLastCalledWith({ prepareId: 'p1', txid: SENT.txid });
+    panel().submittedRow?.('b'.repeat(64));
+    expect(props.submittedRow).toHaveBeenLastCalledWith({ txid: 'b'.repeat(64) });
   });
 });

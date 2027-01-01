@@ -16,6 +16,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
     </button>
   ),
 }));
+jest.mock('../components/home/wallet/passkey-payment-status', () => ({ useSubmittedPayment: () => undefined }));
 // The recipient check of the Enter address sheet (passkey-send-recipient.ts) runs the SDK's own address check.
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },

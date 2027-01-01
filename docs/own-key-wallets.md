@@ -84,9 +84,25 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
   the accounts whose wallet holds an address when a transaction of that address is seen and at the end of an address
   sync.
 - The sync service derives and watches 20 unused addresses after the last used one on each chain of a descriptor.
-- wallet-api's `docs/response-time-rule.md` listed two routes these flows use as known violations before 2026-12-30:
-  `submit`, of the Bitcoin and of the Ultra routes, waits inside the request for the broadcaster of the sync service,
-  and `POST account` of the Bitcoin routes writes on every request.
+- A 2xx of `submit`, of the Bitcoin and of the Ultra routes, says that wallet-api took the payment, not that the network
+  did: the sync service broadcasts it, and a refusal can come later. The payment's row in `outgoing` of the account answer
+  names it (`rejected`, `failed`), so a page that shows a payment as sent follows that row
+  (`src/components/home/wallet/passkey-payment-status.ts`). No field of a refused row proves that the payment never
+  reached the network: `broadcastAt` is set only by an answer the sync service received, and `attempts` does not count
+  an attempt whose outcome it could not store. A refused payment can still be confirmed, and no page offers a new
+  payment for it (`sentNotFinal` of `src/components/home/wallet/passkey-submit.ts`). The same holds for
+  `BroadcastRejected` and `BroadcastFailed` of `submit`, which repeat the state of that row.
+- wallet-api's `docs/response-time-rule.md`, read at `875a3a6`, when the bound of every call was still 100 ms, listed two
+  routes these flows use as known violations:
+  - `POST account` of the Bitcoin routes writes on every request, so its COMMIT waits for the disk (137.1 ms once in 70
+    runs, DFXswiss/wallet-api#250). With the feature `bitcoinSpeedUp` on, single requests took 110.5 to 163.4 ms, and
+    their cause is not established (DFXswiss/wallet-api#251). Its count of the waiting address requests grows with the
+    requests of the last 24 hours (92.3 to 105.2 ms at 50,000 of them). All of it is within the default maximum of
+    500 ms.
+  - `submit` of the Ultra routes with 200 inputs, the most a payment has, took 627.3 to 1,316.4 ms in 15 of 15 runs (8.2
+    to 19.1 ms with one input), over the default maximum of 500 ms too. The PSBT library validates the public keys of
+    every input each time it decodes, updates or encodes the PSBT. The wait for the broadcast is not the cause: `submit`
+    has none.
 
 **DFX packages**
 
@@ -348,12 +364,13 @@ What the checks of the client do not find, and what does:
   the view says so and reads the wallet by the same ways only; no timer of the view asks again, except that a read that
   failed is repeated until one succeeds (`docs/hardware-wallets.md`). While a read the user
   waits for runs, the first one or the opening of the view, the view shows "Loading…", which is announced to a screen
-  reader; a failure shows its sentence. Two things are defects under the
-  [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). The
-  load every 60 seconds does not yet meet point 6 of that rule in full: it runs only while the stream is down, so the
-  user depends on it until the stream is open again, which the app tries after at most 30 seconds. What it finds changed
-  on the page of the hardware wallets is logged as a defect of the event path. And a read still drives the scan of an `xpub` wallet that
-  was used before: wallet-api adds the next window of addresses only while it answers a read of the wallet. It sends a
+  reader; a failure shows its sentence.
+  Under the [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+  the load every 60 seconds is the safety net of point 6: a broken stream is opened again after at most 30 seconds and
+  delivers what was missed, and a change of the balance, the chain rows or a payment, on the page of the hardware
+  wallets also of the accounts it lists, that the load finds first is logged as a defect of the event path (`noteNews`
+  of `passkey-live.ts`). One thing is a defect to be repaired: a read still drives the scan of an `xpub` wallet that was
+  used before. wallet-api adds the next window of addresses only while it answers a read of the wallet. It sends a
   `chain` event when an address has finished its sync, which brings the next read while the stream is up; no event says
   that the scan has ended, and without the stream it goes on only when the view is opened or gets the focus. wallet-api
   has to drive the scan itself and announce its end on `GET /v1/wallet/events`: work in DFXswiss/wallet-api.
@@ -527,7 +544,7 @@ the desk does, also when the account is removed meanwhile (HW-4 of `docs/hardwar
 Every route answers from the database of wallet-api only and within its maximum response time, that of its row in
 wallet-api's list (section 6.6). The two calls that 6.6 names were recorded as violations before 2026-12-30, against the
 bounds of that time; since then they are judged like every other one, by the maximum of their row. The recorded figure
-of the account view is within it, and that of `submit` stays a violation (`docs/response-time-inventory.md`). A new
+of the account view is within it, and that of `submit` of the Ultra routes with 200 inputs stays over it. A new
 field and a new route change nothing for an app that does not know them. These items change what an existing route does:
 API-1 (the account view of an account without a key set), API-3 (a key set without a proof no longer prepares, and the
 refusal of KEY-6), API-4 (the fields `watchOnly`, `readOnlyReason` and `spendableScriptTypes` of a bound `xpub` wallet),
@@ -901,12 +918,14 @@ exactly.
   `/wallet/ultra` at a volume like production's and enters it there, with its figures or, where only a held heavy run
   delivers them, under "Not measured while the heavy runs are held" (CONTRIBUTING.md, "Every page and every API call
   within its maximum response time").
-- Two requests of these flows were recorded as violations of wallet-api's rule before 2026-12-30 (section 2): `submit`,
-  which waits for the broadcaster, and the account view of the Bitcoin routes. `docs/response-time-inventory.md` names
-  both for `/wallet/hardware`: `submit` under "Known violations", the account view under "Within the maximum since
-  2026-12-30". Where its own calls are over the maximum of their endpoint, the pull request of step 7 enters them there
-  under "Known violations", with the figures wallet-api publishes, their source and their cause, as the existing row of
-  `POST submit` does, and under "Not measured while the heavy runs are held" where none is published.
+- Two requests of these flows were recorded as violations of wallet-api's rule before 2026-12-30 (section 2): the account
+  view of the Bitcoin routes (`POST account`), whose figures are within its maximum, and `submit` of the Ultra routes
+  with many inputs, whose PSBT library validates the public keys of every input again and again. No `submit` waits for
+  the broadcast. `docs/response-time-inventory.md` names the account view for `/wallet/hardware` under "Within the maximum
+  since 2026-12-30". Where its own calls are over the maximum of their endpoint, the pull request of step 7 enters them
+  there under "Known violations", with the figures wallet-api publishes, their source and their cause, and under "Not
+  measured while the heavy runs are held" where none is published. `combine` goes through the same library calls and is
+  not measured yet at wallet-api.
 - A prompt on a device is no request and has no bound.
 
 ### 6.7 What the tests do not prove

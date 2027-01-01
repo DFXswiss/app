@@ -30,7 +30,7 @@ jest.mock('react-qr-code', () => ({
 let mockManagement: 'loading' | 'on' | 'off' = 'on';
 let mockDeviceAccounts = true;
 let mockLive = 0;
-// The live version the safety net of the live updates raised, not an event.
+// The live version the safety poll of the live updates raised, not an event.
 let mockSafetyNet: number | undefined;
 const mockLiveUpdates = jest.fn();
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
@@ -38,10 +38,10 @@ jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   useWalletFeatureState: () => mockManagement,
 }));
 jest.mock('../components/home/wallet/passkey-live', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-live'),
   useLiveVersion: () => mockLive,
   usePasskeyLiveUpdates: (token: string | undefined) => mockLiveUpdates(token),
-  raisedBySafetyNet: (version: number) => version === mockSafetyNet,
-  logLostEvent: jest.requireActual('../components/home/wallet/passkey-live').logLostEvent,
+  liveVersionPolled: () => mockLive === mockSafetyNet,
 }));
 // The send view has its own tests (passkey-hardware-send.test.tsx); here only what the page hands it.
 let mockSendProps: Record<string, unknown> = {};
@@ -76,6 +76,7 @@ import {
   resetRequestGivenUp,
   type ConnectedDevice,
 } from '../components/home/wallet/passkey-hardware-devices';
+import { LOST_LIVE_EVENT } from '../components/home/wallet/passkey-live';
 import { sendGlassCode } from '../components/home/wallet/passkey-send-views';
 import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { takeSettingsAsk } from '../components/home/wallet/passkey-settings-return';
@@ -778,10 +779,8 @@ describe('PasskeyHardwarePage', () => {
     });
   });
 
-  // The hard rule on events (CONTRIBUTING.md, point 6): a change only the periodic comparison finds is a lost event.
-  describe('what the safety net of the live updates finds', () => {
-    const LOST = (what: string) =>
-      `Defect of the event path: the periodic comparison found a change of ${what} that no event announced.`;
+  // The hard rule on events (CONTRIBUTING.md, point 6): a change only the safety poll finds is a lost event.
+  describe('what the safety poll of the live updates finds', () => {
     const ACCOUNT = { balance: BALANCE, history: [], historyComplete: true };
     const later = (confirmations: number, tipHeight: number) => ({
       ...ACCOUNT,
@@ -810,7 +809,7 @@ describe('PasskeyHardwarePage', () => {
       getBitcoinAccount.mockResolvedValue({ ...ACCOUNT, balance: { ...BALANCE, total: 300_000 } });
       await safetyNet(view);
       expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
-      expect(logged.mock.calls).toEqual([[LOST('a hardware wallet account')]]);
+      expect(logged.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
       await safetyNet(view);
       expect(logged).toHaveBeenCalledTimes(1);
     });
@@ -831,7 +830,7 @@ describe('PasskeyHardwarePage', () => {
       });
       await safetyNet(view);
       expect(mockQr).toHaveBeenLastCalledWith(expect.stringContaining(next));
-      expect(logged.mock.calls).toEqual([[LOST('the hardware wallet accounts')]]);
+      expect(logged.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
     });
 
     it('is no defect where only the chain went on', async () => {
@@ -855,6 +854,21 @@ describe('PasskeyHardwarePage', () => {
       await click('Receive');
       expect(getWallets).toHaveBeenCalledTimes(4);
       expect(logged).not.toHaveBeenCalled();
+    });
+
+    it('is not what an event announced whose read failed', async () => {
+      const view = render(live());
+      await openAccount();
+      getBitcoinAccount.mockRejectedValueOnce(new Error('500'));
+      await liveUpdate(view);
+      getBitcoinAccount.mockResolvedValue({ ...ACCOUNT, balance: { ...BALANCE, total: 300_000 } });
+      await safetyNet(view);
+      expect(screen.getByTestId('hardware-balance')).toHaveTextContent('0.003');
+      expect(logged).not.toHaveBeenCalled();
+      // That answer is the one the next comparison starts from.
+      getBitcoinAccount.mockResolvedValue({ ...ACCOUNT, balance: { ...BALANCE, total: 400_000 } });
+      await safetyNet(view);
+      expect(logged.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
     });
   });
 

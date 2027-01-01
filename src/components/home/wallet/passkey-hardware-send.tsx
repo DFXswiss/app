@@ -1,3 +1,4 @@
+import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
@@ -22,7 +23,7 @@ import { useLiveVersion } from './passkey-live';
 import { newestAnswers } from './passkey-newest';
 import { useOnline } from './passkey-offline';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
-import type { SubmittedPayment } from './passkey-outgoing';
+import { shownByChain, type SubmittedPayment } from './passkey-outgoing';
 import type { OpenPasskey } from './passkey-session';
 import { submitFailureCode } from './passkey-submit';
 import {
@@ -34,7 +35,6 @@ import {
   type SendProgress,
   type SendResult,
   type SendReview,
-  type SentStatus,
 } from './passkey-transfer';
 import { useWalletFeature } from './passkey-wallet-features';
 import { createWalletClient, type BitcoinAccountKeys, type DeviceSend } from './wallet-client';
@@ -42,19 +42,14 @@ import { createWalletClient, type BitcoinAccountKeys, type DeviceSend } from './
 export const CONFIRM_ON_BITBOX = 'Check the recipient, the amount and the fee on your BitBox02 and confirm there.';
 export const CONFIRM_AGAIN = 'Confirm again';
 
-/** Whether the account shows that the network has a payment, or its end: only then another one may be sent. */
-export function hasLanded(status: SentStatus | undefined): boolean {
-  return status?.state === 'sent' || status?.state === 'final';
-}
-
 interface PasskeyHardwareSendProps {
   session: OpenPasskey;
   // The account whose coins are sent, as the page lists it.
   wallet: HardwareWalletEntry;
   // Its payment that is not known to be on the network, as the device kept it: the view opens on it and not on the form.
   kept?: KeptPayment;
-  // What the newest account answer says of a submitted payment; undefined while it has no news of it.
-  sentStatus: (payment: SubmittedPayment) => SentStatus | undefined;
+  // The row of a submitted payment in the newest account answer; undefined while it has no news of it.
+  submittedRow: (payment: SubmittedPayment) => WalletBitcoinOutgoing | undefined;
   // The balance of the account as wallet-api answered it last, in sats.
   availableSats: string | undefined;
   devices: HardwareDevices;
@@ -88,7 +83,7 @@ export default function PasskeyHardwareSend({
   session,
   wallet: listed,
   kept,
-  sentStatus,
+  submittedRow,
   availableSats,
   devices,
   offered,
@@ -120,15 +115,14 @@ export default function PasskeyHardwareSend({
   const turn = useRef(0);
   // The payment this view handed over last, or opened on: what the panel follows by its transaction.
   const submitted = useRef<SubmittedPayment | undefined>(kept && submittedPayment(kept));
-  const newestStatus = useRef(sentStatus);
-  newestStatus.current = sentStatus;
+  const newestRow = useRef(submittedRow);
+  newestRow.current = submittedRow;
   // The network has this payment, or its end: another one may be sent beside it.
-  const landed = (payment: KeptPayment) => hasLanded(newestStatus.current(submittedPayment(payment)));
+  const landed = (payment: KeptPayment) => shownByChain(newestRow.current(submittedPayment(payment)));
   const [restored] = useState<SendProgress | undefined>(() => {
     if (!kept) return undefined;
-    const status = sentStatus(submittedPayment(kept));
-    // wallet-api holds it. One the network refused starts as a payment without an outcome, which the panel follows.
-    if (status && status.state !== 'open') {
+    // wallet-api took it. The panel follows its row, and names one the network refused as open.
+    if (submittedRow(submittedPayment(kept))) {
       return { status: 'done', input: kept.input, review: kept.review, result: { txid: kept.signed.txid } };
     }
     const failure = keptFailure(kept);
@@ -331,8 +325,9 @@ export default function PasskeyHardwareSend({
       send={payment}
       resubmit={resubmit}
       progress={restored}
-      sentStatus={(txid) => sentStatus(submitted.current?.txid === txid ? submitted.current : { txid })}
+      submittedRow={(txid) => submittedRow(submitted.current?.txid === txid ? submitted.current : { txid })}
       onDone={onDone}
+      onLeave={onLeave}
       form
       onFit={onFit}
       sellDisabled
@@ -346,7 +341,6 @@ export default function PasskeyHardwareSend({
         onBack: () => (again ? decide(false) : running.current?.end()),
         // The outcome was seen: what follows is a form with the balance of the account, which the page shows only online.
         onForm: () => onHeld(false),
-        onLeave,
         note: again ? (
           <div className="grid gap-2" data-testid="hardware-send-again">
             <DangerNotice title={t(again.reason)} />
