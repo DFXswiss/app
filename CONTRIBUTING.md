@@ -182,9 +182,10 @@ tests:
   - It is never a registration: `POST /v1/auth` and `POST /v1/auth/signUp` stay
     forbidden on prd, and for this customer on dev.
   - It leaves behind one `ip_log` row, the change log row of that insert where
-    the change log triggers are installed, one login event at the fraud
-    screening provider where it is configured, and, only from an IP on the API's
-    block list, the lasting mark `hasIpRisk` on that account.
+    the change log triggers are installed, and, only from an IP on the API's
+    block list, the lasting mark `hasIpRisk` on that account. A login event is
+    sent to the fraud screening provider where it is configured: its delivery is
+    attempted once, and a failed delivery can store an error row.
 
   From its merge this rule takes precedence over the stricter sentences of
   `docs/test-environments.md`. Until the pull request that adds the sign-in also
