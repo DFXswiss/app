@@ -23,6 +23,9 @@ import {
   test,
   waitForFinancialDestinationRequests,
 } from './fixtures';
+import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
+import { expectStaffPagesClosed } from './fixtures/staff-pages';
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -128,6 +131,32 @@ test.describe('Financial dashboard', () => {
     await ensureStaffKycClearance(userRow.userDataId, 'Admin');
   });
 
+  // Every page of this file is a staff page: each case is a function of the switch internalPages in the switch set of the
+  // run, recorded on it. The API case holds in both positions.
+  test.beforeEach(() => void followSwitch('internalPages'));
+
+  // Redirect-only coverage (below) proves the FRONTEND guard (useAdminGuard) reacts to the role
+  // claim it decodes from the JWT itself; it says nothing about the server. This call proves the
+  // server's own RoleGuard(Admin) also rejects a plain User for the same area, independently of
+  // whatever the frontend does.
+  test('plain User role is denied the underlying financial dashboard API, not just the frontend route', async () => {
+    const { jwt } = await loginAs('User');
+    let status: number | undefined;
+    await apiGet('dashboard/financial/latest', { jwt, expectOk: false, onStatus: (s) => (status = s) });
+    expect(status, 'GET /v1/dashboard/financial/latest must reject a plain User role').toBe(403);
+  });
+
+  // While the switch is off, these cases prove the pages closed in place of the ones below, which are then not declared,
+  // never skipped.
+  if (!testSwitch('internalPages')) {
+    for (const path of DASHBOARD_ROUTES) {
+      test(`${path} is no page of the app while the switch internalPages is off`, async ({ page }) => {
+        await expectStaffPagesClosed(page, 'Admin', [path]);
+      });
+    }
+    return;
+  }
+
   test('plain User role is denied all financial dashboard routes', async ({ page }) => {
     const { jwt } = await loginAs('User');
 
@@ -141,17 +170,6 @@ test.describe('Financial dashboard', () => {
         })
         .not.toBe(normPath(target));
     }
-  });
-
-  // Redirect-only coverage (above) proves the FRONTEND guard (useAdminGuard) reacts to the role
-  // claim it decodes from the JWT itself; it says nothing about the server. This call proves the
-  // server's own RoleGuard(Admin) also rejects a plain User for the same area, independently of
-  // whatever the frontend does.
-  test('plain User role is denied the underlying financial dashboard API, not just the frontend route', async () => {
-    const { jwt } = await loginAs('User');
-    let status: number | undefined;
-    await apiGet('dashboard/financial/latest', { jwt, expectOk: false, onStatus: (s) => (status = s) });
-    expect(status, 'GET /v1/dashboard/financial/latest must reject a plain User role').toBe(403);
   });
 
   test('/dashboard renders Financial tile and navigates to /dashboard/financial', async ({ page }) => {

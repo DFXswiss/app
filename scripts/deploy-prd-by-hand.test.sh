@@ -418,6 +418,14 @@ grep -q "publish will refuse this build" "$work/out" && ok "build says that publ
 expect_fail "build refuses OUT inside the checkout" "OUT must be outside the checkout" \
   bash -c "cd '$work/checkout' && PATH='$work/bin:$PATH' OUT='$work/checkout/out' bash scripts/deploy-prd-by-hand.sh build"
 
+# --- the wrangler of the script and of prd.yml: one exact version, the same in both
+wranglers() { grep -v '^ *#' "$1" | grep -oE 'wrangler@[^ );]+' | sort -u; }
+by_hand=$(wranglers "$script")
+workflow=$(wranglers "$(dirname "$script")/../.github/workflows/prd.yml")
+[[ "$by_hand" =~ ^wrangler@[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$by_hand" = "$workflow" ] \
+  && ok "the script and prd.yml name one exact wrangler version" \
+  || bad "the script and prd.yml name one exact wrangler version (script: $by_hand, prd.yml: $workflow)"
+
 # --- usage
 expect_fail "an unknown command prints the usage" "PRD deploy by hand" bash "$script" nonsense
 grep -q "rollback: Cloudflare Pages rollback" "$work/out" && ok "the usage shows the whole header" || bad "the usage shows the whole header" "$work/out"

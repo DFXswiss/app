@@ -13,6 +13,7 @@ import {
   expect,
   gotoWithSession,
   headerBackButton,
+  loginAs,
   loginSignature,
   normPath,
   openScreen,
@@ -806,6 +807,42 @@ test.describe('Cross-cutting', () => {
         await expectParamStripped(page, 'session');
         await expectParamStripped(page, 'redirect');
         await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+      });
+    }
+
+    // A redirect to a staff page (switch internalPages): on, the staff account lands on it; off, it is no page of the
+    // app, and the account lands on /account however the link spells the address. `address` is what the address bar then
+    // shows with the switch on. Every link starts on /settings, so neither landing is the page it started on.
+    for (const { name, redirect, address } of [
+      { name: 'a relative path', redirect: '../compliance', address: '/compliance' },
+      { name: 'a percent-encoded path', redirect: '/%63ompliance', address: '/%63ompliance' },
+      { name: 'a relative, percent-encoded path', redirect: '../%63ompliance', address: '/%63ompliance' },
+      { name: 'an encoded dot segment', redirect: '/compliance/%2e/..', address: '/compliance' },
+    ]) {
+      test(`redirect param to a staff page with ${name} follows the switch internalPages`, async ({ page }) => {
+        const isOn = followSwitch('internalPages');
+        const landing = isOn ? address : '/account';
+        const { jwt } = await loginAs('Compliance');
+
+        await page.goto(`/settings?session=${encodeURIComponent(jwt)}&redirect=${encodeURIComponent(redirect)}`);
+        await page.waitForLoadState('domcontentloaded');
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `redirect=${redirect} of a staff session should land on ${landing}`,
+            timeout: 20000,
+          })
+          .toBe(landing);
+        await expectParamStripped(page, 'session');
+        await expectParamStripped(page, 'redirect');
+
+        const staffScreen = page.getByText('Database search', { exact: true });
+        const accountScreen = page.getByText('Activity', { exact: true });
+        await expect(isOn ? staffScreen : accountScreen).toBeVisible({ timeout: 15000 });
+        // nothing moves the account on once the page is loaded
+        await page.waitForLoadState('networkidle');
+        if (!isOn) await expect(staffScreen).toHaveCount(0);
+        expect(normPath(new URL(page.url()).pathname)).toBe(landing);
+        expect(await authToken(page), 'the session must be set').toBe(jwt);
       });
     }
 
