@@ -356,10 +356,12 @@ test('a change of the lists alone, as of a measuring run, enters a red run witho
   assert.equal(judgeChange(t, before, after, { 'docs/other.csv': 'x' }).code, 1);
   // Never by a broken row.
   assert.equal(judgeChange(t, before, rows(`a,${passed(1)},`, `jest/b c,${passed(-1)},`), {}).code, 1);
-  // Also the first run of a row and one that ended at the same time as the green one it replaces.
+  // Also the first run of a row, the one of a run without a row, and one that ended at the same time as the green one it
+  // replaces.
   const row = (values) => rows(`a,${passed(1)},`, `jest/b c,${values}`);
   const red = `${at(2)},1.000,4,fail,`;
   assert.equal(judgeChange(t, row('0,0,0,,'), row(red), {}).code, 0);
+  assert.equal(judgeChange(t, rows(`a,${passed(1)},`), row(red), {}).code, 0);
   assert.equal(judgeChange(t, row(`${passed(2)},`), row(red), {}).code, 0);
 });
 
