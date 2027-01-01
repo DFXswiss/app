@@ -1,4 +1,9 @@
-import type { WalletNetworkAvailability, WalletNetworkId } from '@dfx.swiss/core';
+import {
+  WALLET_EVM_NETWORK_IDS,
+  WALLET_NETWORK_IDS,
+  type WalletNetworkAvailability,
+  type WalletNetworkId,
+} from '@dfx.swiss/core';
 import { useSyncExternalStore } from 'react';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { bitcoinBlockchain, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
@@ -126,6 +131,28 @@ export function offersMode(
   ethereumOffered: boolean,
 ): boolean {
   return (mode === 'mainnet' && ethereumOffered) || networksOf(mode, policy, bitcoinNetwork).length > 0;
+}
+
+// The networks of wallet-api's registry that carry its one test asset of Bitcoin (test:BTC), derived from the registry's
+// network table (WALLET_NETWORK_IDS of @dfx.swiss/core) and never listed here: every network that is neither a network
+// of Mainnet on a mainnet session (MODE_NETWORKS) nor an EVM network. A test network the registry gets later is one of
+// them by itself. Where the asset list is off, the app has no registry answer to read this from, so the table decides.
+export function testAssetNetworks(): WalletNetworkId[] {
+  const mainnet = MODE_NETWORKS.mainnet.map((network) => networkIdOf(network, 'mainnet'));
+  return WALLET_NETWORK_IDS.filter((id) => !mainnet.includes(id) && !WALLET_EVM_NETWORK_IDS.some((evm) => evm === id));
+}
+
+// Whether the session's Bitcoin chain shares its asset with another network wallet-api offers: the account of the
+// session's chain is then only a part of that asset, and no amount of it stands for the asset (a balance is listed by
+// asset, never by blockchain). A mainnet session has its asset with Lightning alone (sparkOn); a network wallet-api
+// does not offer holds nothing it answers.
+export function sharesTestAsset(
+  policy: WalletNetworkAvailability | undefined,
+  bitcoinNetwork: PasskeyBitcoinNetwork,
+): boolean {
+  if (!policy || bitcoinNetwork === 'mainnet') return false;
+  const own = bitcoinBlockchain(bitcoinNetwork);
+  return testAssetNetworks().some((id) => id !== own && policy[id]);
 }
 
 // The state of a network page while no network of its mode is offered.

@@ -53,10 +53,11 @@ import { createWalletClient } from './wallet-client';
 // Waystone, the official public test network of waystone.info, as one network of Testnet in Expert mode (switch
 // walletExpertMode, DFXswiss/app#2315): the protocol of #2314 - the wallet's own stable address (secp256k1 +
 // secp521r1 + SHRINCS, key type 0x43 of the published BIP drafts, the only identity), registered each time a view of Testnet with
-// Waystone opens in an unlocked session (its asset row, its deposit view, its Send steps; wallet-api pays the welcome grant of a new account once, as a real payment on the chain; never again), its balance
-// from the coins wallet-api reports, the review of a payment the package checked with its fee, the wallet's standard
-// payment confirmation, and the explorer links of waystone.info - behind the wallet's shared screens only: an asset row
-// and the rows of the common history (WaystoneNetworkSource, passkey-testnet-assets.tsx), the deposit view of the one
+// Waystone opens in an unlocked session (the home page, its deposit view, its Send steps;
+// wallet-api pays the welcome grant of a new account once, as a real payment on the chain; never again), its confirmed
+// balance on the Send steps, from the coins wallet-api reports, the review of a payment the package checked with its fee, the wallet's standard
+// payment confirmation, and the explorer links of waystone.info - behind the wallet's shared screens only: its
+// notice on the home page and the rows of the common history (WaystoneNetworkSource, passkey-testnet-assets.tsx), the deposit view of the one
 // Receive flow (WaystoneDepositSource) and the review and result of the one Send page (WaystoneSendPanel). There is no
 // Waystone section, sheet or chooser of its own. util/waystone-wallet.ts opens the wallet only on DEV (switch
 // waystoneRegtest); everywhere else every adapter answers unavailable and reads nothing. Only an account answer in the
@@ -631,7 +632,7 @@ function SendSheet({
  * What the one receive flow of every network (switch walletExpertMode, passkey-network-receive.tsx) shows for Waystone:
  * the wallet's own Waystone address once Waystone is ready in the shared mode, loading until then, the refusal with Try
  * again while the start can still end ready, and unavailable where the wallet offers no Waystone (another environment,
- * wallet-api's switch off, another mode) or Waystone stopped. The same wallet, registration and grant as the asset row:
+ * wallet-api's switch off, another mode) or Waystone stopped. The same wallet, registration and grant as the home page:
  * opening the deposit registers the same address again, which pays no second grant.
  */
 export type WaystoneDeposit =
@@ -677,8 +678,8 @@ export function waystoneDeposit(state: WaystoneState): WaystoneDeposit {
 }
 
 /**
- * Waystone as one network of the shared Testnet of Expert mode (switch walletExpertMode): what its asset row, the common
- * history and the Send page show, from the same Waystone wallet, registration and grant as before (#2314). Every refusal
+ * Waystone as one network of the shared Testnet of Expert mode (switch walletExpertMode): what its notice on
+ * the home page, the common history and the Send page show, from the same Waystone wallet, registration and grant as before (#2314). Every refusal
  * maps to the generic states of a network: `unavailable` where the wallet offers no Waystone (another environment,
  * wallet-api's switch off, another mode) or Waystone stopped, `error` with Try again while a start can still end ready
  * (and while the network does not answer), `loading` until then.
@@ -932,7 +933,7 @@ export function WaystoneSendView({
   return unavailable(ready ? waystoneRefusal(state) : waystoneNotReady(state));
 }
 
-/** What the asset row, the deposit view and the Send steps share: the Waystone wallet of the session and its state. */
+/** What the home page, the deposit view and the Send steps share: the Waystone wallet of the session and its state. */
 export interface WaystoneState {
   phase: Phase;
   wallet: WaystoneWallet | undefined;

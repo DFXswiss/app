@@ -120,9 +120,12 @@ const NETWORK_MODULES: RegExp[] = [
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
   // The typed network checks of DFXswiss/packages#398: pure functions of wallet-api's config answer (`networks`), no
-  // request; the wallet reads which network wallet-api offers only through them.
+  // request; the wallet reads which network wallet-api offers only through them. WALLET_NETWORK_IDS is the list of all
+  // of them, a constant: the wallet derives the test networks from it (testAssetNetworks) instead of a list of its own.
+  // The list of the EVM ids among them is allowed per file only (FILE_EXCEPTIONS).
   '@dfx.swiss/core': new Set([
     'ApiException',
+    'WALLET_NETWORK_IDS',
     'isWalletNetworkEnabled',
     'isWalletNetworkId',
     'walletNetworkAvailability',
@@ -392,6 +395,10 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   },
   // Which ids of the config's `networks` are EVM networks (DFXswiss/packages#454): a constant list that sends nothing.
   'passkey-evm-receive.tsx': {
+    '@dfx.swiss/core': new Set(['WALLET_EVM_NETWORK_IDS']),
+  },
+  // The same list, which testAssetNetworks takes out of all networks to get the test networks.
+  'passkey-network-mode.ts': {
     '@dfx.swiss/core': new Set(['WALLET_EVM_NETWORK_IDS']),
   },
   // The device's record of an EVM payment without a known outcome and of the cancellations (CONTRIBUTING.md, "The device
