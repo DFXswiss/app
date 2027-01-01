@@ -345,7 +345,9 @@ Netzwerke, mit dem Anteil jedes Netzwerks (**Share per network**). Einen Gewinn 
 Wallet keine Kaufpreise kennt. Alle Zahlen rechnet wallet-api, auch die Summen, Anteile und Änderungen. Was nicht
 bekannt ist, steht nie als 0 da: Ohne Preis steht **Price not known** mit dem Grund, ohne Wert **Value not known**, und
 solange wallet-api den Bestand eines Vermögenswerts nicht liefert, **Your position is not available at the moment.** Ein
-Preis, der nicht mehr aktuell ist, ein simulierter Preis und eine Testmünze sind als solche bezeichnet. Offline fragt
+Preis, der nicht mehr aktuell ist, ein simulierter Preis und eine Testmünze sind als solche bezeichnet. Beim Öffnen
+der Seite lässt sie wallet-api die Preise und das Guthaben mit ihrer Quelle abgleichen und sagt es, solange das läuft;
+**Try again** ordnet den Abgleich der Preise neu an, beim Bestand auch den des Guthabens. Offline fragt
 die Seite nichts an und behält, was sie zeigt. Schlägt eine spätere Aktualisierung von Preis, Grafik oder Bestand fehl
 oder dauert sie länger als eine Sekunde, bleibt der gezeigte Teil stehen und ist als nicht aktuell bezeichnet, mit **Try
 again**; die anderen Teile bleiben ohne diesen Hinweis. Ist die Wallet-Sitzung abgelaufen, zeigt die Seite keine Zahlen

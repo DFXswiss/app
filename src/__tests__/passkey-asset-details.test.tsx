@@ -3,6 +3,8 @@ const mockWalletSettings = jest.fn();
 const mockOpenStream = jest.fn();
 const mockReloadPrices = jest.fn();
 const mockPriceReload = jest.fn();
+const mockReloadBalances = jest.fn();
+const mockBalanceReload = jest.fn();
 
 jest.mock('../util/wallet-event-stream', () => ({
   ...jest.requireActual('../util/wallet-event-stream'),
@@ -20,12 +22,14 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 // The display currency on wallet-api (switch walletDataCentral): GET /v1/wallet/settings of the wallet client.
-// And the reload of the prices: POST and GET /v1/wallet/prices/reload.
+// And the reloads of the prices and of the balances: POST and GET wallet/prices/reload and wallet/balances/reload.
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ walletSettings: (...args: unknown[]) => mockWalletSettings(...args) }),
   walletDataRoutes: () => ({
     reloadPrices: (...args: unknown[]) => mockReloadPrices(...args),
     priceReload: (...args: unknown[]) => mockPriceReload(...args),
+    reloadBalances: (...args: unknown[]) => mockReloadBalances(...args),
+    balanceReload: (...args: unknown[]) => mockBalanceReload(...args),
   }),
 }));
 // Opening a session keeps it for a reload (passkey-reload.ts, loaded through the wallet's lock): that is a write of the
@@ -45,8 +49,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import PasskeyAssetDetails, {
   BALANCE_NOT_CURRENT,
   CHART_NOT_CURRENT,
+  COMPARE_BALANCE_FAILED,
   COMPARE_FAILED,
   COMPARING,
+  COMPARING_BALANCE,
   LIVE_INTERRUPTED,
   OUTDATED_AFTER_MS,
   POSITION_UNAVAILABLE,
@@ -196,9 +202,13 @@ beforeEach(() => {
   FeatureFlags.walletDataCentral = false;
   localStorage.removeItem(WALLET_CURRENCY_KEY);
   mockWalletSettings.mockReset();
-  // A wallet-api without the reload of the prices, as before it: the cases of the reload set their own.
+  // A wallet-api without the two reloads, as before them: the cases of each reload set their own.
   mockReloadPrices.mockReset().mockRejectedValue({ statusCode: 404, message: 'Cannot POST /v1/wallet/prices/reload' });
   mockPriceReload.mockReset().mockResolvedValue({ requestedAt: null, doneAt: null });
+  mockReloadBalances
+    .mockReset()
+    .mockRejectedValue({ statusCode: 404, message: 'Cannot POST /v1/wallet/balances/reload' });
+  mockBalanceReload.mockReset().mockResolvedValue({ requestedAt: null, doneAt: null });
   onBack.mockReset();
   setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'mainnet' });
 });
@@ -1387,5 +1397,157 @@ describe('the comparison of the prices with their source', () => {
     view.unmount();
     await act(async () => asked.resolve(running));
     expect(mockPriceReload).not.toHaveBeenCalled();
+  });
+});
+
+// The same rule for the balances behind the position: POST and GET wallet/balances/reload of wallet-api.
+describe('the comparison of the balances with their source', () => {
+  const ASKED = '2027-01-01T06:00:00.000Z';
+  const running = { requestedAt: ASKED, doneAt: null };
+  const done = { requestedAt: ASKED, doneAt: '2027-01-01T06:00:01.000Z' };
+  const more = { ...position, amount: '250000000' };
+  const comparison = () => screen.queryByTestId('passkey-asset-balance-comparison');
+
+  it('asks wallet-api for it when the page opens, and shows its result when a live event brings its end', async () => {
+    const asked = deferred<typeof running>();
+    mockReloadBalances.mockReturnValue(asked.promise);
+    mockBalanceReload.mockResolvedValue(running);
+    const api = client();
+    await show();
+    expect(mockReloadBalances.mock.calls).toEqual([['wallet-token']]);
+    // Before wallet-api has answered the request, and beside what it has stored.
+    expect(comparison()).toHaveTextContent(COMPARING_BALANCE);
+    expect(comparison()).toHaveAttribute('aria-busy', 'true');
+    expect(fact('Balance')).toHaveTextContent('1.5 BTC');
+    expect(mockBalanceReload).not.toHaveBeenCalled();
+    // The prices have a line of their own, and this wallet-api does not compare them.
+    expect(screen.queryByTestId('passkey-asset-comparison')).not.toBeInTheDocument();
+
+    // The live event of the accepted request: still running.
+    await act(async () => asked.resolve(running));
+    expect(mockBalanceReload.mock.calls).toEqual([['wallet-token']]);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(mockBalanceReload).toHaveBeenCalledTimes(2);
+    expect(comparison()).toHaveTextContent(COMPARING_BALANCE);
+
+    mockBalanceReload.mockResolvedValue(done);
+    api.getAssetPosition.mockResolvedValue(more);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(comparison()).not.toBeInTheDocument();
+    expect(fact('Balance')).toHaveTextContent('2.5 BTC');
+    // No timer asked: one read of the progress per event, and none after the end.
+    act(() => publishLiveVersion());
+    await settle();
+    expect(mockBalanceReload).toHaveBeenCalledTimes(3);
+    expect(mockReloadBalances).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the position again once it ended, because it was read before the end', async () => {
+    const progress = deferred<typeof done>();
+    mockReloadBalances.mockResolvedValue(running);
+    mockBalanceReload.mockReturnValue(progress.promise);
+    const api = client();
+    await show();
+    expect(api.getAssetPosition).toHaveBeenCalledTimes(1);
+    expect(fact('Balance')).toHaveTextContent('1.5 BTC');
+    // No event comes: only the progress says that it ended.
+    api.getAssetPosition.mockResolvedValue(more);
+    await act(async () => progress.resolve(done));
+    expect(comparison()).not.toBeInTheDocument();
+    expect(api.getAssetPosition).toHaveBeenCalledTimes(2);
+    expect(fact('Balance')).toHaveTextContent('2.5 BTC');
+    expect(api.getAssetPrice).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for it again with Try again of a position that could not be loaded', async () => {
+    mockReloadBalances.mockResolvedValue(running);
+    mockBalanceReload.mockResolvedValue(running);
+    client({ getAssetPosition: jest.fn().mockRejectedValueOnce(BROKEN).mockResolvedValue(position) });
+    await show();
+    expect(mockReloadBalances).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(positionSection()).getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(mockReloadBalances).toHaveBeenCalledTimes(2);
+    expect(comparison()).toHaveTextContent(COMPARING_BALANCE);
+    expect(fact('Balance')).toHaveTextContent('1.5 BTC');
+  });
+
+  it('asks for it again with Try again beside "The balance is not current."', async () => {
+    mockReloadBalances.mockResolvedValue(running);
+    mockBalanceReload.mockResolvedValue(done);
+    const api = client();
+    await show();
+    expect(comparison()).not.toBeInTheDocument();
+    api.getAssetPosition.mockRejectedValueOnce(BROKEN);
+    act(() => publishLiveVersion());
+    await settle();
+    const mark = screen.getByTestId('passkey-asset-outdated');
+    expect(mark).toHaveTextContent(BALANCE_NOT_CURRENT);
+    mockBalanceReload.mockResolvedValue(running);
+    fireEvent.click(within(mark).getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(mockReloadBalances).toHaveBeenCalledTimes(2);
+    expect(comparison()).toHaveTextContent(COMPARING_BALANCE);
+  });
+
+  it('does not ask for it with Try again of the price, which shows no balance', async () => {
+    mockReloadBalances.mockResolvedValue(running);
+    client({ getAssetPrice: jest.fn().mockRejectedValueOnce(BROKEN).mockResolvedValue(price) });
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(mockReloadPrices).toHaveBeenCalledTimes(2);
+    expect(mockReloadBalances).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps saying that the balance is not current when the position still says so after the end', async () => {
+    mockReloadBalances.mockResolvedValue(running);
+    mockBalanceReload.mockResolvedValue(done);
+    const api = client({ getAssetPosition: answers({ ...position, state: 'stale', syncedAt: null }) });
+    await show();
+    expect(api.getAssetPosition).toHaveBeenCalledTimes(2);
+    expect(comparison()).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-asset-position-note')).toHaveTextContent(BALANCE_NOT_CURRENT);
+  });
+
+  it.each([
+    ['does not serve the route', { statusCode: 404, message: 'Cannot POST /v1/wallet/balances/reload' }],
+    ['has it switched off', DISABLED],
+    ['says that the session ended', SESSION_ENDED],
+  ])('shows the stored position without a word while wallet-api %s', async (_case, error) => {
+    mockReloadBalances.mockRejectedValue(error);
+    const api = client();
+    await show();
+    expect(mockReloadBalances).toHaveBeenCalledTimes(1);
+    expect(comparison()).not.toBeInTheDocument();
+    expect(mockBalanceReload).not.toHaveBeenCalled();
+    expect(api.getAssetPosition).toHaveBeenCalledTimes(1);
+    expect(fact('Balance')).toHaveTextContent('1.5 BTC');
+  });
+
+  it('says that the balance could not be compared when the request fails', async () => {
+    mockReloadBalances.mockRejectedValue(BROKEN);
+    client();
+    await show();
+    expect(comparison()).toHaveTextContent(COMPARE_BALANCE_FAILED);
+    expect(comparison()).toHaveAttribute('aria-busy', 'false');
+    expect(mockBalanceReload).not.toHaveBeenCalled();
+    expect(fact('Balance')).toHaveTextContent('1.5 BTC');
+  });
+
+  it('follows the reload that runs once the account has used up its budget', async () => {
+    mockReloadBalances.mockRejectedValue({ statusCode: 429, code: 'BalanceReloadRateLimited' });
+    mockBalanceReload.mockResolvedValue(running);
+    const api = client();
+    await show();
+    expect(comparison()).toHaveTextContent(COMPARING_BALANCE);
+    mockBalanceReload.mockResolvedValue(done);
+    api.getAssetPosition.mockResolvedValue(more);
+    act(() => publishLiveVersion());
+    await settle();
+    expect(comparison()).not.toBeInTheDocument();
+    expect(fact('Balance')).toHaveTextContent('2.5 BTC');
   });
 });

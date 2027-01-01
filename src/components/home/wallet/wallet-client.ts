@@ -255,8 +255,9 @@ async function notingCurrency<T>(session: OpenPasskey, asked: Promise<T>): Promi
   return settings;
 }
 
-// The newest reload of the prices an account asked wallet-api for; both times are ISO 8601, null while there is none.
-export interface PriceReloadProgress {
+// The newest reload of the prices or of the balances an account asked wallet-api for; both times are ISO 8601, null while
+// there is none.
+export interface ReloadProgress {
   requestedAt: string | null;
   doneAt: string | null;
 }
@@ -283,12 +284,19 @@ type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown }
 //   POST wallet/prices/reload (no body) -> 202 { requestedAt, doneAt: null }: asks wallet-api for a fresh comparison of
 //        the prices with their source   401, 429 PriceReloadRateLimited, 404 from a wallet-api without the route
 //   GET  wallet/prices/reload -> { requestedAt, doneAt }: the newest reload of the account; `doneAt` is null while it runs
+// The reload of the balances of the account (DFXswiss/wallet-api#480, README "Reload of the balances") has the same form:
+//   POST wallet/balances/reload (no body) -> 202 { requestedAt, doneAt: null }: asks wallet-api for a fresh comparison of
+//        the balances with their source   401, 429 BalanceReloadRateLimited, 404 from a wallet-api without the route
+//   GET  wallet/balances/reload -> { requestedAt, doneAt }. `doneAt` does not say that every balance is fresh: a source
+//        that cannot be asked, as Spark without a session of the device, is left out. The position says what is current.
 export function walletDataRoutes() {
   const http = walletHttp();
   const call = <T>(token: string, request: WalletDataRequest): Promise<T> => http.request<T>({ ...request, token });
   return {
-    reloadPrices: (token: string) => call<PriceReloadProgress>(token, { url: 'wallet/prices/reload', method: 'POST' }),
-    priceReload: (token: string) => call<PriceReloadProgress>(token, { url: 'wallet/prices/reload', method: 'GET' }),
+    reloadPrices: (token: string) => call<ReloadProgress>(token, { url: 'wallet/prices/reload', method: 'POST' }),
+    priceReload: (token: string) => call<ReloadProgress>(token, { url: 'wallet/prices/reload', method: 'GET' }),
+    reloadBalances: (token: string) => call<ReloadProgress>(token, { url: 'wallet/balances/reload', method: 'POST' }),
+    balanceReload: (token: string) => call<ReloadProgress>(token, { url: 'wallet/balances/reload', method: 'GET' }),
     settings: (token: string) => call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'GET' }),
     rename: (token: string, id: string, name: string | null) =>
       call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),

@@ -111,30 +111,52 @@ function useAssetRead<T>(
 
 export const COMPARING = 'Checking the prices against their source …';
 export const COMPARE_FAILED = 'The prices could not be checked against their source.';
+export const COMPARING_BALANCE = 'Checking the balance against its source …';
+export const COMPARE_BALANCE_FAILED = 'The balance could not be checked against its source.';
 
-// The comparison of the prices with their source that the page asked wallet-api for. `running`: asked for and not ended
-// yet, with the time of the request (empty while only wallet-api knows it). `asking`: the request has no answer yet.
-// `failed`: it could not be asked for.
+// What the page has wallet-api compare with its source: the order, its progress and the two sentences of its line.
+const COMPARED = {
+  prices: {
+    order: (token: string) => walletDataRoutes().reloadPrices(token),
+    progress: (token: string) => walletDataRoutes().priceReload(token),
+    running: COMPARING,
+    failed: COMPARE_FAILED,
+  },
+  balances: {
+    order: (token: string) => walletDataRoutes().reloadBalances(token),
+    progress: (token: string) => walletDataRoutes().balanceReload(token),
+    running: COMPARING_BALANCE,
+    failed: COMPARE_BALANCE_FAILED,
+  },
+} as const;
+
+// A comparison with the source that the page asked wallet-api for. `running`: asked for and not ended yet, with the time
+// of the request (empty while only wallet-api knows it). `asking`: the request has no answer yet. `failed`: it could not
+// be asked for.
 type Comparison = { status: 'none' | 'asking' | 'failed' } | { status: 'running'; requestedAt: string };
 
 const NO_COMPARISON: Comparison = { status: 'none' };
 const ASKING: Comparison = { status: 'asking' };
 
 // A reload compares for real (CONTRIBUTING.md, hard rule on events, point 4): opening the page, which a reload of the
-// browser does as well, and every "Try again" ask wallet-api for a fresh comparison of the prices with their source
-// (POST wallet/prices/reload), and the page says that it runs until wallet-api says that it ended. No timer asks: the
-// live kind `priceReload` of the account raises `refresh` with the request and with its end, and only then, and once when
-// the request is answered, the page reads the progress. The end needs no read of its own: the same event reads price,
-// chart and position again. A wallet-api without the route (404), or with it switched off (403), compares nothing and the
-// page shows what is stored, as before; an ended session is found by the reads. Whoever used up the budget of the
-// account (429) follows the reload that is there. Offline nothing is asked.
-function usePriceComparison(
+// browser does as well, asks wallet-api for a fresh comparison of the prices and of the balances with their source (POST
+// wallet/prices/reload and wallet/balances/reload). Every "Try again" asks for one of the prices, and that of the
+// position, also beside "The balance is not current.", for one of the balances as well. The page says that each runs
+// until wallet-api says that it ended. No timer asks: the live kinds `priceReload` and `balanceReload` of the account
+// raise `refresh` with the request and with its end, and only then, and once when the request is answered, the page
+// reads the progress. `ended` counts the ends the page has seen, for a part that must be read again after it: the read
+// that came with the event may have started before the end. A wallet-api without the route (404), or with it switched
+// off (403), compares nothing and the page shows what is stored, as before; an ended session is found by the reads.
+// Whoever used up the budget of the account (429) follows the reload that is there. Offline nothing is asked.
+function useComparison(
+  what: keyof typeof COMPARED,
   token: string,
   online: boolean,
   refresh: number,
-): { comparison: Comparison; compare: () => void } {
+): { comparison: Comparison; compare: () => void; ended: number } {
   const [asked, setAsked] = useState(0);
   const [comparison, setComparison] = useState<Comparison>(NO_COMPARISON);
+  const [ended, setEnded] = useState(0);
   const requestedAt = comparison.status === 'running' ? comparison.requestedAt : undefined;
 
   useEffect(() => {
@@ -147,8 +169,8 @@ function usePriceComparison(
     };
     // At once, before wallet-api has answered: the user sees that the page compares.
     setComparison((shown) => (shown.status === 'running' ? shown : ASKING));
-    walletDataRoutes()
-      .reloadPrices(token)
+    COMPARED[what]
+      .order(token)
       .then((progress): Comparison => ({ status: 'running', requestedAt: progress.requestedAt ?? '' }), failed)
       .then((next) => {
         if (!cancelled) setComparison(next);
@@ -156,27 +178,29 @@ function usePriceComparison(
     return () => {
       cancelled = true;
     };
-  }, [token, online, asked]);
+  }, [what, token, online, asked]);
 
   useEffect(() => {
     if (requestedAt === undefined || !online) return;
     let cancelled = false;
-    walletDataRoutes()
-      .priceReload(token)
+    COMPARED[what]
+      .progress(token)
       .then(
         // A later request, of another device, ends later: its end is the one that counts.
         (progress) => progress.doneAt !== null && (progress.requestedAt ?? '') >= requestedAt,
         () => false,
       )
       .then((done) => {
-        if (done && !cancelled) setComparison(NO_COMPARISON);
+        if (!done || cancelled) return;
+        setComparison(NO_COMPARISON);
+        setEnded((n) => n + 1);
       });
     return () => {
       cancelled = true;
     };
-  }, [token, online, refresh, requestedAt]);
+  }, [what, token, online, refresh, requestedAt]);
 
-  return { comparison, compare: () => setAsked((n) => n + 1) };
+  return { comparison, compare: () => setAsked((n) => n + 1), ended };
 }
 
 // The display currency where it is known without a request: this device's choice while walletDataCentral is off, else
@@ -234,11 +258,17 @@ export default function PasskeyAssetDetails({
   const openedAt = useRef(refresh);
   const apiRef = useRef(api);
   apiRef.current = api;
-  const { comparison, compare } = usePriceComparison(token, online, refresh);
-  // "Try again" asks the source, not only the store of wallet-api, and reads the part again.
+  const prices = useComparison('prices', token, online, refresh);
+  const balances = useComparison('balances', token, online, refresh);
+  // "Try again" asks the source, not only the store of wallet-api, and reads the part again. The position stands on the
+  // balances and on the prices.
   const again = (retry: () => void) => () => {
-    compare();
+    prices.compare();
     retry();
+  };
+  const positionAgain = (retry: () => void) => () => {
+    balances.compare();
+    again(retry)();
   };
 
   const price = useAssetRead(online ? () => api.getAssetPrice(asset) : undefined, asset, priceRefresh);
@@ -247,11 +277,12 @@ export default function PasskeyAssetDetails({
     `${asset}:${currency}:${period}`,
     historyRefresh,
   );
-  // The period of the position changes only its price change, which the chart already names: one period is enough.
+  // The period of the position changes only its price change, which the chart already names: one period is enough. It is
+  // read again once the comparison of the balances ended; whether the balance is current then, this answer alone says.
   const position = useAssetRead(
     online && currency ? () => api.getAssetPosition(asset, fiatKey(currency), DEFAULT_PERIOD) : undefined,
     `${token}:${asset}:${currency}`,
-    priceRefresh,
+    priceRefresh + balances.ended,
   );
 
   // The currency kept on wallet-api. The page opens with the one the session knows and asks only where there is none; a
@@ -360,15 +391,11 @@ export default function PasskeyAssetDetails({
           {t(LIVE_INTERRUPTED)}
         </p>
       )}
-      {online && !sessionEnded && comparison.status !== 'none' && (
-        <p
-          role="status"
-          data-testid="passkey-asset-comparison"
-          aria-busy={comparison.status !== 'failed'}
-          className="mt-2 text-sm leading-[1.43] text-dfxGray-800"
-        >
-          {t(comparison.status === 'failed' ? COMPARE_FAILED : COMPARING)}
-        </p>
+      {online && !sessionEnded && (
+        <>
+          <ComparisonLine what="prices" comparison={prices.comparison} t={t} />
+          <ComparisonLine what="balances" comparison={balances.comparison} t={t} />
+        </>
       )}
       {sessionEnded ? (
         <div className="py-5 text-dfxRed-150">
@@ -443,7 +470,7 @@ export default function PasskeyAssetDetails({
             {position.status === 'failed' && position.failure === 'error' ? (
               <div className="text-dfxRed-150">
                 <p role="alert">{t('Could not load your position.')}</p>
-                <button type="button" className={`${button} -ml-4 underline`} onClick={again(position.retry)}>
+                <button type="button" className={`${button} -ml-4 underline`} onClick={positionAgain(position.retry)}>
                   {t('Try again')}
                 </button>
               </div>
@@ -453,7 +480,9 @@ export default function PasskeyAssetDetails({
               </p>
             ) : position.status === 'ready' && currency ? (
               <>
-                {position.outdated && <Outdated what={BALANCE_NOT_CURRENT} onRetry={again(position.retry)} t={t} />}
+                {position.outdated && (
+                  <Outdated what={BALANCE_NOT_CURRENT} onRetry={positionAgain(position.retry)} t={t} />
+                )}
                 <Position position={position.data} names={names} currency={currency} locale={locale} t={t} />
               </>
             ) : (
@@ -469,6 +498,30 @@ export default function PasskeyAssetDetails({
         </>
       )}
     </main>,
+  );
+}
+
+// Says that a comparison with the source runs or that it could not be asked for; nothing without one.
+function ComparisonLine({
+  what,
+  comparison,
+  t,
+}: {
+  what: keyof typeof COMPARED;
+  comparison: Comparison;
+  t: Translate;
+}): JSX.Element | null {
+  if (comparison.status === 'none') return null;
+  const failed = comparison.status === 'failed';
+  return (
+    <p
+      role="status"
+      data-testid={what === 'prices' ? 'passkey-asset-comparison' : 'passkey-asset-balance-comparison'}
+      aria-busy={!failed}
+      className="mt-2 text-sm leading-[1.43] text-dfxGray-800"
+    >
+      {t(failed ? COMPARED[what].failed : COMPARED[what].running)}
+    </p>
   );
 }
 

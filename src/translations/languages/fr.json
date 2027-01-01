@@ -1371,6 +1371,8 @@
     "Live updates are interrupted. New data may be missing.": "Les mises à jour en direct sont interrompues. De nouvelles données peuvent manquer.",
     "Checking the prices against their source …": "Les prix sont comparés à leur source …",
     "The prices could not be checked against their source.": "Les prix n'ont pas pu être comparés à leur source.",
+    "Checking the balance against its source …": "Le solde est comparé à sa source …",
+    "The balance could not be checked against its source.": "Le solde n'a pas pu être comparé à sa source.",
     "The chart shows simulated prices.": "Le graphique montre des prix simulés.",
     "Your position": "Votre position",
     "Loading your position": "Chargement de votre position",
