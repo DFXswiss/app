@@ -257,6 +257,42 @@ describe.each<[string, Partial<OpenPasskey>]>([
     expect(mockSyncAddresses).toHaveBeenCalledTimes(2);
   });
 
+  describe('with an offer withdrawn while the registration runs', () => {
+    async function withdrawnMeanwhile() {
+      const { keys } = open();
+      let fail: (reason: unknown) => void = () => undefined;
+      mockSyncAddresses.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
+      mockSyncAddresses.mockResolvedValue(stored(ADDRESS));
+      const desk = await hook(keys);
+      await act(async () => desk.rerender(false));
+      return { keys, desk, fail: () => act(async () => fail(new Error('no answer'))) };
+    }
+
+    it('is not registered again by the next desk after a failure when the offer was renewed meanwhile', async () => {
+      const { keys, desk, fail } = await withdrawnMeanwhile();
+      await act(async () => desk.rerender(true));
+      await fail();
+      expect(desk.result.current).toBe('failed');
+      desk.unmount();
+      const { result, rerender } = await hook(keys, 'unknown');
+      await act(async () => rerender(true));
+      expect(result.current).toBe('failed');
+      expect(mockSyncAddresses).toHaveBeenCalledTimes(1);
+      await act(async () => confirmEvmAddress());
+      expect(result.current).toBe('confirmed');
+    });
+
+    it('is registered again with the next offer when the failure came while it was still withdrawn', async () => {
+      const { desk, fail } = await withdrawnMeanwhile();
+      await fail();
+      expect(desk.result.current).toBe('failed');
+      expect(mockSyncAddresses).toHaveBeenCalledTimes(1);
+      await act(async () => desk.rerender(true));
+      expect(desk.result.current).toBe('confirmed');
+      expect(mockSyncAddresses).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('belongs to its key ring: a new sign-in confirms anew', async () => {
     const first = open();
     noteSignInSync(first.keys, Promise.resolve(stored(ADDRESS)));

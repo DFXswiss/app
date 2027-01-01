@@ -533,6 +533,28 @@ describe('answers that no longer match the form', () => {
     expect(screen.getByPlaceholderText('Merchant')).not.toHaveClass('text-dfxRed-100');
   });
 
+  it('never shows the failed lookup of one merchant for the next one, not even for one render', async () => {
+    mockGetPaymentRecipient.mockRejectedValueOnce({ statusCode: 503, message: 'No answer' });
+    const { container } = await openChecked('?pay=1');
+    type('Merchant', 'shop');
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent('No answer');
+
+    type('Merchant', 'other');
+    // what one render adds and the next one removes is still in the records
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(container, { childList: true, subtree: true });
+    act(() => void jest.advanceTimersByTime(600));
+    const added = observer.takeRecords().flatMap((record) => [...record.addedNodes]);
+    observer.disconnect();
+
+    expect(mockGetPaymentRecipient).toHaveBeenLastCalledWith('other');
+    // the spinner of the new lookup shows that the records hold the renders
+    expect(added).not.toHaveLength(0);
+    expect(added.map((node) => node.textContent).join()).not.toContain('No answer');
+    await settle();
+  });
+
   it('keeps the check mark, the currency and the fields of the merchant page while another recipient is typed', async () => {
     await openChecked('?recipient=shop');
     type('John Doe', 'other');
@@ -580,6 +602,11 @@ describe('answers that no longer match the form', () => {
     expect(screen.getByRole('button', { name: 'Open invoice' })).toBeEnabled();
     await settle();
     expect(mockGetInvoicePayment).toHaveBeenCalledTimes(2);
+
+    // only the payer's page keeps an answer
+    type('Amount', '12.5');
+    await settle();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(3);
   });
 
   it('hides the refusal of other values', async () => {
@@ -754,6 +781,29 @@ describe('answers that no longer match the form', () => {
     expect([params.get('amount'), params.get('expiryDate')]).toEqual(['12', expiryDate.toISOString()]);
   });
 
+  // the answer arrives while the debounce still holds the other value
+  it.each([
+    ['before the payer returns', true],
+    ['before the debounce of the return passes', false],
+  ])('uses the answer that arrives %s, without a second check', async (_name, isEarly) => {
+    const { router } = await openChecked();
+    const answer = openAnswer(mockGetInvoicePayment);
+    await fillInvoice('INV-1', '12');
+    openAnswer(mockGetInvoicePayment);
+    await fillInvoice('INV-1', '13');
+
+    if (isEarly) await answer.resolve({ quote: {} });
+    type('Amount', '12');
+    if (!isEarly) await answer.resolve({ quote: {} });
+    await settle();
+    expect(mockGetInvoicePayment).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(payButton());
+    const params = new URLSearchParams(router.state.location.search);
+    const { expiryDate } = mockGetInvoicePayment.mock.calls[0][0];
+    expect([params.get('amount'), params.get('expiryDate')]).toEqual(['12', expiryDate.toISOString()]);
+  });
+
   it('checks the same number and amount for a new merchant while the check of the one before is open', async () => {
     const { router } = await openChecked('?pay=1');
     type('Merchant', 'shop');
@@ -771,8 +821,11 @@ describe('answers that no longer match the form', () => {
     expect(new URLSearchParams(router.state.location.search).get('route')).toBe('other');
   });
 
-  it('checks values again that were refused before', async () => {
-    mockGetInvoicePayment.mockRejectedValueOnce({ statusCode: 0, message: 'Network error: Failed to fetch' });
+  it.each([
+    ['were refused', () => Promise.reject({ statusCode: 0, message: 'Network error: Failed to fetch' })],
+    ['got no quote', () => Promise.resolve({ message: 'No quote' })],
+  ])('checks values again that %s before', async (_name, answer) => {
+    mockGetInvoicePayment.mockImplementationOnce(answer);
     await openChecked();
     await fillInvoice('INV-1', '12');
     expect(payButton()).toBeDisabled();

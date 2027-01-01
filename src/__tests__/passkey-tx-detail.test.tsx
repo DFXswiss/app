@@ -349,6 +349,7 @@ describe('PasskeyTxDetail', () => {
       ['a payment that comes in', 'in1', [{ ...incoming, confirmed: false, confirmations: 0, time: null }], {}],
       ['a payment this wallet sent', 'p1', [], { outgoing: [payment('p1', 'broadcast')] }],
       ['a payment wallet-api still sends', 'q1', [], { outgoing: [payment('q1', 'queued')] }],
+      ['a payment with an open outcome', 'r1', [], { outgoing: [payment('r1', 'rejected')] }],
     ])('shows %s in the glass design as its loaded page does', async (_name, id, history, payments) => {
       const loaded = deferred<unknown>();
       mockGetAccount.mockImplementation(() => loaded.promise);
@@ -667,8 +668,18 @@ describe('PasskeyTxDetail', () => {
       expect(fact('Block height')).toHaveTextContent('Not yet in a block');
     });
 
-    it.each(['rejected', 'failed'] as const)('names no block a %s payment waits for', async (state) => {
+    // The payment can still be confirmed (outcomeOpen); its replacement, once refused, comes into no block.
+    it.each(['rejected', 'failed'] as const)('says a %s payment is in no block yet', async (state) => {
       mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [payment('r1', state)] }));
+      open();
+      await renderGlass('r1');
+      expect(fact('Status')).toHaveTextContent(/^Outcome open$/);
+      expect(fact('Block height')).toHaveTextContent('Not yet in a block');
+    });
+
+    it.each(['rejected', 'failed'] as const)('names no block a %s cancellation waits for', async (state) => {
+      const refused = { ...payment('r1', state), replacesTxid: 'p1' };
+      mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [refused] }));
       open();
       await renderGlass('r1');
       expect(fact('Status')).toBeInTheDocument();
@@ -1154,7 +1165,7 @@ describe('PasskeyTxDetail', () => {
             },
           ],
           { historyComplete: true },
-          { outgoing: [replacement('confirmed')] },
+          { outgoing: [{ ...replacement('confirmed'), replacementKind: 'cancel' }] },
         ),
       );
       open();
@@ -1260,7 +1271,12 @@ describe('PasskeyTxDetail', () => {
     mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [payment('r1', 'rejected')] }));
     open();
     const first = await renderDetail('r1');
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Refused by the Bitcoin network');
+    // It can still be confirmed: the page names the outcome open and asks not to pay again.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Payment sent, outcome open');
+    expect(fact('Status')).toHaveTextContent('Outcome open');
+    expect(fact('Status')).toHaveClass('text-[#8A5A00]');
+    expect(screen.getByTestId('passkey-tx-open')).toHaveTextContent(/please do not pay again/);
+    expect(screen.queryByText('Refused by the Bitcoin network')).not.toBeInTheDocument();
     first.unmount();
 
     // A wallet-api without the payment fields: the txid is simply not found.
