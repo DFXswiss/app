@@ -1,9 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 
-// Session token from successful mail login
-// Note: This token has blockchains:[] - no linked wallets, so wallet button is disabled
-const SESSION_TOKEN =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiQWNjb3VudCIsImFjY291bnQiOjQ0NzIsImFjY291bnRTdGF0dXMiOiJLeWNPbmx5Iiwicmlza1N0YXR1cyI6Ik5BIiwiYmxvY2tjaGFpbnMiOltdLCJpcCI6IjIxMi4xMDEuNy43NSIsImlhdCI6MTc2Nzk2MzE0NywiZXhwIjoxNzY4NTY3OTQ3fQ.wS8n9PTwNyEjxiw2PcSj9SfDgagYdOEtNsgHBi8MI8I';
+// A placeholder, no real session: a run against an environment needs the session of a test account of that environment.
+const SESSION_TOKEN = 'dummy-session-token';
 
 // Helper to remove webpack error overlay
 async function removeErrorOverlay(page: Page) {
