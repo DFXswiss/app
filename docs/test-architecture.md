@@ -2198,14 +2198,36 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's
   CORS refuses the device's request (Chromium applies no CORS check to the answer of a route, so that case is not
   here; `src/__tests__/passkey-spark-device-lnurl.test.tsx` covers the sentence). A DFX payment link (OpenCryptoPay)
-  scanned from the camera runs with what the harness answers today: while the lookup is off, wallet-api's destination
-  check refuses it and nothing is looked up or created; while it is on, the lookup ends without an offer and nothing is
-  signed. The pair runs as `loc`, which lists no DFX host of its own, so `compose.yml` names the DFX API of DEV as a local
+  scanned from the camera follows wallet-api's feature `openCryptoPay`: while it is off, wallet-api's destination check
+  refuses it and nothing is looked up or created; while it is on, the link opens the OpenCryptoPay view, which ends
+  without an offer for the link of that case, and nothing is signed. The pair runs as `loc`, which lists no DFX host of its own, so `compose.yml` names the DFX API of DEV as a local
   origin (`LNURL_LOCAL_ORIGINS`); that a deployed wallet-api lists its own host is wallet-api's own unit test. A DFX payment link
   paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
-  Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
+  Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (the entry after the next).
+- **`e2e-stack/specs/passkey-open-crypto-pay.spec.ts`: a payment link in the DFX Web Wallet, whose paying cases wait for
+  a method the harness offers.** The cases scan a pending payment of a payment link of the harness's DFX API from the
+  camera; the account, the link and the payment are planted (`createUser`, `createPaymentLink`), everything after the
+  scan is the app's, wallet-api's and the DFX API's own. No case switches `openCryptoPay`: its position is fixed in
+  wallet-api's code, on in DEV's profile and off in STG's, and each case follows and records what it finds. A green run
+  proves today: with the feature on, wallet-api reads the link at the DFX API, finds no method the wallet serves, keeps
+  that result, and the page says that the link has no way to pay, without a new offer and without a payment; with it
+  off, wallet-api refuses the routes, the scanned link opens no OpenCryptoPay view and asks for no payment, and a
+  scanned Bitcoin address is paid on the regtest chain as before. One value is replaced on the way: the DFX API of the
+  harness runs as `loc` and names itself `http://localhost:3000` in the callback of a link, where the deployed one names
+  `https://dev.api.dfx.swiss`; for the DEV build `tls-edge` writes the deployed name into those answers
+  (`e2e-stack/images/tls-edge/nginx.conf`), so a green run does not prove which name the deployed DFX API writes. It does
+  not prove the offer with merchant, amount,
+  time left and methods, nor a payment by either method: case 1 asserts the offer and cases 2 and 3 pay only once the
+  services offer a method, and until then cases 2 and 3 are skipped with that reason. The DFX API's `loc` environment
+  offers a payment link neither Bitcoin (no fee for it on `loc`) nor Lightning (no payout over Lightning and no stand-in
+  for the wallet that issues the invoice), and wallet-api serves the Bitcoin method on mainnet only, not on
+  BitcoinRegtest; the head of the spec names the files. Once case 2 runs, it proves the payment as far as the Spark
+  simulator, which settles an invoice inside its own ledger: that the DFX API sees the invoice paid and completes the
+  payment stays unproven. Until then the offer, both payments and their endings are covered by
+  `src/__tests__/passkey-open-crypto-pay*.test.*` and the pictures of `e2e/passkey-wallet-states.spec.ts`, whose
+  wallet-api is a stand-in.
 - **`e2e-stack/specs/pl-lightning-address.spec.ts`: `/pl` with the Lightning address of a DFX Web Wallet, the
   Lightning wallet of the device a stand-in.** The cases open `/pl?lightning=` on the DEV and the STG build of the
   harness, served on http://localhost (`ensureLocalBuildPage`), with the LNURL of

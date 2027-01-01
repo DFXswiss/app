@@ -28,6 +28,24 @@ jest.mock('../contexts/settings.context', () => ({
       text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
 }));
+// The view of an OpenCryptoPay payment has its own tests (passkey-open-crypto-pay.test.tsx).
+const mockReopened = jest.fn();
+jest.mock('../components/home/wallet/passkey-open-crypto-pay-send', () => ({ openCryptoPayClient: 'client' }));
+jest.mock('../components/home/wallet/passkey-open-crypto-pay', () => ({
+  OCP_REOPEN: 'Show the state of this payment',
+  OPEN_CRYPTO_PAY_FEATURE: 'openCryptoPay',
+  __esModule: true,
+  default: (props: { onSent: () => void; onBack: () => void; onDone: () => void }) => {
+    mockReopened(props);
+    return (
+      <div data-testid="ocp">
+        <button onClick={props.onSent}>Sent</button>
+        <button onClick={props.onBack}>Leave</button>
+        <button onClick={props.onDone}>Done</button>
+      </div>
+    );
+  },
+}));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
@@ -206,6 +224,76 @@ describe('PasskeyTxDetail', () => {
     expect(screen.getByTestId('passkey-tx-pending-amount')).toHaveTextContent(/^$/);
     for (const label of ['Status', 'Date']) expect(fact(label)).toHaveTextContent(/^$/);
     expect(screen.getAllByTestId('passkey-tx-placeholder').length).toBeGreaterThan(4);
+  });
+
+  // wallet-api names the OpenCryptoPay payment of a transaction in its account answer: the way back to it after a reload.
+  describe('of an OpenCryptoPay payment', () => {
+    const REOPEN = { name: 'Show the state of this payment' };
+    const paying = (patch: Record<string, unknown> = {}) => ({
+      ...payment('q1', 'queued'),
+      openCryptoPayId: 'pay-1',
+      ...patch,
+    });
+    const show = async (row: Record<string, unknown>, features: Record<string, boolean> = { openCryptoPay: true }) => {
+      mockGetConfig.mockResolvedValue({ networks: { Bitcoin: true }, families: { bitcoin: true }, features });
+      mockGetAccount.mockImplementation(answer([], undefined, { unresolvedPayment: null, outgoing: [row] }));
+      open();
+      await renderDetail(row.txid as string);
+    };
+    beforeEach(() => mockReopened.mockReset());
+
+    it.each(['Leave', 'Done'])('opens the payment again and comes back with a fresh answer (%s)', async (end) => {
+      await show(paying());
+      await act(async () => void fireEvent.click(screen.getByRole('button', REOPEN)));
+      expect(mockReopened).toHaveBeenLastCalledWith(
+        expect.objectContaining({ reopened: { id: 'pay-1', recovering: false }, client: 'client' }),
+      );
+      const reads = mockGetAccount.mock.calls.length;
+      // A recovery that was sent reads wallet-api again below the open view.
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Sent' })));
+      expect(mockGetAccount).toHaveBeenCalledTimes(reads + 1);
+      expect(screen.getByTestId('ocp')).toBeInTheDocument();
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name: end })));
+      expect(screen.queryByTestId('ocp')).not.toBeInTheDocument();
+      expect(mockGetAccount).toHaveBeenCalledTimes(reads + 2);
+      expect(screen.getByRole('button', REOPEN)).toBeInTheDocument();
+    });
+
+    // The page stays as it is; only what wallet-api's switch decides is not offered from an older answer.
+    it('offers nothing after a failed read of the config, until one succeeds again', async () => {
+      await show(paying());
+      expect(screen.getByRole('button', REOPEN)).toBeInTheDocument();
+      const title = screen.getByRole('heading', { level: 1 }).textContent as string;
+      const config = await mockGetConfig();
+      mockGetConfig.mockRejectedValue(new Error('offline'));
+      await act(async () => publishLiveVersion());
+      expect(screen.queryByRole('button', REOPEN)).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title);
+      mockGetConfig.mockResolvedValue(config);
+      await act(async () => publishLiveVersion());
+      expect(screen.getByRole('button', REOPEN)).toBeInTheDocument();
+    });
+
+    it('says that the coins are already on their way back', async () => {
+      const cancellation = { txid: 'r1', state: 'pending', fee: 300, refund: 4841, reason: null };
+      await show(paying({ status: 'broadcast', cancellation }));
+      await act(async () => void fireEvent.click(screen.getByRole('button', REOPEN)));
+      expect(mockReopened).toHaveBeenLastCalledWith(
+        expect.objectContaining({ reopened: { id: 'pay-1', recovering: true } }),
+      );
+    });
+
+    it.each([
+      ['another payment', paying({ openCryptoPayId: undefined }), { openCryptoPay: true }],
+      ['a payment that ended', paying({ status: 'rejected' }), { openCryptoPay: true }],
+      ['the transaction that takes its coins back', paying({ replacesTxid: 'p0' }), { openCryptoPay: true }],
+      ['a wallet-api that has the feature off', paying(), { openCryptoPay: false }],
+      ['a wallet-api that does not name the feature', paying(), {}],
+    ])('offers nothing for %s', async (_what, row, features) => {
+      await show(row, features);
+      expect(screen.getByRole('heading', { level: 1 })).not.toHaveTextContent(TX_NOT_FOUND);
+      expect(screen.queryByRole('button', REOPEN)).not.toBeInTheDocument();
+    });
   });
 
   // What the history row hands to this page (knownBitcoinTx), as this page shows it once loaded.
