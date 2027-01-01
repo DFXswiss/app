@@ -163,8 +163,8 @@ tests:
   run, the company sign-in of the WalletPartner dashboard, which stores one
   `ip_log` row per sign-in (owner decisions and order of 2026-12-27, the
   functions of the wallet by owner order of 2026-12-28), and the signed-in test
-  of dev's own test customer, which signs in once per run and again after a
-  failed signed-in test (owner decision of 2026-12-31); see
+  of dev's own test customer, which signs in once per run and never a second
+  time (owner decision of 2026-12-31); see
   [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
   [The DFX Web Wallet on dev](docs/test-environments.md#the-dfx-web-wallet-on-dev),
   [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev),

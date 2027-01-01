@@ -116,21 +116,22 @@ What each display check proves:
 The signed-in reads, all by `shared/test-customer.spec.ts` as [the dedicated test
 customer](#the-dedicated-test-customer). The DFX API answers every one of them today, so the test demands no
 `x-front-api`: front-api forwards each request with an `Authorization` header, and it does not serve `GET /v2/kyc`, which
-carries the header `x-kyc-code` instead. This is the ground for moving such an endpoint later. "Yes" holds once the
-customer's key is set; until then the tests are skipped and cover nothing.
+carries the header `x-kyc-code` instead. This is the ground for moving such an endpoint later, and only a "yes" is: "in
+part" misses a point of the list above and is no proof for a move. "Yes" holds once the customer's key is set; until then
+the tests are skipped and cover nothing.
 
-| Endpoint                                                   | What the test checks                                                                                                   | dev     | prd     |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- | ------- |
-| `GET /v2/user`                                             | the account is the customer's own; `/account` shows its address and volume, `/settings` and `/buy` its currency        | yes     | yes     |
-| `GET /v1/transaction/detail`, `/v1/transaction/unassigned` | `/tx` lists the answered transactions by month, or says that there are none                                            | yes     | yes     |
-| `GET /v2/kyc`                                              | `/kyc` and `/account` show the answered level and limit and the button the steps lead to                               | yes     | yes     |
-| `GET /v1/bankAccount`                                      | `/settings` says that there is no bank account exactly when the answer has none                                        | yes     | yes     |
-| `GET /v2/user/ref`                                         | status and numbers on `/account`; the page shows them only for an account with a referral code                         | in part | in part |
-| `GET /v2/user/profile`                                     | status and form on `/account`; the profile of an account without personal data is empty, so no content can be demanded | in part | in part |
-| `GET /v1/balance/pdf/blockchains`                          | status and a filled list on `/account`; the page uses it only for the PDF                                              | in part | in part |
-| `GET /v1/buy/personalIban`                                 | status and a list on `/buy`; the test customer has none to show                                                        | in part | in part |
-| `GET /v1/mailPreference`                                   | status and value on `/settings`, by the switch `optionalMails` ([Tests on prd](#tests-on-prd))                         | in part | in part |
-| `GET /v1/auth/signMessage`, `POST /v1/auth/signIn`         | the test sends them itself to sign in, so this is no coverage of the app's login                                       | no      | no      |
+| Endpoint                                                   | What the test checks                                                                                                            | dev     | prd     |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------- | ------- |
+| `GET /v2/user`                                             | the account is the customer's own; `/account` shows its address and volume, `/settings` and `/buy` its currency                 | yes     | yes     |
+| `GET /v1/transaction/detail`, `/v1/transaction/unassigned` | `/tx` lists the answered transactions by month, or says that there are none; the customer has none, so an empty list passes     | in part | in part |
+| `GET /v2/kyc`                                              | `/kyc` and `/account` show the answered level and limit and the button the steps lead to                                        | yes     | yes     |
+| `GET /v1/bankAccount`                                      | `/settings` says that there is no bank account exactly when the answer has none; the customer has none, so an empty list passes | in part | in part |
+| `GET /v2/user/ref`                                         | status and numbers on `/account`; the page shows them only for an account with a referral code                                  | in part | in part |
+| `GET /v2/user/profile`                                     | status and form on `/account`; the profile of an account without personal data is empty, so no content can be demanded          | in part | in part |
+| `GET /v1/balance/pdf/blockchains`                          | status and a filled list on `/account`; the page uses it only for the PDF                                                       | in part | in part |
+| `GET /v1/buy/personalIban`                                 | status and a list on `/buy`; the test customer has none to show                                                                 | in part | in part |
+| `GET /v1/mailPreference`                                   | status and value on `/settings`, by the switch `optionalMails` ([Tests on prd](#tests-on-prd))                                  | in part | in part |
+| `GET /v1/auth/signMessage`, `POST /v1/auth/signIn`         | the test sends them itself to sign in, so this is no coverage of the app's login                                                | no      | no      |
 
 In the test stack front-api answers languages and countries from its database (`db`) and the currencies from its cache
 (`hit`); on dev, stg and prd it answered all three from its cache on 2026-12-31. The test takes both values everywhere
@@ -142,8 +143,8 @@ and refuses an answer without the header.
   the settings lead to the login, and a payment link needs a pending payment. So on dev and on prd their display is
   checked only once the key of that environment is set; until then only the answer is.
 - **An empty list in place of a filled one.** No transaction, no bank account and no personal IBAN is a correct answer
-  for the test customer, which is to have none. So a list wrongly empty is not noticed there; a 503 and an answer that is
-  no list are.
+  for the test customer, which is to have none. So a list wrongly empty is not noticed there, and these endpoints are
+  covered in part only; a 503 and an answer that is no list are noticed.
 - **Signed-in pages no live test opens.** `/sell`, `/swap`, `/profile`, `/contact`, `/tx/:id` and the buy form with an
   amount: opening them stores or starts something ([The dedicated test customer](#the-dedicated-test-customer)).
 - **What the signed-in pages send while the customer's key is unset.** Until the first run with a key nobody sees whether
@@ -391,10 +392,13 @@ status, the settings and the buy form.
 
 **What a run does**
 
-- It signs the customer in once per run, and again after a failed signed-in test, in Node
+- It signs the customer in once per run and never a second time, in Node
   (`e2e-stack/specs/fixtures/test-customer.ts`): `GET /v1/auth/signMessage`, then `POST /v1/auth/signIn` with the
   address and the signature and nothing else. The tests of the file share that session. A failed test ends Playwright's
-  worker, and the next test signs in anew, so a run with failed tests stores the rows below once per sign-in.
+  worker and the session with it. Every signed-in test after it, and a retry, then fails with a message that says so, and
+  sends nothing. Before its first request the sign-in leaves a marker in the run's output directory, with the start of
+  the run, the test and the time and no secret, so a failed sign-in counts as the one too (`claimSignIn`, proven in
+  `specs/test-environments.unit.spec.ts`).
 - Each sign-in stores one row of table `ip_log` (`IpCountryGuard`), the change log row of that insert where the change log
   triggers are installed, and one login event at the fraud screening provider where it is configured. No mail, no KYC and
   no payment follows. From an IP on the DFX API's block list (setting `ipBlacklist`) a sign-in also sets `hasIpRisk` on

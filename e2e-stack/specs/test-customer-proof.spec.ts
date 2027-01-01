@@ -5,9 +5,9 @@
  *
  * Per endpoint: an HTTP 503 and an answer without content (`{}`) must fail the check, each with the message of the
  * assertion that catches it. The profile has the 503 only: an account without personal data has an empty profile, so
- * `{}` is a correct answer there. The lists of languages, currencies and assets are never empty, so there an empty list
- * must fail as well. A control per page passes the real answers through the same change unaltered and must pass: a
- * failure is the fault's, not the interception's.
+ * `{}` is a correct answer there. The lists of languages, currencies, assets and the PDF's blockchains are never empty,
+ * so there an empty list must fail as well. A control per page passes the real answers through the same change unaltered
+ * and must pass: a failure is the fault's, not the interception's.
  *
  * A request the app sends only with a switch (the mail preference) follows the switch set of the run: with it the two
  * faults must fail the check, without it the page must not ask at all.
@@ -55,10 +55,10 @@ interface CheckedPage {
   check: typeof checkAccount;
   /**
    * Each endpoint on the page whose check covers it, with the assertion that must catch an answer without content;
-   * `neverEmpty`: the list has entries whatever the account is, so an empty one must fail too; `onlyWith`: the switch
-   * without which the page must not send the request at all.
+   * `empty`: the list has entries whatever the account is, so an empty one must fail too, with this assertion;
+   * `onlyWith`: the switch without which the page must not send the request at all.
    */
-  endpoints: { path: string; withoutContent?: string; neverEmpty?: boolean; onlyWith?: string }[];
+  endpoints: { path: string; withoutContent?: string; empty?: string; onlyWith?: string }[];
 }
 
 const PAGES: CheckedPage[] = [
@@ -69,7 +69,7 @@ const PAGES: CheckedPage[] = [
       { path: '/v2/user', withoutContent: "the test customer's own address" },
       { path: '/v2/user/ref', withoutContent: 'fields that are no number' },
       { path: '/v2/user/profile' },
-      { path: '/v1/balance/pdf/blockchains', withoutContent: 'a list with entries' },
+      { path: '/v1/balance/pdf/blockchains', withoutContent: 'a list with entries', empty: 'a list with entries' },
       { path: '/v1/transaction/detail', withoutContent: 'a list' },
       { path: '/v2/kyc', withoutContent: 'a KYC level' },
     ],
@@ -87,7 +87,7 @@ const PAGES: CheckedPage[] = [
     page: '/settings',
     check: checkSettings,
     endpoints: [
-      { path: '/v1/language', withoutContent: 'a list', neverEmpty: true },
+      { path: '/v1/language', withoutContent: 'a list', empty: 'number of entries' },
       { path: '/v1/bankAccount', withoutContent: 'a list' },
       { path: '/v1/mailPreference', withoutContent: 'the choice', onlyWith: 'optionalMails' },
     ],
@@ -97,8 +97,8 @@ const PAGES: CheckedPage[] = [
     check: checkBuyForm,
     endpoints: [
       { path: '/v1/buy/personalIban', withoutContent: 'a list' },
-      { path: '/v1/fiat', withoutContent: 'a list', neverEmpty: true },
-      { path: '/v1/asset', withoutContent: 'a list', neverEmpty: true },
+      { path: '/v1/fiat', withoutContent: 'a list', empty: 'number of entries' },
+      { path: '/v1/asset', withoutContent: 'a list', empty: 'number of entries' },
     ],
   },
 ];
@@ -163,7 +163,7 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
       }
     });
 
-    for (const { path, withoutContent, neverEmpty, onlyWith } of endpoints) {
+    for (const { path, withoutContent, empty, onlyWith } of endpoints) {
       test(`${name}: a 503 of GET ${path} fails`, async ({ page, request }) => {
         const customer = await testCustomer(request, key);
         const planted = await plant(page, path, NOT_SERVED);
@@ -181,11 +181,11 @@ test.describe('The live tests of the signed-in test customer turn red', () => {
         expect(planted.answers).toBeGreaterThan(0);
       });
 
-      if (!neverEmpty) continue;
+      if (empty === undefined) continue;
       test(`${name}: an empty list of GET ${path} fails`, async ({ page, request }) => {
         const customer = await testCustomer(request, key);
         const planted = await plant(page, path, EMPTY);
-        await failsWith(check(page, customer), `GET ${path}, number of entries`);
+        await failsWith(check(page, customer), `GET ${path}, ${empty}`);
         expect(planted.answers).toBeGreaterThan(0);
       });
     }

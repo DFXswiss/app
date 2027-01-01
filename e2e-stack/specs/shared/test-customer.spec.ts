@@ -12,7 +12,8 @@
  * The key comes from the variable of the environment the run tests (E2E_TEST_CUSTOMER_KEY_DEV or
  * E2E_TEST_CUSTOMER_KEY_PRD). While it is not set the tests are skipped and say what they need. They are always skipped
  * in `ci`, which has no such customer: test-customer-proof.spec.ts runs the same checks there with an account of its own
- * and proves that a 503, an answer without content and an empty list of languages, currencies or assets fail them.
+ * and proves that a 503, an answer without content and an empty list of languages, currencies, assets or the PDF's
+ * blockchains fail them.
  *
  * The reads are the ground for moving signed-in endpoints to front-api later. Today the DFX API answers all of them, so
  * no test here demands the header `x-front-api` (fixtures/test-customer.ts).
@@ -28,7 +29,8 @@
  * (registry/).
  *
  * What the test stores: what a POST /v1/auth/signIn stores (allowed-requests.json, the entry's reason), once per run and
- * again after a failed test of this file. No other write is sent, and every test proves it for its page.
+ * never a second time: after a failed test of this file the rest of them fail without a request (claimSignIn of
+ * fixtures/test-customer.ts). No other write is sent, and every test proves it for its page.
  */
 
 import { test } from '../fixtures/environment';

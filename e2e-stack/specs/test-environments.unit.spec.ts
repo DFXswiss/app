@@ -26,7 +26,9 @@ import {
   type StandIn,
   type StandInRun,
 } from './fixtures/environment-stand-in';
+import { evmSigner, randomPrivateKey } from './fixtures/evm-signer';
 import { syncsChain } from './fixtures/run-wallet';
+import { claimSignIn, SIGN_IN_MARKER, signInMessage } from './fixtures/test-customer';
 import {
   ALLOWED_LOCAL_MODULES,
   ALLOWED_WRITES,
@@ -2056,6 +2058,90 @@ test.describe('the run mode against a local stand-in', () => {
     );
     // The refused one never left, and the reset one was sent once: no retry.
     expect(standIn.hits.filter((hit) => hit === 'GET /v1/reset')).toEqual(['GET /v1/reset']);
+  });
+
+  test('a run signs the test customer in once: after a failed test its retry and the next test fail without a request', async () => {
+    const key = randomPrivateKey();
+    const signer = evmSigner(key);
+    const signature = signer.signMessage(signInMessage('stand-in', signer.address));
+    const first = 'sign-in-once.check.ts > the first test signs in and fails';
+    const next = 'sign-in-once.check.ts > the next test needs the customer';
+    const ask = { method: 'GET', host: standIn.host, path: '/v1/auth/signMessage', why: 'the sign-in message' };
+    const signIn = { method: 'POST', host: standIn.host, path: '/v1/auth/signIn', why: 'the sign-in' };
+    for (const [extra, hits, failure] of [
+      // The sign-in succeeds and the test fails after it.
+      [[ask, signIn], ['GET /v1/auth/signMessage', 'POST /v1/auth/signIn'], 'a failure after the sign-in'],
+      // The sign-in itself fails (the list lacks it): it counts as the run's one try all the same.
+      [[ask], ['GET /v1/auth/signMessage'], 'Blocked POST'],
+    ] as const) {
+      standIn.hits.length = 0;
+      const result = await runStandIn({
+        standIn,
+        specs: { 'sign-in-once.check.ts': true },
+        allowed: [...standInReads(standIn.host), ...extra],
+        env: { E2E_STAND_IN_CUSTOMER_KEY: key },
+      });
+      expect(result.status, result.stderr).toBe(1);
+      // Four attempts in four workers, none of them green, and only the first one sent anything.
+      const tests = result.lines.filter((line) => line.type === 'test');
+      expect(
+        tests.map((line) => line.result),
+        result.stderr,
+      ).toEqual(['failed', 'failed', 'failed', 'failed']);
+      const names = tests.map((line) => String(line.test).replace(/^stand-in > /, ''));
+      expect(names[0]).toBe(first);
+      expect(names.sort(), 'each test and its retry').toEqual([first, first, next, next]);
+      expect(String(tests[0].error)).toContain(failure);
+      for (const line of tests.slice(1)) {
+        expect(String(line.error)).toContain(
+          'The test customer is not signed in again, this run used its one sign-in in "',
+        );
+        expect(String(line.error)).toContain(
+          `${first}" and a failed test ended that worker. Each sign-in is stored, so a run makes at most one. This ` +
+            'test sent nothing and checked nothing; the next run checks it.',
+        );
+      }
+      expect(standIn.hits.filter((hit) => hit.includes('/v1/auth/'))).toEqual(hits);
+      expect(result.lines.filter((line) => line.type === 'request' && line.source === 'request')).toHaveLength(2);
+
+      // No key, signature or session in the marker, the log or the output.
+      const marker = fs.readFileSync(path.join(result.outputDir, SIGN_IN_MARKER), 'utf8');
+      expect(Object.keys(JSON.parse(marker) as object)).toEqual(['run', 'test', 'time']);
+      for (const text of [marker, result.stdout, result.stderr]) {
+        for (const secret of [key, key.slice(2), signature, STAND_IN_SECRET]) {
+          expect(text.includes(secret), 'a secret of the sign-in').toBe(false);
+        }
+      }
+    }
+  });
+
+  test('the one sign-in of a run is taken once, and a marker that says nothing counts as taken', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sign-in-marker-'));
+    const output = path.join(dir, 'output');
+    const marker = path.join(output, SIGN_IN_MARKER);
+    const claimedBy = (): unknown => (JSON.parse(fs.readFileSync(marker, 'utf8')) as { test?: unknown }).test;
+    try {
+      claimSignIn(output, 1000, 'the first test');
+      expect(() => claimSignIn(output, 1000, 'the next test')).toThrow('used its one sign-in in "the first test"');
+      expect(claimedBy()).toBe('the first test');
+      // A marker another run left behind is not this run's.
+      claimSignIn(output, 2000, 'a test of the next run');
+      expect(claimedBy()).toBe('a test of the next run');
+      expect(() => claimSignIn(output, 2000, 'the next test')).toThrow('in "a test of the next run"');
+      for (const text of ['', '{not json', 'null', '[]', '{"test":"a test"}', '{"run":"soon","test":"a test"}']) {
+        fs.writeFileSync(marker, text);
+        expect(() => claimSignIn(output, 3000, 'the next test'), text).toThrow('cannot be read');
+        expect(fs.readFileSync(marker, 'utf8')).toBe(text);
+      }
+      // A marker that is no file, and an output directory that cannot be made: no sign-in either.
+      fs.rmSync(marker);
+      fs.mkdirSync(marker);
+      expect(() => claimSignIn(output, 3000, 'the next test')).toThrow('cannot be read');
+      fs.writeFileSync(path.join(dir, 'file'), '');
+      expect(() => claimSignIn(path.join(dir, 'file'), 3000, 'the next test')).toThrow();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('a request still running when the end of the test stops waiting is logged unfinished and fails the run', async () => {

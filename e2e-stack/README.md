@@ -912,13 +912,15 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   `run-wallet-desk.ts` (which desk the glass design owes the run's new wallet, and the ways from it), `master-data.ts`
   (the checks of the languages, countries, currencies and assets, which `specs/master-data-proof.spec.ts` proves to
   fail on a 503, an empty list and a request for the assets without its query), `test-customer.ts` (the sign-in of the
-  dedicated test customer and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise); so no
+  dedicated test customer, once per run and never a second time, which `specs/test-environments.unit.spec.ts` proves,
+  and the checks of its pages, which `specs/test-customer-proof.spec.ts` proves likewise); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
 - the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
   `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
-  module (the listed modules may also use `fs` and `typescript` to read files);
+  module (the listed modules may also use `fs` and `typescript` to read files; `test-customer.ts` also writes the marker
+  of the run's one sign-in into the run's output directory);
 - the spec calls `route`/`unroute`, opens a new context, page or browser, or sets `serviceWorkers` or `storageState`;
 - the spec uses code the check cannot follow: `eval`, `Function`, `globalThis`/`global`, `Reflect`,
   `process.getBuiltinModule` or `process.binding`, a member whose key is not a fixed name (`x[name]`,

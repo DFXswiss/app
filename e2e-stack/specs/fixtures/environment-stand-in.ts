@@ -215,6 +215,15 @@ export async function startStandIn(): Promise<StandIn> {
         roundTrips.delete(address);
         json(200, { challenge: `stand-in challenge for ${address}` });
       }
+    } else if (url.pathname === '/v1/auth/signMessage') {
+      // The sign-in of the test customer (environment-checks/sign-in-once.check.ts), with the stand-in's own mark.
+      json(200, {
+        message:
+          '[stand-in]_By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_' +
+          `address._Your_ID:_${url.searchParams.get('address') ?? ''}`,
+      });
+    } else if (url.pathname === '/v1/auth/signIn' && request.method === 'POST') {
+      json(201, { accessToken: STAND_IN_SECRET });
     } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), SLOW_MS + 100);
     else if (url.pathname === '/v1/delayed') setTimeout(() => json(200, { delayed: true }), 500);
     else if (url.pathname === '/v1/trickle') {
