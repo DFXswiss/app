@@ -740,9 +740,12 @@ describe('usePasskeyLiveUpdates', () => {
         families: {},
       }),
     });
+    const interrupted = renderHook(() => useLiveInterrupted());
     const view = render(<Probe token="t" />);
     await act(flush);
     expect(calls).toHaveLength(0);
+    // wallet-api answered that it has none: nothing is interrupted.
+    expect(interrupted.result.current).toBe(false);
     window.dispatchEvent(new Event('focus'));
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(1);
@@ -755,15 +758,18 @@ describe('usePasskeyLiveUpdates', () => {
   it.each([
     ['a config that fails', { getConfig: () => Promise.reject(new Error('down')) }],
     ['a client without the call', {}],
-  ])('opens no stream after %s, but loads on focus', async (_case, api) => {
+  ])('opens no stream after %s and says that live updates are interrupted, but loads on focus', async (_case, api) => {
     mockUseWalletApi.mockReturnValue(api);
+    const interrupted = renderHook(() => useLiveInterrupted());
     const view = render(<Probe token="t" />);
     await act(flush);
     expect(calls).toHaveLength(0);
+    expect(interrupted.result.current).toBe(true);
     window.dispatchEvent(new Event('focus'));
     await advance(LIVE_DEBOUNCE_MS);
     expect(refreshes).toHaveBeenCalledTimes(1);
     view.unmount();
+    expect(interrupted.result.current).toBe(false);
   });
 
   it('starts nothing when the wallet closes before the config answers', async () => {

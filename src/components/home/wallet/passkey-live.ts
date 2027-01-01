@@ -78,7 +78,8 @@ export function usePushedVersion(): number {
 }
 
 // Whether the event stream of the open wallet is down although it should run: no connection for longer than
-// LIVE_INTERRUPTED_AFTER_MS, or refused for this session. The next open stream ends it.
+// LIVE_INTERRUPTED_AFTER_MS, refused for this session, or never started because wallet-api's config could not be read.
+// The next open stream ends it. A wallet-api that does not offer the stream interrupts nothing.
 let interrupted = false;
 const interruptedListeners = new Set<() => void>();
 
@@ -339,7 +340,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
 /**
  * Runs the live updates while the wallet session `token` is open (unlocked) and the switch walletLiveUpdates is on. The
  * stream runs only when wallet-api's config offers it; a config that cannot be read leaves the refresh on focus and
- * visibility.
+ * visibility, and counts as interrupted live updates.
  */
 export function usePasskeyLiveUpdates(token: string | undefined): void {
   const walletApi = useWalletApi(token);
@@ -352,9 +353,12 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
     let cancelled = false;
     Promise.resolve()
       .then(() => walletApiRef.current.getConfig())
-      .then(liveUpdatesOffered, () => false)
-      .then((stream) => {
-        if (!cancelled) stop = startLiveUpdates(token, stream);
+      .then(liveUpdatesOffered, () => undefined)
+      .then((offered) => {
+        if (cancelled) return;
+        stop = startLiveUpdates(token, offered ?? false);
+        // Nobody knows whether there would be a stream, and none runs: a screen must not pass for a live one.
+        if (offered === undefined) setInterrupted(true);
       });
     return () => {
       cancelled = true;

@@ -348,7 +348,8 @@ die Seite nichts an und behält, was sie zeigt. Schlägt eine spätere Aktualisi
 oder dauert sie länger als eine Sekunde, bleibt der gezeigte Teil stehen und ist als nicht aktuell bezeichnet, mit **Try
 again**; die anderen Teile bleiben ohne diesen Hinweis. Ist die Wallet-Sitzung abgelaufen, zeigt die Seite keine Zahlen
 mehr, nur diesen Satz und **Log in**. Ist der Ereignis-Stream von wallet-api unterbrochen, sagt sie **Live updates are
-interrupted. New data may be missing.** und liest alles neu, sobald er wieder steht. Passkey- und Passwort-Konten sehen dieselbe Seite.
+interrupted. New data may be missing.** und liest alles neu, sobald er wieder steht. Passkey- und Passwort-Konten sehen
+dieselbe Seite.
 
 ![Wallet-Startseite mit Bitcoin-Bestand und der Schaltfläche Copy address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-expanded-chromium-linux.png)
 
