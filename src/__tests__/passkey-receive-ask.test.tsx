@@ -733,7 +733,7 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.00007 BTC');
   });
 
-  it.each([true, false])('follows the raised fee of the payment on screen below a later one (whole %s)', async (whole) => {
+  it.each([true, false])('follows a raised fee of the payment on screen below a later one (%s)', async (whole) => {
     const state = { complete: true, historyComplete: whole };
     const later: IncomingRow = { ...fresh, txid: 'later', netAmount: 7000 };
     const freshRaised: IncomingRow = { ...fresh, txid: 'fresh raised', confirmed: true };
