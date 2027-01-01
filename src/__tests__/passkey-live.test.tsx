@@ -619,6 +619,131 @@ describe('usePasskeyLiveUpdates', () => {
     view.unmount();
   });
 
+  const offered = {
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
+    families: {},
+    features: { liveUpdates: true },
+  };
+
+  // A config that does not answer must not leave the wallet without its events for good: what happens meanwhile would
+  // stay unseen in a tab that keeps the focus.
+  it('reads a config that failed again, opens the stream once it answers and loads once with its ready', async () => {
+    const getConfig = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue(offered);
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="session-token" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
+
+    // Half of 1 s with the jitter at 0, then half of 2 s.
+    await advance(499);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(0);
+    await advance(999);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    expect(calls).toHaveLength(1);
+    expect(lastCall().token).toBe('session-token');
+    expect(refreshes).not.toHaveBeenCalled();
+
+    lastCall().handlers.onOpen();
+    lastCall().handlers.onEvent({ event: 'ready', data: '{}' });
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+
+    // The start without the stream ended with the one with it: the focus loads once, not twice.
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(2);
+
+    // The config answered: nothing reads it again.
+    lastCall().handlers.onActivity();
+    await advance(LIVE_BACKOFF_MAX_MS);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    expect(calls).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('reads a failing config with a growing delay up to 30 s, and no more once the wallet closes', async () => {
+    const getConfig = jest.fn().mockRejectedValue(new Error('down'));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    const delays: number[] = [];
+    for (let round = 0; round < 7; round++) {
+      const before = Date.now();
+      const count = getConfig.mock.calls.length;
+      // At most twice the longest delay: a config that is never read again fails the test instead of holding it.
+      for (let waited = 0; waited < LIVE_BACKOFF_MAX_MS * 2 && getConfig.mock.calls.length === count; waited += 100) {
+        await advance(100);
+      }
+      delays.push(Date.now() - before);
+    }
+    expect(delays).toEqual([500, 1000, 2000, 4000, 8000, LIVE_BACKOFF_MAX_MS / 2, LIVE_BACKOFF_MAX_MS / 2]);
+    expect(calls).toHaveLength(0);
+    // A retry of the connection is no load of the screens.
+    expect(refreshes).not.toHaveBeenCalled();
+
+    view.unmount();
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(8);
+  });
+
+  it('reads a failing config neither in a hidden tab nor offline, and at once when the tab shows or the network is back', async () => {
+    const getConfig = jest.fn().mockRejectedValue(new Error('down'));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+
+    setVisibility('hidden');
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    setVisibility('visible');
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+
+    setOnline(false);
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(2);
+    getConfig.mockResolvedValue(offered);
+    setOnline(true);
+    await act(flush);
+    expect(getConfig).toHaveBeenCalledTimes(3);
+    expect(calls).toHaveLength(1);
+    view.unmount();
+  });
+
+  it.each([401, 403])('does not read a config again that was refused with %s', async (statusCode) => {
+    const getConfig = jest.fn().mockRejectedValue(Object.assign(new Error('refused'), { statusCode }));
+    mockUseWalletApi.mockReturnValue({ getConfig });
+    const view = render(<Probe token="t" />);
+    await act(flush);
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    setVisibility('hidden');
+    setVisibility('visible');
+    await advance(LIVE_BACKOFF_MAX_MS * 2);
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
+    view.unmount();
+  });
+
   it('starts nothing when the wallet closes before the config answers', async () => {
     let answer: (config: unknown) => void = () => undefined;
     mockUseWalletApi.mockReturnValue({ getConfig: () => new Promise((resolve) => (answer = resolve)) });

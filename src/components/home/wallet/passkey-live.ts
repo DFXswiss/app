@@ -211,8 +211,11 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
 
 /**
  * Runs the live updates while the wallet session `token` is open (unlocked) and the switch walletLiveUpdates is on. The
- * stream runs only when wallet-api's config offers it; a config that cannot be read leaves the refresh on focus and
- * visibility.
+ * stream runs only when wallet-api's config offers it. A config that cannot be read leaves the refresh on focus and
+ * visibility for the moment and is read again like a stream that failed: after 1 s, 2 s, 4 s ... up to 30 s, with
+ * jitter, only while the tab is visible and the browser online (the tab that shows again and the `online` event read at
+ * once). Its answer starts the stream, whose `ready` loads once, so that what happened meanwhile is not missed. A
+ * config refused with 401 or 403 (the session ended) and a client without the call are not read again.
  */
 export function usePasskeyLiveUpdates(token: string | undefined): void {
   const walletApi = useWalletApi(token);
@@ -221,16 +224,82 @@ export function usePasskeyLiveUpdates(token: string | undefined): void {
 
   useEffect(() => {
     if (token === undefined || !FeatureFlags.walletLiveUpdates) return;
+    const session = token;
     let stop: (() => void) | undefined;
     let cancelled = false;
-    Promise.resolve()
-      .then(() => walletApiRef.current.getConfig())
-      .then(liveUpdatesOffered, () => false)
-      .then((stream) => {
-        if (!cancelled) stop = startLiveUpdates(token, stream);
-      });
+    // The config answered, or will not: nothing reads it again.
+    let settled = false;
+    let reading = false;
+    let failures = 0;
+    let retryTimer: Timer | undefined;
+
+    const idle = () => document.visibilityState === 'hidden' || navigator.onLine === false;
+
+    function start(stream: boolean): void {
+      stop?.();
+      stop = startLiveUpdates(session, stream);
+    }
+
+    function failed(error: unknown): void {
+      // Without the stream for now: the refresh on focus and visibility.
+      if (!stop) start(false);
+      const status = (error as { statusCode?: unknown } | undefined)?.statusCode;
+      if (status === 401 || status === 403 || typeof walletApiRef.current.getConfig !== 'function') {
+        settled = true;
+        return;
+      }
+      // A hidden tab and a browser without network send nothing: their events below read again.
+      if (idle()) return;
+      const delay = Math.min(LIVE_BACKOFF_MAX_MS, LIVE_BACKOFF_MIN_MS * 2 ** failures);
+      failures += 1;
+      retryTimer = setTimeout(
+        () => {
+          retryTimer = undefined;
+          read();
+        },
+        delay / 2 + (Math.random() * delay) / 2,
+      );
+    }
+
+    function read(): void {
+      if (cancelled || settled || reading || retryTimer !== undefined) return;
+      reading = true;
+      Promise.resolve()
+        .then(() => walletApiRef.current.getConfig())
+        .then(
+          (config) => {
+            reading = false;
+            if (cancelled) return;
+            settled = true;
+            start(liveUpdatesOffered(config));
+          },
+          (error: unknown) => {
+            reading = false;
+            if (!cancelled) failed(error);
+          },
+        );
+    }
+
+    // The tab shows again or the network is back: the config is read at once, with the first delay after it. A tab
+    // that hides and a browser that goes offline drop the pending read.
+    function wake(): void {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      if (idle() || settled || reading) return;
+      failures = 0;
+      read();
+    }
+
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('offline', wake);
+    read();
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('offline', wake);
+      clearTimeout(retryTimer);
       stop?.();
     };
   }, [token]);

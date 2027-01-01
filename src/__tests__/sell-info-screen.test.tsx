@@ -666,6 +666,115 @@ describe('SellInfoScreen', () => {
       expect(screen.queryByText('0xfirst')).not.toBeInTheDocument();
     });
 
+    // The wallet's events do not reach every such page (no stream of wallet-api, a config that does not answer, a
+    // locked wallet). A sale that appears after the first 404 must not stay unseen then: the page asks once whenever
+    // the customer comes back to it and on "Check again", never by a timer, and the payment stays away meanwhile.
+    it.each([
+      ['a wallet whose stream never announces anything', { token: 'wallet-session' }],
+      ['a locked wallet, which has no stream', undefined],
+    ])('finds a sale that arrives late with %s', async (_name, passkey) => {
+      mockOpenPasskey = passkey;
+      mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
+      let visibility = 'visible';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+      const questions = () => mockGetTransactionByRequestId.mock.calls.length;
+      const paymentAway = () => {
+        expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+        expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+      };
+      try {
+        await renderScreen();
+        await advance(1000);
+        expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument();
+        await clickButton(confirmLabel);
+
+        // The first question is answered with 404, and no announcement follows.
+        expect(mockGetTransactionByRequestId.mock.calls).toEqual([[2]]);
+        expect(mockUsePasskeyLiveUpdates).toHaveBeenLastCalledWith(passkey?.token);
+        paymentAway();
+        expect(screen.getByRole('button', { name: 'Check again' })).toHaveAttribute('aria-busy', 'false');
+
+        // Nothing asks at an interval: not in 15 minutes.
+        await expireQuote();
+        expect(questions()).toBe(1);
+        paymentAway();
+
+        // Each return to the page asks once.
+        await act(async () => {
+          window.dispatchEvent(new Event('focus'));
+        });
+        await flush();
+        expect(questions()).toBe(2);
+        await act(async () => {
+          window.dispatchEvent(new Event('online'));
+        });
+        await flush();
+        expect(questions()).toBe(3);
+        await act(async () => {
+          visibility = 'hidden';
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await flush();
+        expect(questions()).toBe(3);
+        await act(async () => {
+          visibility = 'visible';
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await flush();
+        expect(questions()).toBe(4);
+        paymentAway();
+
+        // The sale arrives: the customer's click finds it in a tab that kept the focus all the time.
+        const answer = deferred<{ inputTxId: string }>();
+        mockGetTransactionByRequestId.mockReturnValueOnce(answer.promise);
+        await clickButton('Check again');
+        expect(mockGetTransactionByRequestId.mock.calls).toEqual([[2], [2], [2], [2], [2]]);
+        expect(screen.getByRole('button', { name: 'Check again' })).toHaveAttribute('aria-busy', 'true');
+        paymentAway();
+        await act(async () => {
+          answer.resolve({ inputTxId: '0xlate' });
+        });
+        await flush();
+        expect(screen.getByText(completionText)).toBeInTheDocument();
+        expect(screen.getByText('0xlate')).toBeInTheDocument();
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+
+        // Completed: a return to the page asks no more.
+        await act(async () => {
+          window.dispatchEvent(new Event('focus'));
+          window.dispatchEvent(new Event('online'));
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await advance(60_000);
+        expect(questions()).toBe(5);
+      } finally {
+        delete (document as unknown as Record<string, unknown>).visibilityState;
+      }
+    });
+
+    // A question the DFX API does not answer changes nothing: the page waits on, and the next return to it asks again.
+    it('keeps waiting after a question that fails, with the button free again', async () => {
+      mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
+      await renderScreen();
+      await advance(1000);
+      await clickButton(confirmLabel);
+      mockGetTransactionByRequestId.mockRejectedValueOnce(new Error('Failed to fetch'));
+      await clickButton('Check again');
+      expect(mockGetTransactionByRequestId.mock.calls).toEqual([[2], [2]]);
+      expect(screen.getByRole('button', { name: 'Check again' })).toHaveAttribute('aria-busy', 'false');
+      expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(PAYMENT_MAY_HAVE_BEEN_SENT);
+
+      mockGetTransactionByRequestId.mockResolvedValue({ inputTxId: '0xin' });
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      await flush();
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expect(screen.getByText('0xin')).toBeInTheDocument();
+    });
+
     // A quote with the same terms can be a new order: the question for the order shown before may be answered late.
     it('keeps the paid order and its transaction when a question for the order shown before is answered late', async () => {
       const late = deferred<{ inputTxId: string }>();

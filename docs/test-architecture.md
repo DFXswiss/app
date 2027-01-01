@@ -4228,8 +4228,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   The wallet's events are replaced too (`passkey-live.ts`: the stream the page opens and the version an announcement
   raises). A green run proves that a payment of the DFX Web Wallet that is or may be on its way opens that stream,
   asks the DFX API for its sale once and again only at an announcement, never by a timer, and that an answer for an
-  order the page no longer follows, or after the completion, changes nothing. It does not prove that wallet-api sends
-  an announcement when the sale arrives.
+  order the page no longer follows, or after the completion, changes nothing. It also proves that such a page without
+  any announcement (a stream that stays silent, a locked wallet) asks once when the window gets the focus, the
+  network is back or the tab shows again and on the customer's "Check again", which stands in the place of the
+  payment button, and so finds a sale that arrived after the first `404`; and that nothing asks in between. It does
+  not prove that wallet-api sends an announcement when the sale arrives. That a wallet-api config which cannot be
+  read is read again until the stream can open is the proof of `src/__tests__/passkey-live.test.tsx`.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
 - **The account-changing link parameter cases write their starting state and log in through the injected
   MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` and sets the

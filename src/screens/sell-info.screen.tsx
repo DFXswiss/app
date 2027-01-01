@@ -124,6 +124,8 @@ export default function SellInfoScreen(): JSX.Element {
   const live = useLiveVersion();
   // The order whose payment the page follows by those events; none once its sale arrived or the page is gone.
   const followedOrder = useRef<number | undefined>(undefined);
+  // The questions for the sale of that order that have no answer yet.
+  const [saleQuestions, setSaleQuestions] = useState(0);
 
   // default params
   useEffect(() => {
@@ -206,9 +208,9 @@ export default function SellInfoScreen(): JSX.Element {
     };
   }, [mayBeSentOrder, showsCompletion]);
 
-  useEffect(() => {
-    if (!mayBeSentOrder || showsCompletion) return;
-    const order = mayBeSentOrder;
+  function askForSale(order: Sell): void {
+    if (followedOrder.current !== order.id) return;
+    setSaleQuestions((count) => count + 1);
     getTransactionByRequestId(order.id)
       .then((tx) => {
         if (followedOrder.current !== order.id) return;
@@ -219,8 +221,36 @@ export default function SellInfoScreen(): JSX.Element {
       })
       .catch(() => {
         // 404 Not Found: the DFX API has no sale of this order yet; the next announcement asks again.
-      });
+      })
+      .finally(() => setSaleQuestions((count) => count - 1));
+  }
+
+  useEffect(() => {
+    if (!mayBeSentOrder || showsCompletion) return;
+    askForSale(mayBeSentOrder);
   }, [mayBeSentOrder, live, showsCompletion]);
+
+  // The wallet's events do not reach every such page: wallet-api may have the stream off or refuse it, its config may
+  // not answer yet (passkey-live.ts reads it again), and a locked wallet has no session for it. The sale of the payment
+  // must not stay unseen then, so the page also asks once whenever the customer comes back to it (the window gets the
+  // focus, the tab shows again, the network is back) and on the customer's own click ("Check again" below, in the
+  // place of the payment button, which stays away). None of this is a timer.
+  useEffect(() => {
+    if (!mayBeSentOrder || showsCompletion) return;
+    const order = mayBeSentOrder;
+    const ask = () => askForSale(order);
+    const shown = () => {
+      if (document.visibilityState !== 'hidden') ask();
+    };
+    window.addEventListener('focus', ask);
+    window.addEventListener('online', ask);
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      window.removeEventListener('focus', ask);
+      window.removeEventListener('online', ask);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [mayBeSentOrder, showsCompletion]);
 
   // A payment that may be on its way keeps its order: the page follows it, and a new quote would be another order.
   useEffect(() => {
@@ -539,6 +569,21 @@ export default function SellInfoScreen(): JSX.Element {
                       caps={false}
                       className="mt-4"
                       isLoading={isProcessing}
+                    />
+                  </div>
+                )}
+                {/* In the place of the payment button while the payment may be on its way: it sends nothing, it only
+                    asks the DFX API once whether the sale arrived. */}
+                {mayBeSentOrder && (
+                  <div className="pt-2 w-full leading-none">
+                    <StyledButton
+                      width={StyledButtonWidth.FULL}
+                      label={translate('screens/home', 'Check again')}
+                      onClick={() => askForSale(mayBeSentOrder)}
+                      caps={false}
+                      className="mt-4"
+                      color={StyledButtonColor.STURDY_WHITE}
+                      isLoading={saleQuestions > 0}
                     />
                   </div>
                 )}
