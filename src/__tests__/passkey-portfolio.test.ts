@@ -22,6 +22,7 @@ import {
   loadPortfolioHistory,
   readHistoryCache,
   readPortfolioCache,
+  testHoldingRows,
   writeHistoryCache,
   writePortfolioCache,
 } from '../components/home/wallet/passkey-portfolio';
@@ -233,6 +234,15 @@ describe('passkey portfolio', () => {
     it('has no rows where the answer has no holdings, and never sums the entries per network itself', () => {
       expect(portfolio.assets).not.toHaveLength(0);
       expect(holdingRows(portfolio, registry)).toBeUndefined();
+    });
+
+    it('lists on Testnet only the holdings wallet-api marks as test coins, by its mark and not by a symbol', () => {
+      const test = holding('test:BTC', { testValue: true });
+      const other = holding('XYZ', { testValue: true });
+      const rows = testHoldingRows(answer([holding('BTC'), other, holding('fiat:EUR'), test]), registry);
+      expect(rows?.map((row) => row.holding)).toEqual([other, test]);
+      expect(testHoldingRows(answer([holding('BTC')]), registry)).toEqual([]);
+      expect(testHoldingRows(portfolio, registry)).toBeUndefined();
     });
   });
 

@@ -21,6 +21,7 @@ jest.mock('@dfx.swiss/react', () => ({
     GENERIC_ISSUE: 'GenericIssue',
     TRANSACTION_ISSUE: 'TransactionIssue',
     LIMIT_REQUEST: 'LimitRequest',
+    SECURITY_ISSUE: 'SecurityIssue',
   },
   Department: {},
   UserRole: {},
@@ -228,6 +229,21 @@ describe('RealunitSupportScreen', () => {
     fireEvent.change(filterSelect('Type'), { target: { value: 'SecurityIssue' } });
     await flushDebounce();
     expect(mockGetIssueList).toHaveBeenCalledWith({ states: 'Created,Pending', type: 'SecurityIssue' });
+  });
+
+  it('drops the security filter when the API withdraws the signal', async () => {
+    mockStaffUser = { capabilities: { canCreateSecurityIssue: true } };
+    const { rerender } = render(<RealunitSupportScreen />);
+    fireEvent.change(filterSelect('Type'), { target: { value: 'SecurityIssue' } });
+    await flushDebounce();
+    mockGetIssueList.mockClear();
+
+    mockStaffUser = { capabilities: {} };
+    rerender(<RealunitSupportScreen />);
+    await flushDebounce();
+    expect(filterSelect('Type')).toHaveValue('');
+    expect(mockGetIssueList).toHaveBeenCalledWith({ states: 'Created,Pending' });
+    expect(mockGetIssueList).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'SecurityIssue' }));
   });
 
   it('passes the search query to the open list and to the paged tab', async () => {
