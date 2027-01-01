@@ -22,6 +22,7 @@ import { cleanupCreatedData, expect, gotoWithSession, loginAs, normPath, test, t
 import { createCustomer, PAGE_DATA } from './fixtures/page-visit-data';
 import { openPageVisitWallet, walletOrigin } from './fixtures/page-visit-wallet';
 import pageVisits from './fixtures/page-visits.json';
+import { staffPagesOn } from './fixtures/staff-pages';
 
 interface PageVisit {
   /**
@@ -55,6 +56,17 @@ interface PageVisit {
 }
 
 const VISITS = Object.entries(pageVisits as Record<string, PageVisit>);
+
+/** The pages a staff role opens that are no staff pages of the switch `internalPages`. */
+const OPEN_TO_STAFF = ['/hardware-key/add', '/partner/onboarding-fee'];
+
+/**
+ * Whether the visit needs a staff page: as the page itself or, for `/hardware-key`, as the page it lands on. While the
+ * switch `internalPages` is off, such a case proves that page closed and writes no time.
+ */
+function isStaffPage(name: string, { as }: PageVisit): boolean {
+  return !['customer', 'guest', 'wallet'].includes(as) && !OPEN_TO_STAFF.includes(name);
+}
 /** How long the page must stay as it is before the time counts. */
 const SETTLED_MS = 1000;
 const LIMIT_MS = 30_000;
@@ -184,6 +196,10 @@ test.describe('Response times', () => {
     const lands = loads ?? visited.lands;
     test(`response time of ${name}`, async ({ page }) => {
       test.setTimeout(4 * LIMIT_MS);
+      if (isStaffPage(name, visited)) {
+        const staffPage = (lands ?? pattern).split('?')[0].replace(/\{\w+\}/g, '1');
+        if (!(await staffPagesOn(page, as as TestRole, staffPage))) return;
+      }
       const customer = as === 'customer' || data ? await createCustomer() : undefined;
       const values: Record<string, string> = data && customer ? await PAGE_DATA[data](customer) : {};
       const fill = (part: string) =>

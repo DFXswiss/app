@@ -227,9 +227,12 @@ describe('pendingProofTarget', () => {
 
   it('is no staff page while the switch internalPages is off', () => {
     expect(pendingProofTarget('/login', '', '/compliance')).toBe('/compliance');
+    expect(pendingProofTarget('/%63ompliance', '?x=1', undefined)).toBe('/%63ompliance?x=1');
 
     FeatureFlags.internalPages = false;
     expect(pendingProofTarget('/login', '', '/compliance')).toBeUndefined();
+    expect(pendingProofTarget('/login', '', '/%63ompliance')).toBeUndefined();
+    expect(pendingProofTarget('/%63ompliance', '?x=1', undefined)).toBeUndefined();
     expect(pendingProofTarget('/login', '', '/buy')).toBe('/buy');
   });
 
