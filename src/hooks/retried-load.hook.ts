@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 
 // A load of the app start from the DFX API (countries, languages, the info banner) that failed is tried again by
 // itself, so an offline start recovers without a manual reload: at once when the browser reports that it is online
-// again, and otherwise after each of these delays, then only on the online event. A load that succeeded runs no more.
-// The answers are never kept on the device: the service worker answers no API request (CONTRIBUTING.md, "Installable
-// app"), and this hook only holds them in memory.
+// again, and otherwise after each of these delays, then only on the online event. `retry` tries it again by hand at any
+// time after a failure. Each failed try, also one by hand or on the online event, uses up one of the delays. A load that
+// succeeded runs no more. The answers are never kept on the device: the service worker answers no API request
+// (CONTRIBUTING.md, "Installable app"), and this hook only holds them in memory.
 export const RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
 
 export interface RetriedLoad<T> {
