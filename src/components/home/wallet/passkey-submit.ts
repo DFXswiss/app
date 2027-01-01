@@ -1,6 +1,7 @@
 import type { ApiException, WalletApiRefusal, WalletBitcoinOutgoing, WalletSubmitConfirmation } from '@dfx.swiss/core';
 import { PASSKEY_ERROR_NOT_SENT, passkeyErrorText } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
+import { dropSubmittedPayment, getOpenPasskey, keepSubmittedPayment } from './passkey-session';
 import type { BitcoinSubmitFailure } from './wallet-client';
 
 // BitcoinSend reports a failure after signing as a BitcoinSubmitError with the code `submit-unknown` (it may have
@@ -161,21 +162,28 @@ const TAKEN_PAYMENT_CODES = new Set(['BroadcastRejected', 'BroadcastFailed', 'Pa
 
 // The outcome of a submit, with wallet-api's refusals of a payment it had taken (TAKEN_PAYMENT_CODES) read as what they
 // are: "Nothing left your wallet" of the first two is not proven (above), and a sped-up payment reached its destination.
-// The payment was sent, and the page follows its row (passkey-payment-status.ts). Without a row, also when `load`
-// rejects, nothing is known, and the signed payment stays kept (`submit-unknown`).
+// The payment was sent, and the page follows its row (passkey-payment-status.ts) from the one read here, which is kept
+// for it (keepSubmittedPayment). Without a row, also when `load` rejects, nothing is known, and the signed payment stays
+// kept (`submit-unknown`). An accepted submit starts without a row: an older one of the same transaction is dropped.
 export async function checkedSubmit(
   attempt: Promise<{ txid: string; alreadySubmitted?: boolean }>,
   load: (txid: string) => Promise<WalletBitcoinOutgoing | undefined>,
 ): Promise<{ txid: string; alreadySubmitted?: boolean }> {
+  const session = getOpenPasskey();
   try {
-    return await attempt;
+    const result = await attempt;
+    dropSubmittedPayment(result.txid);
+    return result;
   } catch (error) {
     if (submitFailureCode(error) !== 'submit-refused' || !TAKEN_PAYMENT_CODES.has(refusalCode(error) ?? '')) {
       throw error;
     }
     const { prepared, signed, confirmation } = error as BitcoinSubmitFailure;
     const payment = await load(prepared.prepare.txid).catch(() => undefined);
-    if (payment) return { txid: payment.txid, alreadySubmitted: true };
+    if (payment) {
+      keepSubmittedPayment(session, payment);
+      return { txid: payment.txid, alreadySubmitted: true };
+    }
     throw Object.assign(new Error(PAYMENT_MAY_HAVE_BEEN_SENT), {
       code: 'submit-unknown' as const,
       prepared,

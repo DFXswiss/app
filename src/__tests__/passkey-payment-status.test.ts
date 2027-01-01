@@ -25,7 +25,7 @@ import {
 } from '../components/home/wallet/passkey-live';
 import { useSubmittedPayment } from '../components/home/wallet/passkey-payment-status';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import { sentNotFinal } from '../components/home/wallet/passkey-submit';
+import { checkedSubmit, sentNotFinal } from '../components/home/wallet/passkey-submit';
 
 const SENT_AT = '2026-12-30T10:00:00.000Z';
 const HOUR = 60 * 60_000;
@@ -192,6 +192,58 @@ describe('useSubmittedPayment', () => {
     expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
   });
 
+  // The sale's page changes its title and drops the payout on these, with the status unchanged (`broadcast`).
+  it.each([
+    ['a pending cancellation', {}, { cancellation: { txid: 'c', state: 'pending' } }],
+    ['a cancellation that failed', { cancellation: { state: 'pending' } }, { cancellation: { state: 'failed' } }],
+    ['a faster version', { currentTxid: 'txid' }, { currentTxid: 'faster' }],
+  ])('logs %s only the safety poll found, and not one an event announced', async (_name, before, after) => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const sent = (fields: object) => ({ ...row('broadcast', SENT_AT), ...fields });
+    mockLoad.mockResolvedValue(sent(before));
+    const { result } = follow('txid');
+    await advance(0);
+    mockLoad.mockResolvedValue(sent(after));
+    await announce();
+    expect(result.current).toEqual(sent(after));
+    mockLoad.mockResolvedValue(sent(before));
+    await setOnline(false);
+    await setOnline(true);
+    expect(result.current).toEqual(sent(before));
+    await act(async () => publishLiveVersion(true));
+    await advance(0);
+    expect(log).not.toHaveBeenCalled();
+    mockLoad.mockResolvedValue(sent(after));
+    await act(async () => publishLiveVersion(true));
+    await advance(0);
+    expect(result.current).toEqual(sent(after));
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+  });
+
+  it('logs no change of what the visitor may ask for', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockLoad.mockResolvedValue({ ...row('broadcast', SENT_AT), cancellable: true, speedUp: { possible: true } });
+    follow('txid');
+    await advance(0);
+    mockLoad.mockResolvedValue({ ...row('broadcast', SENT_AT), cancellable: false, speedUp: { possible: false } });
+    await act(async () => publishLiveVersion(true));
+    await advance(0);
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('logs a row only the safety poll found after an answer without it', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockLoad.mockResolvedValue(undefined);
+    const { result } = follow('txid');
+    await advance(0);
+    mockLoad.mockResolvedValue(row('rejected'));
+    await act(async () => publishLiveVersion(true));
+    await advance(0);
+    expect(sentNotFinal(result.current)).toBe(true);
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+  });
+
   // The version of an older safety poll says nothing about a read the returned connection asked for.
   it('logs no change it reads because the browser is online again', async () => {
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -312,16 +364,97 @@ describe('useSubmittedPayment', () => {
     expect(result.current).toEqual(row('broadcast', SENT_AT));
   });
 
-  it('forgets the row with the payment, also when the same transaction is paid again', async () => {
+  it('forgets the row when the same transaction is paid again', async () => {
     mockLoad.mockResolvedValueOnce(row('broadcast', SENT_AT)).mockReturnValue(new Promise(() => undefined));
     const { result, rerender } = follow('txid');
     await advance(0);
     expect(result.current).toEqual(row('broadcast', SENT_AT));
     rerender({ id: undefined });
     expect(result.current).toBeUndefined();
+    await checkedSubmit(Promise.resolve({ txid: 'txid' }), mockLoad);
     rerender({ id: 'txid' });
     expect(result.current).toBeUndefined();
     expect(mockLoad).toHaveBeenCalledTimes(2);
+  });
+
+  // The submit was refused, and its answer came with the payment's row (checkedSubmit): the page starts from it.
+  describe('with a row known from the submit', () => {
+    const refusal = Object.assign(new Error('refused'), {
+      code: 'submit-refused',
+      prepared: { prepare: { prepareId: 'p', txid: 'txid' } },
+      signed: { txid: 'txid', hex: '00' },
+      refusal: { code: 'BroadcastRejected', userMessage: 'Nothing left your wallet.', retryable: false },
+    });
+    const refusedSubmit = (status = 'rejected') =>
+      checkedSubmit(Promise.reject(refusal), async () => row(status) as never);
+
+    it.each<[string, () => unknown, boolean]>([
+      ['the next answer does not name the payment', async () => undefined, true],
+      ['the next read fails', () => Promise.reject(new TypeError('Failed to fetch')), true],
+      ['the browser is offline', async () => undefined, false],
+    ])('keeps the outcome open from the first render on while %s', async (_name, answer, connected) => {
+      await refusedSubmit();
+      online = connected;
+      // The loader of the app, and the own one of an imported wallet.
+      const own = jest.fn(answer as () => Promise<undefined>);
+      mockLoad.mockImplementation(answer);
+      for (const load of [undefined, own]) {
+        const outcomes: boolean[] = [];
+        const { unmount } = renderHook(() => {
+          outcomes.push(sentNotFinal(useSubmittedPayment('txid', load)));
+        });
+        await advance(0);
+        await advance(1_000);
+        expect(new Set(outcomes)).toEqual(new Set([true]));
+        unmount();
+      }
+      expect(mockLoad.mock.calls.length > 0).toBe(connected);
+      expect(own.mock.calls.length > 0).toBe(connected);
+    });
+
+    it('takes the newer row of a read, also when the page is opened again offline', async () => {
+      await refusedSubmit();
+      mockLoad.mockResolvedValue(row('confirmed', SENT_AT));
+      const first = follow('txid');
+      expect(sentNotFinal(first.result.current)).toBe(true);
+      await advance(0);
+      expect(first.result.current).toEqual(row('confirmed', SENT_AT));
+      first.unmount();
+      await setOnline(false);
+      expect(follow('txid').result.current).toEqual(row('confirmed', SENT_AT));
+    });
+
+    it('keeps it on the open page after a lock, and starts another session without it', async () => {
+      await refusedSubmit();
+      mockLoad.mockResolvedValue(undefined);
+      const { result, unmount } = follow('txid');
+      await advance(0);
+      act(() => setOpenPasskey(undefined));
+      expect(sentNotFinal(result.current)).toBe(true);
+      unmount();
+      setOpenPasskey({ ...session, token: 'next-token' });
+      expect(follow('txid').result.current).toBeUndefined();
+    });
+
+    it('logs a change of it only the safety poll found, and none its first read found', async () => {
+      const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      await refusedSubmit();
+      mockLoad.mockResolvedValue(undefined);
+      const { result, unmount } = follow('txid');
+      await advance(0);
+      mockLoad.mockResolvedValue(row('confirmed', SENT_AT));
+      await act(async () => publishLiveVersion(true));
+      await advance(0);
+      expect(result.current).toEqual(row('confirmed', SENT_AT));
+      expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+      unmount();
+
+      log.mockClear();
+      await refusedSubmit('failed');
+      follow('txid');
+      await advance(0);
+      expect(log).not.toHaveBeenCalled();
+    });
   });
 
   it('drops an answer that arrives after the page was left, and ends its stream', async () => {

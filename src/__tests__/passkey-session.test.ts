@@ -2,8 +2,10 @@ import {
   clearDeskSendProgress,
   deskOutcomeBehindSale,
   dropKeptSellPayment,
+  dropSubmittedPayment,
   getDeskSend,
   keepSellPayment,
+  keepSubmittedPayment,
   keptSellPayment,
   getOpenPasskey,
   installHandbookSessionHook,
@@ -14,6 +16,7 @@ import {
   setOpenPasskey,
   settleDeskSend,
   settleSellPayment,
+  submittedPayment,
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
@@ -121,6 +124,30 @@ it('keeps a failed sell payment for its own session only, until it is dropped', 
   expect(keptSellPayment(own)).toBeUndefined();
   dropKeptSellPayment(own);
   expect(keptSellPayment(own)).toBeUndefined();
+});
+
+it('keeps the rows of submitted payments for the open session only, each until it is dropped', () => {
+  const own: OpenPasskey = { token: 'rows-a', bitcoinNetwork: 'regtest' };
+  const row = (txid: string) => ({ txid, status: 'rejected' }) as never;
+  keepSubmittedPayment(undefined, row('a'));
+  keepSubmittedPayment(own, row('a'));
+  expect(submittedPayment('a')).toBeUndefined();
+
+  setOpenPasskey(own);
+  keepSubmittedPayment({ ...own, token: 'rows-b' }, row('a'));
+  expect(submittedPayment('a')).toBeUndefined();
+  keepSubmittedPayment(own, row('a'));
+  keepSubmittedPayment(own, row('b'));
+  updateOpenPasskey(own, { receiveIndex: 1 });
+  expect(submittedPayment('a')).toEqual(row('a'));
+  expect(submittedPayment(undefined)).toBeUndefined();
+  dropSubmittedPayment('a');
+  expect(submittedPayment('a')).toBeUndefined();
+  expect(submittedPayment('b')).toEqual(row('b'));
+
+  setOpenPasskey({ ...own, token: 'rows-b' });
+  expect(submittedPayment('b')).toBeUndefined();
+  setOpenPasskey(undefined);
 });
 
 describe('replaced imported seeds', () => {

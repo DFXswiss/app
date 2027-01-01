@@ -94,6 +94,7 @@ import PasskeyImportsSheet, {
 import {
   getOpenPasskey,
   setOpenPasskey,
+  submittedPayment,
   wipeImports,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
@@ -633,6 +634,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
     try {
       for (const broadcastAt of [null, '2026-12-30T10:00:00.000Z']) {
         const imports = fakeImports();
+        setOpenPasskey(session(imports));
         const view = await openSavings(imports);
         await reviewPayment();
         await act(async () => {
@@ -643,6 +645,8 @@ describe('imported wallets sheet (M-03 part B)', () => {
         await act(async () => {
           fireEvent.click(screen.getByText('Try again'));
         });
+        // The row of this import's own account answer is the one the sheet starts from (useSubmittedPayment).
+        expect(submittedPayment(txid)).toEqual(mockRow);
         expect(screen.queryByText('Try again')).toBeNull();
         expect(screen.queryByText(/^Sent\. Transaction/)).toBeNull();
         const open = screen.getByTestId('passkey-import-not-final');
@@ -658,6 +662,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
       }
     } finally {
       mockRow = undefined;
+      setOpenPasskey(undefined);
     }
   });
 

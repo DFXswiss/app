@@ -791,7 +791,7 @@ describe('PasskeyDesk', () => {
   it('logs a change of the account only the safety poll found, and none an event announced', async () => {
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const lost = () => log.mock.calls.filter(([text]) => text === LOST_LIVE_EVENT).length;
-    const sent = (status: string) => ({
+    const sent = (status: string, cancellation: unknown) => ({
       txid: 'live1',
       prepareId: 'prep-live1',
       status,
@@ -804,11 +804,12 @@ describe('PasskeyDesk', () => {
       blockHeight: null,
       attempts: 1,
       reason: null,
+      cancellation,
     });
-    const answers = async (status: string) =>
+    const answers = async (status: string, cancellation: unknown = null) =>
       mockGetAccount.mockResolvedValueOnce({
         ...(await account(2)({ receiveAddresses: mockReceiveAddresses })),
-        outgoing: [sent(status)],
+        outgoing: [sent(status, cancellation)],
       });
     try {
       open();
@@ -820,6 +821,10 @@ describe('PasskeyDesk', () => {
       await answers('broadcast');
       await act(async () => publishLiveVersion(true));
       await waitFor(() => expect(lost()).toBe(1));
+      // The status stays; only the cancellation is new.
+      await answers('broadcast', { txid: 'c', state: 'pending', fee: 282, refund: 4859, reason: null });
+      await act(async () => publishLiveVersion(true));
+      await waitFor(() => expect(lost()).toBe(2));
     } finally {
       log.mockRestore();
     }

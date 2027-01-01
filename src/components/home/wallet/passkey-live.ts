@@ -74,6 +74,25 @@ export function noteNews(seen: { current: string | undefined }, news: string, po
   seen.current = news;
 }
 
+// What the screens show of the state of a payment (saleOutgoingTitle and titleOf of passkey-outgoing.tsx): its status,
+// its cancellation with its state, and the versions of a payment that was sped up. Not `cancellable` and `speedUp`: they
+// say what the visitor may ask for and can change without a change of the payment.
+const PAYMENT_NEWS = [
+  'txid',
+  'status',
+  'cancellation',
+  'state',
+  'currentTxid',
+  'replacesTxid',
+  'replacementKind',
+  'parentTxid',
+];
+
+/** What wallet-api's row of a payment says that its events announce: its status, its cancellation, its versions. */
+export function paymentNews(payment: object): string {
+  return JSON.stringify(payment, PAYMENT_NEWS);
+}
+
 /** What wallet-api's account answer says that its events announce: the balance, the chain rows and the payments. */
 export function accountNews(answer: object): string {
   return JSON.stringify(answer, [
@@ -83,9 +102,9 @@ export function accountNews(answer: object): string {
     'total',
     'history',
     'outgoing',
-    'txid',
+    'unresolvedPayment',
     'height',
-    'status',
+    ...PAYMENT_NEWS,
   ]);
 }
 

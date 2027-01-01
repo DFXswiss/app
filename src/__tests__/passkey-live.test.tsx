@@ -22,6 +22,7 @@ import {
   liveVersionPolled,
   LOST_LIVE_EVENT,
   noteNews,
+  paymentNews,
   publishLiveVersion,
   startLiveUpdates,
   subscribeLiveVersion,
@@ -625,6 +626,26 @@ describe('the safety poll', () => {
     expect(accountNews({ ...answer, outgoing: [{ txid: 'b', status: 'broadcast', attempts: 1 }] })).not.toBe(news);
     expect(accountNews({ ...answer, history: [{ txid: 'a', height: 7 }] })).not.toBe(news);
     expect(accountNews({ ...answer, balance: { total: 6 } })).not.toBe(news);
+  });
+
+  it('takes the cancellation and the versions of a payment as its news, not what the visitor may ask for', () => {
+    const payment = { txid: 'b', status: 'broadcast', cancellable: true, cancellation: null, currentTxid: 'b' };
+    const same = { ...payment, cancellable: false, speedUp: { possible: false } };
+    const changes = [
+      { ...payment, cancellation: { txid: 'c', state: 'pending' } },
+      { ...payment, cancellation: { txid: 'c', state: 'cancelled' } },
+      { ...payment, currentTxid: 'd' },
+      { ...payment, replacesTxid: 'a', replacementKind: 'speedUp' },
+      { ...payment, parentTxid: 'a' },
+    ];
+    for (const news of [
+      paymentNews,
+      (row: object) => accountNews({ outgoing: [row] }),
+      (row: object) => accountNews({ outgoing: [], unresolvedPayment: row }),
+    ]) {
+      expect(news(same)).toBe(news(payment));
+      expect(new Set([payment, ...changes].map(news)).size).toBe(changes.length + 1);
+    }
   });
 });
 

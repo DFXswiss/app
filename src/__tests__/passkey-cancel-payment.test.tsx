@@ -1259,6 +1259,21 @@ describe('the transaction page follows wallet-api while the payment waits for a 
     log.mockRestore();
   });
 
+  it('logs a cancellation only the safety poll found, with the status of the payment unchanged', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    await renderPage();
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        payment({ cancellation: { txid: 'b'.repeat(64), state: 'pending', fee: 392, refund: 99_608, reason: null } }),
+      ),
+    );
+    await act(async () => publishLiveVersion(true));
+    await settle();
+    expect(screen.getByTestId('passkey-cancellation')).toBeInTheDocument();
+    expect(log.mock.calls).toEqual([[LOST_LIVE_EVENT]]);
+    log.mockRestore();
+  });
+
   it('reads on an event after the review of Cancel payment closed, and nothing after the page was left', async () => {
     const view = await renderPage();
     await openReview();

@@ -5,11 +5,12 @@ import {
   liveRetryDelay,
   liveVersionPolled,
   noteNews,
+  paymentNews,
   useLiveVersion,
   usePasskeyLiveUpdates,
 } from './passkey-live';
 import { useOnline } from './passkey-offline';
-import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
+import { getOpenPasskey, keepSubmittedPayment, submittedPayment, subscribeOpenPasskey } from './passkey-session';
 import { loadPasskeyPayment } from './passkey-spendable';
 
 // A submit wallet-api accepted says that it took the payment, not that the Bitcoin network did: wallet-api hands the
@@ -32,9 +33,10 @@ function isSettled(payment: WalletBitcoinOutgoing | undefined): boolean {
 }
 
 /**
- * wallet-api's row of the submitted payment `txid` (undefined: no payment to follow). It is read at once, with every
- * live update, and when the browser is online again; while it is offline nothing is read. The live updates run until the
- * payment is settled. An answer without the payment, or none, keeps the last known row.
+ * wallet-api's row of the submitted payment `txid` (undefined: no payment to follow). It starts as the row the session
+ * knows already, from the submit (checkedSubmit) or an earlier read. It is read at once, with every live update, and when
+ * the browser is online again; while it is offline nothing is read. The live updates run until the payment is settled. An
+ * answer without the payment, or none, keeps the last known row.
  */
 export function useSubmittedPayment(
   txid: string | undefined,
@@ -51,17 +53,23 @@ export function useSubmittedPayment(
   const loader = useRef(load);
   loader.current = load;
 
-  const shown = seen !== undefined && seen.txid === txid ? seen : undefined;
+  const shown = seen !== undefined && seen.txid === txid ? seen : submittedPayment(txid);
   usePasskeyLiveUpdates(txid === undefined || isSettled(shown) ? undefined : token);
 
-  // A payment that is no longer followed leaves nothing behind: a new payment can have the same transaction ID.
-  useEffect(
-    () => () => {
+  // The page takes over the known row, also for the time after the wallet was locked, and a later read is compared with
+  // it. A payment that is no longer followed leaves nothing behind here: an accepted submit of the same transaction
+  // drops its row (checkedSubmit).
+  useEffect(() => {
+    const known = submittedPayment(txid);
+    if (known) {
+      news.current = paymentNews(known);
+      setSeen(known);
+    }
+    return () => {
       news.current = undefined;
       setSeen(undefined);
-    },
-    [txid],
-  );
+    };
+  }, [txid]);
 
   useEffect(() => {
     // Only a new version of the safety poll makes this its read, not an older one still named when the browser is online
@@ -73,12 +81,18 @@ export function useSubmittedPayment(
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const read = (failures: number): void => {
+      const session = getOpenPasskey();
       loader.current(txid).then(
         (payment) => {
           if (stopped) return;
           undelivered.current = false;
-          if (payment === undefined) return;
-          noteNews(news, payment.status, polled);
+          if (payment === undefined) {
+            // An answer all the same: a row the safety poll finds after it was announced by no event.
+            news.current ??= '';
+            return;
+          }
+          noteNews(news, paymentNews(payment), polled);
+          keepSubmittedPayment(session, payment);
           setSeen(payment);
         },
         (error: unknown) => {

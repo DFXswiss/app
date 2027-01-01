@@ -1,3 +1,4 @@
+import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { ImportedWallets, KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { forgetTransactionConfirmationState } from './passkey-transaction-gate';
@@ -111,6 +112,8 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
   if (dropOutcome) deskSend = undefined;
   // The outcome a sale put aside belongs to its session as well.
   if (behindSale && !sameSession(next, behindSale.session)) behindSale = undefined;
+  // So do the rows of the payments it submitted.
+  if (previous && !sameSession(next, previous)) submittedRows.clear();
   listeners.forEach((listener) => listener());
   if (dropOutcome) publishDeskSend();
 }
@@ -247,6 +250,25 @@ export function keptSellPayment(session: OpenPasskey | undefined): unknown {
 
 export function dropKeptSellPayment(session: OpenPasskey | undefined): void {
   if (session && keptSell && sameSession(keptSell.session, session)) keptSell = undefined;
+}
+
+// wallet-api's last known rows of the payments the open session submitted, by transaction ID: the one a submit read
+// after a refusal (checkedSubmit of passkey-submit.ts) and each one a page read later. The page that shows a payment as
+// sent starts from its row (useSubmittedPayment of passkey-payment-status.ts), so a next read without the payment, or
+// none, never turns a known refusal into a payment on its way. Like the keys they live in tab memory only.
+const submittedRows = new Map<string, WalletBitcoinOutgoing>();
+
+// Only while `session`, which the row was read for, is still the open one.
+export function keepSubmittedPayment(session: OpenPasskey | undefined, row: WalletBitcoinOutgoing): void {
+  if (session && sameSession(current, session)) submittedRows.set(row.txid, row);
+}
+
+export function submittedPayment(txid: string | undefined): WalletBitcoinOutgoing | undefined {
+  return txid === undefined ? undefined : submittedRows.get(txid);
+}
+
+export function dropSubmittedPayment(txid: string): void {
+  submittedRows.delete(txid);
 }
 
 // Holds the tab for one revoke. A second revoke, or an in-flight payment, returns false and does not

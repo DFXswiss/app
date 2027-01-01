@@ -39,6 +39,7 @@ import {
   setOpenPasskey,
   settleDeskSend,
   settleSellPayment,
+  submittedPayment,
   subscribeDeskSend,
   withDeskRevocation,
   type OpenPasskey,
@@ -621,6 +622,22 @@ describe('passkey payment', () => {
         answerRow(broadcastAt);
         await expect(attempt()).resolves.toEqual({ txid, alreadySubmitted: true });
       }
+    });
+
+    // The page that shows the payment as sent starts from this row (useSubmittedPayment).
+    const loadFees = async () => ({ rates: { fast: 5, normal: 3, slow: 1 } });
+    it.each<[string, () => Promise<unknown>]>([
+      ...attempts,
+      ['a sale', () => sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)],
+      ['Try again of a sale', () => resubmitSellPayment(refusal)],
+    ])('keeps the row %s was answered with, until the payment is accepted', async (_name, attempt) => {
+      answerRow(null);
+      await attempt();
+      expect(submittedPayment(txid)).toMatchObject({ txid, status: 'rejected' });
+      mockSubmit.mockResolvedValue({ txid });
+      mockSend.mockResolvedValue({ txid });
+      await attempt();
+      expect(submittedPayment(txid)).toBeUndefined();
     });
 
     it.each(attempts)('leaves the outcome of %s open when no row names the payment', async (_name, attempt) => {

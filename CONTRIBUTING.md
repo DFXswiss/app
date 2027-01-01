@@ -646,7 +646,8 @@ build with the switch off has it.
   own: both ask the DFX API's sell quote (`PUT /v1/sell/paymentInfos` and its exact price) and the account's bank
   accounts, and pay through wallet-api. Both follow the state of a sent Bitcoin payment at wallet-api
   (`useSubmittedPayment` of `src/components/home/wallet/passkey-payment-status.ts`: the account answer, read again on
-  every live event of `walletLiveUpdates`, never on a timer). A Bitcoin payment it
+  every live event of `walletLiveUpdates`, never on a timer). The confirmation starts from the row the submit was
+  answered with, where there is one, and a later read without the payment, or none, keeps it. A Bitcoin payment it
   names as refused or not sent can still be confirmed, since no field proves that it never reached the network
   (`sentNotFinal` of `src/components/home/wallet/passkey-submit.ts`): the confirmation stays, says that the outcome is
   open and offers no new sale. Only the position on shows the other states; a cancelled payment shows it alone,
@@ -945,8 +946,8 @@ build with the switch off has it.
   Under the [hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based) an open wallet
   that runs without the stream is a defect. The load every 60 seconds is the safety net of point 6 of that rule: a broken
   stream is opened again after at most 30 seconds and its `ready` delivers what was missed, and a change of the balance,
-  the chain rows or a payment that the load finds first is logged as a defect of the event path (`noteNews`, without data
-  of the wallet). It does not yet compare the merged history, the portfolio and the fiat balances, which remains a defect
+  the chain rows or a payment (its status, its cancellation or its faster version) that the load finds first is logged as
+  a defect of the event path (`noteNews`, without data of the wallet). It does not yet compare the merged history, the portfolio and the fiat balances, which remains a defect
   under point 8.
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
