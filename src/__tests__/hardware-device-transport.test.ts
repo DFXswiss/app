@@ -156,7 +156,8 @@ describe('hardware device transport', () => {
     // a DOMException, @bitboxswiss/bitbox-api an Error with a code.
     [walletError('hardware-cancelled'), 'cancelled'],
     [walletError('hardware-not-selected'), 'cancelled'],
-    [walletError('hardware-firmware-outdated'), 'firmware'],
+    [walletError('hardware-firmware-outdated', { code: 'version', message: 'Unsupported version' }), 'outdated'],
+    [walletError('hardware-cancelled', { code: 'pairing-rejected', message: 'Pairing rejected' }), 'pairing-rejected'],
     [walletError('hardware-address-mismatch'), 'mismatch'],
     [walletError('hardware-account-mismatch'), 'mismatch'],
     [walletError('hardware-sdk-unavailable'), 'unavailable'],

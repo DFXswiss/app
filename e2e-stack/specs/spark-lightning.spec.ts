@@ -11,8 +11,8 @@
  * page otherwise takes Bitcoin recipients only; the case of a Lightning address and an LNURL-pay needs its LNURL lookup
  * (`walletLookups.lnurl`), without which its destination check refuses such a code; the passkey confirmation needs
  * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, cases 1,
- * 3 to 6 and 8 to 10 are skipped with that reason, while cases 7 and 8 run in both positions of the lookup
- * (case 7 refuses its codes while it is off and pays them while it is on). Cases 2, 7 and 11 to 17 never skip for a
+ * 3 to 6 and 8 to 10 are skipped with that reason, while case 7 runs in both positions of the lookup
+ * (it refuses its codes while that is off and pays them while it is on) and case 8 in both of `openCryptoPay`. Cases 2, 7 and 11 to 17 never skip for a
  * switch: while the spark family, the destination check or the network Lightning is off, cases 11 to 15 and 17 prove that a
  * scanned invoice is refused, case 16 a pasted and an entered one, case 7, also while the LNURL lookup is off, a Lightning address and an LNURL-pay, and all
  * that no Lightning payment starts. While only the network Spark is off, cases 2 and 14 prove the same for a Spark
@@ -45,10 +45,10 @@
  *    LNURL-pay, whose invoice the device fetches itself and pays exactly; one left at its offer is closed unsigned: by the
  *    browser's back where the pinned package can cancel (`CANCEL_SEND` below), else by the Back of the offer; an
  *    LNURL-pay over plain http is refused and never asked;
- * 8. a DFX payment link (OpenCryptoPay) scanned from the camera: what the harness answers today. While the lookup is
- *    off, wallet-api's destination check refuses it and nothing is looked up or created; while it is on, the lookup ends
- *    without an offer, because the DFX API of the harness issues no Lightning invoice for a payment link, and nothing is
- *    signed;
+ * 8. a DFX payment link (OpenCryptoPay) that has no payment, scanned from the camera. While wallet-api's feature
+ *    `openCryptoPay` is off, its destination check refuses the link and nothing is asked for or created; while it is on,
+ *    the OpenCryptoPay view says that there is nothing to pay. Nothing is signed. A link with a payment is
+ *    passkey-open-crypto-pay.spec.ts;
  * 9. the wallet's own Lightning address on Receive (wallet-api feature `lightningAddress`): its QR code decodes to the
  *    DEV build's `https://<app host>/pl?lightning=` link with the LNURL of `https://<domain>/.well-known/lnurlp/<name>`,
  *    and Copy hands over the plain address; that link, opened as a phone camera opens it, shows the address on /pl with
@@ -85,8 +85,7 @@
  *    prepared send and of the signature reach the page only after the visitor waited.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
- * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
- *   (it needs a change of the private DFX API for its local environment);
+ * - a DFX payment link paid over Lightning: passkey-open-crypto-pay.spec.ts, once the DFX API of the harness offers it;
  * - a third-party server whose CORS refuses the device's request: the harness runs no third-party server, and Chromium
  *   applies no CORS check to the answer of the browser's stand-in;
  * - real Spark leaves, leaf swaps, the cryptographic check of the device's transfer signature, a real Lightning
@@ -97,6 +96,7 @@ import type { Browser, Locator, Page, Request, Route } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
+import { followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, pageApiFetch } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import {
@@ -163,7 +163,7 @@ const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 /** wallet-api in DEV itself, past front-api (compose.tests.yml), as fixtures/wallet-api.ts names it. */
 const WALLET_API_DEV_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
 
-// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441): 2.0.0-beta.22 has it. It is never
+// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#441), as every version since 2.0.0-beta.22. It is never
 // read from the screen: with the wrong value case 12 fails, or cases 11 and 13 to 16.
 const CANCEL_SEND: boolean = true;
 
@@ -978,14 +978,10 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(3);
   });
 
-  test('8. a DFX payment link scanned from the camera: refused while the lookup is off, no offer while it is on; nothing signed', async () => {
+  test('8. a DFX payment link without a payment, scanned from the camera: refused while openCryptoPay is off, nothing to pay while it is on; nothing signed', async () => {
     test.setTimeout(600_000);
     await followDestinationCheck();
-    const lookupsOn = await sparkLookupsOn();
-    test.info().annotations.push({
-      type: 'switch',
-      description: `wallet-api:walletLookups.lnurl=${lookupsOn ? 'on' : 'off'}`,
-    });
+    const openCryptoPayOn = followWalletApiFeature((await sparkConfig()).features ?? {}, 'openCryptoPay');
     const page = a.page;
     const sendsBefore = (await sparkSends(a.accountId)).length;
     const since = a.requests.length;
@@ -996,18 +992,21 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await scan(page);
     const end = await scanEnd(page, 180_000);
     const checks = statuses(a.requests, since, /^\/v1\/wallet\/destination$/);
-    const lookups = statuses(a.requests, since, /^\/v1\/wallet\/lnurl\/lookups/);
-    if (!lookupsOn) {
-      // wallet-api's destination check refuses the code (400 DestinationUnsupported) and the send page says so; no
-      // lookup is asked for.
+    const payments = statuses(a.requests, since, /^\/v1\/wallet\/open-crypto-pay\//);
+    if (!openCryptoPayOn) {
+      // wallet-api's destination check refuses the code (400 DestinationUnsupported) and the send page says so; the
+      // payment is not asked for.
       expect(checks).toEqual([400]);
       expect(end.view).toBe('alert');
-      expect(lookups).toHaveLength(0);
+      expect(payments).toHaveLength(0);
     } else {
-      // The lookup of the link ends without an offer: no Lightning invoice of the payment link.
+      // The DFX API knows no payment of this link, and the page says so.
       expect(checks).toEqual([200]);
-      expect(end.view).toMatch(/^passkey-spark-lookup-(failed|error)$/);
+      expect(end.view).toBe('passkey-ocp-failed');
+      expect(payments).not.toHaveLength(0);
     }
+    // The page asks for no Lightning lookup of its own in either position.
+    expect(statuses(a.requests, since, /^\/v1\/wallet\/lnurl\/lookups/)).toHaveLength(0);
     await expect(page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/)).toHaveCount(0);
     await backToDesk(page);
     expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
