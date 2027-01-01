@@ -859,7 +859,7 @@ Trifft eine On-Chain-Zahlung ein, während die Seite offen ist, steht an der Ste
 der Bestätigung **Payment received**, mit Betrag, Netz und Status. Die Notiz steht nur dabei, wenn die Zahlung genau den
 verlangten Betrag hat. Für Spark und Lightning zeigt die Seite das nicht. Hatte wallet-api den Verlauf beim Öffnen der
 Seite gekürzt, gilt nur eine noch unbestätigte Zahlung als neu, damit keine ältere als neue erscheint. Erhöht jemand die
-Gebühr einer Zahlung, die du schon kennst, gilt sie weiter als dieselbe.
+Gebühr einer Zahlung, die du schon kennst, gilt sie bei gleichem Betrag weiter als dieselbe.
 
 ![Empfangen: die aufgeklappte Zeile Set an amount mit Betrag, Währung und Notiz](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-amount-chromium-linux.png)
 

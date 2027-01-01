@@ -64,6 +64,8 @@ interface KnownPayments {
   whole?: boolean;
   // The known incoming payments that wait for their block, also one that left the history without a replacement so far.
   waiting: WaitingPayment[];
+  // The payments each replacement took the place of, the first one first.
+  replaced: Map<string, WaitingPayment[]>;
 }
 
 interface WaitingPayment {
@@ -78,18 +80,27 @@ interface WaitingPayment {
 // payment that still waits for its block counts as new. A sender who raises the fee of a known payment gives it a new
 // txid: wallet-api drops the old row and names no link between the two, so the first payment of the same amount that comes
 // without the old row, in that answer or a later one, is taken as its replacement, unless it once stood beside the old
-// row or is an older payment: one with its block that moved in at the end, below every payment the page knew. The desk
-// reads the history itself, also after wallet-api's events; nothing is asked here.
+// row or is an older payment: one with its block that moved in at the end, below every payment the page knew. When the
+// old row comes back it was not replaced, so the other payment is a new one after all. The desk reads the history itself,
+// also after wallet-api's events; nothing is asked here.
 function useNewIncoming(
   history: readonly IncomingRow[] | undefined,
   complete: boolean,
   whole: boolean,
 ): IncomingRow | undefined {
-  const known = useRef<KnownPayments>({ txids: new Set(), waiting: [] });
+  const known = useRef<KnownPayments>({ txids: new Set(), waiting: [], replaced: new Map() });
   const announced = useRef<string | undefined>(undefined);
   if (!history) return undefined;
   const before = known.current;
   const txids = history.map((row) => row.txid);
+  for (const [txid, olds] of before.replaced) {
+    const back = olds.find((old) => txids.includes(old.row.txid));
+    if (!back) continue;
+    before.replaced.delete(txid);
+    before.txids.delete(txid);
+    before.waiting = before.waiting.filter(({ row }) => row.txid !== txid && row.txid !== back.row.txid);
+    before.waiting.push(back);
+  }
   for (const { row, beside } of before.waiting) {
     if (txids.includes(row.txid)) txids.forEach((txid) => beside.add(txid));
   }
@@ -115,6 +126,8 @@ function useNewIncoming(
       if (replacement) {
         before.txids.add(replacement.txid);
         besides.set(replacement.txid, old.beside);
+        // What the page saw up to the first complete history stays known, whatever comes back.
+        if (!learning) before.replaced.set(replacement.txid, [...(before.replaced.get(old.row.txid) ?? []), old]);
       } else waiting.push(old);
     }
     if (learning) txids.forEach((txid) => before.txids.add(txid));

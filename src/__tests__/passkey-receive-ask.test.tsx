@@ -520,6 +520,70 @@ describe('a payment that comes in while Receive is open', () => {
     expect(screen.getByTestId('passkey-send-done')).toHaveTextContent('+0.0005 BTC');
   });
 
+  it('announces a payment beside the known one that left the history for the answer of its raised fee', async () => {
+    const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+    const { again } = await show('bitcoin', { history: [waiting, old] });
+    await again('bitcoin', { history: [fresh, waiting, old] });
+    await again('bitcoin', { history: [{ ...waiting, txid: 'raised' }, old] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
+  it.each([true, false])(
+    'announces a payment taken for the known one once that one is back beside it (complete answer %s)',
+    async (complete) => {
+      const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+      const { again } = await show('bitcoin', { history: [waiting, old] });
+      await again('bitcoin', { history: [fresh, old] });
+      expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+      await again('bitcoin', { history: [fresh, waiting, old], complete });
+      await again('bitcoin', { history: [fresh, old] });
+      expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+    },
+  );
+
+  it('announces a payment taken for the second raised fee once the first known one is back beside it', async () => {
+    const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+    const { again } = await show('bitcoin', { history: [waiting, old] });
+    await again('bitcoin', { history: [{ ...fresh, txid: 'raised' }, old] });
+    await again('bitcoin', { history: [fresh, old] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    await again('bitcoin', { history: [fresh, waiting, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
+  it('knows the raised fee of a payment that came back in an incomplete answer', async () => {
+    const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+    const { again } = await show('bitcoin', { history: [waiting, old] });
+    await again('bitcoin', { history: [fresh, old] });
+    await again('bitcoin', { history: [fresh, waiting, old], complete: false });
+    await again('bitcoin', { history: [{ ...fresh, txid: 'raised' }, old] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+  });
+
+  it('announces a new payment beside the known one after a raised fee that came to nothing', async () => {
+    const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+    const { again } = await show('bitcoin', { history: [waiting, old] });
+    await again('bitcoin', { history: [{ ...fresh, txid: 'raised' }, old] });
+    await again('bitcoin', { history: [waiting, old] });
+    await again('bitcoin', { history: [fresh, waiting, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
+  it('keeps a raised fee known when the old payment comes back alone for an answer', async () => {
+    const waiting: IncomingRow = { ...fresh, txid: 'waiting' };
+    const raised: IncomingRow = { ...fresh, txid: 'raised' };
+    const { again } = await show('bitcoin', { history: [waiting, old] });
+    await again('bitcoin', { history: [raised, old] });
+    await again('bitcoin', { history: [waiting, old] });
+    await again('bitcoin', { history: [raised, old] });
+    expect(screen.queryByTestId('passkey-send-done')).toBeNull();
+    // The known payment is that one alone, so a further one of its amount is new.
+    await again('bitcoin', { history: [fresh, { ...raised, confirmed: true }, old] });
+    expect(screen.getByTestId('passkey-send-done')).toHaveTextContent(PAYMENT_INCOMING);
+  });
+
   it('announces a payment of another amount in the answer in which a known one is gone', async () => {
     const { again } = await show('bitcoin', { history: [{ ...fresh, txid: 'waiting', netAmount: 7000 }, old] });
     await again('bitcoin', { history: [fresh, old] });
