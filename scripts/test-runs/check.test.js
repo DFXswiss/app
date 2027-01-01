@@ -380,7 +380,32 @@ test('a change of the lists alone is held by a red run that was there before and
     const file = `${ENTRIES}/${at(1).replace(/[-:]/g, '')}-0a1b2c3d.csv`;
     const green = { [file]: `0a1b2c3d,${at(1)},1.000,4,pass,,jest/b c\n` };
     assert.equal(judgeChange(t, row(red), row(red), { [file]: null }, green).code, 1);
+    // Also when it enters another red run below it meanwhile.
+    const older = `${at(hours + 1)},1.000,4,fail,`;
+    assert.equal(judgeChange(t, row('0,0,0,,'), row(older), { [file]: null }, green).code, 1);
   }
+});
+
+test('of two red runs of the same second the base decides which one a change of the lists alone entered', (t) => {
+  const row = (values) => rows(`a,${passed(1)},`, `jest/b c,${values}`);
+  const nameOf = (mark) => `${ENTRIES}/${at(2).replace(/[-:]/g, '')}-${mark}.csv`;
+  const entry = (mark, seconds, until) => ({
+    [nameOf(mark)]: `${mark},${at(2)},${seconds},4,fail,${until},jest/b c\n`,
+  });
+  const ignored = entry('1b2c3d4e', '2.000', UNTIL);
+  const gone = { [nameOf('1b2c3d4e')]: null };
+  // It removes the ignored one: the other one was there before, in the file or in an entry, and shows again.
+  const first = `${at(2)},1.000,4,fail,`;
+  assert.equal(judgeChange(t, row(first), row(first), gone, ignored).code, 1);
+  const beside = { ...entry('0a1b2c3d', '1.000', ''), ...ignored };
+  // A base may also have its entries alone, without the file.
+  for (const before of [row('0,0,0,,'), null]) {
+    const { code, lines } = judgeChange(t, before, row('0,0,0,,'), gone, beside);
+    assert.equal(code, 1);
+    assert.deepEqual(lines.slice(-3), ['## Brought by this change', '', '- jest/b c: red']);
+  }
+  // It enters a second one itself.
+  assert.equal(judgeChange(t, row(`${first}${UNTIL}`), row(`${at(2)},2.000,4,fail,`), {}).code, 0);
 });
 
 test('the report of a pull request keeps the verdict of the release gate and names what the change brings', (t) => {
