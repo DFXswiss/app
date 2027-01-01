@@ -1010,6 +1010,31 @@ describe('PasskeyDesk offline', () => {
     expect(screen.getByTestId('passkey-offline-desk')).toHaveTextContent('0.00015 BTC');
   });
 
+  // A failed config request takes EVM off the desk, but the copy holds the state of the last sync: where EVM is all that
+  // Mainnet offers, it neither goes nor stays hidden behind Testnet.
+  it('keeps and shows the copy of a Mainnet with EVM alone when wallet-api cannot be reached', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: { Ethereum: true, Waystone: true },
+      families: { bitcoin: true, evm: true, spark: false },
+    });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
+    const copy = getWalletDisplay()?.display;
+    mockForgetDisplay.mockClear();
+    rejectWalletApi();
+    const loads = mockGetConfig.mock.calls.length;
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(mockGetConfig.mock.calls.length).toBe(loads + 1));
+    await act(async () => undefined);
+    setOnline(false);
+    setOnline(true);
+    await waitFor(() => expect(mockGetConfig.mock.calls.length).toBe(loads + 2));
+    await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
+    expect(mockForgetDisplay).not.toHaveBeenCalled();
+    expect(getWalletDisplay()?.display).toStrictEqual(copy);
+  });
+
   // A background load shows no failure (CONTRIBUTING.md, walletLiveUpdates): the load of a live event that cannot reach
   // wallet-api keeps the desk and a Settings sheet the visitor opened; Reload data in it then shows the offline view
   // (e2e-stack/specs/passkey-offline-read-only.spec.ts, the case where wallet-api cannot be reached).

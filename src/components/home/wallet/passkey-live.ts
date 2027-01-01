@@ -11,10 +11,16 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // (the desk with its account, outgoing payments, history and portfolio, and the transaction pages) loads its data again
 // in the background when it changes, keeping what it shows until the answer is in.
 //
+// An event names what changed (`{"kinds":["spark"]}`). The kind `spark` (the Spark wallet: an incoming transfer, the
+// balance, a payment, a send, an invoice, a comparison with the Spark network) does not raise the live version: it tells
+// the listeners of subscribeSparkEvents at once, without the debounce, and they read only the Spark data
+// (passkey-spark-live.ts). Every other kind raises the live version. `ready`, and a `changed` whose kinds cannot be read,
+// do both.
+//
 // The stream runs while the wallet is open and the tab is visible: a hidden tab closes it, a visible one opens it again
 // and loads once. Each `ready` (the first event of every stream, also after a reconnect) loads once, so nothing missed
-// while the stream was down stays unseen. A stream that ends or fails is opened again after 1 s, 2 s, 4 s ... up to
-// 30 s, with jitter; the delay starts over after a stream that lived longer than 30 s. 45 s without a byte (wallet-api
+// while the stream was down stays unseen. A stream that lived longer than 30 s and ends is opened again at once; any
+// other that ends or fails after 1 s, 2 s, 4 s ... up to 30 s, with jitter. 45 s without a byte (wallet-api
 // sends a heartbeat every 15 s) count as a dead stream. Only while the stream is down does the wallet load every 60 s;
 // the version of such a load is marked (liveVersionFromPoll), and a screen that finds a change in it logs that as a
 // defect of the event path (reportPollFinding).
@@ -80,6 +86,63 @@ export function reportPollFinding(what: string): void {
 /** The live version, for a screen that loads its data again when it changes. */
 export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
+}
+
+const sparkListeners = new Set<() => void>();
+
+/** Calls `listener` at once for every event that concerns the Spark wallet; returns the unsubscribe. */
+export function subscribeSparkEvents(listener: () => void): () => void {
+  sparkListeners.add(listener);
+  return () => {
+    sparkListeners.delete(listener);
+  };
+}
+
+/** Tells every listener of subscribeSparkEvents that the Spark wallet changed. */
+export function publishSparkEvent(): void {
+  // A copy: a listener may unsubscribe and another one subscribe while it runs.
+  [...sparkListeners].forEach((listener) => listener());
+}
+
+let streamOpen = false;
+const streamListeners = new Set<() => void>();
+
+/** Whether the event stream is open now. */
+export function isLiveStreamOpen(): boolean {
+  return streamOpen;
+}
+
+export function subscribeLiveStream(listener: () => void): () => void {
+  streamListeners.add(listener);
+  return () => {
+    streamListeners.delete(listener);
+  };
+}
+
+/** Whether the event stream is open now, for a screen that needs a timer only while it is down. */
+export function useLiveStreamOpen(): boolean {
+  return useSyncExternalStore(subscribeLiveStream, isLiveStreamOpen, isLiveStreamOpen);
+}
+
+function setStreamOpen(open: boolean): void {
+  if (streamOpen === open) return;
+  streamOpen = open;
+  [...streamListeners].forEach((listener) => listener());
+}
+
+const SPARK_KIND = 'spark';
+
+/** The kinds a `changed` event names; undefined when its data names none that can be read. */
+export function changedKinds(data: string): string[] | undefined {
+  let kinds: unknown;
+  try {
+    kinds = (JSON.parse(data) as { kinds?: unknown } | null)?.kinds;
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(kinds)) return undefined;
+  const names = kinds.filter((kind): kind is string => typeof kind === 'string');
+  return names.length > 0 ? names : undefined;
 }
 
 /** Whether wallet-api offers the event stream (its feature `liveUpdates`, passkey-wallet-features.ts). */
@@ -150,6 +213,7 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     clearTimeout(heartbeatTimer);
     const current = connection;
     connection = undefined;
+    setStreamOpen(false);
     current?.abort();
   }
 
@@ -169,17 +233,22 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     // Closed on purpose (hidden, stopped) or replaced: nothing to do.
     if (connection !== current) return;
     connection = undefined;
+    setStreamOpen(false);
     clearTimeout(heartbeatTimer);
     if (error instanceof WalletStreamRefused && (error.status === 401 || error.status === 403)) {
       streamOff = true;
       stopPoll();
       return;
     }
-    if (openedAt !== undefined && Date.now() - openedAt > LIVE_STABLE_MS) failures = 0;
+    const stable = openedAt !== undefined && Date.now() - openedAt > LIVE_STABLE_MS;
+    if (stable) failures = 0;
     // A stream the lost network broke: the `online` event opens it again.
     if (!online()) return;
     startPoll();
-    scheduleRetry();
+    // A stable stream (wallet-api ends each after a while) is opened again at once; only a stream that did not last
+    // waits, so streams that end each other, such as those of too many devices, never spin.
+    if (stable) connect();
+    else scheduleRetry();
   }
 
   function connect(): void {
@@ -191,12 +260,17 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     openWalletEventStream(token, {
       signal: current.signal,
       onOpen: () => {
+        if (connection !== current) return;
         openedAt = Date.now();
         stopPoll();
+        setStreamOpen(true);
       },
       onActivity: () => armHeartbeat(current),
-      onEvent: ({ event }) => {
-        if (event === 'ready' || event === 'changed') refresh();
+      onEvent: ({ event, data }) => {
+        if (connection !== current || (event !== 'ready' && event !== 'changed')) return;
+        const kinds = event === 'changed' ? changedKinds(data) : undefined;
+        if (kinds === undefined || kinds.includes(SPARK_KIND)) publishSparkEvent();
+        if (kinds === undefined || kinds.some((kind) => kind !== SPARK_KIND)) refresh();
       },
     }).then(
       () => ended(current, openedAt, undefined),
