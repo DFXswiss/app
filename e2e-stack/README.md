@@ -625,9 +625,8 @@ page is visible.
 
 What it leaves: the result and the five public transaction IDs of the two welcome grants and the three payments, each
 only once it is confirmed, in the test's annotations and printed once, for an independent check on the explorer. The
-project records no trace, video or screenshot, uses real certificates only, writes no HTML report and copies no failure
-prompt. Its output directory, where Playwright may still write the page snapshot of a failure, lies in the run's own
-directory, which the script removes. No session, key, recovery word or token is read into
+project records no trace, video, screenshot or page snapshot of a failure, uses real certificates only and writes no
+HTML report. Its output directory lies in the run's own directory, which the script removes. No session, key, recovery word or token is read into
 the test or logged, and both browser contexts are closed at the end.
 
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
