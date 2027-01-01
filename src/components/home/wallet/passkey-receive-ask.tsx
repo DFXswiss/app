@@ -110,7 +110,9 @@ function useNewIncoming(
     const isUnknown = (row: IncomingRow) => !before.txids.has(row.txid);
     const isLast = (row: IncomingRow) =>
       !txids.slice(txids.indexOf(row.txid) + 1).some((txid) => before.txids.has(txid));
-    const isOlder = (row: IncomingRow) => !before.whole && row.confirmed && isLast(row);
+    // In a history with every payment of the account the known one is really gone, also in the first complete one.
+    const allHere = before.whole ?? (complete && whole);
+    const isOlder = (row: IncomingRow) => !allHere && row.confirmed && isLast(row);
     const besides = new Map(before.waiting.map((old) => [old.row.txid, old.beside]));
     const waiting: WaitingPayment[] = [];
     for (const old of before.waiting) {
