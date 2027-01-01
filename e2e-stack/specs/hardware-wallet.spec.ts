@@ -351,9 +351,10 @@ test.describe('Hardware wallets with wallet-api', () => {
 
     const bitbox = await chooseDevice(page, 'BitBox02');
     await bitbox.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
-    await expect(bitbox.getByRole('alert')).toHaveText('The firmware of this BitBox02 is too old. Update it in the BitBoxApp and try again.', {
-      timeout: 60_000,
-    });
+    await expect(bitbox.getByRole('alert')).toHaveText(
+      'The firmware of this BitBox02 is too old. Update it in the BitBoxApp and try again.',
+      { timeout: 60_000 },
+    );
     // The page connects again after the update: the button is back, and no account key went to wallet-api.
     await expect(bitbox.getByRole('button', { name: connectWithUsb('BitBox02') })).toBeEnabled();
     await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toHaveCount(0);
