@@ -484,6 +484,22 @@ describe('a session replaced while the page is open', () => {
       await expectChangeKept();
     });
 
+    it.each([
+      ['the session expired', TITLES.signIn, HardwareKeyErrorCode.PROOF_REQUIRED],
+      ['its key cannot approve', TITLES.keyRefused, HardwareKeyErrorCode.APPROVAL_PENDING],
+    ])('before "Sign in again" where %s: keeps that session and says so', async (_reason, title, code) => {
+      mockApproval.getSelfApprovals.mockRejectedValue(apiError(403, code));
+      renderPage();
+      expect(await heading(title)).toBeInTheDocument();
+
+      changeInOtherTab();
+      await click('Sign in again');
+
+      await expectChangeKept();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
     it('offers to load the page again, which takes the session that is stored now', async () => {
       const { location } = window;
       const reload = jest.fn();
@@ -828,6 +844,63 @@ describe('the list while the page is open', () => {
     expect(await heading(TITLES.done)).toBeInTheDocument();
     expect(mockApproval.verifySelfApprovalWebAuthn).toHaveBeenCalledWith(expect.objectContaining({ keyId: FIRST.id }));
     expect(screen.getByText(`Comparison code: ${FIRST.comparisonCode}`)).toBeVisible();
+  });
+
+  // the chosen key leaves the list while the confirmation runs, which then ends without a result
+  async function expectChoiceCleared(title: string): Promise<void> {
+    expect(await heading(title)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(LEFT);
+    screen.queryAllByRole('radio').forEach((radio) => expect(radio).not.toBeChecked());
+    expect(screen.queryByRole('button', { name: /Try again|Confirm with two touches/ })).not.toBeInTheDocument();
+  }
+
+  it.each([
+    ['a cancelled touch', cancelled()],
+    ['a wrong key', apiError(403, HardwareKeyErrorCode.NOT_REGISTERED)],
+    ['an error', apiError(500)],
+    ['a device that cannot confirm', new HardwareKeyWebAuthnError('unsupported', 'unsupported')],
+  ])('clears the choice after %s when the chosen key waits no more', async (_, error) => {
+    const touch = deferred<unknown>();
+    mockWebAuthn.get.mockReturnValue(touch.promise);
+    await confirm(BROWSER_SESSION);
+    await waitFor(() => expect(mockWebAuthn.get).toHaveBeenCalled());
+
+    push([SECOND]);
+    expect(screen.getByRole('heading', { name: TITLES.touch })).toBeInTheDocument();
+    await act(async () => touch.reject(error));
+
+    await expectChoiceCleared(TITLES.choose);
+    expect(codes()).toEqual([expect.stringContaining(SECOND.comparisonCode)]);
+    expect(screen.getByRole('button', { name: 'Approve this YubiKey' })).toBeDisabled();
+  });
+
+  it('offers no confirmation in the browser for a chosen key that waits no more', async () => {
+    const helper = deferred<unknown>();
+    mockHelper.getHelperStatus.mockReturnValue(helper.promise);
+    await confirm();
+    await waitFor(() => expect(mockHelper.getHelperStatus).toHaveBeenCalled());
+
+    push([]);
+    await act(async () => helper.reject(helperError('unreachable')));
+
+    await expectChoiceCleared(TITLES.none);
+  });
+
+  it('asks for no second touch when the chosen key left during the first one', async () => {
+    mockHelper.getHelperStatus.mockRejectedValue(helperError('unreachable'));
+    const first = deferred<unknown>();
+    mockWebAuthn.get.mockReturnValueOnce(first.promise);
+    await confirm();
+    await click('Confirm with two touches');
+    await waitFor(() => expect(mockWebAuthn.get).toHaveBeenCalled());
+
+    push([SECOND]);
+    await act(async () => first.resolve({ credentialId: 'login-cred' }));
+
+    await expectChoiceCleared(TITLES.choose);
+    expect(mockSetToken).toHaveBeenCalledWith(BROWSER_SESSION);
+    expect(mockApproval.createSelfApprovalWebAuthnOptions).not.toHaveBeenCalled();
+    expect(openStreams().map(({ token }) => token)).toEqual([BROWSER_SESSION]);
   });
 
   it('keeps the approval on the page when the approved key leaves the list', async () => {

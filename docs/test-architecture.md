@@ -4311,8 +4311,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   dashboard, with a stubbed signal `keySelfApproval`, stubbed approval routes, helper, browser prompt and open connection
   of the list; a green run proves which screen each answer, refusal code and new list leads to and that nothing of a
   session stays or arrives late once the test's auth state holds another token. The other tab of its cases is a token
-  written to or removed from `localStorage` by the test: they prove that the page's own sign-in leaves that change as it
-  is, not how a real second tab behaves. They do not prove that the API offers the routes, that
+  written to or removed from `localStorage` by the test: they prove that the page's own sign-in and "Sign in again" leave
+  that change as it is, not how a real second tab behaves. They do not prove that the API offers the routes, that
   a helper signs the namespace of the approval or that the approved key opens the dashboard.
   `src/__tests__/hardware-key-approval-stream.test.ts` runs the real reader of that connection against a stubbed `fetch`
   in the API's format: the reconnect, its delays, the refusals and the stop. It does not prove that the API sends a list

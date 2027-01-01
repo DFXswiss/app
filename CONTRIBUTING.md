@@ -502,16 +502,17 @@ build with the switch off has it.
   key that counts and the API gives the session a login challenge; else (for example a customer) it sees that the
   approval is not available. The app reads no role for this. Everything the page shows belongs to one session: another
   token than the one of its own sign-in in the browser ends what runs, drops the list and the choice and loads the page
-  again, and a late answer of the session before changes nothing. Its own sign-in starts, and stores its token, only
-  while the stored session is the one the tab holds: a sign-in or sign-out in another tab, before the start or meanwhile,
-  stays, and the page says so and asks for a reload. The page says "approved" only for an answer that names
+  again, and a late answer of the session before changes nothing. Its own sign-in starts, and stores its token, and
+  "Sign in again" signs out, only while the stored session is the one the tab holds: a sign-in or sign-out in another
+  tab, before the start or meanwhile, stays, and the page says so and asks for a reload. The menu entry counts an answer
+  only for the change of the token it was asked after. The page says "approved" only for an answer that names
   the key it sent. The same signal offers the open connection `GET /v1/auth/hardwareKey/selfApproval/wait`
   (`src/util/hardware-key-approval-stream.ts`), which sends the list of the waiting keys at once and again with every
   change: a key registered while the page is open appears without a reload. The page opens it after its own read of the
   list, opens it again by itself when it ends or breaks (never after a 401 or 403), and closes it when it goes away or
   gets another token. A change of the list never touches the chosen key or a running confirmation; a chosen key that
-  waits no more ends the choice while nothing runs, and the page says so. Without the connection the page works from its
-  read and "Check again"; nothing polls. The sitemap entry is always there. The page has a `HardwareKeyGate` of its own in `src/App.tsx` and
+  waits no more ends the choice, at once while nothing runs, else when the confirmation ends without a result, and the
+  page says so. Without the connection the page works from its read and "Check again"; nothing polls. The sitemap entry is always there. The page has a `HardwareKeyGate` of its own in `src/App.tsx` and
   is the one deliberate exception to the switch `internalPages` (`switchInternalPages` skips it): it stays reachable
   while the staff pages are off, because staff need it to move to the dashboard. `src/__tests__/app-routes.test.tsx`
   opens it with every switch of the app on and off. It is also the one page under `/hardware-key` the staff sign-in returns to

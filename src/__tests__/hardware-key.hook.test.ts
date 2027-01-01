@@ -259,6 +259,44 @@ describe('useSelfApprovalOffered', () => {
     await settle();
     expect(result.current).toBe(false);
   });
+
+  it.each([
+    ['before the session changed', true],
+    ['after the session returned', false],
+  ])('asks anew when a session returns: an offer answered %s does not count for a failed request', async (_, early) => {
+    let answerFirst!: (status: unknown) => void;
+    let failLast!: (error: unknown) => void;
+    mockCall
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce({ keySelfApproval: false })
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (failLast = reject)));
+    const offerFirst = () => act(async () => answerFirst({ keySelfApproval: true }));
+    const { result, rerender } = renderOffer('a');
+    if (early) await offerFirst();
+    expect(result.current).toBe(early);
+
+    rerender({ token: 'b' });
+    // the answer of the session between is still open when the first one returns
+    rerender({ token: 'a' });
+    expect(mockCall).toHaveBeenCalledTimes(3);
+    if (!early) await offerFirst();
+    expect(result.current).toBe(false);
+
+    await act(async () => failLast(new Error('offline')));
+    expect(result.current).toBe(false);
+  });
+
+  it('offers it again to a session that returns once its own request answered the signal', async () => {
+    mockCall.mockResolvedValue({ keySelfApproval: true });
+    const { result, rerender } = renderOffer('a');
+    await settle();
+    rerender({ token: 'b' });
+    rerender({ token: 'a' });
+    expect(result.current).toBe(false);
+
+    await settle();
+    expect(result.current).toBe(true);
+  });
 });
 
 describe('useHardwareKeyAdmin', () => {

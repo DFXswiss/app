@@ -52,8 +52,8 @@ import { useNavigation } from './navigation.hook';
 // Everything the page shows belongs to one session. Another token (another sign-in, another account, a renewed proof)
 // ends every running attempt, clears the list and the choice and loads the page again; the one exception is the token of
 // the page's own sign-in in the browser, after which the approval goes on. A sign-in or sign-out in another tab does not
-// reach this one (the SDK reads the stored token once), but the page's own sign-in never overwrites it: it starts, and
-// stores its token, only while the stored session is the one this tab holds.
+// reach this one (the SDK reads the stored token once). The page's own sign-in starts and stores its token, and "Sign in
+// again" signs out, only while the stored session is the one this tab holds; else the page asks for a reload.
 export type HardwareKeyApproveStep =
   | 'checking'
   | 'not-offered' // the API does not offer the approval, or this session has no key to prove (a customer)
@@ -108,6 +108,9 @@ const CHOSEN_STEPS: HardwareKeyApproveStep[] = ['browser', 'cannot-confirm', 'ca
 const NO_BROWSER_KEY = Symbol('no-browser-key');
 
 const NO_BROWSER_KEY_CODES: unknown[] = [HardwareKeyErrorCode.NOT_REGISTERED, HardwareKeyErrorCode.APPROVAL_PENDING];
+
+const isWaiting = (keys: HardwareKeySelfApproval[], id: number): boolean => keys.some((key) => key.id === id);
+const listStep = (keys: HardwareKeySelfApproval[]): HardwareKeyApproveStep => (keys.length ? 'choose' : 'none');
 
 const codeOf = (error: unknown): string | undefined => (error as Partial<ApiError> | undefined)?.code;
 const statusOf = (error: unknown): number | undefined => (error as Partial<ApiError> | undefined)?.statusCode;
@@ -216,9 +219,21 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     [update],
   );
 
-  const move = useCallback(
-    (step: HardwareKeyApproveStep, touch?: ApproveState['touch']) => show({ step, touch }),
+  // Back to the list, without the chosen key that waits no more.
+  const dropChosen = useCallback(
+    (keys: HardwareKeySelfApproval[]) => show({ step: listStep(keys), keys, chosen: undefined, chosenLeft: true }),
     [show],
+  );
+
+  // A step that lets the person go on with the chosen key needs a key that still waits: one that left the list while the
+  // confirmation ran ends the choice here.
+  const move = useCallback(
+    (step: HardwareKeyApproveStep, touch?: ApproveState['touch']) => {
+      const { keys, chosen } = current.current;
+      if (chosen && CHOSEN_STEPS.includes(step) && !isWaiting(keys, chosen.id)) return dropChosen(keys);
+      show({ step, touch });
+    },
+    [dropChosen, show],
   );
 
   // Ends the running attempt: its late answer moves nothing, and its open prompt closes.
@@ -276,17 +291,16 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
   }, []);
 
   // Takes a new list. It never changes the chosen key, and never disturbs a running confirmation or its result: only the
-  // answer of the confirmation decides those. A chosen key that waits no more ends the choice while nothing runs.
+  // answer of the confirmation decides those. A chosen key that waits no more ends the choice: at once while nothing runs,
+  // else when the confirmation ends without a result (move).
   const receive = useCallback(
     (keys: HardwareKeySelfApproval[]) => {
       const { step, chosen } = current.current;
       const showsList = LIST_STEPS.includes(step);
-      const listStep = keys.length ? 'choose' : 'none';
-      if (chosen && (showsList || CHOSEN_STEPS.includes(step)) && !keys.some((key) => key.id === chosen.id))
-        return show({ step: listStep, keys, chosen: undefined, chosenLeft: true });
-      update({ keys, step: showsList ? listStep : step });
+      if (chosen && (showsList || CHOSEN_STEPS.includes(step)) && !isWaiting(keys, chosen.id)) return dropChosen(keys);
+      update({ keys, step: showsList ? listStep(keys) : step });
     },
-    [show, update],
+    [dropChosen, update],
   );
 
   // Follows the list for the session the page holds now (only a signed-in one comes here), in place of any connection
@@ -329,7 +343,7 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
         counts: status.paths.includes(HardwareKeyPath.WEBAUTHN),
         ids: ownKeys.filter((key) => key.path === HardwareKeyPath.WEBAUTHN).map((key) => key.id),
       };
-      show({ step: keys.length ? 'choose' : 'none', keys });
+      show({ step: listStep(keys), keys });
       follow();
     } catch (e) {
       if (e !== STALE) move(loadErrorStep(e));
@@ -454,10 +468,12 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
     if (!isInitialized || !isSignedIn) return clear();
     if (next && next.token === token) {
       follow();
-      return void approveInBrowser(next.keyId, 'second');
+      const { keys } = current.current;
+      // no second touch for a key that left the list during the first one
+      return isWaiting(keys, next.keyId) ? void approveInBrowser(next.keyId, 'second') : dropChosen(keys);
     }
     void load();
-  }, [token, isInitialized, isSignedIn, approveInBrowser, clear, follow, load]);
+  }, [token, isInitialized, isSignedIn, approveInBrowser, clear, dropChosen, follow, load]);
 
   // --- ACTIONS --- //
 
@@ -474,9 +490,11 @@ export function useHardwareKeyApprove(): HardwareKeyApprove {
 
   const signInAgain = useCallback(async () => {
     endAttempt();
+    // as for the sign-in in the browser: only while the stored session is the one this page works under
+    if (storedSessionToken() !== latest.current.token) return move('session-changed');
     latest.current.navigate('/login', { setRedirect: true });
     await logout();
-  }, [endAttempt, logout]);
+  }, [endAttempt, logout, move]);
 
   const prove = useCallback(() => {
     const proofState: HardwareKeyProofState = { hardwareKeyTarget: HARDWARE_KEY_APPROVE_ROUTE };

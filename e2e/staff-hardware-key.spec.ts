@@ -32,7 +32,8 @@ interface Scenario {
   keyState?: KeyState;
   paths?: Path[]; // the paths of the active keys (default: Piv)
   helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'slow-attestation' | 'deny-sign' | 'outdated';
-  webAuthn?: 'ok' | 'pending' | 'cancel' | 'missing'; // the browser's answer to navigator.credentials
+  // the browser's answer to navigator.credentials (second-pending: the first prompt is touched, the next one waits)
+  webAuthn?: 'ok' | 'pending' | 'second-pending' | 'cancel' | 'missing';
   challenge?: number; // HTTP status of the login challenge
   enroll?: number; // HTTP status of the registration through the helper
   webAuthnRegister?: number; // HTTP status of the WebAuthn registration
@@ -189,8 +190,10 @@ async function installSyntheticWebAuthn(page: Page, mode: Scenario['webAuthn']):
       return;
     }
     const buffer = () => new Uint8Array([1, 2, 3]).buffer;
+    let prompts = 0;
     const reply = () => {
-      if (answer === 'pending') return new Promise(() => undefined);
+      prompts++;
+      if (answer === 'pending' || (answer === 'second-pending' && prompts > 1)) return new Promise(() => undefined);
       if (answer === 'cancel') return Promise.reject(new DOMException('cancelled', 'NotAllowedError'));
       return Promise.resolve({
         rawId: buffer(),
@@ -1062,6 +1065,7 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     refusal?: { status: number; code?: string }; // the refused confirmation
     listRefusal?: { status: number; code: string }; // the refused list of the waiting keys
     unproven?: boolean; // the API asks for no proof, and the session has none
+    unanswered?: 'list' | 'confirmation'; // this request gets no answer, so its busy screen stays
     // the list the open connection sends once this promise resolves (default: the connection stays silent)
     change?: Promise<(typeof FIRST_KEY)[]>;
   }
@@ -1093,6 +1097,7 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
       }
       if (path === base) return fulfillJson(route, [{ id: 1, path: scenario.provenBy ?? 'WebAuthn' }]);
       if (path === `${base}/selfApproval`) {
+        if (scenario.unanswered === 'list') return new Promise<void>(() => undefined);
         const { listRefusal } = scenario;
         if (listRefusal)
           return fulfillJson(route, { ...listRefusal, statusCode: listRefusal.status }, listRefusal.status);
@@ -1111,7 +1116,13 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
           timeout: 60000,
         });
       }
+      if (path === `${base}/webAuthn/verify`) {
+        // the sign-in in the browser: a session proven by the WebAuthn key, never the same token as before
+        const accessToken = jwt({ role: 'Admin', hardwareKey: 2, exp: inSeconds(12 * 3600) });
+        return fulfillJson(route, { accessToken });
+      }
       if (path === `${base}/selfApproval/webAuthn/verify`) {
+        if (scenario.unanswered === 'confirmation') return new Promise<void>(() => undefined);
         const { refusal } = scenario;
         if (refusal) return fulfillJson(route, { ...refusal, statusCode: refusal.status }, refusal.status);
         return fulfillJson(route, { ...REGISTERED_CREDENTIAL, id: FIRST_KEY.id, approved: true });
@@ -1240,6 +1251,62 @@ test.describe('Approval of a YubiKey registered on the dashboard', () => {
     await expect(page.getByRole('radio')).toHaveCount(1);
     await expect(page.getByRole('radio')).not.toBeChecked();
     await shot(page, 'hardware-key-approve-19-choice-left.png');
+  });
+
+  test('20 the chosen key waits no more, and no other one waits', async ({ page }) => {
+    let send: (list: (typeof FIRST_KEY)[]) => void = () => undefined;
+    const change = new Promise<(typeof FIRST_KEY)[]>((resolve) => (send = resolve));
+    await openApproval(page, { change });
+    await page.getByRole('radio', { name: new RegExp(FIRST_KEY.comparisonCode) }).check();
+
+    send([]);
+
+    await expect(page.getByRole('heading', { name: 'Keine Registrierung wartet auf dich' })).toBeVisible();
+    await expect(page.getByText('Der YubiKey, den du gewählt hast, wartet nicht mehr auf die Freigabe.')).toBeVisible();
+    await shot(page, 'hardware-key-approve-20-choice-left-none.png');
+  });
+
+  test('21 the page loads the list', async ({ page }) => {
+    // only the page itself asks for the list, so this is no longer the loading of the app
+    const listRequest = page.waitForRequest((request) => request.url().endsWith('/auth/hardwareKey/selfApproval'));
+    await openApproval(page, { unanswered: 'list' });
+    await listRequest;
+    await expect(page.getByRole('status', { name: 'Laden' })).toBeVisible();
+    await shot(page, 'hardware-key-approve-21-loading.png');
+  });
+
+  test('22 the confirmation is checked', async ({ page }) => {
+    await confirmFirst(page, { unanswered: 'confirmation' }, 'Dein YubiKey wird geprüft');
+    await shot(page, 'hardware-key-approve-22-working.png');
+  });
+
+  // the DFX YubiKey app cannot confirm, so the page offers the two touches in the browser
+  const IN_BROWSER: ApprovalScenario = { provenBy: 'Piv', helper: 'down' };
+  async function confirmInBrowser(page: Page, scenario: ApprovalScenario): Promise<void> {
+    await confirmFirst(page, { ...IN_BROWSER, ...scenario }, 'In deinem Browser bestätigen');
+    await page.getByRole('button', { name: 'Mit zwei Berührungen bestätigen' }).click();
+  }
+
+  test('23 the browser waits for the first of two touches', async ({ page }) => {
+    await confirmInBrowser(page, { webAuthn: 'pending' });
+    await expect(page.getByText('Erste von zwei Berührungen', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-approve-23-first-touch.png');
+  });
+
+  test('24 the browser waits for the second of two touches', async ({ page }) => {
+    await confirmInBrowser(page, { webAuthn: 'second-pending' });
+    await expect(page.getByText('Zweite Berührung, mit demselben YubiKey', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-approve-24-second-touch.png');
+  });
+
+  test('25 the sign-in changed in another tab', async ({ page }) => {
+    await confirmFirst(page, IN_BROWSER, 'In deinem Browser bestätigen');
+    // what the sign-out of another tab leaves behind
+    await page.evaluate(() => localStorage.removeItem('dfx.authenticationToken'));
+    await page.getByRole('button', { name: 'Mit zwei Berührungen bestätigen' }).click();
+    const heading = 'Deine Anmeldung hat sich in einem anderen Tab geändert';
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await shot(page, 'hardware-key-approve-25-session-changed.png');
   });
 });
 

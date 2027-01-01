@@ -383,7 +383,9 @@ maximum of 500 ms and is entered by DFXswiss/app#2729:
 
 - **Page `/hardware-key/approve` with the list of the waiting keys, and its call `GET /v1/auth/hardwareKey/selfApproval`.**
   Reason: no API the stacks run sends the signal. Run that delivers the figure:
-  `node scripts/response-times/measure.js /hardware-key/approve` with an API that sends it.
+  `node scripts/response-times/measure.js /hardware-key/approve` with an API that sends it. The page asks for the status
+  first and for the list only after the signal, because it calls no route the API does not offer; it reads the list and
+  the account's own keys side by side. The figure holds this whole path.
 - **`GET /v1/auth/hardwareKey/selfApproval/wait` (the event stream of that list; to its first event).** Reason and run: as
   above.
 - **`POST /v1/auth/hardwareKey/selfApproval/challenge`, `/verify`, `/webAuthn/challenge` and `/webAuthn/verify`.** Reason:

@@ -255,28 +255,32 @@ export function useHardwareKeySelfApproval(): {
 }
 
 // Whether the API offers the self-approval to the session of this token: the menu entry of /hardware-key/approve. Fails
-// closed: no token, no answer yet, a failed request or an answer without the exact signal means no. An answer counts only
-// for the token it was asked with.
+// closed: no token, no answer yet, a failed request or an answer without the exact signal means no. Every change of the
+// token starts a new generation, also the return to an earlier token, and an answer counts only for the generation it was
+// asked in.
 export function useSelfApprovalOffered(token: string | undefined): boolean {
   const { getStatus } = useHardwareKeyAuth();
   // the API client may be new in every render: only another token asks again
   const latestGetStatus = useRef(getStatus);
   latestGetStatus.current = getStatus;
-  const [offeredTo, setOfferedTo] = useState<string>();
+  const asked = useRef({ token, generation: 0 });
+  if (asked.current.token !== token) asked.current = { token, generation: asked.current.generation + 1 };
+  const { generation } = asked.current;
+  const [offeredIn, setOfferedIn] = useState<number>();
 
   useEffect(() => {
     if (!token) return;
     let isCurrent = true;
     latestGetStatus
       .current()
-      .then((status) => isCurrent && setOfferedTo(offersSelfApproval(status) ? token : undefined))
+      .then((status) => isCurrent && setOfferedIn(offersSelfApproval(status) ? generation : undefined))
       .catch(() => undefined);
     return () => {
       isCurrent = false;
     };
-  }, [token]);
+  }, [token, generation]);
 
-  return token != null && offeredTo === token;
+  return token != null && offeredIn === generation;
 }
 
 // The administration of the keys (Admin, with a proven session).
