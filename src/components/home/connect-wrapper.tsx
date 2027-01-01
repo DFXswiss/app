@@ -14,7 +14,6 @@ import { preloadWalletKyc, WalletKyc } from './wallet-kyc';
 import {
   WalletBuyPreload,
   WalletSwap,
-  walletSwapHeld,
   walletSwapPageCode,
   WalletTrade,
   walletTradeFits,
@@ -214,7 +213,6 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
             tradeFrame={walletTradeFrame}
             fitsTrade={walletTradeFits}
             swap={walletSwap}
-            heldSwap={walletSwapHeld}
             swapCode={walletSwapCode}
             referral={walletReferral}
             support={walletSupport}

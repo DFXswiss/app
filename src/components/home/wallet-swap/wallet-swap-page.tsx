@@ -2,7 +2,13 @@ import BigNumber from 'bignumber.js';
 import { useMemo, useRef, type JSX } from 'react';
 import type { WalletSwapActions } from '../wallet/passkey-desk';
 import { readPasskeySpendable } from '../wallet/passkey-spendable';
-import { bitcoinKeptOutcome, bitcoinSwapStatus, payBitcoinSwap, resubmitBitcoinSwap } from './wallet-swap-bitcoin';
+import {
+  bitcoinKeptOutcome,
+  bitcoinSwapStatus,
+  payBitcoinSwap,
+  restoreBitcoinSwap,
+  resubmitBitcoinSwap,
+} from './wallet-swap-bitcoin';
 import WalletSwapFlow from './wallet-swap-flow';
 import { heldSwapPayment } from './wallet-swap-guard';
 import type { SwapClient } from './wallet-swap-types';
@@ -31,6 +37,7 @@ export default function WalletSwapPage({ pairs, order, onDone, onBusy, onVerify 
         latest.current({ sourceAssetId: source.dfxAssetId, targetAssetId: target.dfxAssetId, amount, login }),
       pay: payBitcoinSwap,
       kept: () => heldSwapPayment(),
+      restore: restoreBitcoinSwap,
       resubmit: resubmitBitcoinSwap,
       keptOutcome: bitcoinKeptOutcome,
       paymentStatus: (_pair, paymentId) => bitcoinSwapStatus(paymentId),

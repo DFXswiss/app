@@ -182,6 +182,21 @@ export default function WalletSwapFlow({ pairs, client, onDone, onBusy, onVerify
     );
   }, [client, waiting, live]);
 
+  // A payment on its way that this tab does not know, because the tab was loaded again: the memory of the tab is empty
+  // then, and nothing about a payment is stored on the device. wallet-api's list of the account names it, so the page
+  // asks there once when it opens (the client keeps it for the session from then on) and follows it like a payment
+  // whose answer was lost. A read that fails is repeated until it is answered, like every read of the page. A payment
+  // of this page that started meanwhile decides for itself: the client asks the same list before it prepares anything.
+  useEffect(() => {
+    if (kept) return;
+    return readUntilAnswered(
+      () => client.restore(pairs),
+      (found) => {
+        if (found && !running.current) setKept((known) => known ?? found);
+      },
+    );
+  }, [client]);
+
   if (ended) {
     return <SwapDone sent={ended} client={client} unknown={sent === undefined} onDone={onDone} />;
   }

@@ -5496,20 +5496,6 @@ describe('PasskeyDesk', () => {
       }
     });
 
-    // A payment a reload of the tab left behind is not in the tab's memory: the slot (heldSwap, walletSwapHeld of
-    // wallet-trade.tsx) names it, and the desk reads no storage and imports nothing of the page of the swap for it.
-    it('shows a payment the slot still holds after a reload also without a pair', async () => {
-      offer({ dfxSwap: false });
-      mainnet({ token: 'held-swap' });
-      const heldSwap = jest.fn(() => true);
-      await renderDesk({ swap: mockSwap, swapCode, heldSwap }, '/wallet/swap');
-      await act(async () => undefined);
-      expect(heldSwap).toHaveBeenCalledWith(expect.objectContaining({ token: 'held-swap' }));
-      expect(pathname()).toBe('/wallet/swap');
-      expect(mockConnect).toHaveBeenCalledTimes(1);
-      expect(mockSwapCalls).toHaveBeenLastCalledWith(expect.objectContaining({ pairs: [] }));
-    });
-
     it('frames nothing on a page that got no swap', async () => {
       mockOwnSession = true;
       mainnet();

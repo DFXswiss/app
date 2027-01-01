@@ -15,6 +15,7 @@ import {
   loadPasskeyPaymentStatus,
   loadPasskeySpendable,
   readPasskeySpendable,
+  readPasskeySwapPayments,
   spendableSats,
 } from '../components/home/wallet/passkey-spendable';
 
@@ -84,5 +85,40 @@ describe('passkey-spendable', () => {
     setOpenPasskey(wallet);
     mockReceiveAccount.mockRejectedValue(new Error('down'));
     await expect(loadPasskeyPaymentStatus('a')).resolves.toBeUndefined();
+  });
+
+  // The payments of a swap through DFX are found at wallet-api, which marks them; the device stores nothing of them.
+  it('lists the payments the wallet sent for a swap, the unresolved one first and each once', async () => {
+    const swap = { orderUid: 'Q1', targetAssetId: 'BTC', targetAmount: '0.001' };
+    setOpenPasskey(wallet);
+    mockReceiveAccount.mockResolvedValue({
+      outgoing: [
+        { txid: 'b', status: 'queued', swap },
+        { txid: 'a', status: 'broadcast', swap },
+        { txid: 'c', status: 'broadcast' },
+        { txid: 'd', status: 'confirmed', swap: null },
+      ],
+      unresolvedPayment: { txid: 'b', status: 'queued', swap },
+    });
+    await expect(readPasskeySwapPayments()).resolves.toEqual([
+      { txid: 'b', status: 'queued', swap },
+      { txid: 'a', status: 'broadcast', swap },
+    ]);
+    expect(mockBitcoinSend).toHaveBeenCalledWith(wallet, keys);
+
+    // An older wallet-api names neither list.
+    mockReceiveAccount.mockResolvedValue({ unresolvedPayment: null });
+    await expect(readPasskeySwapPayments()).resolves.toEqual([]);
+  });
+
+  it('lists none while no wallet is open or without keys, and throws a read wallet-api did not answer', async () => {
+    await expect(readPasskeySwapPayments()).resolves.toEqual([]);
+    setOpenPasskey({ ...wallet, keys: undefined });
+    await expect(readPasskeySwapPayments()).resolves.toEqual([]);
+    expect(mockBitcoinSend).not.toHaveBeenCalled();
+    setOpenPasskey(wallet);
+    const down = new Error('down');
+    mockReceiveAccount.mockRejectedValue(down);
+    await expect(readPasskeySwapPayments()).rejects.toBe(down);
   });
 });

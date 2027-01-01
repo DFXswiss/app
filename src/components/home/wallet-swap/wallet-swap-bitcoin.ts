@@ -2,19 +2,29 @@ import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { PASSKEY_ERROR_NOT_SENT, PASSKEY_ERROR_PAYMENT_MISMATCH, passkeyErrorCode } from '../wallet/passkey-error-text';
 import { passkeyDismissed } from '../wallet/passkey-host';
 import { resubmitSellPayment, sendPasskeyPayment } from '../wallet/passkey-payment';
-import { getOpenPasskey, keepSwapPayment, type OpenPasskey } from '../wallet/passkey-session';
-import { readPasskeyPayment } from '../wallet/passkey-spendable';
+import {
+  getOpenPasskey,
+  keepSwapPayment,
+  noteSwapPaymentSent,
+  noteSwapPaymentsRead,
+  sameSession,
+  swapPaymentSent,
+  swapPaymentsRead,
+  type OpenPasskey,
+} from '../wallet/passkey-session';
+import { readPasskeyPayment, readPasskeySwapPayments } from '../wallet/passkey-spendable';
 import { spedUp } from '../wallet/passkey-speed-up-state';
-import { paymentCause, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
+import { PAYMENT_MAY_HAVE_BEEN_SENT, paymentCause, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
 import { createWalletApi, createWalletClient } from '../wallet/wallet-client';
 import {
+  assetIdOf,
   checkBeforeSigning,
   depositOf,
   isOrderExpired,
   paymentSwap,
   SwapOrderExpiredError,
 } from './wallet-swap-deposit';
-import { guardSwapPayment, heldSwapPayment, releaseSwapPayment } from './wallet-swap-guard';
+import { heldSwapPayment, releaseSwapPayment } from './wallet-swap-guard';
 import type { KeptSwap, SwapOrder, SwapPair, SwapPaymentStatus, SwapPayResult } from './wallet-swap-types';
 
 // The payment of a swap from the wallet's Bitcoin, on the payment way of the wallet's sale (passkey-payment.ts):
@@ -74,6 +84,15 @@ const keptTxid = (failure: unknown): string | undefined => keptPrepare(failure).
 // The id of a followed payment without a txid: wallet-api lists no payment under it, so its state stays unknown.
 const NO_TXID = '';
 
+// The payment went out and this tab knows it: it is kept no longer, and the tab remembers its txid for the session, so
+// that wallet-api's list of the swap payments on their way (restoreBitcoinSwap) does not hand it back as one the tab
+// does not know.
+function sentAs(session: OpenPasskey | undefined, paymentId: string): SwapPayResult {
+  releaseSwapPayment(session);
+  noteSwapPaymentSent(session, paymentId);
+  return { kind: 'sent', paymentId };
+}
+
 // A signed payment whose submit failed.
 // - wallet-api allows it again, or its outcome is not known: it is kept and only submitted again.
 // - A final refusal of a payment no answer was ever lost for: wallet-api's stored answer, nothing was sent, it is over.
@@ -105,8 +124,7 @@ function submitFailed(
   // would get the same final answer for ever and hold the page, and the result page can be left.
   const follow = keptTxid(error) ?? keptTxid(swap.failure) ?? NO_TXID;
   if (code === PAID_AS_FASTER_VERSION) {
-    releaseSwapPayment(session);
-    return { kind: 'sent', paymentId: follow };
+    return sentAs(session, follow);
   }
   if (!lost || (code !== undefined && ENDED_UNPAID.includes(code))) {
     releaseSwapPayment(session);
@@ -123,9 +141,17 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
   if (isOrderExpired(order, Date.now())) return { kind: 'expired' };
   const session = getOpenPasskey();
   // One signed payment at a time: while the open wallet keeps one (to submit it again, or to follow it), nothing new
-  // is prepared or signed, whoever asks. The page shows the kept one instead. A payment a reload of the tab left
-  // behind counts as well (heldSwapPayment): it is found again by wallet-api's ids of it.
-  const held = heldSwapPayment(session);
+  // is prepared or signed, whoever asks. The page shows the kept one instead. A payment on its way that this tab does
+  // not know (the tab was loaded again) counts as well: wallet-api's list names it, and it is asked before anything is
+  // prepared unless the page read it already for this session. Without its answer nothing is prepared.
+  let held = heldSwapPayment(session);
+  if (!held && session && !swapPaymentsRead(session)) {
+    try {
+      held = await restoreBitcoinSwap([pair]);
+    } catch {
+      return { kind: 'failed', text: PASSKEY_ERROR_NOT_SENT };
+    }
+  }
   if (held) {
     return held.follow === undefined
       ? { kind: 'kept', kept: held }
@@ -133,15 +159,13 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
   }
   // The device's own refusal, kept beside the error of the payment, which may reach this page wrapped by the package.
   let refusal: SwapPayResult | undefined;
-  // wallet-api's ids of the prepared payment, for the guard that outlasts a reload of the tab (wallet-swap-guard.ts).
-  let prepare: { prepareId?: string; txid?: string } = {};
   try {
     const paymentId = await sendPasskeyPayment(
       deposit.destination,
       order.amount,
       (blockchain) => createWalletApi().bitcoinFees(blockchain, session?.token),
       undefined,
-      (read, prepared) => {
+      (read) => {
         try {
           checkBeforeSigning(order, {
             method: 'bitcoin',
@@ -152,25 +176,21 @@ export async function payBitcoinSwap(pair: SwapPair, order: SwapOrder): Promise<
           refusal = error instanceof SwapOrderExpiredError ? { kind: 'expired' } : MISMATCH;
           throw error;
         }
-        prepare = keptPrepare({ prepared });
       },
       paymentSwap(pair, order),
       // The check above runs before the passkey prompt or the password sheet, which the person can leave open for any
       // time. This one runs after it, directly before the signature (BitcoinSend's `beforeSign`): an order that ran out
       // meanwhile is not signed, and the package releases the prepared payment. From here on the payment may reach
-      // wallet-api whatever becomes of this tab, so what names it is kept across a reload until its end is known.
+      // wallet-api whatever becomes of this tab; a tab loaded again finds it in wallet-api's list (restoreBitcoinSwap).
       () => {
         if (isOrderExpired(order, Date.now())) {
           refusal = { kind: 'expired' };
           return false;
         }
-        const { prepareId, txid } = prepare;
-        if (session && prepareId && txid) guardSwapPayment(session, { prepareId, txid }, pair, order);
         return true;
       },
     );
-    releaseSwapPayment(session);
-    return { kind: 'sent', paymentId };
+    return sentAs(session, paymentId);
   } catch (error) {
     if (submitFailureCode(error)) return submitFailed(session, { pair, order }, error);
     // Every other failure happened before the signature went to wallet-api: nothing was sent (BitcoinSend's contract).
@@ -188,8 +208,7 @@ export async function resubmitBitcoinSwap(kept: KeptSwap): Promise<SwapPayResult
   const session = getOpenPasskey();
   try {
     const paymentId = await resubmitSellPayment(kept.failure);
-    releaseSwapPayment(session);
-    return { kind: 'sent', paymentId };
+    return sentAs(session, paymentId);
   } catch (error) {
     if (!submitFailureCode(error)) return { kind: 'kept', kept };
     return submitFailed(session, kept, error);
@@ -217,6 +236,63 @@ function statusOf(row: WalletBitcoinOutgoing): SwapPaymentStatus {
   if (row.status === 'rejected' || row.status === 'failed') return 'notSent';
   // On its way, also while a faster version or a cancellation waits for its block.
   return 'sent';
+}
+
+// A payment of a swap that is on its way and that this tab does not know: the tab was loaded again while a payment was
+// signed, submitted or kept, and its memory is gone. Nothing about a payment is stored on the device; wallet-api's list
+// of the account names every payment the wallet sent for a swap (`swap` on the row, with the order's public id, the
+// target and the estimated amount), so the payment is found there, kept for the session and followed by its txid until
+// wallet-api names its end. Meanwhile no second order is paid. It has no signed transaction any more: it is never
+// submitted again.
+// - A payment wallet-api never received has no row: nothing was sent, and nothing is kept.
+// - A payment this tab saw go out itself (sentAs) is not handed back: the page said "Sent to DFX" for it already.
+// - A payment whose target no pair of `pairs` names is left to the history: the page could not show it.
+// Answers the payment the session keeps afterwards, also one it kept before. A read wallet-api did not answer rejects,
+// and nothing counts as read.
+export async function restoreBitcoinSwap(pairs: readonly SwapPair[]): Promise<KeptSwap | undefined> {
+  const session = getOpenPasskey();
+  if (!session) return undefined;
+  const held = heldSwapPayment(session);
+  if (held) return held;
+  const rows = (await readPasskeySwapPayments()) ?? [];
+  // The answer belongs to the session that asked, and a payment of this tab may have been kept meanwhile.
+  if (!sameSession(getOpenPasskey(), session)) return undefined;
+  noteSwapPaymentsRead(session);
+  const kept = heldSwapPayment(session);
+  if (kept) return kept;
+  for (const row of rows) {
+    const status = statusOf(row);
+    if (!row.swap || swapPaymentSent(session, row.txid) || (status !== 'sent' && status !== 'unknown')) continue;
+    const target = row.swap.targetAssetId;
+    const pair = pairs.find((candidate) => candidate.payment === 'bitcoin' && assetIdOf(candidate.target) === target);
+    if (!pair) continue;
+    const restored: KeptSwap = {
+      pair,
+      order: restoredOrder(pair, row.amount, row.swap),
+      text: PAYMENT_MAY_HAVE_BEEN_SENT,
+      failure: undefined,
+      lost: true,
+      follow: row.txid,
+      ...(row.prepareId && { prepareId: row.prepareId }),
+    };
+    keepSwapPayment(session, restored);
+    return restored;
+  }
+  return undefined;
+}
+
+// What the result page shows of the order of a payment found again: the amount sent (sats of wallet-api's row, in BTC)
+// and the amount DFX estimated, as the payment named them to wallet-api. The order itself is not known any more and is
+// never paid or shown for review again, so its other fields are not filled.
+function restoredOrder(pair: SwapPair, sats: number, swap: { orderUid: string; targetAmount: string }): SwapOrder {
+  return {
+    uid: swap.orderUid,
+    sourceAsset: { id: pair.source.dfxAssetId },
+    targetAsset: { id: pair.target.dfxAssetId },
+    amount: sats / 1e8,
+    estimatedAmount: Number(swap.targetAmount),
+    isValid: false,
+  } as SwapOrder;
 }
 
 // wallet-api's stored outcome of a prepared payment (`outcome(prepareId)`, a submit without a signed transaction), for a
@@ -274,10 +350,7 @@ export async function bitcoinKeptOutcome(kept: KeptSwap): Promise<SwapPayResult 
   // Only while exactly this payment is still the kept one (a Try again may have settled it meanwhile).
   const held = heldSwapPayment(session);
   if (!held || held.follow !== undefined || keptTxid(held.failure) !== txid) return undefined;
-  if (status === 'sent' || status === 'confirmed') {
-    releaseSwapPayment(session);
-    return { kind: 'sent', paymentId: txid };
-  }
+  if (status === 'sent' || status === 'confirmed') return sentAs(session, txid);
   if (status === 'notSent') {
     releaseSwapPayment(session);
     return { kind: 'failed', text: PASSKEY_ERROR_NOT_SENT };

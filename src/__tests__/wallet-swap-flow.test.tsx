@@ -126,6 +126,7 @@ function swapClient() {
       paymentId: 'payment-1',
     })),
     kept: jest.fn((): KeptSwap | undefined => undefined),
+    restore: jest.fn(async (_pairs: readonly SwapPair[]): Promise<KeptSwap | undefined> => undefined),
     resubmit: jest.fn(async (_kept: KeptSwap): Promise<SwapPayResult> => ({ kind: 'sent', paymentId: 'payment-1' })),
     keptOutcome: jest.fn(async (_kept: KeptSwap): Promise<SwapPayResult | undefined> => undefined),
     paymentStatus: jest.fn(async (_pair: SwapPair, _id: string): Promise<SwapPaymentStatus | undefined> => 'sent'),
@@ -719,6 +720,58 @@ describe('a live change of the open wallet', () => {
     client.paymentStatus.mockResolvedValue('confirmed');
     await live();
     expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+  });
+});
+
+// The order of events: a payment was signed or submitted, and the tab was loaded again. Its memory is empty and nothing
+// about the payment is stored on the device, so the page asks wallet-api's list through the client when it opens.
+describe('a payment on its way that the tab does not know after a reload', () => {
+  const found = (): KeptSwap => ({
+    pair: TO_LIGHTNING,
+    order: swapOrder({ ...TO_LIGHTNING, amount: 0.01 }),
+    text: 'The payment may have been sent.',
+    failure: undefined,
+    lost: true,
+    follow: 'txid-found',
+    prepareId: 'prepare-found',
+  });
+  const payable = () =>
+    ['wallet-swap-confirm', 'wallet-swap-resubmit', 'wallet-swap-primary'].filter((id) => screen.queryByTestId(id));
+
+  it('asks wallet-api once when the page opens, with the pairs of the page, and offers the form when there is none', async () => {
+    await show();
+    expect(client.restore).toHaveBeenCalledTimes(1);
+    expect(client.restore).toHaveBeenCalledWith([TO_LIGHTNING]);
+    expect(screen.getByTestId('wallet-swap-form')).toBeInTheDocument();
+  });
+
+  it('follows the payment wallet-api names, with no way to pay an order meanwhile', async () => {
+    client.restore.mockResolvedValue(found());
+    client.paymentStatus.mockResolvedValue('sent');
+    await show();
+    expect(screen.getByTestId('wallet-swap-done-title')).toHaveTextContent('Sent to DFX');
+    expect(client.paymentStatus).toHaveBeenLastCalledWith(TO_LIGHTNING, 'txid-found');
+    expect(payable()).toEqual([]);
+    expect(client.pay).not.toHaveBeenCalled();
+    // Followed, not held: the page can be left.
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+  });
+
+  it('repeats the read until wallet-api answers it', async () => {
+    client.restore.mockRejectedValueOnce(new Error('offline'));
+    client.restore.mockResolvedValueOnce(found());
+    await show();
+    expect(screen.getByTestId('wallet-swap-form')).toBeInTheDocument();
+    await wait(1000);
+    expect(client.restore).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('wallet-swap-done')).toBeInTheDocument();
+  });
+
+  it('does not ask while the tab keeps a payment itself', async () => {
+    client.kept.mockReturnValue({ ...found(), follow: undefined, failure: new Error('submit-unknown') });
+    await show();
+    expect(client.restore).not.toHaveBeenCalled();
+    expect(screen.getByTestId('wallet-swap-kept')).toBeInTheDocument();
   });
 });
 

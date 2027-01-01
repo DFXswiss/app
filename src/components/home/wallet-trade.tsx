@@ -4,11 +4,9 @@ import { Component, lazy, Suspense, useContext, useEffect, type JSX, type ReactN
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { walletBuyFlowOn } from '../../config/feature-flags';
 import { useSettingsContext } from '../../contexts/settings.context';
-import { heldSwapPayment } from './wallet-swap/wallet-swap-guard';
 import type { WalletSwapActions, WalletTradeEvm, WalletTradeFrame } from './wallet/passkey-desk';
 import { GlassDesignContext } from './wallet/passkey-glass/context';
 import { walletSellFlowOn } from './wallet/passkey-sell-switch';
-import type { OpenPasskey } from './wallet/passkey-session';
 import { walletPage } from './wallet/passkey-wallet-routes';
 
 // The DFX buy and sell forms on the passkey wallet's own pages /wallet/buy and /wallet/sell. They run on the DFX API
@@ -130,14 +128,6 @@ function WalletBuyPreloadOnPage(): null {
 // switch walletSellFlow; the page itself exists only with walletTradePages). The swap page has only this one form.
 export function walletTradeFits(page: string): boolean {
   return page === 'swap' || (page === 'buy' && walletBuyFlowOn()) || (page === 'sell' && walletSellFlowOn());
-}
-
-// Whether the session has a signed payment of a swap whose end is not known yet, also one a reload of the tab left
-// behind (WalletHeldSwapSlot of passkey-desk.tsx, handed in by connect-wrapper.tsx). The guard names that payment in the
-// tab's storage, outside the wallet folder, so the desk asks here and imports nothing from the page of the swap. Only
-// the small guard is loaded for it, not the code of the page or of its payment.
-export function walletSwapHeld(session: OpenPasskey | undefined): boolean {
-  return heldSwapPayment(session) !== undefined;
 }
 
 // The frame of the sign-in states of a trade page (waiting, failed, locked; WalletTradeFrameSlot of passkey-desk.tsx).

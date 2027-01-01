@@ -29,8 +29,9 @@ export interface KeptSwap {
   // The txid of the signed payment, once wallet-api takes no further submit of it after a lost answer: the payment is
   // no longer submitted but followed under this txid until wallet-api names its end (`followed` below).
   follow?: string;
-  // wallet-api's id of the prepared payment, on a payment found again after a reload (wallet-swap-guard.ts): it has no
-  // `failure` any more, and wallet-api is asked for its outcome under this id.
+  // wallet-api's id of the prepared payment, on a payment found again in wallet-api's list after a reload
+  // (restoreBitcoinSwap of wallet-swap-bitcoin.ts): it has no `failure` any more, and wallet-api is asked for its
+  // outcome under this id.
   prepareId?: string;
 }
 
@@ -64,6 +65,9 @@ export interface SwapClient {
   pay(pair: SwapPair, order: SwapOrder): Promise<SwapPayResult>;
   // The kept payment of the open wallet, so that a return to the page shows it again.
   kept(): KeptSwap | undefined;
+  // A payment of a swap on its way that this tab does not know (it was loaded again), found in wallet-api's list and
+  // kept from then on; undefined when there is none. A read wallet-api did not answer rejects.
+  restore(pairs: readonly SwapPair[]): Promise<KeptSwap | undefined>;
   resubmit(kept: KeptSwap): Promise<SwapPayResult>;
   // wallet-api's word about a kept payment that waits to be submitted again: `sent` once wallet-api has it on its way
   // or in a block, `failed` once it ended unpaid; undefined while wallet-api names no end of it (it stays kept). A read

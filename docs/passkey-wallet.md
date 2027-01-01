@@ -1804,13 +1804,19 @@ Seite keine zweite Zahlung an und verweist auf den Verlauf. Antwortet wallet-api
 `BroadcastFailed`, ist die Zahlung beendet und nichts hat die Wallet verlassen; antwortet es mit `PaymentSpedUp`, ist
 sie durch ihre schnellere Fassung bezahlt und gilt als gesendet.
 
-Diese Sperre überlebt das Neuladen des Tabs: Unmittelbar vor der Signatur hält die Seite die Kennung der Vorbereitung,
-die Transaktion und den Auftrag im Speicher des Tabs (`sessionStorage`, keine Schlüssel, keine Signatur) fest und gibt
-sie erst frei, wenn der Ausgang bekannt ist. Nach einem Neuladen mit einer Zahlung, deren Ausgang offen ist, legt die
-Seite keinen zweiten Auftrag an: Sie folgt der festgehaltenen Zahlung über ihre Zeile im Konto und den gespeicherten
-Ausgang ihrer Vorbereitung. Dasselbe gilt für **To bank**, **/sell-info** und die Aufträge der EUR- und CHF-Guthaben
-beim erneuten Absenden: `PaymentSpedUp` gilt dort als bezahlt, `BroadcastRejected` und `BroadcastFailed` beenden
-**Try again** mit dem Satz von wallet-api.
+Diese Sperre überlebt das Neuladen des Tabs, ohne dass das Gerät etwas über die Zahlung speichert: Die festgehaltene
+Zahlung liegt nur im Arbeitsspeicher des Tabs. Nach einem Neuladen fragt die Seite beim Öffnen, und noch einmal bevor
+sie eine Zahlung vorbereitet, die Kontoantwort von wallet-api ab. Diese nennt jede Zahlung, die die Wallet für einen
+Tausch gesendet hat (`swap` an der Zeile: Auftrag, Ziel und geschätzter Betrag). Ist eine solche Zahlung unterwegs
+(in der Warteschlange, gesendet, oder ersetzt mit einer Stornierung, die noch auf ihren Block wartet), legt die Seite
+keinen zweiten Auftrag an: Sie zeigt das Ergebnis dieser Zahlung und folgt ihr über ihre Zeile im Konto und den
+gespeicherten Ausgang ihrer Vorbereitung, bis sie bestätigt ist oder wallet-api ihr Ende meldet. Antwortet wallet-api
+auf diese Abfrage nicht, wird sie wiederholt, und bis zur Antwort wird keine Zahlung vorbereitet. Eine Zahlung, die
+wallet-api nie erhalten hat, steht in keiner Zeile: Es wurde nichts gesendet, und das Formular ist frei. Eine Zahlung,
+die derselbe Tab selbst als gesendet gezeigt hat, sperrt das Formular nicht; nach einem Neuladen weiss der Tab das
+nicht mehr, und die Seite folgt ihr, bis sie in einem Block ist. Dasselbe wie für den Tausch gilt für **To bank**,
+**/sell-info** und die Aufträge der EUR- und CHF-Guthaben beim erneuten Absenden: `PaymentSpedUp` gilt dort als
+bezahlt, `BroadcastRejected` und `BroadcastFailed` beenden **Try again** mit dem Satz von wallet-api.
 
 ### Prüfung vor der Signatur
 

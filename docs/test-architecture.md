@@ -3662,8 +3662,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   pairs are offered (only those paid from Bitcoin), how an order and its refusals are read, that a prepared payment
   whose destination or amount differs from the order is never signed, that an order which runs out during the
   confirmation is not signed, that a payment whose answer was lost is followed by its own transaction and frees no
-  second payment until it is confirmed or cancelled, and what each end of a payment shows. They do not prove the shape
-  of a real answer. The sign-in of the Spark address for a swap into the Lightning balance is proven only there
+  second payment until it is confirmed or cancelled, that a tab loaded again finds a payment on its way in wallet-api's
+  account answer (the rows with `swap`) and stores nothing about it on the device, and what each end of a payment
+  shows. They do not prove the shape of a real answer, nor that a real wallet-api lists such a row after a reload. The sign-in of the Spark address for a swap into the Lightning balance is proven only there
   (`passkey-dfx-account`), against scripted answers of the DFX API's login.
 - **The full-stack case of the wallet swap answers the order of the DFX API inside the browser.**
   `e2e-stack/specs/passkey-swap.spec.ts` runs the DEV build against wallet-api in DEV with its Spark simulator. It reads

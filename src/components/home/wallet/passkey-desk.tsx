@@ -354,12 +354,6 @@ export type WalletTradeFrameSlot = (
 // page and the frame of its sign-in states follow one predicate. Without it no page is fitted.
 export type WalletTradeFitSlot = (page: string) => boolean;
 
-// Whether the session has a signed payment of a swap whose end is not known yet, also one a reload of the tab left
-// behind. That one is named in the tab's storage, which no wallet file reads, so the answer is handed in from outside
-// the wallet folder like the page itself (`heldSwap`, walletSwapHeld of wallet-trade.tsx). Without it the desk knows
-// only the payment in the tab's memory (keptSwapPayment of passkey-session.ts).
-export type WalletHeldSwapSlot = (session: OpenPasskey | undefined) => boolean;
-
 // The support pages (/wallet/support, /new, /ticket, switch walletSupport) come from outside the wallet folder as well
 // (`support`), because they run on the DFX API; like a trade page each signs in with the wallet's own login address on
 // arrival and shows its content only over that session.
@@ -577,9 +571,6 @@ export interface PasskeyDeskProps {
   fitsTrade?: WalletTradeFitSlot;
   // The swap of /wallet/swap (connect-wrapper.tsx). Without it that page stays empty.
   swap?: WalletSwapSlot;
-  // Whether a payment of a swap is still held, also after a reload of the tab (connect-wrapper.tsx). Without it only
-  // the payment in the tab's memory counts.
-  heldSwap?: WalletHeldSwapSlot;
   // Requests the code of the swap page (connect-wrapper.tsx). The desk calls it as soon as the page is shown and the
   // wallet asks wallet-api for the pairs, beside those requests and before the page's DFX sign-in, so the code is
   // requested neither after the pairs nor after the sign-in (docs/100-ms-rule.md).
@@ -720,7 +711,6 @@ export default function PasskeyDesk({
   tradeFrame,
   fitsTrade,
   swap,
-  heldSwap,
   swapCode,
   referral,
   support,
@@ -1660,11 +1650,6 @@ export default function PasskeyDesk({
   // the feature on), beside those requests and not after their answers, so a direct visit loads code and data side by
   // side (docs/100-ms-rule.md). The sign-in and the page itself still wait for a pair. While the feature is off or
   // unknown, and once wallet-api named no pair, no code is requested.
-  // A signed payment of a swap whose end the session does not know yet: the one in the tab's memory, or the one the
-  // slot knows of (`heldSwap`: also a payment a reload of the tab left behind).
-  const holdsSwap = (session: OpenPasskey | undefined): boolean =>
-    keptSwapPayment(session) !== undefined || heldSwap?.(session) === true;
-
   const swapAsked = swapFeature() === true;
   const swapCodeWanted = page === 'swap' && (swapOffered || (swapAsked && swapPairs === undefined));
   useEffect(() => {
@@ -1699,7 +1684,7 @@ export default function PasskeyDesk({
     if (
       !isDfxPage(page) ||
       // The swap page signs in only for a pair, or for a payment of this session it still has to submit.
-      (page === 'swap' && !swapOffered && !holdsSwap(session)) ||
+      (page === 'swap' && !swapOffered && keptSwapPayment(session) === undefined) ||
       (isTradePage(page) &&
         (!session ||
           session.token !== token ||
@@ -2013,8 +1998,9 @@ export default function PasskeyDesk({
   // In the glass design the way to it is the selection behind Send.
   const sendOutcomeShown =
     (sendPage && sendProgress !== undefined) || ((sendPage || page === 'send-choice') && keptSell && online);
-  // Also a payment a reload of the tab left behind (the slot `heldSwap`, wallet-swap-guard.ts).
-  const keptSwap = open !== undefined && holdsSwap(open);
+  // The payment of a swap the tab keeps for the session (passkey-session.ts). One a reload of the tab left behind is
+  // found again by the page of the swap, in wallet-api's list, and kept there from then on.
+  const keptSwap = open !== undefined && keptSwapPayment(open) !== undefined;
   const tradeOutcomeShown =
     tradeRun === page ||
     (page === 'sell' && keptSell) ||

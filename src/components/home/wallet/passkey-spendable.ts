@@ -47,6 +47,17 @@ export async function readPasskeyPayment(txid: string): Promise<WalletBitcoinOut
   return rows.find((row) => row.txid === txid);
 }
 
+// wallet-api's rows of the payments the open wallet sent for a swap through DFX (`swap` on the row, which wallet-api
+// names while its feature `dfxSwap` is on), from the same account answer: the unresolved payment first, then its list
+// of `outgoing` in its order. Empty while no wallet is open. A read wallet-api did not answer is thrown.
+export async function readPasskeySwapPayments(): Promise<WalletBitcoinOutgoing[]> {
+  const session = getOpenPasskey();
+  if (!session?.keys) return [];
+  const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+  const rows = [...(account.unresolvedPayment ? [account.unresolvedPayment] : []), ...(account.outgoing ?? [])];
+  return rows.filter((row, index) => row.swap != null && rows.findIndex(({ txid }) => txid === row.txid) === index);
+}
+
 // The same for a screen that names no status without an answer: undefined also when wallet-api gives none.
 export async function loadPasskeyPayment(txid: string): Promise<WalletBitcoinOutgoing | undefined> {
   try {
