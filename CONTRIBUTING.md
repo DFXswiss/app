@@ -926,9 +926,10 @@ build with the switch off has it.
   `docs/passkey-wallet.md`, "Kontakte"). Every place that shows contacts loads them when the stream names that kind,
   not on an event of another kind, and on the occasions on which an event may have been missed (`ready`, focus,
   visible, online), never on the 60 seconds (`passkey-contacts-reading.ts`); the contact book says when a load failed.
-  A load such an occasion announced stays owed until one answers: after a failure that passes it is repeated five times
-  at most, each after a longer delay, and then made up on the next occasion, so no periodic load reads contacts. While
-  the browser is offline none of this runs, so the offline view sends nothing: the stream
+  A load such an occasion announced stays owed until one answers: after a failure that passes it is repeated after 2,
+  4, 8, 16 and then every 32 seconds while the place shows contacts, and after a refusal that would read the same again
+  it is made up on the next occasion; these repetitions end with the first answer, so no periodic load reads contacts.
+  While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
@@ -1073,7 +1074,7 @@ build with the switch off has it.
   Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
   Where a bank trade is offered, Receive and Send open a page with a choice first (`/wallet/receive/choice` with Receive
   and Buy, `/wallet/send/choice` with Send, Sell, Scan QR code and Send to a contact, which is disabled while
-  wallet-api does not push the changes of the contact book (`features.contactEvents`)); Send on that page
+  the wallet has no contact book (see `walletLiveUpdates` above) or cannot send); Send on that page
   opens the form at `/wallet/send/address`. The settings open
   `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and `/wallet/block-passkey` as pages instead of sheets. A wallet
   known to be empty and unused shows a welcome view on `/wallet`.
